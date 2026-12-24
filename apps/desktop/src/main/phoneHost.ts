@@ -29,7 +29,9 @@ import { askPlaces, knownPlace } from './realPlaces'
 import { isLocalPath } from './pathChecks'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
+import { phonePush, phonePushArrived, pushFromPhone } from './phonePush'
 import { phoneCommit } from './phoneCommit'
+import { phonePull, phonePullAct, phoneReview } from './phonePull'
 import { changesElsewhere, fileElsewhere, folderElsewhere, isElsewhere } from './phoneElsewhere'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { writeFoundTerminal, type RecentOutput } from './sessionHost'
@@ -117,6 +119,7 @@ const STOPPED_THERE: Record<FarStop, string> = {
   unknown: 'That agent or folder is not available.',
   connect: 'Connect to {machine} from the New session page of Oyakata on your computer first. Nothing was started.',
   apart: 'Could not connect to {machine}. Nothing was started.',
+  trust: 'That agent or folder is not available.',
   folder: 'That folder could not be opened on {machine}. Nothing was started.',
   agent: 'That agent was not found on {machine}. Nothing was started.',
 }
@@ -211,6 +214,12 @@ export function itemsChangedForPhones(items: readonly Item[]): void {
 export function noteItemsToldBefore(): void {
   for (const { n, ask } of itemAsks(allItems())) pushedAsks.add(`${n} ${ask.at}`)
   for (const item of itemsDoneUnseen(allItems())) pushedAsks.add(doneKey(item))
+}
+
+/** The folder a phone may push from: of a session of this computer that has started and is not put away. */
+function pushedFrom(sessionId: string): string | undefined {
+  const session = sessionById(sessionId)
+  return session && !session.archived && !session.draft && !isElsewhere(session) ? session.cwd : undefined
 }
 
 /** Starts the phone's page, and the way in through a relay, where they are on. */
@@ -324,11 +333,26 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         const session = sessionById(sessionId)
         return session && !session.archived && !session.draft ? phoneComment(session.cwd, session.worktree, asked) : { ok: false, error: 'There is no such pull request.' }
       },
+      pull: async (sessionId, number) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phonePull(session.cwd, session.worktree, number) : { error: 'There is no such pull request.' }
+      },
+      pullAct: async (sessionId, asked) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phonePullAct(session.cwd, session.worktree, asked) : { ok: false, why: 'refused', error: 'There is no such pull request.' }
+      },
+      pullReview: async (sessionId, asked) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phoneReview(session.cwd, session.worktree, asked) : { ok: false, error: 'There is no such pull request.' }
+      },
       commit: async (sessionId, message, stamp) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return { ok: false, why: 'git', error: 'What a session on another machine changed is committed on the computer.' }
         return session && !session.archived && !session.draft ? phoneCommit(session.cwd, stamp, message) : { ok: false, why: 'none' }
       },
+      push: async (sessionId) => phonePush(pushedFrom(sessionId)),
+      pushCommits: async (sessionId, stamp) => pushFromPhone(pushedFrom(sessionId), stamp),
+      pushArrived: async (sessionId, stamp) => phonePushArrived(pushedFrom(sessionId), stamp),
       readFolder: async (sessionId, path, phone) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return folderElsewhere(() => sessionById(sessionId), phone, path)

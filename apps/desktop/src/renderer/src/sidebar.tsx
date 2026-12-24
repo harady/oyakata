@@ -203,9 +203,7 @@ function SidebarLists(props: {
   onRemoveBot: (id: string) => void
   /** Opens the scheduled tasks' page, choosing a task when given. */
   onScheduled: (taskId?: string) => void
-  /** A session has an open pull request: the items' page shows those too. */
-  hasOpenPullRequest: boolean
-  /** Opens the items' page; offered once there is an item, or a pull request. */
+  /** Opens the items' page; offered with no items too, as they are added there. */
   onItems: () => void
   /** How many sessions wait for the person, and the way to answer them in turn. */
   turns: number
@@ -268,8 +266,7 @@ function SidebarLists(props: {
   const menuBot = botMenu ? props.bots.find((b) => b.id === botMenu.botId) : undefined
   const menuBotHome = menuBot ? props.state.sessions.find((s) => s.id === menuBot.homeSessionId) : undefined
   const [showScheduledTasks, setShowScheduledTasks] = useState(false)
-  const allItems = useItems()
-  const openItems = allItems.filter((i) => !isClosed(i)).length
+  const openItems = useItems().filter((i) => !isClosed(i)).length
   // The subagent whose conversation is open to read.
   const [readingChild, setReadingChild] = useState<{ sessionId: string; child: AgentChild } | null>(null)
   const [listView, setListView] = useState<ListView>(loadListView)
@@ -822,13 +819,11 @@ function SidebarLists(props: {
         </button>
       </div>
       {showScheduledTasks && <ScheduledTaskLinks chosen={props.selectedScheduledTask} onChoose={props.onScheduled} />}
-      {allItems.length > 0 || props.hasOpenPullRequest ? (
-        <button className="side-nav" onClick={props.onItems}>
-          <ListIcon />
-          {t('Items')}
-          {openItems > 0 && <span className="side-nav-count">{openItems}</span>}
-        </button>
-      ) : null}
+      <button className="side-nav" onClick={props.onItems}>
+        <ListIcon />
+        {t('Items')}
+        {openItems > 0 && <span className="side-nav-count">{openItems}</span>}
+      </button>
       {readingChild && (
         <SubagentDialog sessionId={readingChild.sessionId} agentId={readingChild.child.id}
           title={readingChild.child.description || readingChild.child.type || t('Subagent')} done={!!readingChild.child.done}

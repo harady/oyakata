@@ -13,7 +13,8 @@ loadAsBuilt({
   './terminalState': `export const entries = new Map(), firstMessages = new Map(), lastInputAt = new Map(), outputAt = new Map(), mailHolds = new Map(), untrusted = new Set()
 export const isHeld = () => false, inputWithin = () => false`,
   './terminalScreen': 'export const replaying = () => false, screenLines = (_id, _count, options) => (options?.withoutDim ? page.screen : page.drawn ?? page.screen)',
-  './terminalSend': 'export const sendMessage = (_id, text) => { page.sent.push(text); return true }',
+  './hostSlow': 'export const hostSlow = () => false',
+  './terminalSend': 'export const machineOf = () => null, sendMessage = (_id, text) => { page.sent.push(text); return true }',
 })
 mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 })
 const { sendWhenReady } = await import('./renderer/src/terminalFirstMessage.ts')

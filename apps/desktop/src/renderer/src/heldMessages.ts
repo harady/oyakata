@@ -30,16 +30,31 @@ export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | 
   if (paused.get(sessionId) === state) return false
   // Whatever its turns come to, only the person can say what to do without the file.
   if (paused.get(sessionId) === 'files' && heldOf(sessionId).length) return false
+  // What is still heard of the turn it was stopped in changes nothing.
+  if (paused.get(sessionId) === 'stopped' && state && heldOf(sessionId).length) return false
   if (state) paused.set(sessionId, state)
   else paused.delete(sessionId)
-  if (state === 'failed') {
-    firstOnlyUntil.delete(sessionId)
-    byHandUntil.delete(sessionId)
-    afterFirst.delete(sessionId)
-  }
+  if (state === 'failed') forgetHandingOver(sessionId)
   if (heldOf(sessionId).length) keepBeside(sessionId)
   listeners.tell()
   return true
+}
+
+/** What was to go at the end of its turn, and how, goes no more. */
+function forgetHandingOver(sessionId: string): void {
+  firstOnlyUntil.delete(sessionId)
+  byHandUntil.delete(sessionId)
+  afterFirst.delete(sessionId)
+}
+
+/** The session is stopped (archived, say): brought back, it is not sent what was written for the turn that ended with it. */
+export function pauseStopped(sessionId: string): void {
+  if (!heldOf(sessionId).length) return void noteQueueState(sessionId, undefined)
+  if (paused.get(sessionId) === 'files') return
+  paused.set(sessionId, 'stopped')
+  forgetHandingOver(sessionId)
+  keepBeside(sessionId)
+  listeners.tell()
 }
 
 /** Why the messages kept for a session are not handed over by themselves; null when they are. */
@@ -86,11 +101,43 @@ let keeper: QueueKeeper = { keep: () => {}, take: async () => ({}) }
 let tookBefore = false
 /** Sessions that ran on while the app was closed: what was kept for them goes as their turn ends. */
 const ranOn = new Set<string>()
+/** The first messages this page waits to send (see sendWhenReady), kept with the queues. */
+const firsts = new Map<string, QueuedMessage>()
 
 function keepBeside(sessionId: string): void {
   // Which files are there is looked at again by the next page.
   const pause = queuePause(sessionId)
-  keeper.keep(sessionId, heldOf(sessionId).map(({ id: _id, ...message }) => message), pause === 'files' ? 'closed' : pause ?? undefined)
+  const first = firsts.get(sessionId)
+  keeper.keep(sessionId, [...(first ? [first] : []), ...heldOf(sessionId).map(({ id: _id, ...message }) => message)], pause === 'files' ? 'closed' : pause ?? undefined)
+}
+
+/** A session's first message waits for its agent; null once it goes, or is shown to the person as not sent. */
+export function keepFirstMessage(sessionId: string, message: Omit<QueuedMessage, 'first'> | null): void {
+  if (message) firsts.set(sessionId, { ...message, first: true })
+  else if (!firsts.delete(sessionId)) return
+  keepBeside(sessionId)
+}
+
+/**
+ * What a first message that a page now gone kept is given to. `anew`: it is not sent unasked, as its
+ * agent was started again since, or a file that goes with it is gone.
+ */
+type FirstTaker = (sessionId: string, message: QueuedMessage, anew: boolean) => void
+let firstTaker: FirstTaker = () => {}
+export function setFirstTaker(taker: FirstTaker): void {
+  firstTaker = taker
+}
+/** How long after a session is taken up it is known whether it ran on (queueRanOn), at the latest. */
+const RAN_ON_KNOWN_MS = 1000
+
+function takeFirst(sessionId: string, message: QueuedMessage, closed: boolean, lacksFile: boolean): void {
+  firsts.set(sessionId, message)
+  const give = () => {
+    // Sent, or another written, meanwhile.
+    if (firsts.get(sessionId) === message) firstTaker(sessionId, message, lacksFile || (closed && !ranOn.has(sessionId)))
+  }
+  if (closed) setTimeout(give, RAN_ON_KNOWN_MS)
+  else give()
 }
 
 export function setQueueKeeper(to: QueueKeeper): void {
@@ -108,9 +155,15 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
   tookBefore = true
   if (!sessionIds.length && !anew) return
   const left = await keeper.take([...sessionIds], anew).catch(() => ({}) as Record<string, LeftQueue>)
-  for (const [id, { messages, pause, missing: lacks }] of Object.entries(left)) {
+  for (const [id, { messages: all, pause, missing: gone = [] }] of Object.entries(left)) {
+    const lacking = (m: QueuedMessage) => (m.attachments ?? []).map((a) => a.path).filter((p) => gone.includes(p))
+    const first = all.find((m) => m.first)
+    if (first && !firsts.has(id)) takeFirst(id, first, !!pause, lacking(first).length > 0)
+    const messages = all.filter((m) => !m.first)
+    if (!messages.length) continue
+    const lacks = [...new Set(messages.flatMap(lacking))]
     const status = chatTerminal().statusOf(id)
-    if (lacks?.length) {
+    if (lacks.length) {
       missing.set(id, lacks)
       paused.set(id, 'files')
     } else if (pause && status !== 'working' && !(pause === 'closed' && ranOn.has(id))) paused.set(id, pause)

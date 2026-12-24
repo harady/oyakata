@@ -2,7 +2,7 @@
 // Grok Build that speak their protocols and act out a story written for each session, so that a picture
 // has the same words every time and no real agent, account or usage is in it.
 //
-// A story is a list of turns by the ID of the session, and a turn is a list of steps:
+// A story is a list of turns by the ID of the session (`new claude` for a session started in the scene), and a turn is a list of steps:
 //   { read | edit | write | run }   something the agent did, shown as such ({ edit, patch }, { run, says })
 //   { say }                         an answer, there at once
 //   { type, at, rate }              an answer that appears as it is written: from the tick `at` of the
@@ -14,14 +14,16 @@
 // words of a frame do not depend on how long the frames before it took.
 
 /** What the three share: the story of this session, the clock, and the steps in order. */
-const common = (stories, clock) => `
+const common = (stories, clock, vendor) => `
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-const story = (${JSON.stringify(stories)})[process.env.OYAKATA_SESSION_ID] ?? []
+const story = (${JSON.stringify(stories)})[process.env.OYAKATA_SESSION_ID] ?? (${JSON.stringify(stories[`new ${vendor}`] ?? [])})
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 const tick = () => { try { return Number(readFileSync(${JSON.stringify(clock)}, 'utf8')) || 0 } catch { return 0 } }
+/** The time of a record: the film's own while one is taken, as the page goes by that too. */
+const stamp = () => { let from = 0; try { from = Number(readFileSync(${JSON.stringify(`${clock}-from`)}, 'utf8')) } catch { /* No film. */ } return new Date(from ? from + tick() * 100 : Date.now()).toISOString() }
 const reach = async (n = 0) => { while (n && tick() < n) await sleep(15) }
 const idOf = (name) => { const h = createHash('md5').update(String(name)).digest('hex'); return h.slice(0, 8) + '-' + h.slice(8, 12) + '-4' + h.slice(13, 16) + '-8' + h.slice(17, 20) + '-' + h.slice(20, 32) }
 /** Hands an answer over as it is written, and returns once it is whole. */
@@ -46,7 +48,7 @@ const answered = () => new Promise((done) => { answer = done })
 `
 
 /** Claude Code in its stream mode. \`usage\` is what its bar says of the plan: [five hours, seven days]. */
-export const claudeStandIn = ({ stories, clock, where, usage }) => `${common(stories, clock)}
+export const claudeStandIn = ({ stories, clock, where, usage }) => `${common(stories, clock, 'claude')}
 const args = process.argv.slice(2)
 if (args[0] === 'auth') { console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty' })); process.exit(0) }
 if (args.length === 1 && args[0] === '--version') { console.log('2.1.333 (Claude Code)'); process.exit(0) }
@@ -59,7 +61,7 @@ const file = join(dir, id + '.jsonl')
 let last = null
 let n = 0
 const record = (o) => {
-  const line = { sessionId: id, timestamp: new Date().toISOString(), cwd: process.cwd(), ...o, uuid: idOf(id + o.type + ++n), parentUuid: last }
+  const line = { sessionId: id, timestamp: stamp(), cwd: process.cwd(), ...o, uuid: idOf(id + o.type + ++n), parentUuid: last }
   last = line.uuid
   appendFileSync(file, JSON.stringify(line) + '\\n')
 }
@@ -116,14 +118,14 @@ lines(async (m) => {
 `
 
 /** Codex through its app-server. */
-export const codexStandIn = ({ stories, clock, usage }) => `${common(stories, clock)}
+export const codexStandIn = ({ stories, clock, usage }) => `${common(stories, clock, 'codex')}
 const args = process.argv.slice(2)
 if (args.join(' ') === 'login status') { console.log('Logged in using ChatGPT'); process.exit(0) }
 if (!args.includes('app-server')) setInterval(() => {}, 1000)
 const dir = join(process.env.CODEX_HOME, 'sessions', '2026', '12', '08')
 mkdirSync(dir, { recursive: true })
 const threadId = idOf('thread ' + process.env.OYAKATA_SESSION_ID)
-const record = (payload, type = 'response_item') => appendFileSync(join(dir, 'rollout-2026-12-08T09-00-00-' + threadId + '.jsonl'), JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\\n')
+const record = (payload, type = 'response_item') => appendFileSync(join(dir, 'rollout-2026-12-08T09-00-00-' + threadId + '.jsonl'), JSON.stringify({ timestamp: stamp(), type, payload }) + '\\n')
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 let n = 0
 const play = async (steps, turn, cwd) => {
@@ -170,7 +172,7 @@ lines((m) => {
 `
 
 /** Grok Build over the Agent Client Protocol. */
-export const grokStandIn = ({ stories, clock }) => `${common(stories, clock)}
+export const grokStandIn = ({ stories, clock }) => `${common(stories, clock, 'grok')}
 if (process.argv[2] === 'models') { console.log('You are logged in with grok.com.'); process.exit(0) }
 const sessionId = idOf('grok ' + process.env.OYAKATA_SESSION_ID)
 const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')

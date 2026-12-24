@@ -1,0 +1,25 @@
+/* Merging a pull request from the phone (see phonePull.tsx): one column, its buttons as wide as the screen. */
+.phone-pull { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; padding: 16px; font-size: 14px; line-height: 1.6; }
+.phone-pull p { margin: 0; overflow-wrap: anywhere; }
+.phone-pull .hint { margin: 0; font-size: 13px; color: var(--muted); }
+.phone-pull-title { font-size: 16px; font-weight: 700; line-height: 1.45; }
+.phone-pull-into { font-size: 13px; color: var(--muted); }
+.phone-pull-into span { margin-left: 8px; }
+.phone-pull-into code { padding: 1px 6px; border-radius: 5px; background: var(--off-soft); color: var(--ink); font-size: 12px; }
+.phone-pull-checks { display: flex; gap: 8px; }
+.phone-pull-checks b { flex: none; }
+.phone-pull .pass { color: var(--done); }
+.phone-pull .pending { color: var(--warn); }
+.phone-pull .fail { color: var(--ask); }
+.phone-pull-said { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+.phone-pull fieldset { margin: 0; padding: 0; border: 0; }
+.phone-pull legend { padding: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
+.phone-pull label { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--line); }
+.phone-pull label input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.phone-pull textarea { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+.phone-pull p a { color: var(--accent); }
+.phone-pull .phone-new, .phone-pull .phone-start { flex: none; min-height: 44px; font-size: 14px; }
+.phone-pull .phone-start { min-height: 48px; font-size: 15px; }
+.phone-pull a.phone-new { display: grid; place-items: center; text-decoration: none; }
+.phone-pull-acts { display: flex; gap: 8px; padding: 6px 16px 4px; }
+.phone-pull-acts .phone-new { flex: 1; min-height: 40px; }

@@ -903,13 +903,15 @@ export interface SentMessage {
   text: string
   /** How many files went with it. */
   files?: number
+  /** Where the copies of them that were sent are, to put them back in the box with it. */
+  paths?: readonly string[]
   /** The user messages already in the conversation when it was sent. */
   before: readonly string[]
   /** The agent stopped working and it never showed: it seems not to have arrived. */
   lost?: boolean
   /** Since when (performance.now()) it has not shown for as long, but may still be on its way to another machine. */
   unsure?: number
-  /** The connection it was sent over has ended. */
+  /** The agent it was sent to, or the connection it was sent over, has ended. */
   gone?: boolean
   /** One sent after it shows, and it does not. */
   passed?: boolean
@@ -995,14 +997,16 @@ export function unshownMessages(sent: readonly SentMessage[], items: readonly Ch
 
 /**
  * Whether a message still not shown, with the agent no longer working, seems not to have
- * reached it. Told only for words: a command (`/…`, `!…`) may leave nothing in the
- * conversation, and files sent alone are recorded in the agent's own words. Messages that
- * waited together may be recorded as one, so holding the text is enough.
+ * reached it. A command (`/…`, `!…`) may leave nothing in the conversation, so it is never told
+ * of one. Files sent alone are recorded in the agent's own words: told only once that agent has
+ * ended with no message of the person's after them. Messages that waited together may be recorded
+ * as one, so holding the text is enough.
  */
 export function undelivered(m: SentMessage, items: readonly ChatItem[]): boolean {
   const text = oneSpaced(m.text)
-  if (!text || /^[/!]/.test(text)) return false
+  if (/^[/!]/.test(text)) return false
   const before = new Set(m.before)
+  if (!text) return !!m.files && !!m.gone && !items.some((i) => i.kind === 'user' && !before.has(i.id))
   return !items.some((i) => i.kind === 'user' && !before.has(i.id) && (sameMessage(m.text, i.text, m.files) || oneSpaced(i.text).includes(text)))
 }
 

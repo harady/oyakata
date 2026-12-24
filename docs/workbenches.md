@@ -59,7 +59,7 @@ You can split, resize and re-arrange the panes freely. The layout is saved as yo
 
 ## Switch
 
-Click a workbench in the sidebar, or press **Ctrl+Alt+1** to **Ctrl+Alt+9** to go to the one in that place of the list, in the order it shows them (those behind **Show more** come last). Each workbench comes back as you left it, with the same panes and the same tab in each. Sessions in the workbench you left keep running, and keep reporting their status in the list. In the **Projects** list, the projects holding the sessions of the workbench you switched to are opened, even if you had folded them before.
+Click a workbench in the sidebar, or press **Ctrl+Alt+1** to **Ctrl+Alt+9** to go to the one in that place of the list, in the order it shows them (those behind **Show more** come last). To go to one by its name, press **Ctrl+J** and type some of it. Each workbench comes back as you left it, with the same panes and the same tab in each. Sessions in the workbench you left keep running, and keep reporting their status in the list. In the **Projects** list, the projects holding the sessions of the workbench you switched to are opened, even if you had folded them before.
 
 ![Bug triage on screen after a click in the list](images/workbenches-switched.png)
 
