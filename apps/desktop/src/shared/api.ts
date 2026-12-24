@@ -794,8 +794,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   streamBackgroundTask(sessionId: string, toolUseId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<{ ok: boolean; model?: string }>
-  /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. */
-  codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean>
+  /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. 'refused': an administrator's requirements do not allow the permission. */
+  codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean | 'refused'>
   /** A new model, effort or mode for a running ACP chat (see acpLiveChange), without starting it again. False when it cannot take it so. */
   acpSetOptions(sessionId: string, change: { config: { configId: string; value: string }[]; mode?: string }): Promise<boolean>
   /** Starts a review in the same Codex chat. Null branch means uncommitted changes. */

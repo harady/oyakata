@@ -23,6 +23,7 @@ import {
   codexInitializeLines,
   codexPreset,
   codexRequestLine,
+  codexRequirementsRefuse,
   codexServerAnswerLine,
   codexServerApproval,
   codexServerDeclineLine,
@@ -100,6 +101,8 @@ interface CodexSession {
    * ('starting': chosen before Codex named it). Codex takes the permission only with the next turn.
    */
   allowTurn?: string
+  /** The last request for what an administrator's requirements allow (see checkRequirements). */
+  requirementsAsked?: number
   /** The chat was told requests were allowed for full access, until the next turn starts. */
   toldAllowed?: boolean
   permissions: ServerPermissions
@@ -960,23 +963,67 @@ function startTurn(
 /**
  * A model, effort or permission chosen while the session runs: it goes with the next turn, and
  * the turn under way goes on as it was (starting the session again would end it with nothing to
- * say so). False when the session does not run.
+ * say so). False when the session does not run, 'refused' when an administrator's requirements do
+ * not allow the permission: the one before it stays.
  */
-export function codexServerSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): boolean {
+export async function codexServerSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean | 'refused'> {
   const s = sessions.get(sessionId)
   if (!s) return false
   const folders = foldersGiven(sessionId)
+  const before = s.nextTurn
   s.nextTurn = { ...s.nextTurn, ...withCodexWritableRoots(overrides, folders.length ? [...new Set([...s.ownRoots, ...folders])] : []) }
   reportTurnOptions(s)
   const next = overridePermission(overrides)
   if (next) {
     s.reportPermissions({ codexNextPermission: next })
-    // The turn under way keeps its permission, but what it asks from now on is allowed for it.
-    // Requests already shown wait for the person, who saw them under the permission before.
-    s.allowTurn = next === 'full-access' && (s.turnId || s.startingTurn) ? (s.turnId ?? STARTING) : undefined
+    s.allowTurn = undefined
+    return (await checkRequirements(s, overrides, before, next === 'full-access' ? { turnId: s.turnId ?? undefined } : null)) ? 'refused' : true
   }
   return true
 }
+
+/**
+ * Asks Codex what an administrator's requirements allow, once a permission is chosen: Codex keeps
+ * the turns it starts within them, and what the app does for the person must stay within them too.
+ * One they refuse is not chosen for the next turn, which takes the one chosen `before` it. `allow`:
+ * full access was chosen, in this turn. True when they refuse it; a slow answer still takes effect here.
+ */
+function checkRequirements(s: CodexSession, chosen: Record<string, unknown>, before: Record<string, unknown>, allow: { turnId?: string } | null): Promise<boolean> {
+  const asked = s.nextId++
+  s.requirementsAsked = asked
+  const during = !!(s.turnId || s.startingTurn)
+  let tell: (refused: boolean) => void = () => {}
+  const told = new Promise<boolean>((resolve) => { tell = resolve })
+  const late = setTimeout(() => tell(false), REQUIREMENTS_WAIT_MS)
+  s.answers.set(asked, (result, error) => {
+    s.answers.delete(asked)
+    clearTimeout(late)
+    const refused = !error && s.requirementsAsked === asked && codexRequirementsRefuse(result, chosen)
+    tell(refused)
+    // Another one was chosen meanwhile.
+    if (s.requirementsAsked !== asked) return
+    // An older Codex does not know the request, and says so. With no answer, nothing is allowed for the person.
+    if (error ? !/unknown|not found/i.test(error) : !result) return
+    if (refused) {
+      // A turn started meanwhile took it along, and Codex kept that turn within the requirements.
+      if (s.nextTurn.sandboxPolicy) {
+        const { approvalPolicy: _policy, approvalsReviewer: _reviewer, sandboxPolicy: _sandbox, ...rest } = s.nextTurn
+        const kept = Object.fromEntries(['approvalPolicy', 'approvalsReviewer', 'sandboxPolicy'].filter((k) => before[k] !== undefined).map((k) => [k, before[k]]))
+        s.nextTurn = { ...rest, ...kept }
+      }
+      s.reportPermissions({ codexNextPermission: overridePermission(s.nextTurn) ?? null })
+      return
+    }
+    // The turn under way keeps its permission, but what it asks from now on is allowed for it.
+    // Requests already shown wait for the person, who saw them under the permission before.
+    if (allow && during && (allow.turnId ? s.turnId === allow.turnId : s.turnId || s.startingTurn)) s.allowTurn = s.turnId ?? STARTING
+  })
+  s.p.write(codexRequestLine(asked, 'configRequirements/read', {}) + '\n')
+  return told
+}
+
+/** How long the choice of a permission waits to hear whether it is refused. */
+const REQUIREMENTS_WAIT_MS = 5_000
 
 /** The turn full access was chosen in, before Codex said its ID. */
 const STARTING = 'starting'
