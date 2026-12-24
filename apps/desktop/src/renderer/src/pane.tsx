@@ -103,6 +103,11 @@ type PaneProps = {
   folders: string[]
   /** Those a schedule can start in: this computer's. */
   scheduledFolders: string[]
+  /** Those on other machines. */
+  scheduledFoldersThere: string[]
+  toldThere: (vendor: VendorId, folder: string) => string | undefined
+  /** Opens a terminal in a pane with a command typed, which the person enters. */
+  onPageTerminal: (paneId: string, title: string, line: string) => void
   onNewHere: (paneId: string) => void
   /** A new session in this session's folder, with its agent. */
   onNewLike: (paneId: string, session: Session) => void
@@ -251,7 +256,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           shownScheduled={!!node.sessionId && isScheduledTab(node.sessionId)}
           shownItems={!!node.sessionId && isItemsTab(node.sessionId)}
           items={{ sessions: [...props.sessionsById.values()], onOpenSession: props.onOpenSession, onStartSession: props.onStartItemSession, pullRequests: props.itemsPullRequests }}
-          scheduled={{ folders: props.scheduledFolders, chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, hasSession: (id) => props.sessionsById.has(id), commandFor: props.commandFor }}
+          scheduled={{ folders: props.scheduledFolders, foldersThere: props.scheduledFoldersThere, toldThere: props.toldThere, onTerminal: (title, line) => props.onPageTerminal(node.id, title, line), chosen: props.scheduledChosen, onChoose: props.onChooseScheduled, onOpenSession: props.onOpenSession, hasSession: (id) => props.sessionsById.has(id), commandFor: props.commandFor }}
           pagesById={props.pagesById}
           recentLocalPages={props.recentLocalPages}
           browserProfiles={props.browserProfiles}

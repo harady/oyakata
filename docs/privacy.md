@@ -37,13 +37,15 @@ It is off until you turn it on in **Settings → Phone**. When it is on, Oyakata
 
 A photo you add to a message on the phone is made smaller on the phone (to at most 640 KiB), sent to this computer, and saved in the `attachments` folder of Oyakata's data folder, as a picture pasted into the chat is; the agent reads it from there, and saved pictures are removed after a week.
 
+The page keeps some things in the storage of the phone's browser, for the computer it is paired with: the key it was given when it paired, the list of sessions it last saw, what you have written and not sent, messages the agent has not read yet, and the text of a reply that was cut short. They go when you choose **Unpair this phone** on the phone or **Pair with the other computer**. After you remove the phone on the computer, they stay on the phone until its page is next open and reaches the computer. Clearing the site's data in the phone's browser removes them too.
+
 Another computer can [open the same page in a tab](phone.md#open-it-on-another-computer) of its Oyakata. That computer keeps the address and name of the one it opened, and, in storage apart from the built-in browser's, the key it was given when it paired and the list of sessions it last saw. **Forget** removes them all.
 
 A phone can also ask to be told when an agent needs you while its page is closed. Oyakata then sends each note to the push service of the phone's browser (Google's for Chrome, Mozilla's for Firefox, Apple's for Safari, Microsoft's for Edge), which delivers it. The note (the session's name, the agent and the folder's name, or its whole path when you are asked to trust it) is encrypted for that browser alone, so the push service cannot read it, but it sees that a note was sent, when, and from this computer's internet address. Oyakata sends to those services only. To stop, turn notifications off on the phone or remove the phone in Settings.
 
 ## What stays on your computer
 
-Your sessions, workbenches, settings and logs stay in Oyakata's data folder (`%APPDATA%\Oyakata` on Windows). Uninstalling the app keeps the folder; delete it to remove them.
+Your sessions, workbenches, settings and logs stay in Oyakata's data folder (`%APPDATA%\Oyakata` on Windows). Uninstalling the app keeps the folder; delete it to remove them. Messages you queued in a chat, or a first message still waiting for its agent, are kept there too, in `queued-messages.json`, until they are sent or cancelled or their session is removed; copies of the files attached to them are removed after a week, or, if that is later, once the message no longer waits.
 
 The browser pane's cookies (your sign-ins to sites) are kept there too, encrypted with a key your system keeps for you: Windows's data protection for your account, the keychain on macOS, and the desktop's store of secrets on Linux when it has one. Versions from before this encryption cannot read them, so going back to one signs you out of those sites.
 

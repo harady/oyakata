@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import { mobileFilesPath, type MobileFile, type MobileFolder, type MobileSession } from '@oyakata/core'
 import { t } from '../i18n'
 import { readFromComputer } from './bridge'
-import { Over } from './phoneChanges'
+import { Over } from './phoneOver'
 import './phoneChanges.css'
 
 const join = (trail: readonly string[], name?: string) => [...trail, ...(name ? [name] : [])].join('/')

@@ -149,13 +149,15 @@ export function cancelBotItems(botId: string): void {
 
 /**
  * The same, only if it can be saved: else nothing changes, and the person is told. For a change
- * something else follows from (a suggestion taken up), which must not be forgotten after a restart.
+ * something else follows from (a suggestion taken up), or that the person makes themselves (an item
+ * they add), which must not be forgotten after a restart.
  */
 export function changeSavedItem(n: number, change: ItemChange, actor: ItemActor): ItemChangeResult {
-  const result = changeItem(saved.items, n, change, actor, { now: Date.now(), working })
+  const number = change.kind === 'add' ? nextItemNumber(saved.items, saved.lastN) : n
+  const result = changeItem(saved.items, number, change, actor, { now: Date.now(), working })
   if (!result.ok) return result
   // Old closed items are moved aside with the next change.
-  const next: Saved = { lastN: saved.lastN, items: result.items }
+  const next: Saved = { lastN: Math.max(saved.lastN, number), items: result.items }
   try {
     writeFileInPlaceSync(file, fileText(next))
   } catch (err) {

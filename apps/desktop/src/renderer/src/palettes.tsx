@@ -1,6 +1,6 @@
 // Windows over the app, opened by keys: the keyboard shortcut sheet (Ctrl+/),
-// the jump palette (Ctrl+Shift+J), which finds any session and shows it (and a past
-// conversation of an agent, to resume it), and
+// the jump palette (Ctrl+Shift+J), which finds any session and shows it (and a workbench by its
+// name, and a past conversation of an agent, to resume it), and
 // the file palette (Ctrl+P), which finds a file of the session in use and opens
 // it. All close with Esc or a click outside.
 
@@ -12,6 +12,7 @@ import {
   isFolderIn,
   isMac,
   jumpItems,
+  jumpWorkbenches,
   keysForPlatform,
   normalizeKeyCombo,
   pastConversationMatches,
@@ -35,11 +36,13 @@ import {
   type ShortcutGroup,
   type ShortcutId,
   type ShortcutKeyChoices,
+  type Workbench,
+  sessionsInLayout,
   withFarConversations,
 } from '@oyakata/core'
 import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../shared/api'
 import { AgentMark, STATUS_ICON } from './agentMark'
-import { PlusIcon } from './badges'
+import { PlusIcon, WindowIcon } from './badges'
 import { onPointerMoved } from './pointerMoved'
 import { reconnectingTo } from './reconnecting'
 import { matchAppShortcut } from './shortcutChoices'
@@ -415,6 +418,13 @@ export function ShortcutSheet(props: { choices?: ShortcutKeyChoices; onChoose: (
   )
 }
 
+/** How many sessions a workbench holds, in words, as its row in the sidebar counts them. */
+const sessionsHeld = (w: Workbench, state: AppState) => {
+  const held = new Set(sessionsInLayout(w.layout))
+  const n = state.sessions.filter((s) => held.has(s.id) && !s.draft).length
+  return n === 1 ? t('1 session') : t('{n} sessions', { n })
+}
+
 /** Past conversations listed in the jump palette, at most. */
 const PAST_IN_PALETTE = 8
 
@@ -438,6 +448,10 @@ export function JumpPalette(props: {
   openTabs?: readonly { id: string; paneId: string; title: string; detail: string }[]
   onOpenTab?: (paneId: string, id: string) => void
   onJump: (item: JumpItem) => void
+  /** Bots' own workbenches, which are not listed, and those shown in another window. */
+  botWorkbenches: ReadonlySet<string>
+  elsewhere: ReadonlySet<string>
+  onWorkbench: (id: string) => void
   onCreateWorktree: (folder: string, name: string) => void
   onOpenWorktree: (folder: string) => void
   /** The conversations sessions of the app hold (see conversationKey): those are found as sessions. */
@@ -497,6 +511,9 @@ export function JumpPalette(props: {
   const items = typed
     ? jumpItems(props.state, props.statusOf, query, props.currentSessionId, props.pullRequestOf).filter(matchesSession)
     : showMore ? recentMatches : recentMatches.slice(0, RECENT_JUMPS)
+  const workbenches = searchWorktrees && !selected.length ? jumpWorkbenches(props.state, query, props.botWorkbenches).slice(0, RECENT_JUMPS) : []
+  // The one in view is nowhere to go: found alone, it comes under the sessions.
+  const workbenchesFirst = workbenches.some((w) => w.id !== props.state.activeWorkbenchId)
   const recentTrees: JumpItem[] = []
   if (!typed && !activity) {
     const seen = new Set<string>()
@@ -576,7 +593,11 @@ export function JumpPalette(props: {
     !projectTrees.worktrees.some((tree) => worktreeLabel(tree).toLowerCase() === name.toLowerCase() || tree.branch.toLowerCase() === needle)
     ? { root: projectTrees.root, name }
     : undefined
-  const firstTab = items.length + recentTrees.length + past.length
+  const firstItem = workbenchesFirst ? workbenches.length : 0
+  const firstWorkbench = workbenchesFirst ? 0 : items.length
+  // Recent worktrees are listed with nothing typed only, the other kinds with something typed only.
+  const firstAfter = items.length + workbenches.length
+  const firstTab = firstAfter + recentTrees.length + past.length
   const firstExisting = firstTab + openTabs.length
   const count = firstExisting + existing.length + Number(!!create)
   const at = Math.min(index, Math.max(0, count - 1))
@@ -593,8 +614,15 @@ export function JumpPalette(props: {
     props.onJump(item)
   }
   const choose = (i: number) => {
-    if (i < items.length) return jump(items[i])
-    const afterSessions = i - items.length
+    const item = items[i - firstItem]
+    if (item) return jump(item)
+    const workbench = workbenches[i - firstWorkbench]
+    if (workbench) {
+      props.onClose()
+      props.onWorkbench(workbench.id)
+      return
+    }
+    const afterSessions = i - firstAfter
     const tree = recentTrees[afterSessions]
     if (tree) return jump(tree)
     const c = past[afterSessions - recentTrees.length]
@@ -646,6 +674,23 @@ export function JumpPalette(props: {
       jump(items[Number(e.key) - 1])
     }
   }
+  const workbenchRows = workbenches.length > 0 && <>
+    <li className="palette-section" role="presentation">{t('Workbenches')}</li>
+    {workbenches.map((w, j) => {
+      const i = firstWorkbench + j
+      return (
+        <li key={`workbench:${w.id}`} role="option" aria-selected={i === at} className={i === at ? 'on' : ''}
+          onMouseMove={onPointerMoved(() => setIndex(i))} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
+          <span className="palette-mark" aria-hidden><span className="wb-dot" data-color={w.color} /></span>
+          <span className="palette-title">{w.name}</span>
+          <span className="palette-meta">
+            {[w.group, sessionsHeld(w, props.state), w.asleep && t('Sleeping')].filter(Boolean).join(' · ')}
+          </span>
+          {props.elsewhere.has(w.id) && <WindowIcon className="wb-elsewhere" label={t('In another window')} />}
+        </li>
+      )
+    })}
+  </>
   return (
     <Overlay label={t(activity ? 'Agent activity' : 'Jump to a session')} className="jump-palette" onClose={props.onClose} onEscape={filterOpen ? closeFilter : props.onClose}>
       <input
@@ -653,7 +698,7 @@ export function JumpPalette(props: {
         ref={input}
         autoFocus
         value={query}
-        placeholder={t(activity ? 'Filter active and unread conversations' : 'Search sessions by title, agent, project, branch or pull request')}
+        placeholder={t(activity ? 'Filter active and unread conversations' : 'Search workbenches by name, and sessions by title, agent, project, branch or pull request')}
         aria-label={t(activity ? 'Filter active and unread conversations' : 'Jump to a session')}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={onKeyDown}
@@ -686,13 +731,15 @@ export function JumpPalette(props: {
       )}
       {!typed && !activity && items.length > 0 && <p className="palette-section">{t('Recent sessions')}</p>}
       <ul className="palette-list" role="listbox" ref={list}>
+        {workbenchesFirst && workbenchRows}
+        {workbenchesFirst && items.length > 0 && <li className="palette-section" role="presentation">{t('Sessions')}</li>}
         {items.map((item, i) => (
           <li
             key={item.session.id}
             role="option"
-            aria-selected={i === at}
-            className={i === at ? 'on' : ''}
-            onMouseMove={onPointerMoved(() => setIndex(i))}
+            aria-selected={firstItem + i === at}
+            className={firstItem + i === at ? 'on' : ''}
+            onMouseMove={onPointerMoved(() => setIndex(firstItem + i))}
             onMouseDown={(e) => {
               e.preventDefault()
               jump(item)
@@ -718,6 +765,7 @@ export function JumpPalette(props: {
             {!typed && i < RECENT_JUMPS && <kbd className="palette-digit">{keysForPlatform(`Ctrl+${i + 1}`)}</kbd>}
           </li>
         ))}
+        {!workbenchesFirst && workbenchRows}
         {count === 0 && <li className="palette-empty">{t(activity ? 'No matching agent activity' : 'No sessions found')}</li>}
         {recentTrees.length > 0 && <li className="palette-section" role="presentation">{t('Recent worktrees')}</li>}
         {recentTrees.map((item, j) => {
@@ -736,7 +784,7 @@ export function JumpPalette(props: {
           </li>
         )}
         {past.map((c, j) => {
-          const i = items.length + j
+          const i = firstAfter + j
           return (
             <li
               key={c.file}

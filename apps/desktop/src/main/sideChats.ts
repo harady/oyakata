@@ -4,12 +4,12 @@
 // the next question goes to a new copy, told what was asked and answered before.
 
 import type { CodexSideReply, SideExchange } from '../shared/api'
+import { sideQuestionFits } from '../shared/sideQuestionLength.ts'
 
 /** A copy is ended this long after its last answer: about when what the agent read of the conversation is no longer kept ready for it. */
 const IDLE_MS = 10 * 60_000
 const ANSWER_MS = 120_000
 const MAX_ANSWER = 64 * 1024
-const MAX_QUESTION = 8000
 /** The most of the earlier questions and answers a new copy is told, in letters: the latest ones that fit. */
 const MAX_BEFORE = 24_000
 
@@ -98,6 +98,8 @@ interface Open {
   copy: SideCopy
   /** What it is a copy of (the conversation, and the model): another needs a copy of its own. */
   of: string
+  /** The question it answered last. */
+  last?: string
   /** The question it answers now. */
   asking: string | null
   idle?: NodeJS.Timeout
@@ -120,7 +122,8 @@ export function closeSideChats(): void {
 /**
  * Asks in a session's side chat: of the copy open for it, or of a new one from `open`. `before` is what
  * the person sees said in it so far: with nothing there, the side chat is a new one, of the conversation
- * as it is now.
+ * as it is now. When the copy last answered another question than is seen there (asked in another
+ * window), it knows nothing of what is seen, and a new one is told.
  */
 export async function askInSideChat(
   req: { id: string; sessionId: string; of: string; question: string; before: readonly SideExchange[] },
@@ -128,10 +131,10 @@ export async function askInSideChat(
   { idleMs = IDLE_MS, answerMs = ANSWER_MS } = {},
 ): Promise<CodexSideReply> {
   const question = req.question.trim()
-  if (!question || question.length > MAX_QUESTION) return { ok: false, error: 'not-ready' }
+  if (!question || !sideQuestionFits(question)) return { ok: false, error: 'not-ready' }
   let chat = chats.get(req.sessionId)
   if (chat?.asking) return { ok: false, error: 'busy' }
-  if (chat && (chat.copy.over || chat.of !== req.of || !req.before.length)) {
+  if (chat && (chat.copy.over || chat.of !== req.of || chat.last !== req.before.at(-1)?.question)) {
     closeSideChat(req.sessionId)
     chat = undefined
   }
@@ -150,6 +153,7 @@ export async function askInSideChat(
   const reply = await chat.copy.ask(anew ? askedAnew(question, req.before) : question)
   clearTimeout(timeout)
   chat.asking = null
+  chat.last = req.question
   // Closed, and maybe followed by another, while it answered.
   if (chats.get(req.sessionId) !== chat) return reply
   if (chat.copy.over) chats.delete(req.sessionId)
