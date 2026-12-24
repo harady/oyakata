@@ -1,5 +1,5 @@
 // A merge, or a change of auto-merge, whose answer is lost on the way: what GitHub holds now is
-// what is said of it (src/main/pullRequests.ts). GitHub and gh are stand-ins.
+// what is said of it (src/main/pullRequestMerge.ts). GitHub and gh are stand-ins.
 
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
