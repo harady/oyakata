@@ -128,6 +128,7 @@ test('why a session did not start, or a bot stopped, is shown in Japanese where 
 
 test('why a run did not start on another machine is shown in the words of the app', () => {
   assert.equal(runDetail('could not connect to box, so nothing was started: ssh: no route', inJapanese), 'box に接続できませんでした：ssh: no route')
+  assert.equal(runDetail('the folder is not trusted on box, so nothing was started: /home/me/api', inJapanese), 'box のフォルダーが信頼されていません：/home/me/api。スケジュールを保存すると確認できます。')
   assert.equal(runDetail('the folder is not there on box: /home/me/api', inJapanese), 'box にフォルダーがありません：/home/me/api')
   assert.equal(runDetail('Codex was not found on box, so nothing was started', inJapanese), 'box に Codex が見つかりません')
   assert.equal(runDetail("box has nothing of the app's yet; the person connects to it once, from the New session page", en), 'Oyakata’s parts are not on box. Connect to it once from the New session page.')

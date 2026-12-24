@@ -202,11 +202,13 @@ test('the servers a folder sets up are not started by a look at them until it is
   assert.ok(existsSync(ran))
 })
 
-test('a task on another machine is asked about till its folder is trusted; one of this computer, or that goes on in a chat, is not here', () => {
+test('a task on another machine is asked about till its folder is trusted; one of this computer is not here', () => {
   noteTrustSettings({ commands: {}, trustedFolders: ['ssh://box/home/me/api'] })
   assert.equal(farTaskAsksAbout({ cwd: 'ssh://box/home/me/tools' }), 'ssh://box/home/me/tools')
   assert.equal(farTaskAsksAbout({ cwd: 'ssh://other/home/me/api' }), 'ssh://other/home/me/api')
   assert.equal(farTaskAsksAbout({ cwd: 'ssh://box/home/me/api' }), null)
-  assert.equal(farTaskAsksAbout({ cwd: 'ssh://box/home/me/tools', chat: { sessionId: 's_1', title: 'Look' } as never }), null)
+  // Taken back, or another machine has the name now (see index.ts), it is asked about again.
+  noteTrustSettings({ commands: {} })
+  assert.equal(farTaskAsksAbout({ cwd: 'ssh://box/home/me/api' }), 'ssh://box/home/me/api')
   assert.equal(farTaskAsksAbout({ cwd: '/home/me/tools' }), null)
 })

@@ -73,3 +73,10 @@ test('the answer says where it stopped', async () => {
   // Not signed in: its session says so, as on this computer.
   assert.match(await at({ agent: async () => 'needs-sign-in' }), /^starts in/)
 })
+
+test('for a run nobody is there for, a folder not trusted is said before anything there is read', async () => {
+  const { parts: p, asked } = parts({ trusts: () => false })
+  const no = await farSessionFolder('ssh://box/home/me/api', 'shell', known, p)
+  assert.deepEqual([said(no), 'why' in no && no.why], ['oyakata: the folder is not trusted on box, so nothing was started: /home/me/api', 'trust'])
+  assert.deepEqual(asked, ['reach box'])
+})

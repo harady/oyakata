@@ -18,6 +18,7 @@ import {
   placeText,
   SCHEDULED_CATCH_UP_MAX_MINUTES,
   VENDORS,
+  whyUnreachedLine,
   type LaunchOptions,
   type Schedule,
   type ScheduledRun,
@@ -86,7 +87,7 @@ function ApartNote({ cwd, dueAt }: { cwd: string; dueAt: number }) {
     const answer = await window.oyakata.connectMachine(machine, false).catch((err: unknown): MachineConnected => ({ ok: false, problem: 'unreachable', message: String(err) }))
     setConnecting(false)
     // Connected, the run starts by itself, and this goes with the wait.
-    if (!answer.ok) setProblem(machineProblemText(machine.name, answer))
+    if (!answer.ok) setProblem(machineProblemText(machine.name, { ...answer, message: whyUnreachedLine(answer.message) }))
   }
   return (
     <>

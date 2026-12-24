@@ -167,12 +167,12 @@ export async function taskAsksAbout(task: Pick<ScheduledTask, 'vendor' | 'backgr
 }
 
 /**
- * The folder on another machine the person is asked about before a task that starts sessions in it is
- * saved, while they are there; null when they trust it, or it is one of this computer. One that goes on
- * in a chat is in a folder that was asked about as the chat began.
+ * The folder on another machine the person is asked about before a scheduled task there is saved, while
+ * they are there; null when they trust it, or it is one of this computer. Asked again as each run starts:
+ * trust taken back, or given for the machine that had the name before, starts nothing.
  */
-export function farTaskAsksAbout(task: Pick<ScheduledTask, 'cwd' | 'chat'>): string | null {
-  return isHere(task.cwd) || task.chat || process.env.OYAKATA_TRUST_ALL_FOLDERS === '1' || folderTrustedHere(settingsNow, task.cwd) ? null : task.cwd
+export function farTaskAsksAbout(task: Pick<ScheduledTask, 'cwd'>): string | null {
+  return isHere(task.cwd) || process.env.OYAKATA_TRUST_ALL_FOLDERS === '1' || folderTrustedHere(settingsNow, task.cwd) ? null : task.cwd
 }
 
 /** Whether `folder` is in the checkout at `top`, and in no other inside it. */

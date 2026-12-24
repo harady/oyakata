@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, apartTryAfterMs, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, lastRunGivenToBot, nextDue, parseCron, parseSchedule, parseTask, pastCatchUp, runsUnseenCommand, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, apartTryAfterMs, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, lastRunGivenToBot, nextDue, parseCron, parseSchedule, parseTask, pastCatchUp, runsUnseenCommand, SCHEDULED_RUNS_KEPT, whyUnreachedLine, type ScheduledRun, type Schedule } from './scheduled.ts'
 import { toldPermission } from './settings.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
@@ -171,4 +171,12 @@ test('the last run given to a bot is not one from before the task was the bot’
   const changed = run(4, { detail: 'Given to the bot: #12 was merged' })
   assert.equal(lastRunGivenToBot([given, command, session]), given)
   assert.equal(lastRunGivenToBot([run(5, { status: 'failed', detail: 'The bot is not there any more' }), changed, given]), changed)
+})
+
+test('why a machine could not be reached is one short line with no key in it', () => {
+  assert.equal(whyUnreachedLine('debug1: identity file /home/me/.ssh/id\r\n\x1b[31mme@box: Permission denied (publickey).\x1b[0m\r\n'), 'me@box: Permission denied (publickey).')
+  const key = `sk-ant-${'api03-'}${'aB3dE5gH7jK9mN1pQ2rS4tU6vW8xY0z'.repeat(3)}`
+  const line = whyUnreachedLine(`banner\nproxy: refused token ${key}`)
+  assert.ok(line.startsWith('proxy: refused token') && !line.includes('aB3dE5gH7jK9'), line)
+  assert.ok(whyUnreachedLine('x'.repeat(5000)).length <= 201)
 })

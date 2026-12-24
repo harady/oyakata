@@ -93,11 +93,19 @@ const starting = new Set<string>()
 /** Tasks whose machine is being reached now, and those whose machine was (when). */
 const reaching = new Set<string>()
 const reachedAt = new Map<string, number>()
-/** Asks for a task's folder on another machine: null when a run can start in it, else why not (`apart`: it may another time). */
-export type ReachFolder = (task: ScheduledTask) => Promise<{ why: string; apart: boolean } | null>
-let reachFolder: ReachFolder = async () => null
-/** Told of a task whose run, due at `dueAt`, starts to wait for its machine. */
-let tellApart: (task: ScheduledTask, dueAt: number) => void = () => {}
+/** What the tasks in folders on other machines need of the app. */
+export interface FarTaskParts {
+  /** Asks for a task's folder there: null when a run can start in it, else why not (`apart`: it may another time). */
+  reach: (task: ScheduledTask) => Promise<{ why: string; apart: boolean } | null>
+  /** Why nothing is started there though the folder was reached: the person does not trust it now. Null when they do. */
+  untrusted: (task: ScheduledTask) => string | null
+  /** Told of a task whose run, due at `dueAt`, starts to wait for its machine. */
+  waits: (task: ScheduledTask, dueAt: number) => void
+  /** Told of a task whose run was not started for `untrusted`: once, till one starts again. */
+  stopped: (task: ScheduledTask) => void
+}
+const NO_FAR: FarTaskParts = { reach: async () => null, untrusted: () => null, waits: () => {}, stopped: () => {} }
+let far = NO_FAR
 /** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
 let stopping = false
 /** What the look going on found due, and the run it is at now (its check, or its start). */
@@ -145,10 +153,9 @@ function save(): void {
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
  * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted;
  * `missed` is told of the tasks whose time passed with no run for it. `drop` takes back a prompt still waiting for its session;
- * `inChats` tells of the chats some go on in; `reach` asks for a folder on another machine, and
- * `apart` is told once of a run that waits for one.
+ * `inChats` tells of the chats some go on in; `farParts` has what those on other machines need.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}, drop: typeof dropPrompts = () => [], inChats: ChatParts = NO_CHATS, reach: ReachFolder = async () => null, apart: typeof tellApart = () => {}): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}, drop: typeof dropPrompts = () => [], inChats: ChatParts = NO_CHATS, farParts: FarTaskParts = NO_FAR): void {
   file = join(dataDir, 'scheduled-tasks.json')
   notRead = { tasks: [], keys: {} }
   saved = existsSync(file) ? load(dataDir) : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
@@ -162,8 +169,7 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   changed = onChange
   giveBot = give
   triggerDropped = dropped
-  reachFolder = reach
-  tellApart = apart
+  far = farParts
   reachedAt.clear()
   tryApartNow()
   const early = notSentEarly ?? []
@@ -288,6 +294,16 @@ export function scheduledMachineReached(machine: string): void {
   setTimer()
 }
 
+const untrustedNow = (task: ScheduledTask): { why: string } | null => {
+  const why = far.untrusted(task)
+  return why === null ? null : { why }
+}
+
+/** Nobody may be there to see that a task no longer runs: they are told, but not again at each run after it. */
+function tellStopped(task: ScheduledTask, why: string): void {
+  if (why === far.untrusted(task) && saved.runs[task.id]?.at(-1)?.detail !== why) far.stopped(task)
+}
+
 const reachedLately = (taskId: string): boolean => Date.now() - (reachedAt.get(taskId) ?? 0) < REACHED_MS
 
 /**
@@ -302,7 +318,7 @@ function reachForWaiting(): void {
     const before = saved.apart?.[id]
     if (before && Date.now() < before.triedAt + tryAfterMs(before)) continue
     reaching.add(id)
-    void reachFolder(task).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err), apart: true })).then((no) => {
+    void far.reach(task).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err), apart: true })).then((no) => {
       reaching.delete(id)
       const dueAt = saved.waiting[id]
       // Dropped meanwhile (paused, removed or changed).
@@ -310,11 +326,12 @@ function reachForWaiting(): void {
       if (no?.apart) {
         const now = Date.now()
         // Told once, however long it waits, and though a later run takes its place meanwhile.
-        if (!saved.apart?.[id]) tellApart(task, dueAt)
+        if (!saved.apart?.[id]) far.waits(task, dueAt)
         saved.apart = { ...saved.apart, [id]: { since: saved.apart?.[id]?.since ?? now, triedAt: now } }
       } else {
         if (saved.apart) delete saved.apart[id]
         if (no) {
+          tellStopped(task, no.why)
           delete saved.waiting[id]
           saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: Date.now(), status: 'failed', detail: no.why }])
         } else {
@@ -519,8 +536,9 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
     }
   }
   // One the schedule asked for had its machine reached before (see reachForWaiting).
-  const unreached = isHere(task.cwd) || reachedLately(task.id) ? null : await reachFolder(task).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err) }))
+  const unreached = isHere(task.cwd) ? null : reachedLately(task.id) ? untrustedNow(task) : await far.reach(task).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err) }))
   if (unreached) {
+    tellStopped(task, unreached.why)
     const record: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: unreached.why, ...(check || trigger ? {} : { manual: true }) }
     if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
     return record

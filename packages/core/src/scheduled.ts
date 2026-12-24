@@ -13,6 +13,7 @@
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { VendorId } from './index.ts'
 import { PULL_REQUEST_SIGNALS, type PullRequestSignal } from './pullRequestWatch.ts'
+import { withoutApiKeys } from './apiKeysInText.ts'
 import { unknownKeys } from './unknownKeys.ts'
 
 export type Schedule =
@@ -364,6 +365,9 @@ export function lastLine(output: string): string {
   const line = plain.split(/\r?\n|\r/).map((l) => l.trim()).filter(Boolean).at(-1) ?? ''
   return line.length > 200 ? `${line.slice(0, 200)}…` : line
 }
+
+/** Why a machine could not be reached, short enough for one line: the last ssh said, with no key in it. */
+export const whyUnreachedLine = (message: string): string => lastLine(withoutApiKeys(message))
 
 export function cleanCatchUpMinutes(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= SCHEDULED_CATCH_UP_MAX_MINUTES

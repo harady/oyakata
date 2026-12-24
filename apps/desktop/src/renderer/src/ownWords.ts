@@ -52,6 +52,7 @@ export const RUN_FORMS: readonly Form[] = [
   // Of a folder on another machine (see main/farSessionFolder.ts).
   [/^could not connect to (?<name>.+?), so nothing was started: (?<error>[^]+)$/, 'Could not connect to {name}: {error}'],
   [/^(?<name>.+?) was reached, but did not say whether the folder is there, so nothing was started: (?<error>[^]+)$/, '{name} did not answer about the folder: {error}'],
+  [/^the folder is not trusted on (?<name>.+?), so nothing was started: (?<folder>[^]+)$/, 'The folder is not trusted on {name}: {folder}. Save the task to be asked about it.'],
   [/^the folder is not there on (?<name>.+?): (?<folder>[^]+)$/, 'The folder is not there on {name}: {folder}'],
   [/^the folder cannot be opened on (?<name>.+?): (?<folder>[^]+)$/, 'The folder cannot be opened on {name}: {folder}'],
   [/^(?<agent>.+?) was not found on (?<name>.+?), so nothing was started$/, '{agent} was not found on {name}'],

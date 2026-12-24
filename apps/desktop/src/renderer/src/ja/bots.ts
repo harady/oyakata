@@ -126,6 +126,7 @@ export const bots: Readonly<Record<string, string>> = {
   'Waiting: could not connect to {machine}': '待機中：{machine} に接続できません',
   'Could not connect to {machine}, so the {time} run is waiting. It starts once connected.': '{machine} に接続できないため、{time} の実行を待っています。つながりしだい始めます。',
   '{name} did not answer about the folder: {error}': '{name} からフォルダーについての応答がありませんでした：{error}',
+  'The folder is not trusted on {name}: {folder}. Save the task to be asked about it.': '{name} のフォルダーが信頼されていません：{folder}。スケジュールを保存すると確認できます。',
   'The folder is not there on {name}: {folder}': '{name} にフォルダーがありません：{folder}',
   'The folder cannot be opened on {name}: {folder}': '{name} のフォルダーを開けません：{folder}',
   '{agent} was not found on {name}': '{name} に {agent} が見つかりません',

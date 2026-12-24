@@ -47,13 +47,14 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, notifyMissedTasks, notifyTaskApart, notifyTaskWaits, setUnread, startAttention } from './attention'
+import { delegated, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { pullRequestListCommand } from './cliPullRequest'
 import { conversationSearchCommand } from './cliSearch'
 import { farSessionFolder } from './farSessionFolder'
 import { askedOfMachine } from './farSessionParts'
+import { farTaskParts } from './farTasks'
 import { terminalReadCommand } from './terminalRead'
 import { agentWaits, dropTaskPrompts, heldTaskPrompts, holdTaskPrompt, sendAppWord, taskPromptHeld, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
@@ -798,10 +799,7 @@ app.whenReady().then(async () => {
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
   (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId) || taskPromptHeld(sessionId), notifyMissedTasks, dropTaskPrompts,
   { now: chatNow, folder: (chat) => sessionById(chat.sessionId)?.cwd, held: (taskId) => heldTaskPrompts().some((p) => p.taskId === taskId) },
-  async (task) => {
-    const found = await farSessionFolder(task.cwd, task.vendor, parseState(appState()), askedOfMachine)
-    return 'error' in found ? { why: found.error.replace(/^oyakata: /, ''), apart: found.why === 'apart' } : null
-  }, notifyTaskApart)
+  farTaskParts)
   onMachineKnown((machine) => scheduledMachineReached(machineKey(placeText(machine, '/'))!))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.

@@ -319,6 +319,20 @@ export function notifyTaskApart(task: { id: string; name: string; cwd: string },
   })
 }
 
+/** A scheduled task on another machine was not started, as its folder there is not trusted now: the person may have taken that back, or another machine has the name. */
+export function notifyTaskUntrusted(task: { id: string; name: string; cwd: string }): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  const machine = parsePlace(task.cwd)?.machine?.name
+  if (!hooks || !machine || delivery === 'unread' || projectMuted(settings, task, process.platform, knownPlace)) return
+  if (delivery === 'sound') return hooks.sound()
+  const ja = hooks.language() === 'ja'
+  hooks.notify({
+    sessionId: taskNoteId(task.id),
+    title: `${task.name} - ${ja ? '実行されませんでした' : 'did not run'}`,
+    body: ja ? `${machine} のフォルダーを信頼するか、確認が必要です。スケジュールを保存すると確認できます` : `Its folder on ${machine} is not trusted now. Save the task to be asked about it`,
+  })
+}
+
 /**
  * A scheduled task's prompt still waits for the session it goes on in: said as a task that did not
  * run is, since nothing else shows it to someone away from the computer. Clicked, it opens that session.

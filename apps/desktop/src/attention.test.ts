@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskWaits, seen, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskUntrusted, notifyTaskWaits, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -317,5 +317,7 @@ test('a scheduled run that waits for its machine is told of by that machine, and
   const at = new Date(2026, 0, 5, 7, 0).getTime()
   notifyTaskApart({ id: 't_1', name: 'Look', cwd: 'ssh://box/code/api' }, at)
   notifyTaskApart({ id: 't_2', name: 'Quiet', cwd: 'ssh://box/code/quiet' }, at)
-  assert.deepEqual(told, ['scheduled:task:t_1 Look - box に接続できません | 7:00 の実行は、つながりしだい始めます'])
+  assert.deepEqual(told.splice(0), ['scheduled:task:t_1 Look - box に接続できません | 7:00 の実行は、つながりしだい始めます'])
+  notifyTaskUntrusted({ id: 't_1', name: 'Look', cwd: 'ssh://box/code/api' })
+  assert.match(told.join(), /^scheduled:task:t_1 Look - 実行されませんでした \| box のフォルダー/)
 })

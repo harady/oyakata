@@ -23,11 +23,19 @@ async function setup(answers: Record<string, No>, over: Record<string, Record<st
   const asked: string[] = []
   const started: string[] = []
   const told: [string, number][] = []
-  startScheduledTasks(dir, async (t) => (started.push(t.id), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, async (t) => (asked.push(t.id), answers[t.id]!), (t, at) => told.push([t.id, at]))
+  const stopped: string[] = []
+  const untrusted = new Set<string>()
+  startScheduledTasks(dir, async (t) => (started.push(t.id), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, {
+    reach: async (t) => (asked.push(t.id), answers[t.id]!),
+    untrusted: (t) => (untrusted.has(t.id) ? NOT_TRUSTED : null),
+    waits: (t, at) => told.push([t.id, at]),
+    stopped: (t) => stopped.push(t.id),
+  })
   await settled()
-  return { asked, started, told, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
+  return { asked, started, told, stopped, untrusted, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
 }
 const runs = (id: string) => (scheduledTasks().runs[id] ?? []).map((r) => r.status)
+const NOT_TRUSTED = 'the folder is not trusted on box, so nothing was started: /home/me'
 const APART: No = { why: 'could not connect', apart: true }
 
 test('a run on a machine that is reached starts, once', async () => {
@@ -124,4 +132,53 @@ test('with nothing else reaching the machine, it is tried again by itself', asyn
     process.env.OYAKATA_SCHEDULED_APART_TRY_MS = '3600000'
     stopScheduledTasks()
   }
+})
+
+test('the times that passed while a machine was away are not made up one by one: one run starts as it is back', async () => {
+  const { started, answers } = await setup({ 'box-1': APART })
+  for (const hours of [1, 2, 3, 4]) {
+    await lookNow(due + hours * HOUR + 1000)
+    await settled()
+  }
+  assert.equal(started.length, 0)
+  answers['box-1'] = null
+  // Told of it more than once, as when its chats and its folders are read on.
+  for (let i = 0; i < 3; i++) scheduledMachineReached('ssh:box')
+  await settled()
+  await settled()
+  assert.deepEqual(started, ['box-1'])
+  assert.deepEqual(runs('box-1'), ['skipped-apart', 'skipped-apart', 'skipped-apart', 'skipped-apart', 'started'])
+  stopScheduledTasks()
+})
+
+test('in a folder not trusted any more nothing starts, and the person is told, once', async () => {
+  const { started, stopped, untrusted, answers } = await setup({ 'box-1': APART })
+  // Trust taken back, or another machine answers to the name, while the run waited.
+  untrusted.add('box-1')
+  answers['box-1'] = { why: NOT_TRUSTED, apart: false }
+  scheduledMachineReached('ssh:box')
+  await settled()
+  await settled()
+  assert.deepEqual([started.length, runs('box-1'), stopped], [0, ['failed'], ['box-1']])
+  await lookNow(due + HOUR + 1000)
+  await settled()
+  assert.deepEqual([started.length, runs('box-1'), stopped], [0, ['failed', 'failed'], ['box-1']])
+  // Trusted again, the next one starts.
+  untrusted.clear()
+  answers['box-1'] = null
+  await lookNow(due + 2 * HOUR + 1000)
+  await settled()
+  await settled()
+  assert.deepEqual(started, ['box-1'])
+  stopScheduledTasks()
+})
+
+test('trust taken back between a machine being reached and the run starting stops it', async () => {
+  const { asked, started, stopped, untrusted } = await setup({ 'box-1': null })
+  assert.deepEqual([asked.length, started.length], [1, 1])
+  untrusted.add('box-1')
+  // Reached a moment ago: it is not asked for again, but the trust is.
+  const run = await runScheduledTaskNow('box-1')
+  assert.deepEqual([asked.length, started.length, run?.status, run?.detail, stopped], [1, 1, 'failed', NOT_TRUSTED, ['box-1']])
+  stopScheduledTasks()
 })

@@ -140,6 +140,21 @@ try {
   check('the folder is asked about before it is saved', await until(async () => (await asks.innerText()).includes(`ssh://dev-box${tools}`)) && !(await saved()))
   await asks.getByRole('button', { name: 'Trust and save' }).click()
   check('trusted, it is saved with it', await until(async () => (await saved())?.cwd === `ssh://dev-box${tools}`), JSON.stringify(await saved()))
+  check('the app closes by itself', await closeApp(app, 'second'))
+
+  // Another machine answers to the name by the next time: what was trusted there was the one before.
+  const known = join(userData, 'machines-known.json')
+  const words = JSON.parse(readFileSync(known, 'utf8'))
+  check('which machine it was is kept', typeof words['ssh:dev-box'] === 'string', JSON.stringify(Object.keys(words)))
+  writeFileSync(known, JSON.stringify({ ...words, 'ssh:dev-box': 'another' }))
+  writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks: [{ id: 'far', name: 'Look there', enabled: true, schedule: { kind: 'cron', expression: '0 * * * *' }, vendor: 'shell', cwd: place, prompt: 'echo ran > "$HOME/ran.txt"', createdAt: created }], runs: {}, checkedAt: { far: created } }))
+  const before = sessions().length
+  app = await launch()
+  page = await app.firstWindow({ timeout: 40_000 })
+  check('its run does not start', await until(async () => (await runs()).at(-1)?.status === 'failed', 60_000), JSON.stringify(await runs()))
+  check('as the folder is not trusted on it', /^the folder is not trusted on dev-box/.test((await runs()).at(-1)?.detail), JSON.stringify(await runs()))
+  await page.waitForTimeout(5_000)
+  check('and nothing ran there', !existsSync(join(there, 'ran.txt')) && sessions().length === before, String(sessions().length))
 } finally {
   check('the app closes by itself', await closeApp(app, 'last'))
 }
