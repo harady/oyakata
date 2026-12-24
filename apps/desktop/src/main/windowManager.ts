@@ -19,7 +19,7 @@ import { playChosenSound } from './notificationSound'
 import { macMenuBar } from './macMenuBar'
 import { openLocalPath, openUrl } from './outsideApp'
 import { writePageStorageNow } from './pageStorage'
-import { followNotification } from './notificationDelivery'
+import { followNotification, noteAnswer } from './notificationDelivery'
 import { askToQuit, confirmDiscardFileEdits, finishFileSaves, forgetQuitQuestion, leaveSessionsOnClose, quitNow, quitState, writeAsSessionEnds } from './quit'
 import { quitHeld } from './quitHold'
 import { tellFromTray, type TrayWords } from './tray'
@@ -507,6 +507,7 @@ export function showNotification(note: AttentionNote): void {
   if (hiddenWindow) {
     const shown = globalThis as { oyakataTestNotifications?: unknown[] }
     shown.oyakataTestNotifications = [...(shown.oyakataTestNotifications ?? []), { sessionId, title, body }]
+    noteAnswer(note.request === true)
     return
   }
   if (!Notification.isSupported()) return
@@ -525,7 +526,7 @@ export function showNotification(note: AttentionNote): void {
     if (folded) foldState.clicked = sessionId
     else (showing ?? leadWindow())?.webContents.send('notify:clicked', sessionId)
   })
-  void followNotification(notification)
+  void followNotification(notification).then((answer) => noteAnswer(note.request === true && answer === 'failed'))
   notification.show()
 }
 

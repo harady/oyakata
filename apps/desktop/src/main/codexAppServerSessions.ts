@@ -27,7 +27,9 @@ import {
   codexServerAnswerLine,
   codexServerApproval,
   codexServerDeclineLine,
+  codexThreadActive,
   codexThreadAtRest,
+  codexTurnNamed,
   codexOwnWritableRoots,
   codexThreadOptions,
   codexThreadPreset,
@@ -378,27 +380,38 @@ export function codexServerStarted(
   } else if (retained) {
     if (foldersGiven(sessionId).length) readOwnRoots(retained.cwd, () => {})
     let recovering: Promise<void> | undefined
-    s.recoverThread = () => recovering ??= readIdleThread(sessionId, s, retained.id, retained.cwd).then((idle) => {
-      if (idle && !s.threadOpened) opened(retained.id)
+    s.recoverThread = () => recovering ??= readThread(sessionId, s, retained.id, retained.cwd).then((now) => {
+      // In a turn that is known, it takes messages as one opened here does. In one that is not, it waits for its end.
+      if ((now === 'idle' || (now === 'active' && s.turnId)) && !s.threadOpened) opened(retained.id)
     }).finally(() => { recovering = undefined })
     void s.recoverThread()
   }
   /**
    * Taken up as it runs: of what it printed lately (`again`), what it asked and has not said is
    * settled (it says `serverRequest/resolved` for each, answered or taken back as its turn ends),
-   * and the turn it is in, if that has not ended. Those are read as if they came now: asked again.
+   * and the turn it is in, if that has not ended (in a long one, the word of its start is gone from
+   * what is kept: what is done in it tells). Those are read as if they came now: asked again.
    */
   const stillOpen = (data: string): string[] => {
     const asks = new Map<string | number, string>()
     let turn: string | null = null
+    let compacting = false
     for (const line of new JsonLineSplitter(CODEX_OVERLONG_LINE).push(data)) {
       for (const event of parseCodexServerLine(line)) {
         if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'question') asks.set(event.rpcId, line)
         else if (event.kind === 'request-resolved') asks.delete(event.rpcId)
         else if (event.kind === 'turn-start' && !event.subagent) turn = line
-        else if (event.kind === 'turn-end' && !event.subagent) turn = null
+        else if (event.kind === 'turn-end' && !event.subagent) {
+          turn = null
+          compacting = false
+        } else if (event.kind === 'compacting' && (event.threadId ?? retained?.id) === retained?.id) compacting = event.on
       }
+      const named: ReturnType<typeof codexTurnNamed> = turn ? null : codexTurnNamed(line)
+      if (named && named.threadId === retained?.id) turn = JSON.stringify({ method: 'turn/started', params: { threadId: named.threadId, turn: { id: named.turnId } } })
     }
+    // What goes into a turn while the conversation is compacted is lost: it waits for the turn's end.
+    const compacted = turn && compacting ? parseCodexServerLine(turn).find((event) => event.kind === 'turn-start') : undefined
+    if (compacted) s.compaction ??= { turnId: compacted.turnId }
     return [...(turn ? [turn] : []), ...asks.values()]
   }
   const cutReply = (threadId: string, turnId?: string) => {
@@ -472,7 +485,7 @@ export function codexServerStarted(
             }
             if (s.turnId === event.turnId) s.turnId = null
             if (s.allowTurn === event.turnId) s.allowTurn = undefined
-            const compacted = s.compaction?.turnId === event.turnId && event.threadId === s.threadId
+            const compacted = s.compaction?.turnId === event.turnId && event.threadId === (s.threadId ?? retained?.id)
             if (compacted) s.compaction = null
             if (event.status === 'interrupted') cutReply(event.threadId, event.turnId)
             s.replyItem = null
@@ -607,33 +620,34 @@ export async function codexServerIdle(sessionId: string, threadId: string, cwd: 
     [...s.answers.keys()].every((id) => typeof id === 'number' && s.quietAsks.has(id))
   if (!idle()) return false
   if (!s.adopted) return s.threadId === threadId
-  return (await readIdleThread(sessionId, s, threadId, cwd)) && idle()
+  return (await readThread(sessionId, s, threadId, cwd)) === 'idle' && idle()
 }
 
 /**
  * Checks the live server without loading or reopening any other conversation. A conversation
  * whose last turn failed (a usage limit, say) counts as at rest: otherwise one taken up after a
- * restart would never be opened, and messages held for it would wait for good.
+ * restart would never be opened, and messages held for it would wait for good. Null: another
+ * conversation, or none that can be told.
  */
-function readIdleThread(sessionId: string, s: CodexSession, threadId: string, cwd: string): Promise<boolean> {
-  return new Promise<boolean>((done) => {
+function readThread(sessionId: string, s: CodexSession, threadId: string, cwd: string): Promise<'idle' | 'active' | null> {
+  return new Promise((done) => {
     const id = s.nextId++
     const timer = setTimeout(() => {
       s.answers.delete(id)
-      done(false)
+      done(null)
     }, 3000)
     s.answers.set(id, (result) => {
       clearTimeout(timer)
       const thread = (result as { thread?: { id?: unknown; cwd?: unknown; status?: unknown } } | undefined)?.thread
-      done(sessions.get(sessionId) === s && thread?.id === threadId &&
-        typeof thread.cwd === 'string' && sameFolder(thread.cwd, cwd) && codexThreadAtRest(thread.status))
+      const same = sessions.get(sessionId) === s && thread?.id === threadId && typeof thread.cwd === 'string' && sameFolder(thread.cwd, cwd)
+      done(!same ? null : codexThreadAtRest(thread.status) ? 'idle' : codexThreadActive(thread.status) ? 'active' : null)
     })
     try {
       s.p.write(codexRequestLine(id, 'thread/read', { threadId, includeTurns: false }) + '\n')
     } catch {
       clearTimeout(timer)
       s.answers.delete(id)
-      done(false)
+      done(null)
     }
   })
 }
@@ -798,11 +812,15 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
     // A regular turn can be steered. A review must finish before any chat message goes through.
     const id = s.nextId++
     const undo = s.submitted(source)
-    if (undo || onRejected) s.answers.set(id, (_result, error) => {
-      if (error) {
-        undo?.()
-        onRejected?.()
-      }
+    s.answers.set(id, (_result, error) => {
+      if (!error) return
+      undo?.()
+      if (onRejected) return onRejected()
+      // Not taken into this turn (just over, or a review this app did not see begin): it starts the next one.
+      if (sessions.get(sessionId) !== s) return
+      s.queued.push({ input, source })
+      if (s.queued.length === 1) s.showQueued(true)
+      drainChatQueue(sessionId, s)
     })
     try {
       s.p.write(codexRequestLine(id, 'turn/steer', { threadId: s.threadId, input, expectedTurnId: s.turnId }) + '\n')

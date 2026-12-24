@@ -388,6 +388,12 @@ const api: OyakataApi = {
   notificationHealth: () => ipcRenderer.invoke('notify:health'),
   testNotification: () => ipcRenderer.invoke('notify:test'),
   openNotificationSettings: () => ipcRenderer.send('notify:settings'),
+  requestMissed: () => ipcRenderer.invoke('notify:request-missed'),
+  onRequestMissed: (listener) => {
+    const handler = (_e: unknown, missed: boolean) => listener(missed)
+    ipcRenderer.on('notify:request-missed', handler)
+    return () => ipcRenderer.removeListener('notify:request-missed', handler)
+  },
   playNotificationSound: (sound, volume) => ipcRenderer.send('notify:sound', sound, volume),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
   onFoldAsked: (listener) => {

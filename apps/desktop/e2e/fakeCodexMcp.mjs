@@ -1,6 +1,7 @@
 // A stand-in for the parts of Codex that keep its MCP servers: `codex mcp list|login|logout` and the
 // settings of `codex app-server`. It starts no server and opens no sign-in. What it holds is in the file
-// named by FAKE_CODEX_MCP: { version, user: {name: table}, project: {name: table}, auth, asked, refuse }.
+// named by FAKE_CODEX_MCP: { version, user: {name: table}, project: {name: table}, auth, asked, refuse, lost }.
+// With `refuse` it changes nothing and says why; with `lost` it makes the change and answers with an error.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
@@ -50,6 +51,7 @@ if (group === 'mcp') {
     }
     all.version++
     save(all)
+    if (all.lost) return say({ id, error: { code: -32603, message: 'late' } })
     say({ id, result: { status: 'ok', version: `v${all.version}` } })
   })
 } else process.exit(2)

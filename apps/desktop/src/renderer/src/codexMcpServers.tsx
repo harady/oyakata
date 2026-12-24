@@ -44,7 +44,11 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
     setMessage('')
     const result = await window.oyakata.codexMcpChange(folder, what).catch(() => ({ ok: false as const, error: '' }))
     if (result.ok) await list()
-    else setMessage(t(result.error || 'The change could not be made.'))
+    else {
+      // Codex may have made it all the same, and only its answer been late.
+      if (servers) await list()
+      setMessage(t(result.error || 'The change could not be made.'))
+    }
     setBusy(null)
     return result.ok
   }

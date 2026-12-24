@@ -125,6 +125,10 @@ export const settings: Readonly<Record<string, string>> = {
   'This computer has nothing that shows notifications, so you may miss an agent that needs you. On Linux, install libnotify and a notification service.':
     'このコンピューターには、通知を表示する仕組みがありません。このままだと、返事を待つエージェントに気づけないことがあります。Linux では、libnotify と通知のサービスを入れてください。',
   'Open notification settings': '通知の設定を開く',
+  'Windows is not showing notifications from Oyakata, so you may miss an agent that needs you.':
+    'Windows が Oyakata の通知を表示していないため、返事を待つエージェントに気づけないことがあります。',
+  'macOS is not showing notifications from Oyakata, so you may miss an agent that needs you.':
+    'macOS が Oyakata の通知を表示していないため、返事を待つエージェントに気づけないことがあります。',
   'Play sound': '音を鳴らす',
   'Unread mark only': '未読の印だけ',
   'Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.':

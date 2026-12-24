@@ -98,9 +98,18 @@ export function outside(line) {
     ? spawnSyncHidden(join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', line], options)
     : spawnSyncHidden(env.SHELL, ['-lc', 'set -o pipefail; ' + line], options)
 }
-/** The maker's own command, outside the app: whether the installer works here at all. */
-export function worksOutside() {
+/** The line that installs one version, as each maker's installer takes it. */
+function installLine(version) {
   const line = setupLine(agent, 'install', process.platform, vendor.command)
+  if (!version) return line
+  assert(/^\d+\.\d+\.\d+$/.test(version), 'Not a version')
+  if (agent === 'codex') return windows ? "$env:CODEX_RELEASE = '" + version + "'; " + line : 'export CODEX_RELEASE=' + version + '; ' + line
+  assert(agent === 'claude', 'No version can be named for ' + vendor.label)
+  return windows ? '& ([scriptblock]::Create((' + line.replace(/ \| iex$/, '') + '))) ' + version : line + ' -s -- ' + version
+}
+/** The maker's own command, outside the app: whether the installer works here at all. */
+export function worksOutside(version) {
+  const line = installLine(version)
   const ran = outside(line)
   console.log('Outside Oyakata, ' + line + ' ended with', ran.status ?? ran.error?.code, '\n' + ((ran.stdout ?? '') + (ran.stderr ?? '')).slice(-1500))
   return ran.status === 0

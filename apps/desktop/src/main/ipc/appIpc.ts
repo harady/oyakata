@@ -81,7 +81,7 @@ import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usage
 import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown, ownerOf } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playChosenSound, playSound } from '../notificationSound'
-import { notificationHealth, openNotificationSettings, sendTestNotification } from '../notificationDelivery'
+import { notificationHealth, onRequestMissed, openNotificationSettings, requestMissed, sendTestNotification } from '../notificationDelivery'
 import { madeFrom, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -456,6 +456,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('notify:health', () => notificationHealth())
   ipcMain.handle('notify:test', () => sendTestNotification(playChosenSound()))
   ipcMain.on('notify:settings', () => openNotificationSettings())
+  ipcMain.handle('notify:request-missed', () => requestMissed())
+  onRequestMissed((missed) => send('notify:request-missed', missed))
   // How many sessions are unread: a number on the taskbar button (Windows), the Dock (macOS) or the launcher.
   ipcMain.on('badge:set', (_e, count: unknown, overlay: unknown, description: unknown) => {
     const n = typeof count === 'number' && Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), 999) : 0

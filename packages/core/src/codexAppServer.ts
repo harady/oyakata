@@ -548,6 +548,23 @@ export function codexThreadAtRest(status: unknown): boolean {
   return type === 'idle' || type === 'systemError'
 }
 
+/** Whether a conversation, as `thread/read` gives its status, has a turn under way. */
+export function codexThreadActive(status: unknown): boolean {
+  return isRecord(status) && status.type === 'active'
+}
+
+/**
+ * The turn that a line of the app-server's tells of: what the agent does in it, begun or being written.
+ * Not a command's output, which can still come once the turn that started it is over.
+ */
+export function codexTurnNamed(line: string): { threadId: string; turnId: string } | null {
+  const said = /"method":\s*"item\/(?:started|(?:agentMessage|plan|reasoning)\/)/.test(line) ? recordOfLine(line) : null
+  if (!said || !isRecord(said.params)) return null
+  const threadId = str(said.params.threadId)
+  const turnId = str(said.params.turnId)
+  return threadId && turnId ? { threadId, turnId } : null
+}
+
 /** Whether a session runs Codex through its app-server: a Codex session started as a chat with no terminal. */
 export function usesCodexAppServer(session: { vendor: string; chatOnly?: true }): boolean {
   return session.vendor === 'codex' && session.chatOnly === true

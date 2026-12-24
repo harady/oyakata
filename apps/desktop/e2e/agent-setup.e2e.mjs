@@ -47,9 +47,11 @@ const standIn = (name, body) => {
 // Signing in to it fails until `letIn` is there, and writes `signedIn` then.
 const letIn = join(root, 'let-in')
 const signedIn = join(root, 'signed-in')
+const newerCodex = join(root, 'newer-codex')
 const codexSignedOut = `${windows ? `"${process.execPath}"` : 'node'} "${standIn('codex-signed-out', `
 import { existsSync, writeFileSync } from 'node:fs'
 const line = process.argv.slice(2).join(' ')
+if (line === '--version') console.log('codex-cli ' + (existsSync(${JSON.stringify(newerCodex)}) ? '0.126.0' : '0.125.0'))
 if (line === 'login status') { const ok = existsSync(${JSON.stringify(signedIn)}); console.log(ok ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(ok ? 0 : 1) }
 if (line === 'login') {
   const ok = existsSync(${JSON.stringify(letIn)})
@@ -90,7 +92,7 @@ writeFileSync(
   }),
 )
 
-const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TEST_AGY_RELEASE: '1.2.10' }
+const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TEST_AGY_RELEASE: '1.2.10', OYAKATA_TEST_CODEX_RELEASE: '0.180.0' }
 if (windows) {
   // Reproduce a Windows installation with PowerShell last on PATH.
   const key = Object.keys(env).find(name => name.toLowerCase() === 'path')
@@ -186,6 +188,14 @@ try {
   await sleep(4000)
   check('and they stay, back on the page', (await rows.count()) === back && saved().filter((s) => s.title === 'Sign in to Codex').every((s) => !s.archived), String(await rows.count()))
   check('the terminal with the installer not run is still there', saved().some((s) => s.title === 'Install Claude' && s.setup && !s.archived))
+
+  // A Codex from before its `update` command would send the word to the model.
+  await backToPage()
+  await next.getByRole('button', { name: 'Update', exact: true }).click()
+  const codexInstaller = windows ? 'irm https://chatgpt.com/codex/install.ps1 | iex"' : 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+  check('Update types the installer for a Codex with no update command', await until(async () => (await screen()).endsWith(codexInstaller)), (await screen()).slice(-300))
+  writeFileSync(newerCodex, '')
+  check('and its own command for one that has it', (await page.evaluate(() => window.oyakata.agentUpdate('codex')))?.step === 'update')
 
   await backToPage()
   await agents.getByRole('radio', { name: /Antigravity/ }).click()

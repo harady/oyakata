@@ -13,7 +13,9 @@ import {
   codexRequirementsRefuse,
   codexThreadOptions,
   codexThreadPreset,
+  codexThreadActive,
   codexThreadAtRest,
+  codexTurnNamed,
   codexUserInput,
   withCodexWritableRoots,
   nextStatus,
@@ -412,6 +414,22 @@ test('a conversation stopped by an error is at rest, as an idle one is', () => {
   assert.equal(codexThreadAtRest({ type: 'notLoaded' }), false)
   assert.equal(codexThreadAtRest(undefined), false)
   assert.equal(codexThreadAtRest('idle'), false)
+})
+
+test('the turn under way is known by what is done in it, once the word of its start is gone', () => {
+  assert.equal(codexThreadActive({ type: 'active', activeFlags: [] }), true)
+  for (const status of [{ type: 'idle' }, { type: 'notLoaded' }, 'active', undefined]) assert.equal(codexThreadActive(status), false)
+  const named = (method: string, params: object) => codexTurnNamed(JSON.stringify({ method, params }))
+  const at = { threadId: 't', turnId: 'u' }
+  assert.deepEqual(named('item/started', { ...at, item: { type: 'commandExecution', id: 'i' } }), at)
+  assert.deepEqual(named('item/agentMessage/delta', { ...at, itemId: 'i', delta: 'x' }), at)
+  assert.deepEqual(named('item/reasoning/summaryTextDelta', { ...at, itemId: 'i', delta: 'x' }), at)
+  // These can come after the turn, or say no turn.
+  assert.equal(named('item/commandExecution/outputDelta', { ...at, itemId: 'i', delta: 'x' }), null)
+  assert.equal(named('item/completed', { ...at, item: { type: 'commandExecution', id: 'i' } }), null)
+  assert.equal(named('thread/tokenUsage/updated', at), null)
+  assert.equal(named('item/started', { threadId: 't' }), null)
+  assert.equal(codexTurnNamed('{"method":"item/started","params":{"threadId":"t","turn'), null)
 })
 
 test('a permission the requirements do not allow is told apart from other warnings', () => {
