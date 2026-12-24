@@ -29,7 +29,7 @@ jobs:
           persist-credentials: false
       - name: Check both release tags
         run: |
-          foreach ($tag in $env:PREVIOUS, $env:CANDIDATE) {
+          foreach ($tag in @($env:PREVIOUS)) {
             if ($tag -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Expected a release tag like v1.2.3' }
             git rev-parse --verify "refs/tags/${tag}^{commit}"
             if ($LASTEXITCODE) { throw 'Release tag not found' }
@@ -46,9 +46,9 @@ jobs:
           # Keep build paths and other processes' names out of the report.
           $metrics = $false
           $recorded = 0
-          pnpm.cmd perf:compare --previous "refs/tags/$env:PREVIOUS" --candidate "refs/tags/$env:CANDIDATE" --runs 5 2>&1 | ForEach-Object {
+          pnpm.cmd perf:compare --previous "refs/tags/$env:PREVIOUS" --candidate $env:CANDIDATE --runs 5 2>&1 | ForEach-Object {
             $line = "$_"
-            if ($line -match '^(Preparing refs/tags/|(?:Previous|Candidate) [1-5]/5: refs/tags/)') { Write-Output $line }
+            if ($line -match '^(Preparing |(?:Previous|Candidate) [1-5]/5: )') { Write-Output $line }
             if ($line.StartsWith('| Metric |')) { $metrics = $true }
             if ($line.StartsWith('| Run |')) { $metrics = $false }
             if ($metrics -and $line.StartsWith('|')) {
