@@ -189,7 +189,7 @@ const server = require('node:http').createServer((req, res) => {
   await signIn('fourth')
   check('once more it opens', await until(() => asked.join() === 'first,third,fourth', 60_000), await state())
   check('with its port', await answers(BACK))
-  const row = window.locator('.session-row', { hasText: 'There' }).first()
+  const row = window.locator('.sidebar li', { has: window.locator('.s-title', { hasText: 'There' }) }).first()
   await row.hover()
   await row.locator('.s-remove').click()
   check('closed from the app, the session takes the port with it', await until(async () => !(await answers(BACK)), 10_000), await state())
