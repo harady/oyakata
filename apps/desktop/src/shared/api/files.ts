@@ -118,6 +118,8 @@ export interface FilesApi {
   writeTextFile(path: string, text: string, expected: string | null, bom: boolean, anew?: boolean): Promise<SavedFile>
   /** Whether a file is there (a relative path is taken from `cwd`); folders do not count. */
   fileExists(path: string, cwd?: string): Promise<boolean>
+  /** Whether a full path is a folder of this computer. */
+  isFolder(path: string): Promise<boolean>
   findFileContents(folder: string, query: string): Promise<FileContentSearch>
   /** Unsaved file edits and writes still in progress in this window. */
   setFileEdits(dirty: boolean, saving: boolean): void

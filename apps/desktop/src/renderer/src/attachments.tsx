@@ -15,6 +15,8 @@ export interface PendingAttachment extends ChatAttachment {
   /** The saved copy; files attached from disk also keep their original path until reloaded. */
   draft?: { id: string; path: string }
   temporary?: boolean
+  /** A folder: the agent is given where it is, and nothing in it is sent. */
+  folder?: true
   /** Its size in bytes, when known. */
   size?: number
 }
@@ -40,9 +42,13 @@ function readDataUrl(file: File): Promise<string | undefined> {
 async function pendingAttachment(file: File): Promise<PendingAttachment | null> {
   const found = await droppedFile(file)
   if (!found) return null
+  if (window.oyakata.pathForFile(file) && (await window.oyakata.isFolder(found.path).catch(() => false))) return folderAttachment(found.path, found.name)
   const preview = found.image && file.size <= PREVIEW_MAX_BYTES ? await readDataUrl(file) : undefined
   return { ...found, id: nextAttachmentId++, preview, size: file.size }
 }
+
+/** A folder waiting in a message box; `draft` as in PendingAttachment. */
+export const folderAttachment = (path: string, name: string, draft?: PendingAttachment['draft']): PendingAttachment => ({ id: nextAttachmentId++, path, name, image: false, folder: true, size: 0, ...(draft ? { draft } : {}) })
 
 /** Files chosen in a dialog: they have paths already; images get a small picture. */
 export function pickedAttachment(path: string): Promise<PendingAttachment> {
@@ -192,8 +198,14 @@ export function useFileDrop(onFiles: (files: File[]) => void, enabled = true, on
 
 /** An attachment the agent gets by its path though it is an image (an image of the chat, see addNamedImages). */
 export function namedImage(a: PendingAttachment): boolean {
-  return !a.image && isImageFile(a.name)
+  return !a.image && !a.folder && isImageFile(a.name)
 }
+
+const FolderMark = () => (
+  <svg className="attachment-folder" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true">
+    <path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.5 1.7H13c.7 0 1.2.5 1.2 1.2v6c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z" />
+  </svg>
+)
 
 /**
  * The files waiting in a message box: a small picture for an image, the name otherwise, and × to take
@@ -222,8 +234,8 @@ export function AttachmentList(props: {
         const warning = props.warning?.(a)
         const named = namedImage(a)
         const where = a.temporary ? t('This file will only be kept while the app is open.') : a.path
-        const title = named ? `${t('Sent as its path, not as the picture')}\n${where}` : where
-        const face = a.preview ? <img src={a.preview} alt={a.name} /> : <span className="attachment-name">{a.name}</span>
+        const title = a.folder ? `${a.path}\n${t('Only its location is sent, not what is in it.')}` : named ? `${t('Sent as its path, not as the picture')}\n${where}` : where
+        const face = a.preview ? <img src={a.preview} alt={a.name} /> : <>{a.folder && <FolderMark />}<span className="attachment-name">{a.name}</span></>
         return (
           <li key={a.id} className={(a.preview ? 'attachment thumb' : 'attachment pill') + (named ? ' named' : '') + (warning ? ' warn' : '')} title={warning ? `${warning}\n${title}` : title}>
             {props.onOpen && (props.canOpen?.(a) ?? true) ? (

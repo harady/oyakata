@@ -7,6 +7,7 @@ import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
+import { openScheduleAsks, releaseScheduleHere } from './scheduleHere'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
@@ -957,7 +958,7 @@ export function sleepHiddenWorktree(sessionId: string, path: string): string[] {
   const members = state.sessions.filter((s) => !s.archived && s.worktree && projectKey(s.worktree.path, process.platform) === key)
   const openWorkbenches = new Set(openWindows().map((w) => w.workbenchId))
   const openTabs = new Set(state.workbenches.filter((w) => openWorkbenches.has(w.id)).flatMap((w) => sessionsInLayout(w.layout)))
-  const approvals = new Set(pendingApprovals().map((p) => p.sessionId))
+  const approvals = new Set([...pendingApprovals(), ...openScheduleAsks()].map((p) => p.sessionId))
   if (members.some(({ id }) => {
     if (openTabs.has(id) || terminalWindows.has(id) || starting.has(id)) return true
     // An exited agent may still have a shell and an interrupted turn saved for recovery.
@@ -1007,6 +1008,7 @@ export function killSession(sessionId: string, again = false): void {
   // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
   ptys.delete(sessionId)
   releaseSecrets(sessionId)
+  if (!again) releaseScheduleHere(sessionId)
   releaseBrowser(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId, again)

@@ -51,7 +51,7 @@
 .usage-breakdown-foot { margin: 8px 0 0; }
 .usage-breakdown-foot + .usage-breakdown-foot { margin-top: 2px; }
 .usage-breakdown-bar { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
-.usage-breakdown-reading { color: var(--muted); }
+:is(.usage-breakdown-reading, .usage-breakdown-counted) { color: var(--muted); }
 .usage-breakdown-total { margin-left: auto; font-weight: 600; }
 .usage-breakdown-table { overflow-y: auto; min-height: 0; flex: 1; }
 .usage-breakdown-row { display: grid; grid-template-columns: minmax(0, 2.2fr) minmax(80px, 1.4fr) 140px 70px 90px; align-items: center; gap: 12px; padding: 7px 6px; border-top: 1px solid var(--line); }

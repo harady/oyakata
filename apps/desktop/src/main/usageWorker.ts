@@ -12,8 +12,10 @@ import {
   readUsageRecord,
   tidyUsageCache,
   usageBySession,
+  usageProgress,
   usageRecordChanged,
   USAGE_READ_BYTES_PER_SECOND,
+  type UsagePass,
   type UsageReadCache,
 } from './usageReader'
 import { antigravityHome, claudeHomes, codexHomes, setAccountHomes, type AccountHomes } from './vendorHome'
@@ -28,7 +30,7 @@ let cache: UsageReadCache | null = null
 let file = ''
 let reading: Promise<void> | null = null
 let stopped = false
-const progress = { done: 0, total: 0, reading: false, readAt: 0 }
+let pass: UsagePass | null = null
 
 async function load(path: string): Promise<UsageReadCache> {
   try {
@@ -68,7 +70,7 @@ async function readAll(homes: AccountHomes): Promise<void> {
   const folders = await antigravityFolders()
   // Those read before the list named them, too.
   for (const read of Object.values(cache.records)) if (read.vendor === 'antigravity') read.cwd ??= folders.get(read.session)
-  Object.assign(progress, { done: 0, total: due.length, reading: true })
+  pass = { listedAt: Date.now(), changedAt: due.map((r) => r.mtimeMs), readAt: [] }
   let savedAt = Date.now()
   const pace = { bytesPerSecond: USAGE_READ_BYTES_PER_SECOND, stopped: () => stopped }
   for (const record of due) {
@@ -79,14 +81,13 @@ async function readAll(homes: AccountHomes): Promise<void> {
     } catch {
       // Gone or unreadable as it was read: left for next time.
     }
-    progress.done++
+    // Stopped in the middle of it, it is not read.
+    if (!stopped) pass.readAt.push(Date.now())
     if (Date.now() - savedAt > SAVE_EVERY_MS) {
       await save().catch(() => undefined)
       savedAt = Date.now()
     }
   }
-  if (!stopped) progress.readAt = Date.now()
-  progress.reading = false
   await save().catch(() => undefined)
 }
 
@@ -97,12 +98,12 @@ parentPort?.on('message', (message: UsageWorkerRequest) => {
     file = message.file
     stopped = false
     // Reading from now on, for whoever asks before the records are even listed: not "nothing was used".
-    progress.reading = true
+    if (!reading) pass = null
     reading ??= readAll(message.homes).finally(() => (reading = null))
   } else if (message.type === 'stop') {
     stopped = true
     void (reading ?? Promise.resolve()).then(() => reply({ type: 'stopped' }))
   } else if (message.type === 'ask') {
-    reply({ type: 'answer', id: message.id, conversations: cache ? usageBySession(cache, message.from) : [], progress: { ...progress } })
+    reply({ type: 'answer', id: message.id, conversations: cache ? usageBySession(cache, message.from) : [], progress: usageProgress(pass, message.from) })
   }
 })
