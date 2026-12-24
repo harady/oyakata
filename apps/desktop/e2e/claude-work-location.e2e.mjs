@@ -341,7 +341,8 @@ async function toNewWorktree(page) {
   const inView = () => move.evaluate((button) => {
     const [at, box] = [button.getBoundingClientRect(), button.closest('dialog').getBoundingClientRect()]
     const seen = button.contains(document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2))
-    return { ok: seen && at.bottom <= innerHeight && box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth, at, box, innerHeight, innerWidth }
+    const foot = button.closest('footer').getBoundingClientRect()
+    return { ok: seen && Math.abs(box.bottom - foot.bottom) <= 2 && at.bottom <= innerHeight && box.top >= 0 && box.bottom <= innerHeight && box.left >= 0 && box.right <= innerWidth, at, box, innerHeight, innerWidth }
   })
   const top = await inView()
   await captureWindow(app, join(shotsDir, 'claude-new-worktree-many.png'))

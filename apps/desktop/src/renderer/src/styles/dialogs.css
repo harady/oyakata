@@ -175,7 +175,7 @@
 .move-sends > ul { padding: 0; list-style: none; display: grid; gap: 4px; }
 .move-sends details ul { max-height: 24vh; overflow: auto; color: var(--muted); }
 /* Stays in view however long the lists above it are; it covers the dialog's own padding below. */
-.work-location footer { position: sticky; bottom: 0; margin: 0 -18px -18px; padding: 10px 18px 18px; background: var(--panel); display: flex; justify-content: flex-end; gap: 8px; }
+.work-location footer { position: sticky; bottom: -18px; margin: 0 -18px -18px; padding: 10px 18px 18px; background: var(--panel); display: flex; justify-content: flex-end; gap: 8px; }
 .create-bot { color: var(--ink); }
 .create-bot::backdrop { background: var(--backdrop); }
 .create-bot label, .create-bot-folders { display: flex; flex-direction: column; gap: 4px; margin-top: 10px; font-size: 12px; color: var(--muted); }
