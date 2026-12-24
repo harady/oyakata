@@ -36,6 +36,12 @@ export type FilesThere = { ok: true; attachments: ChatAttachment[] } | { ok: fal
 /** The port of this computer that leads to one of a machine over SSH, or why there is none. */
 export type PortHere = { ok: true; port: number } | { ok: false; message: string }
 
+/**
+ * Whether the browser gets back to a command there from a page to sign in at: `none` when nothing waits for it
+ * there, `in-use` when the port it is sent back by is another program's here; or why the machine is not reached.
+ */
+export type ReturnHere = 'ready' | 'none' | 'in-use' | { error: string }
+
 export interface MachinesApi {
   listMachines(): Promise<MachineList>
   /** Makes it ready and reaches its host. `agreed`: Oyakata may put its parts on one that has none yet. */
@@ -52,6 +58,8 @@ export interface MachinesApi {
   machineSystem(machine: Machine): Promise<'linux' | 'darwin' | 'win32' | null>
   /** Leads a port of this computer to the one a link of a session names on its machine. For a link the person opens. */
   machinePort(sessionId: string, address: string): Promise<PortHere>
+  /** Has the browser get back to the machine of a session from a page to sign in at, for one the person opens. */
+  signInReturn(sessionId: string, address: string): Promise<ReturnHere>
   /** Another machine answers to this name (see machineKey): what the person trusted there no longer holds. */
   onMachineReplaced(listener: (machine: string) => void): () => void
   /** A page was asked for through such a port, and that machine's SSH server lets none through. */

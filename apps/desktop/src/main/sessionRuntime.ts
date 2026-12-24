@@ -34,6 +34,7 @@ import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
 import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { endReturnsOf } from './signInReturns'
 import { machinePlace } from './machineSessions'
 import { mailSessionStopped, mailStatusChanged, mailTakenUp } from './sessionMail'
 import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withStatusHooks } from './sessionHooks'
@@ -496,6 +497,8 @@ export function createSessionRuntime() {
         if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
+        // Stopped from the app, killSession did this; another by its ID may be in its place, whose commands still wait.
+        if (ptys.get(req.sessionId) === p) endReturnsOf(req.sessionId)
         const error = stripVTControlCharacters(acpFailure ?? printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
         codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
@@ -666,6 +669,7 @@ export function killSession(sessionId: string, again = false): void {
   releaseSecrets(sessionId)
   if (!again) releaseScheduleHere(sessionId)
   releaseBrowser(sessionId)
+  endReturnsOf(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId, again)
   forgetSession(sessionId, again)
