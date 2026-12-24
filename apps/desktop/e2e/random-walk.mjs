@@ -122,7 +122,8 @@ process.stdin.on('data', async (d) => {
       if (m.request?.subtype === 'interrupt') stopped = true
       if (m.request?.subtype === 'set_model' && typeof m.request.model === 'string') model = m.request.model
       if (m.request?.subtype === 'set_permission_mode' && typeof m.request.mode === 'string') mode = m.request.mode
-      send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+      // The answer to a change of model names the one it runs now, as Claude Code's does.
+      send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request?.subtype === 'set_model' ? { model } : {} } })
     }
     if (m.type !== 'user') continue
     const text = (m.message.content ?? []).map((c) => c.text ?? '').join('')

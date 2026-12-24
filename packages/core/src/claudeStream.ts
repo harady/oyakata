@@ -1026,6 +1026,9 @@ export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: Claude
     if (event.model) next.model = next.repliedModel = event.model
   } else if (event.kind === 'control-response' && event.fullWindow) {
     next = { ...status, fullWindow: event.fullWindow, autoCompactWindow: event.autoCompactWindow ?? status.autoCompactWindow }
+  } else if (event.kind === 'control-response' && event.model) {
+    // Changed as it runs: else the model before it would be named until the next reply.
+    next = { ...status, model: event.model }
   } else if (event.kind === 'turn-end' && event.contextWindow) next = { ...status, contextWindow: event.contextWindow }
   else if (event.kind === 'rate-limit') {
     if (!event.windows.length) return { status, payload: null }

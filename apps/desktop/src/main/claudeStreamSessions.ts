@@ -88,6 +88,8 @@ interface StreamSession {
   refusedModel?: string
   /** The mode last told so. */
   permission?: string
+  /** A change of its mode not answered yet, and the mode it goes back to when refused. */
+  changing?: { before: string | undefined } | undefined
   /** Who waits for the answer to a request of the app's own, by its id. */
   waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
   /** The chat's approval for each thing it asked and still waits for, by its request. */
@@ -144,6 +146,11 @@ export function streamStarted(
     s.permission = permission
     page('agent:info', sessionId, { permission })
   }
+  /** The mode it says it runs in. Said before it answered a change, it is the one before that change. */
+  const heardPermission = (permission: string) => {
+    if (s.changing) s.changing.before = permission
+    else tellPermission(permission)
+  }
   const tellRefused = (refused: OptionRefused) => {
     // Said again as its next turn begins.
     if (refused.option === 'model' && s.refusedModel === refused.asked) return
@@ -193,12 +200,12 @@ export function streamStarted(
         if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
         if (event.kind === 'init') {
           const mode = claudePermissionFromHook(event.permissionMode)
-          if (mode) tellPermission(mode)
+          if (mode) heardPermission(mode)
         }
         // Its answer to the hello names the mode it runs in before anything is sent: its own
         // settings and the flags of the command it was started with may differ from what was chosen.
         if (event.kind === 'control-response' && event.permissionMode) {
-          tellPermission(event.permissionMode)
+          heardPermission(event.permissionMode)
           // Settings that turn this mode off start it in another without a word.
           if (startedIn === 'bypassPermissions' && event.permissionMode !== startedIn) tellRefused({ kind: 'option-refused', vendor: 'claude', option: 'permission', asked: startedIn, own: true })
           startedIn = undefined
@@ -395,9 +402,12 @@ export async function streamSetOptions(sessionId: string, change: { model?: stri
     ? askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ model }, () => id)[0]!, 10_000) // a model change is always one line
     : null
   const { permission } = rest
-  const before = s.permission
   if (permission && claudeStreamLiveChangeLines({ permission }, () => 'x').length) {
+    const changing: NonNullable<StreamSession['changing']> = { before: s.permission }
+    s.changing = changing
     void askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ permission }, () => id)[0]!, 10_000).then((reply) => {
+      if (s.changing === changing) s.changing = undefined
+      const { before } = changing
       const refused = claudeChangeRefused({ permission }, reply?.error)
       if (!refused || sessions.get(sessionId) !== s) return
       if (before && s.permission === mode) s.tellPermission(before)
