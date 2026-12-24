@@ -230,6 +230,19 @@ const open = async () => {
   fetchIt = dialog.getByRole('button', { name: 'Fetch and move' })
   row = page.locator('.sidebar .session[data-session-id="s_moves"]')
 }
+/**
+ * Presses it after a move that failed. The chat is started again then, which the dialog does not wait
+ * for: until it has, the app says to wait, and nothing is moved. As a person would, it is pressed again.
+ */
+const pressAgain = async (button) => {
+  for (const end = Date.now() + 60_000; ; ) {
+    await button.click()
+    await page.waitForTimeout(500)
+    // While it moves the button has another name, and what was said last is still there.
+    const refused = (await button.count()) === 1 && (await dialog.getByRole('alert').allInnerTexts()).some((text) => text.includes('Wait for Claude to finish'))
+    if (!refused || Date.now() > end) return
+  }
+}
 const pane = async () => (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-900)
 const chat = () => page.locator('.pane .chat-list').first().innerText()
 // The whole conversation, not only what is drawn: the rows far from the view are not. Read from its top to its end,
@@ -327,7 +340,7 @@ try {
   // One cut off in the middle: its worktree is being made there.
   if (cut) {
     writeFileSync(hold, '')
-    await go.click()
+    await pressAgain(go)
     await until(() => existsSync(`${hold}ing`), 60_000)
     cut()
     check('a move that is cut off says that it is not known what is there', await until(async () => (await dialog.getByRole('alert').innerText()).includes('The worktree may be there all the same.')), await dialog.innerText())
@@ -351,7 +364,7 @@ try {
       setTimeout(() => { webContents.send = send }, 60_000)
     }
   })
-  await go.click()
+  await pressAgain(go)
   check('the dialog closes once it is there', await until(async () => (await dialog.count()) === 0, 120_000), await dialog.innerText().catch(() => ''))
   const tree = `${there}/.claude/worktrees/fix-login`
   check('the session is in a worktree there, in the same folder of it', await until(() => session().cwd === `${machine}${tree}/part`), JSON.stringify(session()))
@@ -455,7 +468,7 @@ try {
   await atRest()
   await until(() => fetchIt.isEnabled(), 90_000)
 
-  await fetchIt.click()
+  await pressAgain(fetchIt)
   check('once back, it says so', await until(async () => (await dialog.innerText()).includes('The chat is back on this computer'), 120_000), await dialog.innerText().catch(() => ''))
   check('and where the folder there still is', (await dialog.innerText()).includes(`${machine}${tree}`), await dialog.innerText())
   check('and that the one it once left here is too', (await dialog.innerText()).includes(`as it was\n${join(local, 'part')}`), await dialog.innerText())
