@@ -830,12 +830,12 @@ function removeNote(pid: number): void {
 /**
  * Says hello on a socket to the host and resolves with its answer, or null. What the host says after
  * it (a status that changed, a prompt an agent holds) can come in the same piece: it is put back,
- * and the socket waits for whoever goes on with it (see HostConnection).
+ * and the socket waits for whoever goes on with it (see HostConnection). `ms` null: for as long as it is connected.
  */
-function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromHost, { t: 'hello' }> | null> {
+function greet(socket: Socket, token: string, ms: number | null): Promise<Extract<FromHost, { t: 'hello' }> | null> {
   return new Promise((resolve) => {
     let got = ''
-    const stopWaiting = awakeTimeout(() => finish(null), ms)
+    const stopWaiting = ms === null ? () => {} : awakeTimeout(() => finish(null), ms)
     const finish = (answer: Extract<FromHost, { t: 'hello' }> | null) => {
       stopWaiting()
       socket.off('data', onData)
@@ -1003,16 +1003,23 @@ onCpuShare((share) => {
   if (connection && !connection.closed) connection.send({ t: 'cpu', ...share })
 })
 
-/** Connect only when the note names a live process that answers with the same PID. */
-async function connectToNotedHost(info: Partial<HostInfo>) {
+/** Connect only when the note names a live process that answers with the same PID. `reached`: told once something listens where the note says. */
+async function connectToNotedHost(info: Partial<HostInfo>, ms: number | null = HOST_FIND_MS, reached?: (pid: number) => void) {
   const { pid, pipe, token } = info
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 || !alive(pid) || typeof pipe !== 'string' || typeof token !== 'string') return null
   hideInLog(token)
-  const socket = connect(pipe)
-  const hello = await greet(socket, token, HOST_FIND_MS)
-  if (hello?.pid === pid) return { socket, hello }
-  socket.destroy()
-  return null
+  for (;;) {
+    let busy = false
+    const socket = connect(pipe)
+    socket.once('connect', () => reached?.(pid))
+    // Neither gone nor refused: it has more waiting to connect than it takes.
+    socket.once('error', (err: NodeJS.ErrnoException) => (busy = err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED'))
+    const hello = await greet(socket, token, ms)
+    if (hello?.pid === pid) return { socket, hello }
+    socket.destroy()
+    if (ms !== null || !busy || !alive(pid) || hostUnavailable) return null
+    await new Promise((done) => setTimeout(done, 1000))
+  }
 }
 
 /** A normal uninstall asks the host to end its sessions before removing the runtime it uses. */
@@ -1038,6 +1045,13 @@ export async function stopSessionHostForUninstall(folder: string, copies: string
     socket.destroy()
   }
 }
+
+/**
+ * The host found by its note that has not answered yet: it listens where only it does, so its process
+ * is its own. It is waited for however long that takes (a computer with much to do), as another one
+ * would run its sessions a second time; one that has stuck is ended by the person (see restartSessionHost).
+ */
+let notAnswering: HostProcess | null = null
 
 /**
  * The host's note, waited for as long as another program holds it: taken for gone, a host would run
@@ -1080,7 +1094,8 @@ async function findHost(): Promise<HostConnection | null> {
     return null
   }
   const pid = typeof info.pid === 'number' ? info.pid : 0
-  const answer = await connectToNotedHost(info)
+  const answer = await connectToNotedHost(info, null, () => (notAnswering = foundProcess(pid)))
+  notAnswering = null
   if (!answer) {
     removeNote(pid)
     return null
@@ -1517,6 +1532,14 @@ export function stopSessionHostAndWait(ms: number): Promise<void> {
  * terminals run in this process, with no host to restart. Not to be asked again while it goes.
  */
 export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) => void): Promise<string[] | null> {
+  // One found that does not answer is ended; what waited for it goes on by itself, on a new one.
+  if (notAnswering) {
+    console.warn('The session host did not answer, and was ended from the app')
+    notAnswering.kill()
+    await connecting?.catch(() => null)
+    beforeEnd([])
+    return []
+  }
   // One starting is let finish first: it is the one ended.
   await connecting?.catch(() => null)
   if (hostUnavailable) return null
@@ -1550,7 +1573,7 @@ export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) 
 
 /** Stops the host and waits for it to end (see stopSessionHostAndWait), leaving the app free to start another. */
 function endHost(ms: number): Promise<void> {
-  const proc = hostProcess ?? lastHost
+  const proc = hostProcess ?? lastHost ?? notAnswering
   const asked = connection && !connection.closed ? connection : null
   connection = null
   hostProcess = null

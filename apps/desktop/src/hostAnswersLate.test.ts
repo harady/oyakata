@@ -1,0 +1,81 @@
+// A session host left running that is slow to answer is waited for, not taken for gone; and one that has
+// stuck can be ended (src/main/sessionHost.ts). The host is a small program of its own.
+
+import assert from 'node:assert/strict'
+import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, test } from 'node:test'
+import ts from 'typescript'
+import { hostPipePath } from './main/hostFiles.ts'
+import { loadAsBuilt } from './mainImports.ts'
+
+const dir = mkdtempSync(join(tmpdir(), 'oyakata-late-'))
+const programs: ChildProcess[] = []
+after(() => {
+  for (const p of programs) p.kill()
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+})
+loadAsBuilt({
+  electron: "export const app = { getPath: () => '', getVersion: () => '0', isPackaged: false, on() {} }; export const BrowserWindow = {}",
+  'node-pty': 'export const spawn = () => {}',
+})
+// Its classes take their fields as parameters, which is more than leaving the types out.
+registerHooks({
+  load(url, context, next) {
+    if (!url.endsWith('/main/sessionHost.ts')) return next(url, context)
+    const { outputText } = ts.transpileModule(readFileSync(new URL(url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } })
+    return { format: 'module', source: outputText, shortCircuit: true }
+  },
+})
+const { initSessionHost, leaveSessionHost, prepareSessionHost, restartSessionHost } = await import('./main/sessionHost.ts')
+const { HOST_PROTOCOL } = await import('./shared/hostProtocol.ts')
+
+const script = join(dir, 'host.mjs')
+writeFileSync(script, `import { createServer } from 'node:net'
+const [pipe, ms] = process.argv.slice(2)
+createServer((socket) => {
+  socket.on('error', () => {})
+  if (Number(ms)) socket.once('data', () => setTimeout(() => socket.write(JSON.stringify({ t: 'hello', pid: process.pid, protocol: ${HOST_PROTOCOL}, terminals: [{ id: 's_1', pid: 7 }], keepsStatus: true, reads: true, fingerprint: '' }) + '\\n'), Number(ms)))
+}).listen(pipe, () => console.log('ready'))
+`)
+
+/** A host left running that answers after `ms`, or never (0). */
+async function left(name: string, ms: number): Promise<{ p: ChildProcess; note: string }> {
+  const data = join(dir, name)
+  mkdirSync(data)
+  const pipe = hostPipePath(`oyakata-late-${process.pid}-${name}`, data)
+  const p = spawn(process.execPath, [script, pipe, String(ms)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+  programs.push(p)
+  await new Promise((done) => p.stdout!.once('data', done))
+  const note = join(data, 'session-host.json')
+  writeFileSync(note, JSON.stringify({ pid: p.pid, pipe, protocol: HOST_PROTOCOL, token: 'a'.repeat(64) }))
+  // No script to start another one with.
+  initSessionHost({ dataDir: data, script: join(dir, 'none.js'), runtime: null, home: '', ptyDir: dir, linkRuntime: false, installed: false })
+  return { p, note }
+}
+const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+
+test('one that answers late is taken up', async () => {
+  const { p } = await left('late', 5000)
+  assert.deepEqual(await prepareSessionHost(), ['s_1'])
+  p.kill()
+  await wait(500)
+})
+
+test('one that never answers is waited for until it goes, or the person ends it', async () => {
+  const { p, note } = await left('stuck', 0)
+  let settled = false
+  const found = prepareSessionHost().finally(() => (settled = true))
+  await wait(4500)
+  assert.equal(settled, false)
+  assert.equal(p.exitCode ?? p.signalCode, null, 'it is left running')
+  const ended = new Promise((done) => p.once('exit', done))
+  let told: string[] | null = null
+  assert.deepEqual(await restartSessionHost(1000, (ids) => (told = ids)), [])
+  await ended
+  assert.deepEqual([await found, told, existsSync(note)], [[], [], false])
+  await leaveSessionHost(null)
+})
