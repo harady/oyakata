@@ -130,6 +130,7 @@ try {
         const left = box('.s-title').width + status.width - (word.width + 28)
         return { title: box('.s-title').width, left, over: e.scrollWidth - e.clientWidth, number: box('.s-pr-number').width > 1, words: word.right <= end + 0.6 ? 'whole' : word.left >= end ? 'gone' : 'cut' }
       })
+      if (width === 240 && words === 'Needs you') await captureWindow(app, join(shotsDir, 'auto-fix-shows-needs-you.png'))
     }
     const all = Object.values(found)
     // Some fonts of Linux are so wide that the words do not fit at 240px: there they may go, only when they do not fit.
