@@ -34,6 +34,7 @@ import {
   claudeContextUsageLine,
   compactsBeforeMail,
   claudeStreamLiveChange,
+  claudeChangeRefused,
   claudeStreamLiveChangeLines,
   claudeStreamPlan,
   createInitialState,
@@ -367,6 +368,20 @@ test('gives the status events the hooks leave out', () => {
   assert.equal(status(TEXT_DELTA), null)
   assert.equal(nextStatus('working', { kind: 'hook', hook: status(RESULT_INTERRUPTED)! }), 'waiting')
   assert.equal(nextStatus('working', { kind: 'hook', hook: status(ASK)! }), 'needs-approval')
+})
+
+test('a model or a mode its settings refuse is told apart from other failures', () => {
+  // As Claude Code 2.1.358 says them, with `availableModels` and `disableAutoMode`.
+  const error = 'Model "opus" is restricted by your organization\'s settings. Using claude-opus-5-6 instead.'
+  const refused = { kind: 'option-refused', vendor: 'claude', option: 'model', asked: 'opus', used: 'claude-opus-5-6' }
+  assert.deepEqual(claudeChangeRefused({ model: 'opus' }, error), refused)
+  assert.deepEqual(one(JSON.stringify({ type: 'system', subtype: 'informational', content: error, level: 'warning', model_restriction: { requested_model: 'opus', effective_model: 'claude-opus-5-6', at: 'switch' } })), refused)
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'system', subtype: 'informational', content: 'Something else' })), [])
+  for (const [asked, said] of [['auto', 'Cannot set permission mode to auto: auto mode disabled by settings'], ['bypassPermissions', 'Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration']] as const) {
+    assert.deepEqual(claudeChangeRefused({ permission: asked }, said), { kind: 'option-refused', vendor: 'claude', option: 'permission', asked, own: true })
+  }
+  assert.equal(claudeChangeRefused({ permission: 'auto' }, 'Failed'), null)
+  assert.equal(claudeChangeRefused({ model: 'opus' }, undefined), null)
 })
 
 test('splits output into lines across chunks', () => {

@@ -193,6 +193,7 @@ export function codexServerStarted(
 ): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const approvalIds = new Map<string | number, string>()
+  let refusedSaid = false
   const s: CodexSession = {
     p,
     adopted: start === null,
@@ -539,6 +540,13 @@ export function codexServerStarted(
             })
             break
           }
+          case 'permission-refused':
+            // Said of its own settings too, when nothing was chosen here.
+            if (!refusedSaid && start?.options?.permission) {
+              refusedSaid = true
+              page('stream:event', sessionId, { kind: 'option-refused', vendor: 'codex', option: 'permission', asked: start.options.permission } satisfies ClaudeStreamEvent)
+            }
+            break
           case 'request-resolved': {
             const id = approvalIds.get(event.rpcId)
             if (id) dropApproval(id)

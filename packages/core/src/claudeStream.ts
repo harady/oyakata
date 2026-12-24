@@ -60,6 +60,11 @@ export type ClaudeStreamEvent =
   | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
   /** The app allowed what Codex asked in the turn under way, as full access was chosen in it; off as the next turn starts. */
   | { kind: 'codex-allowed'; on: boolean }
+  /**
+   * A model or permission mode that was chosen is not allowed: by the organization's settings, or
+   * by settings that may be the person's `own`. `used`: the model that takes its place.
+   */
+  | { kind: 'option-refused'; vendor: 'claude' | 'codex'; option: 'model' | 'permission'; asked: string; used?: string; own?: true }
   /** The next message Claude Code predicts the person will send, offered after a turn. */
   | { kind: 'prompt-suggestion'; text: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
@@ -144,6 +149,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     case 'system':
       if (o.subtype === 'compact_boundary') return compactedEvent(o)
       if (o.subtype === 'api_retry') return retryingEvent(o)
+      if (o.subtype === 'informational') return modelRefused(o.model_restriction)
       return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
       return o.parent_tool_use_id ? [] : streamEvent(o.event)
@@ -170,6 +176,26 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
     default:
       return []
   }
+}
+
+/** A model the organization's settings do not allow, as Claude Code says it (checked with 2.1.358). */
+function modelRefused(r: unknown): ClaudeStreamEvent[] {
+  const asked = isRecord(r) ? str(r.requested_model) : undefined
+  const used = isRecord(r) ? str(r.effective_model) : undefined
+  return asked ? [{ kind: 'option-refused', vendor: 'claude', option: 'model', asked, ...(used ? { used } : {}) }] : []
+}
+
+/**
+ * Why Claude Code did not take a change, when settings are why (checked with 2.1.358: "Model "opus"
+ * is restricted by your organization's settings. Using claude-opus-5-6 instead.", "Cannot set
+ * permission mode to auto: auto mode disabled by settings").
+ */
+export function claudeChangeRefused(change: { model: string } | { permission: string }, error: string | undefined): Extract<ClaudeStreamEvent, { kind: 'option-refused' }> | null {
+  if (!error) return null
+  if ('permission' in change) return /disabled by settings/i.test(error) ? { kind: 'option-refused', vendor: 'claude', option: 'permission', asked: change.permission, own: true } : null
+  if (!/restricted by your organization/i.test(error)) return null
+  const used = /\bUsing (\S+) instead/.exec(error)?.[1]
+  return { kind: 'option-refused', vendor: 'claude', option: 'model', asked: change.model, ...(used ? { used } : {}) }
 }
 
 /** Whether a user line hands the turn's own tool results back (not a subagent's). */
