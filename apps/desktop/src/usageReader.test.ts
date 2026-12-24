@@ -103,9 +103,9 @@ test('a copied conversation counts only what was said in it, while the first one
     // Deleted once it was counted: its count stays, and the copies do not add to it.
     rmSync(first)
     assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
-    // Deleted before it was: what a copy holds of it is counted, not lost.
+    // Deleted before it was: what the copies hold of it is counted, not lost, and once.
     const later = await readAll(h, emptyUsageCache())
-    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(later, s)), [undefined, 23, 14])
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(later, s)), [undefined, 23, 4])
     tidyUsageCache(later, NOW + USAGE_KEEP_MS + 24 * 3_600_000)
     assert.ok(Object.values(later.records).every((r) => !r.copied))
   } finally {
