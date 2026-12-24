@@ -351,6 +351,8 @@ export function commitEverything(folder: unknown, message: unknown, paths: reado
   })
 }
 
+const NO_IDENTITY = 'Git does not know your name and email yet. Set user.name and user.email in Git, then commit again.'
+
 async function commitIndex(repo: Repo, message: string, amend: boolean, timeout = LONG_WRITE_MS): Promise<PublishResult> {
   // Keep the configured hooks and pass no paths, so unstaged edits stay outside the commit.
   const args = ['commit', ...(amend ? ['--amend'] : [])]
@@ -364,6 +366,8 @@ async function commitIndex(repo: Repo, message: string, amend: boolean, timeout 
   if (result.stopped) return afterStoppedCommit(repo, before)
   // A hook may write its reason to either stream, and a long one is read from its end.
   const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
+  // Asked of Git itself: what it said of the commit is in the person's language.
+  if (detail && !(await gitIn(repo, ['var', 'GIT_AUTHOR_IDENT'], 10_000)).ok) return { ...failed(NO_IDENTITY), detail }
   return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
 }
 
