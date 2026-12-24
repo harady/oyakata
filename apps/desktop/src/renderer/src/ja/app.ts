@@ -15,7 +15,7 @@ export const app: Readonly<Record<string, string>> = {
   'Merge pull request…': 'プルリクエストをマージ…',
   'Request review…': 'レビューを頼む…',
   'Auto-fix': '自動で直す',
-  'Its agent answers failing checks and new review comments by itself, when it is waiting': '失敗したチェックと新しいレビューコメントに、待っているエージェントが自分で答える',
+  'Its agent answers failing checks, conflicts with the base branch and new review comments by itself, when it is waiting': '失敗したチェック・元のブランチとの競合・新しいレビューコメントに、待っているエージェントが自分で答える',
   'GitHub issues…': 'GitHub Issue…',
   'Pull requests…': 'プルリクエスト…',
   'Drag to resize': 'ドラッグしてサイズを変更',

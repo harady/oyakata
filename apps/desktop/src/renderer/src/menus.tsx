@@ -340,7 +340,7 @@ export function SessionRowMenu(props: {
               <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', worktree.root, worktree.branch, pullRequest))} />
               <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', worktree.root, worktree.branch, pullRequest))} />
               {props.autoFix && <MenuItem toggle checked={props.autoFix.on} label={t('Auto-fix')}
-                detail={t('Its agent answers failing checks and new review comments by itself, when it is waiting')} onPick={pick(props.autoFix.toggle)} />}
+                detail={t('Its agent answers failing checks, conflicts with the base branch and new review comments by itself, when it is waiting')} onPick={pick(props.autoFix.toggle)} />}
             </>}
             {pullRequest.state !== 'merged' && <MenuItem
               label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
