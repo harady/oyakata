@@ -140,6 +140,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Open a workbench in its own window, or drag a single tab out. Closing a detached tab's window puts the tab back.
 - Drag workbenches into your preferred order or sort by name or last use.
 - Put a workbench to sleep to stop its sessions and keep their conversations. Sessions shared with another awake workbench keep running.
+- Make a new workbench [in the same shape](workbenches.md#make-another-in-the-same-shape) as another: the same panes, with each folder and agent chosen for a new conversation.
 - Archive a workbench when its job is done, and find it by its name and day under **Archived**. Restored, it comes back with its sessions, panes and tabs [as you left them](workbenches.md#archive).
 - Move a workbench behind **Show more** to tidy the list while its sessions keep running. The row there shows how many replies or approvals wait.
 - Gather workbenches under headings: right-click one and choose **Move to group**, or drag it onto a heading. Fold a heading to see how many it holds and how many wait for you; the one a window shows stays visible.
