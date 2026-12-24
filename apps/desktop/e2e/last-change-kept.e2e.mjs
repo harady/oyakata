@@ -53,7 +53,7 @@ const showAndReload = async (page, title) => {
   const clicked = page.evaluate((name) => {
     const row = [...document.querySelectorAll('.sidebar .session .s-title')].find((e) => e.textContent.trim() === name)
     row.click()
-  }, title)
+  }, title).catch(() => {}) // its answer goes with the page
   await Promise.all([clicked, page.reload()])
 }
 
