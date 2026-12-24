@@ -1,0 +1,45 @@
+name: New session steps
+# Times opening a new terminal session, old and new version in turn on the same computer.
+# Also says the longest time the page, the main process and the check itself stood still meanwhile,
+# to tell a slow computer from a slow app, and which of the main process's steps took 50 ms or more.
+on:
+  push:
+    branches: [trial/new-session-stages]
+permissions:
+  contents: read
+jobs:
+  time:
+    name: ${{ matrix.pair }} ${{ matrix.computer }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        pair: [versions]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: d6ed9c6ab4edaf7760bed64571d551368b053a9b, path: old, persist-credentials: false }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: "${{ matrix.pair == 'same' && 'd6ed9c6ab4edaf7760bed64571d551368b053a9b' || '6bb85102cb2cb885da28a1245387cf57180e3f61' }}", path: new, persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with: { package_json_file: new/package.json }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 22 }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { path: here, persist-credentials: false }
+      - run: |
+          cp new/apps/desktop/e2e/perf.mjs perf.mjs
+          for t in old new; do
+            (cd $t && git rev-parse HEAD)
+            node here/.github/new-session-stages/edit.mjs $t perf.mjs
+            (cd $t && pnpm install --frozen-lockfile >/dev/null && cd apps/desktop && node -e "require('electron')" && cd ../.. && OYAKATA_E2E_TURN=0 pnpm build >/dev/null)
+          done
+      - run: |
+          for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+            order="old new"; [ $(( (i + ${{ matrix.computer }}) % 2 )) = 0 ] && order="new old"
+            for t in $order; do echo "$t $( (cd $t/apps/desktop && OYAKATA_E2E_TURN=0 node e2e/perf.mjs --sample 2>&1) | grep -E 'NEWSESSION|Error' | head -2 | tr '\n' ' ')"; done
+          done
