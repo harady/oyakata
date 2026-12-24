@@ -643,6 +643,8 @@ export interface StatusLineRelay {
   userScript: string | null
   /** The `statusLine` entry for the session's settings file. */
   statusLine: ClaudeStatusLine
+  /** Given `files.config`: what to write there (readable by its user only), the address curl reads. */
+  config?: string
 }
 
 /**
@@ -655,7 +657,7 @@ export interface StatusLineRelay {
 export function claudeStatusLineRelay(
   endpoint: string,
   user: ClaudeStatusLine | null,
-  files: { script: string; userScript: string },
+  files: { script: string; userScript: string; config?: string },
 ): StatusLineRelay | null {
   if (!/^http:\/\/127\.0\.0\.1:\d+\/[\w/?=&.%-]*$/.test(endpoint)) return null
   const lines = ['#!/bin/sh', '# Written by Oyakata for one session; removed when the session ends.', 'payload=$(cat)']
@@ -667,7 +669,8 @@ export function claudeStatusLineRelay(
     // The body is read from a file, not a pipe: a pipe whose writer is gone can leave curl waiting on its input for ever, past -m.
     `body=$(mktemp 2>/dev/null) || exit 0`,
     `printf '%s' "$payload" > "$body"`,
-    `curl -s --connect-timeout 1 -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- '${endpoint}' < "$body" >/dev/null 2>&1`,
+    // Given a config file, curl reads the address from there.
+    `curl -s --connect-timeout 1 -m 2 -o /dev/null -X POST -H 'Content-Type: application/json' --data-binary @- ${files.config ? `-K ${shWord(files.config)}` : `'${endpoint}'`} < "$body" >/dev/null 2>&1`,
     `rm -f "$body"`,
     'exit 0',
     '',
@@ -677,5 +680,6 @@ export function claudeStatusLineRelay(
     script: lines.join('\n'),
     userScript: user ? `${user.command}\n` : null,
     statusLine: { ...rest, type: 'command', command: `sh ${shWord(files.script)}` },
+    ...(files.config ? { config: `url = "${endpoint}"\n` } : {}),
   }
 }

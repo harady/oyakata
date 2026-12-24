@@ -140,6 +140,7 @@ import {
   permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
+  takeBackPermission,
   rememberPickedPermission,
   setSessionView,
   type SessionView,
@@ -186,6 +187,10 @@ import {
   pruneDrafts,
   recentFolders,
   recentFoldersHere,
+  mainFoldersThere,
+  toldPermission,
+  launchToStart,
+  unattendedDefaults,
   updateDraft,
   followUpsOf,
   sendsWithModifierEnter,
@@ -208,6 +213,7 @@ import {
   type Workbench,
   type SessionStatus,
   type VendorId,
+  statusWithReply,
   yourTurnItems,
   botWorkShown,
   vendorAccounts,
@@ -1427,6 +1433,17 @@ export function App() {
     sessionsById,
     folders,
     scheduledFolders: recentFoldersHere(state.sessions),
+    scheduledFoldersThere: mainFoldersThere(state.sessions),
+    toldThere: (vendor: VendorId, folder: string) => toldPermission(vendor, launchToStart(state.settings, vendor, unattendedDefaults(state.settings, vendor, folder), undefined))?.permission,
+    // The same as onDraftTerminal, beside a page that is no session's.
+    onPageTerminal: async (paneId: string, title: string, line: string) => {
+      const id = newId('s')
+      const cwd = await window.oyakata.homeFolder()
+      const shell: Session = { id, vendor: 'shell', cwd, title, createdAt: Date.now(), setup: true }
+      update((s) => updateLayout({ ...s, sessions: [...s.sessions, shell] }, s.activeWorkbenchId, (layout) => setPaneSession(layout, paneId, id)))
+      terminals.typeWhenReady(id, line)
+      setTimeout(() => terminals.focusSession(id), 0)
+    },
     onNewHere: (paneId: string) => openNew({ paneId }),
     onNewLike: (paneId: string, s: Session) => openNew({ paneId, cwd: s.cwd || undefined, vendor: s.vendor }),
     onAskAgent: (s: Session, message: string) => draftForAgent(s, message),
@@ -1705,10 +1722,12 @@ export function App() {
     botNameOf: (session: Session) => bots.find((b) => b.homeSessionId === session.id ||
       projectKey(b.folder, window.oyakata.platform) === projectKey(session.cwd, window.oyakata.platform))?.name,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
+      // A Codex chat takes them with its next turn: starting it again would end the turn under way.
+      const nextTurn = restart && usesCodexAppServer(session) ? codexTurnOverrides(session.launch, launch) : null
       update((s) => {
         const applied = setLaunchOptions(s, session.id, launch, permissionChosen)
         // Picked by a person here: the next new session in this folder offers it again.
-        return permissionChosen ? rememberPickedPermission(applied, session.id) : applied
+        return permissionChosen && !nextTurn ? rememberPickedPermission(applied, session.id) : applied
       })
       const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)
       // Deleted while its options were open.
@@ -1728,10 +1747,12 @@ export function App() {
         })
         return
       }
-      // A Codex chat takes them with its next turn: starting it again would end the turn under way.
-      const nextTurn = restart && usesCodexAppServer(session) ? codexTurnOverrides(session.launch, launch) : null
       if (nextTurn) {
-        void window.oyakata.codexSetTurnOptions(session.id, nextTurn).then((ok) => !ok && terminals.restart(next))
+        void window.oyakata.codexSetTurnOptions(session.id, nextTurn).then((reply) => {
+          if (reply === 'refused') return update((s) => takeBackPermission(s, session, launch.permission))
+          if (permissionChosen) update((s) => rememberPickedPermission(s, session.id))
+          if (!reply) terminals.restart(next)
+        })
         return
       }
       // A chat over ACP takes what its agent can as it runs (Antigravity's model, effort and modes);
@@ -1770,7 +1791,13 @@ export function App() {
   }
   // A bot's work conversation is the bot's: the person's turn only when it asks their permission.
   const botWork = new Set(bots.flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
-  const listedStatusOf = (id: string) => statusWithCard(scheduleAsks, id, paneProps.statusOf(id))
+  const unreadReplies = state.sessions.filter((s) => s.unread && s.personReply)
+  const listedStatusOf = (id: string) => {
+    const status = paneProps.statusOf(id)
+    const replied = unreadReplies.find((s) => s.id === id)
+    return statusWithCard(scheduleAsks, id, replied ? statusWithReply(replied, status, state.workbenches) : status)
+  }
+  const shownOtherwise = [...unreadReplies.map((s) => s.id), ...scheduleAsks.map((a) => a.sessionId)]
   const turns = yourTurnItems(state, listedStatusOf).filter((item) => answered.get(item.session.id) !== item.since && (!botWork.has(item.session.id) || botWorkShown(item.status)))
   // Items' questions wait for the person too, in the same box, and the items done for them.
   // And the bots paused as their wakes failed, until resumed or kept paused there.
@@ -1785,7 +1812,8 @@ export function App() {
   showSessionRef.current = (id, highlight = false) => {
     // A notification about an item's question names no session: it opens Your turn, where the question is.
     if (id.startsWith('item:')) return setOverlay('turn')
-    // One about scheduled tasks that did not run opens those.
+    // One about scheduled tasks that did not run opens those; about one that waits, that one.
+    if (id.startsWith('scheduled:task:')) return openScheduled(id.slice('scheduled:task:'.length))
     if (id.startsWith('scheduled:')) return openScheduled()
     // A folder the app was opened with: its New session page. Nothing starts there by itself.
     if (id.startsWith('folder:')) return openNew({ cwd: id.slice('folder:'.length), apart: true })
@@ -2248,7 +2276,7 @@ export function App() {
         <ErrorBoundary place="sidebar">
           <Sidebar
             state={state}
-            statuses={scheduleAsks.length ? { ...statuses, ...Object.fromEntries(scheduleAsks.map((a) => [a.sessionId, listedStatusOf(a.sessionId)])) } : statuses}
+            statuses={shownOtherwise.length ? { ...statuses, ...Object.fromEntries(shownOtherwise.map((id) => [id, listedStatusOf(id)])) } : statuses}
             worktreeAttempts={worktreeAttempts}
             onShowDraft={(id) => showSessionRef.current(id)}
             elsewhere={elsewhere}

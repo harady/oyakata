@@ -98,8 +98,8 @@ export interface PullRequestsApi {
   /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
   pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
   changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed'): Promise<PullRequestStateReply>
-  /** The branch's pull request as it stands for merging (read when the person opens the merge). */
-  pullRequestMergeView(root: string, branch: string, confirmedUrl: string): Promise<PullRequestMergeView>
+  /** The branch's pull request as it stands for merging (read when the person opens the merge, and `settled` as they press to merge). */
+  pullRequestMergeView(root: string, branch: string, confirmedUrl: string, settled?: boolean): Promise<PullRequestMergeView>
   /** Merges the branch's pull request, only if its head is still the commit the person saw. The branch is kept. */
   mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string): Promise<PullRequestStateReply>
   /**

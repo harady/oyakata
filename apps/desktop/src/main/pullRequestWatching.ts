@@ -2,9 +2,10 @@
 // stopped as the app quits. A watch wakes its bot through the bot's inbox, as a scheduled task does.
 
 import { conflictsMessage, reviewCommentsMessage } from '@oyakata/core'
-import { PullRequestWatches, sessionOfWatcher, taskOfWatcher } from './pullRequestWatches.ts'
+import { PullRequestWatches, sessionOfWatcher, taskOfWatcher, type WaitingTask } from './pullRequestWatches.ts'
 import { repositoryToAgree } from './farRepositories'
 import { fixChecksTextOf, knownPullRequest, readWatchedPullRequests } from './pullRequests'
+import { repositoryRoot } from './worktrees'
 import type { RepositoryToAgree } from '../shared/api/pullRequests'
 
 let watching: PullRequestWatches | null = null
@@ -12,8 +13,10 @@ let watching: PullRequestWatches | null = null
 /** What a scheduled task does for a pull request it waits for. */
 export interface TaskWatching {
   exists: (taskId: string) => boolean
-  /** Runs the task for the news; false when it cannot run now (it is told again at the next look). */
-  wake: (taskId: string, text: string) => boolean | Promise<boolean>
+  /** The tasks in folders here that wait for a pull request. */
+  waiting: () => WaitingTask[]
+  /** Runs the task for the news; false when it cannot run now (it is told again at the next look, unless this is the `last` it is told). */
+  wake: (taskId: string, text: string, last?: boolean) => boolean | Promise<boolean>
   /** The watch is over: the task waits for it no more. */
   ended: (taskId: string) => void
 }
@@ -85,6 +88,9 @@ export function autoFixOn(sessionId: string, root: string, number: number): bool
   return true
 }
 
+/** Looks at the watched pull requests now, or right after the look going on: news held for a task can be told. */
+export const lookAtPullRequestsSoon = (): void => watching?.lookSoon()
+
 /** Auto-fix off for a session; true when it was on. */
 export function autoFixOff(sessionId: string): boolean {
   questions.delete(sessionId)
@@ -102,9 +108,9 @@ export function startPullRequestWatches(file: string, botExists: (botId: string)
     now: Date.now,
     online,
     read: readWatchedPullRequests,
-    wake: (by, text) => {
+    wake: (by, text, last) => {
       const task = taskOfWatcher(by)
-      return task ? tasks.wake(task, text) : tell(by, text)
+      return task ? tasks.wake(task, text, last) : tell(by, text)
     },
     ended: (watch) => {
       const task = taskOfWatcher(watch.by)
@@ -137,6 +143,7 @@ export function startPullRequestWatches(file: string, botExists: (botId: string)
     // A session is looked for when it is looked at (the app does not know its sessions yet).
     return sessionOfWatcher(by) ? true : task ? tasks.exists(task) : botExists(by)
   })
+  void watching.watchTasksAgain(tasks.waiting, repositoryRoot)
 }
 
 /** The watches, once started. */

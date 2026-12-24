@@ -39,7 +39,7 @@ export interface BotsApi {
    * Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), and
    * bots' wakes (what came in, for their work conversations: see startBotWork), taken once.
    */
-  scheduledStarts(): Promise<({ n: number; task: ScheduledTask } | { n: number; bot: BotWorkStart })[]>
+  scheduledStarts(): Promise<({ n: number; task: ScheduledTask; replacedSeen?: number } | { n: number; bot: BotWorkStart })[]>
   /**
    * One of them started (or why not); for a bot's wake, whether what it was given went, or that the
    * work conversation to be replaced is in use, so nothing was changed (`inUse`).
@@ -55,8 +55,8 @@ export interface BotsApi {
   /** Null once it is done; else what keeps the task from being made: its name is taken, or it could not be saved. */
   answerScheduleHere(id: string, yes: boolean): Promise<string | null>
   onScheduleHereChanged(listener: () => void): () => void
-  /** The scheduled tasks and their latest runs. */
-  scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>
+  /** The scheduled tasks and their latest runs; `apart`: those with a run that waits for its machine to be reached, and when it was due. */
+  scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]>; apart: Record<string, number> }>
   /** The items (see main/items.ts), and each change to them. */
   items(): Promise<Item[]>
   onItemsChanged(listener: (items: Item[]) => void): () => void

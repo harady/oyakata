@@ -51,8 +51,15 @@ async function credentialOf(root: string, number: number, stand: LandFixture | u
 /** Whether a pull request of this repository is being changed now. */
 export const pullRequestChanging = (root: string): boolean => changing.has(root)
 
-/** The branch's pull request as it stands for merging: the ways its repository allows, and what is in the way. */
-export async function pullRequestMergeView(root: unknown, branch: unknown, confirmedUrl: unknown): Promise<PullRequestMergeView> {
+/** How often GitHub is asked again while it works out whether a pull request can be merged. */
+const CHECKING_LOOKS = 2
+
+/**
+ * The branch's pull request as it stands for merging: the ways its repository allows, and what is in the way.
+ * `settled`: about to be merged. Being asked can be what makes GitHub work out anew whether it can be
+ * (its base branch moved, say), which takes a moment: then it is asked again.
+ */
+export async function pullRequestMergeView(root: unknown, branch: unknown, confirmedUrl: unknown, settled = false): Promise<PullRequestMergeView> {
   try {
     const target = await shownPullRequest(root, branch, confirmedUrl)
     if (!target) return { ok: false, error: CHANGED }
@@ -65,7 +72,14 @@ export async function pullRequestMergeView(root: unknown, branch: unknown, confi
     if (!pull.ok) return pull
     if (!login.ok) return login
     // Without the repository's settings every way is offered, and GitHub refuses one it does not allow.
-    const merge = pullRequestToMerge(pull.value, repo.ok ? repo.value : null, target.pr.number)
+    const settings = repo.ok ? repo.value : null
+    let merge = pullRequestToMerge(pull.value, settings, target.pr.number)
+    for (let looks = 0; settled && merge?.blocker === 'checking' && looks < CHECKING_LOOKS; looks++) {
+      await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+      const now = stand ? { ok: true as const, value: landFixture()?.pull } : await ghRead(target.root, target.pull)
+      if (!now.ok) return now
+      merge = pullRequestToMerge(now.value, settings, target.pr.number)
+    }
     if (merge?.merged && target.pr.state !== 'merged') found.set(target.root, { ...found.get(target.root), [target.branch]: { ...target.pr, state: 'merged' } })
     return merge ? { ok: true, merge, login: login.login } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } catch {

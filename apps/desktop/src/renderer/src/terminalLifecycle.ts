@@ -52,7 +52,7 @@ import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { heldOf, keepFirstMessage, noteQueueState, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addToChatDraft } from './chatDraft'
 import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
@@ -78,6 +78,8 @@ const clearedListeners = new Set<(sessionId: string) => void>()
 let wired = false
 
 function queueTurnEnded(id: string, failed: boolean): void {
+  // The turn it was stopped in: one begun since has taken the pause away.
+  if (queuePause(id) === 'stopped') return
   const changed = noteQueueState(id, failed ? 'failed' : undefined)
   // Esc can report idle before the result or cancellation hook. A hidden chat will
   // have no render or further status change to release its queue.
@@ -354,6 +356,14 @@ async function reconnectFirst(session: Session, e: Entry): Promise<void> {
   if (got === 'ended' && entries.get(session.id) === e) restart(session)
 }
 
+/** Which machine the next start of a session is for (see SpawnRequest.replacedSeen). */
+const seenReplaced = new Map<string, number>()
+function machineSeen(sessionId: string): { replacedSeen?: number } {
+  const replacedSeen = seenReplaced.get(sessionId)
+  seenReplaced.delete(sessionId)
+  return replacedSeen === undefined ? {} : { replacedSeen }
+}
+
 /** The terminals that say they wait for the session host: the line goes once it has started. */
 const saysSlow = new Set<Drawing>()
 
@@ -431,6 +441,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       // The mark may be long gone from what is drawn again: ask the app, which has kept it.
       if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
+      // What it said of itself before this page was there (loaded again, or another window's) is not said again: the app kept it.
+      void window.oyakata.readAgentInfo(session.id).then((info) => info && entries.get(session.id) === e && !e.agentEnded && mergeInfo(session.id, info), () => {})
       if (session.vendor === 'shell') takenUp.set(session.id, null)
       // The agent does not wait: only its setup's own terminal is gone on with.
       else if (session.worktree) void mayStart(session)
@@ -512,6 +524,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
     ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
     ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
+    ...machineSeen(session.id),
     takenVendorSessionIds: knownVendorSessions()
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
@@ -596,7 +609,7 @@ function untilAtWork(session: Session, then: () => void): void {
  * trusted, say): it goes as it would have. Started again since (`anew`), it is given back to the
  * person to send: in the chat's message box, or in the agent's own.
  */
-function takeFirstMessage(id: string, m: QueuedMessage, anew: boolean): void {
+function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'file' | false): void {
   const chat = sessionsSource().find((s) => s.id === id)?.view === 'chat'
   const attachments = m.attachments ?? []
   if (anew && (chat || entries.get(id)?.stream)) {
@@ -604,7 +617,7 @@ function takeFirstMessage(id: string, m: QueuedMessage, anew: boolean): void {
     // The chat shows it as not delivered, to put back in the box.
     if (restoredSentCards(id).some((c) => c.text === m.text)) return
     addToChatDraft(id, chatPastes(m.vendor, m.text, attachments).join('\n'))
-    firstMessageNotSent(id, m.text)
+    firstMessageNotSent(id, m.text, anew === 'closed')
     return
   }
   sendWhenReady(id, m.text, undefined, { vendor: m.vendor, attachments, source: 'composer' }, undefined, Infinity, anew ? 'box' : 'send')
@@ -664,6 +677,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     freshStart: !plan.resumed,
     folderTrusted: saidTrusted(session.cwd),
     ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
+    ...machineSeen(session.id),
   })
   if (res.ok) {
     // Kept only once it started: a start refused (the folder is not trusted yet, say) leaves no
@@ -860,9 +874,11 @@ export function openTerminalWindow(session: Session): void {
 /**
  * Starts a session that is not shown (a tab behind another), in the hidden pool, so it runs
  * and takes its first message at once. Also prepares a released view for a background action.
+ * `replacedSeen`: see SpawnRequest, for this start of it only.
  */
-export function startHidden(session: Session): void {
+export function startHidden(session: Session, replacedSeen?: number): void {
   const e = ensure(session)
+  if (replacedSeen !== undefined && e.status === 'not-started' && !e.starting) seenReplaced.set(session.id, replacedSeen)
   const d = openHiddenDrawing(session, e)
   restoreDrawing(session.id, e, d)
   if (held.has(session.id)) heldStarts.set(session.id, session)
@@ -1370,7 +1386,7 @@ function forgetTerminal(sessionId: string): void {
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
   forgetUsageLimit(sessionId, false)
-  if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
+  pauseStopped(sessionId)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {

@@ -30,16 +30,31 @@ export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | 
   if (paused.get(sessionId) === state) return false
   // Whatever its turns come to, only the person can say what to do without the file.
   if (paused.get(sessionId) === 'files' && heldOf(sessionId).length) return false
+  // What is still heard of the turn it was stopped in changes nothing.
+  if (paused.get(sessionId) === 'stopped' && state && heldOf(sessionId).length) return false
   if (state) paused.set(sessionId, state)
   else paused.delete(sessionId)
-  if (state === 'failed') {
-    firstOnlyUntil.delete(sessionId)
-    byHandUntil.delete(sessionId)
-    afterFirst.delete(sessionId)
-  }
+  if (state === 'failed') forgetHandingOver(sessionId)
   if (heldOf(sessionId).length) keepBeside(sessionId)
   listeners.tell()
   return true
+}
+
+/** What was to go at the end of its turn, and how, goes no more. */
+function forgetHandingOver(sessionId: string): void {
+  firstOnlyUntil.delete(sessionId)
+  byHandUntil.delete(sessionId)
+  afterFirst.delete(sessionId)
+}
+
+/** The session is stopped (archived, say): brought back, it is not sent what was written for the turn that ended with it. */
+export function pauseStopped(sessionId: string): void {
+  if (!heldOf(sessionId).length) return void noteQueueState(sessionId, undefined)
+  if (paused.get(sessionId) === 'files') return
+  paused.set(sessionId, 'stopped')
+  forgetHandingOver(sessionId)
+  keepBeside(sessionId)
+  listeners.tell()
 }
 
 /** Why the messages kept for a session are not handed over by themselves; null when they are. */
@@ -105,9 +120,9 @@ export function keepFirstMessage(sessionId: string, message: Omit<QueuedMessage,
 
 /**
  * What a first message that a page now gone kept is given to. `anew`: it is not sent unasked, as its
- * agent was started again since, or a file that goes with it is gone.
+ * agent was started again since ('closed'), or a file that goes with it is gone ('file').
  */
-type FirstTaker = (sessionId: string, message: QueuedMessage, anew: boolean) => void
+type FirstTaker = (sessionId: string, message: QueuedMessage, anew: 'closed' | 'file' | false) => void
 let firstTaker: FirstTaker = () => {}
 export function setFirstTaker(taker: FirstTaker): void {
   firstTaker = taker
@@ -119,7 +134,7 @@ function takeFirst(sessionId: string, message: QueuedMessage, closed: boolean, l
   firsts.set(sessionId, message)
   const give = () => {
     // Sent, or another written, meanwhile.
-    if (firsts.get(sessionId) === message) firstTaker(sessionId, message, lacksFile || (closed && !ranOn.has(sessionId)))
+    if (firsts.get(sessionId) === message) firstTaker(sessionId, message, lacksFile ? 'file' : closed && !ranOn.has(sessionId) && 'closed')
   }
   if (closed) setTimeout(give, RAN_ON_KNOWN_MS)
   else give()

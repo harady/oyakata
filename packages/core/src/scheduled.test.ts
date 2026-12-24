@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, lastRunGivenToBot, nextDue, parseCron, parseSchedule, parseTask, runsUnseenCommand, SCHEDULED_RUNS_KEPT, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, apartTryAfterMs, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, lastRunGivenToBot, nextDue, parseCron, parseSchedule, parseTask, pastCatchUp, runsUnseenCommand, SCHEDULED_RUNS_KEPT, whyUnreachedLine, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { toldPermission } from './settings.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
 const at = (y: number, mo: number, d: number, h = 0, mi = 0, s = 0) => new Date(y, mo - 1, d, h, mi, s).getTime()
@@ -144,6 +145,23 @@ test('a task runs a command unseen in the background, or as its check', () => {
   assert.equal(runsUnseenCommand({ ...task, precheck: 'exit 0', schedule: { kind: 'manual' } }), false)
 })
 
+test('a machine that cannot be reached is tried every five minutes for an hour, then every half hour', () => {
+  const min = 60_000
+  assert.equal(apartTryAfterMs(0, 0), 5 * min)
+  assert.equal(apartTryAfterMs(0, 59 * min), 5 * min)
+  assert.equal(apartTryAfterMs(0, 60 * min), 30 * min)
+  assert.equal(pastCatchUp({ catchUpMinutes: 90 }, 0, 90 * min), false)
+  assert.equal(pastCatchUp({ catchUpMinutes: 90 }, 0, 91 * min), true)
+  assert.equal(pastCatchUp({}, 0, 6 * 24 * 60 * min), false)
+})
+
+test('an agent on another machine is told its permission mode when nobody looks first', () => {
+  assert.equal(toldPermission('claude', undefined)?.permission, 'manual')
+  assert.deepEqual(toldPermission('codex', { model: 'x' }), { model: 'x', permission: 'workspace-write' })
+  assert.deepEqual(toldPermission('claude', { permission: 'plan' }), { permission: 'plan' })
+  assert.equal(toldPermission('shell', undefined), undefined)
+})
+
 test('the last run given to a bot is not one from before the task was the bot’s', () => {
   const run = (at: number, more: Partial<ScheduledRun>): ScheduledRun => ({ taskId: 't', dueAt: at, at, status: 'completed', ...more })
   const session = run(1, { sessionId: 's_1' })
@@ -153,4 +171,12 @@ test('the last run given to a bot is not one from before the task was the bot’
   const changed = run(4, { detail: 'Given to the bot: #12 was merged' })
   assert.equal(lastRunGivenToBot([given, command, session]), given)
   assert.equal(lastRunGivenToBot([run(5, { status: 'failed', detail: 'The bot is not there any more' }), changed, given]), changed)
+})
+
+test('why a machine could not be reached is one short line with no key in it', () => {
+  assert.equal(whyUnreachedLine('debug1: identity file /home/me/.ssh/id\r\n\x1b[31mme@box: Permission denied (publickey).\x1b[0m\r\n'), 'me@box: Permission denied (publickey).')
+  const key = `sk-ant-${'api03-'}${'aB3dE5gH7jK9mN1pQ2rS4tU6vW8xY0z'.repeat(3)}`
+  const line = whyUnreachedLine(`banner\nproxy: refused token ${key}`)
+  assert.ok(line.startsWith('proxy: refused token') && !line.includes('aB3dE5gH7jK9'), line)
+  assert.ok(whyUnreachedLine('x'.repeat(5000)).length <= 201)
 })

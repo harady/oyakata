@@ -92,7 +92,8 @@ export interface ChangesPublishState {
 
 /** `repository`: where it is made (`owner/name`), as the person is shown it: it is made in no other. */
 /** `branch` and its commit `head`: what it is made of, as shown to the person. */
-export interface PullRequestDraft { login: string; base: string; repository: string; branch: string; head: string; title: string; body: string }
+/** `draft`: made as a draft on GitHub, not ready for review. */
+export interface PullRequestDraft { login: string; base: string; repository: string; branch: string; head: string; title: string; body: string; draft?: boolean }
 
 export interface RepositoryDraft { login: string; name: string; private: boolean }
 
@@ -116,6 +117,10 @@ export type SwitchBranchResult = { ok: true } | { ok: false; error: string; deta
 
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
 export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
+
+/** Why a pull request was not made, where more is known than the sentence says. `open`: the branch has this one already, as GitHub gave it. `unknown`: it may have been made. */
+export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }
+export type PullRequestMade = PublishResult & PullRequestNotMade
 
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
 /** `marks`: these files are staged with conflict markers left in them, so it was not carried on. */

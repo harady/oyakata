@@ -270,6 +270,8 @@ export interface PullRequestToMerge {
   /** The branch it goes into, and the one it comes from. */
   base?: string
   branch?: string
+  /** Who opened it. */
+  author?: string
   methods: MergeMethod[]
   /** Merged already (`blocker` is then `closed`). */
   merged?: true
@@ -297,7 +299,7 @@ export function canAutoMerge(merge: PullRequestToMerge): boolean {
 /** A pull request (`GET /repos/{repo}/pulls/{number}`) as it stands for merging, or null if it is not that one. */
 export function pullRequestToMerge(pull: unknown, repo: unknown, number: number): PullRequestToMerge | null {
   if (!pull || typeof pull !== 'object') return null
-  const p = pull as { number?: unknown; state?: unknown; merged?: unknown; draft?: unknown; title?: unknown; mergeable_state?: unknown; head?: { sha?: unknown; ref?: unknown }; base?: { ref?: unknown };
+  const p = pull as { number?: unknown; state?: unknown; merged?: unknown; draft?: unknown; title?: unknown; mergeable_state?: unknown; head?: { sha?: unknown; ref?: unknown }; base?: { ref?: unknown }; user?: { login?: unknown } | null;
     node_id?: unknown; auto_merge?: { merge_method?: unknown; enabled_by?: { login?: unknown } } | null }
   const head = p.head?.sha
   if (p.number !== number || typeof head !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head)) return null
@@ -310,7 +312,7 @@ export function pullRequestToMerge(pull: unknown, repo: unknown, number: number)
     : undefined
   return {
     title: typeof p.title === 'string' ? p.title.slice(0, 256) : '',
-    head, ...(typeof p.base?.ref === 'string' ? { base: p.base.ref } : {}), ...(typeof p.head?.ref === 'string' ? { branch: p.head.ref } : {}),
+    head, ...(typeof p.base?.ref === 'string' ? { base: p.base.ref } : {}), ...(typeof p.head?.ref === 'string' ? { branch: p.head.ref } : {}), ...(typeof p.user?.login === 'string' ? { author: p.user.login } : {}),
     methods: allowedMergeMethods(repo), ...(p.merged === true ? { merged: true as const } : {}), ...(blocker ? { blocker } : {}),
     failing: state === 'unstable', behind: state === 'behind',
     ...autoMergeOf(p, repo),

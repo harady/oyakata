@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mobileMerge, parseMobilePullAsk, parseMobilePullNumber, pullChangedSince, pullRequestToMerge } from './index.ts'
+import { mobileMerge, parseMobilePullAsk, parseMobilePullNumber, parseMobileReview, parseUnsureReviews, pullChangedSince, pullRequestToMerge } from './index.ts'
 
 const head = 'a'.repeat(40)
 const pull = (o: Record<string, unknown> = {}) => ({ number: 7, state: 'open', merged: false, draft: false, title: 'Fix it', mergeable_state: 'clean', node_id: 'PR_7', head: { sha: head, ref: 'fix' }, base: { ref: 'main' }, ...o })
@@ -33,6 +33,20 @@ test('a merge is asked for with all that was shown, and one of the known ways', 
   assert.deepEqual(['7', '0', '-1', '7a', null].map(parseMobilePullNumber), [7, null, null, null, null])
 })
 
+test('a review from a phone has words on the whole alone, and none is taken without them but an approval', () => {
+  const asked = { number: 7, login: 'dana', verdict: 'approve', body: ' Good ', head }
+  assert.deepEqual(parseMobileReview({ ...asked, session: 's', comments: [{ path: 'a', line: 1, body: 'x' }] }), { number: 7, login: 'dana', review: { verdict: 'approve', body: 'Good', comments: [], head } })
+  assert.equal(parseMobileReview({ ...asked, again: true })?.again, true)
+  assert.ok(parseMobileReview({ ...asked, body: '' }))
+  for (const wrong of [{ verdict: 'comment', body: ' ' }, { verdict: 'request-changes', body: '' }, { verdict: 'x' }, { login: '' }, { number: 0 }, { head: 'x' }]) assert.equal(parseMobileReview({ ...asked, ...wrong }), null, JSON.stringify(wrong))
+})
+
+test('that a review arrived is kept with it, and who opened the pull request is told', () => {
+  const review = { verdict: 'approve' as const, body: '', comments: [], head }
+  assert.deepEqual(parseUnsureReviews({ a: { before: [1], review, arrived: true }, b: { before: [], review } }), { a: { before: [1], review, arrived: true }, b: { before: [], review } })
+  assert.deepEqual([shown({ user: { login: 'Dana' } })?.own, shown({ user: { login: 'eve' } })?.own], [true, undefined])
+})
+
 test('other commits, another branch to go into or another account: not what was shown', () => {
   const now = { act: 'merge' as const, head, base: 'main', login: 'dana' }
   assert.equal(pullChangedSince({ ...now, login: 'Dana' }, now), null)
@@ -44,6 +58,7 @@ test('other commits, another branch to go into or another account: not what was 
 test('held back, or a check not passed, since it was shown: not merged, but auto-merge can be turned on', () => {
   const asked = { act: 'merge' as const, head, base: 'main', login: 'dana' }
   assert.match(pullChangedSince(asked, { ...asked, blocker: 'blocked' })!, /does not let it merge/)
+  assert.match(pullChangedSince(asked, { ...asked, blocker: 'checking' })!, /still working out/)
   assert.equal(pullChangedSince({ ...asked, act: 'auto-on' }, { ...asked, blocker: 'blocked' }), null)
   assert.match(pullChangedSince(asked, { ...asked, failing: true })!, /has not passed/)
   assert.equal(pullChangedSince({ ...asked, failing: true }, { ...asked, failing: true }), null)

@@ -77,7 +77,7 @@
 .scheduled-runs .sr-when { color: var(--muted); white-space: nowrap; }
 .scheduled-runs .sr-what { flex: 1; }
 .scheduled-runs li.failed .sr-what { color: var(--ask); }
-.scheduled-runs li.skipped-running .sr-what, .scheduled-runs li.skipped-missed .sr-what, .scheduled-runs li.skipped-check .sr-what { color: var(--muted); }
+.scheduled-runs li.skipped-running .sr-what, .scheduled-runs li.skipped-missed .sr-what, .scheduled-runs li.skipped-check .sr-what, .scheduled-runs li.skipped-apart .sr-what { color: var(--muted); }
 
 /* Sessions grouped by project */
 .project { margin-top: 8px; }

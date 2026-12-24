@@ -19,7 +19,7 @@ const SENT_KEPT = 50
 const sentKey = (repo: Repo, stamp: string): string => `${repo.gitDir}\n${stamp}`
 
 /** A folder not trusted yet offers no push, as its changes are not all shown either. */
-async function trustedRepo(folder: string | undefined): Promise<Repo | null> {
+export async function trustedRepo(folder: string | undefined): Promise<Repo | null> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   return repo && !(await ownFiltersBeforeTrust(repo.top)) ? repo : null
 }

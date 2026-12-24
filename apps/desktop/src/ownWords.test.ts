@@ -113,6 +113,7 @@ test('why a worktree was not made is shown in Japanese, with the names as they a
 test('why a session did not start, or a bot stopped, is shown in Japanese where the words are the app’s', () => {
   assert.equal(whyNotStarted('The folder is not there: C:\\work', inJapanese), 'フォルダーがありません：C:\\work')
   assert.match(whyNotStarted('devbox: another machine answers to this name now, so the setup command was not run.', inJapanese), /^devbox：.*[ぁ-ん]/)
+  assert.match(whyNotStarted('devbox: another machine answers to this name now, so nothing was started.', inJapanese), /^devbox：.*[ぁ-ん]/)
   assert.match(whyNotStarted('my tool was not found on me@dev-box.example. Install it there, then restart this session.', inJapanese), /^my tool が me@dev-box\.example に見つかりません/)
   assert.match(whyNotStarted(KEY_IN_COMMAND, inJapanese), /[ぁ-ん]/)
   assert.equal(whyNotStarted('spawn claude ENOENT', inJapanese), 'spawn claude ENOENT')
@@ -130,4 +131,12 @@ test('why a session did not start, or a bot stopped, is shown in Japanese where 
   assert.equal(whyNotStarted(replace, en), replace)
   assert.equal(botProblem('Its agent stopped (1).', inJapanese), 'エージェントが終了しました（終了コード 1）。')
   assert.equal(botProblem('Not logged in · Please run /login', inJapanese), 'Not logged in · Please run /login')
+})
+
+test('why a run did not start on another machine is shown in the words of the app', () => {
+  assert.equal(runDetail('could not connect to box, so nothing was started: ssh: no route', inJapanese), 'box に接続できませんでした：ssh: no route')
+  assert.equal(runDetail('the folder is not trusted on box, so nothing was started: /home/me/api', inJapanese), 'box のフォルダーが信頼されていません：/home/me/api。スケジュールを保存すると確認できます。')
+  assert.equal(runDetail('the folder is not there on box: /home/me/api', inJapanese), 'box にフォルダーがありません：/home/me/api')
+  assert.equal(runDetail('Codex was not found on box, so nothing was started', inJapanese), 'box に Codex が見つかりません')
+  assert.equal(runDetail("box has nothing of the app's yet; the person connects to it once, from the New session page", en), 'Oyakata’s parts are not on box. Connect to it once from the New session page.')
 })

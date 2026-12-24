@@ -73,3 +73,29 @@ test('the answer says where it stopped', async () => {
   // Not signed in: its session says so, as on this computer.
   assert.match(await at({ agent: async () => 'needs-sign-in' }), /^starts in/)
 })
+
+test('for a run nobody is there for, a folder not trusted is said before anything there is read', async () => {
+  const { parts: p, asked } = parts({ trusts: () => false })
+  const no = await farSessionFolder('ssh://box/home/me/api', 'shell', known, p)
+  assert.deepEqual([said(no), 'why' in no && no.why], ['oyakata: the folder is not trusted on box, so nothing was started: /home/me/api', 'trust'])
+  assert.deepEqual(asked, ['reach box'])
+})
+
+test('on another machine by that name nothing there is read, and the answer says so', async () => {
+  const { parts: p, asked } = parts({ known: () => false })
+  const no = await farSessionFolder('ssh://box/home/me/api', 'shell', known, p)
+  assert.match(said(no), /^oyakata: another machine answers to box now, so nothing was started/)
+  assert.deepEqual(asked, ['reach box'])
+})
+
+test('a run nobody is there for says there that the folder is not trusted: saving the task asks about it again', async () => {
+  const { parts: p, asked } = parts({ known: () => false, trusts: () => false })
+  const no = await farSessionFolder('ssh://box/home/me/api', 'shell', known, p)
+  assert.deepEqual(['why' in no && no.why, asked], ['trust', ['reach box']])
+})
+
+test('which machine it was is read before anything there is waited for', async () => {
+  let times = 0
+  const { parts: p } = parts({ replaced: () => times, folders: async (_m, path) => (times++, { path, folders: [], git: true }) })
+  assert.deepEqual(await farSessionFolder('ssh://box/home/me/api', 'shell', known, p), { folder: 'ssh://box/home/me/api', replacedSeen: 0 })
+})

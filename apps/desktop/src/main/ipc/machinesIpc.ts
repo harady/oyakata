@@ -9,6 +9,7 @@ import { appState } from '../appState'
 import { sentAsPicture } from '../attachedPicture'
 import { filesThere } from '../farAttachments'
 import { machineName } from '../farConversations'
+import { machineWord } from '../machineIdentity'
 import { FarError } from '../farParts'
 import { portHere, type PortThere } from '../farPorts'
 import { farAgents, farEnv, farFolders, farPort, putFarFile } from '../farSession'
@@ -98,7 +99,7 @@ export function registerMachinesIpc(ipcMain: IpcMain): void {
     return filesThere(
       attachments.map((a) => ({ path: a.path, image: a.image === true })),
       (path, bytes) => takes && sentAsPicture(path, bytes),
-      async (path, name, bytes) => putFarFile((command) => startOn(machine, command), await machineParts(machine), sessionId, { path, name, bytes }),
+      async (path, name, bytes) => putFarFile((command) => startOn(machine, command), await machineParts(machine), sessionId, { path, name, bytes }, machineWord(machineName(machine))),
       !inMessage,
     )
   })

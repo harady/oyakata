@@ -268,8 +268,9 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
   const events = new EventEmitter()
   const name = `\\\\.\\pipe\\oyakata-run-${process.pid}-${randomBytes(6).toString('hex')}`
   const servers: Server[] = []
-  let input: Socket | null = null
-  const pendingInput: string[] = []
+  // Each that opens its input is given all of it.
+  const inputs: Socket[] = []
+  const given: string[] = []
   let closeInput = false
   let ended = false
   let exitCode: number | null = null
@@ -294,6 +295,7 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
     if (ended || !processDone || !outputDone) return
     ended = true
     for (const s of servers) s.close()
+    for (const socket of inputs) socket.destroy()
     removeInput()
     events.emit('exit', exitCode)
   }
@@ -332,9 +334,9 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
   }
   if (streamed) {
     listen('in', (socket) => {
-      input = socket
+      inputs.push(socket)
       socket.on('error', () => {})
-      for (const text of pendingInput.splice(0)) socket.write(text)
+      for (const text of given) socket.write(text)
       if (closeInput) socket.end()
     })
   }
@@ -410,12 +412,12 @@ function runInPseudoconsole(commandLine: string, options: HiddenRunOptions): Hid
     onErrorData: (l) => void events.on('error-data', l),
     onExit: (l) => void events.once('exit', l),
     write: (text) => {
-      if (input) input.write(text)
-      else pendingInput.push(text)
+      given.push(text)
+      for (const socket of inputs) if (socket.writable) socket.write(text)
     },
     end: () => {
-      if (input) input.end()
-      else closeInput = true
+      closeInput = true
+      for (const socket of inputs) socket.end()
     },
     kill: () => {
       stop()
