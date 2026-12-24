@@ -2,23 +2,31 @@ name: Start with an existing setup
 
 on:
   workflow_dispatch:
+    inputs:
+      cases:
+        description: The cases to walk, as JSON
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   walk:
-    runs-on: windows-latest
-    timeout-minutes: 25
+    name: ${{ matrix.case.os }} ${{ matrix.case.agent }} ${{ matrix.case.version || matrix.case.ref }} ${{ matrix.case.way }}
+    runs-on: ${{ matrix.case.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        agent: [claude, codex]
-        version: ['0.3.0', '0.1.33']
+        case: ${{ fromJSON(inputs.cases) }}
     env:
-      AGENT: ${{ matrix.agent }}
-      VERSION: ${{ matrix.version }}
+      AGENT: ${{ matrix.case.agent }}
+      WAY: ${{ matrix.case.way }}
+      VERSION: ${{ matrix.case.version }}
       DO_NOT_TRACK: '1'
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -28,27 +36,50 @@ jobs:
         with:
           node-version: 24
       - name: Prepare
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          root="${RUNNER_TEMP//\\//}/walk"; mkdir -p "$root"
+          echo "CHECK_ROOT=$root" >> "$GITHUB_ENV"
+      - name: The published installer
+        if: matrix.case.version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          pnpm install --frozen-lockfile --ignore-scripts
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $root = Join-Path $env:RUNNER_TEMP 'walk'
-          New-Item -Type Directory -Path $root | Out-Null
-          $name = "Oyakata-Setup-$env:VERSION.exe"
-          gh release download "v$env:VERSION" --repo harady/oyakata --pattern $name --output "$root/setup.exe"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $asset = (gh release view "v$env:VERSION" --repo harady/oyakata --json assets | ConvertFrom-Json).assets | Where-Object name -eq $name
-          if ("sha256:$((Get-FileHash -LiteralPath "$root/setup.exe" -Algorithm SHA256).Hash)" -ne $asset.digest) { throw 'Installer checksum mismatch' }
-          "CHECK_ROOT=$root" >> $env:GITHUB_ENV
-          [Environment]::SetEnvironmentVariable('DO_NOT_TRACK', '1', 'User')
-          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Resolution: $_" }
+          name="Oyakata-Setup-$VERSION.exe"
+          gh release download "v$VERSION" --repo harady/oyakata --pattern "$name" --output "$CHECK_ROOT/setup.exe"
+          want=$(gh release view "v$VERSION" --repo harady/oyakata --json assets --jq ".assets[]|select(.name==\"$name\").digest")
+          got="sha256:$(sha256sum "$CHECK_ROOT/setup.exe" | cut -d' ' -f1)"
+          [ "$want" = "$got" ] || { echo "Checksum mismatch"; exit 1; }
+          echo "APP_KIND=installed" >> "$GITHUB_ENV"
+      - name: The source to build
+        if: matrix.case.ref
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ matrix.case.ref }}
+          path: app
+          persist-credentials: false
+      - name: Build it
+        if: matrix.case.ref
+        working-directory: app
+        run: |
+          git log --oneline -1
+          pnpm install --frozen-lockfile
+          (cd apps/desktop && node -e "require('electron')")
+          pnpm build
+          echo "APP_KIND=source" >> "$GITHUB_ENV"
+          echo "APP_DIR=$(cd apps/desktop && node -p 'process.cwd()')" >> "$GITHUB_ENV"
       - name: Walk
-        run: node --experimental-strip-types apps/desktop/e2e/newcomer-walk.mjs
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            command -v xvfb-run || { sudo apt-get update -q; sudo apt-get install -yq xvfb; }
+            xvfb-run -a -s "-screen 0 1440x900x24" node --experimental-strip-types apps/desktop/e2e/install-walk.mjs
+          else
+            node --experimental-strip-types apps/desktop/e2e/install-walk.mjs
+          fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: shots-${{ matrix.version }}-${{ matrix.agent }}
+          name: shots-${{ matrix.case.os }}-${{ matrix.case.agent }}-${{ matrix.case.version || 'source' }}-${{ strategy.job-index }}
           path: ${{ runner.temp }}/walk/shots
           if-no-files-found: ignore
           retention-days: 7
