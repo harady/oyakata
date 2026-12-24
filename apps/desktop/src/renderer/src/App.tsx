@@ -5,7 +5,6 @@ import {
   leaveTabWindow,
   moveTabBack,
   moveTabToWindow,
-  handOffSession,
   shellBeside,
   setupLine,
   type SetupStep,
@@ -207,7 +206,7 @@ import {
 import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
-import { handingOff, look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
+import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -240,7 +239,6 @@ import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
-import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { forgetClosedOutside, forgetText } from './outsideFiles'
 import { closedSince, noteClosed } from './closedSince'
@@ -273,6 +271,7 @@ import { useLinkedPullRequests } from './appHooks/useLinkedPullRequests'
 import { useHeldRelease } from './appHooks/useHeldRelease'
 import { useScheduledStarts } from './appHooks/useScheduledStarts'
 import { usePhoneActs } from './appHooks/usePhoneActs'
+import { handOffNow } from './appHooks/handOffNow'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
@@ -1541,21 +1540,9 @@ export function App() {
       })
       if (paneId) setFocusedPaneId(paneId)
     },
-    onHandOff: (session: Session, vendor: VendorId) => handingOff(session.id, async () => {
-      // Asked for while it is answering, it goes through once the turn ends. The brief is read
-      // first, so the new session is opened with everything it needs.
-      await waitForTurnEnd(terminals.statusOf, session.id)
-      const text = await buildHandoff(session)
-      if (text === null) {
-        window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
-        return null
-      }
-      const id = newId('s')
-      update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
-      terminals.sendWhenReady(id, text, undefined, { vendor, attachments: [], source: 'composer' })
-      window.oyakata.countFeature('handoff')
-      return { id, vendor }
-    }),
+    onHandOff: async (session: Session, vendor: VendorId) => {
+      if (!(await handOffNow(stateRef, update, session, vendor))) window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
+    },
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
     onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),

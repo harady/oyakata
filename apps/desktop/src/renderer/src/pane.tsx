@@ -43,6 +43,7 @@ import {
   type SetupStep,
   type VendorAccount,
   isHere,
+  handOffTargets,
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import { FolderTrustQuestion, trustWords } from './folderTrustPath'
@@ -63,7 +64,7 @@ import { worktreeProblem } from './ownWords'
 import { ConversationGoneBar, useConversationGone } from './conversationGone'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
-import { handOffTargets, LimitHandOff, useHandOffTargets } from './handoff'
+import { LimitHandOff, useHandOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
 import { ImageFileTab, isPictureFile } from './imageFile'
 import { FileEditor, type FileReference } from './fileEditor'

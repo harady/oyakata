@@ -138,6 +138,7 @@ export const phone: Readonly<Record<string, string>> = {
   '{n} more changed lines are not shown.': 'ほかに変更が {n} 行あります（表示していません）。',
   'This file has no such changes any more.': 'このファイルの変更は、もうありません。',
   'The folder could not be read from the computer.': 'コンピューターからフォルダーを読み込めませんでした。',
+  'This session runs on {machine}. Its changes, files and pull request are not shown here. See them on the computer.': 'このセッションは {machine} で動いています。変更・ファイル・PR は、ここでは見られません。コンピューターで確認してください。',
   'This folder could not be opened.': 'このフォルダーは開けませんでした。もう一度お試しください。',
   'This folder is empty.': 'このフォルダーは空です。',
   'The file could not be read from the computer.': 'コンピューターからファイルを読み込めませんでした。',
