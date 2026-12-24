@@ -223,6 +223,7 @@ import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
+import { noteSetup } from './setupBar'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -1481,6 +1482,7 @@ export function App() {
       // The Windows installers are PowerShell commands, whatever shell is set.
       const windowsShell = step === 'install' && onWindows ? ('powershell' as const) : itsShell
       terminals.startShellWithAccount(id, session)
+      if (step !== 'update') noteSetup(id, { vendor: session.vendor, step, page: session.id })
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)

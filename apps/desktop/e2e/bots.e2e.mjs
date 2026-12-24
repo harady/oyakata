@@ -111,6 +111,7 @@ try {
   check('with no bot, the Bots group is there with a way to make one', (await bots.count()) === 1 && await bots.locator('.bots-new', { hasText: 'New bot' }).isVisible())
 
   // Made from the group's own line.
+  check('with a session started, it says what a bot is and can be hidden', await bots.getByText('A session that keeps its role').isVisible() && await bots.getByRole('button', { name: 'Hide this group' }).isVisible())
   await bots.locator('.bots-new').click()
   const dialog = page.locator('dialog.create-bot')
   await dialog.waitFor()

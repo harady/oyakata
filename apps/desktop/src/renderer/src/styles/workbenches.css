@@ -114,6 +114,8 @@
 .ts-needs-approval { color: var(--ask); }
 .ts-working, .ts-background { color: var(--work); }
 .ts-waiting, .ts-quiet { color: var(--done); }
+.ts-limit { color: var(--warn); }
+.ts-failed { color: var(--ask); }
 .ts-exited { color: var(--off); }
 .tab-x { border: 0; background: transparent; color: var(--muted); padding: 0 3px; border-radius: 4px; line-height: 16px; visibility: hidden; }
 .tab.on .tab-x, .tab:hover .tab-x { visibility: visible; }

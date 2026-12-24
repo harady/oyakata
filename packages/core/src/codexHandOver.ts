@@ -79,13 +79,18 @@ function paired(items: CodexItem[]): CodexItem[] {
 
 const lengthOf = (item: CodexItem): number => list(item.content).reduce<number>((sum, part) => sum + String(obj(part).text ?? '').length, 0)
 
-/** Picks what goes along out of a record given a line at a time, from its start. */
-export function codexHandOver(): { line(text: string): void; end(): CodexHandOver } {
+/** Picks what goes along out of a record given a line at a time, from its start; `item`: of what was handed over before, given an entry at a time. */
+export function codexHandOver(): { line(text: string): void; item(payload: unknown): void; end(): CodexHandOver } {
   /** The messages from before the last compaction, and everything since. */
   let before: CodexItem[] = []
   let since: CodexItem[] = []
   let compacted = false
+  const take = (payload: Obj, timestamp?: unknown): void => {
+    const item = itemOf(payload, timestamp)
+    if (item) since.push(item)
+  }
   return {
+    item: (payload) => take(obj(payload)),
     line(text) {
       let entry: Obj
       try {
@@ -113,8 +118,7 @@ export function codexHandOver(): { line(text: string): void; end(): CodexHandOve
           before = before.slice(0, earlier)
         }
       } else if (entry.type === 'response_item') {
-        const item = itemOf(payload, entry.timestamp)
-        if (item) since.push(item)
+        take(payload, entry.timestamp)
       }
     },
     end() {

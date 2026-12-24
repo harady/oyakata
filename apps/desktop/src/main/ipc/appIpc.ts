@@ -341,7 +341,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   if (hiddenWindow) (globalThis as { oyakataLookAtScheduled?: (at: number) => Promise<void> }).oyakataLookAtScheduled = lookAtScheduledTasks
   registerMobileIpc(ipcMain, mobilePort)
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
-  ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
+  ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status, s.end, s.resetsAt]))
   ipcMain.handle('session:resources', async () => {
     const room = await readSystemRoom()
     // Another machine's processes are not this computer's: their numbers name others here.
@@ -654,7 +654,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       // another window): what it printed lately comes again to that page alone, and its status.
       addViewer(req.sessionId, e.sender.id, running.replay())
       const status = statuses.get(req.sessionId)
-      if (status) send('agent:status', req.sessionId, status.status, status.source)
+      if (status) send('agent:status', req.sessionId, status.status, status.source, false, status.end, status.resetsAt)
       return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
     }
     // Asked again while it starts (by this page, or another): the same start.

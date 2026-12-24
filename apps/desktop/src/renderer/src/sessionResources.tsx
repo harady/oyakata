@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { parsePlace, STATUS_LABEL, type Session, type SessionStatus } from '@oyakata/core'
 import type { SessionResourcesSnapshot, SessionUsage } from '../../shared/api'
+import { shownStatusOf } from './terminalPool'
 import { t } from './i18n'
 import { NotStoppedList, useNotStopped } from './notStopped'
 
@@ -140,7 +141,7 @@ export function SessionResources(props: {
                       <button type="button" className="mini" onClick={() => { close(); props.onShowSession(session.id) }}>{session.title}</button>
                       <span className="session-resource-folder" title={session.cwd}>{session.cwd}</span>
                     </td>
-                    <td>{t(STATUS_LABEL[props.statuses[session.id] ?? 'running'])}</td>
+                    <td>{t(STATUS_LABEL[shownStatusOf(session.id, props.statuses[session.id] ?? 'running')])}</td>
                     {pids.has(session.id) ? <>
                       <td className="number">{used(session, (u) => memoryText(u.bytes))}</td>
                       <td className="number">{used(session, (u) => cpuNumber.format(u.cpu))}</td>

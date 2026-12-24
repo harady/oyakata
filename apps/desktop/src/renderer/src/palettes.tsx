@@ -45,6 +45,7 @@ import { matchAppShortcut } from './shortcutChoices'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
 import { EditorDocument } from './editorDocument'
+import { shownStatusOf } from './terminalPool'
 import { t } from './i18n'
 import { knownPlace, placeAnswered, useSameProjects } from './sameProjects'
 
@@ -694,13 +695,13 @@ export function JumpPalette(props: {
               jump(item)
             }}
           >
-            <span className={`palette-mark ts-${item.status}`} aria-hidden>
-              {STATUS_ICON[item.status]}
+            <span className={`palette-mark ts-${shownStatusOf(item.session.id, item.status)}`} aria-hidden>
+              {STATUS_ICON[shownStatusOf(item.session.id, item.status)]}
             </span>
             <span className="palette-title">{item.session.title}</span>
             <span className="palette-meta">
               {[
-                activity && t(STATUS_LABEL[item.status]),
+                activity && t(STATUS_LABEL[shownStatusOf(item.session.id, item.status)]),
                 activity && item.session.unread && t('Unread'),
                 // Found by its pull request's title: the title says why the row is here.
                 item.pullRequestNumber && (typed && !item.session.title.toLowerCase().includes(needle) &&

@@ -38,8 +38,13 @@ const reply = (id, at, model, output, cwd) =>
 const project = join(claudeHome, 'projects', 'work-frontend')
 mkdirSync(join(project, CLAUDE_ID, 'subagents'), { recursive: true })
 const twice = (line) => line + line
+// What a copy of a conversation starts with: the first one's reply, with the first one's ID on it.
+const COPY_ID = '66666666-2222-4333-8444-555555555555'
+const copied = (line) => JSON.stringify({ ...JSON.parse(line), sessionId: CLAUDE_ID }) + '\n'
 // $20 a million output tokens on Opus 5.5: $40 and $10.
 writeFileSync(join(project, CLAUDE_ID + '.jsonl'), twice(reply('m1', ago(2 * HOUR), 'claude-opus-5-5', 2_000_000, work('frontend'))))
+// Copied and nothing said in it since: its $40 is the first one's, not used again.
+writeFileSync(join(project, COPY_ID + '.jsonl'), copied(reply('m1', ago(2 * HOUR), 'claude-opus-5-5', 2_000_000, work('frontend'))))
 writeFileSync(join(project, CLAUDE_ID, 'subagents', 'agent-a.jsonl'), reply('s1', ago(HOUR), 'claude-opus-5-5', 500_000, work('frontend')))
 writeFileSync(join(project, OTHER_ID + '.jsonl'), reply('m2', ago(3 * HOUR), 'some-new-model', 1_000, work('docs')))
 // Codex: one request, written twice ($10 a million output tokens on gpt-6.2-sol: $20).
