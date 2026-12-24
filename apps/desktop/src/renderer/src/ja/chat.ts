@@ -238,6 +238,8 @@ export const chat: Readonly<Record<string, string>> = {
   'Ask in side chat': 'サイドチャットで聞く',
   'Ask a side question': '別件の質問を入力',
   'Ask a side question in a fork beside this chat': 'このチャットの横に分岐して、別の質問をする',
+  'Quoted text': '引用した文',
+  'Remove quote': '引用を外す',
   'Side chat': 'サイドチャット',
   'Close side chat': 'サイドチャットを閉じる',
   'Previous answer': '前の回答',
