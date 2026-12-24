@@ -68,6 +68,8 @@ export interface ChatFileOrigin {
 
 export interface OpenChatEditor {
   editorPath: string
+  /** When the person asked, by `performance.now()`: a tab of it closed since stays closed. */
+  asked: number
   /** None for one a terminal names: it opens in the pane in use. */
   origin?: ChatFileOrigin
   position?: FileLinkPosition
@@ -78,9 +80,10 @@ export interface OpenChatEditor {
  * opens in: the figure's page is kept in the app's data and shown from there.
  */
 export async function openFigureInTab(document: string, title: string, origin: ChatFileOrigin): Promise<boolean> {
+  const asked = performance.now()
   const editorPath = await window.oyakata.saveHtmlFigure(document, title).catch(() => null)
   if (!editorPath) return false
-  window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin } }))
+  window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, asked, origin } }))
   return true
 }
 
@@ -126,6 +129,7 @@ export async function openPdf(path: string, cwd?: string): Promise<boolean> {
  * to read only. Otherwise use the app the system picks. A relative path is taken from the session's folder.
  */
 export async function openFile(path: string, cwd?: string, origin?: ChatFileOrigin, position?: FileLinkPosition): Promise<string> {
+  const asked = performance.now()
   if (farFile(path, cwd)) return openFarFile(path, cwd, origin, position)
   if (showMedia(path, cwd, origin?.sessionId)) return ''
   if (isPdfFile(path) && await openPdf(path, cwd)) return ''
@@ -139,7 +143,7 @@ export async function openFile(path: string, cwd?: string, origin?: ChatFileOrig
   if (origin && cwd) {
     const editorPath = await window.oyakata.chatEditorPath(path, cwd).catch(() => null)
     if (editorPath) {
-      window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin, position } }))
+      window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, asked, origin, position } }))
       return ''
     }
   }
@@ -148,7 +152,7 @@ export async function openFile(path: string, cwd?: string, origin?: ChatFileOrig
     const outside = await window.oyakata.readOutsideText(path, cwd).catch(() => null)
     if (outside && 'text' in outside) {
       askForText(outside.path, outside.real)
-      window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath: outside.path, origin, position } }))
+      window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath: outside.path, asked, origin, position } }))
       return ''
     }
   }
@@ -157,6 +161,7 @@ export async function openFile(path: string, cwd?: string, origin?: ChatFileOrig
 
 /** A file on another machine: an image in the viewer, any other in the editor, to read. No program of this computer can open it. */
 async function openFarFile(path: string, cwd?: string, origin?: ChatFileOrigin, position?: FileLinkPosition): Promise<string> {
+  const asked = performance.now()
   if (VIEWABLE_IMAGE.test(path)) {
     const url = await window.oyakata.imageFile(path, cwd).catch(() => null)
     if (url) {
@@ -166,7 +171,7 @@ async function openFarFile(path: string, cwd?: string, origin?: ChatFileOrigin, 
   }
   const editorPath = await window.oyakata.chatEditorPath(path, cwd ?? '').catch(() => null)
   if (!editorPath) return 'The file is not in the session’s folder on that machine, or the machine is not connected.'
-  window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, origin, position } }))
+  window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, asked, origin, position } }))
   return ''
 }
 
