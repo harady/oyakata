@@ -167,8 +167,8 @@ const patch = (before, after) => [{ oldStart: 1, oldLines: before.length, newSta
  * The app with one scene's data. `stories` are what its agents say (featureStandIns.mjs); `size` is the
  * window in the page's own points, drawn at `scale` of them.
  */
-/** One for each scene, as the one before may still be held. */
-const PLAIN = ['projects', 'code', 'dev', 'repos', 'src', 'apps', 'sites', 'web']
+/** One for each scene in each language, as the one before may still be held. */
+const PLAIN = ['projects', 'code', 'dev', 'repos', 'src', 'apps', 'sites', 'web', 'work-1', 'work-2', 'work-3', 'work-4', 'mine', 'shop', 'team', 'home']
 let opened = 0
 async function open(lang, { stories = {}, sessions, workbenches, settings = {}, env = {}, size = [1416, 908], scale = 2, sidebar = 270, prepare }) {
   const userData = tempFolder()
@@ -319,6 +319,8 @@ const SCENES = {
   async pair(lang, w) {
     const page = 'src/pages/orders.tsx'
     const scene = await open(lang, {
+      // Lower than the others, as there is less to read.
+      size: [1416, 700],
       stories: {
         s_make: [
           [{ read: page }, { edit: page, patch: patch(['  <OrderList orders={orders} />'], ['  <OrderList orders={orders} />', '  {next && <button onClick={showMore}>Show more</button>}']) }, { run: 'pnpm test pages/orders', reason: w.webReason, says: '9 passed' }, { say: w.pairDone }],
