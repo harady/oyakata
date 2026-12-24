@@ -1,20 +1,34 @@
+// A file of the file list being dragged. It is the file itself that is dragged, as from the file
+// manager, so other programs take it too; the app's own places still have to know it as one of the list's.
+
 import { isDrivePath, isNetworkPath } from '@oyakata/core'
 
-/** What a drag carries for other programs: they are given a copy of the file it names. */
-export const DRAG_OUT = 'DownloadURL'
+/** Whether a file has a path here that another program can read: on this computer's own drives. */
+export function canDragOut(path: string): boolean {
+  return !isNetworkPath(path) && (isDrivePath(path) || path.startsWith('/'))
+}
 
-/**
- * The words that let another program (the file manager, a browser) take a copy of this file, or null for
- * one that has no path on this computer's own disks. `path` is the file's whole path.
- */
-export function dragOutOf(path: string): string | null {
-  if (isNetworkPath(path)) return null
-  const drive = isDrivePath(path)
-  if (!drive && !path.startsWith('/')) return null
-  const steps = (drive ? path.replace(/\\/g, '/') : path).split('/')
-  const name = steps.at(-1)!
-  // The name ends at the first colon, and a line break would end the words.
-  if (!name || /[:\r\n]/.test(name)) return null
-  const place = steps.map((step, i) => (drive && i === 0 ? step : encodeURIComponent(step))).join('/')
-  return `application/octet-stream:${name}:file://${drive ? '/' : ''}${place}`
+let dragged: string | null = null
+
+/** The path of the list's file being dragged over this window; null for one from elsewhere, or that left the window meanwhile. */
+export const draggedFromList = () => dragged
+
+/** Hands the drag of a file over to the system. The page hears nothing of its end when that is outside. */
+export function dragOut(path: string): void {
+  dragged = path
+  const over = () => {
+    dragged = null
+    document.removeEventListener('dragleave', left, true)
+    document.removeEventListener('drop', dropped, true)
+    document.removeEventListener('pointerdown', over, true)
+  }
+  const left = (e: DragEvent) => {
+    if (!e.relatedTarget) over()
+  }
+  // Whoever takes the drop asks what it is first.
+  const dropped = () => setTimeout(over)
+  document.addEventListener('dragleave', left, true)
+  document.addEventListener('drop', dropped, true)
+  document.addEventListener('pointerdown', over, true)
+  window.oyakata.dragFileOut(path)
 }
