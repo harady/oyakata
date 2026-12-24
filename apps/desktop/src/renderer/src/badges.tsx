@@ -68,13 +68,16 @@ export function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
 const PULL_REQUEST_REVIEW_LABEL: Record<NonNullable<PullRequest['review']>, string> = { approved: 'Approved', changes: 'Changes requested' }
 
 /** The pull request of a session's branch, by its number, in the color of its state. */
-export function PullRequestBadge(props: { pr: PullRequest | undefined }) {
+/** `autoFix`: it is on for the session of this one. */
+export function PullRequestBadge(props: { pr: PullRequest | undefined; autoFix?: boolean }) {
   const { pr } = props
   if (!pr) return null
   const review = pr.review ? PULL_REQUEST_REVIEW_LABEL[pr.review] : undefined
   // Auto-merge counts only while it can still happen.
-  const auto = pr.autoMerge && (pr.state === 'open' || pr.state === 'draft')
-  const state = [t(PULL_REQUEST_STATE_LABEL[pr.state]), ...(review ? [t(review)] : []), ...(auto ? [t('Auto-merge on')] : [])].join(', ')
+  const live = pr.state === 'open' || pr.state === 'draft'
+  const auto = pr.autoMerge && live
+  const fixes = props.autoFix && live
+  const state = [t(PULL_REQUEST_STATE_LABEL[pr.state]), ...(review ? [t(review)] : []), ...(auto ? [t('Auto-merge on')] : []), ...(fixes ? [t('Auto-fix is on')] : [])].join(', ')
   const label = t('Pull request #{number}: {state}', { number: String(pr.number), state })
   return (
     <span className={`s-pr pr-${pr.state}`} title={label} aria-label={label}>
@@ -87,6 +90,7 @@ export function PullRequestBadge(props: { pr: PullRequest | undefined }) {
       )}
       {/* Waiting to be merged by GitHub: a clock, as for anything that happens later by itself. */}
       {auto && <ClockIcon className="pr-auto-merge" />}
+      {fixes && <WrenchIcon className="pr-auto-fix" />}
     </span>
   )
 }
@@ -186,6 +190,15 @@ export function ArrowIcon(props: { up?: boolean }) {
   return (
     <svg className="more-arrow" width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
       <path d={props.up ? 'M2 6.5 5 3.5l3 3' : 'M2 3.5l3 3 3-3'} fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** A wrench: Auto-fix is on. */
+function WrenchIcon(props: { className?: string }) {
+  return (
+    <svg className={props.className} width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M13.6 4.4a3.6 3.6 0 0 1-4.8 4.4l-4.3 4.3a1.3 1.3 0 0 1-1.9-1.9l4.4-4.3a3.6 3.6 0 0 1 4.4-4.7L9.2 4.4l.4 2 2 .3z" />
     </svg>
   )
 }

@@ -1406,7 +1406,7 @@ function SidebarLists(props: {
                                 <RowPullRequests of={[
                                   ...(s.worktree?.others?.length
                                     ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
-                                    : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), onFix: () => props.onFixChecks(s) }] : []))),
+                                    : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
                                   ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
                                 ]} />
                               ) : s.worktree?.others?.length ? (
@@ -1416,7 +1416,7 @@ function SidebarLists(props: {
                                 </>
                               ) : (
                                 <>
-                                  <PullRequestBadge pr={props.pullRequestOf(s)} />
+                                  <PullRequestBadge pr={props.pullRequestOf(s)} autoFix={props.autoFixOn(s)} />
                                   {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
                                 </>
                               )}

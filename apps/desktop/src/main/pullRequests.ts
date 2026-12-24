@@ -1633,7 +1633,10 @@ async function listWatchLines(root: string, pull: string): Promise<PullRequestRe
 
 export async function readWatchedPullRequests(root: string, numbers: number[]): Promise<Map<number, WatchRead>> {
   const out = new Map<number, WatchRead>()
-  const list = await gh(root, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', WATCH_LIST_FIELDS], 8 * 1024 * 1024)
+  // The checks drive a stand-in instead of gh: the list, each with its `comments`; the account is "me".
+  const stand = process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_WATCHED_PULL_REQUESTS : undefined
+  if (stand) watchActor = 'me'
+  const list = stand ? { out: readFileSync(stand, 'utf8'), failed: false } : await gh(root, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', WATCH_LIST_FIELDS], 8 * 1024 * 1024)
   if (list.failed) return out
   let rows: unknown[]
   try {
@@ -1666,7 +1669,8 @@ export async function readWatchedPullRequests(root: string, numbers: number[]): 
     if (state === 'open' || state === 'draft') {
       const updatedAt = typeof row.updatedAt === 'string' ? row.updatedAt : ''
       const had = watchRead.get(key)
-      if (had && had.updatedAt === updatedAt) comments = had.comments
+      if (stand) comments = row.comments as AutoFixComment[]
+      else if (had && had.updatedAt === updatedAt) comments = had.comments
       else {
         comments = await readWatchComments(root, url, n)
         if (comments) watchRead.set(key, { updatedAt, comments })
