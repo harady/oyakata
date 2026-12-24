@@ -118,7 +118,7 @@ try {
   const form = page.locator('.scheduled-edit')
   await form.getByLabel('Name').fill('Look at the tools')
   await form.getByLabel('What to do').fill('Look around')
-  const folder = form.getByLabel('Folder', { exact: true })
+  const folder = form.locator('select', { has: page.locator('option[value="?"]') })
   check('a folder there is offered under its machine', (await folder.locator('optgroup[label="dev-box (SSH)"] option').allTextContents()).join() === 'api', await folder.innerHTML())
   check('here, a check before each run is offered', (await form.getByText('Check before each run').count()) === 1)
   await folder.selectOption('?')
