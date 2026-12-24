@@ -102,8 +102,15 @@ export function codexHandOver(): { line(text: string): void; end(): CodexHandOve
         // Taken back by the person: that many of their messages, with all that came after them.
         for (let n = Number(payload.num_turns) || 0; n > 0; n--) {
           const last = since.findLastIndex((item) => item.role === 'user')
-          if (last < 0) break
-          since = since.slice(0, last)
+          if (last >= 0) {
+            since = since.slice(0, last)
+            continue
+          }
+          // The turn began before the compaction: what came since is of it too.
+          since = []
+          const earlier = before.findLastIndex((item) => item.role === 'user')
+          if (earlier < 0) break
+          before = before.slice(0, earlier)
         }
       } else if (entry.type === 'response_item') {
         const item = itemOf(payload, entry.timestamp)

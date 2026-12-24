@@ -14,7 +14,8 @@ import { cleanStartingPoint, machineKey, parsePlace, placeText, vendorCommand, v
 import { FAR_FILE_MAX_BYTES, type GoesOn, type MoveProblem, type WorkLocationPlan, type WorkLocationResult } from '../shared/api'
 import { savedSettings } from './appState'
 import { dropCarriedFolder, makeCarriedFolder } from './carriedFiles'
-import { handOverToCodex, linesHandedOver, readCodexHandOver, takesHandOver } from './codexHandOver'
+import { codexOverOn } from './chatWatch'
+import { handOverToCodex, linesHandedOver, takesHandOver } from './codexHandOver'
 import { farMoveSends, farMoveSource, fetchFromFar } from './farWorktrees'
 import { reachForFolder } from './machineReady'
 import type { MoveSource } from './moveSource'
@@ -133,9 +134,9 @@ export async function moveHere(session: Moving, plan: PlanHere, here: Here, keep
     const kept = await keepMade(made, { branch, commit: source.commit }, async () => {
       if (!codex) return keepAs()
       why = CODEX_REFUSED
-      const items = linesHandedOver(await readFile(got.record, 'utf8'))
+      const items = await linesHandedOver(await readFile(got.record, 'utf8'))
       const thread = await handOverToCodex(codexIn(made.cwd), { cwd: made.cwd, items, version: app.getVersion() }, async (thread) => {
-        const here = (await readCodexHandOver(thread))?.items.length
+        const here = (await codexOverOn(null, thread))?.count
         if (here !== items.length) throw new Error(`it holds ${here ?? 'none'} of ${items.length} entries`)
         why = NOT_SAVED
         goesOn = { vendorSessionId: thread }

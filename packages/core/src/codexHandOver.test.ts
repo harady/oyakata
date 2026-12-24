@@ -66,6 +66,9 @@ test('what was taken back does not go along', () => {
   const back = (turns: number) => JSON.stringify({ type: 'event_msg', payload: { type: 'thread_rolled_back', num_turns: turns } })
   assert.deepEqual(words(user('one'), agent('1'), user('two'), agent('2'), user('three'), back(2), user('four')), ['one', '1', 'four'])
   assert.deepEqual(words(user('one'), back(3)), [])
+  // Back to before a compaction, with what the turn went on with after it.
+  assert.deepEqual(words(user('one'), agent('1'), user('two'), agent('2'), compacted, agent('still 2'), back(1)), ['one', '1'])
+  assert.deepEqual(words(user('one'), agent('1'), user('two'), compacted, user('three'), agent('3'), back(2)), ['one', '1'])
 })
 
 test('a conversation handed over that only got errors since is told from one that was answered', () => {

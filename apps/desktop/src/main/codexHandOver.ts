@@ -50,10 +50,26 @@ export const handOverBytes = ({ items }: CodexHandOver): number => items.reduce(
 /** One entry a line, as a file that comes from another machine. */
 export const handOverLines = ({ items }: CodexHandOver): string => items.map((item) => `${JSON.stringify(item)}\n`).join('')
 /** Read back as a record is: whatever another machine wrote in it, only what a conversation is given comes of it. */
-export function linesHandedOver(text: string): CodexItem[] {
+export async function linesHandedOver(text: string): Promise<CodexItem[]> {
   const picked = codexHandOver()
-  for (const line of text.split('\n')) if (line) picked.line(`{"type":"response_item","payload":${line}}`)
+  let read = 0
+  for (const line of text.split('\n')) {
+    if (line) picked.line(`{"type":"response_item","payload":${line}}`)
+    if ((read += line.length) < READ) continue
+    read = 0
+    await breathe()
+  }
   return picked.end().items
+}
+/** What of a conversation goes along, for one that asks from another process: how much, and the entries too when asked for. */
+export interface CodexOver extends Pick<CodexHandOver, 'compacted' | 'cut'> {
+  count: number
+  bytes: number
+  items?: CodexItem[]
+}
+export async function codexOver(conversation: string, withItems: boolean): Promise<CodexOver | null> {
+  const over = await readCodexHandOver(conversation)
+  return over && { count: over.items.length, bytes: handOverBytes(over), compacted: over.compacted, cut: over.cut, ...(withItems ? { items: over.items } : {}) }
 }
 
 /** What the app-server said to a request it did not take. */
