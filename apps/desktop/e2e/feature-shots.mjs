@@ -186,7 +186,7 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
     const page = await app.firstWindow({ timeout: 60_000 })
     const fit = () => app.evaluate(({ BrowserWindow }, [w, h, scale]) => {
       const win = BrowserWindow.getAllWindows()[0]
-      win.setContentSize(w * scale, h * scale)
+      win.setContentSize(Math.round(w * scale), Math.round(h * scale))
       win.webContents.setZoomFactor(scale)
     }, [...size, scale])
     await fit()
