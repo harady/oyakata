@@ -137,6 +137,8 @@ Your conversations and drafts are never removed to make room.
 
 ## Notifications do not arrive
 
+On Windows and macOS, a line at the top of the window tells you the first time the computer refuses to show that an agent needs you. It is shown only once, so later on, try it yourself.
+
 Open **Settings → General → Notifications** and select **Send a test notification**. If a line says that the computer did not show it, or nothing appears:
 
 - **Windows:** open **Settings → System → Notifications**. Turn on **Notifications**, and **Oyakata** in the list of apps. While **Do not disturb** is on, notifications wait in the notification center, and Oyakata is not told of it.

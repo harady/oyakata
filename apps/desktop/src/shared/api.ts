@@ -834,6 +834,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   testNotification(): Promise<NotificationTest>
   /** Opens the computer's own settings for notifications (Windows and macOS). */
   openNotificationSettings(): void
+  /** Whether the computer refused a notification saying that an agent needs the person, with none shown since; and each change of that. */
+  requestMissed(): Promise<boolean>
+  onRequestMissed(listener: (missed: boolean) => void): () => void
   /** Plays one of the app's notification sounds at a volume in percent, to try it. */
   playNotificationSound(sound: string, volume: number): void
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */
