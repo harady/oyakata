@@ -172,7 +172,7 @@ try {
   await preview().getByRole('button', { name: 'Add note' }).click()
   check('and is left on its block, on the line it is on now', await until(() => notes().at(-1)?.body === 'Half a thought' && notes().at(-1).line === 22), JSON.stringify(notes().at(-1)))
   const gone = preview().getByRole('region', { name: 'Notes whose text was not found' })
-  check('a note whose paragraph was rewritten goes to no other: it is listed at the top', (await gone.locator('.diff-note').count()) === 1 && (await gone.innerText()).includes('Why first?'), await gone.innerText().catch(() => 'none'))
+  check('a note whose paragraph was rewritten goes to no other: it is listed at the top', (await gone.locator('.diff-note').count()) === 1 && (await gone.innerText()).includes('Why first?') && (await gone.innerText()).includes('Line 6 (when written)'), await gone.innerText().catch(() => 'none'))
   check('one of the paragraphs that say the same keeps its own note', await preview().locator('.diff-note', { hasText: 'The second yes' }).evaluate((n) => {
     const p = n.closest('.diff-notes').previousElementSibling
     return p.textContent === 'Yes.' && p.previousElementSibling?.textContent === 'Later'

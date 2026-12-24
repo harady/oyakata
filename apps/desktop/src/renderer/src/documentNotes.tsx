@@ -176,7 +176,7 @@ export function DocumentWithNotes({ path, notes, blocks, children, bar }: {
     return index === null ? null : blocks[index]!.line
   }
   const card = (note: DiffNote, gone = false) => (
-    <NoteCard key={note.id} note={note} showLine={gone} edits={edits}
+    <NoteCard key={note.id} note={note} showLine={gone} gone={gone} edits={edits}
       onEdit={(body) => notes.edit(note.id, body)} onResolve={(resolved) => notes.resolve(note.id, resolved)} onRemove={() => notes.remove([note.id])} />
   )
   const box = (draft: Draft) => (

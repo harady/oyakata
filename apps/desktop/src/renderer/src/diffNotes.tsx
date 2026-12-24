@@ -72,9 +72,10 @@ export function NoteEditor(props: { initial?: string; quote?: string; saveLabel:
 
 /**
  * A note as it shows under its line: what it says, whether it was sent; to edit or take away.
+ * `gone`: its text is no longer there, so its line is the one it was written on.
  * `edits` keeps what is being changed, by note, where the card may be drawn anew meanwhile.
  */
-export function NoteCard(props: { note: DiffNote; showLine?: boolean; edits?: Map<string, string>; onEdit: (body: string) => void; onResolve: (resolved: boolean) => void; onRemove: () => void }) {
+export function NoteCard(props: { note: DiffNote; showLine?: boolean; gone?: boolean; edits?: Map<string, string>; onEdit: (body: string) => void; onResolve: (resolved: boolean) => void; onRemove: () => void }) {
   const { note, edits } = props
   const [editing, setEditing] = useState(edits?.has(note.id) ?? false)
   const editDone = () => {
@@ -105,7 +106,7 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; edits?: Ma
   return (
     <span className={`diff-note${note.sentAt ? ' sent' : ''}`}>
       <span className="diff-note-head">
-        {props.showLine && <span className="diff-note-line">{t('Line {n}', { n: note.line })}</span>}
+        {props.showLine && <span className="diff-note-line">{t(props.gone ? 'Line {n} (when written)' : 'Line {n}', { n: note.line })}</span>}
         {note.sentAt !== undefined && <span className="diff-note-sent">{t('Sent')}</span>}
         <span className="diff-note-tools">
           <button type="button" className="mini" onClick={() => {

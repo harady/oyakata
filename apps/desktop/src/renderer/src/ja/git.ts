@@ -504,6 +504,7 @@ export const git: Readonly<Record<string, string>> = {
   'All notes resolved': 'すべてのメモが解決済み',
   'Review notes': 'レビューメモ',
   'Line {n}': '{n} 行目',
+  'Line {n} (when written)': '{n} 行目（書いたとき）',
   'Notes for the agent': 'エージェントへのメモ',
   'All notes sent': 'すべてのメモを送信済み',
   'Send again': '再送信',
