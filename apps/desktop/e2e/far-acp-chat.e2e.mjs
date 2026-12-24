@@ -21,6 +21,7 @@ import { createRequire } from 'node:module'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { command } from './commandKey.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const windows = process.platform === 'win32'
@@ -292,7 +293,7 @@ try {
   await aside.click()
   const asked = side.locator('textarea')
   check('which opens the side chat with the text quoted', await until(async () => (await asked.inputValue().catch(() => '')).startsWith('> ')), await shown())
-  await asked.press('Control+End')
+  await asked.press(command('Control+End'))
   await asked.pressSequentially('and this part?')
   await asked.press('Enter')
   check('and it is answered there too', await until(async () => (await side.innerText()).toLowerCase().includes(answer('and this part?').replace('got it:', 'beside it:')), 60_000), await shown())
