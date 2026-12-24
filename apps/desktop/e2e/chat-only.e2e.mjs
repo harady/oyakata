@@ -1417,7 +1417,8 @@ await page.evaluate(() => {
   const mcpPanel = page.locator('section.mcp-panel')
   const mcpRow = (name) => mcpPanel.locator('.mcp-rows li', { has: page.getByText(name, { exact: true }) })
   check('/mcp shows how each of its servers stands', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Connected') && (await mcpRow('notes-tool').innerText().catch(() => '')).includes('Sign-in needed') && (await mcpRow('build-tool').innerText().catch(() => '')).includes('spawn failed')))
-  check('and does not go to the agent as a message', (await page.locator('.chat-user').count()) === userMessagesBeforeSide)
+  // Not by how many messages are drawn: the list draws those near what is in view, and the pane's width was changed above.
+  check('and does not go to the agent as a message', readFileSync(sideFile, 'utf8') === recordsBeforeSide && (await page.locator('.chat-user', { hasText: '/mcp' }).count()) === 0, (await page.locator('.chat-user').allInnerTexts()).join(' | '))
   check('a server that needs sign-in offers it', (await mcpRow('notes-tool').getByRole('button', { name: 'Sign in' }).count()) === 1)
   await page.screenshot({ path: join(shotsDir, 'chat-only-mcp.png') })
   await mcpRow('docs-tool').getByRole('button', { name: 'Turn off' }).click()
