@@ -4,6 +4,9 @@
 
 import { useId, type ReactNode } from 'react'
 
+/** What the search in the settings finds and scrolls to (`name`), and puts the keyboard on. */
+export const settingTarget = (name: string) => ({ 'data-setting': name, tabIndex: -1 })
+
 interface RowProps {
   name: ReactNode
   /** What the setting does, under its name. */
