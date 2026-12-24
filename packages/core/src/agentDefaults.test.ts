@@ -288,7 +288,7 @@ test('A model no list names goes by the name its ID spells', () => {
   assert.equal(modelNameFromId('gpt-6.2-sol'), 'GPT-6.2-Sol')
   assert.equal(modelNameFromId('gpt-6'), 'GPT-6')
   // Of a form it does not know: as it is.
-  for (const id of ['opus', 'opus[1m]', 'claude-stand-in', 'us.anthropic.claude-opus-5-6-v1:0', 'openai/gpt-6', 'grok-5', 'claude-opus-5-6[long]']) assert.equal(modelNameFromId(id), id)
+  for (const id of ['opus', 'opus[1m]', 'claude-stand-in', 'us.anthropic.claude-opus-5-6-v1:0', 'openai/gpt-6', 'gpt-test-2', 'grok-5', 'claude-opus-5-6[long]']) assert.equal(modelNameFromId(id), id)
 })
 
 test('Default names the default model where a conversation would stay on another', () => {

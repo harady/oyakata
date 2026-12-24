@@ -52,7 +52,7 @@ export function modelNameFromId(id: string): string {
   const capital = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
   const claude = CLAUDE_ID.exec(plain)
   const name = claude ? `${capital(claude[1]!)} ${claude[2]}${claude[3] ? `.${claude[3]}` : ''}`
-    : /^gpt-[a-z0-9.]+(?:-[a-z0-9.]+)*$/.test(plain) ? `GPT-${plain.slice(4).split('-').map(capital).join('-')}`
+    : /^gpt-\d[a-z0-9.]*(?:-[a-z0-9.]+)*$/.test(plain) ? `GPT-${plain.slice(4).split('-').map(capital).join('-')}`
     : undefined
   if (!name) return id
   return window ? `${name} (${window[1]}M context)` : plain === id ? name : id
