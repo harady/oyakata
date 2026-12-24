@@ -17,12 +17,13 @@
 // Copies nothing uses any more are removed there (see tidyFar in farSession.ts).
 
 import { createHash, randomBytes } from 'node:crypto'
-import { createReadStream, createWriteStream, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createReadStream, createWriteStream, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { Readable, Transform, type Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { dropPart, keepPart, lookWindows, makePart, ourPath, powershell, tarOf } from './farWindows'
+import { readInTime, writeFileInPlaceSync } from './fileInPlace'
 import { hostFingerprint, hostScriptFiles, ptyScriptsMark, runtimeLabel } from '../shared/hostFingerprint'
 
 /** A program running on the other machine, spoken to over its standard streams. */
@@ -417,13 +418,14 @@ export async function prepareFar(o: {
 export function farId(dataDir: string): string {
   const file = join(dataDir, 'far-id')
   try {
-    const id = readFileSync(file, 'utf8').trim()
+    const id = readInTime(file).trim()
     if (/^[0-9a-f]{16}$/.test(id)) return id
-  } catch {
-    // Not made yet.
+  } catch (err) {
+    // Not made yet; one that is there is not made anew: what runs on other machines goes by it.
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error("This app's name on other machines could not be read. Try again.")
   }
   const id = randomBytes(8).toString('hex')
   mkdirSync(dirname(file), { recursive: true })
-  writeFileSync(file, `${id}\n`, 'utf8')
+  writeFileInPlaceSync(file, `${id}\n`, { backup: false, retry: false })
   return id
 }

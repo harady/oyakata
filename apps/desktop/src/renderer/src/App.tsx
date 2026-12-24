@@ -51,6 +51,7 @@ import {
   closedTabs,
   forgetClosedPages,
   rememberClosedTabs,
+  stillClosedTabs,
   type ClosedTab,
   isWebTab,
   isScheduledTab,
@@ -624,7 +625,7 @@ export function App() {
     const tabs = [...new Set(workbenchesNow.flatMap((w) => panesOf(w.layout).flatMap(tabsOf)))]
     forgetClosedOutside(tabs)
     const closed = closedTabs(kept.seen, tabs, kept.pages)
-    if (closed.length) kept.list = rememberClosedTabs(kept.list, closed)
+    kept.list = stillClosedTabs(closed.length ? rememberClosedTabs(kept.list, closed) : kept.list, tabs)
     noteClosed(closed.map((tab) => tab.id))
     kept.seen = tabs
     kept.pages = browserPagesNow
