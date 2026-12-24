@@ -117,7 +117,12 @@ export function sendWhenReady(
       if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || (turnCome && !d?.opened)) m.since = now
       if (m.toBox) {
         // Nobody waits for it: it is never given up while its session is here, and says nothing.
-        if (!e) return finish(false)
+        // Put away meanwhile (its worktree sleeps, say): what is kept stays, for when it is taken up again.
+        if (!e) {
+          clearInterval(m.timer)
+          firstMessages.delete(sessionId)
+          return firstMessageDone(sessionId)
+        }
         // It may have drawn all it does before this began; a shell still starting it has not come to rest.
         if (!d?.opened || replaying(d) || now - Math.max(m.lastOutputAt, outputAt.get(sessionId) ?? 0) < READY_AFTER_QUIET_MS) return
         if (!['waiting', 'quiet', ...(m.lastOutputAt ? ['running'] : [])].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS) || mailHolds.has(sessionId)) return
