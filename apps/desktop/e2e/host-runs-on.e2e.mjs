@@ -244,7 +244,7 @@ const panes = (...ids) => ({ kind: 'split', id: 'sp', direction: 'row', sizes: i
   try {
     await until(async () => /BEFORE=/.test(await shellText(page)))
     check('the app of the new version goes on with that host', hostOf(data) === oldHost && alive(oldHost), `${hostOf(data)}, was ${oldHost}`)
-    check('and says so in its log', /session host of an earlier version runs on, with 3 terminals/.test(read(data, 'logs', 'main.log')))
+    check('and says so in its log', / info A session host of an earlier version runs on, with 3 terminals/.test(read(data, 'logs', 'main.log')))
     await shellRun(page, selfLine('AFTER', ''))
     let self = null
     await until(async () => !!(self = pidIn(await shellText(page), 'AFTER')))

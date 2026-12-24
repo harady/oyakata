@@ -70,7 +70,7 @@ import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } fro
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
-import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
+import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, STARTED_AGAIN, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
@@ -721,7 +721,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
           mobileChanged()
         }
         // Shown in its pane only: kept for when it is asked about later.
-        console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''}) did not start: ${r.error ?? 'no reason given'}`)
+        const which = `${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''})`
+        // Its page starts it at once: nothing went wrong.
+        if (r.error === STARTED_AGAIN) console.info(`${which} is started again, to load its conversation`)
+        else console.warn(`${which} did not start: ${r.error ?? 'no reason given'}`)
       }
     })
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)

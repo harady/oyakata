@@ -1061,7 +1061,7 @@ async function findHost(): Promise<HostConnection | null> {
     // Another version's host speaks these messages too: the app goes on with it, or replaces it at once (see host()).
     replacedBecause = whyReplaced(answer.hello, { fingerprint: fingerprint(), installed })
     if (!replacedBecause && answer.hello.fingerprint !== fingerprint())
-      console.warn(`A session host of an earlier version runs on, with ${answer.hello.terminals?.length ?? 0} terminals (its code ${foundFingerprint}, this version's ${fingerprint()})`)
+      console.info(`A session host of an earlier version runs on, with ${answer.hello.terminals?.length ?? 0} terminals (its code ${foundFingerprint}, this version's ${fingerprint()})`)
     return connectionOn(answer.socket, answer.hello)
   }
   answer.socket.write(messageLine({ t: 'stop' }))
