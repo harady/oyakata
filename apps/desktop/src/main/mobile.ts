@@ -13,6 +13,7 @@ import { execFileHidden } from '../shared/hiddenChild.ts'
 import type { PhoneChangesAnswer, PhoneCommentResult } from './phoneChanges'
 import type { PhoneCommitResult } from './phoneCommit'
 import type { PhonePullAnswer } from './phonePull'
+import type { PullRequestReviewSent } from '../shared/api'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -27,6 +28,8 @@ import {
   isMobileTerminalLine,
   type MobilePullAsk,
   type MobilePullDone,
+  type MobileReviewAsk,
+  parseMobileReview,
   parseMobilePullAsk,
   parseMobilePullNumber,
   mobileDeviceName,
@@ -136,6 +139,7 @@ export interface MobileHooks {
   /** That pull request as it stands for merging, and a merge the person was shown (see phonePull.ts). */
   pull(sessionId: string, number: number): Promise<PhonePullAnswer>
   pullAct(sessionId: string, asked: MobilePullAsk): Promise<MobilePullDone>
+  pullReview(sessionId: string, asked: MobileReviewAsk): Promise<PullRequestReviewSent>
   /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
   commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
   /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). `apart`: its machine is not connected. `phone`: the ID of the one that asks. */
@@ -631,6 +635,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const asked = parseMobilePullAsk(body)
     if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, await hooks.pullAct(sessionId, asked))
+  }
+  if (req.method === 'POST' && url === '/api/pull-review' && hooks) {
+    const body = (await bodyFrom(device, req, 64 * 1024)) as { session?: unknown } | null
+    const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
+    const asked = parseMobileReview(body)
+    if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.pullReview(sessionId, asked))
   }
   if (req.method === 'POST' && url === '/api/pr-comment' && hooks) {
     const body = (await bodyFrom(device, req, 64 * 1024)) as { session?: unknown } | null

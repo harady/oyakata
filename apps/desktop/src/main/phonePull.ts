@@ -1,9 +1,11 @@
-// Merging the pull request of a session's branch from the phone. It is read anew for the phone's
+// Merging and reviewing the pull request of a session's branch from the phone. It is read anew for the phone's
 // screen, and again before it is merged; the merge goes the way the computer's own goes (see
 // pullRequests.ts), as the account the person was shown.
 
-import { mobileChecks, mobileMerge, pullChangedSince, type MobileMerge, type MobilePullAsk, type MobilePullDone } from '@oyakata/core'
+import { mobileChecks, mobileMerge, pullChangedSince, type MobileMerge, type MobilePullAsk, type MobilePullDone, type MobileReviewAsk } from '@oyakata/core'
+import type { PullRequestReviewSent } from '../shared/api'
 import { checkedOutBranch } from './changes'
+import { submitPullRequestReview } from './pullRequestReview'
 import { autoMergePullRequest, heldPullRequest, mergePullRequest, pullRequestChanging, pullRequestChecks, pullRequestMergeView, reviewResource } from './pullRequests'
 
 export type PhonePullAnswer = { pull: MobileMerge } | { error: string }
@@ -51,4 +53,9 @@ export async function phonePullAct(folder: string | undefined, worktree: { root:
     : await autoMergePullRequest(at.root, at.branch, at.held.url, act === 'auto-on' ? method : null, head, login)
   if (done.ok) return { ok: true, merged: done.pullRequest.state === 'merged' }
   return { ok: false, why: done.why === 'moved' ? 'changed' : done.why ?? 'refused', error: done.error }
+}
+
+export async function phoneReview(folder: string | undefined, worktree: { root: string } | undefined, { number, login, review, again }: MobileReviewAsk): Promise<PullRequestReviewSent> {
+  const at = await pullOf(folder, worktree, number)
+  return at ? submitPullRequestReview(at.root, number, at.held.url, login, review, { again: !!again }) : { ok: false, error: NOT_SHOWN }
 }

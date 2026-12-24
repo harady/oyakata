@@ -2,7 +2,7 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobilePullAsk, type MobilePullDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobilePullAsk, type MobilePullDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type ReviewVerdict, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import { setReconnecting } from '../reconnecting'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
@@ -673,6 +673,14 @@ export async function sendPhoneComment(sessionId: string, comment: MobileComment
 export async function askOfPull(sessionId: string, asked: MobilePullAsk): Promise<MobilePullDone | { ok: false; why: 'unanswered'; error: '' }> {
   const r = (await post('/api/pull', { session: sessionId, ...asked })) as MobilePullDone | null
   return r ?? { ok: false, why: 'unanswered', error: '' }
+}
+
+/** Sends the person's review of the pull request of a session's branch. `unanswered`: it may have gone. */
+export async function sendPhoneReview(sessionId: string, review: { number: number; login: string; verdict: ReviewVerdict; body: string; head: string; again?: true }): Promise<{ ok: true } | { ok: false; error: string; said?: string; moved?: boolean; unanswered?: true }> {
+  const r = (await post('/api/pull-review', { session: sessionId, ...review })) as { ok?: boolean; error?: string; said?: string; moved?: boolean } | null
+  if (r?.ok === true) return { ok: true }
+  if (!r?.error) return { ok: false, unanswered: true, error: 'The computer did not answer, so it is not known whether the review was sent. Trying again looks for it first.' }
+  return { ok: false, error: r.error, said: r.said, moved: r.moved }
 }
 
 /** Commits all of a session's changes as one, with the words the person wrote and the stamp of the list they were shown (`changes.stamp`). */

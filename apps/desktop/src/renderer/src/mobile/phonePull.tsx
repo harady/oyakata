@@ -20,18 +20,11 @@ export const checksText = (checks: MobileChecks): string => ([
   [checks.skipped, '{n} skipped'],
 ] as const).flatMap(([n, words]) => (n ? [t(words, { n })] : [])).join(', ')
 
-/** What became of the last press, where it was not done as asked. */
-type Said = { why: 'changed' | 'unknown' | 'unanswered' | 'refused'; act: MobilePullAsk['act']; error: string }
-
-export function PhoneMerge(props: { sessionId: string; pull: MobilePull; onChanged: () => void }) {
-  const { sessionId, onChanged } = props
-  const { number, url } = props.pull
+/** The pull request as it stands now, read when its screen opens and when asked. `onRead`: it is there. */
+export function usePull(sessionId: string, number: number, onRead?: () => void) {
   const [pull, setPull] = useState<MobileMerge>()
   const [reading, setReading] = useState(true)
   const [failed, setFailed] = useState('')
-  const [method, setMethod] = useState<MergeMethod>()
-  const [sending, setSending] = useState(false)
-  const [said, setSaid] = useState<Said>()
   const gone = useRef(false)
   const read = async () => {
     setReading(true)
@@ -41,8 +34,7 @@ export function PhoneMerge(props: { sessionId: string; pull: MobilePull; onChang
     setReading(false)
     if (!answer?.pull) return setFailed(answer?.error ?? 'The pull request could not be read from the computer.')
     setPull(answer.pull)
-    // What was not known is seen now.
-    setSaid(undefined)
+    onRead?.()
   }
   useEffect(() => {
     gone.current = false
@@ -52,6 +44,38 @@ export function PhoneMerge(props: { sessionId: string; pull: MobilePull; onChang
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+  return { pull, setPull, reading, failed, read, gone }
+}
+
+/** What it is, over what can be done with it: its title, where it goes, its newest commit and its checks. */
+export function PullHead({ pull, checks = pull.checks }: { pull: MobileMerge; checks?: MobileMerge['checks'] | null }) {
+  return (
+    <>
+      <div>
+        {pull.title && <p className="phone-pull-title">{pull.title}</p>}
+        <p className="phone-pull-into"><code>{pull.branch}</code> → <code>{pull.base}</code> <span>{t('Newest commit')} <code>{pull.head.slice(0, 7)}</code></span></p>
+      </div>
+      {checks === 'unread' ? <p>{t('The checks could not be read from GitHub.')}</p> : checks && (
+        <p className="phone-pull-checks">
+          <b className={checks.failed ? 'fail' : checks.running ? 'pending' : 'pass'} aria-hidden="true">{checks.failed ? '✕' : checks.running ? '●' : '✓'}</b>
+          <span>{t('Checks: {summary}', { summary: checksText(checks) })} · {agoText(checks.at, Date.now())}</span>
+        </p>
+      )}
+    </>
+  )
+}
+
+/** What became of the last press, where it was not done as asked. */
+type Said = { why: 'changed' | 'unknown' | 'unanswered' | 'refused'; act: MobilePullAsk['act']; error: string }
+
+export function PhoneMerge(props: { sessionId: string; pull: MobilePull; onChanged: () => void }) {
+  const { sessionId, onChanged } = props
+  const { number, url } = props.pull
+  // Read again, what was not known is seen.
+  const { pull, setPull, reading, failed, read, gone } = usePull(sessionId, number, () => setSaid(undefined))
+  const [method, setMethod] = useState<MergeMethod>()
+  const [sending, setSending] = useState(false)
+  const [said, setSaid] = useState<Said>()
 
   const methods = pull ? [...MERGE_METHODS].filter((m) => pull.methods.includes(m)).sort((a, b) => Number(b === 'merge') - Number(a === 'merge')) : []
   const chosen = method && methods.includes(method) ? method : methods[0]
@@ -147,23 +171,11 @@ export function PhoneMerge(props: { sessionId: string; pull: MobilePull; onChang
     )
   }
 
-  const checks = pull && !pull.merged && !(said && said.why !== 'refused') ? pull.checks : undefined
   return (
     <Over title={t('Merge pull request #{number}', { number })}>
       <div className="phone-pull">
-        {pull && (
-          <div>
-            {pull.title && <p className="phone-pull-title">{pull.title}</p>}
-            <p className="phone-pull-into"><code>{pull.branch}</code> → <code>{pull.base}</code> <span>{t('Newest commit')} <code>{pull.head.slice(0, 7)}</code></span></p>
-          </div>
-        )}
+        {pull && <PullHead pull={pull} checks={pull.merged || (said && said.why !== 'refused') ? null : pull.checks} />}
         {!pull && reading && <p className="hint" role="status">{t('Loading…')}</p>}
-        {checks === 'unread' ? <p>{t('The checks could not be read from GitHub.')}</p> : checks && (
-          <p className="phone-pull-checks">
-            <b className={checks.failed ? 'fail' : checks.running ? 'pending' : 'pass'} aria-hidden="true">{checks.failed ? '✕' : checks.running ? '●' : '✓'}</b>
-            <span>{t('Checks: {summary}', { summary: checksText(checks) })} · {agoText(checks.at, Date.now())}</span>
-          </p>
-        )}
         {rest()}
       </div>
     </Over>
