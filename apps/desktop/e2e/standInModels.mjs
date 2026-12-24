@@ -44,8 +44,11 @@ export async function standInModels() {
       }
       const messages = claude ? body.messages ?? [] : (body.input ?? []).filter((item) => item.type === 'message' || item.role || /_output$/.test(item.type ?? ''))
       const last = messages.at(-1)
-      const result = claude ? Array.isArray(last?.content) && last.content.find((part) => part.type === 'tool_result') : /_output$/.test(last?.type ?? '') && last
-      const texts = result ? [] : textsOf(claude ? messages.slice(messages.findLastIndex((one) => one.role === 'assistant') + 1).flatMap((one) => typeof one.content === 'string' ? [{ text: one.content }] : one.content) : last?.content)
+      const since = claude ? messages.slice(messages.findLastIndex((one) => one.role === 'assistant') + 1).flatMap((one) => typeof one.content === 'string' ? [{ text: one.content }] : one.content) : last?.content
+      const toolResult = (parts) => Array.isArray(parts) && parts.find((part) => part.type === 'tool_result')
+      // An older Claude Code follows a command's result with a message of its own, in tags.
+      const result = claude ? toolResult(last?.content) || (!textsOf(since).length && toolResult(since)) : /_output$/.test(last?.type ?? '') && last
+      const texts = result ? [] : textsOf(since)
       // An agent can add words of its own after what the person typed: a command is looked for among all of them.
       const asked = texts.find((text) => /^(run|ask|question|slow): /.test(text)) ?? texts[0] ?? ''
       requests.push({ agent: claude ? 'claude' : 'codex', path, body, asked, texts, ...(result ? { result: JSON.stringify(result.content ?? result.output ?? result) } : {}) })

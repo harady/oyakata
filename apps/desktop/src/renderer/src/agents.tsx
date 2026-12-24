@@ -30,6 +30,7 @@ import {
   vendorProgram,
   type AgentDefaults,
   type AgentInfo,
+  type AgentUpdate,
   type CodexTurnOptions,
   type ClaudeContextBreakdown,
   type ContextUsage,
@@ -74,33 +75,33 @@ const AGAIN_AFTER_TIMEOUT_MS = 3 * 60_000
 const UPDATE_ASK_AFTER_MS = 2500
 
 /** What was last answered for each program, so a menu opened again has its line from the start. */
-const updatesSeen = new Map<string, string | null>()
+const updatesSeen = new Map<string, AgentUpdate | null>()
 
 /**
- * The newer release of an agent's program than the installed one, as its version: asked once for
+ * The newer release of an agent's program than the installed one, and how it is brought: asked once for
  * each time a screen that shows the agent has stayed open a moment (and kept for hours by the app),
  * and only for a program that is installed. Asking runs the program to read its version, which
  * would slow the start of a session started right away; a menu the person opened asks at once
  * (`after` 0), and until the answer is given what was last heard, so its rows do not move under the
  * pointer. A screen says nothing until then: the program may have been updated since.
  */
-export function useAgentUpdate(vendor: VendorId, command: string, installed: boolean | null | undefined, after = UPDATE_ASK_AFTER_MS): string | null {
+export function useAgentUpdate(vendor: VendorId, command: string, installed: boolean | null | undefined, after = UPDATE_ASK_AFTER_MS): AgentUpdate | null {
   const key = `${vendor}\n${command}`
-  const [answer, setAnswer] = useState<{ key: string; version: string | null } | null>(null)
+  const [answer, setAnswer] = useState<{ key: string; update: AgentUpdate | null } | null>(null)
   useEffect(() => {
     setAnswer(null)
     if (!offersUpdate(vendor) || installed !== true) return
     let live = true
     const timer = setTimeout(() => {
-      void window.oyakata.agentUpdate(vendor).catch(() => null).then((version) => {
-        updatesSeen.set(key, version)
-        if (live) setAnswer({ key, version })
+      void window.oyakata.agentUpdate(vendor).catch(() => null).then((update) => {
+        updatesSeen.set(key, update)
+        if (live) setAnswer({ key, update })
       })
     }, after)
     return () => { live = false; clearTimeout(timer) }
   }, [vendor, command, installed])
   if (installed === false) return null
-  if (answer?.key === key) return answer.version
+  if (answer?.key === key) return answer.update
   return after === 0 ? (updatesSeen.get(key) ?? null) : null
 }
 
@@ -323,8 +324,8 @@ export function SessionOptionsChips(props: {
   /** A draft whose start button starts a chat. */
   startsAsChat?: boolean
   onApply: ApplyOptions
-  /** Opens a terminal with the agent's update command typed: offered at the top of the model menu. */
-  onUpdate?: () => void
+  /** Opens a terminal with the command that updates the agent typed: offered at the top of the model menu. */
+  onUpdate?: (step: AgentUpdate['step']) => void
 }) {
   const { session, status } = props
   const launch = session.launch ?? {}
@@ -916,7 +917,7 @@ function ModelMenu(props: {
   close: () => void
   recentModels?: readonly string[]
   command: string
-  onUpdate?: () => void
+  onUpdate?: (step: AgentUpdate['step']) => void
   /** Opens with the effort list showing (its shortcut, Ctrl+Shift+E). */
   startWithEffort?: boolean
   /** What the running agent says about itself (its fast mode, when the session has not chosen one). */
@@ -987,8 +988,8 @@ function ModelMenu(props: {
         <>
           <MenuItem
             label={t('Update {agent}', { agent })}
-            detail={`${t('{agent} {version} is available.', { agent, version: update })} ${t('Opens a terminal with the command typed. You press Enter.')}`}
-            onPick={() => { close(); props.onUpdate?.() }}
+            detail={`${t('{agent} {version} is available.', { agent, version: update.version })} ${t('Opens a terminal with the command typed. You press Enter.')}`}
+            onPick={() => { close(); props.onUpdate?.(update.step) }}
             onHover={() => setSub(null)}
           />
           <hr />
