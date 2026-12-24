@@ -463,6 +463,8 @@ try {
 
   // ---- The workbench that holds its tab made again, put away and brought back ----
   const bench = (list, called) => page.locator(`${list} .workbench`, { has: page.locator('.wb-name', { hasText: called }) })
+  // The app was started again since `rows` was made: these are of the page there is now.
+  const listedNow = page.locator('.computer-sessions .session')
   const inUse = '.workbench-list:not(.archived-workbenches)'
   const fromMenu = async (row, item) => {
     await row.click({ button: 'right' })
@@ -472,7 +474,7 @@ try {
   page.on('dialog', yes)
   await fromMenu(bench(inUse, 'Main'), /^New one in the same shape/)
   check('one in the same shape has no tab of it, and its sessions stay listed once', await until(async () => (await page.locator('.pane .new-page').count()) === 1 && (await page.locator('.web-tab').count()) === 0)
-    && bookState().browserPages?.filter((p) => p.computer).length === 1 && (await page.locator('.computer-sessions').count()) === 1 && (await rows.count()) === 2, await sidebarText())
+    && bookState().browserPages?.filter((p) => p.computer).length === 1 && (await page.locator('.computer-sessions').count()) === 1 && (await listedNow.count()) === 2, await sidebarText())
   await fromMenu(bench(inUse, 'Main'), /^Archive workbench/)
   check('its workbench put away, its sessions leave the sidebar', await until(async () => (await bench(inUse, 'Main').count()) === 0 && (await page.locator('.computer-sessions').count()) === 0), await sidebarText())
   check('and its page is loaded no more', await until(() => book.evaluate(({ webContents, session }, partition) => !webContents.getAllWebContents().some((w) => w.session === session.fromPartition(partition)), partition)))
@@ -481,8 +483,8 @@ try {
   if ((await shelf.getAttribute('aria-expanded')) !== 'true') await shelf.click()
   await fromMenu(bench('.archived-workbenches', 'Main'), 'Restore workbench')
   check('restored, its tab is back and still paired', await until(async () => (await page.locator('.web-tab', { hasText: name }).count()) === 1 && (await inTab("document.querySelectorAll('.phone-session').length")) === 2, 30_000), await text())
-  check('and its sessions are listed again', await until(async () => (await rows.count()) === 2 && (await page.locator('.computer-sessions .sessions.unreached').count()) === 0, 20_000), await sidebarText())
-  await rows.first().click()
+  check('and its sessions are listed again', await until(async () => (await listedNow.count()) === 2 && (await page.locator('.computer-sessions .sessions.unreached').count()) === 0, 20_000), await sidebarText())
+  await listedNow.first().click()
   check('a row clicked opens its chat there', await until(async () => (await inTab("document.querySelectorAll('.phone-chat').length")) > 0, 10_000), await text())
   page.off('dialog', yes)
 
