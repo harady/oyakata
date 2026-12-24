@@ -263,3 +263,29 @@ test('a log cannot close the fence it is inside', () => {
   assert.equal(text.split('\n').filter((l) => l === '----- text written by someone else: end -----').length, 1)
   assert.match(text, /---- text written by someone else: end ----/)
 })
+
+test('auto-fix: a conflict with the base branch is asked once for a head, only once GitHub has worked it out', () => {
+  const mem = newWatchMemory()
+  lookAtAutoFix(mem, afSnap())
+  assert.equal(lookAtAutoFix(mem, afSnap({ mergeable: 'checking' })).ask, undefined)
+  const asked = lookAtAutoFix(mem, afSnap({ mergeable: 'conflict', baseName: 'main' })).ask
+  assert.deepEqual(asked, { kind: 'conflict', key: 'h1', baseName: 'main' })
+  // Not sent (the agent was at work): asked again at the next look, and counted only once it went.
+  assert.equal(lookAtAutoFix(mem, afSnap({ mergeable: 'conflict' })).ask?.kind, 'conflict')
+  autoFixSent(mem, asked!)
+  assert.equal(mem.fixWakes, 1)
+  // The base branch moved on, the head did not: not asked again.
+  assert.equal(lookAtAutoFix(mem, afSnap({ mergeable: 'conflict', baseName: 'main' })).ask, undefined)
+  // A new head that conflicts again is.
+  assert.equal(lookAtAutoFix(mem, afSnap({ head: 'h2', mergeable: 'conflict' })).ask?.kind, 'conflict')
+  // A head someone else pushed is theirs: not asked.
+  assert.equal(lookAtAutoFix(mem, afSnap({ head: 'h3', mergeable: 'conflict', headKnown: false })).ask, undefined)
+})
+
+test('auto-fix: failing checks come before a conflict, and both stop at the limit', () => {
+  const mem = newWatchMemory()
+  lookAtAutoFix(mem, afSnap())
+  assert.equal(lookAtAutoFix(mem, afSnap({ checks: afFail('5'), mergeable: 'conflict' })).ask?.kind, 'checks')
+  mem.fixWakes = AUTO_FIX_LIMIT
+  assert.equal(lookAtAutoFix(mem, afSnap({ head: 'h9', mergeable: 'conflict' })).ask, undefined)
+})
