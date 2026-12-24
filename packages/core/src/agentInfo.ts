@@ -45,6 +45,11 @@ export interface AgentInfo {
   /** What the running Codex server accepted, apart from the selection for a future turn. */
   codexActivePermission?: string
   codexNextPermission?: string | null
+  /**
+   * A running Codex chat: the model, effort and speed tier its turns run with now, and what of them
+   * the next turn takes, chosen while it ran (null: nothing waits for it).
+   */
+  codexTurnOptions?: { now: CodexTurnOptions; next: CodexTurnOptions | null }
   fast?: boolean
   context?: ContextUsage
   /** What the agent calls its conversation (an ACP agent names it as it goes). */
@@ -299,4 +304,11 @@ export function followAgentChange(launch: LaunchOptions | undefined, before: Age
     changed = true
   }
   return changed ? next : null
+}
+
+/** What a Codex turn runs with (see AgentInfo.codexTurnOptions); unset parts are Codex's own. */
+export interface CodexTurnOptions {
+  model?: string
+  effort?: string
+  speed?: string
 }

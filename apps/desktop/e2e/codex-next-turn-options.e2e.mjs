@@ -170,8 +170,13 @@ try {
   check('choosing them mid-turn starts nothing again, nor stops the turn', appServers() === before && !sent().some((m) => m.method === 'turn/interrupt') && (await page.locator('.composer .stop').count()) === 1)
   console.log(`chip mid-turn: ${await chipText()} | notes: ${JSON.stringify(await notes())}`)
   check('the chip still names what runs now', /Plain Model/.test(await chipText()) && !/Fast/.test(await chipText()), await chipText())
-  check('and beside it, what the next turn takes', (await notes()).some((n) => /^Next turn: Quick Model · High · Fast$/.test(n)), JSON.stringify(await notes()))
+  check('and beside it, what the next turn takes', (await notes()).some((n) => /^Next turn: Quick Model · High · Fast$/i.test(n)), JSON.stringify(await notes()))
   await captureWindow(app, join(shotsDir, 'codex-next-turn-chip.png'))
+  const note = page.locator('.pane .chip-note', { hasText: 'Next turn: Quick Model' })
+  check('pointing at it says how to use it now', (await note.getAttribute('title')) === 'To use it now, stop this turn.', String(await note.getAttribute('title')))
+  menu = await open()
+  check('and the menu says a change is used from the next turn', (await menu.locator('.menu-note').allInnerTexts()).includes('Used from its next turn.'), JSON.stringify(await menu.locator('.menu-note').allInnerTexts()))
+  await page.keyboard.press('Escape')
   writeFileSync(finishSlow, '')
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
   await box.fill('after')
@@ -179,7 +184,7 @@ try {
   check('the next turn takes the model, effort and speed chosen', await until(() => turnOf('after')?.params.model === 'quick-model' &&
     turnOf('after')?.params.effort === 'high' && turnOf('after')?.params.serviceTier === 'priority'), JSON.stringify(turnOf('after')?.params))
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
-  check('then the chip names them, with nothing beside it', await until(async () => /Quick Model.*High.*Fast/.test(await chipText()) &&
+  check('then the chip names them, with nothing beside it', await until(async () => /Quick Model.*High.*Fast/i.test(await chipText()) &&
     !(await notes()).some((n) => n.startsWith('Next turn'))), `${await chipText()} ${JSON.stringify(await notes())}`)
   await box.fill('later')
   await box.press('Enter')

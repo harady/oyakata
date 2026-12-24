@@ -29,6 +29,7 @@ import {
   vendorProgram,
   type AgentDefaults,
   type AgentInfo,
+  type CodexTurnOptions,
   type ClaudeContextBreakdown,
   type ContextUsage,
   type LaunchOptions,
@@ -382,6 +383,16 @@ export function SessionOptionsChips(props: {
   const terminalCustom = session.vendor === 'codex' && running && !session.draft && info?.permission === 'custom'
   const queuedPermission = info?.codexNextPermission === undefined ? snapshot?.codexNextPermission : info.codexNextPermission
   const pendingMode = serverRunning && permissionChoices(session.vendor).find((p) => p.id === queuedPermission && p.id !== active)
+  // A running Codex chat takes a model, effort or speed chosen here with its next turn: the chip names
+  // what its turns run with now, and beside it what the next one takes.
+  const turnOptions = info?.codexTurnOptions ?? snapshot?.codexTurnOptions
+  const pendingTurn = serverRunning && turnOptions?.next ? turnOptions : null
+  const optionsLabel = (o: CodexTurnOptions) => [
+    o.model ? (findModel(models, o.model) ? modelName(models, o.model) : o.model) : t('Default model'),
+    o.effort && effortLabel(o.effort),
+    o.speed ? t(speedChoices(models, o.model).find((c) => c.id === o.speed)?.label ?? o.speed) : null,
+  ].filter(Boolean).join(' · ')
+  const nextTurnLabel = pendingTurn?.next ? optionsLabel({ ...pendingTurn.now, ...Object.fromEntries(Object.entries(pendingTurn.next).filter(([, v]) => v)) }) : null
   // Claude Code, once running, names the mode it runs in (its answer to the hello, its screen): the
   // chip shows that, not what was chosen or read from its settings, which its own settings or the
   // flags of its command can override. Until it has said, the chip says it is checking.
@@ -409,7 +420,7 @@ export function SessionOptionsChips(props: {
       {(info?.context || contextRequest > 0) && <ContextChip session={session} status={props.status} context={info?.context} openRequest={contextRequest} />}
       <ChipMenu
         className="model-chip"
-        label={[shownModel, effort && effortLabel(effort), fast ? t('Fast') : null, speedName ?? null].filter(Boolean).join(' · ')}
+        label={pendingTurn ? optionsLabel(pendingTurn.now) : [shownModel, effort && effortLabel(effort), fast ? t('Fast') : null, speedName ?? null].filter(Boolean).join(' · ')}
         title={t('Model and effort')}
         fits
         onOpen={reread}
@@ -421,6 +432,7 @@ export function SessionOptionsChips(props: {
             startWithEffort={byKeys && request.which === 'effort'} info={info} />
         )}
       </ChipMenu>
+      {nextTurnLabel && <span className="chip-note" title={t('To use it now, stop this turn.')}>{t('Next turn: {mode}', { mode: nextTurnLabel })}</span>}
       {permissions.length > 0 && (
         <ChipMenu
           className="permission-chip"
@@ -454,7 +466,7 @@ export function SessionOptionsChips(props: {
           )}
         </ChipMenu>
       )}
-      {pendingMode && <span className="chip-note">{t('Next turn: {mode}', { mode: t(pendingMode.label) })}</span>}
+      {pendingMode && <span className="chip-note" title={t('To use it now, stop this turn.')}>{t('Next turn: {mode}', { mode: t(pendingMode.label) })}</span>}
       {permissions.length > 0 && nextLabel && (
         <span className="chip-note" title={t('It is never started looser than the mode chosen for it')}>
           {t('Next start: {mode}', { mode: nextLabel })}
@@ -874,7 +886,9 @@ function RestartNote(props: { session: Session; running: boolean }) {
     <p className="menu-note">
       {!props.running
         ? t('Used the next time this session starts.')
-        : resumes
+        : usesCodexAppServer(props.session)
+          ? t('Used from its next turn.')
+          : resumes
           ? t('A change restarts the agent and resumes this conversation.')
           : t('A change restarts the agent.')}
     </p>
