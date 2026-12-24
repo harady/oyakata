@@ -175,6 +175,7 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 - **Ask in side chat** beside selected text is not shown in a chat there. `/btw` works.
 - A chat waiting for a usage limit goes on at the reset time. When the limit is lifted sooner, only chats on this computer go on early.
 - Files dragged from this computer cannot be dropped into the Files panel there.
+- On a Windows machine where you are not an administrator, sessions left running there by Oyakata 0.2.7 or earlier keep that version's way of ending: an agent can run on after you stop or remove its session. Once Oyakata connects while no session runs there, or that machine restarts, this no longer applies.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name.
 - The list that `#` opens in a message, of a repository's issues and pull requests, is for folders on this computer.
 
