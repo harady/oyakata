@@ -35,6 +35,7 @@
 #
 # `-f pictures=true` runs no check: it takes the pictures of features for the home page, the README and
 # articles, and those of the guides (e2e/doc-shots.mjs), in English and Japanese, with made-up data.
+# `-f checks="handback setup"` with it takes only those scenes of feature-shots.mjs, and none of the guides.
 #
 # Each group's summary says what failed, and what was unsteady (failed, and passed when run once
 # more). The pictures the checks take are kept with the run for a week. Both are public.
@@ -598,7 +599,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.pictures == 'true'
     name: pictures
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -622,9 +623,11 @@ jobs:
         env:
           OYAKATA_E2E_TURN: '0'
           OYAKATA_SHOTS_FAR: build-server
-        run: node --experimental-strip-types e2e/feature-shots.mjs ../../.scratch/features
+          SCENES: ${{ inputs.checks }}
+        shell: bash
+        run: node --experimental-strip-types e2e/feature-shots.mjs ../../.scratch/features both $SCENES
       - name: Take the pictures of the guides, in English and in Japanese
-        if: always()
+        if: always() && inputs.checks == ''
         working-directory: apps/desktop
         env:
           OYAKATA_E2E_TURN: '0'
