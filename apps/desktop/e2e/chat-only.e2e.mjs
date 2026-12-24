@@ -988,6 +988,31 @@ try {
   // Closing its tab closes the pane it was in, leaving the chat alone as the rest of the run expects.
   await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).click({ button: 'middle' })
   check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), String(await page.locator('.pane').count()))
+  // Asked for once more and closed before its page is written, it stays closed. Asked for after that, it opens.
+  const figureTab = page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' })
+  await openFigure.click()
+  check('asked for after it was closed, the figure opens again', await until(async () => (await figureTab.count()) === 1))
+  await app.evaluate(({ ipcMain }) => {
+    const save = ipcMain._invokeHandlers.get('html-preview:save-figure')
+    ipcMain.removeHandler('html-preview:save-figure')
+    ipcMain.handle('html-preview:save-figure', async (...args) => {
+      globalThis.figureAsked = true
+      await new Promise((go) => { globalThis.writeFigure = go })
+      const path = await save(...args)
+      globalThis.figureWritten = true
+      return path
+    })
+    globalThis.figureSaveBack = () => { ipcMain.removeHandler('html-preview:save-figure'); ipcMain.handle('html-preview:save-figure', save) }
+  })
+  await openFigure.click()
+  await until(() => app.evaluate(() => globalThis.figureAsked === true))
+  await figureTab.click({ button: 'middle' })
+  await until(async () => (await figureTab.count()) === 0)
+  await app.evaluate(() => globalThis.writeFigure())
+  await until(() => app.evaluate(() => globalThis.figureWritten === true))
+  await new Promise((r) => setTimeout(r, 500))
+  check('closed while its page is being written, its tab does not come back', (await figureTab.count()) === 0 && (await page.locator('.pane').count()) === 1, (await page.locator('.tab').allInnerTexts()).join(' | '))
+  await app.evaluate(() => globalThis.figureSaveBack())
   await turnEnded()
   // The reply being written must not go away and come back as its turn ends: the chat jumped.
   await page.evaluate(() => {

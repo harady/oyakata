@@ -45,6 +45,7 @@ const agent = `const { appendFileSync, existsSync, readFileSync, writeFileSync }
 appendFileSync('started.log', JSON.stringify(process.argv.slice(2)) + '\\n')
 if (process.env.OWN_SECRET) appendFileSync('secret.log', process.env.OWN_SECRET)
 if (process.argv[2] !== 'acp') { console.log('1.5.25'); process.exit(0) }
+appendFileSync('variable.log', (process.env.SET_THERE ?? 'none') + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')
 let sessionId = '${SESSION}'
 const update = (u) => out({ method: 'session/update', params: { sessionId, update: u } })
@@ -107,6 +108,8 @@ let folder
 /** The home folder there. */
 let homeThere
 let restore = () => {}
+/** Sets a variable in the startup files there; only on Linux. */
+let setThere = null
 let env = {}
 let readThere = (path) => readFileSync(path, 'utf8')
 let isThere = existsSync
@@ -164,7 +167,8 @@ if (distribution) {
   for (const path of [join(home, '.ssh'), folder, join(there, 'bin'), bin]) mkdirSync(path, { recursive: true })
   writeFileSync(join(home, '.ssh', 'config'), `Host ${host}\n  User me\n`)
   // Only the startup files there put the agent on the PATH.
-  writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
+  setThere = (value) => writeFileSync(join(there, '.bashrc'), `PATH=$HOME/bin:$PATH\nexport SET_THERE=${value}\n`)
+  setThere('first')
   writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
   writeFileSync(join(there, 'bin', 'agy'), `#!/usr/bin/env node\n${agent}`, { mode: 0o755 })
   writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
@@ -288,6 +292,10 @@ try {
   check('in the same session', sent().filter((m) => m.method === 'session/prompt').at(-1)?.params.sessionId === SESSION)
   await idle()
 
+  // As docs/another-machine.md says: a chat has a change of the variables there once the app is opened again.
+  const variables = () => read('variable.log').split('\n').filter(Boolean)
+  const chatsBefore = variables().length
+  setThere?.('second')
   const sentBefore = sent().length
   await say('/fork')
   check('/fork copies the conversation there', await until(() => sent().slice(sentBefore).some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
@@ -311,8 +319,10 @@ try {
     await page.locator('.tab', { hasText: 'Antigravity there' }).first().click()
     return before
   }
+  if (setThere) check('a chat has the variables set there, as they were when the app connected', variables().length > chatsBefore && variables().every((v) => v === 'first'), variables().join())
   let before = await openAgain('second')
   check('on the same machine, a folder trusted is not asked about again', await until(() => loads() > before, 120_000) && (await trust().count()) === 0, await shown())
+  if (setThere) check('and with the app opened again, as they are now', await until(() => variables().at(-1) === 'second'), variables().join())
   const word = `${homeThere}/.oyakata/data/${readFileSync(join(userData, 'far-id'), 'utf8').trim()}/machine-word`
   writeThere(word, '00000000-0000-4000-8000-000000000000\n')
   before = await openAgain('third')

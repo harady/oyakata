@@ -240,7 +240,8 @@ import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
 import { startAgentRenames } from './agentRename'
-import { forgetClosedOutside } from './outsideFiles'
+import { forgetClosedOutside, forgetText } from './outsideFiles'
+import { closedSince, noteClosed } from './closedSince'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
@@ -594,6 +595,7 @@ export function App() {
     forgetClosedOutside(tabs)
     const closed = closedTabs(kept.seen, tabs, kept.pages)
     if (closed.length) kept.list = rememberClosedTabs(kept.list, closed)
+    noteClosed(closed.map((tab) => tab.id))
     kept.seen = tabs
     kept.pages = browserPagesNow
   }, [workbenchesNow, browserPagesNow])
@@ -1191,10 +1193,14 @@ export function App() {
       if (position && paneId) setEditorJump({ path, position, workbenchId: wb.id, paneId })
     }
   }
-  openChatEditorRef.current = ({ editorPath: path, origin, position }) => {
+  openChatEditorRef.current = ({ editorPath: path, asked, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
     if (origin && (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId)) return
-    if (!position && isHere(path) && /\.html?$/i.test(path)) previewHtmlBeside(path)
+    const asPage = !position && isHere(path) && /\.html?$/i.test(path)
+    const tab = asPage ? htmlPreviewTabId(path) : fileTabId(path)
+    // And after they have closed the very tab it was to show.
+    if (closedSince(tab, asked) && !paneHolding(wb.layout, tab)) return forgetText(path)
+    if (asPage) previewHtmlBeside(path)
     else {
       const paneId = openEditorTab(path, false)
       setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
