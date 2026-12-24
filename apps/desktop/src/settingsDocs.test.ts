@@ -123,7 +123,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     followUps: 'Messages sent while an agent works',
     compactIdleClaude: 'Compact idle Claude conversations',
     continueLimitedChats: 'Continue chats when the usage limit resets',
-    continueAfterRestart: 'Continue work a restart cut off',
+    continueAfterRestart: 'Continue interrupted work after a restart',
     claudePromptSuggestions: 'Suggest the next message in Claude Code chats',
     commands: 'the command it starts with',
     accounts: 'Accounts',

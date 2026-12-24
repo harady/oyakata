@@ -82,7 +82,7 @@ const WORDS: Record<SettingsFileKey, { name: () => string; say: (s: AppSettings)
   sendWithModifierEnter: { name: () => t('Send messages with'), say: (s) => keysForPlatform(sendsWithModifierEnter(s) ? 'Ctrl+Enter' : 'Enter') },
   compactIdleClaude: { name: () => t('Compact idle Claude conversations'), say: (s) => onOff(compactsIdleClaude(s)) },
   continueLimitedChats: { name: () => t('Continue chats when the usage limit resets'), say: (s) => onOff(continuesLimitedChats(s)) },
-  continueAfterRestart: { name: () => t('Continue work a restart cut off'), say: (s) => onOff(continuesAfterRestart(s)) },
+  continueAfterRestart: { name: () => t('Continue interrupted work after a restart'), say: (s) => onOff(continuesAfterRestart(s)) },
   claudePromptSuggestions: { name: () => t('Suggest the next message in Claude Code chats'), say: (s) => onOff(suggestsPrompts(s)) },
   agentStatusHooks: { name: () => t('Agent status hooks'), say: (s) => onOff(s.agentStatusHooks !== false) },
   browserLinksInApp: { name: () => t('Open web links in'), say: (s) => (s.browserLinksInApp ? t('Built-in browser') : t('System browser')) },

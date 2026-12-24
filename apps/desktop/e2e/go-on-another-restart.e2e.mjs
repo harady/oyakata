@@ -118,7 +118,7 @@ if (kind === 'claude' && !args.includes('auth')) {
       const page = app.windows()[0]
       await page.getByRole('button', { name: 'Settings' }).click()
       await page.locator('.modal').getByRole('button', { name: 'Agents', exact: true }).click()
-      await page.locator('.modal').getByRole('checkbox', { name: 'Continue work a restart cut off' }).uncheck()
+      await page.locator('.modal').getByRole('checkbox', { name: 'Continue interrupted work after a restart' }).uncheck()
       assert(await until(() => saved().settings?.continueAfterRestart === false), 'the choice should be kept')
       assert(await until(() => unread() === 'chat,terminal,told'), `those still waiting should be marked unread: ${unread()}`)
       await noneAsked(app, 'those waiting as it was turned off')
