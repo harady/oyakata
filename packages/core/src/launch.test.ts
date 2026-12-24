@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  askingPermission,
   addSession,
   cleanCommand,
   cleanLaunchOptions,
@@ -402,4 +403,12 @@ test('a Claude Code command that starts it in Bypass permissions by its words is
   // The flag that only lets a person switch to it later does not start it there.
   assert.equal(skips('claude --allow-dangerously-skip-permissions'), false)
   assert.equal(skips('claude'), false)
+})
+
+test('the mode for a message someone else wrote is the one that asks each time, else the least free', () => {
+  assert.equal(askingPermission('claude'), 'manual')
+  assert.equal(askingPermission('codex'), 'read-only')
+  assert.equal(askingPermission('grok'), 'default')
+  assert.equal(askingPermission('antigravity'), 'plan')
+  assert.equal(askingPermission('shell'), undefined)
 })

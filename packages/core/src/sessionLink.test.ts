@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { gitHubRepoName, gitHubRepoOfRemote, readSessionLink, sameGitHubRepo, SESSION_LINK_PROMPT_MAX, sessionLinkInArgs } from './sessionLink.ts'
+import { filesNamedIn, gitHubRepoName, readSessionLink, sameGitHubRepo, SESSION_LINK_PROMPT_MAX, sessionLinkInArgs } from './sessionLink.ts'
 
 const link = (prompt: string, more = '') => `oyakata://new?prompt=${encodeURIComponent(prompt)}${more}`
 const read = (raw: unknown) => {
@@ -67,14 +67,15 @@ test('only a name GitHub allows is a repository', () => {
   }
 })
 
-test('a remote on GitHub names its repository, another host none', () => {
-  for (const url of ['https://github.com/example/shop', 'https://github.com/example/shop.git/', 'https://me:secret@github.com/example/shop.git', 'git@github.com:example/shop.git', 'ssh://git@github.com/example/shop']) {
-    assert.equal(gitHubRepoOfRemote(url), 'example/shop', url)
-  }
-  for (const url of ['https://github.com.evil.test/example/shop', 'https://evil.test/github.com/example/shop', 'git@evil.test:example/shop', 'https://github.com/example', '../shop', 'https://evil.test/@github.com/example/shop']) {
-    assert.equal(gitHubRepoOfRemote(url), null, url)
-  }
+test('names differing in upper case are of one repository', () => {
   assert.ok(sameGitHubRepo('Example/Shop', 'example/shop'))
+  assert.ok(!sameGitHubRepo('example/shop', 'example/shops'))
+})
+
+test('files a message has an agent read are found, addresses of mail are not', () => {
+  assert.deepEqual(filesNamedIn('Read @src/a.ts, then @~/.ssh/id_rsa and @src/a.ts,'), ['@src/a.ts,', '@~/.ssh/id_rsa'])
+  assert.deepEqual(filesNamedIn('(@C:\\work\\key.txt と、@"my notes.md" も@秘密.txt'), ['@C:\\work\\key.txt', '@"my notes.md"', '@秘密.txt'])
+  assert.deepEqual(filesNamedIn('Write to me@example.com at 3 @ night'), [])
 })
 
 test('the link is taken only from where the system puts it', () => {
