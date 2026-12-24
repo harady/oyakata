@@ -4,6 +4,21 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Fixed
+- Sessions that a restart cut off, and that were still waiting to go on when Oyakata closed once more, go on after that restart too.
+
+## [0.3.3] - 2026-12-24
+
+### Fixed
+- A session started in a new worktree always starts there. Now and then it could start in the project's own folder instead, and as a terminal where a chat was chosen.
+- On a Mac, **Restart** installs the update also when Oyakata has just looked for updates again. Pressed within those seconds, it could open the version from before, or not open again.
+- Renaming a workbench while something else changes no longer takes the window to an error now and then.
+
+### Security
+- If more than one person signs in to this PC, restart it after updating, so that every terminal runs the new version.
+- What is checked before a chat or terminal on another machine is taken up again is stricter.
+- Temporary files are kept in a folder of their own.
+
 ## [0.3.2] - 2026-12-24
 
 ### Fixed

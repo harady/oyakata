@@ -677,7 +677,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * while apart, with room on the computer, one a window shows first). `cutOff`: a restart cut it
    * off; null when the person has turned that off in the settings: it is marked unread, not asked.
    */
-  goOnTurn(sessionId: string, shown: boolean, since?: number, cutOff?: boolean): Promise<boolean | null>
+  goOnTurn(sessionId: string, shown: boolean, since?: number, cutOff?: boolean): Promise<boolean | 'never' | null>
   /** What a session the session host ran on with was waiting for that turn for when the app went away, and waits for still: its own turn, or only its work in the background, was cut off. */
   waitsToGoOn(sessionId: string): Promise<'turn' | 'background' | null>
   /**
