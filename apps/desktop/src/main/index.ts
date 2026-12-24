@@ -12,7 +12,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -144,13 +144,14 @@ if (envProxy) {
 }
 lookForPageStorage()
 const draftAttachments = new DraftAttachments(app.getPath('userData'))
-const launchResume = claudeResumeArg(process.argv.slice(process.defaultApp ? 2 : 1))
+const launchArgs = argsBesideLink(process.argv)
+const launchResume = claudeResumeArg(launchArgs.slice(process.defaultApp ? 2 : 1))
 // A link opened outside the app: a New session page with its message. Read before a folder, which it is not.
 const launchLink = sessionLinkInArgs(process.argv)
 // A folder the program was started with (`Oyakata ~/work`): a New session page is opened for it.
-const launchFolder = launchLink ? undefined : folderLaunchArg(process.argv, process.cwd(), process.defaultApp === true)
+const launchFolder = folderLaunchArg(launchArgs, process.cwd(), process.defaultApp === true)
 const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : launchLink ? { link: launchLink } : launchFolder ? { folder: launchFolder } : {})
-const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
+const uninstalling = process.platform === 'win32' && app.isPackaged && launchArgs.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
 // Electron starts.
 const loginShellEnv = isFirstInstance && !uninstalling ? takeLoginShellEnv() : Promise.resolve()
@@ -766,7 +767,7 @@ app.whenReady().then(async () => {
   { now: chatNow, folder: (chat) => sessionById(chat.sessionId)?.cwd, held: (taskId) => heldTaskPrompts().some((p) => p.taskId === taskId) })
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
-  if (closesToTray && openedAtLogin(process.argv)) {
+  if (closesToTray && openedAtLogin(launchArgs)) {
     console.log('Opened at login: by the icon, with no window until asked')
     keepWindowsAway(windowsToOpen())
   } else for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })

@@ -64,7 +64,7 @@ const env = { ...environment, CLAUDE_CONFIG_DIR: userData, CODEX_HOME: userData,
 const launch = (args = []) => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs, ...args], env })
 const link = (prompt, more = '') => `oyakata://new?prompt=${encodeURIComponent(prompt)}${more}`
 /** The app's program run once more by the system, with the link. */
-const open = (url) => promisify(execFile)(electronPath, [appDir, ...rootArgs, url], { env, cwd: userData, windowsHide: true, timeout: 30_000 })
+const open = (...args) => promisify(execFile)(electronPath, [appDir, ...rootArgs, ...args], { env, cwd: userData, windowsHide: true, timeout: 30_000 })
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -142,6 +142,12 @@ try {
     await open(url)
     check(`refused, saying why: ${words}`, await until(async () => (await problems()).some((m) => m.includes(words))), await seen())
   }
+  // On Windows a quotation mark in a link makes what follows it arguments of their own.
+  const told = (await problems()).length
+  await open('oyakata://new?prompt=a', '--', '--resume-claude', 'x')
+  await open('oyakata://new?prompt=a', '--', other)
+  await page.waitForTimeout(1500)
+  check('arguments that come with a link do nothing', (await problems()).length === told, await seen())
   check('and none opens a page', (await drafts()).length === before, await seen())
 
   // The person's own new session is a page of its own, as they have it.
