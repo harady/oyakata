@@ -148,7 +148,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - Drag tabs to reorder them or choose **Pin tab** to keep one on the left. Pinned tabs stay open when you close the other tabs.
 - Press Ctrl+Shift+T to reopen the last closed tab. Repeat to go back through earlier tabs.
-- Press Ctrl+J to jump to a session by its title, branch or pull request (number or title), with those waiting for you first. Ctrl+/ lists [keyboard shortcuts](keyboard-shortcuts.md) and lets you change many of them.
+- Press Ctrl+J to jump to a session by its title, branch or pull request (number or title), with those waiting for you first, or to a workbench by its name. Ctrl+/ lists [keyboard shortcuts](keyboard-shortcuts.md) and lets you change many of them.
 - Press F6 (Shift+F6 to go back) to move the keyboard between the sidebar, the conversation, its message box and the side panel, as in a browser. A dialog keeps the keyboard, and so does a full-screen program in a shell.
 - The lower left of the pane shows the folder, worktree and branch, and the name of the machine when it is [another one](another-machine.md). Click the folder to copy its path, show it in the file manager or open a terminal there.
 
@@ -295,12 +295,13 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Track work
 
+- Choose **Add item** in **Items** to note work of your own, with **Comes after** for the item it waits its turn behind. Nothing starts by itself, and **Mark as done** closes an item.
 - An agent can use `oyakata item` to record a goal and track its progress. Open **Items** in the sidebar to see questions, linked sessions and a log for each item.
 - Answer an item's question in **Items** or **Your turn**: choose an option or write your own answer to send it to the session that asked.
 - A new question from an item notifies you as a session that needs you does, unless **Your turn** is open in front or the project is muted. Clicking the notification opens **Your turn**.
 - Choose an open item's **Owner** to move it to another bot or take it yourself. Its links and log stay.
 - A bot an item moves to is woken for it within its limits, and an answer to the open question goes to that bot. Taking an item yourself drops its open question.
-- Choose **Start session** on an open item to open the New session page with its title and goal as the first message. Nothing starts until you send it, and the session is then linked to the item.
+- Choose **Start session** on an open item to open the New session page with its title and goal as the first message. Nothing starts until you send it; the session is then linked to the item and, when the item is yours, can mark it done.
 - `oyakata session new --item <n>` links a new session to the item. Closed items remain available for reference.
 
 ## Bots
