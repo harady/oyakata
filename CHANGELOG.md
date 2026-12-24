@@ -52,6 +52,7 @@ If you go back to 0.2.7: a chat brought back from another machine, in which noth
 - A chat moved to another machine starts there from what the move itself says.
 - A tab closed while its file is being opened stays closed.
 - When a port of another machine could not be opened, the click says so, and the next one tries again.
+- On Linux, the note about sessions that run on after the last window is closed names the menu that stops them as it is shown.
 - On a Windows machine over SSH, stopping or removing a chat ends its agent also for a user who is not an administrator. While sessions started before the update still run there, this begins once they have ended or that machine has restarted.
 
 ## [0.2.7] - 2026-12-24
