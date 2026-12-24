@@ -219,6 +219,7 @@ import { askAside } from './sideQuestion'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
+import { NotStoppedNotice } from './notStopped'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
 import { SessionAnnouncements } from './sessionAnnouncements'
@@ -2461,6 +2462,7 @@ export function App() {
           }}>{t('Undo')}</button>
         </div>
       )}
+      <NotStoppedNotice onOpen={() => setOverlay('resources')} />
     </div>
   )
   return <RequestedChangeContext.Provider value={changeToShow}>{view}</RequestedChangeContext.Provider>

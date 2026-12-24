@@ -54,6 +54,21 @@ export interface SessionResourcesSnapshot {
   elsewhere: string[]
 }
 
+/** A session asked to end whose program had not ended after a while (see notStopped.ts). */
+export interface NotStopped {
+  /** Which program, for `stopAgain`. */
+  key: string
+  /** Empty when it is not known. */
+  title: string
+  /** The machine it runs on, by name, when not this computer. */
+  machine?: string
+  /**
+   * `again`: it can be asked to end again. `quit`: not by the session host that runs it, one of an
+   * earlier version; it ends with that. `apart`: its machine is not connected, so it cannot be told.
+   */
+  state: 'again' | 'quit' | 'apart'
+}
+
 /** What a session takes, with everything it has started. */
 export interface SessionUsage {
   bytes: number
@@ -441,6 +456,11 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
+  /** The sessions asked to end that have not; told again each time that changes. */
+  notStopped(): Promise<NotStopped[]>
+  onNotStopped(listener: (list: NotStopped[]) => void): () => void
+  /** Asks for these to end again; true once all have, false when one had not after a while. */
+  stopAgain(keys: string[]): Promise<boolean>
   /** What each of these processes takes, with all under it, by process ID; null when it could not be read. Takes a second or two. */
   sessionUsage(pids: number[]): Promise<Record<number, SessionUsage> | null>
   /**

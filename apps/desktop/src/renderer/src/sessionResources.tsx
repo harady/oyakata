@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { parsePlace, STATUS_LABEL, type Session, type SessionStatus } from '@oyakata/core'
 import type { SessionResourcesSnapshot, SessionUsage } from '../../shared/api'
 import { t } from './i18n'
+import { NotStoppedList, useNotStopped } from './notStopped'
 
 export function SessionResources(props: {
   sessions: readonly Session[]
@@ -35,6 +36,7 @@ export function SessionResources(props: {
     )
     return () => { live = false }
   }, [read])
+  const late = useNotStopped()
   const snapshot = result?.snapshot
   const room = snapshot?.room
   const pids = new Map(snapshot?.processes.map(({ id, pid }) => [id, pid]))
@@ -117,7 +119,8 @@ export function SessionResources(props: {
         </dl>
       )}
       {restartError && <p className="hint" role="alert">{t(restartError)}</p>}
-      {stopError !== undefined && <p className="hint" role="alert">{t('"{title}" has not stopped yet.', { title: stopError })}</p>}
+      {stopError !== undefined && !late.some(({ title }) => title === stopError) && <p className="hint" role="alert">{t('"{title}" has not stopped yet.', { title: stopError })}</p>}
+      <NotStoppedList list={late} />
       {snapshot ? (
         <section aria-label={t('Running sessions')} aria-busy={busy}>
           {listed.length ? (

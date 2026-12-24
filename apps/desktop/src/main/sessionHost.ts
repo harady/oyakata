@@ -36,6 +36,7 @@ import type { Machine } from './machineStart'
 import { holdOpen } from './wslHold'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
+import { endAsked, endedNow, endingHostCame, endingHostGone, titleToKeep } from './notStopped'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import { startAsSession } from '../shared/sessionPriority'
 import { cpuShare, onCpuShare } from './sessionCpu'
@@ -53,6 +54,7 @@ import {
   messageLine,
   MessageReader,
   type FromHost,
+  type HostEnding,
   type HostHooks,
   type HostInfo,
   type HostProcessKind,
@@ -247,7 +249,7 @@ class HostedTerminal implements Terminal {
     if (!this.ended) this.host.send({ t: 'resize', id: this.id, cols, rows })
   }
   kill(): void {
-    if (!this.ended) this.host.send({ t: 'kill', id: this.id })
+    if (!this.ended) this.host.endOne(this.id, this.pid)
   }
   onData(listener: (data: string, again: boolean, size?: TerminalSize) => void): void {
     this.data.add(({ data, again, size }) => listener(data, again, size))
@@ -334,6 +336,7 @@ class HostConnection {
   readonly found = new Map<string, HostTerminal>()
   /** Permission prompts the host holds for the app, and what to do if the agent hangs up. */
   private readonly prompts = new Map<number, () => void>()
+  readonly endsAgain: boolean
   closed = false
   private closedDone: () => void = () => {}
   /** Resolves once it has closed, and every terminal it ran has been reported ended. */
@@ -355,7 +358,11 @@ class HostConnection {
     private readonly onClose: (untaken: string[]) => void,
     /** The machine it runs on, as `wsl:<name>` or `ssh:<name>`; null for this computer's. */
     readonly machine: string | null = null,
+    /** What it was asked to end and has not; null for one of an earlier version, which does not say. */
+    ending: readonly HostEnding[] | null = null,
   ) {
+    this.endsAgain = !!ending
+    endingHostCame(this, ending)
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
     // Told once the app has its listener on (it connects before it asks for anything).
     queueMicrotask(() => {
@@ -381,6 +388,18 @@ class HostConnection {
 
   send(message: ToHost): void {
     if (!this.closed) this.socket.write(messageLine(message))
+  }
+
+  /** Has a program end, with all it started, and looks to it that it does (see notStopped.ts). */
+  endOne(id: string, pid: number, cwd?: string): void {
+    if (this.closed) return
+    const title = titleToKeep(id)
+    this.send({ t: 'kill', id, ...(title ? { title } : {}) })
+    endAsked(this, id, pid, cwd)
+  }
+
+  endAgain(id: string, pid: number): void {
+    this.send({ t: 'end-again', id, pid })
   }
 
   /**
@@ -461,7 +480,7 @@ class HostConnection {
           if (late) console.warn(`The session host answered about ${late.id} ${Math.round((Date.now() - late.at) / 1000)} s after the app stopped waiting: ${m.ok ? `started, process ${m.pid}` : 'not started'}`)
           // Its session was told it did not start: it does not run on unseen. One asked for again since
           // has ended it in the host already, and is not ended in its place.
-          if (late && m.ok && !this.askedOrRunning(late.id)) this.send({ t: 'kill', id: late.id })
+          if (late && m.ok && !this.askedOrRunning(late.id)) this.endOne(late.id, m.pid)
           return
         }
         this.asked.delete(m.rid)
@@ -486,6 +505,7 @@ class HostConnection {
         const key = `${m.id}\n${m.pid}`
         const terminal = this.running.get(key)
         this.running.delete(key)
+        endedNow(this, m.pid)
         const untaken = this.found.get(m.id)?.pid === m.pid
         if (untaken) this.found.delete(m.id)
         if (untaken && !terminal) foundStatusListener?.(m.id, { status: 'exited', source: 'none' })
@@ -573,6 +593,7 @@ class HostConnection {
     // The prompts it held are let go with it: the agents ask in their own screens.
     for (const gone of this.prompts.values()) gone()
     this.prompts.clear()
+    endingHostGone(this)
     this.onClose(untaken)
     this.closedDone()
   }
@@ -834,6 +855,8 @@ function hooksOf(hello: Extract<FromHost, { t: 'hello' }>): HostHooks | null {
   return hooks
 }
 
+const endingOf = (hello: Extract<FromHost, { t: 'hello' }>): readonly HostEnding[] | null => (Array.isArray(hello.ending) ? hello.ending : null)
+
 function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>): HostConnection {
   const hooks = hooksOf(hello)
   const c = new HostConnection(socket, hello.terminals ?? [], hooks, hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
@@ -844,7 +867,7 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
     console.warn('The session host stopped on its own')
     // Those no window took up ended with it too: nothing else says so.
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
-  })
+  }, null, endingOf(hello))
   // How its sessions share the computer, as the settings say now (see sessionCpu.ts).
   c.send({ t: 'cpu', ...cpuShare() })
   return c
@@ -909,7 +932,7 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
     run.stop()
     console.warn(`The session host on ${key} went`)
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
-  }, key)
+  }, key, endingOf(hello))
   machineHosts.set(key, c)
   holdOpen(machine, hello.pid)
   // Its connect ended (the machine shut down, the network went): so did the connection.
@@ -1192,12 +1215,6 @@ export function machineConnection(machine: Machine): object | null {
   return c && !c.closed ? c : null
 }
 
-/** Whether the host on another machine is reached now: its connection was made and has not closed. */
-export function machineReachedNow(machine: Machine): boolean {
-  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
-  return !!c && !c.closed
-}
-
 /**
  * Takes up a terminal another machine's host ran for session `id` before this app came (closed and
  * started again meanwhile); null when it runs none for it. What it printed lately comes first.
@@ -1336,9 +1353,10 @@ export function keepOnlyOnMachine(machine: Machine, ids: readonly string[]): voi
 }
 
 function endFoundOn(c: HostConnection, id: string): void {
-  if (c.closed || !c.found.has(id)) return
+  const found = c.found.get(id)
+  if (c.closed || !found) return
   c.found.delete(id)
-  c.send({ t: 'kill', id })
+  c.endOne(id, found.pid, found.cwd)
   // Its exit, which comes later, is no longer matched to it: said here.
   foundStatusListener?.(id, { status: 'exited', source: 'none' })
 }
@@ -1357,8 +1375,10 @@ export async function keepOnlySessions(ids: string[]): Promise<void> {
   const c = await host()
   if (!c) return
   const wanted = new Set(ids)
-  for (const id of [...c.found.keys()]) if (!wanted.has(id)) c.found.delete(id)
+  const gone = [...c.found.values()].filter(({ id }) => !wanted.has(id))
+  for (const { id } of gone) c.found.delete(id)
   c.send({ t: 'keep-only', ids })
+  for (const { id, pid, cwd } of gone) endAsked(c, id, pid, cwd)
 }
 
 /**
