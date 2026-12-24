@@ -261,6 +261,7 @@ import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { askToRemove, canStopCommandPreview, closeFileTabs, countBadge, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
+import { statusWithCard, useScheduleHereAsks } from './scheduleHereCard'
 import { Sidebar } from './sidebar'
 import { LayoutView, markPanesShown, Pane } from './pane'
 import { setUpWorktree } from './appHooks/setUpWorktree'
@@ -314,6 +315,7 @@ export function App() {
     return () => window.removeEventListener(FORK_CHAT_EVENT, onFork)
   }, [])
   const [statuses, setStatuses] = useState<Record<string, SessionStatus>>({})
+  const scheduleAsks = useScheduleHereAsks()
   const [worktreeAttempts, setWorktreeAttempts] = useState<ReadonlyMap<string, DraftWorktreeAttempt>>(() => new Map())
   const [worktreeDraft, setWorktreeDraft] = useState<{ id: string; name: string }>()
   // Sessions a rewind is under way for (see onRewind): one at a time each.
@@ -1690,7 +1692,8 @@ export function App() {
   }
   // A bot's work conversation is the bot's: the person's turn only when it asks their permission.
   const botWork = new Set(bots.flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
-  const turns = yourTurnItems(state, paneProps.statusOf).filter((item) => answered.get(item.session.id) !== item.since && (!botWork.has(item.session.id) || botWorkShown(item.status)))
+  const listedStatusOf = (id: string) => statusWithCard(scheduleAsks, id, paneProps.statusOf(id))
+  const turns = yourTurnItems(state, listedStatusOf).filter((item) => answered.get(item.session.id) !== item.since && (!botWork.has(item.session.id) || botWorkShown(item.status)))
   // Items' questions wait for the person too, in the same box, and the items done for them.
   // And the bots paused as their wakes failed, until resumed or kept paused there.
   const pausedBots = botsPausedByFailures(bots, botWakes)
@@ -2161,7 +2164,7 @@ export function App() {
         <ErrorBoundary place="sidebar">
           <Sidebar
             state={state}
-            statuses={statuses}
+            statuses={scheduleAsks.length ? { ...statuses, ...Object.fromEntries(scheduleAsks.map((a) => [a.sessionId, listedStatusOf(a.sessionId)])) } : statuses}
             worktreeAttempts={worktreeAttempts}
             onShowDraft={(id) => showSessionRef.current(id)}
             elsewhere={elsewhere}
@@ -2404,7 +2407,7 @@ export function App() {
       {(overlay === 'jump' || overlay === 'activity') && (
         <JumpPalette
           state={state}
-          statusOf={paneProps.statusOf}
+          statusOf={listedStatusOf}
           currentSessionId={shownHere}
           currentFolder={shownSession && !shownSession.draft ? shownSession.cwd : undefined}
           initialQuery={paletteQuery}

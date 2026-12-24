@@ -262,6 +262,9 @@
 .schedule-here-card dt { color: var(--muted); }
 .schedule-here-card dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .schedule-here-prompt { max-height: 160px; overflow: auto; white-space: pre-wrap; }
+/* Its scrollbar always shows, also where they hide themselves: a long message must not look whole. */
+.schedule-here-prompt::-webkit-scrollbar { width: 8px; }
+.schedule-here-prompt::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
 .approval-detail { margin: 0; max-height: 160px; overflow: auto; font-family: Consolas, 'Cascadia Mono', monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .composer > .approval > .approval-review { flex-shrink: 1; min-height: 3em; max-height: 30vh; overflow: auto; margin: 0; padding-inline-start: 2em; }

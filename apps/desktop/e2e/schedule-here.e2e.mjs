@@ -11,7 +11,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -92,24 +92,25 @@ const messages = () => (existsSync(got) ? readFileSync(got, 'utf8').trim().split
 const sent = () => messages().filter((m) => m === PROMPT).length
 
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: electronPath,
   args: [...rootArgs, appDir],
   env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: process.env.OYAKATA_E2E_LANGUAGE || 'en', OYAKATA_KEEP_SESSIONS: '0', CLAUDE_CONFIG_DIR: join(userData, 'claude-config') },
 })
+let app = await launch()
 const lookAt = (at) => app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), at)
 try {
-  const page = await app.firstWindow()
-  const box = page.locator('.composer textarea').first()
+  let page = await app.firstWindow()
+  let box = page.locator('.composer textarea').first()
   await box.waitFor({ timeout: 40_000 })
   const say = async (text) => { await box.fill(text); await box.press('Enter') }
   await say('Hello')
   check('the chat answers', await until(async () => (await page.locator('.chat').innerText()).includes('Did: Hello'), 40_000), await page.locator('.chat').innerText())
-  const started = JSON.parse(readFileSync(log, 'utf8'))
+  let started = JSON.parse(readFileSync(log, 'utf8'))
   const oyakata = (...args) => fetch(started.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: started.session, args, cwd: work }) }).then((r) => r.json())
-  const ask = (name) => oyakata('schedule', 'add', '--here', '--name', name, '--daily', '09:00', '--prompt', PROMPT)
+  const ask = (name, prompt = PROMPT) => oyakata('schedule', 'add', '--here', '--name', name, '--daily', '09:00', '--prompt', prompt)
   const tasks = () => page.evaluate(() => window.oyakata.scheduledTasks())
-  const card = page.locator('.schedule-here-card')
+  let card = page.locator('.schedule-here-card')
 
   let answer = ask('Morning review')
   check('a card shows in the chat', await until(() => card.isVisible()))
@@ -121,6 +122,22 @@ try {
   check('nothing is made yet', (await tasks()).tasks.length === 0)
   await card.locator('.mini').click()
   check('declined, the agent is told and nothing is made', !(await answer).ok && (await tasks()).tasks.length === 0 && (await until(async () => (await card.count()) === 0)))
+
+  const long = [...Array.from({ length: 60 }, (_, i) => `Line ${i + 1} of what to look at`), 'The very last line'].join('\n')
+  answer = ask('Long one', long)
+  await until(() => card.isVisible())
+  const message = card.locator('.schedule-here-prompt')
+  const scroll = await message.evaluate((el) => {
+    const bar = el.offsetWidth - el.clientWidth
+    const more = el.scrollHeight > el.clientHeight
+    el.scrollTop = el.scrollHeight
+    return { bar, more, atEnd: el.scrollTop + el.clientHeight >= el.scrollHeight - 1 }
+  })
+  check('a long message is all there to read, and shows that it goes on', (await message.innerText()).trim() === long && scroll.more && scroll.bar > 0 && scroll.atEnd, JSON.stringify(scroll))
+  check('with the buttons still in reach', await card.locator('.primary').isVisible())
+  await captureWindow(app, join(shotsDir, 'schedule-here-long.png')).catch(() => {})
+  await card.locator('.mini').click()
+  await answer
 
   answer = ask('Morning review')
   await card.locator('.primary').click()
@@ -143,8 +160,43 @@ try {
   await lookAt(tomorrowAt(9, 2, 0))
   check('once', sent() === 1, JSON.stringify(messages()))
 
+  // The agent asks in a turn of its own, which ends while the card is still open.
+  const marks = () => page.locator('.sidebar .session .st-needs-approval').count()
+  const turns = async () => (await page.locator('.side-turn .turn-count').count()) > 0
+  const cardAtRest = async (name) => {
+    rmSync(release)
+    await say(`wait: ${name}`)
+    await until(() => messages().includes(`wait: ${name}`))
+    answer = ask(name).catch(() => null)
+    await until(() => card.isVisible())
+    writeFileSync(release, '')
+    return until(async () => (await page.locator('.chat').innerText()).includes(`Did: wait: ${name}`) && (await card.isVisible()) && !(await page.locator('.composer').innerText()).includes('waiting for approval'))
+  }
+  check('the turn ends with the card still open', await cardAtRest('Kept open'))
+  check('its turn over, the card keeps the session marked and in Your turn', (await marks()) === 1 && (await turns()))
+  await page.locator('.side-turn').click()
+  check('where the card is', await until(() => page.locator('.your-turn .schedule-here-card').isVisible()))
+  await page.locator('.your-turn .palette-head .mini').click()
+  await page.reload()
+  check('the window loaded again, both are still there', (await until(() => card.isVisible())) && (await until(async () => (await marks()) === 1)))
+
+  await closeApp(app)
+  await answer
+  app = await launch()
+  page = await app.firstWindow()
+  box = page.locator('.composer textarea').first()
+  card = page.locator('.schedule-here-card')
+  await box.waitFor({ timeout: 40_000 })
+  await page.waitForTimeout(1500)
+  check('the app opened again, neither is', (await card.count()) === 0 && (await marks()) === 0 && !(await turns()))
+
+  await say('Hello again')
+  await until(async () => (await page.locator('.chat').innerText()).includes('Did: Hello again'), 40_000)
+  started = JSON.parse(readFileSync(log, 'utf8'))
+  await cardAtRest('Put away')
   await page.locator('.sidebar .session').first().click({ button: 'right' })
   await page.locator('.session-menu .menu-item', { hasText: 'Archive' }).click()
+  check('put away, its card and mark go, and nothing is made', !(await answer).ok && (await until(async () => (await card.count()) === 0 && (await page.locator('.st-needs-approval').count()) === 0 && !(await turns()))) && (await tasks()).tasks.length === 1)
   await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].archived)
   await lookAt(tomorrowAt(9, 0, 20) + 86_400_000)
   const after = (await tasks()).tasks[0]

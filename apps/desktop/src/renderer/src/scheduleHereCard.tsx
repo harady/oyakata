@@ -2,7 +2,7 @@
 // would be sent here and when, for the person to confirm. Nothing is made until they do.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { claudeContextPercent, SCHEDULED_CHAT_DAYS, type ScheduleHereAsk } from '@oyakata/core'
+import { claudeContextPercent, SCHEDULED_CHAT_DAYS, type ScheduleHereAsk, type SessionStatus } from '@oyakata/core'
 import { useAgentInfo } from './agents'
 import { dateLocale, t } from './i18n'
 import { createListeners } from './listeners'
@@ -24,6 +24,21 @@ function start(): void {
 export function useScheduleHereAsk(sessionId: string): ScheduleHereAsk | undefined {
   useEffect(start, [])
   return useSyncExternalStore(listeners.subscribe, () => asks.find((a) => a.sessionId === sessionId))
+}
+
+/** Every card open now. */
+export function useScheduleHereAsks(): readonly ScheduleHereAsk[] {
+  useEffect(start, [])
+  return useSyncExternalStore(listeners.subscribe, () => asks)
+}
+
+/**
+ * The status a list shows of a session: the person's turn while its card is open, also once the
+ * agent's turn is over (a terminal does not show the card; "Your turn" does). Only what is shown:
+ * the agent itself is at rest and can be sent to. Goes by the card alone, so it goes with it.
+ */
+export function statusWithCard(asks: readonly ScheduleHereAsk[], sessionId: string, status: SessionStatus): SessionStatus {
+  return status !== 'working' && status !== 'background' && asks.some((a) => a.sessionId === sessionId) ? 'needs-approval' : status
 }
 
 /** `stream`: Claude Code run as a chat, which counts its context its own way (see claudeContextPercent). */

@@ -69,6 +69,7 @@ import { HtmlPreview } from './htmlPreview'
 import { ImageFileTab, isPictureFile } from './imageFile'
 import { FileEditor, type FileReference } from './fileEditor'
 import { ScheduledPage } from './scheduled'
+import { statusWithCard, useScheduleHereAsks } from './scheduleHereCard'
 import { ItemsPage } from './itemsPage'
 import type { PullRequestsPageProps } from './itemsPullRequests'
 import { matchAppShortcut } from './shortcutChoices'
@@ -583,6 +584,7 @@ export function Pane(props: {
   const auxiliaryPage = auxiliaryTab && isWebTab(auxiliaryTab) ? props.pagesById.get(webTabPage(auxiliaryTab)) : undefined
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
+  const scheduleAsks = useScheduleHereAsks()
   const titlePrefixes = sharedTitlePrefixes(props.tabs.filter(tab => !tab.draft).map(tab => tab.title))
   // The tab shown: a session's, a file's, or a page's.
   const shownFile = props.shownFile
@@ -858,7 +860,7 @@ export function Pane(props: {
     if (isWebTab(id)) return webTab(id, i)
     const tab = tabById.get(id)
     if (!tab) return null
-    const st = props.statusOf(tab.id)
+    const st = statusWithCard(scheduleAsks, tab.id, props.statusOf(tab.id))
     const on = tab.id === shownTab
     const renameFromTitle = on && !tab.draft && tab.vendor === 'claude' && showsChat(tab)
     const prefix = !tab.draft && titlePrefixes.get(tab.title)
