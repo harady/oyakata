@@ -218,8 +218,8 @@ export interface WorktreesApi {
    * `untrusted`: the repositories that get none, as they are not trusted yet.
    */
   worktreesTogether(folder: string, others: string[]): Promise<{ base: string | null; apart: string[]; noTree: string[]; untrusted: string[] }>
-  /** `trusted`: the repository the person just said they trust. */
-  createWorktree(folder: string, options?: { trusted?: string; agreed?: string; trustedPullRequest?: { url: string; head?: string }; folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[] }): Promise<CreateWorktreeResult>
+  /** `trusted`: the repository the person just said they trust. `ownOnly`: none is made for `others`, only which of them lead into the repository is told. */
+  createWorktree(folder: string, options?: { trusted?: string; agreed?: string; trustedPullRequest?: { url: string; head?: string }; folder?: string; branchPrefix?: string; name?: string; from?: string; commit?: string; branch?: string; pullRequest?: string; others?: string[]; ownOnly?: boolean }): Promise<CreateWorktreeResult>
   worktreeStartingPoints(folder: string): Promise<StartingPoints | null>
   /** A GitHub pull request named by its number or its page, in the repository of a folder, as GitHub has it (through gh). */
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>

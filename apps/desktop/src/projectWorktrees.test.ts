@@ -10,7 +10,9 @@ import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { cleanArchivedWorktree, createWorktrees, madeFrom, madeWorktree, makeWorktreeAgain, removeWorktree, startMadeWorktrees, worktreesTogether } = await import('./main/worktrees.ts')
+const { createInitialState, isFolderIn, otherProjectFolders, setRepositoryPreference } = await import('@oyakata/core')
+const { worktreeMade } = await import('./renderer/src/appHooks/newWorktree.ts')
+const { cleanArchivedWorktree, createWorktree, createWorktrees, madeFrom, madeWorktree, makeWorktreeAgain, removeWorktree, startMadeWorktrees, withLinks, worktreeOptionsFrom, worktreesTogether } = await import('./main/worktrees.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-project-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -80,6 +82,35 @@ test('opened through a link, each repository gets one all the same, and what lea
   // Asked for by their own places, nothing is told of links.
   const plain = await createWorktrees(web, [api])
   assert.ok(plain.ok && !plain.openedAt && !plain.links && !plain.others![0]!.links)
+})
+
+test('on a branch, a pull request or alone, a folder of the same repository is still found by its link', async () => {
+  const repo = repository(join(base, 'same', 'repo'))
+  const api = repository(join(base, 'same', 'api'))
+  for (const name of ['app', 'lib']) {
+    mkdirSync(join(repo, name))
+    writeFileSync(join(repo, name, 'file.txt'), 'one\n')
+  }
+  git(repo, 'add', '.')
+  git(repo, 'commit', '-qm', 'second')
+  git(repo, 'branch', 'feature')
+  const link = join(base, 'link to same')
+  symlinkSync(join(base, 'same'), link, 'junction')
+  const [app, lib] = [join(link, 'repo', 'app'), join(link, 'repo', 'lib')]
+  const { settings } = setRepositoryPreference(createInitialState(), app, { folders: [lib, join(link, 'api')] }, process.platform)
+  const given = (made: Awaited<ReturnType<typeof createWorktrees>>) => {
+    assert.ok(made.ok, JSON.stringify(made))
+    assert.equal(made.others, undefined)
+    return otherProjectFolders(settings, { cwd: made.cwd, worktree: worktreeMade(made) }).map((f) => (isFolderIn(f, made.path) ? f.slice(made.path.length + 1) : f))
+  }
+  const wanted = ['lib', join(link, 'api')]
+  assert.deepEqual(given(await createWorktrees(app, [lib, join(link, 'api')], { branch: 'feature' })), wanted)
+  assert.deepEqual(given(await createWorktrees(app, [lib, join(link, 'api')], { ownOnly: true })), wanted)
+  // As on a pull request, whose worktree is made another way.
+  assert.deepEqual(given(await withLinks(await createWorktree(app), app, [lib, join(link, 'api')])), wanted)
+  assert.deepEqual(branches(api), ['main'])
+  assert.deepEqual(worktreeOptionsFrom({ ownOnly: true }), { ownOnly: true })
+  assert.deepEqual(worktreeOptionsFrom({ ownOnly: 'yes' }), {})
 })
 
 test('repositories that are not in one folder each get theirs where it would go alone', async () => {

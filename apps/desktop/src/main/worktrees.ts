@@ -655,6 +655,8 @@ export interface WorktreeOptions {
   branch?: string
   /** A GitHub pull request, as the user named it (its number, its page): the worktree is on its branch. */
   pullRequest?: string
+  /** Only the session's own: none in the repositories of its project's other folders. */
+  ownOnly?: true
   /** The folder for its repository in `folder`, when not of the repository's name (never from the page). */
   repositoryFolder?: string
 }
@@ -799,6 +801,7 @@ export function worktreeOptionsFrom(value: unknown): WorktreeOptions {
   const branch = branchNamed(o.branch)
   if (branch) out.branch = branch
   if (typeof o.pullRequest === 'string' && o.pullRequest.length <= 300) out.pullRequest = o.pullRequest
+  if (o.ownOnly === true) out.ownOnly = true
   return out
 }
 
@@ -958,7 +961,7 @@ export async function createWorktrees(folder: string, others: readonly string[],
 
 async function createEach(folder: string, others: readonly string[], options: WorktreeOptions, end: number, preferredBase?: (root: string) => string | undefined): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
-  const roots = root && !options.branch ? await otherRepositories(root, others) : []
+  const roots = root && !options.branch && !options.ownOnly ? await otherRepositories(root, others) : []
   if (!root || !roots.length) return createWorktree(folder, options, preferredBase, undefined, end)
   const chosen = typeof options.folder === 'string' && isAbsolute(options.folder) ? normalize(options.folder) : null
   if (chosen && !existsSync(chosen)) return { ok: false, error: `The folder for worktrees is not there: ${chosen}` }

@@ -63,16 +63,16 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const untrusted = await worktreeNeedsTrust(folder, typeof trusted === 'string' ? trusted : undefined)
     if (untrusted) return untrusted
     const chosen = worktreeOptionsFrom(options)
+    const { others, untrusted: leftOut } = await othersForWorktrees(folder, (options as { others?: unknown } | undefined)?.others)
     if (chosen.pullRequest === undefined) {
-      const { others, untrusted: leftOut } = await othersForWorktrees(folder, (options as { others?: unknown } | undefined)?.others)
       const made = await createWorktrees(folder, others, chosen, preferredWorktreeBase)
-      return made.ok && leftOut.length ? { ...made, untrusted: leftOut } : made
+      return made.ok && leftOut.length && !chosen.ownOnly ? { ...made, untrusted: leftOut } : made
     }
     // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
     const found = await viewPullRequest(folder, chosen.pullRequest)
     if (!found.ok) return found
     const unknown = pullRequestNeedsTrust(found.pullRequest, (options as { trustedPullRequest?: unknown }).trustedPullRequest)
-    return unknown ?? withLinks(await createWorktreeForPullRequest(folder, found.pullRequest, chosen), folder, [])
+    return unknown ?? withLinks(await createWorktreeForPullRequest(folder, found.pullRequest, chosen), folder, others)
   })
   ipcMain.handle('worktree:together', async (_e, folder: unknown, asked: unknown) => {
     if (!isFullPath(folder)) return { base: null, apart: [], noTree: [], untrusted: [] }
