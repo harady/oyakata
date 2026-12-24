@@ -83,7 +83,7 @@ test('taken up, it is owed its bot until it is given it, through a restart, and 
   await app.wakes.tick(later())
   await settled()
   assert.equal(app.given.length, 1)
-  assert.match(app.given[0]!, /took up your suggestion, item 1 "Tidy"\. Do it now:\nTidy the notes\./)
+  assert.match(app.given[0]!, /took up your suggestion, item 1 "Tidy"\. Do it now:\n   Tidy the notes\./)
   app.end()
   app = await start(dir)
   await app.wakes.tick(later())

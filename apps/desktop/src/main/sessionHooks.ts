@@ -173,9 +173,10 @@ function addUsageStatusLine(settings: Record<string, unknown>, dir: string, cwd:
     readText(join(cwd, '.claude', 'settings.local.json')),
     commandSettings,
   ])
-  const files = { script: join(dir, 'statusline.sh'), userScript: join(dir, 'user-statusline.sh') }
+  const files = { script: join(dir, 'statusline.sh'), userScript: join(dir, 'user-statusline.sh'), config: join(dir, 'statusline.curl') }
   const relay = claudeStatusLineRelay(hookServer.usageEndpoint(sessionId), user, files)
   if (!relay) return
+  if (relay.config) writeFileSync(files.config, relay.config, { encoding: 'utf8', mode: 0o600 })
   writeFileSync(files.script, relay.script, 'utf8')
   if (relay.userScript) writeFileSync(files.userScript, relay.userScript, 'utf8')
   settings.statusLine = relay.statusLine
@@ -315,6 +316,8 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     const args = file && permissionFile ? codexHookArgs(file, process.platform, sha256Hex, permissionFile, statusHooks) : null
     if (!relay || !permission || !file || !permissionFile || !args) return fallback
     mkdirSync(dir, { recursive: true })
+    // The address curl reads, readable by this user only.
+    if (relay.config) writeFileSync(join(dir, relay.config.fileName), relay.config.content, { encoding: 'utf8', mode: 0o600 })
     writeFileSync(file, relay.content, 'utf8')
     writeFileSync(permissionFile, permission.content, 'utf8')
     if (process.platform !== 'win32') {
