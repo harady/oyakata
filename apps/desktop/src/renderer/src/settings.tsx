@@ -1267,7 +1267,7 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         checked={continuesLimitedChats(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { continueLimitedChats: on }))} />
       <SwitchRow {...settingTarget('continue-after-restart')} name={t('Continue interrupted work after a restart')}
-        note={t('After Oyakata or the computer restarts, agents that were working are asked to carry on, one at a time. This counts toward your plan. When off, their sessions are marked unread instead.')}
+        note={t('After Oyakata or the computer restarts, agents that were working, also in the background, are asked to carry on, one at a time. This counts toward your plan. When off, their sessions are marked unread instead.')}
         checked={continuesAfterRestart(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { continueAfterRestart: on }))} />
       <SwitchRow {...settingTarget('claude-prompt-suggestions')} name={t('Suggest the next message in Claude Code chats')}

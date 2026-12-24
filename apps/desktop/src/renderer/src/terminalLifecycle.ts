@@ -391,9 +391,11 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
       // It was waiting to be asked to go on as the app went away again (an update, say): it waits on.
-      if ((await window.oyakata.waitsToGoOn(session.id).catch(() => false)) && !messageComes(session.id) && asksToGoOn(session.id)) {
-        if (e.stream) goOnInTurn(session, e, 'app')
-        else goOnWhenReady(session, 'app')
+      const waits = await window.oyakata.waitsToGoOn(session.id).catch(() => null)
+      if (waits && !messageComes(session.id) && asksToGoOn(session.id)) {
+        const cut = waits === 'background' ? 'app-background' : 'app'
+        if (e.stream) goOnInTurn(session, e, cut)
+        else goOnWhenReady(session, cut)
       }
       return
     }
@@ -514,18 +516,34 @@ async function withoutUnsaidConversation(session: Session, command: string): Pro
   return none ? unsaid : session
 }
 
+/**
+ * Hears whether a session to be told only of its work in the background gets to work before that
+ * (someone wrote to it, or its agent looked into it by itself): then it is not told any more.
+ */
+function untilAtWork(session: Session, cut: GoOnCause, then: () => void): void {
+  if (cut !== 'app-background' && cut !== 'host-background') return
+  const stop = onStatus((id, status) => {
+    if (id !== session.id || (status !== 'working' && status !== 'exited')) return
+    stop()
+    if (status === 'working') then()
+  })
+}
+
 /** Asks a session in a terminal to go on once its agent is ready and its turn to be asked has come. */
 function goOnWhenReady(session: Session, cut: GoOnCause): void {
   goOnSince.set(session.id, Date.now())
   sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
+  untilAtWork(session, cut, () => dropGoOnWaiting(session.id))
 }
 
 /** Asks a chat to go on once its turn to be asked has come, while it runs. */
 function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
   goOnSince.set(session.id, Date.now())
+  let atWork = false
+  untilAtWork(session, cut, () => (atWork = true))
   const timer = setInterval(() => {
     const now = entries.get(session.id)
-    if (now === e && now.status !== 'exited') {
+    if (now === e && now.status !== 'exited' && !atWork) {
       if (!goOnNow(session.id, () => clearInterval(timer))) return
       sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
     }
@@ -863,10 +881,10 @@ export function startInTurn(sessions: readonly Session[]): void {
  * Starts again the sessions whose terminals ended with the session host as it was restarted (see
  * onHostRestarted), those this window looked after, their conversations continued: one shown at
  * once, as when the app opens, the others in turn (see startInTurn). `working`: those cut off in the
- * middle of a turn, asked to go on. One started again meanwhile (its Restart pressed) is left as it is.
+ * middle of a turn, asked to go on; `background`: those told that what they left in the background stopped. One started again meanwhile (its Restart pressed) is left as it is.
  */
-export function startAgainAfterHostRestart(ids: readonly string[], working: readonly string[]): void {
-  noteInterrupted(working)
+export function startAgainAfterHostRestart(ids: readonly string[], working: readonly string[], background: readonly string[]): void {
+  noteInterrupted(working, background)
   const later: Session[] = []
   for (const id of ids) {
     const session = sessionsSource().find((s) => s.id === id)

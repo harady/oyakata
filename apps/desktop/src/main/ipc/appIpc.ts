@@ -385,7 +385,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
   // the list outlives a quit or a crash. The list found at start is what the window asks for.
   ipcMain.handle('working:atStart', () => cutOffNow())
-  ipcMain.handle('go-on:waits', (_e, sessionId: unknown): boolean => typeof sessionId === 'string' && waitsToGoOn(sessionId))
+  ipcMain.handle('go-on:waits', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? waitsToGoOn(sessionId) : null))
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
   ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown, cutOff: unknown): boolean | null => {
     if (typeof sessionId !== 'string') return false
