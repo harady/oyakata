@@ -14,7 +14,7 @@ import { startFarChat } from './farChat'
 import { farFoldersReached, setStartFarFolder, startFarFolder } from './farFolder'
 import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
-import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
+import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar, type FarSaid } from './farSession'
 import type { FarFile } from '../shared/farJobs'
 import { movingSessions } from './mainContext'
 import { noteMachineIdentity } from './machineIdentity'
@@ -22,7 +22,7 @@ import { sideProgramThere } from './sideProgram'
 import type { StartPiped } from '../shared/pipedProgram'
 import { startOn, type Machine } from './machineStart'
 import { terminalsOn } from './machineTerminals'
-import { connectToMachine, keepOnlyOnMachine, machineReachedNow, type MachineReached } from './sessionHost'
+import { connectToMachine, keepOnlyOnMachine, machineConnection, type MachineReached } from './sessionHost'
 
 const ready = new Map<string, Promise<FarReady>>()
 /** What earlier versions left there is looked at once what the person waits for is done. */
@@ -86,25 +86,32 @@ async function keepSessionFiles(machine: Machine, start: StartFar, far: FarReady
 
 /** What a machine reached gives its sessions besides its host: how to start there, and the environment there. */
 interface Reached {
+  machine: Machine
   start: StartFar
   far: FarReady
+  /** The connection it was asked for at: another one asks again. */
+  connection: object | null
   /** Null till it is known. */
   env: Record<string, string> | null
+  /** What the machine said last, at this connection or an earlier one. */
+  said: FarSaid | null
   /** Known, or why not. */
   asked: Promise<Record<string, string>>
 }
 const reached = new Map<string, Reached>()
+/** Whether what `r` holds was asked for at the connection `machine` is reached by now. */
+const askedAtThis = (r: Reached): boolean => !!r.connection && r.connection === machineConnection(r.machine)
 
 // The chat worker of a machine runs there only while it is reached, with the person's environment.
 setStartFarWorker((machine) => {
   const r = reached.get(machineName(machine))
-  return r?.env && machineReachedNow(machine) ? startFarChat(r.start, r.far, machine, r.env) : null
+  return r?.env && askedAtThis(r) ? startFarChat(r.start, r.far, machine, r.env) : null
 })
 
 // So is its folder worker, for the panels that show a session's folder there.
 setStartFarFolder((machine) => {
   const r = reached.get(machineName(machine))
-  return r?.env && machineReachedNow(machine) ? startFarFolder(r.start, r.far, r.env) : null
+  return r?.env && askedAtThis(r) ? startFarFolder(r.start, r.far, r.env) : null
 })
 
 /** What waited for `machine` to be reached goes on: its chats, and the panels that show folders there. */
@@ -113,22 +120,28 @@ function readOn(machine: Machine): void {
   farFoldersReached(machine)
 }
 
-/** Notes `machine` reached; its chats are read on once its environment is known (asked for again when the last ask failed). */
+/**
+ * Notes `machine` reached; its chats are read on once its environment is known. That is asked for at
+ * each connection, and again when the last ask failed: the person may have changed it meanwhile.
+ */
 function noteReached(machine: Machine, far: FarReady): void {
   const key = machineName(machine)
   const known = reached.get(key)
+  const connection = machineConnection(machine)
   // Asked already: told once it is known.
-  if (known?.far === far) {
+  if (known?.far === far && known.connection === connection) {
     if (known.env) readOn(machine)
     return
   }
   const start: StartFar = (command) => startOn(machine, command)
   // Whose machine it is comes first: nothing is started there before its environment is known.
-  const asked = farEnv(start, far).then(({ env, word }) => {
-    noteMachineIdentity(key, word)
-    return env
+  const before = known?.said ?? null
+  const asked = farEnv(start, far, before).then((said) => {
+    noteMachineIdentity(key, said.word)
+    r.said = said
+    return said.env
   })
-  const r: Reached = { start, far, env: null, asked }
+  const r: Reached = { machine, start, far, connection, env: null, said: before, asked }
   reached.set(key, r)
   r.asked.then(
     (env) => {
@@ -141,6 +154,12 @@ function noteReached(machine: Machine, far: FarReady): void {
       console.warn(`The environment on another machine (${machine.kind}) could not be had: ${err instanceof Error ? err.message : String(err)}`)
     },
   )
+}
+
+/** Waits for the machine reached by `name` (see machineName) to have said, at this connection, which one it is; false when it did not. */
+export async function machineSaidWho(name: string): Promise<boolean> {
+  const r = reached.get(name)
+  return !!r && r.asked.then(() => reached.get(name) === r && askedAtThis(r), () => false)
 }
 
 /** What `machine`, reached (see readyMachine), is: how a program is started there goes by it. */
@@ -178,7 +197,7 @@ export async function machineProgram(machine: Machine, words: readonly string[],
  */
 export async function machineSide(machine: Machine, command: string, cwd: string): Promise<StartPiped | null> {
   const r = reached.get(machineName(machine))
-  if (!r || !machineReachedNow(machine)) return null
+  if (!r || !askedAtThis(r)) return null
   const env = await r.asked.catch(() => null)
   return env && sideProgramThere(r.start, r.far, command, cwd, env)
 }
