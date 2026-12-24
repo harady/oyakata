@@ -194,6 +194,8 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     // Looked at again with nothing running there: a last change stays with the folder it was made in.
     const plan = await changed()
     const restart = running ? { restart: true as const } : {}
+    // Its trust may be gone meanwhile too, as where another machine answers to its name now.
+    if (plan?.trust && plan.trust !== trusted) return { ok: false, error: TRUST_FIRST, ...restart }
     if (plan?.there || plan?.here) {
       const kept = (set: Record<string, unknown>, unset: string[]) => keep(id, set, unset)
       const moved = plan.there ? await moveThere(original, plan, plan.there, kept) : await moveHere(original, plan, plan.here!, kept)

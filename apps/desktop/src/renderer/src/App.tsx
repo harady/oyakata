@@ -73,6 +73,7 @@ import {
   webTabId,
   webTabPage,
   webTabsIn,
+  computerChatOpen,
   type BrowserPage,
   addDiffNote,
   canSendDiffNote,
@@ -117,9 +118,7 @@ import {
   closeTabsBeside,
   setTabPinned,
   setSessionPinned,
-  setSessionUnread,
-  unarchiveSession,
-  putSessionBack,
+  takeOutOfArchive,
   stampArchived,
   unreadCount,
   withAttentionMarks,
@@ -242,7 +241,7 @@ import { YourTurn } from './yourTurn'
 import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsMerged, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
 import { ConversationVisits } from './conversationVisits'
-import { BrowserLayer, guestIdOf, pairComputerPage } from './browser'
+import { BrowserLayer, guestIdOf, pairComputerPage, runInPage } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
@@ -304,7 +303,8 @@ import { SavedFilesBar } from './savedFilesBar'
 import { agreesToRepository, useAutoFix, useAutoFixQuestions } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { ArchiveCommandDialog } from './archiveCommandDialog'
-import { createSessionRemoval, type SessionUndo } from './appHooks/sessionRemoval'
+import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
+import { createWorkbenchArchive } from './appHooks/workbenchArchive'
 import { createDraftStart } from './appHooks/draftStart'
 import { createStartTogether } from './appHooks/startTogether'
 import { createRewind } from './appHooks/rewind'
@@ -321,11 +321,7 @@ export function App() {
     const timeout = window.setTimeout(() => setArchiveUndo(null), 5000)
     return () => window.clearTimeout(timeout)
   }, [archiveUndo])
-  const canUndoArchive = archiveUndo && state && (archiveUndo.removed
-    ? archiveUndo.sessions.some(({ session }) => !state.sessions.some((s) => s.id === session.id))
-    : state.sessions.some((session) =>
-      session.archived && session.archivedAt === archiveUndo.at && archiveUndo.sessions.some((before) => before.session.id === session.id),
-    ))
+  const canUndoArchive = archiveUndo && state && canUndo(archiveUndo, state)
   // `/fork` in a chat (see FORK_CHAT_EVENT): the conversation is copied into a new tab.
   useEffect(() => {
     const onFork = (e: Event) => {
@@ -833,6 +829,7 @@ export function App() {
     if (tooMany) void forgetComputer(tooMany)
   }, [tooMany, forgetComputer])
   const archiveFinishedRef = useRef<(sessions: Session[]) => void>(() => {})
+  const sessionStatusRef = useRef<(id: string) => SessionStatus>(terminals.statusOf)
   usePhoneActs(stateRef, { archive: archiveFinishedRef, update })
   // The folder each session's side panel shows, when it is not the session's own: another of its project's.
   const [sideFolders, setSideFolders] = useState<ReadonlyMap<string, string>>(() => new Map())
@@ -1833,14 +1830,14 @@ export function App() {
       return
     }
     // Archived since it was notified: brought back to the list first, as clicking it in the archive does.
-    if (state.sessions.find((s) => s.id === id)?.archived) update((s) => unarchiveSession(s, id))
+    if (state.sessions.find((s) => s.id === id)?.archived) update((s) => takeOutOfArchive(s, [id]))
     const holding = state.workbenches.find((w) => w.id === state.activeWorkbenchId && paneHolding(w.layout, id)) ?? state.workbenches.find((w) => paneHolding(w.layout, id))
     const session = state.sessions.find((s) => s.id === id)
     if (!session) return
     jumpTo({ session, status: statuses[id] ?? terminals.statusOf(id), workbenchId: holding?.id ?? null, workbenchName: holding?.name ?? '' }, highlight)
   }
 
-  const { archiveSessions, archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree } = createSessionRemoval({ stateRef, state, update, setArchiveUndo })
+  const { archiveSessions, archiveWithWorktree, removeOne, removeSelectedWithWorktrees, removeWithWorktree } = createSessionRemoval({ stateRef, state, update, setArchiveUndo })
   archiveFinishedRef.current = archiveSessions
 
   /** Shows a session found in the jump palette: where a workbench holds it, else in the focused pane. */
@@ -2049,6 +2046,8 @@ export function App() {
     closeTabsAsking(() => stateRef.current, id, () => update((s) => removeWorkbench(s, id)))
   }
   const sessionStatus = (id: string) => statuses[id] ?? terminals.statusOf(id)
+  sessionStatusRef.current = sessionStatus
+  const { archiveWorkbenchAsked, removeArchivedWorkbench, restoreArchivedWorkbench } = createWorkbenchArchive({ stateRef, update, setArchiveUndo, statusOf: sessionStatusRef, bots, elsewhere, removeOne })
   /** Starts a bot's conversation anew: the last one is put away, and its role and memory carry on. */
   const newBotConversation = async (id: string) => {
     const bot = bots.find((b) => b.id === id)
@@ -2280,6 +2279,14 @@ export function App() {
             onShowDraft={(id) => showSessionRef.current(id)}
             elsewhere={elsewhere}
             onGoTo={goTo}
+            onOpenComputerChat={(pageId, sessionId) => {
+              // Its tab comes to the front, where it is, and its page opens that chat.
+              const tab = webTabId(pageId)
+              const holder = state.workbenches.find((w) => webTabsIn(w.layout).includes(tab))
+              if (holder) goTo(tab, holder.id)
+              const open = computerChatOpen(sessionId)
+              if (open) void runInPage(pageId, open)
+            }}
             onDropFiles={(id, files, workbenchId) => {
               attachDroppedFiles(id, files)
               if (workbenchId) goTo(id, workbenchId)
@@ -2318,8 +2325,11 @@ export function App() {
             onRemove={(id) => void removeWithWorktree(id)}
             onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
             onRemoveWorkbench={removeWorkbenchWithConfirmation}
+            onArchiveWorkbench={(id) => void archiveWorkbenchAsked(id)}
+            onRestoreWorkbench={(id) => { restoreArchivedWorkbench(id); setFocusedPaneId(null) }}
+            onRemoveArchivedWorkbench={(id) => void removeArchivedWorkbench(id)}
             onArchive={(ids) => void archiveWithWorktree(ids)}
-            onUnarchive={(ids) => update((s) => ids.reduce(unarchiveSession, s))}
+            onUnarchive={(ids) => update((s) => takeOutOfArchive(s, ids))}
             folderGone={folderGone}
             pullRequestOf={pullRequestOf}
             checksOf={checksOf}
@@ -2558,23 +2568,10 @@ export function App() {
       <ArchiveCommandDialog />
       {canUndoArchive && (
         <div className="archive-undo">
-          <span role="status">{archiveUndo.removed
-            ? archiveUndo.sessions.length === 1
-              ? t('Removed "{title}"', { title: archiveUndo.sessions[0]!.session.title })
-              : t('Removed {count} sessions', { count: archiveUndo.sessions.length })
-            : archiveUndo.sessions.length === 1
-              ? t('Archived "{title}"', { title: archiveUndo.sessions[0]!.session.title })
-              : t('Archived {count} sessions', { count: archiveUndo.sessions.length })}</span>
+          <span role="status">{undoNote(archiveUndo)}</span>
           <button type="button" className="mini" onClick={() => {
-            const { removed, sessions, at } = archiveUndo
             setArchiveUndo(null)
-            // A removed one comes back to the list and where it was shown, and starts again when shown.
-            if (removed) return update((state) => sessions.reduce(putSessionBack, state))
-            update((state) => sessions.reduce((s, { session: { id, pinned, unread, unreadForAgent, yourTurnAt } }) => {
-              if (!s.sessions.some((session) => session.id === id && session.archived && session.archivedAt === at)) return s
-              const restored = unarchiveSession(s, id)
-              return setSessionUnread(setSessionPinned(restored, id, !!pinned), id, !!unread, !!unreadForAgent, yourTurnAt)
-            }, state))
+            update((s) => undone(s, archiveUndo))
           }}>{t('Undo')}</button>
         </div>
       )}

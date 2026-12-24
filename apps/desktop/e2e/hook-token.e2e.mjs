@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -74,7 +74,8 @@ const post = (url, body) => fetch(url, { method: 'POST', headers: { 'content-typ
 try {
   await page.waitForFunction(() => document.querySelectorAll('.pane .xterm-rows').length === 2 && [...document.querySelectorAll('.pane .xterm-rows')].every((r) => r.textContent.includes('stand-in codex ready')), null, { timeout: 30_000 })
   // Session A's hook address, from the relay the app wrote for it.
-  const relay = readFileSync(join(userData, 'session-hooks', 's_a', process.platform === 'win32' ? 'codex-hook.cmd' : 'codex-hook.sh'), 'utf8')
+  const relayFile = join(userData, 'session-hooks', 's_a', process.platform === 'win32' ? 'codex-hook.cmd' : 'codex-hook.sh')
+  const relay = (readFileSync(relayFile, 'utf8') + (existsSync(relayFile.replace(/[.](sh|cmd)$/, '.curl')) ? readFileSync(relayFile.replace(/[.](sh|cmd)$/, '.curl'), 'utf8') : ''))
   const hookA = /(http:\/\/127\.0\.0\.1:[^"' \r\n]+)/.exec(relay)?.[1] ?? ''
   check('a session’s hook address carries a token for its own ID', /\/hook\/[0-9a-f]{64}\?session=s_a$/.test(hookA), hookA)
 

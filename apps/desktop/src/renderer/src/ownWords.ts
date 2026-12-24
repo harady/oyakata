@@ -58,6 +58,7 @@ export const RUN_FORMS: readonly Form[] = [
   [/^(?<agent>.+?) was not found on (?<name>.+?), so nothing was started$/, '{agent} was not found on {name}'],
   [/^(?<name>.+?) has nothing of the app's yet; .+$/, 'Oyakata’s parts are not on {name}. Connect to it once from the New session page.'],
   [/^an earlier Oyakata still runs sessions on (?<name>.+?); .+$/, 'An earlier Oyakata still runs sessions on {name}. Close them, then connect again.'],
+  [/^Paused: its session may do more now than this task starts with$/, 'Paused: its session may do more now than this task starts with'],
 ]
 const RUN_ENDINGS: readonly Form[] = [
   [/^did not end in (?<n>\d+) minutes$/, 'did not end in {n} minutes'],
@@ -81,6 +82,7 @@ export const ITEM_LOG_FORMS: readonly Form[] = [
   [/^Suggested$/, 'Suggested'],
   [/^Taken up by the person$/, 'Taken up'],
   [/^Canceled: Dismissed$/, 'Passed on'],
+  [/^Canceled: the person canceled it$/, 'Canceled: the person canceled it'],
   [/^Canceled: the bot was removed$/, 'Canceled: the bot was removed'],
   [/^Canceled: (?<why>[^]+)$/, 'Canceled: {why}'],
   [/^In progress$/, 'In progress'],
@@ -142,6 +144,7 @@ export function worktreeProblem(error: string, t: Translate): string {
 const START_FORMS: readonly Form[] = [
   [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
   [/^(?<machine>[^]+): another machine answers to this name now, so the setup command was not run\.$/, '{machine}: another machine answers to this name now, so the setup command was not run.'],
+  [/^(?<machine>[^]+): another machine answers to this name now, so nothing was started\.$/, '{machine}: another machine answers to this name now, so nothing was started.'],
   [/^The session host on (?<machine>[^]+) must be replaced first, which ends its (?<count>\d+) sessions: its sessions cannot go on with this version \((?<versions>[^)]+)\)$/, 'The session host on {machine} must be replaced first, which ends its {count} sessions: its sessions cannot go on with this version ({versions})'],
   // A project's preview whose port is taken (see main/previewStart.ts).
   [/^Port (?<port>\d+) is not free, and \.claude\/launch\.json allows no other \("autoPort" is false\)\. Close the program that uses the port, or change "port" there\.$/, 'Port {port} is not free, and .claude/launch.json allows no other ("autoPort" is false). Close the program that uses the port, or change "port" there.'],

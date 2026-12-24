@@ -15,6 +15,7 @@ import { fileBlame } from './blame'
 import { clashIn } from './conflictMarks'
 import { farChanged, farCreate, farDelete, farDocumentImage, farEntries, farImageFile, farReached, farRename, farSave, farSearch, farStatus, farText, isFar, showsFar, unwatchFar, watchFar } from './farFiles'
 import { onFarFolderChanged, onLookAgainFar, setFarWatched } from './farFolder'
+import { registerDragOut } from './dragOut'
 import { asSessionNames, changeDiff, folderOk, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
 import { onItsDrive, realInside } from './drivePath'
@@ -335,6 +336,7 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
 }
 
 export function registerFileIpc(ipcMain: IpcMain): void {
+  registerDragOut(ipcMain)
   onFarFolderChanged(farChanged)
   onLookAgainFar((machine) => void farReached(machine))
   setFarWatched(showsFar)

@@ -4,7 +4,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { remarkWindowsPaths } from './renderer/src/remarkWindowsPaths.ts'
+import { mayNameWindowsPath, remarkWindowsPaths } from './renderer/src/remarkWindowsPaths.ts'
 import { videoPath } from './renderer/src/videoPath.ts'
 
 const drawn = (text: string, plugins = [remarkGfm, remarkWindowsPaths]) =>
@@ -32,6 +32,25 @@ test('a Windows path keeps each of its backslashes', () => {
   assert.equal(words('C:\\a\\.b and D:\\c\\.d'), 'C:\\a\\.b and D:\\c\\.d')
   assert.ok(drawn('| at |\n| - |\n| C:\\a\\.b |').includes('<td>C:\\a\\.b</td>'))
   assert.ok(drawn('- C:\\a\\\n- C:\\b\\').includes('<li>C:\\a\\</li>'))
+})
+
+test('a text is read for such paths only when it may name one, and reads the same without that when it does not', () => {
+  for (const text of ['C:\\Users\\me\\.claude', '(d:\\a\\_b', '[it](C:\\a\\.b.md)', '![it](<C:\\a b\\.c.mp4>)']) {
+    assert.ok(mayNameWindowsPath(text), text)
+    assert.notEqual(drawn(text), drawn(text, [remarkGfm]), text)
+  }
+  for (const text of [
+    '',
+    'Moved **the helper** into its own file: \\*done\\*',
+    'C:/Users/me/\\_a and C: \\_b and C:',
+    '1:\\_a and あ:\\_b',
+    'C&#58;\\_a and C\\:\\_b',
+    'C:\n\\_a',
+    '[it](C:%5Ca%5C.b) and [it](/a/\\_b) and \\\\server\\_share',
+  ]) {
+    assert.ok(!mayNameWindowsPath(text), text)
+    assert.equal(drawn(text), drawn(text, [remarkGfm]), text)
+  }
 })
 
 test('elsewhere a backslash escapes as before, and so does one of a doubled pair', () => {

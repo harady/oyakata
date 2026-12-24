@@ -4,7 +4,7 @@ import { app, ipcMain, net } from 'electron'
 import type { AppState } from '@oyakata/core'
 import { stateWasThere } from '../firstRun'
 import { DailyCounts, discardCounts, type Fact, type Metric } from './counts'
-import { memoryBand, seen, settingFacts, setupStep, startupBand, used, type Seen } from './observe'
+import { memoryBand, seen, settingFacts, setupStep, startupBand, used, workbenchesHeld, type Seen } from './observe'
 import { collectionBlock, usagePreference } from './policy'
 
 declare const __USAGE_PROJECT_TOKEN__: string
@@ -84,7 +84,7 @@ export function startTelemetry(state: () => unknown): void {
   const preference = firstRun ? true : usagePreference(startState)
   // A failed settings read must not silently re-enable collection when a window starts afresh.
   const unreadable = preference === undefined
-  let workbenches = (startState as { workbenches?: unknown[] } | null)?.workbenches?.length ?? 1
+  let workbenches = workbenchesHeld(startState) || 1
   let timer: NodeJS.Timeout | undefined
   // The state as last seen, to tell what a change of it used.
   let last: Seen | undefined
@@ -136,8 +136,8 @@ export function startTelemetry(state: () => unknown): void {
     const saved = state()
     apply(usagePreference(saved))
     last = observeState(saved, last)
-    const length = (saved as { workbenches?: unknown[] } | null)?.workbenches?.length
-    if (typeof length === 'number') {
+    const length = workbenchesHeld(saved)
+    if (length) {
       if (length > workbenches) countUsage('workbench_created', length - workbenches)
       workbenches = length
     }

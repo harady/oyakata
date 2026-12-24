@@ -80,14 +80,15 @@ test('nothing at the old port: the command sends once more, its token as it was,
   }
 })
 
-test('an answer from the app is never sent again, not even a refusal: it may have acted on it', async () => {
-  for (const status of [404, 500]) {
+test('the port the app is on now is asked', async () => {
+  for (const status of [200, 404, 500]) {
     const old = await app(status)
     const now = await app()
     const saved = portFile(now.port)
     try {
       await run({ OYAKATA_CLI_URL: old.url, OYAKATA_CLI_PORT_FILE: saved.file })
-      assert.deepEqual(now.asked, [], String(status))
+      assert.deepEqual(old.asked, [], String(status))
+      assert.equal(now.asked.length, 1, String(status))
     } finally {
       old.close()
       now.close()

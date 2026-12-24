@@ -79,7 +79,7 @@ import { QueuedMessageRows } from './queuedMessageRows'
 import { WaitingMessageRows } from './waitingMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
-import { forgetUnsent, onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
+import { forgetUnsent, onFirstMessage, unsentFirstMessage, unsentWords, waitingFirstMessage } from './firstMessages'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 
 export const RUNNING: readonly SessionStatus[] = ['running', 'working', 'needs-approval', 'waiting', 'background', 'quiet']
@@ -302,7 +302,10 @@ export function Composer(props: {
     }
   }, [session.id, addQuote])
   const followUps = useCodexFollowUps(session.id, codex)
-  const queuePaused = useQueuePaused(session.id)
+  const heldPaused = useQueuePaused(session.id)
+  /** The files Codex's queue lacks; the page's own queue knows its own. */
+  const goneFiles = followUps.flatMap((f) => f.gone ?? [])
+  const queuePaused = goneFiles.length ? 'files' : followUps.some((f) => f.closed) ? 'closed' : heldPaused
   const [followUpError, setFollowUpError] = useState(false)
   const codexGoal = useCodexGoal(session.id, codex)
   const goal = codex ? codexGoal : session.vendor === 'claude' ? props.goal : null
@@ -1046,13 +1049,13 @@ export function Composer(props: {
       )}
       {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
       {filesGoing.to && <div className="composer-note" role="status">{t('Sending the files to {machine}…', { machine: filesGoing.to })}</div>}
-      {((failed && running) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t('The message could not be sent. Try again in a moment.')}</div>}
+      {((failed && running) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t((firstUnsent && unsentWords(session.id)) || 'The message could not be sent. Try again in a moment.')}</div>}
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}
       {goalError && <div className="composer-note ask" role="alert">{t(goalError)}</div>}
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {queuePaused && (props.held.length > 0 || followUps.length > 0) && (
         <div className="composer-note ask" role="status">
-          <span>{queuePaused === 'files' ? t('Queue paused because attached files are gone: {files}. Resume sends the messages without them.', { files: queueMissing(session.id).map((p) => p.split(/[\\/]/).pop()).join(', ') }) : queuePaused === 'closed' ? t('Queue paused because Oyakata was closed.') : queuePaused === 'stopped' ? t('Queue paused because the session was stopped.') : t('Queue paused because the last turn failed.')}</span>
+          <span>{queuePaused === 'files' ? t('Queue paused because attached files are gone: {files}. Resume sends the messages without them.', { files: [...new Set([...goneFiles, ...queueMissing(session.id)])].map((p) => p.split(/[\\/]/).pop()).join(', ') }) : queuePaused === 'closed' ? t('Queue paused because Oyakata was closed.') : queuePaused === 'stopped' ? t('Queue paused because the session was stopped.') : t('Queue paused because the last turn failed.')}</span>
           <button type="button" className="mini" disabled={!running || working || compacting || status === 'needs-approval'}
             onClick={() => {
               if (codex && followUps[0]) void editFollowUp({ kind: 'send', id: followUps[0].id })

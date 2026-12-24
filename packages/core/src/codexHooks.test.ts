@@ -95,7 +95,11 @@ test('the relay posts stdin to the endpoint, and refuses odd endpoints', () => {
   assert.ok(win?.content.includes(`--data-binary @- "${ENDPOINT}"`))
   const sh = codexHookRelay(ENDPOINT, 'darwin')
   assert.ok(sh?.content.startsWith('#!/bin/sh\n'))
-  assert.ok(sh?.content.includes(`'${ENDPOINT}'`))
+  // The address is in a file beside the script, which curl reads.
+  assert.ok(!sh?.content.includes(ENDPOINT))
+  assert.deepEqual(sh?.config, { fileName: 'codex-hook.curl', content: `url = "${ENDPOINT}"\n` })
+  assert.ok(sh?.content.includes('-K "$(dirname "$0")/codex-hook.curl"'))
+  assert.equal(codexPermissionRelay(ENDPOINT, 'linux')?.config?.fileName, 'codex-hook.curl')
   assert.equal(codexHookRelay('http://127.0.0.1:1/hook/x?session=a%22b', 'win32'), null)
   assert.equal(codexHookRelay('http://example.com/hook', 'win32'), null)
 })
