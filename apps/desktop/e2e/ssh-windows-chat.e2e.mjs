@@ -216,6 +216,18 @@ try {
   check('from a copy of the conversation, with no tools', asides().length === 1 && asides()[0].includes('--fork-session') && asides()[0][asides()[0].indexOf('--tools') + 1] === '', JSON.stringify(asides()))
   check('and the conversation goes on without it', !(await page.locator('.pane .chat-list').first().innerText()).includes('Side answer'))
   await side.getByRole('button', { name: 'Close side chat' }).click()
+  // Text selected in a reply is asked about in the same way, by a copy there.
+  await page.locator('.chat-list .md[data-quotable] p').last().click({ clickCount: 3 })
+  const aside = page.locator('.quote-selection', { hasText: 'Ask in side chat' })
+  check('selecting text in a reply offers Ask in side chat', await until(async () => (await aside.count()) === 1))
+  await aside.click()
+  const asked = side.locator('textarea')
+  check('which opens the side chat with the text quoted', await until(async () => (await asked.inputValue().catch(() => '')).startsWith('> ')))
+  await asked.press('Control+End')
+  await asked.pressSequentially('and this part?')
+  await asked.press('Enter')
+  check('and it is answered there too', await until(async () => (await side.innerText()).toLowerCase().includes(`Side answer: and this part? | ${folder} | ${user}`.toLowerCase()), 60_000), await side.innerText().catch(() => 'no panel'))
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
 
   await nameFileInChat(page, check, until)
