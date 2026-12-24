@@ -198,6 +198,29 @@ test('a try the computer slept through turns nobody away', async () => {
   assert.deepEqual([there.tries, took, ended], [2, ['a'], []])
 })
 
+test('turned away in a try the computer slept through, it is not tried again', async () => {
+  for (const said of ['Host key verification failed.', 'me@box: Permission denied (publickey).']) {
+    let ends = (_: Answer): void => {}
+    there.answers = [new Promise<Answer>((done) => (ends = done))]
+    there.tries = 0
+    await cut(box, 'a')
+    await until(() => there.tries === 1)
+    const now = Date.now
+    try {
+      Date.now = () => now() + 60 * 60_000
+      ends({ ok: false, error: said })
+      await until(() => ended.length === 1)
+      back.networkIsBack()
+      await settle()
+    } finally {
+      Date.now = now
+    }
+    assert.deepEqual([said, there.tries, took, ended], [said, 1, [], ['a']])
+    back.noLongerAway('a')
+    ended = []
+  }
+})
+
 test('nothing is taken up on another machine that answers to the name', async () => {
   await cut(box, 'a')
   there.replaced = 1
