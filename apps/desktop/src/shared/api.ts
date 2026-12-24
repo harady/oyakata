@@ -687,6 +687,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   kill(sessionId: string, again?: boolean): void
   /** As kill, waiting for it: true once it has ended, false if it had not after a few seconds. */
   stopProcess(sessionId: string, again?: boolean): Promise<boolean>
+  /** As stopProcess, for a session that stays open: every window then shows that it has ended, with the way to start it again. */
+  endProcess(sessionId: string): Promise<boolean>
   /**
    * Puts a Claude Code conversation's files back as they were before one of its messages (its
    * session stopped first), by Claude Code's own rewind of files. `output`: what it said.

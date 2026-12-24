@@ -12,7 +12,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -31,6 +31,8 @@ import { forgetCommandsOn } from './repoSetup'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
+import { startFarDownloads } from './farDownload'
+import { machineSaidWho } from './machineReady'
 import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -42,7 +44,7 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, notifyMissedTasks, startAttention } from './attention'
+import { delegated, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { pullRequestListCommand } from './cliPullRequest'
@@ -50,11 +52,11 @@ import { conversationSearchCommand } from './cliSearch'
 import { farSessionFolder } from './farSessionFolder'
 import { askedOfMachine } from './farSessionParts'
 import { terminalReadCommand } from './terminalRead'
-import { agentWaits, sendAppWord, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
+import { agentWaits, dropTaskPrompts, holdTaskPrompt, sendAppWord, taskPromptHeld, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
-import { botRunFailed, endPullRequestWait, scheduledTaskExists, startScheduledTasks, wakeTaskForPullRequest } from './scheduledTasks'
+import { botRunFailed, endPullRequestWait, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
@@ -336,6 +338,7 @@ app.whenReady().then(async () => {
     sendStatePatch({ set: { settings: next.settings } })
   })
   startMadeFolders(join(app.getPath('userData'), 'folders-made.json'))
+  startFarDownloads(join(app.getPath('userData'), 'downloads-unfinished.json'))
   protocol.registerSource(APP_SCHEME, {
     routes: [{ match: { host: APP_HOST }, source: { type: 'directory', root: join(__dirname, '../renderer'), index: '' } }],
   })
@@ -419,7 +422,7 @@ app.whenReady().then(async () => {
     // Once the start of its session is through (whenStarted): its agent can ask as soon as it runs.
     cli: (payload, caller, machine) =>
       whenStarted(runsHere(caller) ? undefined : starting.get(caller)).then(() => machine
-        ? farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: farSessionCurrent })
+        ? machineSaidWho(machine).then((said) => farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: (id, name) => said && farSessionCurrent(id, name) }))
         : handleCli(
             payload,
             caller,
@@ -449,7 +452,10 @@ app.whenReady().then(async () => {
       status: (id) => (runsHere(id) && !unconfirmedCodex.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
       exited: (id) => exitedSessions.has(id),
-      type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
+      type: (id, text, scheduled) => actInWindow(id, { kind: 'mail', text, ...(scheduled ? { scheduled: true as const } : {}) }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
+      taskPromptsChanged: () => send('scheduled:waiting-changed'),
+      taskPromptWaits: notifyTaskWaits,
+      taskPromptLost: taskPromptNotSent,
       startCodex: async (id, text, beforeSend, later) => {
         const ready = await actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS, (why) => mailNotTaken(id, why))
         if (ready !== true || movingSessions.has(id) || unconfirmedCodex.has(id)) return 'refused'
@@ -684,10 +690,16 @@ app.whenReady().then(async () => {
   onBotRemoved(stopMemoryTidy)
   onWorkStarted(itemsSessionStartedWork)
   // Each page is told when the tasks or their runs change.
-  startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
+  startScheduledTasks(app.getPath('userData'), async (task) => {
+    // Going on in a session that runs: what is typed there and not sent is the person's, so the prompt waits for it.
+    const running = task.continueSessionId
+    if (!running || (isHere(task.cwd) && !existsSync(task.cwd)) || !holdTaskPrompt(task, running)) return startScheduledRun(task)
+    setUnread(running, true, true)
+    return { ok: true, sessionId: running }
+  }, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
-  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId), notifyMissedTasks)
+  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId) || taskPromptHeld(sessionId), notifyMissedTasks, dropTaskPrompts)
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {

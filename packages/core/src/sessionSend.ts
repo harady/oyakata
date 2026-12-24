@@ -58,6 +58,8 @@ export interface SessionMailAct {
    * sends meanwhile.
    */
   midTurn?: true
+  /** The prompt of a scheduled task that goes on in this session: sent as one. */
+  scheduled?: true
 }
 
 /** The longest message `oyakata session send` takes. */

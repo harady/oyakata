@@ -40,7 +40,7 @@ What a session there needs, such as the address of a proxy or the folder of an S
 - **On Linux and in WSL**, in the file your login shell reads, as `export NAME=value`: `~/.profile` for bash (`~/.bash_profile` when there is one), `~/.zprofile` for zsh. bash reads `~/.bashrc` for this only where that file runs it, as Ubuntu's does.
 - **On Windows**, for your user, with Windows' own **Edit environment variables for your account**.
 
-A terminal on Linux or in WSL reads that file each time, so the next session has a change. For chats, and for every session on a Windows machine, Oyakata reads the variables once, when it first connects: quit Oyakata and open it again after a change. A chat that kept running there while Oyakata was closed has the change once you restart that chat.
+A terminal on Linux or in WSL reads that file each time, so the next session has a change. For chats, and for every session on a Windows machine, Oyakata reads the variables each time it connects to that machine: quit Oyakata and open it again after a change, and what you start from then on has it. A chat that kept running there has it once you restart that chat. A connection that was lost and made again does the same, unless your shell there takes more than five seconds to start: then the variables from before are used.
 
 ## Work in a worktree there
 
@@ -103,7 +103,7 @@ When you no longer need the folders it was in, tidy them up yourself, after a lo
 - The folder here, when it is a worktree: the same, in the repository here. When it is the project's own folder, keep it, and discard the old changes in the **Changes** panel.
 - A branch left over: `git branch -d <branch>` deletes it only when nothing in it would be lost.
 
-The conversation is shown whole, from before it first left. For this Oyakata keeps the record it came back with, at most 100 MB, in its own data on this computer. It is removed when Oyakata next starts after you removed the session.
+The conversation is shown whole, from before it first left. For this Oyakata keeps the record it came back with, at most 100 MB, in its own data on this computer. Once you removed the session, it stays another 30 days and is then removed when Oyakata starts.
 
 ## See the files there
 
@@ -112,6 +112,8 @@ The **Files** panel lists the files of a session's folder there, with what git t
 Edit a text file as you would one here: it is saved on that machine, by itself or with Ctrl+S. If the agent changed the file meanwhile, nothing is written until you choose which text to keep. If the connection is lost, your edits stay in the editor; once that machine is connected again, Oyakata looks at the file there before it saves them.
 
 Right-click the list to make, rename or delete a file or folder, as here. What you delete there is gone for good: it does not go to a trash, and Oyakata says so before it asks. Files cannot be dropped into the list there, nor images into a Markdown file. PDF, sound and video files, and previews of web pages, are not shown.
+
+To have a file on this computer, right-click it and choose **Download…**, or use the button its tab shows when it cannot be opened, and pick where it goes. How it goes on shows below the list, up to three files at once from one machine. It gets its name only once it is whole: if you cancel it, the connection is lost or you quit Oyakata, nothing of it is left. Files are downloaded one by one, not a folder as a whole.
 
 ## See what changed there
 
@@ -170,7 +172,11 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules and bots start sessions on this computer only. So a folder in WSL chosen for one is refused, as it is for a session whose folder is gone.
 - A phone starts a session only in a folder there that you trusted and used before, and not in a new worktree. If the computer cannot be reached then, nothing is started and the phone says so.
 - On a phone, and in the tab of [another computer](phone.md#open-it-on-another-computer), the changes and files of a session there can be read while that machine is connected. Its pull request is not shown there, and nothing can be committed: use the computer Oyakata runs on.
+- The Changes panel does not open a file there, so **Compare and resolve** is not offered for a merge conflict. **Ask agent to resolve conflicts** is there. To open a file, use the **Files** panel.
+- **Inline Git blame** in the editor.
+- A chat waiting for a usage limit goes on at the reset time. When the limit is lifted sooner, only chats on this computer go on early.
 - Files dragged from this computer cannot be dropped into the Files panel there.
+- On a Windows machine where you are not an administrator, sessions left running there by Oyakata 0.2.7 or earlier keep that version's way of ending: an agent can run on after you stop or remove its session. Once Oyakata connects while no session runs there, or that machine restarts, this no longer applies.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name.
 - The list that `#` opens in a message, of a repository's issues and pull requests, is for folders on this computer.
 

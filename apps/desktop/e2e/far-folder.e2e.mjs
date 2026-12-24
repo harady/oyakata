@@ -14,12 +14,12 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
-import { checkFilesThere } from './farFiles.mjs'
+import { checkFilesThere, downloadTo } from './farFiles.mjs'
 import { farMachine, LINK } from './farMachine.mjs'
 import { checkPullRequestMadeFromThere, checkPullRequestsThere, checkPullRequestStartsThere, ghStandIn } from './farPullRequests.mjs'
 import { checkWorktreesThere } from './farWorktrees.mjs'
@@ -52,10 +52,13 @@ function onWindows(script) {
 }
 const wsl = process.platform === 'win32' && !windowsHost ? farMachine() : null
 const root = tempFolder('far-folder-')
+const saves = join(root, 'saved here')
+/** Starts a download too long to end before the app closes, where one can. */
+let startVast
 const home = join(root, 'home')
 const there = join(root, 'there')
 const bin = join(root, 'bin')
-for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+for (const folder of [saves, join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
 if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', 'my app', name), text), gitIn(join(there, 'work', 'my app')), join(there, 'pushed.git'))
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
 writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
@@ -225,6 +228,41 @@ try {
     check('with nothing left beside it', !readdirSync(work).some((name) => name.includes('.oyakata-part')), readdirSync(work).join())
     writeFileSync(join(work, 'after-the-cut.txt'), '')
     check('and a file made after that shows', await until(() => files.locator('[data-path="after-the-cut.txt"]').isVisible(), 30_000), (await files.innerText()).slice(0, 600))
+
+    // Cut off partway through a download. The file takes no room there, and long enough to come.
+    const vast = join(work, 'vast.bin')
+    const makeVast = () => {
+      writeFileSync(vast, '')
+      truncateSync(vast, 4 * 1024 ** 3)
+    }
+    makeVast()
+    await until(() => files.locator('[data-path="vast.bin"]').isVisible(), 30_000)
+    await downloadTo(app, join(saves, 'cut.bin'))
+    await files.locator('[data-path="vast.bin"]').click({ button: 'right' })
+    await page.locator('.menu-item').filter({ hasText: /^Download…/ }).click()
+    const download = files.locator('.web-download')
+    check('a large file says how much of it has come', await until(async () => /[\d.]+ MB of 4\.3 GB/.test(await download.innerText()), 30_000), await files.innerText())
+    check('and is not there under its name before it is whole', readdirSync(saves).length === 1 && /^oyakata-.+\.part$/.test(readdirSync(saves)[0]), readdirSync(saves).join())
+    await shot('files-downloading')
+    writeFileSync(join(root, 'down'), '')
+    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+    check('cut off, its row says why it stopped', await until(async () => (await download.innerText()).includes('The connection to dev-box was lost. Download the file again once it is back.'), 30_000), await files.innerText())
+    check('and nothing of it is left', readdirSync(saves).length === 0, readdirSync(saves).join())
+    await shot('files-download-cut-off')
+    rmSync(join(root, 'down'))
+    rmSync(vast)
+    await download.getByRole('button', { name: 'Dismiss download' }).click()
+    check('files can be read once it can be reached', await until(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      return !(await apart.isVisible())
+    }, 30_000), (await files.innerText()).slice(0, 600))
+    // Asked for at the very end, so that the app closes partway through it.
+    startVast = async () => {
+      makeVast()
+      await downloadTo(app, join(saves, 'closed.bin'))
+      const why = await page.evaluate((at) => window.oyakata.downloadFar(at), `${place}/vast.bin`)
+      check('a download is under way as the app closes', why === null && (await until(() => readdirSync(saves).length === 1, 30_000)), `${why} ${readdirSync(saves).join()}`)
+    }
 
     // The one that deletes there is ended partway through a large folder.
     const leftIn = (name) => (existsSync(join(work, name)) ? readdirSync(join(work, name)).length : 0)
@@ -414,8 +452,10 @@ try {
   const rows = async () => (await panel.getByRole('radio').allInnerTexts()).map((row) => row.split(/\s*\n\s*/).join(' '))
   check('a distribution of WSL says whether it runs, and nothing when that is not known', await until(async () => (await rows()).join() === 'Ubuntu WSL Running,Debian WSL Stopped,Fedora WSL,build-box SSH'), (await rows()).join())
   await shot('wsl')
+  await startVast?.()
 } finally {
   check('the app closes by itself', await closeApp(app))
 }
+if (startVast) check('nothing of the download is left', readdirSync(saves).length === 0, readdirSync(saves).join())
 console.log(failed ? `${failed} FAILED` : 'all passed')
 process.exit(failed ? 1 : 0)

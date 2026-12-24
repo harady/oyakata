@@ -297,6 +297,25 @@ export function notifyMissedTasks(tasks: readonly { name: string; cwd: string }[
   })
 }
 
+/**
+ * A scheduled task's prompt still waits for the session it goes on in: said as a task that did not
+ * run is, since nothing else shows it to someone away from the computer. Clicked, it opens that session.
+ */
+export function notifyTaskWaits(task: { name: string; sessionId: string; draft: boolean }): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  const session = sessions.get(task.sessionId)
+  if (!hooks || delivery === 'unread' || !session || session.archived || projectMuted(settings, session, process.platform, knownPlace)) return
+  if (delivery === 'sound') return hooks.sound()
+  const ja = hooks.language() === 'ja'
+  hooks.notify({
+    sessionId: task.sessionId,
+    title: `${task.name} - ${ja ? '送信を待っています' : 'waiting to be sent'}`,
+    body: task.draft
+      ? ja ? '入力欄に書きかけの文があります' : 'There is unsent text in the input box'
+      : ja ? 'セッションの手が空くと送信されます' : 'It is sent once the session is free',
+  })
+}
+
 /** A new session can be unread for its caller. Marked by hand, it belongs to the person. */
 export function setUnread(sessionId: string, on: boolean, agentStart = false): void {
   const session = sessions.get(sessionId)

@@ -16,10 +16,10 @@ const MAIL_AFTER_INPUT_MS = 5000
  * nothing typed there lately or being put together, and (Claude Code and Codex) its input box empty, so the
  * message never takes in someone's half-written words. False when not now: the app tries again,
  * and why is kept for it (see mailNotTypedWhy). `midTurn`: into the turn under way instead, while
- * Claude Code in a terminal works (see typeIntoTurn).
+ * Claude Code in a terminal works (see typeIntoTurn). `scheduled`: a scheduled task's prompt.
  */
-export function typeMail(sessionId: string, text: string, vendor: string, midTurn = false, checkOnly = false): boolean | Promise<boolean | 'unsure'> {
-  const why = mailNotNow(sessionId, vendor, midTurn)
+export function typeMail(sessionId: string, text: string, vendor: string, midTurn = false, checkOnly = false, scheduled = false): boolean | Promise<boolean | 'unsure'> {
+  const why = mailNotNow(sessionId, vendor, midTurn) ?? (scheduled && typedUnseen(sessionId, vendor) ? 'draft' : null)
   if (why) {
     mailNotTyped.set(sessionId, { why, at: Date.now() })
     return false
@@ -29,8 +29,17 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
   if (e) e.noInputBoxSince = e.noInputBoxTold = e.draftSince = e.draftTold = undefined
   if (checkOnly) return true
   if (midTurn) return typeIntoTurn(sessionId, text, vendor)
-  if (vendor !== 'claude' || entries.get(sessionId)?.stream) return sendMessage(sessionId, text, vendor, [], 'mail')
-  return typeMailAtRest(sessionId, text, vendor)
+  const source = scheduled ? 'schedule' : 'mail'
+  if (vendor !== 'claude' || entries.get(sessionId)?.stream) return sendMessage(sessionId, text, vendor, [], source)
+  return typeMailAtRest(sessionId, text, vendor, source)
+}
+
+/** Whether words may be typed and not sent in an agent whose input box cannot be read on its screen: the keys pressed say so. */
+function typedUnseen(sessionId: string, vendor: string): boolean {
+  const e = entries.get(sessionId)
+  if (!e || e.stream || vendor === 'claude' || vendor === 'codex') return false
+  const typed = e.drawing?.typedLength
+  return typed !== undefined && typed !== 0
 }
 
 /** Keys that take a message out of Claude Code's input box again (see typeMailAtRest). */
@@ -44,11 +53,11 @@ const LEFT_KEY = String.fromCharCode(27) + '[D'
  * that their own Enter sends only what they wrote. It then counts as not typed (why 'typing'):
  * the app gives it again once they have stopped. 'unsure' if it may be left in the box.
  */
-export function typeMailAtRest(sessionId: string, text: string, vendor: string): Promise<boolean | 'unsure'> | boolean {
+export function typeMailAtRest(sessionId: string, text: string, vendor: string, source: 'mail' | 'schedule' = 'mail'): Promise<boolean | 'unsure'> | boolean {
   const paste = chatPastes(vendor, text, [])[0]
   return new Promise<boolean | 'unsure'>((resolve) => {
     const hold: MailHold = { paste: paste ?? text, pasted: false, pastedAt: 0, entered: false, cancelled: false }
-    const started = sendMessage(sessionId, text, vendor, [], 'mail', (outcome) => {
+    const started = sendMessage(sessionId, text, vendor, [], source, (outcome) => {
       if (mailHolds.get(sessionId) === hold) mailHolds.delete(sessionId)
       if (hold.cancelled) return resolve(false)
       if (outcome === 'sent') return resolve(true)
