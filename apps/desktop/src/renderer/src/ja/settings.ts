@@ -73,6 +73,9 @@ export const settings: Readonly<Record<string, string>> = {
   'A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.':
     '20 万トークンを超える Claude Code の会話が 1 時間近く待っていると、キャッシュが切れる前にコンパクトします。次のターンで会話を全部読み直さずに済みます。',
   'Continue chats when the usage limit resets': '使用量の上限リセット時にチャットを再開',
+  'Continue interrupted work after a restart': '再起動時に実行中だったエージェントを再開',
+  'After Oyakata or the computer restarts, agents that were working are asked to carry on, one at a time. This counts toward your plan. When off, their sessions are marked unread instead.':
+    'Oyakata やコンピューターの再起動のあと、作業中だったエージェントに 1 つずつ続行を依頼します。この依頼も、プランの使用量に数えられます。オフにすると、依頼せずにセッションを未読にします。',
   'When a usage limit stops a Claude Code or Codex chat, its agent is asked to carry on once the limit is lifted, one chat at a time. Chats already stopped when you turn this on are not included.':
     '使用量の上限で Claude Code・Codex のチャットが止まったとき、上限がリセットされたら、エージェントに作業の再開を依頼します（1 つずつ）。オンにした時点ですでに止まっているチャットは対象になりません。',
   'Suggest the next message in Claude Code chats': 'Claude Code のチャットで次のメッセージの候補を表示',

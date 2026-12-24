@@ -29,6 +29,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Memory and CPU include everything a session has started. CPU is its share of the whole computer. Choose Refresh to measure again.': 'メモリと CPU には、セッションが起動したものもすべて含みます。CPU はコンピューター全体に対する割合です。もう一度測るには「更新」を選んでください。',
   'Restart session host': 'セッションホストを再起動',
   'Restarting…': '再起動中…',
+  'Restart the session host? Every running session stops and starts again, continuing its conversation.': 'セッションホストを再起動しますか？ 実行中のセッションはすべていったん止まり、会話を続けたまま起動し直します。',
   'Restart the session host? Every running session stops and starts again, continuing its conversation. One in the middle of a turn is asked to go on.': 'セッションホストを再起動しますか？ 実行中のセッションはすべていったん止まり、会話を続けたまま起動し直します。作業の途中だったものには、続きを頼みます。',
   'Could not restart the session host.': 'セッションホストを再起動できませんでした。もう一度お試しください。',
   'Running sessions': '実行中のセッション',

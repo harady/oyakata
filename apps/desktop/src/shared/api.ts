@@ -643,9 +643,10 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /**
    * Asked again and again for a session cut off mid-turn, ready to be asked to go on (`shown`: the
    * window shows it): true gives it its turn, decided for every window together (one at a time, a
-   * while apart, with room on the computer, one a window shows first).
+   * while apart, with room on the computer, one a window shows first). `cutOff`: a restart cut it
+   * off; null when the person has turned that off in the settings: it is marked unread, not asked.
    */
-  goOnTurn(sessionId: string, shown: boolean, since?: number): Promise<boolean>
+  goOnTurn(sessionId: string, shown: boolean, since?: number, cutOff?: boolean): Promise<boolean | null>
   /** Whether a session the session host ran on with was waiting for that turn when the app went away, and waits for it still. */
   waitsToGoOn(sessionId: string): Promise<boolean>
   /**

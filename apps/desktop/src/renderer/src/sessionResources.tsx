@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { parsePlace, STATUS_LABEL, type Session, type SessionStatus } from '@oyakata/core'
+import { continuesAfterRestart, parsePlace, STATUS_LABEL, type Session, type SessionStatus } from '@oyakata/core'
 import type { SessionResourcesSnapshot, SessionUsage } from '../../shared/api'
 import { shownStatusOf } from './terminalPool'
+import { settingsSource } from './terminalState'
 import { t } from './i18n'
 import { NotStoppedList, useNotStopped } from './notStopped'
 
@@ -87,7 +88,9 @@ export function SessionResources(props: {
   // not start.
   const restartHost = async () => {
     if (restarting || stopping) return
-    if (!confirm(t('Restart the session host? Every running session stops and starts again, continuing its conversation. One in the middle of a turn is asked to go on.'))) return
+    if (!confirm(continuesAfterRestart(settingsSource())
+      ? t('Restart the session host? Every running session stops and starts again, continuing its conversation. One in the middle of a turn is asked to go on.')
+      : t('Restart the session host? Every running session stops and starts again, continuing its conversation.'))) return
     setRestarting(true)
     setRestartError(undefined)
     const reply = await window.oyakata.restartSessionHost().catch(() => null)
