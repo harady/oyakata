@@ -83,6 +83,8 @@ try {
   const wanted = [['Claude', 'shop-app'], ['Codex', 'shop-api'], ['Shell', 'shop-logs']]
   const right = (now) => now.length === 3 && wanted.every(([vendor, name], i) => now[i][0].includes(vendor) && now[i][1].includes(name))
   check('with a New session page for each session, its agent and folder chosen', await until(async () => right(await chosen())), JSON.stringify(await chosen()))
+  const typedIn = () => page.evaluate(() => [...document.querySelectorAll('.pane')].map((pane) => [pane.classList.contains('focused'), pane.contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA']))
+  check('the keyboard is in the first pane, the one in use', await until(async () => JSON.stringify(await typedIn()) === JSON.stringify([[true, true], [false, false], [false, false]])), JSON.stringify(await typedIn()))
   const heldIn = (w) => JSON.stringify([w.name, w.layout.sizes, w.layout.children[0].sessionId, w.layout.children[1].sizes, w.layout.children[1].children.map((p) => p.sessionId)])
   const sizes = (w) => JSON.stringify([w?.layout.sizes, w?.layout.children?.[1]?.sizes])
   check('at the same sizes', await until(() => sizes(saved().workbenches.find((w) => w.name === 'Workbench 3')) === sizes(sale)), JSON.stringify(saved().workbenches))

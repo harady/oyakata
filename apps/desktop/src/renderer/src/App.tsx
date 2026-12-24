@@ -2281,6 +2281,8 @@ export function App() {
             onWorkbenchLike={(id) => {
               update((s) => addWorkbenchLike(s, id, t('Workbench {n}', { n: s.workbenches.length + 1 }), botConversationIds(bots)))
               setFocusedPaneId(null)
+              // Each page takes the keyboard as it comes, the last one keeping it: it belongs to the pane in use.
+              setTimeout(() => document.querySelector<HTMLTextAreaElement>('.pane.focused .new-page textarea')?.focus(), 0)
             }}
             onRestoreWorkbench={(id) => { restoreArchivedWorkbench(id); setFocusedPaneId(null) }}
             onRemoveArchivedWorkbench={(id) => void removeArchivedWorkbench(id)}
