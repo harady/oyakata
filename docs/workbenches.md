@@ -69,6 +69,10 @@ Double-click a workbench to rename it, or right-click it and choose **Rename…*
 
 ![A workbench's right-click menu](images/workbenches-menu.png)
 
+## Make another in the same shape
+
+For a job like one you did before, right-click its workbench and choose **New one in the same shape**. The new workbench comes right below it, in the same group, and has the same panes at the same sizes, with a New session page for each session: its folder, agent and account are chosen, so you can start with the first message. A session that had a worktree of its own gets a new one. The conversations are not copied, nor the files and web pages that were open beside them.
+
 ## Open in its own window
 
 Right-click a workbench that is not on screen in any window and choose **Open in new window** to see two workbenches side by side, for example on two monitors. If the workbench is already open in another window, the menu offers **Go to its window**. Clicking its name also goes to that window. The windows you leave open when you quit open again at the next start, each with its workbench.
