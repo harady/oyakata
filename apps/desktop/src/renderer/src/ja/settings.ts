@@ -110,7 +110,7 @@ export const settings: Readonly<Record<string, string>> = {
   Blip: 'ブリップ',
   Bong: 'ボン',
   'Sound volume': '音量',
-  'Send a test notification': '試しに通知を送る',
+  'Send a test notification': 'テスト通知を送信',
   'Sent. If none appeared, look at the notification settings of this computer: they may be off for Oyakata, or held back by Do not disturb.':
     '送りました。出なかったときは、このコンピューターの通知の設定をご確認ください。Oyakata の通知がオフか、「応答不可」などで止められていることがあります。',
   'Windows did not show the last notification from Oyakata, so you may miss an agent that needs you. Turn notifications on for Oyakata in the settings of Windows.':
