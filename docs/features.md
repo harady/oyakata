@@ -158,6 +158,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - If an agent needs you or finishes while you're elsewhere, or away from the computer, you get a notification and the session turns bold.
 - To quiet one project, right-click its heading and choose **Mute notifications**. Its sessions send no notification, sound or phone alert; they still turn bold and show in **Your turn**.
 - Under **Settings → General → Notifications**, choose the **Notification sound** and its volume, or keep your computer's own.
+- **Send a test notification** there shows whether notifications arrive. When the computer refused the last one, a line says so ([what to do](troubleshooting.md#notifications-do-not-arrive)).
 
 ### Your turn
 

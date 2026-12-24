@@ -352,6 +352,8 @@ const askToReplaceHost = hostReplaceAsk(
 )
 
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
+  // A New session page is not a session yet: its folder is not where it will run, nor its view chosen.
+  if (session.draft) return
   e.starting = true
   e.stream = runsChatOnly(session)
   e.released = undefined
@@ -920,12 +922,21 @@ export function onSetupDone(listener: (shellId: string) => void): () => void {
 /** Sessions asked to start unseen while held. One made just now may not be listed yet when it is let go. */
 const heldStarts = new Map<string, Session>()
 
-function release(sessionId: string): void {
+/**
+ * Lets a held session start. The moment its worktree is made it can still be listed as before: as its
+ * New session page, or in the folder it is moved from. It starts where it was asked to, or waits
+ * until it is listed as started: never in the project's own folder in place of its worktree.
+ */
+function release(sessionId: string, until = Date.now() + 10_000): void {
+  const listed = sessionsSource().find((s) => s.id === sessionId)
   const asked = heldStarts.get(sessionId)
+  const session = asked && listed?.cwd !== asked.cwd ? asked : listed?.draft ? undefined : listed
+  if (!session && held.has(sessionId) && Date.now() < until) {
+    setTimeout(() => release(sessionId, until), 20)
+    return
+  }
   heldStarts.delete(sessionId)
-  if (!held.delete(sessionId)) return
-  const session = sessionsSource().find((s) => s.id === sessionId) ?? asked
-  if (session && !session.archived) startHidden(session)
+  if (held.delete(sessionId) && session && !session.archived) startHidden(session)
 }
 
 /**
