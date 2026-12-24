@@ -103,7 +103,7 @@ When you no longer need the folders it was in, tidy them up yourself, after a lo
 - The folder here, when it is a worktree: the same, in the repository here. When it is the project's own folder, keep it, and discard the old changes in the **Changes** panel.
 - A branch left over: `git branch -d <branch>` deletes it only when nothing in it would be lost.
 
-The conversation is shown whole, from before it first left. For this Oyakata keeps the record it came back with, at most 100 MB, in its own data on this computer. It is removed when Oyakata next starts after you removed the session.
+The conversation is shown whole, from before it first left. For this Oyakata keeps the record it came back with, at most 100 MB, in its own data on this computer. Once you removed the session, it stays another 30 days and is then removed when Oyakata starts.
 
 ## See the files there
 

@@ -40,29 +40,44 @@ const log = join(userData, 'started.json')
 const got = join(userData, 'got.txt')
 const release = join(userData, 'release')
 const fake = join(userData, 'fake-claude.mjs')
-writeFileSync(fake, `import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+writeFileSync(fake, `import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 const args = process.argv.slice(2)
 if (args[0] === '--version') { console.log('2.1.333 (Claude Code)'); process.exit(0) }
 if (!args.includes('-p')) { console.log(JSON.stringify({ loggedIn: true })); process.exit(0) }
-const value = (flag) => args[args.indexOf(flag) + 1]
-const session_id = args.includes('--session-id') ? value('--session-id') : value('--resume')
+const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+const id = value('--session-id') ?? value('--resume')
 writeFileSync(${JSON.stringify(log)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
-const say = (o) => console.log(JSON.stringify({ ...o, session_id }))
-say({ type: 'system', subtype: 'init' })
-let n = 0
-createInterface({ input: process.stdin }).on('line', (line) => {
-  const { message } = JSON.parse(line)
-  if (!message) return
-  const text = typeof message.content === 'string' ? message.content : message.content.map((c) => c.text ?? '').join('')
+const folder = join(process.env.CLAUDE_CONFIG_DIR, 'projects', process.cwd().replace(/[^a-zA-Z0-9]/g, '-'))
+mkdirSync(folder, { recursive: true })
+const record = (o) => appendFileSync(join(folder, id + '.jsonl'), JSON.stringify({ sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), uuid: randomUUID(), parentUuid: null, ...o }) + '\\n')
+const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
+const settings = JSON.parse(readFileSync(value('--settings'), 'utf8'))
+const hook = async (name) => {
+  const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
+  if (url) await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id }) }).catch(() => {})
+}
+createInterface({ input: process.stdin }).on('line', async (line) => {
+  const m = JSON.parse(line)
+  if (m.type === 'control_request') return out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
+  if (m.type !== 'user') return
+  const { content } = m.message
+  const text = typeof content === 'string' ? content : content.map((c) => c.text ?? '').join('')
+  await hook('UserPromptSubmit')
+  record({ type: 'user', message: { role: 'user', content } })
   appendFileSync(${JSON.stringify(got)}, JSON.stringify(text) + '\\n')
-  const answer = () => {
-    say({ type: 'assistant', message: { id: 'm' + ++n, role: 'assistant', content: [{ type: 'text', text: 'Did: ' + text }] } })
-    say({ type: 'result', subtype: 'success', is_error: false, result: 'Did: ' + text })
+  const answer = async () => {
+    const message = { id: 'msg_' + randomUUID(), model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Did: ' + text }] }
+    record({ type: 'assistant', message })
+    out({ type: 'assistant', parent_tool_use_id: null, message })
+    out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+    await hook('Stop')
   }
   if (!text.includes('wait')) return answer()
   const timer = setInterval(() => { if (existsSync(${JSON.stringify(release)})) { clearInterval(timer); answer() } }, 100)
-})
+}).on('close', () => process.exit(0))
 `)
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
@@ -119,16 +134,17 @@ try {
   await lookAt(tomorrowAt(9, 0, 20))
   await page.waitForTimeout(1500)
   check('at its time, a chat at work is not disturbed', sent() === 0, JSON.stringify(messages()))
+  await lookAt(tomorrowAt(9, 0, 40))
   writeFileSync(release, '')
   await until(async () => (await page.locator('.chat').innerText()).includes('Did: wait for it'))
-  check('once at rest, it is sent there', await until(async () => { await lookAt(tomorrowAt(9, 1, 0)); return sent() === 1 }), JSON.stringify([messages(), await tasks()]))
+  check('once at rest, it is sent there', await until(() => sent() === 1), JSON.stringify([messages(), await tasks()]))
   check('and answered there, with no other session made', (await until(async () => (await page.locator('.chat').innerText()).includes(`Did: ${PROMPT}`))) && (await page.locator('.sidebar .session').count()) === 1, await page.locator('.chat').innerText())
   await page.waitForTimeout(1500)
   await lookAt(tomorrowAt(9, 2, 0))
   check('once', sent() === 1, JSON.stringify(messages()))
 
   await page.locator('.sidebar .session').first().click({ button: 'right' })
-  await page.getByRole('menuitem', { name: 'Archive', exact: true }).click()
+  await page.locator('.session-menu .menu-item', { hasText: 'Archive' }).click()
   await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].archived)
   await lookAt(tomorrowAt(9, 0, 20) + 86_400_000)
   const after = (await tasks()).tasks[0]

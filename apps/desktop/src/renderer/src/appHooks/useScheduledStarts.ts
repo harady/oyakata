@@ -94,13 +94,11 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
    * with the task's options, listed (in no pane, so nothing shown changes), unread, and started at
    * once with the task's prompt. Said by the computer too when the window is not in front.
    */
-  startScheduledRef.current = async (asked) => {
+  startScheduledRef.current = async (task) => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
     const current = stateRef.current
     if (!current) return { ok: false, error: 'The app is still loading' }
-    // One of a chat goes on where the chat is now, which may have moved to a worktree since.
-    const task = asked.chat ? { ...asked, cwd: current.sessions.find((s) => s.id === asked.continueSessionId)?.cwd ?? asked.cwd } : asked
     if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
     // A task that goes on in its previous session: its prompt is sent there (the session is started again if it ended).
     const again = task.continueSessionId ? current.sessions.find((s) => s.id === task.continueSessionId && !s.archived && s.vendor === task.vendor && s.cwd === task.cwd) : undefined
