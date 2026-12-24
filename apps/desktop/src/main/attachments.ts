@@ -59,8 +59,8 @@ export function saveFileAttachment(userData: string, data: unknown, safeName: st
   return file
 }
 
-/** Removes saved attachments older than a week. Called once at start. */
-export function cleanAttachments(userData: string, now = Date.now()): void {
+/** Removes saved attachments older than a week, but those still `wanted`. Called once at start. */
+export function cleanAttachments(userData: string, wanted: (path: string) => boolean, now = Date.now()): void {
   const dir = folder(userData)
   let names: string[]
   try {
@@ -71,7 +71,7 @@ export function cleanAttachments(userData: string, now = Date.now()): void {
   for (const name of names) {
     const file = join(dir, name)
     try {
-      if (now - statSync(file).mtimeMs > KEEP_MS) rmSync(file, { force: true })
+      if (now - statSync(file).mtimeMs > KEEP_MS && !wanted(file)) rmSync(file, { force: true })
     } catch {
       // A file in use or already gone is left for next time.
     }
