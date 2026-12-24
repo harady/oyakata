@@ -63,7 +63,7 @@ import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
-import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
+import { FIRST_MESSAGE_TIMEOUT_MS, hostRestartOver, sendWhenReady } from './terminalFirstMessage'
 import { hostSlow, hostSlowWords, setHostSlow, wantsHost } from './hostSlow'
 import { dropGoOnWaiting, machineOf, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
@@ -965,16 +965,19 @@ export function startInTurn(sessions: readonly Session[]): void {
   void (async () => {
     const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).then(async (left) => left && !(await window.oyakata.waitsToGoOn(s.id))).catch(() => false)))
     const next = sessions.filter((_, i) => !runs[i])
+    for (const [i, s] of sessions.entries()) if (runs[i]) hostRestartOver(s.id)
     inTurn.unshift(...next.filter((s) => s.vendor === 'shell'))
     inTurn.push(...next.filter((s) => s.vendor !== 'shell'))
     if (inTurnRunning) return
     inTurnRunning = true
     for (let s = inTurn.shift(); s; s = inTurn.shift()) {
       const e = ensure(s)
-      if (e.status !== 'not-started' || e.starting || held.has(s.id) || reconnectingTo(s.id)) continue
+      const passedOver = () => e.status !== 'not-started' || e.starting || held.has(s.id)
       // An agent waits for its turn (see startTurn in the main process); a shell starts quickly.
-      if (s.vendor !== 'shell' && !(await startTurnFor(s.id, e))) continue
-      if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
+      if (passedOver() || reconnectingTo(s.id) || (s.vendor !== 'shell' && !(await startTurnFor(s.id, e))) || passedOver()) {
+        hostRestartOver(s.id)
+        continue
+      }
       await start(s, e, openHiddenDrawing(s, e))
       await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))
     }
@@ -990,11 +993,13 @@ export function startInTurn(sessions: readonly Session[]): void {
  */
 export function startAgainAfterHostRestart(ids: readonly string[], working: readonly string[], background: readonly string[]): void {
   noteInterrupted(working, background)
+  // Those that ended with the host and are not this window's to start.
+  for (const id of [...hostRestarting]) if (!ids.includes(id)) hostRestartOver(id)
   const later: Session[] = []
   for (const id of ids) {
     const session = sessionsSource().find((s) => s.id === id)
     if (!session || session.archived || session.draft) {
-      hostRestarting.delete(id)
+      hostRestartOver(id)
       continue
     }
     forgetResumeAgain(id)
@@ -1003,7 +1008,10 @@ export function startAgainAfterHostRestart(ids: readonly string[], working: read
     if (!queuePause(id)) pauseStopped(id)
     const e = entries.get(id)
     if (e) {
-      if (e.starting || (e.status !== 'exited' && e.status !== 'not-started')) continue
+      if (e.starting || (e.status !== 'exited' && e.status !== 'not-started')) {
+        hostRestartOver(id)
+        continue
+      }
       e.exit = undefined
       const d = e.drawing
       if (d) {

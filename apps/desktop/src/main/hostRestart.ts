@@ -56,8 +56,9 @@ async function restart(): Promise<HostRestartReply> {
   if (!ids) return { ok: false, error: 'Sessions run inside the app, with no session host to restart.' }
   const byPage = byWindow(ids)
   for (const w of openWindows()) {
-    const mine = byPage.get(w.pageId)
-    if (mine && !w.win.isDestroyed()) w.win.webContents.send('host:restarted', mine, mine.filter((id) => working.has(id)), mine.filter((id) => background.has(id)))
+    // Also one with none to start, so nothing waits on there.
+    const mine = byPage.get(w.pageId) ?? []
+    if (!w.win.isDestroyed()) w.win.webContents.send('host:restarted', mine, mine.filter((id) => working.has(id)), mine.filter((id) => background.has(id)))
   }
   return { ok: true, sessions: ids.length }
 }

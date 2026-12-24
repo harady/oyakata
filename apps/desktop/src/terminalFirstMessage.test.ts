@@ -17,7 +17,7 @@ export const isHeld = () => false, inputWithin = () => false`,
   './terminalSend': 'export const machineOf = () => null, sendMessage = (_id, text) => { page.sent.push(text); return true }',
 })
 mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_000_000 })
-const { sendWhenReady } = await import('./renderer/src/terminalFirstMessage.ts')
+const { hostRestartOver, sendWhenReady } = await import('./renderer/src/terminalFirstMessage.ts')
 const { giveFirstBack, keepFirstMessage, setFirstTaker } = await import('./renderer/src/heldMessages.ts')
 // @ts-expect-error stood in for above
 const { entries, firstMessages, hostRestarting, outputAt } = await import('./terminalState')
@@ -110,6 +110,32 @@ test('one whose session is put away before its agent is ready is given back once
     mock.timers.tick(3000)
     assert.deepEqual(given, [], 'and not twice')
   }
+})
+
+test('one whose session is not started again after the session host was restarted waits no more', () => {
+  for (const stream of [false, true]) {
+    for (const runs of [true, false]) {
+      page.sent = []
+      const done: boolean[] = []
+      const said: string[] = []
+      const e = { vendor: 'claude', status: 'not-started', stream, starting: false, drawing: { opened: true, term: { write: (text: string) => said.push(text) } } }
+      entries.set('s', e)
+      page.screen = claude()
+      hostRestarting.add('s')
+      sendWhenReady('s', 'First words', (sent) => done.push(sent), { vendor: 'claude', attachments: [], source: 'session-new' })
+      // Started by hand meanwhile, its agent has drawn its prompt and prints nothing more; or it ended for good.
+      e.status = runs ? 'running' : 'exited'
+      outputAt.set('s', Date.now())
+      for (let i = 0; i < 400; i++) mock.timers.tick(300)
+      assert.deepEqual([page.sent, said], [[], []])
+      hostRestartOver('s')
+      mock.timers.tick(3000)
+      assert.deepEqual(page.sent, runs ? ['First words'] : [])
+      assert.equal(firstMessages.has('s'), false, 'it waits no more')
+      if (!runs && !stream) assert.match(said.join(''), /could not send the first message/)
+    }
+  }
+  entries.delete('s')
 })
 
 test('one waiting as the session host is restarted goes once to the agent started again, ready', () => {

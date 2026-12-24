@@ -49,6 +49,18 @@ function drawnAt(sessionId: string, e: Entry): number {
 }
 
 /**
+ * The session host was restarted, and this session is not started again for it (its Restart was pressed
+ * meanwhile, say): its first message waits for that no more. It goes to the agent that runs, which may have
+ * drawn all it does by now, or is told as not sent where none does.
+ */
+export function hostRestartOver(sessionId: string): void {
+  if (!hostRestarting.delete(sessionId)) return
+  const e = entries.get(sessionId)
+  const first = firstMessages.get(sessionId)
+  if (first && e && !e.starting && e.status !== 'exited' && e.status !== 'not-started') first.takenUp = true
+}
+
+/**
  * Sends a session's first message (a handoff brief, or what was written on the New session
  * page, with its attached files) once its agent has started and drawn its prompt: the
  * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
