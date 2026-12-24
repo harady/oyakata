@@ -31,6 +31,7 @@ import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay }
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
 import { phonePush, phonePushArrived, pushFromPhone } from './phonePush'
 import { phoneCommit } from './phoneCommit'
+import { phonePull, phonePullAct, phoneReview } from './phonePull'
 import { changesElsewhere, fileElsewhere, folderElsewhere, isElsewhere } from './phoneElsewhere'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { writeFoundTerminal, type RecentOutput } from './sessionHost'
@@ -118,6 +119,7 @@ const STOPPED_THERE: Record<FarStop, string> = {
   unknown: 'That agent or folder is not available.',
   connect: 'Connect to {machine} from the New session page of Oyakata on your computer first. Nothing was started.',
   apart: 'Could not connect to {machine}. Nothing was started.',
+  trust: 'That agent or folder is not available.',
   folder: 'That folder could not be opened on {machine}. Nothing was started.',
   agent: 'That agent was not found on {machine}. Nothing was started.',
 }
@@ -330,6 +332,18 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       prComment: async (sessionId, asked) => {
         const session = sessionById(sessionId)
         return session && !session.archived && !session.draft ? phoneComment(session.cwd, session.worktree, asked) : { ok: false, error: 'There is no such pull request.' }
+      },
+      pull: async (sessionId, number) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phonePull(session.cwd, session.worktree, number) : { error: 'There is no such pull request.' }
+      },
+      pullAct: async (sessionId, asked) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phonePullAct(session.cwd, session.worktree, asked) : { ok: false, why: 'refused', error: 'There is no such pull request.' }
+      },
+      pullReview: async (sessionId, asked) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phoneReview(session.cwd, session.worktree, asked) : { ok: false, error: 'There is no such pull request.' }
       },
       commit: async (sessionId, message, stamp) => {
         const session = sessionById(sessionId)

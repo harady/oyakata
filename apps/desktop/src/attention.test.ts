@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskWaits, seen, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskUntrusted, notifyTaskWaits, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -235,6 +235,29 @@ test('the end of the person\'s turn is kept while unread, whatever another agent
 })
 
 
+test('an answer replied to waits no more once that turn is cut off; quitting leaves the turn under way', () => {
+  let leaving = false
+  startAttention({ looking: () => false, notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en', leaving: () => leaving })
+  const ids = ['ended', 'quit', 'rest']
+  noteState({ sessions: ids.map((id) => ({ id: `cut-${id}`, title: id, vendor: 'claude', cwd: '/fixture' })) })
+  for (const id of ids) {
+    notePrompt(`cut-${id}`, 'composer')
+    noteStatus(`cut-${id}`, 'working', 'waiting')
+  }
+  const marked = (key: 'unread' | 'personReplies' | 'personPending') => (attentionMarks()[key] ?? []).filter((id) => id.startsWith('cut-'))
+  assert.equal(marked('personReplies').length, 3)
+  for (const id of ['ended', 'quit']) {
+    notePrompt(`cut-${id}`, 'answer')
+    noteStatus(`cut-${id}`, 'waiting', 'working')
+  }
+  noteStatus('cut-ended', 'working', 'exited')
+  leaving = true
+  for (const id of ['quit', 'rest']) noteStatus(`cut-${id}`, id === 'quit' ? 'working' : 'waiting', 'exited')
+  assert.equal(marked('unread').length, 3)
+  assert.deepEqual(marked('personReplies'), ['cut-quit', 'cut-rest'])
+  assert.deepEqual(marked('personPending'), ['cut-quit'])
+})
+
 test('scheduled tasks that did not run are told of once for all of them, by name when it is one', () => {
   const told: string[] = []
   startAttention({ looking: () => false, changed: () => {}, language: () => 'en', notify: (note) => told.push(`${note.sessionId} ${note.title}`), sound: () => told.push('sound') })
@@ -308,4 +331,16 @@ test('a turn its limit or an error ended is told as such, not as finished', () =
     noteStatus(id, 'working', 'waiting', undefined, id.slice(2) as 'limit' | 'failed' | 'watching')
   }
   assert.deepEqual(told, ['T - Claude reached its limit', 'T - Claude failed', 'T - Claude finished', 'T - Claude が上限で停止しました', 'T - Claude が失敗しました'])
+})
+
+test('a scheduled run that waits for its machine is told of by that machine, and opens its task', () => {
+  const told: string[] = []
+  startAttention({ looking: () => false, changed: () => {}, language: () => 'ja', notify: (note) => told.push(`${note.sessionId} ${note.title} | ${note.body}`), sound: () => told.push('sound') })
+  noteState({ sessions: [], settings: { repositoryPreferences: [{ folder: 'ssh://box/code/quiet', muted: true }] } })
+  const at = new Date(2026, 0, 5, 7, 0).getTime()
+  notifyTaskApart({ id: 't_1', name: 'Look', cwd: 'ssh://box/code/api' }, at)
+  notifyTaskApart({ id: 't_2', name: 'Quiet', cwd: 'ssh://box/code/quiet' }, at)
+  assert.deepEqual(told.splice(0), ['scheduled:task:t_1 Look - box に接続できません | 7:00 の実行は、つながりしだい始めます'])
+  notifyTaskUntrusted({ id: 't_1', name: 'Look', cwd: 'ssh://box/code/api' })
+  assert.match(told.join(), /^scheduled:task:t_1 Look - 実行されませんでした \| box のフォルダー/)
 })

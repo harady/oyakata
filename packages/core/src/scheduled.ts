@@ -13,6 +13,7 @@
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { VendorId } from './index.ts'
 import { PULL_REQUEST_SIGNALS, type PullRequestSignal } from './pullRequestWatch.ts'
+import { withoutApiKeys } from './apiKeysInText.ts'
 import { unknownKeys } from './unknownKeys.ts'
 
 export type Schedule =
@@ -108,6 +109,8 @@ export type ScheduledRunStatus =
   | 'skipped-missed'
   /** Not started: its check (`precheck`) did not pass (`detail` says how it ended). */
   | 'skipped-check'
+  /** The machine its folder is on could not be reached for as long as it was to be caught up with, or till its next time. */
+  | 'skipped-apart'
   /** Not sent: the chat's agent is at its usage limit. */
   | 'skipped-limit'
   /** Not sent: the person took it back while its session was not free for it. */
@@ -333,8 +336,7 @@ export function decideDue(task: Pick<ScheduledTask, 'id' | 'enabled' | 'schedule
   const due = dueBetween(task.schedule, from, now, SCHEDULED_CATCH_UP_MAX_MINUTES + 60)
   if (!due.length) return { run: null, skipped: [] }
   const latest = due[due.length - 1]!
-  const grace = (task.catchUpMinutes ?? SCHEDULED_CATCH_UP_MAX_MINUTES) * 60_000
-  const inTime = now - latest <= grace
+  const inTime = !pastCatchUp(task, latest, now)
   const missed = inTime ? due.slice(0, -1) : due
   const skipped: ScheduledRun[] = missed.slice(-MISSED_LISTED).map((dueAt) => ({ taskId: task.id, dueAt, at: now, status: 'skipped-missed' }))
   if (missed.length > MISSED_LISTED) skipped[0]!.detail = `${missed.length - MISSED_LISTED + 1} times missed up to this one`
@@ -346,6 +348,16 @@ export function decideDue(task: Pick<ScheduledTask, 'id' | 'enabled' | 'schedule
   return { run: latest, skipped }
 }
 
+/** How long after a try to reach a machine a run waits for the next: soon at first, then seldom, as for one that is turned off. */
+export function apartTryAfterMs(since: number, triedAt: number): number {
+  return (triedAt - since < 60 * 60_000 ? 5 : 30) * 60_000
+}
+
+/** Whether a run that has waited since it was due is past the time it is to be caught up with. */
+export function pastCatchUp(task: Pick<ScheduledTask, 'catchUpMinutes'>, dueAt: number, now: number): boolean {
+  return now - dueAt > (task.catchUpMinutes ?? SCHEDULED_CATCH_UP_MAX_MINUTES) * 60_000
+}
+
 /** The last line a command wrote, without colors and cut short; empty when it wrote none. */
 export function lastLine(output: string): string {
   // eslint-disable-next-line no-control-regex
@@ -353,6 +365,9 @@ export function lastLine(output: string): string {
   const line = plain.split(/\r?\n|\r/).map((l) => l.trim()).filter(Boolean).at(-1) ?? ''
   return line.length > 200 ? `${line.slice(0, 200)}…` : line
 }
+
+/** Why a machine could not be reached, short enough for one line: the last ssh said, with no key in it. */
+export const whyUnreachedLine = (message: string): string => lastLine(withoutApiKeys(message))
 
 export function cleanCatchUpMinutes(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= SCHEDULED_CATCH_UP_MAX_MINUTES
