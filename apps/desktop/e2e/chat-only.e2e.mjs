@@ -985,9 +985,15 @@ try {
   check('its page is a file in the app data', figureFiles.length === 1 && /^Sizes-[0-9a-f]{12}\.html$/.test(figureFiles[0]), figureFiles.join(','))
   await visual.getByRole('button', { name: 'Open in a new tab' }).click()
   check('asking again shows the same tab, not another', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1))
+  // When a pane is left over: each pane with its tabs and what it shows, to tell an empty pane from a tab come back.
+  const panesSaid = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll('.pane')].map((pane) => ({
+    tabs: [...pane.querySelectorAll('.tab')].map((tab) => tab.textContent.trim()),
+    shows: [...pane.children].map((el) => el.className).join(' '),
+    hidden: pane.closest('[hidden], .away') !== null,
+  }))))
   // Closing its tab closes the pane it was in, leaving the chat alone as the rest of the run expects.
   await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).click({ button: 'middle' })
-  check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), String(await page.locator('.pane').count()))
+  check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), await panesSaid())
   // Asked for once more and closed before its page is written, it stays closed. Asked for after that, it opens.
   const figureTab = page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' })
   await openFigure.click()
@@ -1011,7 +1017,7 @@ try {
   await app.evaluate(() => globalThis.writeFigure())
   await until(() => app.evaluate(() => globalThis.figureWritten === true))
   await new Promise((r) => setTimeout(r, 500))
-  check('closed while its page is being written, its tab does not come back', (await figureTab.count()) === 0 && (await page.locator('.pane').count()) === 1, (await page.locator('.tab').allInnerTexts()).join(' | '))
+  check('closed while its page is being written, its tab does not come back', (await figureTab.count()) === 0 && (await page.locator('.pane').count()) === 1, await panesSaid())
   await app.evaluate(() => globalThis.figureSaveBack())
   await turnEnded()
   // The reply being written must not go away and come back as its turn ends: the chat jumped.
