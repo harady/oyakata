@@ -120,7 +120,8 @@ process.stdin.on('data', async (d) => {
     rest = rest.slice(i + 1)
     if (m.type === 'control_request') {
       if (m.request?.subtype === 'interrupt') stopped = true
-      if (m.request?.subtype === 'set_model' && typeof m.request.model === 'string') model = m.request.model
+      // With no model named, the default one, as Claude Code does.
+      if (m.request?.subtype === 'set_model') model = typeof m.request.model === 'string' ? m.request.model : 'stand-in'
       if (m.request?.subtype === 'set_permission_mode' && typeof m.request.mode === 'string') mode = m.request.mode
       send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
     }
