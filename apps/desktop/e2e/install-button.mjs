@@ -27,8 +27,8 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => ke
 Object.assign(env, { DO_NOT_TRACK: '1', OYAKATA_LANGUAGE: 'en' })
 /** The PATH Windows keeps, which an installer may have added to. */
 const windowsPath = () => spawnSyncHidden(join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoProfile', '-Command', "[Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')"], { encoding: 'utf8' }).stdout.trim()
-env.PATH = windows ? windowsPath() : '/usr/bin:/bin:/usr/sbin:/sbin'
 if (!windows) {
+  env.PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
   env.SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash'
   // A new user's home: none of the startup files this machine's image comes with, and on Linux the system's own.
   for (const file of ['.zshrc', '.zprofile', '.zshenv', '.bashrc', '.bash_profile', '.profile', '.bash_login']) if (existsSync(join(home, file))) renameSync(join(home, file), join(home, file + '.image'))
@@ -45,6 +45,8 @@ async function until(test, seconds = 30) {
 let opened = 0
 async function withApp(name, use) {
   const port = 9300 + ++opened
+  // The Start menu gives each start the PATH of that moment.
+  if (windows) env.PATH = windowsPath()
   const app = spawnHidden(exe, ['--remote-debugging-port=' + port, '--remote-debugging-address=127.0.0.1', '--lang=en-US'], { env: { ...env, OYAKATA_USER_DATA: join(root, 'data') }, cwd: home, stdio: ['ignore', 'pipe', 'pipe'] })
   let printed = ''
   for (const stream of [app.stdout, app.stderr]) stream.on('data', (text) => { printed += text })
