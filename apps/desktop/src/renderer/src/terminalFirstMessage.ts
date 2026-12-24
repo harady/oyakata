@@ -30,7 +30,7 @@ function endedForGood(sessionId: string, e: Entry | undefined): boolean {
  * Sends a session's first message (a handoff brief, or what was written on the New session
  * page, with its attached files) once its agent has started and drawn its prompt: the
  * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
- * that also says so (asked each time it is ready), however long that takes.
+ * that also says so (asked each time it is ready), however long that takes; not at all on 'never'.
  *
  * A look that comes late (sleptThrough: the computer slept, or the window has been hidden long
  * enough for its timers to come only once a minute) does not count the time it was late towards
@@ -49,7 +49,7 @@ export function sendWhenReady(
   text: string,
   onDone?: (sent: boolean) => void,
   files: { vendor: string; attachments: readonly ChatAttachment[]; source?: TurnSource } = { vendor: '', attachments: [] },
-  turnCome?: () => boolean,
+  turnCome?: () => boolean | 'never',
   mostMs = Infinity,
   left?: 'send' | 'box',
 ): void {
@@ -67,7 +67,7 @@ export function sendWhenReady(
     let tick = since
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
-      const running = !!e && e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome())
+      const running = !!e && e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)
       const now = Date.now()
       // Time this look came late does not count (see above).
       if (sleptThrough(now - tick)) since += now - tick
@@ -134,7 +134,7 @@ export function sendWhenReady(
       // A session started a moment ago is known to run in the stream mode only once its pane has
       // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
       if (e?.stream) {
-        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome())) finish(() => sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
+        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)) finish(() => sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
         return
       }
       if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || !m.lastOutputAt) return
@@ -186,7 +186,9 @@ export function sendWhenReady(
         return
       }
       // Ready, but its turn has not come (see goOnNow): the clock stops meanwhile.
-      if (turnCome && !turnCome()) {
+      const turn = turnCome ? turnCome() : true
+      if (turn === 'never') return finish(false)
+      if (!turn) {
         m.since = now
         return
       }
