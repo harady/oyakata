@@ -3,9 +3,10 @@
 // bot and left in place when it is removed, so what it kept there can still be read. The page
 // adds a bot's workbench and its conversations to the app's state, with the ids made here.
 
-import { existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { botAgentsFile, BOT_CLAUDE_FILE, botFolderName, BOT_MEMORY_FILE, botOfSessionIn, changeBot, cleanBotDraft, isBotId, newBot, newId, parseBot, unknownKeys, type Bot, type WorkbenchColor } from '@oyakata/core'
+import { botFolderNow, isFolder } from './botFolders.ts'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
 import { keepMade } from './madeFolders.ts'
 
@@ -63,7 +64,8 @@ export function startBots(dataDir: string, onChange: () => void, colors: () => W
   file = join(dataDir, 'bots.json')
   root = join(dataDir, 'bots')
   notRead = { bots: [], keys: {} }
-  bots = load()
+  // Read as where they are now. Not saved for it: read so again until the record is saved for another reason.
+  bots = load().map((bot) => ({ ...bot, folder: botFolderNow(bot.folder, root) }))
   changed = onChange
   colorsInUse = colors
 }
@@ -81,14 +83,6 @@ export function botOfSession(sessionId: string): Bot | null {
 export function onBotRemoved(listener: (botId: string) => void): () => void {
   removedListeners.add(listener)
   return () => removedListeners.delete(listener)
-}
-
-function isFolder(path: string): boolean {
-  try {
-    return statSync(path).isDirectory()
-  } catch {
-    return false
-  }
 }
 
 /** What Oyakata puts in a bot's folder. */

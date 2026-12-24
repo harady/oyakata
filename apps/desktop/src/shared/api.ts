@@ -395,6 +395,10 @@ export interface SessionAnnouncement {
   reason: import('@oyakata/core').Attention
 }
 
+/** `failed`: the computer refused the last one. `unsupported`: it has nothing that shows any. */
+export type NotificationHealth = 'ok' | 'failed' | 'unsupported'
+export type NotificationTest = 'sent' | 'failed' | 'unsupported'
+
 export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, SettingsFileApi, UsageApi, WorktreesApi {
   projectTools(folder: string): Promise<ProjectTools | null>
   /** The instruction files and memory of a session's folder: those there, and the project's that can be made. */
@@ -642,6 +646,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * while apart, with room on the computer, one a window shows first).
    */
   goOnTurn(sessionId: string, shown: boolean, since?: number): Promise<boolean>
+  /** Whether a session the session host ran on with was waiting for that turn when the app went away, and waits for it still. */
+  waitsToGoOn(sessionId: string): Promise<boolean>
   /**
    * Asked again and again before the next agent of those started in turn starts (`since`: when
    * the window began to wait): true lets it start, decided for every window together (one at a
@@ -820,6 +826,12 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
   /** Shows the computer's notification for a session (it finished, or needs the user). */
   notify(note: { sessionId: string; title: string; body: string }): void
+  /** Whether the computer showed the last notification, as far as it says. */
+  notificationHealth(): Promise<NotificationHealth>
+  /** Sends one to try, and tells what the computer said of it. */
+  testNotification(): Promise<NotificationTest>
+  /** Opens the computer's own settings for notifications (Windows and macOS). */
+  openNotificationSettings(): void
   /** Plays one of the app's notification sounds at a volume in percent, to try it. */
   playNotificationSound(sound: string, volume: number): void
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */

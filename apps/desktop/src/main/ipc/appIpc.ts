@@ -13,7 +13,7 @@ import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { folderTrusted, placeToKeep, previewTrusted, setPlaceKeeper, terminalAsksAbout, TRUST_FIRST } from '../folderTrust'
 import { makeFolder } from '../madeFolders'
-import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, stateNamingSessions, statePath } from '../appState'
+import { appState, cutOffNow, keepState, newPagesFromBefore, noteGoOnTurn, savedSettings, sessionById, stateNamingSessions, statePath, waitsToGoOn } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
@@ -80,7 +80,8 @@ import { readUsage } from '../usage'
 import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usageBreakdown'
 import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown, ownerOf } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
-import { playSound } from '../notificationSound'
+import { playChosenSound, playSound } from '../notificationSound'
+import { notificationHealth, openNotificationSettings, sendTestNotification } from '../notificationDelivery'
 import { madeFrom, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -383,19 +384,15 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('browser:shortcut-keys', (_e, raw: unknown) => setMenuBar(validShortcutKeyChoices(raw) ?? {}))
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
   // the list outlives a quit or a crash. The list found at start is what the window asks for.
-  const workingFile = join(app.getPath('userData'), 'working-sessions.json')
-  const workingAtStart = ((): string[] => {
-    try {
-      const list: unknown = JSON.parse(readFileSync(workingFile, 'utf8'))
-      return Array.isArray(list) ? list.filter((s): s is string => typeof s === 'string') : []
-    } catch {
-      return []
-    }
-  })()
-  ipcMain.handle('working:atStart', () => workingAtStart)
+  ipcMain.handle('working:atStart', () => cutOffNow())
+  ipcMain.handle('go-on:waits', (_e, sessionId: unknown): boolean => typeof sessionId === 'string' && waitsToGoOn(sessionId))
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
-  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean =>
-    typeof sessionId === 'string' && goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined))
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean => {
+    if (typeof sessionId !== 'string') return false
+    const given = goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined)
+    noteGoOnTurn(sessionId, given)
+    return given
+  })
   // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
   ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>
     typeof sessionId === 'string' && startTurn(sessionId, Date.now(), typeof since === 'number' ? since : undefined))
@@ -449,6 +446,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   // A notification sound chosen or tried in the settings.
   ipcMain.on('notify:sound', (_e, sound: unknown, volume: unknown) => playSound(sound, volume))
+  // Whether the computer shows them, and one to try.
+  ipcMain.handle('notify:health', () => notificationHealth())
+  ipcMain.handle('notify:test', () => sendTestNotification(playChosenSound()))
+  ipcMain.on('notify:settings', () => openNotificationSettings())
   // How many sessions are unread: a number on the taskbar button (Windows), the Dock (macOS) or the launcher.
   ipcMain.on('badge:set', (_e, count: unknown, overlay: unknown, description: unknown) => {
     const n = typeof count === 'number' && Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), 999) : 0

@@ -52,6 +52,8 @@ export function nameHere(path: string): string {
   return fitting(named.slice(0, named.length - kept.length), NAME_MAX - Buffer.byteLength(kept)).replace(/[. ]+$/, '') + kept
 }
 
+/** Unfinished files of earlier runs that are looked for at each start, at most: a folder deleted since never comes back. */
+const LEFT_MAX = 20
 const PART_NAME = /^oyakata-[0-9a-f-]{36}\.part$/
 
 /** The unfinished files, noted so that the next start removes those an app that ended at once has left. */
@@ -76,7 +78,11 @@ export function startFarDownloads(file: string): void {
     return
   }
   const parts = Array.isArray(left) ? left.filter((path): path is string => typeof path === 'string' && isAbsolute(path) && PART_NAME.test(basename(path))) : []
-  void Promise.all(parts.map((path) => rm(path, { force: true }).catch(() => {}))).then(noteUnfinished)
+  void Promise.all(parts.slice(-LEFT_MAX).map(async (path) => {
+    const removed = await rm(path, { force: true }).then(() => true, () => false)
+    // Still held by something, or on a drive that is not connected: noted on, for the next start.
+    if (!removed || !(await lstat(dirname(path)).catch(() => null))) unfinished.add(path)
+  })).then(noteUnfinished)
 }
 
 export interface FetchFrom {

@@ -191,6 +191,7 @@ const api: OyakataApi = {
   copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
   saveCopy: (path, cwd) => ipcRenderer.invoke('file:save-copy', path, cwd),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
+  waitsToGoOn: (sessionId: string) => ipcRenderer.invoke('go-on:waits', sessionId),
   goOnTurn: (sessionId: string, shown: boolean, since?: number) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since),
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   previousPageStorage: () => ipcRenderer.invoke('page-storage:previous'),
@@ -384,6 +385,9 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('agent:child-described', handler)
   },
   notify: (note) => ipcRenderer.send('notify:show', note),
+  notificationHealth: () => ipcRenderer.invoke('notify:health'),
+  testNotification: () => ipcRenderer.invoke('notify:test'),
+  openNotificationSettings: () => ipcRenderer.send('notify:settings'),
   playNotificationSound: (sound, volume) => ipcRenderer.send('notify:sound', sound, volume),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
   onFoldAsked: (listener) => {
