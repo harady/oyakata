@@ -89,7 +89,12 @@ Install the earlier version over the newer one; your data folder stays. Through 
 
 ## Moving to a new computer
 
-Oyakata keeps what you set up on the computer it runs on, and does not sync it. Take your settings and workbenches along as a file:
+Oyakata keeps what you set up on the computer it runs on, and does not sync it. There are two ways to take it along:
+
+- **[The settings file](#with-the-settings-file)** has your settings and workbenches. Use it when you start afresh, or when you go on using both computers.
+- **[The data folder](#with-the-data-folder)** has the rest too: sessions, bots and scheduled tasks. Use it when the new computer takes the place of the old one.
+
+### With the settings file
 
 1. On the old computer, open **Settings → General → Settings file** and choose **Export…**.
 2. Copy the file to the new computer.
@@ -108,5 +113,30 @@ Oyakata keeps what you set up on the computer it runs on, and does not sync it. 
 | Agents and their sign-ins | Install each agent and sign in with it again: see [Getting started](getting-started.md#2-install-an-agent-and-sign-in). |
 | Conversations | Agents such as Claude Code and Codex keep them in their own folders on the old computer. Oyakata does not move them. |
 | Your projects | Clone or copy them yourself. Before you let the old computer go, push the commits you want to keep, those in worktrees too. |
+
+### With the data folder
+
+1. On both computers, choose **Quit completely**. Install Oyakata on the new one first, if it is not there.
+2. Copy Oyakata's data folder to the same place on the new computer, instead of the one there: `%APPDATA%\Oyakata` on Windows, `~/Library/Application Support/Oyakata` on macOS, `~/.config/Oyakata` on Linux. It can hold secrets, such as the environment variables you set for agents, so copy it as you would a password.
+3. Copy your projects, with their worktrees, to the same paths as before. Copy the conversations too, from the folder your agent keeps them in (for Claude Code, `.claude/projects` in your home folder).
+4. Install each agent and sign in with it, then start Oyakata.
+
+Do not go on using Oyakata on the old computer with the same data. Scheduled tasks and bots would run on both. A session on another machine would be shown by the computer that connected last; the other says its connection was lost.
+
+| What | On the new computer |
+| --- | --- |
+| Settings, workbenches, the list of sessions, bots with their roles and memory, scheduled tasks | As they were. |
+| Conversations | They go on, where the agent finds them and the project is at the same path. |
+| A bot's folder | Its chat asks once whether you trust it. |
+| Sessions on [another machine](another-machine.md) | They go on once `ssh` reaches that machine by the same name: set up `~/.ssh/config` and your key first. |
+| Sign-ins in the app's browser, paired devices | Sign in and pair again. |
+
+If a project is at another path, for example because your user name is another:
+
+- Its sessions say that their folder is not there. Press **Choose the folder…** in each and choose where the project is now.
+- A scheduled task fails with the folder it did not find. Choose the folder in the task.
+- Git does not know the worktrees any more. Run `git worktree repair <path of the worktree>` in the project for each, before anything else: until then `git worktree prune` forgets them. A session in one offers only to make it again, so start a new session in the worktree.
+
+Between Windows, macOS and Linux, use the settings file.
 
 Reinstalling Oyakata on the same computer is different: its data folder stays, so all of this is still there.
