@@ -4,8 +4,9 @@
 // the session next takes them. Only one page has them at a time, so none is sent twice.
 
 import { mkdirSync, renameSync } from 'node:fs'
+import { access } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import type { ChatAttachment } from '@oyakata/core'
+import { isHere, type ChatAttachment } from '@oyakata/core'
 import type { LeftQueue, QueuedMessage, QueuePause } from '../shared/api'
 import { isUnread, readJsonKeepingUnreadable, writeWholeSync } from './fileInPlace.ts'
 
@@ -51,6 +52,12 @@ export function startQueuedMessages(at: string, pageGone: typeof gone): void {
     if (left.length) queues.set(id, { messages: [], left, pause: failed === true ? 'failed' : 'closed' })
   }
   saved = asSaved()
+}
+
+/** Whether a queued message is to go with this file. Where they could not be read, any may be. */
+export function queuedFile(path: string): boolean {
+  if (file && isUnread(file)) return true
+  return [...queues.values()].some((q) => [...q.left, ...q.messages].some((m) => m.attachments?.some((a) => a.path === path)))
 }
 
 function asSaved(): string {
@@ -129,5 +136,16 @@ export function takeQueued(sessionIds: readonly string[], page: number, anew: bo
     queues.set(id, { page, messages: [...q.left, ...q.messages], left: [], pause: q.pause })
   }
   save()
+  return taken
+}
+
+/** The same, with which of the files attached are there no more. */
+export async function takeQueuedWithFiles(sessionIds: readonly string[], page: number, anew: boolean): Promise<Record<string, LeftQueue>> {
+  const taken = takeQueued(sessionIds, page, anew)
+  for (const queue of Object.values(taken)) {
+    const paths = [...new Set(queue.messages.flatMap((m) => (m.attachments ?? []).map((a) => a.path)))].filter(isHere)
+    const missing = (await Promise.all(paths.map((p) => access(p).then(() => [], (err) => (err?.code === 'ENOENT' ? [p] : []))))).flat()
+    if (missing.length) queue.missing = missing
+  }
   return taken
 }

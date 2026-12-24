@@ -20,10 +20,16 @@ const all = new Map<string, readonly HeldMessage[]>()
 const listeners = createListeners()
 // A status change and the result that explains it can arrive separately. Remember the
 // outcome outside the chat as well: an inactive tab releases from a status listener.
-const paused = new Map<string, 'pending' | QueuePause>()
+const paused = new Map<string, 'pending' | 'files' | QueuePause>()
+/** The files attached to a session's messages that are there no more ('files' above). */
+const missing = new Map<string, readonly string[]>()
+const NO_FILES: readonly string[] = []
+const lacksFile = (sessionId: string, m: QueuedMessage) => !!m.attachments?.some((a) => missing.get(sessionId)?.includes(a.path))
 
 export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | undefined): boolean {
   if (paused.get(sessionId) === state) return false
+  // Whatever its turns come to, only the person can say what to do without the file.
+  if (paused.get(sessionId) === 'files' && heldOf(sessionId).length) return false
   if (state) paused.set(sessionId, state)
   else paused.delete(sessionId)
   if (state === 'failed') {
@@ -37,12 +43,17 @@ export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | 
 }
 
 /** Why the messages kept for a session are not handed over by themselves; null when they are. */
-export function queuePause(sessionId: string): QueuePause | null {
+export function queuePause(sessionId: string): QueuePause | 'files' | null {
   const why = paused.get(sessionId)
-  return why === 'failed' || why === 'closed' ? why : null
+  return why && why !== 'pending' ? why : null
 }
 
-export function useQueuePaused(sessionId: string): QueuePause | null {
+/** The files a queue paused for them lacks. */
+export function queueMissing(sessionId: string): readonly string[] {
+  return missing.get(sessionId) ?? NO_FILES
+}
+
+export function useQueuePaused(sessionId: string): QueuePause | 'files' | null {
   return useSyncExternalStore(listeners.subscribe, () => queuePause(sessionId))
 }
 
@@ -55,6 +66,11 @@ export function heldOf(sessionId: string): readonly HeldMessage[] {
 function setHeld(sessionId: string, list: readonly HeldMessage[]): void {
   if (list.length) all.set(sessionId, list)
   else all.delete(sessionId)
+  if (paused.get(sessionId) === 'files' && !list.some((m) => lacksFile(sessionId, m))) {
+    missing.delete(sessionId)
+    if (list.length) paused.set(sessionId, 'closed')
+    else paused.delete(sessionId)
+  }
   keepBeside(sessionId)
   listeners.tell()
 }
@@ -72,7 +88,9 @@ let tookBefore = false
 const ranOn = new Set<string>()
 
 function keepBeside(sessionId: string): void {
-  keeper.keep(sessionId, heldOf(sessionId).map(({ id: _id, ...message }) => message), queuePause(sessionId) ?? undefined)
+  // Which files are there is looked at again by the next page.
+  const pause = queuePause(sessionId)
+  keeper.keep(sessionId, heldOf(sessionId).map(({ id: _id, ...message }) => message), pause === 'files' ? 'closed' : pause ?? undefined)
 }
 
 export function setQueueKeeper(to: QueueKeeper): void {
@@ -90,9 +108,12 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
   tookBefore = true
   if (!sessionIds.length && !anew) return
   const left = await keeper.take([...sessionIds], anew).catch(() => ({}) as Record<string, LeftQueue>)
-  for (const [id, { messages, pause }] of Object.entries(left)) {
+  for (const [id, { messages, pause, missing: lacks }] of Object.entries(left)) {
     const status = chatTerminal().statusOf(id)
-    if (pause && status !== 'working' && !(pause === 'closed' && ranOn.has(id))) paused.set(id, pause)
+    if (lacks?.length) {
+      missing.set(id, lacks)
+      paused.set(id, 'files')
+    } else if (pause && status !== 'working' && !(pause === 'closed' && ranOn.has(id))) paused.set(id, pause)
     setHeld(id, [...messages.map((m) => ({ ...m, id: nextId++ })), ...heldOf(id)])
     releaseEnded(id, status)
   }
@@ -227,9 +248,21 @@ export function keepWhileMoving(sessionId: string): () => void {
   return () => void moving.delete(sessionId)
 }
 
+/** The person sends them all the same: without the files that are gone, and one that was nothing else not at all. */
+function withoutMissing(sessionId: string): void {
+  if (paused.get(sessionId) !== 'files') return
+  setHeld(sessionId, heldOf(sessionId).flatMap((m) => {
+    if (!lacksFile(sessionId, m)) return [m]
+    const { attachments = [], ...rest } = m
+    const there = attachments.filter((a) => !missing.get(sessionId)?.includes(a.path))
+    return m.text.trim() || there.length ? [{ ...rest, ...(there.length ? { attachments: there } : {}) }] : []
+  }))
+}
+
 /** An explicit send also works while paused. Take the batch first, so each message goes once. */
 export async function sendHeld(sessionId: string, count?: number): Promise<void> {
   if (moving.has(sessionId)) return
+  withoutMissing(sessionId)
   const kept = heldOf(sessionId)
   const waiting = afterFirst.get(sessionId)
   if (count === undefined && waiting) {

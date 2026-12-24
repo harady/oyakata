@@ -50,7 +50,7 @@ import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
 import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
 import { limitSaid } from '../sessionLimits'
-import { keepQueued, parseQueuedMessages, takeQueued } from '../queuedMessages'
+import { keepQueued, parseQueuedMessages, takeQueuedWithFiles } from '../queuedMessages'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { registerPageStorage } from '../pageStorage'
@@ -330,7 +330,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof sessionId === 'string') keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' ? pause : undefined)
   })
   ipcMain.handle('queue:take', (e, sessionIds: unknown, anew: unknown) =>
-    takeQueued(Array.isArray(sessionIds) ? sessionIds.filter((id): id is string => typeof id === 'string') : [], e.sender.id, anew === true))
+    takeQueuedWithFiles(Array.isArray(sessionIds) ? sessionIds.filter((id): id is string => typeof id === 'string') : [], e.sender.id, anew === true))
   ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
     if (typeof n === 'number') phoneActs.answer(n, ok === true || ok === 'unsure' ? ok : false, isMailNotNow(why) ? why : undefined)
   })

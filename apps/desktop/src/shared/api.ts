@@ -47,6 +47,8 @@ export type QueuePause = 'failed' | 'closed'
 export interface LeftQueue {
   messages: readonly QueuedMessage[]
   pause?: QueuePause
+  /** Files attached to them that are there no more. */
+  missing?: readonly string[]
 }
 
 /** Part of a conversation, from where a line starts to the end of its last whole line. */
