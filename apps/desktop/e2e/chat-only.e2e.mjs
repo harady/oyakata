@@ -212,11 +212,12 @@ if (args.includes('--no-session-persistence')) {
           { name: 'System prompt', tokens: 3500 },
           { name: 'MCP tools (deferred)', tokens: 18600, isDeferred: true },
           { name: 'Messages', tokens: used - 3500 },
-          { name: 'Free space', tokens: 200000 - used },
+          { name: 'Free space', tokens: 180000 - used },
         ]
         // The agent reports progress toward compaction, which happens before the window is full.
         const response = { totalTokens: used, rawMaxTokens: 200000, maxTokens: 180000, percentage: Math.round(used / 180000 * 100), categories }
-        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } })
+        // It takes a moment, as the real one does: the first count waits for it.
+        setTimeout(() => out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } }), 400)
         continue
       }
       // Its hello is answered with what it takes: its built-in commands, and a plugin's skill.
@@ -552,6 +553,14 @@ let previewServer
 let app = await launch()
 try {
   const page = await app.firstWindow()
+// Every share the context ring shows, in order.
+await page.evaluate(() => {
+  window.e2eRings = []
+  new MutationObserver(() => {
+    const share = document.querySelector('.context-chip')?.textContent.trim()
+    if (share && share !== window.e2eRings.at(-1)) window.e2eRings.push(share)
+  }).observe(document.body, { subtree: true, childList: true, characterData: true })
+})
   await page.waitForSelector('.chat', { timeout: 40000 })
 
   check('it starts Claude Code in its stream mode, with no shell', await until(() => launches().some((a) => a.includes('-p') && a.includes('stream-json'))), JSON.stringify(launches()))
@@ -670,6 +679,7 @@ try {
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
   check('the ring counts against the size the agent compacts within, not the full window', await until(async () => (await contextChip.innerText()).includes('28%')), await contextChip.innerText().catch(() => 'none'))
+  check('and never shows a share of another size first', (await page.evaluate(() => window.e2eRings.join(','))) === '28%', await page.evaluate(() => window.e2eRings.join(',')))
   await contextChip.click()
   const breakdown = page.locator('.options-menu .context-breakdown')
   await breakdown.waitFor()
@@ -677,7 +687,7 @@ try {
   check('the menu shows the count and shares in descending order, with deferred tools counted separately',
     (await contextChip.innerText()).trim() === '28%' && (await breakdown.locator('.context-heading').textContent()).includes('50k/180k (28%)') &&
     (await breakdown.locator('.context-track > div').evaluate((bar) => bar.style.width)) === '28%' &&
-    contextRows.join('|') === 'Free space83.3%|Messages25.8%|System prompt1.9%|MCP tools (deferred)18.6k' &&
+    contextRows.join('|') === 'Free space72.2%|Messages25.8%|System prompt1.9%|MCP tools (deferred)18.6k' &&
     (await breakdown.locator('.context-deferred').innerText()).includes('Loaded on demand. Not included in usage.'), contextRows.join('|'))
   const compactAction = page.locator('.options-menu .menu-item', { hasText: 'Compact conversation' })
   check('only compaction is offered, on one line below the breakdown', await compactAction.evaluate((item) =>

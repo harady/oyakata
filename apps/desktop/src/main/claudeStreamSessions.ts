@@ -56,6 +56,8 @@ interface StreamSession {
   status: ClaudeStreamStatus
   /** The model it was last asked about its context for. */
   contextAskedFor?: string
+  /** It was asked for that size and has not said it in time: its count is shown of the full window meanwhile. */
+  sizeOverdue?: true
   tasks: ClaudeTasks
   input: ClaudeInput
   /** The skills and commands it said it takes (see claudeSessionCommands); until it answers, none. */
@@ -73,6 +75,9 @@ interface StreamSession {
 }
 
 const sessions = new Map<string, StreamSession>()
+
+/** How long a chat's first count waits for the size it is of. It mostly comes within a second. */
+const SIZE_WAIT_MS = 2000
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
 const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands'])
@@ -143,7 +148,13 @@ export function streamStarted(
         if (event.kind === 'control-response' && event.permissionMode) tellPermission(event.permissionMode)
         const told = claudeStreamStatusLine(s.status, event)
         s.status = told.status
-        if (told.payload) statusLine(told.payload)
+        if (told.payload) {
+          // Its first count waits for the size it is of (asked for below), so the ring does not jump.
+          const { context_window, ...rest } = told.payload
+          const early = context_window && s.status.repliedModel && !s.status.fullWindow && !s.sizeOverdue
+          if (!early) statusLine(told.payload)
+          else if (Object.keys(rest).length) statusLine(rest)
+        }
         // The turn ended (or was stopped): what it asked and was not answered goes with it. A subagent
         // in the background works on past it, and Claude Code goes on waiting for what that one asked
         // (it takes it back when the subagent is stopped).
@@ -155,7 +166,12 @@ export function streamStarted(
         // again after the next turn while it has not answered, or the ring would keep the wrong size.
         if (event.kind === 'turn-end' && s.status.repliedModel && (s.contextAskedFor !== s.status.repliedModel || !s.status.fullWindow)) {
           s.contextAskedFor = s.status.repliedModel
-          p.write(claudeContextUsageLine(`context-${randomBytes(6).toString('hex')}`) + '\n')
+          void askStream(s, 'context', claudeContextUsageLine, SIZE_WAIT_MS).then(() => {
+            if (sessions.get(sessionId) !== s || s.status.fullWindow || s.status.usedTokens === undefined) return
+            s.sizeOverdue = true
+            const { payload } = claudeStreamStatusLine(s.status, { kind: 'context', usedTokens: s.status.usedTokens, ...(s.status.compacted ? { compacted: true } : {}) })
+            if (payload) statusLine(payload)
+          })
         }
         if (event.kind === 'ask-withdrawn') {
           const ask = s.asked.get(event.requestId)
