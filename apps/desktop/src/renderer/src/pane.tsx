@@ -886,7 +886,7 @@ export function Pane(props: {
         tabIndex={on ? 0 : -1}
         className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
         data-vendor={tab.vendor}
-        title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[st])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
+        title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(STATUS_LABEL[terminals.shownStatusOf(tab.id, st)])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
         onContextMenu={(e) => {
           e.preventDefault()
           setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })
@@ -968,7 +968,7 @@ export function Pane(props: {
         ) : (
           <span className="tab-title">{label}</span>
         )}
-        <TabStatus status={st} />
+        <TabStatus status={st} session={tab.id} />
         <TabEnd pinned={props.pinnedTabs.includes(tab.id)} title={tab.draft ? t('New session') : tab.title} onClose={() => props.onCloseTab(tab.id)} hint={t('Close this tab (the session keeps running)')} />
       </div>
     )

@@ -8,7 +8,7 @@
 // in the user's command is not merged with it (the last one holds whole), so
 // its contents are laid under the app's (see withUserClaudeSettings).
 
-import type { AgentHookEvent } from './status.ts'
+import type { AgentHookEvent, BackgroundTask } from './status.ts'
 
 /** Hook events the app listens to. */
 export const CLAUDE_STATUS_HOOKS = [
@@ -70,6 +70,8 @@ export function parseClaudeHookPayload(
   if (typeof b.reason === 'string') event.reason = b.reason
   if (b.trigger === 'manual' || b.trigger === 'auto') event.trigger = b.trigger
   if (typeof b.error === 'string' && /^[a-z_]{1,60}$/.test(b.error)) event.error = b.error
+  if (name === 'StopFailure' && b.error === 'rate_limit' && typeof b.last_assistant_message === 'string' && USAGE_LIMIT_LINE.test(b.last_assistant_message)) event.usageLimit = true
+  if (name === 'Stop' && Array.isArray(b.background_tasks)) event.background = backgroundTasks(b.background_tasks)
   if (typeof b.permission_mode === 'string' && /^[A-Za-z]{1,40}$/.test(b.permission_mode)) event.permissionMode = b.permission_mode
   // A subagent's start and stop name it; its record is beside the conversation's.
   if (typeof b.agent_id === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(b.agent_id)) event.agentId = b.agent_id
@@ -81,6 +83,29 @@ export function parseClaudeHookPayload(
   // Whose words a prompt is, and nothing of what it says.
   if (name === 'UserPromptSubmit' && typeof b.prompt === 'string' && isPersonsPrompt(b.prompt)) event.byPerson = true
   return event
+}
+
+/**
+ * What Claude Code says when the plan's usage limit stopped it ("You've hit your session limit ·
+ * resets 3pm"). A request refused for a passing rate limit has the same error, in other words.
+ */
+const USAGE_LIMIT_LINE = /^\s*(?:You['’]ve (?:hit|reached) your (?:[\w.-]+ ){0,4}limit\b|Claude AI usage limit reached\b)/i
+/** How a task that is over is listed. */
+const TASK_OVER = /^(?:idle|done|complete|completed|finished|failed|error|killed|stopped|cancell?ed|timed_out)$/i
+/** The connections Claude Code itself keeps open for an artifact: nothing the agent waits for. */
+const ARTIFACT_CONNECTION = /^(?:live updates for|presence on) artifact /
+/** More than this many are not listed one by one. */
+const TASKS_MAX = 200
+
+/** The work `Stop` lists as going on. A teammate is listed for as long as it is there, also with nothing to do. */
+function backgroundTasks(list: readonly unknown[]): BackgroundTask[] {
+  return list.slice(0, TASKS_MAX).flatMap((raw): BackgroundTask[] => {
+    const { id, type, status, description } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+    if (typeof id !== 'string' || !id || typeof type !== 'string' || type === 'teammate') return []
+    if (typeof status === 'string' && TASK_OVER.test(status)) return []
+    if (type !== 'monitor') return [{ id }]
+    return typeof description === 'string' && ARTIFACT_CONNECTION.test(description) ? [] : [{ id, watch: true }]
+  })
 }
 
 /** The blocks an agent puts into its own conversation as if prompted: a background task's end, another agent's words. */

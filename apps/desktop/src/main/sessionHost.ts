@@ -370,7 +370,7 @@ class HostConnection {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
     // Told once the app has its listener on (it connects before it asks for anything).
     queueMicrotask(() => {
-      for (const t of this.found.values()) if (t.status && t.source) foundStatusListener?.(t.id, { status: t.status, source: t.source })
+      for (const t of this.found.values()) if (t.status && t.source) foundStatusListener?.(t.id, { status: t.status, source: t.source, ...(t.end ? { end: t.end } : {}) })
     })
     // Read as text since the greeting (see greet): said again here, the start of a character cut off
     // at the end of that piece would be lost.
@@ -466,7 +466,7 @@ class HostConnection {
     const t = this.found.get(id)
     if (!t || this.closed) return null
     this.found.delete(id)
-    const terminal = new HostedTerminal(this, id, t.pid, t.status && t.source ? { status: t.status, source: t.source } : null, source)
+    const terminal = new HostedTerminal(this, id, t.pid, t.status && t.source ? { status: t.status, source: t.source, ...(t.end ? { end: t.end } : {}) } : null, source)
     this.running.set(`${id}\n${t.pid}`, terminal)
     // Asked once its listeners are on (the reply comes back no sooner than the next turn).
     queueMicrotask(() => this.send({ t: 'attach', id, pid: t.pid }))
@@ -518,7 +518,7 @@ class HostConnection {
       }
       case 'status': {
         if (typeof m.status !== 'string' || typeof m.source !== 'string') return
-        const status: TrackedStatus = { status: m.status, source: m.source, ...(m.turnFailed ? { turnFailed: true } : {}) }
+        const status: TrackedStatus = { status: m.status, source: m.source, ...(m.turnFailed ? { turnFailed: true } : {}), ...(m.end ? { end: m.end } : {}) }
         const terminal = this.running.get(`${m.id}\n${m.pid}`)
         if (terminal) return terminal.setStatus(status)
         // Not taken up yet: kept with it, for when it is, and told on.
@@ -526,6 +526,7 @@ class HostConnection {
         if (t?.pid !== m.pid) return
         t.status = status.status
         t.source = status.source
+        t.end = status.end
         foundStatusListener?.(m.id, status)
         return
       }

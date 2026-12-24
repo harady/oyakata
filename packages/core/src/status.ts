@@ -37,7 +37,7 @@ export type SessionStatus =
  * box, so calling it "running" made it look stuck. An agent that only went
  * quiet is shown as done.
  */
-export const STATUS_LABEL: Record<SessionStatus, string> = {
+export const STATUS_LABEL: Record<ShownStatus, string> = {
   'not-started': 'Not started',
   running: 'Idle',
   working: 'Working',
@@ -46,10 +46,27 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
   background: 'Working in background',
   quiet: 'Done',
   exited: 'Exited',
+  limit: 'Limit reached',
+  failed: 'Failed',
 }
 
 /** Short labels for tight places such as pane headers. */
-export const STATUS_SHORT_LABEL: Record<SessionStatus, string> = { ...STATUS_LABEL, background: 'In background' }
+export const STATUS_SHORT_LABEL: Record<ShownStatus, string> = { ...STATUS_LABEL, background: 'In background' }
+
+/**
+ * What is to be said of a turn that is over beside that it is: its agent's usage limit stopped it,
+ * it failed, or all that goes on is something the agent watches (a monitor), which may never end.
+ * The session is `waiting` all the same, so it is the person's turn and they are told, as of any.
+ */
+export type TurnEnd = 'limit' | 'failed' | 'watching'
+
+/** A status as the lists show it. */
+export type ShownStatus = SessionStatus | 'limit' | 'failed'
+
+export function shownStatus(status: SessionStatus, end?: TurnEnd): ShownStatus {
+  if (status !== 'waiting' || !end) return status
+  return end === 'watching' ? 'background' : end
+}
 
 /** Events that move a session between statuses. */
 export type StatusEvent =
@@ -91,6 +108,10 @@ export interface AgentHookEvent {
   trigger?: 'manual' | 'auto'
   /** Claude Code `StopFailure` events name why the turn failed, such as `authentication_failed`. */
   error?: string
+  /** With `StopFailure`: what stopped it is surely the plan's usage limit, not a passing one. */
+  usageLimit?: true
+  /** Claude Code's `Stop` lists the work that goes on in the background; missing when it does not say. */
+  background?: BackgroundTask[]
   /** Claude Code's hooks name the permission mode the session is in (`default`, `acceptEdits`, `plan`…). */
   permissionMode?: string
   /** Claude Code's `SubagentStart` and `SubagentStop` name the subagent and its kind. */
@@ -100,6 +121,13 @@ export interface AgentHookEvent {
   transcriptPath?: string
   /** A `UserPromptSubmit` whose prompt is a person's own words (see isPersonsPrompt). */
   byPerson?: true
+}
+
+/** Work that goes on in the background after a turn. */
+export interface BackgroundTask {
+  id: string
+  /** It only watches for something, and may go on for as long as the session does. */
+  watch?: true
 }
 
 /** Pure transition function. Unknown events leave the status unchanged. */

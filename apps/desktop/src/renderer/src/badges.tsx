@@ -51,14 +51,15 @@ export function WindowIcon(props: { className?: string; label: string }) {
   )
 }
 
-/** Status in words, color and a shape, so it never relies on color alone. */
-export function StatusBadge(props: { status: SessionStatus; short?: boolean }) {
-  const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[props.status]
-  const mark = useWorkingMark('turn', props.status === 'working' || props.status === 'background')
+/** Status in words, color and a shape, so it never relies on color alone. `session`: whose it is, to say too how its last turn ended. */
+export function StatusBadge(props: { status: SessionStatus; session?: string; short?: boolean }) {
+  const status = terminals.useShownStatus(props.session, props.status)
+  const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[status]
+  const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   return (
-    <span className={`status st-${props.status}`} title={t(STATUS_LABEL[props.status])}>
+    <span className={`status st-${status}`} title={t(STATUS_LABEL[status])}>
       <span className="st-icon" aria-hidden="true" ref={mark}>
-        {STATUS_ICON[props.status]}
+        {STATUS_ICON[status]}
       </span>
       {t(label)}
     </span>
@@ -153,8 +154,8 @@ export function AttentionBadge(props: { summary: { needsApproval: number; waitin
 }
 
 /** The status of a tab as a symbol only; the words are in its tooltip and the pane's badge. */
-export function TabStatus(props: { status: SessionStatus }) {
-  const { status } = props
+export function TabStatus(props: { status: SessionStatus; session: string }) {
+  const status = terminals.useShownStatus(props.session, props.status)
   const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   if (status === 'not-started' || status === 'running') return null
   return (

@@ -781,7 +781,7 @@ function SidebarLists(props: {
             >
               <AgentMark vendor={s.vendor} size={14} />
               <span className="s-title">{s.title}</span>
-              <StatusBadge status={statusOf(s.id)} short />
+              <StatusBadge status={statusOf(s.id)} session={s.id} short />
             </button>
           </li>
         ))}
@@ -1439,7 +1439,7 @@ function SidebarLists(props: {
                               ) : sleepingSessions.has(s.id) && (status === 'not-started' || status === 'exited') ? (
                                 <span className="status st-gone">{t('Sleeping')}</span>
                               ) : (
-                                <StatusBadge status={status} short />
+                                <StatusBadge status={status} session={s.id} short />
                               )}
                               {/* What its agent says it is doing now (oyakata session note), a line under the name. */}
                               {s.note && <span className="s-note">{s.note}</span>}

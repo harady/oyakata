@@ -1,4 +1,6 @@
-import type { SessionStatus } from '@oyakata/core'
+import { useSyncExternalStore } from 'react'
+import { shownStatus, type SessionStatus, type ShownStatus, type TurnEnd } from '@oyakata/core'
+import { createListeners } from './listeners'
 import { entries, knownVendorSessions } from './terminalState'
 import type { StatusListener } from './terminalTypes'
 import { mergeInfo } from './terminalStores'
@@ -86,6 +88,24 @@ export function forgetDrawnElsewhere(id: string): boolean {
 /** Whether another window has told this one the session's status. */
 export function drawnElsewhereHas(id: string): boolean {
   return drawnElsewhere.has(id)
+}
+
+/** What is to be said of each session's last turn beside that it is over, as the main process tells it. */
+const turnEnds = new Map<string, TurnEnd>()
+const endListeners = createListeners()
+
+export function noteTurnEnd(id: string, end: TurnEnd | undefined): void {
+  if (turnEnds.get(id) === end) return
+  if (end) turnEnds.set(id, end)
+  else turnEnds.delete(id)
+  endListeners.tell()
+}
+
+/** A session's status as the lists show it: `status` as they have it, and how its last turn ended. */
+export const shownStatusOf = (id: string, status: SessionStatus): ShownStatus => shownStatus(status, turnEnds.get(id))
+
+export function useShownStatus(id: string | undefined, status: SessionStatus): ShownStatus {
+  return useSyncExternalStore(endListeners.subscribe, () => (id ? shownStatusOf(id, status) : status))
 }
 
 /** Tells every listener a session's status. */
