@@ -159,7 +159,7 @@ test('a list another computer tells is taken as rows only', () => {
   const row = { id: 's_1', title: 'Fix the login', projectName: 'api', vendor: 'claude', status: 'needs-approval', unread: false, since: 1700000000000 }
   assert.deepEqual(readComputerList({ rev: 'ab12:3', live: true, sessions: [row] }), { rev: 'ab12:3', live: true, sessions: [row] })
   // What a row does not show is not kept, nor are sessions that are not one.
-  const listed = readComputerList({ rev: 'ab12:3', live: false, sessions: [{ ...row, folder: 'C:/work', vendorSessionId: 'x' }, null, 'text', { ...row, id: '../x' }, { ...row, title: '' }, { ...row, vendor: 'Bad Agent' }, row] })!
+  const listed = readComputerList({ rev: 'ab12:3', live: false, sessions: [{ ...row, folder: 'C:/work', vendorSessionId: 'x' }, null, 'text', { ...row, id: '../x' }, { ...row, vendor: 'Bad Agent' }, row] })!
   assert.deepEqual(listed.sessions, [row], 'once each, with only its own fields')
   assert.equal(listed.live, false)
   for (const wrong of [null, 'list', [], { rev: 'x', live: true, sessions: [] }, { rev: 'ab:1', live: 'yes', sessions: [] }, { rev: 'ab:1', live: true, sessions: {} }]) assert.equal(readComputerList(wrong), null, JSON.stringify(wrong))
@@ -170,7 +170,8 @@ test('the names of a listed session are one line that shows all it holds', () =>
   assert.equal(read('one\ntwo\r\nthree\u2028four')!.title, 'one two three four')
   assert.equal(read('safe\u202Egnp.exe')!.title, 'safegnp.exe', 'nothing turns the writing direction')
   assert.equal(read('a\u200Bb\u2800c')!.title, 'abc')
-  assert.equal(read('\u200B \u2800'), undefined, 'one with nothing to show is left out')
+  assert.equal(read('\u200B \u2800')!.title, '', 'one with no name to show is kept, to be shown by its agent')
+  assert.equal(read(42)!.title, '')
   assert.equal([...read('あ'.repeat(500))!.title].length, 200)
   assert.equal(read('x', { projectName: '\u200B' })!.projectName, undefined)
   assert.equal(read('x', { status: 'thinking-hard' })!.status, undefined, 'a status this app does not know has no mark')

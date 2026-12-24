@@ -11,7 +11,8 @@ const page = Math.random().toString(36).slice(2, 12) || 'page'
 let n = 0
 let now: ComputerList = { rev: `${page}:0`, live: false, sessions: [] }
 let said = ''
-const waiting = new Set<(list: ComputerList) => void>()
+// One wait for the next telling, however often it is asked for: asks again do not pile up.
+let next: { promise: Promise<ComputerList>; answer: (list: ComputerList) => void } | null = null
 
 /** The sessions the page has now, and whether it reaches its computer. */
 export function tellComputerList(live: boolean, sessions: readonly MobileSession[]): void {
@@ -21,12 +22,20 @@ export function tellComputerList(live: boolean, sessions: readonly MobileSession
   if (text === said) return
   said = text
   now = { rev: `${page}:${++n}`, live, sessions: list }
-  for (const answer of waiting) answer(now)
-  waiting.clear()
+  next?.answer(now)
+  next = null
 }
 
 if (inAppTab) {
   Object.assign(window, {
-    oyakataList: (rev: unknown): ComputerList | Promise<ComputerList> => (rev === now.rev ? new Promise<ComputerList>((answer) => void waiting.add(answer)) : now),
+    oyakataList: (rev: unknown): ComputerList | Promise<ComputerList> => {
+      if (rev !== now.rev) return now
+      if (!next) {
+        let answer!: (list: ComputerList) => void
+        const promise = new Promise<ComputerList>((done) => { answer = done })
+        next = { promise, answer }
+      }
+      return next.promise
+    },
   })
 }

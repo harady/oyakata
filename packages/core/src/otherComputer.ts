@@ -44,6 +44,7 @@ export interface ComputerList {
 
 export interface ComputerListSession {
   id: string
+  /** Empty for one with no name that can be seen: shown by its agent. */
   title: string
   projectName?: string
   vendor: string
@@ -87,13 +88,12 @@ export function readComputerList(value: unknown): ComputerList | null {
   for (const s of sessions.slice(0, COMPUTER_LIST_MAX)) {
     if (!s || typeof s !== 'object') continue
     const { id, title, projectName, vendor, status, unread, since } = s as Record<string, unknown>
-    const name = listText(title, LIST_TEXT_MAX)
-    if (typeof id !== 'string' || !LIST_ID.test(id) || seen.has(id) || !name || typeof vendor !== 'string' || !LIST_VENDOR.test(vendor)) continue
+    if (typeof id !== 'string' || !LIST_ID.test(id) || seen.has(id) || typeof vendor !== 'string' || !LIST_VENDOR.test(vendor)) continue
     seen.add(id)
     const project = listText(projectName, LIST_TEXT_MAX)
     list.push({
       id,
-      title: name,
+      title: listText(title, LIST_TEXT_MAX) ?? '',
       ...(project ? { projectName: project } : {}),
       vendor,
       ...(typeof status === 'string' && Object.hasOwn(STATUSES, status) ? { status: status as SessionStatus } : {}),
