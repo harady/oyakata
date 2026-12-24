@@ -63,6 +63,12 @@ function saveToken(token: string | null): void {
   saveItem(TOKEN_KEY, token || null)
 }
 
+// Paired with another computer, or unpaired, in another tab of the browser: this one goes by that too,
+// rather than keep or forget here what is the other computer's now.
+window.addEventListener('storage', (e) => {
+  if (e.key === TOKEN_KEY || e.key === null) location.reload()
+})
+
 /** What this page kept of the computer it was paired with: nothing of it is left, nor shown for another. */
 function forgetComputer(): void {
   forgetPhoneMessages()
@@ -150,6 +156,9 @@ function App() {
         try {
           const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
           if (res.status === 401) {
+            // Paired with another computer in another tab meanwhile: what is kept here is that one's.
+            const now = savedToken()
+            if (now && now !== token) return location.reload()
             saveToken(null)
             forgetComputer()
             forgetRelay()
