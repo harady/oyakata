@@ -2,7 +2,8 @@
 // goes, the commits and changes that were only here are in a worktree there, the same conversation
 // goes on there from its record, also when the app was closed before anything was said there, and
 // the folder and the record here stay as they were. Then it comes back, into a new worktree here:
-// with what was done there, shown whole, and with both folders it was in left as they were.
+// with what was done there, shown whole, and with both folders it was in left as they were. A Codex
+// chat goes there as well (moveCodex.mjs).
 // Hidden like layout.e2e.mjs.
 //
 // The machine is this one, as in far-acp-chat.e2e.mjs: on Linux with another home folder, behind a
@@ -23,6 +24,7 @@ import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { farMachine } from './farMachine.mjs'
+import { checkCodexMove, codexStandIn, CODEX_THREAD, writeCodexRecord } from './moveCodex.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const windowsHost = process.platform === 'win32' ? process.argv[2] || null : null
@@ -38,6 +40,7 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = realpathSync.native(tempFolder())
 const stateFile = join(userData, 'state.json')
 const claudeConfig = join(userData, 'claude-config')
+const codexHere = join(userData, 'codex-home')
 const CONVERSATION = '0a0b0c0d-4444-4444-8444-944455566677'
 
 const agent = `import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs'
@@ -104,6 +107,7 @@ git(local, 'commit', '-m', 'Fixture')
 const binHere = join(userData, 'bin')
 mkdirSync(binHere)
 writeFileSync(join(binHere, 'claude-stand-in.mjs'), agent)
+writeFileSync(join(binHere, 'codex-stand-in.mjs'), codexStandIn)
 let env = { HOME: userData, USERPROFILE: userData }
 let restore = () => {}
 let home, there, inThere
@@ -129,6 +133,8 @@ if (windowsHost) {
   // As npm writes it: the app reads there what it starts.
   write(`${tools}/claude.cmd`, '@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\nSET "_prog=node"\r\n"%_prog%"  "%dp0%\\cli.js" %*\r\n')
   write(`${tools}/cli.js`, agent)
+  write(`${tools}/codex.cmd`, '@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\nSET "_prog=node"\r\n"%_prog%"  "%dp0%\\codex.js" %*\r\n')
+  write(`${tools}/codex.js`, codexStandIn)
   write(`${tools}/package.json`, '{"type":"module"}')
   const pathBefore = powershell("[Environment]::GetEnvironmentVariable('Path', 'User')")
   const setPath = (path) => powershell(`[Environment]::SetEnvironmentVariable('Path', ${path ? text(path) : '$null'}, 'User')`)
@@ -149,6 +155,8 @@ if (windowsHost) {
   // It runs on the Node the app sends there: there is none of its own.
   write(`${home}/.local/bin/claude`, '#!/bin/sh\nfor node in "$HOME"/.oyakata/host/*/node; do\n  [ -x "$node" ] && exec "$node" "$HOME/.local/bin/claude-stand-in.mjs" "$@"\ndone\necho "no Node there" >&2\nexit 1\n')
   write(`${home}/.local/bin/claude-stand-in.mjs`, agent)
+  write(`${home}/.local/bin/codex`, inWsl(['cat', `${home}/.local/bin/claude`]).replace('claude-stand-in', 'codex-stand-in'))
+  write(`${home}/.local/bin/codex-stand-in.mjs`, codexStandIn)
   git(local, 'bundle', 'create', join(userData, 'first.bundle'), 'main')
   inWsl(['git', 'clone', '-q', '-b', 'main', inWsl(['wslpath', '-u', join(userData, 'first.bundle')]).trim(), there])
   writeFileSync(join(binHere, 'claude.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\claude-stand-in.mjs" %*\r\n')
@@ -163,8 +171,11 @@ if (windowsHost) {
   writeFileSync(join(home, '.bash_profile'), '. ~/.bashrc\n')
   writeFileSync(join(home, 'bin', 'claude-stand-in.mjs'), agent)
   writeFileSync(join(home, 'bin', 'claude'), '#!/bin/sh\nexec node "$HOME/bin/claude-stand-in.mjs" "$@"\n', { mode: 0o755 })
+  writeFileSync(join(home, 'bin', 'codex-stand-in.mjs'), codexStandIn)
+  writeFileSync(join(home, 'bin', 'codex'), '#!/bin/sh\nexec node "$HOME/bin/codex-stand-in.mjs" "$@"\n', { mode: 0o755 })
+  writeFileSync(join(binHere, 'codex'), `#!/bin/sh\nexec node '${join(binHere, 'codex-stand-in.mjs')}' "$@"\n`, { mode: 0o755 })
   writeFileSync(join(binHere, 'claude'), `#!/bin/sh\nexec node '${join(binHere, 'claude-stand-in.mjs')}' "$@"\n`, { mode: 0o755 })
-  writeFileSync(join(binHere, 'ssh'), `#!/bin/sh\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR\nexport HOME='${home}'\ncd && exec node '${join(binHere, 'line.mjs')}' "$last"\n`, { mode: 0o755 })
+  writeFileSync(join(binHere, 'ssh'), `#!/bin/sh\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR CODEX_HOME\nexport HOME='${home}'\ncd && exec node '${join(binHere, 'line.mjs')}' "$last"\n`, { mode: 0o755 })
   // Apart from what runs there, as ssh is: ended, that goes on and finds its input and output closed.
   const lines = join(root, 'lines')
   mkdirSync(lines)
@@ -191,6 +202,7 @@ there.on('close', (code) => { rmSync(own, { force: true }); process.exit(code ??
   git(home, 'clone', '-q', local, there)
   writeFileSync(join(there, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\n[ -e '${hold}' ] && touch '${hold}ing'\nwhile [ -e '${hold}' ]; do sleep 0.1; done\n`, { mode: 0o755 })
 }
+if (process.platform === 'win32') writeFileSync(join(binHere, 'codex.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\codex-stand-in.mjs" %*\r\n')
 const machineName = distribution ?? windowsHost ?? 'dev-box'
 const machine = `${distribution ? 'wsl' : 'ssh'}://${machineName}${windowsHost ? '/' : ''}`
 const place = `${machine}${there}`
@@ -217,14 +229,17 @@ writeFileSync(recordHere, line('user', 'said before the move', 1) + line('assist
   + `${JSON.stringify({ sessionId: CONVERSATION, type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', timestamp: '2026-01-01T00:00:03.000Z', uuid: '0a0b0c0d-0003-4000-8000-000000000000', parentUuid: null })}\n`
   + line('user', 'said after compacting', 4) + line('assistant', [{ type: 'text', text: 'Answered after compacting' }], 5))
 
+const codexRecord = writeCodexRecord(codexHere, join(local, 'part'))
+
 writeFileSync(stateFile, JSON.stringify({
   version: 2,
   chosenPermissions: true,
   sessions: [
     { id: 's_there', vendor: 'claude', cwd: place, title: 'There already', createdAt: 1, view: 'chat', chatOnly: true },
     { id: 's_moves', vendor: 'claude', cwd: join(local, 'part'), title: 'Fix the login', createdAt: 2, view: 'chat', chatOnly: true, vendorSessionId: CONVERSATION, lastActiveAt: 3 },
+    { id: 's_codex', vendor: 'codex', cwd: join(local, 'part'), title: 'Tidy the login', createdAt: 3, view: 'chat', chatOnly: true, vendorSessionId: CODEX_THREAD, lastActiveAt: 2 },
   ],
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_there', tabs: ['s_there', 's_moves'] } }],
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_there', tabs: ['s_there', 's_moves', 's_codex'] } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { claude: 'claude' }, trustedFolders: [place, local] },
 }))
@@ -246,11 +261,11 @@ const until = async (fn, ms = 30_000) => {
 }
 const startsOf = (id) => starts().filter((s) => s.id === id)
 const starts = () => inThere(['cat', `${home}/starts.log`]).trim().split('\n').map((l) => JSON.parse(l))
-const session = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions.find((s) => s.id === 's_moves')
+const session = (id = 's_moves') => JSON.parse(readFileSync(stateFile, 'utf8')).sessions.find((s) => s.id === id)
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
 const launch = () => electron.launch({
   executablePath: electronPath, args: [appDir, ...rootArgs],
-  env: { ...process.env, ...env, [pathKey]: binHere + delimiter + process.env[pathKey], CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0' },
+  env: { ...process.env, ...env, [pathKey]: binHere + delimiter + process.env[pathKey], CLAUDE_CONFIG_DIR: claudeConfig, CODEX_HOME: codexHere, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0' },
 })
 const hereNow = () => JSON.stringify([git(local, 'status', '--porcelain=v2', '--branch'), git(local, 'for-each-ref'), git(local, 'stash', 'list'), readFileSync(recordHere, 'utf8'), readdirSync(join(local, 'part'))])
 
@@ -568,6 +583,8 @@ try {
   check('and no folder is named that is not there', !(await dialog.innerText()).includes('before the move'), await dialog.innerText())
   await dialog.getByRole('button', { name: 'Close' }).click()
   check('with all that was said, once, here too', await until(async () => isHereNow() && whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
+
+  await checkCodexMove({ app, page, check, until, title: 'Tidy the login', session: () => session('s_codex'), place, machine, there, inThere, codexHere, codexThere: `${home}/.codex`, record: codexRecord, plain, say, shotsDir, systemThere })
 } catch (err) {
   check('the check ran to its end', false, String(err?.stack ?? err))
   await captureWindow(app, join(shotsDir, 'move-to-machine-failed.png')).catch(() => {})
