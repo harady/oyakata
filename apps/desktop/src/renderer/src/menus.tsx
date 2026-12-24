@@ -449,6 +449,9 @@ const SORT_BY_LABEL: Record<SortBy, () => string> = { updated: () => t('Last upd
 /** The ⚙ on the sessions heading: which sessions show, how the projects are ordered, how the sessions are. */
 export function ListViewMenu(props: {
   view: ListView; onChange: (view: ListView) => void; projectChoices: () => SessionGroup[]; resetProjectOrder?: () => void
+  /** Folds every project listed, or opens them when all are folded; unset with none listed. */
+  onFoldAll?: () => void
+  allFolded: boolean
 }) {
   const { view } = props
   const [choosingProject, setChoosingProject] = useState(false)
@@ -578,6 +581,17 @@ export function ListViewMenu(props: {
             <p className="menu-heading">{t('Projects')}</p>
             <MenuItem label={t('Workbench first')} checked={view.projectsBy === undefined} onPick={() => set({ projectsBy: undefined })} />
             <MenuItem label={t('As arranged')} checked={view.projectsBy === 'hand'} onPick={() => set({ projectsBy: 'hand' })} />
+            {props.onFoldAll && (
+              <button className="menu-item" role="menuitem" onClick={() => {
+                props.onFoldAll?.()
+                close()
+                trigger.current?.focus()
+              }}>
+                <span className="mi-text">
+                  <span className="mi-label">{props.allFolded ? t('Expand all projects') : t('Collapse all projects')}</span>
+                </span>
+              </button>
+            )}
             <hr />
             <p className="menu-heading">{t('Sessions')}</p>
             {(Object.keys(SORT_BY_LABEL) as SortBy[]).map((s) => (
