@@ -125,7 +125,7 @@ export const bots: Readonly<Record<string, string>> = {
   'Skipped: canceled while it waited to be sent': 'スキップ：送信を待っている間にキャンセル',
   'There is unsent text in the input box, so the scheduled task “{name}” waits to be sent.': '入力欄に書きかけの文があるため、予定「{name}」の送信を待っています。',
   'The scheduled task “{name}” is sent once this session is free.': 'このセッションの手が空くと、予定「{name}」を送信します。',
-  'Cancel this run': 'この実行をキャンセル',
+  'Cancel sending': '送信をキャンセル',
   'The session stopped before the prompt could be sent': '送信する前にセッションが停止しました',
   'Check before each run': '実行前の確認',
   'A command: if it fails, the run is skipped (optional)': 'コマンド。失敗したらその回はスキップします（任意）',

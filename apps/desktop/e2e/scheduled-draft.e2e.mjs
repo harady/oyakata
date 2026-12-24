@@ -146,7 +146,7 @@ try {
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type('mine')
   await runNow()
-  await bar.getByRole('button', { name: 'Cancel this run' }).click()
+  await bar.getByRole('button', { name: 'Cancel sending' }).click()
   check('canceled, the line goes and the run says so', await until(async () => (await bar.count()) === 0 && (await statuses()).at(-1) === 'skipped-canceled'), JSON.stringify(await statuses()))
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.press('Enter')

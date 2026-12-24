@@ -319,7 +319,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Add a check command to skip a run when there is nothing to do.
 - If quitting interrupts that check, the run is due again the next time Oyakata starts, provided the task is still within its catch-up window.
 - Start a new session each time or reuse the previous one if available. Reuse is unavailable for shells and tasks that create a new worktree each run.
-- A prompt for a reused session that is open waits until its agent is free and nothing you typed is left unsent in its input box, then goes as a message of its own. A line over the session says so and lets you cancel that run; after a minute a notification tells you too.
+- A prompt for a reused session that is open waits until its agent is free and nothing you typed is left unsent in its input box, then goes as a message of its own. A line over the session says so and lets you cancel sending it; after a minute a notification tells you too.
 
 ### Pair a phone
 

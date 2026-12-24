@@ -35,7 +35,7 @@ export function WaitingTaskBar({ sessionId }: { sessionId: string }) {
   return all.filter((one) => one.sessionId === sessionId).map((one) => (
     <div key={one.taskId} className="sign-in-bar usage-limit waiting-task" role="status">
       <span>{t(one.draft ? 'There is unsent text in the input box, so the scheduled task “{name}” waits to be sent.' : 'The scheduled task “{name}” is sent once this session is free.', { name: one.name })}</span>
-      <button className="mini" onClick={() => void window.oyakata.cancelWaitingTaskPrompt(one.taskId)}>{t('Cancel this run')}</button>
+      <button className="mini" onClick={() => void window.oyakata.cancelWaitingTaskPrompt(one.taskId)}>{t('Cancel sending')}</button>
     </div>
   ))
 }
