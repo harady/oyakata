@@ -243,6 +243,17 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
     props.onNote(note)
   }
   const count = props.count
+  // The keyboard takes half the screen: the button under the words comes into sight with them.
+  const words = useRef<HTMLTextAreaElement>(null)
+  const go = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const onResize = () => {
+      if (words.current && document.activeElement === words.current) go.current?.scrollIntoView({ block: 'nearest' })
+    }
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [open])
   const send = async () => {
     if (!message.trim() || busy) return
     setBusy(true)
@@ -269,9 +280,9 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
       ) : (
         <>
           <p>{t(count === 1 ? 'Commit 1 file as one commit' : 'Commit {n} files as one commit', { n: count })}</p>
-          <textarea value={message} rows={3} maxLength={2000} placeholder={t('Commit message')} aria-label={t('Commit message')} disabled={busy} onChange={(e) => setMessage(e.target.value)} />
+          <textarea ref={words} value={message} rows={3} maxLength={2000} placeholder={t('Commit message')} aria-label={t('Commit message')} disabled={busy} onChange={(e) => setMessage(e.target.value)} />
           <div className="phone-commit-go">
-            <button type="button" className="phone-new phone-push-go" disabled={busy || !message.trim()} onClick={() => void send()}>{busy ? t('Committing…') : t('Commit')}</button>
+            <button ref={go} type="button" className="phone-new phone-push-go" disabled={busy || !message.trim()} onClick={() => void send()}>{busy ? t('Committing…') : t('Commit')}</button>
             <button type="button" className="phone-new" disabled={busy} onClick={() => setOpen(false)}>{t('Cancel')}</button>
           </div>
         </>
