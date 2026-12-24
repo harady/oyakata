@@ -137,6 +137,11 @@ try {
   await next.getByRole('button', { name: 'Check again' }).waitFor()
   check('a missing helper in the sign-in output cannot block an installed CLI',
     await start.isEnabled() && (await next.innerText()).includes('Could not check'))
+  // Grok's own words with no account.
+  standIn('helper-missing', "console.log('You are not authenticated.\\n\\nDefault model: default\\n\\nAvailable models:\\n  * default (default)')")
+  await next.getByRole('button', { name: 'Check again' }).click()
+  check('a Grok Build that says it is signed out has a Sign in button, and can still be started',
+    await until(async () => (await signInButton.count()) === 1) && (await next.innerText()).includes('in a terminal to sign in') && await start.isEnabled(), await next.innerText().catch(() => ''))
   await agents.getByRole('radio', { name: /Codex/ }).click()
   check('an agent signed out has a Sign in button', await until(async () => (await signInButton.count()) === 1))
   await signInButton.click()

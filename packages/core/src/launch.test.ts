@@ -283,6 +283,9 @@ test('sign-in state is read from each vendor’s status output', () => {
   assert.equal(parseSignIn('codex', 'Not logged in'), 'signed-out')
   assert.equal(parseSignIn('grok', 'You are logged in with grok.com.\n\nDefault model: grok-4.7'), 'signed-in')
   assert.equal(parseSignIn('grok', 'You are not logged in. Run grok login.'), 'signed-out')
+  assert.equal(parseSignIn('grok', 'You are not authenticated.\n\nDefault model: default\n\nAvailable models:\n  * default (default)\n'), 'signed-out')
+  // Only as Grok's own line: an error about a server's answer does not say who is signed in.
+  assert.equal(parseSignIn('grok', 'Error: the proxy says you are not authenticated. Try again.'), 'unknown')
   assert.equal(parseSignIn('grok', 'something else'), 'unknown')
 })
 
