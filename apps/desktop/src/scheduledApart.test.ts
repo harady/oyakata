@@ -28,15 +28,17 @@ async function setup(answers: Record<string, No>, over: Record<string, Record<st
   const prompts: string[] = []
   const news = { given: 0, give: () => {} }
   const untrusted = new Set<string>()
-  startScheduledTasks(dir, async (t) => (started.push(t.id), prompts.push(t.prompt), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, {
+  const startedOn: (number | undefined)[] = []
+  startScheduledTasks(dir, async (t, replacedSeen) => (started.push(t.id), prompts.push(t.prompt), startedOn.push(replacedSeen), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, {
     reach: async (t) => (asked.push(t.id), answers[t.id]!),
     untrusted: (t) => (untrusted.has(t.id) ? NOT_TRUSTED : null),
+    replacedSeen: () => 3,
     waits: (t, at) => told.push([t.id, at]),
     stopped: (t) => stopped.push(t.id),
     giveNews: () => (news.given++, news.give()),
   })
   await settled()
-  return { dir, asked, started, prompts, news, told, stopped, untrusted, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
+  return { dir, asked, started, startedOn, prompts, news, told, stopped, untrusted, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
 }
 const runs = (id: string) => (scheduledTasks().runs[id] ?? []).map((r) => r.status)
 const NOT_TRUSTED = 'the folder is not trusted on box, so nothing was started: /home/me'
@@ -184,6 +186,19 @@ test('trust taken back between a machine being reached and the run starting stop
   // Reached a moment ago: it is not asked for again, but the trust is.
   const run = await runScheduledTaskNow('box-1')
   assert.deepEqual([asked.length, started.length, run?.status, run?.detail, stopped], [1, 1, 'failed', NOT_TRUSTED, ['box-1']])
+  stopScheduledTasks()
+})
+
+test('a run starts only on the machine whose folder was found trusted, looked at again as it starts', async () => {
+  const { started, startedOn } = await setup({ 'box-1': null })
+  assert.deepEqual([started, startedOn], [['box-1'], [3]])
+  stopScheduledTasks()
+  // Not trusted by the time its machine has answered for it, asked for by hand.
+  const by = await setup({ 'box-2': APART })
+  by.answers['box-2'] = null
+  by.untrusted.add('box-2')
+  const run = await runScheduledTaskNow('box-2')
+  assert.deepEqual([by.started, run?.status, run?.detail], [[], 'failed', NOT_TRUSTED])
   stopScheduledTasks()
 })
 
