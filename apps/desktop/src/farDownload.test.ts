@@ -185,6 +185,21 @@ test('what an app that ended at once has left is removed at the next start, and 
   assert.deepEqual(readdirSync(here).sort(), ['big.bin', 'own.part'])
 })
 
+test('one left on a drive that is not connected is removed at a start after it is back', async () => {
+  const note = join(root, 'left.json')
+  const drive = join(root, 'drive')
+  const part = join(drive, 'oyakata-00000000-0000-4000-8000-000000000001.part')
+  writeFileSync(note, JSON.stringify([part]))
+  startFarDownloads(note)
+  // Written again once it was looked for: still named.
+  await new Promise((r) => setTimeout(r, 100))
+  assert.deepEqual(JSON.parse(readFileSync(note, 'utf8')), [part])
+  mkdirSync(drive)
+  writeFileSync(part, 'x')
+  startFarDownloads(note)
+  while (readdirSync(drive).length) await new Promise((r) => setTimeout(r, 5))
+})
+
 test('the name offered is one any system takes', () => {
   assert.deepEqual(['ssh://b/home/a b.pdf', '/x/a:b?.txt', '/x/con.txt', '/x/end. ', '/x/...', '/x/設計.pdf'].map(nameHere), ['a b.pdf', 'a_b_.txt', 'download-con.txt', 'end', 'download', '設計.pdf'])
   assert.equal(nameHere(`/x/${'設'.repeat(200)}.tar.pdf`), `${'設'.repeat(78)}.pdf`)
