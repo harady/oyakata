@@ -71,7 +71,7 @@ This is not the same as [a folder over SSH](another-machine.md): there, the Oyak
 ## Remove a phone, or use another computer
 
 - To end a phone's access, open **Settings → Phone** on the computer and choose **Remove** beside it under **Paired devices**; it can no longer get in at once. You can **Rename** a phone there too. On the phone, **Settings → Unpair this phone** does the same from its side.
-- **If you lose the phone,** remove it there right away, as for a notebook. Until then, whoever holds it unlocked can use the page as you, so keep a screen lock on the phone.
+- **If you lose the phone,** remove it there right away, as for a notebook. Until then, whoever holds it unlocked can use the page as you, so keep a screen lock on the phone. What the page keeps on the phone, such as the list of sessions, stays there after you remove it until the page is next open and reaches the computer ([what it keeps](privacy.md#the-phone-page)).
 - To use the phone with another computer, set that computer up as above and scan its pairing code. The page asks first, because a link for another computer is not the one this phone is paired with: **Pair with the other computer** switches, **Stay with the current computer** keeps things as they were. Only switch for a computer you know. To come back, scan a new code on the first one.
 
 ## What it cannot do

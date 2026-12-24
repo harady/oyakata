@@ -1,10 +1,12 @@
-// End-to-end check of Ctrl+C in a Windows terminal: with text selected it copies the text and the
-// running command goes on; with nothing selected it stops the command. Tried in PowerShell, Command
-// Prompt and, where a distribution is installed, WSL, each as the shell of a Shell session.
+// End-to-end check of Ctrl+C in a terminal: with nothing selected it stops the running command. With
+// text selected it copies the text and the command goes on, on Windows, as terminals there do; on
+// macOS and Linux Ctrl+C stops the command then too. Tried on Windows in PowerShell, Command Prompt
+// and, where a distribution is installed, WSL, elsewhere in sh, each as the shell of a Shell session.
 //
 //   pnpm build && node e2e/terminal-interrupt.e2e.mjs
 //
-// Runs hidden like the other checks. The command is a ping of this computer that never ends itself.
+// Runs hidden like the other checks. The command never ends itself: a ping of this computer on
+// Windows, elsewhere a loop that prints the same words (a machine may not let ping run).
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
@@ -14,11 +16,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 
-if (process.platform !== 'win32') {
-  console.log('skipped: Windows only')
-  process.exit(0)
-}
-
+const windows = process.platform === 'win32'
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
@@ -61,13 +59,15 @@ const wslDistribution = () => {
     return undefined
   }
 }
-const distribution = wslDistribution()
+const distribution = windows ? wslDistribution() : undefined
 
-/** `sum` prints 41001, which the typed line itself does not hold: seen only once the shell reads again. */
-const shells = [
-  { name: 'PowerShell', shell: '', ping: 'ping -t 127.0.0.1', sum: '41000+1' },
-  { name: 'Command Prompt', shell: 'cmd.exe', ping: 'ping -t 127.0.0.1', sum: 'set /a 41000+1' },
-  { name: 'WSL', shell: `wsl.exe -d ${distribution}`, ping: 'ping 127.0.0.1', sum: 'echo $((41000+1))' },
+/** `sum(41)` prints 41001, which the typed line itself does not hold. */
+const shells = windows ? [
+  { name: 'PowerShell', shell: '', ping: 'ping -t 127.0.0.1', sum: (n) => `${n}000+1` },
+  { name: 'Command Prompt', shell: 'cmd.exe', ping: 'ping -t 127.0.0.1', sum: (n) => `set /a ${n}000+1` },
+  { name: 'WSL', shell: `wsl.exe -d ${distribution}`, ping: 'ping 127.0.0.1', sum: (n) => `echo $((${n}000+1))` },
+] : [
+  { name: 'sh', shell: '/bin/sh', ping: 'while :; do echo reply ttl=64; sleep 1; done', sum: (n) => `echo $((${n}000+1))` },
 ]
 
 for (const { name, shell, ping, sum } of shells) {
@@ -95,7 +95,8 @@ for (const { name, shell, ping, sum } of shells) {
     const term = page.locator('.pane .xterm').first()
     await term.waitFor({ timeout: 20_000 })
     const rows = page.locator('.pane .xterm-rows > div')
-    const replies = rows.filter({ hasText: /ttl=/i })
+    // Not the line typed, which holds the words too in sh.
+    const replies = rows.filter({ hasText: windows ? /ttl=/i : /^reply ttl=64\s*$/ })
     const text = async () => (await rows.allTextContents()).join('\n')
     const drawn = () => page.evaluate(() => document.querySelector('.pane .xterm-selection')?.children.length ?? 0)
     const type = async (line) => {
@@ -116,15 +117,28 @@ for (const { name, shell, ping, sum } of shells) {
     check(`${name}: a line of the output is selected`, await until(async () => (await drawn()) > 0, 3000))
     await page.keyboard.press('Control+c')
     const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard ?? '')
-    check(`${name}: Ctrl+C with a selection copies it`, await until(async () => /ttl=/i.test(await copied()), 3000), await copied())
-    check(`${name}: and the selection goes`, await until(async () => (await drawn()) === 0, 3000))
-    const before = await replies.count()
-    check(`${name}: and the command goes on`, await until(async () => (await replies.count()) > before, 8000), (await text()).slice(-200))
+    // The sum's answer is not in the line typed: seen only once the shell reads again.
+    const stops = async (words, thousands) => {
+      await sleep(1500)
+      await type(sum(thousands))
+      check(`${name}: ${words}`, await until(async () => (await text()).includes(`${thousands}001`), 8000), (await text()).slice(-300))
+    }
+    if (windows) {
+      check(`${name}: Ctrl+C with a selection copies it`, await until(async () => /ttl=/i.test(await copied()), 3000), await copied())
+      check(`${name}: and the selection goes`, await until(async () => (await drawn()) === 0, 3000))
+      const before = await replies.count()
+      check(`${name}: and the command goes on`, await until(async () => (await replies.count()) > before, 8000), (await text()).slice(-200))
+    } else {
+      await stops('Ctrl+C with a selection stops the command', 42)
+      check(`${name}: and copies nothing`, !/ttl=/i.test(await copied()), await copied())
+      const before = await replies.count()
+      await type(ping)
+      check(`${name}: the command runs again`, await until(async () => (await replies.count()) >= before + 2, 20_000), (await text()).slice(-200))
+      check(`${name}: with nothing selected`, (await drawn()) === 0)
+    }
 
     await page.keyboard.press('Control+c')
-    await sleep(1500)
-    await type(sum)
-    check(`${name}: Ctrl+C with nothing selected stops the command`, await until(async () => /41001/.test(await text()), 8000), (await text()).slice(-300))
+    await stops('Ctrl+C with nothing selected stops the command', 41)
   } finally {
     await app.close().catch(() => {})
     await sleep(1000)
