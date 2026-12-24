@@ -126,7 +126,7 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
 }))
 const turns = () => read(data, 'sent.log').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((m) => m.method === 'turn/start').map((m) => m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join(''))
 const last = (n) => turns().slice(-n).join()
-const queued = async (page) => (await page.locator('.codex-follow-ups .chat-sent-text').allInnerTexts()).map((t) => t.trim()).join()
+const queued = async (page) => (await page.locator('.codex-follow-ups .codex-follow-up-text').allInnerTexts()).map((t) => t.trim()).join()
 const PAUSED = 'Queue paused because Oyakata was closed.'
 const says = async (page) => (await page.locator('.composer').innerText()).includes(PAUSED)
 const idle = (page) => until(async () => (await page.locator('.composer .stop').count()) === 0)
