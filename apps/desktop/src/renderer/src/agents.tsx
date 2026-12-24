@@ -12,6 +12,7 @@ import {
   effortLabel,
   effortModel,
   findModel,
+  modelNameFromId,
   findRunningModel,
   sameModel,
   hasFastMode,
@@ -160,9 +161,9 @@ export function useAgentCheck(
   return { check, recheck: useCallback(() => setRound((r) => r + 1), []), reread }
 }
 
-/** A model ID or alias by the vendor's own name for it ("opus" → "Opus 5.5"), or as it is when unknown. */
+/** A model ID or alias by the vendor's own name for it ("opus" → "Opus 5.5"), or by what its ID spells when unknown. */
 function modelName(models: readonly ModelChoice[], id: string): string {
-  return t(findModel(models, id)?.label ?? id)
+  return t(findModel(models, id)?.label ?? modelNameFromId(id))
 }
 
 /** The name of a permission mode the agent's own settings start it in, when they name one. */
@@ -357,7 +358,7 @@ export function SessionOptionsChips(props: {
   const modelId = launch.model ?? (running && !session.draft ? info?.model : undefined) ?? defaults?.model
   const effort = launch.effort ?? (running && !session.draft ? info?.effort : undefined) ?? defaultEffort(findRunningModel(models, modelId), defaults)?.effort
   // A model the lists do not name (one the agent switched to itself) goes by the name the agent gives it.
-  const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelId
+  const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelNameFromId(modelId)
   // Not beside a model that runs at standard speed all the same. The default is not taken for one: with
   // fast mode on, Claude Code can start another model than its default, so only what it runs is.
   const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false) &&
@@ -942,7 +943,7 @@ function ModelMenu(props: {
   const ownDefault = session.vendor === 'antigravity'
   // A chosen model that is not in the main list (one from Other model, or typed in) is shown there too.
   const chosenElsewhere = checkedModel && check && !models.some((m) => m.id === checkedModel)
-    ? (all.find((m) => m.id === checkedModel)?.label ?? ((!launch.model && props.info?.model === checkedModel && props.info.modelName) || checkedModel)) : null
+    ? (all.find((m) => m.id === checkedModel)?.label ?? ((!launch.model && props.info?.model === checkedModel && props.info.modelName) || modelNameFromId(checkedModel))) : null
   const pickModel = (model: string | undefined) => {
     // Another model may not take the same effort levels; keep the effort only when it does.
     const next = effortModel(session.vendor, all, model, defaults?.model)

@@ -71,7 +71,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.172.0 (fixtures)' } })
     else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt' } } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
-      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: m.params.approvalPolicy ?? 'on-request' } })
+      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'gpt-6.2-sol', sandbox: { type: 'workspaceWrite' }, approvalPolicy: m.params.approvalPolicy ?? 'on-request' } })
     } else if (m.method === 'thread/read') {
       out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: turn ? 'active' : m.params.threadId === threadId ? 'idle' : 'notLoaded' } } } })
     } else if (m.method === 'turn/start') {
@@ -162,6 +162,10 @@ try {
   check('it runs app-server there', await until(() => readThere('started.log').split('\n').some((l) => l.includes('"app-server"')), 240_000), readThere('started.log'))
   // What is sent before it runs is given back, as for any chat starting: sent once its conversation is open.
   check('its conversation opens', await until(() => sent().some((m) => m.method === 'thread/start'), 60_000), readThere('sent.log').slice(0, 600))
+  // Which machine it works on, and its model by name: no list of this computer names the one there.
+  const foot = page.locator('.pane .pane-foot')
+  check('its foot names the machine there, and does not say Local', await until(async () => (await foot.locator('.loc-machine').innerText()) === there.name) && !/Local/.test(await foot.innerText()), await foot.innerText())
+  check('and its model by name, not by its ID', await until(async () => /GPT-6\.2-Sol/.test(await foot.innerText())), await foot.innerText())
   await box.fill('hello there')
   await box.press('Enter')
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).includes(answer('hello there')) && !(await said()).includes(`${answer('hello there')}root`), 120_000), (await said().catch(() => '')).slice(-600))
