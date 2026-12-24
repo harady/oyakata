@@ -16,7 +16,7 @@ const home = homedir()
 const exe = join(LOCALAPPDATA, 'Programs', 'oyakata', 'Oyakata.exe')
 const shots = join(root, 'shots')
 mkdirSync(shots, { recursive: true })
-const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ci$|oyakata_|git_|node_|github_|gh_|actions_|runner_|npm_|pnpm_|claude|codex|anthropic|openai|path$)/i.test(name)))
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ci$|oyakata_|git_|node_|github_|gh_|actions_|runner_|npm_|pnpm_|claude|codex|anthropic|openai|path$|psmodulepath$)/i.test(name)))
 const bare = [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';')
 Object.assign(env, { DO_NOT_TRACK: '1', PATH: bare })
 const log = (...all) => console.log(...all)
@@ -114,7 +114,8 @@ async function visit(label, use) {
     let presses = 0
     const begun = Date.now()
     const form = page.locator('.new-page')
-    await form.waitFor({ timeout: 60000 })
+    await page.locator('.sidebar').waitFor({ timeout: 60000 })
+    if (!await until(() => form.isVisible(), 8)) { log('The app opened on what was open before; pressing New session'); await page.getByRole('button', { name: 'New session', exact: true }).first().click(); await form.waitFor() }
     const t = {
       page, form,
       at: () => `${((Date.now() - begun) / 1000).toFixed(1)}s, ${presses} presses`,
@@ -199,8 +200,9 @@ await visit('clean', async (t) => {
   await t.shot('installing')
   const done = await until(async () => {
     const said = await t.terminal()
-    return (file ? existsSync(file) : /installed|complete|success/i.test(said.slice(-1200))) && /PS [^\n]*>\s*$/.test(said)
+    return (file ? existsSync(file) : /installed|complete|success/i.test(said.slice(-1200))) && /(PS [^\n]*>|\[y\/N\]:)\s*$/i.test(said)
   }, 180)
+  if (/\[y\/N\]:\s*$/i.test(await t.terminal())) await t.key('Enter', '(no, do not start it now)')
   log(`INSTALL ${done ? 'finished' : 'not seen to finish'} after ${((Date.now() - begun) / 1000).toFixed(0)}s\n` + await t.terminal())
   await t.shot('installed')
   await t.newSession()
@@ -239,7 +241,7 @@ await visit('clean', async (t) => {
     await t.follow('unsigned-after-trust', () => false, 20)
   }
   await t.shot('unsigned-end')
-  log('CHAT:\n' + await t.page.locator('.pane:visible').last().innerText().catch(() => 'none'))
+  log('SCREEN:\n' + await t.page.locator('body').innerText())
 })
 
 // 4. Signed in (as good as: the CLI's own settings name the stand-in), from opening the app to the first answer.
