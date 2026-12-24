@@ -68,7 +68,7 @@ export interface QueuedMessage {
   first?: true
 }
 
-/** Why a session's queued messages wait for the person (Resume), or for the next turn: the last one failed, the app was closed, or the session was stopped (archived or removed, and brought back since). */
+/** Why a session's queued messages wait for the person (Resume), or for the next turn: the last one failed, the app was closed, or the session was stopped (archived or removed, and brought back since, or its session host restarted). */
 export type QueuePause = 'failed' | 'closed' | 'stopped'
 
 /** The queued messages a window now gone kept for a session. */

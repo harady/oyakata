@@ -977,6 +977,8 @@ export function startAgainAfterHostRestart(ids: readonly string[], working: read
     if (!session || session.archived || session.draft) continue
     forgetResumeAgain(id)
     restartsAfterTurn.delete(id)
+    // What is queued goes after the turn that goes on with the one cut off, not as the agent starts.
+    if (!queuePause(id)) pauseStopped(id)
     const e = entries.get(id)
     if (e) {
       if (e.starting || (e.status !== 'exited' && e.status !== 'not-started')) continue
