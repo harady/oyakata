@@ -43,6 +43,7 @@ interface WebviewElement extends HTMLElement {
   findInPage(text: string, options: { forward: boolean; findNext: boolean }): number
   stopFindInPage(action: 'clearSelection'): void
   setZoomFactor(factor: number): void
+  getZoomFactor(): number
   setAudioMuted(muted: boolean): void
 }
 
@@ -192,6 +193,42 @@ function zoomOf(pageId: string): number {
   return (fitFactors.get(pageId) ?? 1) * ownZoom(pageId)
 }
 
+/** The pages shown now that have the engine's zoom of this one (the same host and profile), this one first. */
+function zoomSiblings(pageId: string): string[] {
+  const host = zoomHost(pageId)
+  if (host === null) return [pageId]
+  const partition = views.get(pageId)?.getAttribute('partition')
+  return [pageId, ...[...views].filter(([id, view]) => id !== pageId && ready.has(id) && zoomHost(id) === host &&
+    view.getAttribute('partition') === partition && shownPageView(id) !== null).map(([id]) => id)]
+}
+
+/**
+ * Gives a shrunk page its zoom. The engine has one zoom for the pages of a host shown together, so it is the
+ * smallest shrink among them, times the page's own zoom (which they share): none is then wider than its pane,
+ * and each that works it out comes to the same zoom, so they do not undo each other. Not set again when it is so.
+ */
+function applyFit(pageId: string): void {
+  const view = views.get(pageId)
+  if (!view) return
+  const fit = Math.min(...zoomSiblings(pageId).map((id) => fitFactors.get(id) ?? 1))
+  const zoom = fit * ownZoom(pageId)
+  if (Math.abs(view.getZoomFactor() - zoom) > 0.0005) view.setZoomFactor(zoom)
+}
+
+/**
+ * A page of a host left the pages shown (hidden, closed or gone to another site): the shrunk pages of that host
+ * still shown go back to the shrink they need without it.
+ */
+function refitAfterLeaving(host: string | null, partition: string | null | undefined): void {
+  if (host === null) return
+  setTimeout(() => {
+    for (const [id, view] of views) {
+      if (!fitFactors.has(id) || !ready.has(id) || zoomHost(id) !== host || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
+      applyFit(id)
+    }
+  })
+}
+
 /**
  * The engine shares one zoom per host name and profile, so a page of the same host shown beside this one is zoomed with
  * it: its own zoom follows, so that the zoom it shows is the zoom it has. (Pages of another profile do not share it.)
@@ -270,7 +307,7 @@ async function fitPageWidth(view: WebviewElement, on: boolean, pageId: string): 
     const factor = Number.isFinite(width) && width > pane && pane > 0 ? Math.max(MIN_SHRINK, pane / width) : 1
     if (factor === 1) fitFactors.delete(pageId)
     else fitFactors.set(pageId, factor)
-    view.setZoomFactor(zoomOf(pageId))
+    applyFit(pageId)
     view.dataset.shrink = `${width}/${pane}=${factor.toFixed(3)}`
   } catch {
     // The page went, or is not loaded yet: it is fitted again when it stops loading.
@@ -707,6 +744,14 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       window.removeEventListener('online', again)
     }
   }, [page.id, failed, shown])
+  // Shown and shrunk beside another page of its host, this page holds their zoom down: as it is hidden, closed or
+  // goes to another site, the others are fitted to what they need.
+  useEffect(() => {
+    if (!shown) return
+    const host = zoomHost(page.id)
+    const partition = views.get(page.id)?.getAttribute('partition')
+    return () => refitAfterLeaving(host, partition)
+  }, [page.id, shown, nav.url])
   useEffect(() => {
     const view = views.get(page.id)
     if (!shown || !view || !ready.has(page.id) || nav.loading || shrinkRef.current || shrunk.current) return
