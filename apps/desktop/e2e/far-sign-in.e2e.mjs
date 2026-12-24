@@ -125,7 +125,7 @@ const server = require('node:http').createServer((req, res) => {
   const window = await app.firstWindow({ timeout: 60_000 })
   const text = () => window.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
   const told = async () => (await questionsOf(window).asked()).map((q) => (typeof q === 'string' ? q : JSON.stringify(q))).join(' / ')
-  const guests = () => app.evaluate(({ webContents }) => Promise.all(webContents.getAllWebContents().filter((w) => w.getType() === 'webview').map(async (w) => `${w.getURL()} ${await w.executeJavaScript('document.body.innerText').catch(() => '')}`)))
+  const guests = () => app.evaluate(({ webContents }) => Promise.all(webContents.getAllWebContents().filter((w) => w.getType() === 'webview').map(async (w) => `${w.getURL()} ${await Promise.race([w.executeJavaScript('document.body.innerText').catch(() => ''), new Promise((done) => setTimeout(done, 1000, '(loading)'))])}`)))
   const state = async () => `${(await text()).slice(-500)} | ${await told()} | ${(await guests()).join(' ; ')}`
   const toTerminal = async () => {
     await window.getByRole('tab', { name: /There/ }).first().click()
