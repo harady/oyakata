@@ -1,6 +1,6 @@
 // Sessions that were stopped, removed or restarted and whose program has not ended (see
-// notStopped.ts in main): a strip at the corner of the window says so, and the Resource manager
-// lists them, so that one put away there can still be ended. Neither shows while all end as asked.
+// notStopped.ts in main): a line under the top bar says so, and the Resource manager lists them, so
+// that one dismissed there can still be ended. Neither shows while all end as asked.
 
 import { useEffect, useState } from 'react'
 import type { NotStopped } from '../../shared/api'
@@ -42,22 +42,22 @@ function StopAgain(props: { list: readonly NotStopped[]; title?: string }) {
 }
 
 /** `onOpen`: opens the Resource manager, which lists each when there are several. */
-export function NotStoppedNotice(props: { onOpen: () => void }) {
+export function NotStoppedBar(props: { onOpen: () => void }) {
   const list = useNotStopped()
-  const [away, setAway] = useState<ReadonlySet<string>>(new Set())
-  const shown = list.filter((one) => !away.has(one.key))
+  const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set())
+  const shown = list.filter((one) => !dismissed.has(one.key))
   if (!shown.length) return null
   return (
-    <div className="archive-undo not-stopped">
-      <span role="status">{shown.length === 1 ? sayOne(shown[0]!) : t('{count} sessions have not stopped yet, or it cannot be told. They may still be running.', { count: shown.length })}</span>
+    <div className="sign-in-bar usage-limit not-stopped" role="alert">
+      <span>{shown.length === 1 ? sayOne(shown[0]!) : t(shown.some((one) => one.state === 'apart') ? 'Whether {count} sessions have stopped cannot be confirmed. They may still be running.' : '{count} sessions have not stopped yet. They may still be running.', { count: shown.length })}</span>
       {shown.length > 1 && <button type="button" className="mini" onClick={props.onOpen}>{t('Resource manager')}</button>}
       <StopAgain list={shown} />
-      <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={() => setAway(new Set([...away, ...shown.map((one) => one.key)]))}>×</button>
+      <button type="button" className="mini" onClick={() => setDismissed(new Set([...dismissed, ...shown.map((one) => one.key)]))}>{t('Dismiss')}</button>
     </div>
   )
 }
 
-/** For the Resource manager: each of them, also one whose strip was closed. */
+/** For the Resource manager: each of them, also one dismissed above. */
 export function NotStoppedList({ list }: { list: readonly NotStopped[] }) {
   if (!list.length) return null
   return (

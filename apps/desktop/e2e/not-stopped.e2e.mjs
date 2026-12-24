@@ -1,7 +1,7 @@
 // End-to-end check that a session whose program does not end when it is stopped or removed is told
-// of: a strip says so and offers to stop it again, the Resource manager lists it also once the
-// strip was closed, and the app closed and opened again still tells of it. With a session host of
-// an earlier version, which cannot be asked again, the strip says what ends it. Hidden like
+// of: a line says so and offers to stop it again, the Resource manager lists it also once the
+// line was dismissed, and the app closed and opened again still tells of it. With a session host of
+// an earlier version, which cannot be asked again, the line says what ends it. Hidden like
 // layout.e2e.mjs.
 //
 //   pnpm build && node e2e/not-stopped.e2e.mjs
@@ -71,11 +71,12 @@ require(${JSON.stringify(inner)})
     mkdirSync(cwd)
     return { id: `s_${title.toLowerCase()}`, vendor: 'claude', cwd, title, createdAt: i + 1, view: 'chat', chatOnly: true, launch: { permission: 'bypassPermissions' }, chosenPermission: 'bypassPermissions' }
   })
+  const panes = sessions.map(({ id }) => ({ kind: 'pane', id: `p_${id}`, sessionId: id }))
   writeFileSync(join(data, 'state.json'), JSON.stringify({
     version: 2,
     chosenPermissions: true,
     activeWorkbenchId: 'wb_main',
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp_1', direction: 'row', sizes: titles.map(() => 1 / titles.length), children: sessions.map(({ id }) => ({ kind: 'pane', id: `p_${id}`, sessionId: id })) } }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: sessions.length === 1 ? panes[0] : { kind: 'split', id: 'sp_1', direction: 'row', sizes: panes.map(() => 1 / panes.length), children: panes } }],
     sessions,
     settings: { commands: { claude: `node '${join(data, 'agent.mjs')}'` } },
   }))
@@ -91,7 +92,8 @@ require(${JSON.stringify(inner)})
   }
 }
 
-// Started here and driven over its debugging port: the driver that starts an app ends what the app
+// As an installed app, it goes on with a host whose code is not quite its own: that of the few lines
+// around this one's is not. Started here and driven over its debugging port: the driver that starts an app ends what the app
 // started with it when it goes, the host among them.
 let nextPort = 10_350 + Math.floor(Math.random() * 300)
 const launch = async ({ data, hostScript }, keep, extra = {}) => {
@@ -99,7 +101,7 @@ const launch = async ({ data, hostScript }, keep, extra = {}) => {
   const env = { ...process.env }
   delete env.OYAKATA_HOST_FINGERPRINT
   const proc = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${port}`], {
-    env: { ...env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: keep ? '1' : '0', OYAKATA_TEST_SYSTEM_ROOM: join(data, 'room.json'), OYAKATA_HOST_SCRIPT: hostScript, ...extra },
+    env: { ...env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: keep ? '1' : '0', OYAKATA_TEST_SYSTEM_ROOM: join(data, 'room.json'), OYAKATA_HOST_SCRIPT: hostScript, OYAKATA_HOST_AS_INSTALLED: '1', ...extra },
     stdio: 'ignore',
   })
   let browser = null
@@ -115,8 +117,8 @@ const quit = async ({ proc, browser, page }) => {
   void browser.close().catch(() => {})
   if (!exited) throw new Error(`App ${proc.pid} did not quit`)
 }
-const strip = (page) => page.locator('.not-stopped')
-const said = async (page) => (await strip(page).locator('[role="status"]').allInnerTexts()).join()
+const bar = (page) => page.locator('.not-stopped')
+const said = async (page) => (await bar(page).locator('span').allInnerTexts()).join()
 const openResources = async (page) => {
   await page.getByRole('button', { name: 'Menu', exact: true }).click()
   await page.getByRole('menuitem', { name: 'View', exact: true }).click()
@@ -133,22 +135,22 @@ try {
   check('three agents start', await until(() => ['Ends', 'Goes', 'Stays'].every((title) => now.runs(title).length === 1), 60_000))
   const [ends, goes, stays] = ['Ends', 'Goes', 'Stays'].map((title) => now.runs(title)[0])
   all.push(ends, goes, stays)
-  check('with nothing to tell, there is no strip', (await strip(page).count()) === 0)
+  check('with nothing to tell, there is no line', (await bar(page).count()) === 0)
 
   now.refuse()
   void page.evaluate(() => window.oyakata.stopProcess('s_ends')).catch(() => {})
   check('one that does not stop is told of', await until(async () => (await said(page)) === '"Ends" has not stopped yet. It may still be running.', 25_000), await said(page))
   check('and it does run', alive(ends))
-  const again = strip(page).getByRole('button', { name: 'Stop again' })
+  const again = bar(page).getByRole('button', { name: 'Stop again' })
   await again.click()
-  check('asked again, it says that it is stopping', await strip(page).getByRole('button', { name: 'Stopping…' }).isDisabled())
+  check('asked again, it says that it is stopping', await bar(page).getByRole('button', { name: 'Stopping…' }).isDisabled())
   check('and offers it again when that did not end it', await until(() => again.isEnabled().catch(() => false)))
 
   await page.locator('.sidebar .session[data-session-id="s_goes"]').first().click({ button: 'right' })
   await page.locator('.menu-item', { hasText: 'Remove…' }).click()
   check('one removed that runs on is told of too', await until(async () => (await said(page)).startsWith('2 sessions have not stopped yet'), 40_000), await said(page))
-  await strip(page).getByRole('button', { name: 'Close' }).click()
-  check('the strip can be closed', (await strip(page).count()) === 0)
+  await bar(page).getByRole('button', { name: 'Dismiss' }).click()
+  check('the line can be dismissed', (await bar(page).count()) === 0)
   const dialog = await openResources(page)
   const rows = dialog.getByRole('list', { name: 'Sessions that have not stopped' }).getByRole('listitem')
   check('the Resource manager lists both still', (await rows.count()) === 2 && (await rows.allInnerTexts()).join().includes('"Goes" has not stopped yet'), (await rows.allInnerTexts()).join())
@@ -157,17 +159,17 @@ try {
   app = await launch(now, true)
   page = app.page
   check('the app opened again tells of them', await until(async () => (await said(page)).startsWith('2 sessions have not stopped yet'), 40_000), await said(page))
-  check('they are the same programs', alive(ends) && alive(goes))
-  await strip(page).getByRole('button', { name: 'Resource manager' }).click()
+  check('they are the same programs', alive(ends) && alive(goes), `${ends} ${alive(ends)}, ${goes} ${alive(goes)}`)
+  await bar(page).getByRole('button', { name: 'Resource manager' }).click()
   now.allow()
   await page.getByRole('button', { name: 'Stop Goes again' }).click()
   check('stopped again from the Resource manager, the removed one ends', await until(() => !alive(goes)))
   check('and is told of no more', await until(async () => (await rowsOf(page)) === 1), String(await rowsOf(page)))
   await page.getByRole('dialog', { name: 'Resource manager' }).getByRole('button', { name: 'Close' }).click()
-  check('the strip names the one left', await until(async () => (await said(page)).startsWith('"Ends" has not stopped yet')), await said(page))
-  await strip(page).getByRole('button', { name: 'Stop again' }).click()
-  check('stopped again from the strip, that ends too', await until(() => !alive(ends)))
-  check('and the strip goes by itself', await until(async () => (await strip(page).count()) === 0), await said(page))
+  check('the line names the one left', await until(async () => (await said(page)).startsWith('"Ends" has not stopped yet')), await said(page))
+  await bar(page).getByRole('button', { name: 'Stop again' }).click()
+  check('stopped again from the line, that ends too', await until(() => !alive(ends)))
+  check('and the line goes by itself', await until(async () => (await bar(page).count()) === 0), await said(page))
   check('the other session was left alone', alive(stays) && now.runs('Stays').length === 1)
 } catch (error) {
   check('the check ran to its end', false, String(error?.stack ?? error))
@@ -186,8 +188,8 @@ try {
   all.push(ends)
   before.refuse()
   void page.evaluate(() => window.oyakata.stopProcess('s_ends')).catch(() => {})
-  check('there the strip says what ends it', await until(async () => (await said(page)) === '"Ends" has not stopped yet. It may still be running. Quit Oyakata to end it.', 25_000), await said(page))
-  check('and offers nothing that would do nothing', (await strip(page).getByRole('button', { name: 'Stop again' }).count()) === 0)
+  check('there the line says what ends it', await until(async () => (await said(page)) === '"Ends" has not stopped yet. It may still be running. Quit Oyakata to end it.', 25_000), await said(page))
+  check('and offers nothing that would do nothing', (await bar(page).getByRole('button', { name: 'Stop again' }).count()) === 0)
   before.allow()
   await quit(app)
   app = null

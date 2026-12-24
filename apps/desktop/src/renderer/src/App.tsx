@@ -219,7 +219,7 @@ import { askAside } from './sideQuestion'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
-import { NotStoppedNotice } from './notStopped'
+import { NotStoppedBar } from './notStopped'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
 import { SessionAnnouncements } from './sessionAnnouncements'
@@ -2157,6 +2157,7 @@ export function App() {
         onSessionResources={() => setOverlay('resources')}
       />
       <SavedFilesBar />
+      <NotStoppedBar onOpen={() => setOverlay('resources')} />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${rightWidth}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <ErrorBoundary place="sidebar">
@@ -2462,7 +2463,6 @@ export function App() {
           }}>{t('Undo')}</button>
         </div>
       )}
-      <NotStoppedNotice onOpen={() => setOverlay('resources')} />
     </div>
   )
   return <RequestedChangeContext.Provider value={changeToShow}>{view}</RequestedChangeContext.Provider>
