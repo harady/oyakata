@@ -8,7 +8,7 @@ import { loadAsBuilt } from './mainImports.ts'
 
 type Done = (error: unknown, out: string, err: string) => void
 const head = 'a'.repeat(40)
-const github = { made: [] as { head: string; base: string; title: string; html_url: string }[], posts: 0, answers: true, reads: true }
+const github = { made: [] as { head: string; base: string; title: string; html_url: string }[], posts: 0, answers: true, reads: true, compared: '' }
 const machine = { connected: true }
 const stands = globalThis as { gh?: unknown; answer?: unknown }
 stands.answer = () => (machine.connected ? { ok: true, value: { repository: 'example/app', branch: 'fix', head } } : { ok: false, why: 'apart' })
@@ -20,6 +20,7 @@ stands.gh = (args: string[], done: Done) => {
     if (args[0] === 'auth') return done(null, 'token', '')
     if (at.includes(' user ')) return done(null, 'me', '')
     if (at.includes('/git/ref/')) return done(null, head, '')
+    if (at.includes('/compare/main...' + head)) return github.reads ? done(null, github.compared + '\n', '') : cut()
     if (at.includes('/pulls?')) return github.reads ? done(null, JSON.stringify(github.made), '') : cut()
     if (!at.includes('--method POST')) return done(null, 'main', '')
     github.posts++
@@ -40,11 +41,24 @@ loadAsBuilt({
   './farWorktrees': 'export const farHeadOfOurs = 0, farRepositoryRoot = 0',
   './worktrees': 'export const git = 0, repositoryRoot = 0, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
 })
-const { publishFarPullRequest } = await import('./main/farPullRequest.ts')
+const { previewFarPullRequest, publishFarPullRequest } = await import('./main/farPullRequest.ts')
 
 const create = (title = 'Fix') => publishFarPullRequest('ssh://box/work/app', 'r', { login: 'me', base: 'main', repository: 'example/app', branch: 'fix', head, title, body: '' })
-const anew = (given: Partial<typeof github> = {}) => Object.assign(github, { made: [], posts: 0, answers: true, reads: true }, given)
+const anew = (given: Partial<typeof github> = {}) => Object.assign(github, { made: [], posts: 0, answers: true, reads: true, compared: '' }, given)
 const url = 'https://github.com/example/app/pull/1'
+
+test('the title is at first the subject of the only commit, and else the name of the branch', async () => {
+  const title = async (given: Partial<typeof github>) => {
+    anew(given)
+    const said = await previewFarPullRequest('ssh://box/work/app', 'r')
+    return said.ok ? said.draft.title : said.error
+  }
+  assert.equal(await title({ compared: 'Fix the loader\n\nIt read past the end.' }), 'Fix the loader')
+  assert.equal(await title({ compared: 'x'.repeat(300) }), 'x'.repeat(256))
+  // Several commits, or GitHub does not say.
+  assert.equal(await title({ compared: '' }), 'fix')
+  assert.equal(await title({ compared: 'Fix the loader', reads: false }), 'fix')
+})
 
 test('the machine is needed only until it has said what the pull request is made from', async () => {
   anew()
