@@ -116,8 +116,8 @@ Oyakata keeps what you set up on the computer it runs on, and does not sync it. 
 
 ### With the data folder
 
-1. On both computers, choose **Quit completely**. Install Oyakata on the new one first, if it is not there.
-2. Copy Oyakata's data folder to the same place on the new computer, instead of the one there: `%APPDATA%\Oyakata` on Windows, `~/Library/Application Support/Oyakata` on macOS, `~/.config/Oyakata` on Linux. It can hold secrets, such as the environment variables you set for agents, so copy it as you would a password.
+1. On both computers, choose **Quit completely**, and leave it closed on the old one. Install Oyakata on the new one first, if it is not there.
+2. Copy Oyakata's data folder to the same place on the new computer. If there is one already, rename it first, to keep what is in it. The folder is `%APPDATA%\Oyakata` on Windows, `~/Library/Application Support/Oyakata` on macOS, `~/.config/Oyakata` on Linux. It can hold secrets, such as the environment variables you set for agents, so copy it as you would a password.
 3. Copy your projects, with their worktrees, to the same paths as before. Copy the conversations too, from the folder your agent keeps them in (for Claude Code, `.claude/projects` in your home folder).
 4. Install each agent and sign in with it, then start Oyakata.
 
