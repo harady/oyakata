@@ -115,7 +115,7 @@ export const BENCHES = {
     { name: '動画チャンネル', sessions: [
       { title: '台本：第 12 回', vendor: 'claude', project: 'channel-scripts', file: 'episodes/12.md',
         asked: '第 12 回の下書きをお願いします。古い橋が、風で鳴る理由です。',
-        answered: 'episodes/12.md に、8 分ほどの下書きを書きました。橋の音から始めて、机と定規で説明します。',
+        answered: '8 分ほどの下書きを episodes/12.md に書きました。橋の音から始めて、机と定規で説明します。',
         now: '真ん中が長いです。定規は残して、6 分にしてください。',
         first: '鉄の歴史の話を外し、定規を最初の 1 分に移しました。今は 6 分 10 秒です。',
         then: '最後の場面の前に、同じことを言う文が 2 つ残っています。1 つにまとめて、終わりで橋の音に戻るようにします。' },

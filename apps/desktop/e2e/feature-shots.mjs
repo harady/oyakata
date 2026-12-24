@@ -371,8 +371,8 @@ const SCENES = {
     const two = (i) => split(`sp_${i}`, 'row', pane(`p_${i}_0`, `s_${i}_0`), split(`sq_${i}`, 'column', pane(`p_${i}_1`, `s_${i}_1`), pane(`p_${i}_2`, `s_${i}_2`)))
     const scene = await open(lang, {
       stories: Object.fromEntries(all.map((s) => [s.id, [[{ read: s.file }, change(s), { say: s.answered }], now(s)]])),
-      size: [1600, 900],
-      scale: 1.2,
+      size: [1440, 810],
+      scale: 4 / 3,
       prepare: ({ projects }) => { for (const s of all) repository(join(projects, s.project), { 'README.md': `# ${s.project}\n` }) },
       sessions: (projects) => all.map((s) => ({ id: s.id, vendor: s.vendor, cwd: join(projects, s.project), title: s.title, ...(s.vendor === 'codex' ? { launch: { model: 'gpt-6.2-sol' } } : {}) })),
       workbenches: benches.map((b, i) => ({ id: `wb_${i}`, name: b.name, layout: i === 1 ? two(i) : row(i) })),
@@ -399,7 +399,7 @@ const SCENES = {
         at.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 11.5-7 .9 4 7.2-3 1.6-3.9-7.3L4 21z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>'
         document.body.append(at)
       })
-      let from = [900, 620]
+      let from = [820, 560]
       const pointTo = ([x, y]) => page.evaluate(([x, y]) => { document.getElementById('film-pointer').style.transform = `translate(${x - 4}px, ${y - 2}px)` }, [x, y])
       await pointTo(from)
       const middle = async (what) => {
