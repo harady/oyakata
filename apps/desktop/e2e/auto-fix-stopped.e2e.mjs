@@ -103,13 +103,14 @@ const toggle = async (page) => {
   await page.keyboard.press('Escape')
 }
 const pause = (ms) => new Promise((r) => setTimeout(r, ms))
-const asked = () => sent().filter((m) => /conflict/i.test(m)).length
+const asked = () => sent().filter((m) => m.includes('conflicts with its base branch')).length
 const write = async (page, words) => {
   const box = page.locator('.composer textarea')
   await until(() => box.isEnabled(), 40_000)
   await box.fill(words)
   await box.press('Enter')
-  return until(() => sent().includes(words), 40_000)
+  // The app adds a note of its own to the first one.
+  return until(() => sent().some((m) => m.startsWith(words)), 40_000)
 }
 
 let { app, page } = await start()
