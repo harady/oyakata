@@ -15,6 +15,8 @@ import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
 import { gitOnlyOffersTools } from '../macGit'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
+import { quitState } from '../quit'
+import { keepSetup, parseSetup, takeSetup } from '../worktreeSetups'
 import { reachForFolder } from '../machineReady'
 import { realPlaces, tellPlaces } from '../realPlaces'
 import { ending, ptys, starting } from '../mainContext'
@@ -85,6 +87,11 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   ipcMain.handle('worktree:repo-setup', (_e, root: unknown) => (isFullPath(root) || isFar(root) ? readRepoSetup(root) : null))
   ipcMain.handle('worktree:allow-repo-setup', (_e, root: unknown, hash: unknown) =>
     (isFullPath(root) || isFar(root)) && typeof hash === 'string' ? allowRepoSetup(root, hash) : false)
+  // Which sessions wait for it, beyond their page. One that ends as the app quits was ended by it, and did not fail.
+  ipcMain.on('worktree:keep-setup', (e, sessionId: unknown, setup: unknown) => {
+    if (typeof sessionId === 'string' && !quitState.agreed) keepSetup(sessionId, e.sender.id, parseSetup(setup))
+  })
+  ipcMain.handle('worktree:take-setup', (e, sessionId: unknown) => (typeof sessionId === 'string' ? takeSetup(sessionId, e.sender.id) : null))
   // The command to run before a session's worktree is deleted (see archiveCommand.ts).
   ipcMain.handle('worktree:archive-command', (_e, id: unknown) => (typeof id === 'string' ? archiveCommandOf(id) : null))
   ipcMain.handle('worktree:archive-command-run', (_e, id: unknown, shown: unknown) =>

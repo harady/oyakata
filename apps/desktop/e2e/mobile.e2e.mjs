@@ -964,13 +964,19 @@ try {
   check('a note tapped before the list has its newer ending opens that once it comes', await until(() => lastIs('Batch 100, fifth time'), 20_000), await lastRow.innerText().catch(() => 'no row'))
   check('marked read on the computer, its note on the phone goes', await until(async () => !(await phone.evaluate((n) => window.notesShown.some((x) => x.data.item === n), notesN)), 20_000))
 
-  // Removed on the computer, the phone is let in no more.
+  // Removed on the computer, the phone is let in no more, and keeps nothing of the computer's sessions.
+  await phone.evaluate(() => {
+    for (const key of ['oyakata.sentCards', 'oyakata.cutReplies', 'oyakata.chatDrafts']) localStorage.setItem(key, JSON.stringify({ s_left: [{ text: 'Words left' }] }))
+    localStorage.setItem('oyakata.diffView', '{"wrap":false}')
+  })
   await page.getByRole('button', { name: 'Settings' }).click()
   await modal.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
   await modal.locator('.mobile-devices li').getByRole('button', { name: 'Remove' }).click()
   check('a phone removed is let in no more', await until(async () => (await ask('/api/sessions', withToken())).status === 401))
   check('the chat it was following ends', await until(async () => chatEnded))
   check('and says it is not paired', await until(async () => (await phone.locator('.phone-note').innerText()).includes('not paired'), 20_000))
+  const left = await phone.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('oyakata')))
+  check('nothing of the sessions is left on the phone, and how diffs are shown is', left.includes('oyakata.diffView') && !left.some((k) => /seen|sentCards|cutReplies|chatDrafts|token|comments|messages/.test(k)), left.join())
 
   // Closed again: nothing answers.
   await modal.getByRole('checkbox', { name: 'Open Oyakata on the phone' }).uncheck()

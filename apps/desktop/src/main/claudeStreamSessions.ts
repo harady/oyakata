@@ -56,7 +56,15 @@ import type { Terminal } from './sessionHost'
 
 type OptionRefused = Extract<ClaudeStreamEvent, { kind: 'option-refused' }>
 
+/** A message for Claude Code, with its pictures. */
+interface GivenMessage {
+  body: string
+  pictures: string[]
+}
+
 interface StreamSession {
+  /** What it was given before it has said anything; unset once it has. One that ends so has read none of it. */
+  unheard?: GivenMessage[]
   p: Terminal
   lines: JsonLineSplitter
   /** What it has said of its model and context, for what a status line would say. */
@@ -85,11 +93,13 @@ interface StreamSession {
   /** The chat's approval for each thing it asked and still waits for, by its request. */
   asked: Map<string, { approvalId: string; agentId?: string }>
   /** What it asked of the browser tools and the card of the site is to answer, by its request. */
-  browserAsked: Map<string, { drop: () => void; agentId?: string }>
+  browserAsked: Map<string, { drop: () => void; shown: () => boolean; agentId?: string }>
+  /** The one of those that the session was said to need the person for, past its turn's end. */
+  toldOfCard?: string
 }
 
-/** Finds out whether the person allows a use of the browser tab: null, or why not. `drop`: nobody waits for it any more. */
-export type BrowserAsk = (sessionId: string, command: BrowserCommand) => { answer: Promise<string | null>; drop: () => void }
+/** Finds out whether the person allows a use of the browser tab: null, or why not. `drop`: nobody waits for it any more. `shown`: the card is open now. */
+export type BrowserAsk = (sessionId: string, command: BrowserCommand) => { answer: Promise<string | null>; drop: () => void; shown: () => boolean }
 let browserAsk: BrowserAsk | null = null
 let hasOwnTools: (sessionId: string) => boolean = () => false
 /** `given`: whether the app gave the session its tools. Without them, a server of that name is another one. */
@@ -142,15 +152,19 @@ export function streamStarted(
     if (refused.option === 'model') s.refusedModel = refused.asked
     page('stream:event', sessionId, refused)
   }
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, input: new ClaudeInput(), commands: [], tellPermission, tellRefused, waiting: new Map(), asked: new Map(), browserAsked: new Map() }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, unheard: [], input: new ClaudeInput(), commands: [], tellPermission, tellRefused, waiting: new Map(), asked: new Map(), browserAsked: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
   p.write(claudeInitializeLine(`hello-${randomBytes(6).toString('hex')}`) + '\n')
+  const again = toGiveAgain.get(sessionId) ?? []
+  toGiveAgain.delete(sessionId)
+  for (const message of again) give(s, message)
   return (data, tasksOnly) => {
     if (sessions.get(sessionId) !== s) return
     // Taken up from the session host: how full its window is, and its model, would be said with the next reply only.
     if (tasksOnly) void askContextFill(sessionId, s, statusLine)
+    s.unheard = undefined
     let tasksChanged = false
     for (const line of s.lines.push(data)) {
       for (const event of parseClaudeStreamLine(line)) {
@@ -258,13 +272,21 @@ export function streamStarted(
 
 function askBrowser(sessionId: string, s: StreamSession, requestId: string, command: BrowserCommand | { ok: false; message: string }, input: Record<string, unknown>, agentId?: string): void {
   if ('ok' in command) return void s.p.write(claudeDenyLine(requestId, command.message) + '\n')
-  const { answer, drop } = browserAsk!(sessionId, command)
-  s.browserAsked.set(requestId, { drop, ...(agentId ? { agentId } : {}) })
+  const { answer, drop, shown } = browserAsk!(sessionId, command)
+  s.browserAsked.set(requestId, { drop, shown, ...(agentId ? { agentId } : {}) })
   const say = (no: string | null) => {
     if (!s.browserAsked.delete(requestId) || sessions.get(sessionId) !== s) return
+    cardOver(s, requestId)
     s.p.write((no === null ? claudeAllowLine(requestId, input) : claudeDenyLine(requestId, no)) + '\n')
   }
   answer.then(say, () => say('The browser tab could not be looked at.'))
+}
+
+/** The session was said to need the person for this card (see streamStillAsks): no longer. */
+function cardOver(s: StreamSession, requestId: string): void {
+  if (s.toldOfCard !== requestId) return
+  s.toldOfCard = undefined
+  if (!s.asked.size) s.p.approvalAnswered()
 }
 
 /** Nobody waits for this one any more. `tell`: it ended with no answer, which Claude Code is told; one it took back is past answering. */
@@ -273,27 +295,34 @@ function dropBrowserAsk(s: StreamSession, requestId: string, tell = false): void
   if (!ask) return
   s.browserAsked.delete(requestId)
   ask.drop()
+  cardOver(s, requestId)
   if (tell) s.p.write(claudeDenyLine(requestId, CLAUDE_NOT_ANSWERED) + '\n')
 }
 
 /**
  * The session's turn ended. If a subagent in the background still asks something, the session needs
- * the person, not "done". Said both when the stream and when its hook tells of the end: they arrive apart.
+ * the person, not "done". Said both when the stream and when its hook tells of the end: they arrive apart;
+ * and once another thing it asked was answered, as the card of a site may still be open.
  */
 export function streamStillAsks(sessionId: string): void {
   const s = sessions.get(sessionId)
   const ask = s && [...s.asked.values()].find((a) => a.agentId)
-  if (ask) s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: ask.agentId })
+  if (ask) return s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: ask.agentId })
+  const card = s && [...s.browserAsked].find(([, a]) => a.agentId && a.shown())
+  if (!card) return
+  s.toldOfCard = card[0]
+  s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: card[1].agentId })
 }
 
-/** Its process ended. What it asked is let go of. */
-export function streamEnded(sessionId: string, p: Terminal): void {
+/** Its process ended, and what it asked is let go of. Returns what it was given and never read, as it had said nothing yet. */
+export function streamEnded(sessionId: string, p: Terminal): GivenMessage[] {
   const s = sessions.get(sessionId)
-  if (s?.p !== p) return
+  if (s?.p !== p) return []
   sessions.delete(sessionId)
   s.tasks.end()
   for (const requestId of [...s.browserAsked.keys()]) dropBrowserAsk(s, requestId)
   releaseSession(sessionId)
+  return s.unheard ?? []
 }
 
 /** The skills and commands a running stream-mode session said it takes (see claudeSessionCommands). */
@@ -337,9 +366,25 @@ export function streamSend(sessionId: string, text: string, attachments: readonl
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
   const shown = images.filter((x): x is string => x !== null)
   if (!body && !shown.length) return false
-  s.p.write(claudeUserMessageLine(body, shown) + '\n')
-  s.input.wrote(body)
+  give(s, { body, pictures: shown })
   return true
+}
+
+function give(s: StreamSession, message: GivenMessage): void {
+  s.p.write(claudeUserMessageLine(message.body, message.pictures) + '\n')
+  s.input.wrote(message.body)
+  s.unheard?.push(message)
+}
+
+const toGiveAgain = new Map<string, readonly GivenMessage[]>()
+
+/**
+ * What a session about to be started again is given as it starts, before anything sent to it since:
+ * what the one before it was given and never read (see streamEnded). None takes it back.
+ */
+export function streamGiveAgain(sessionId: string, messages: readonly GivenMessage[]): void {
+  if (messages.length) toGiveAgain.set(sessionId, messages)
+  else toGiveAgain.delete(sessionId)
 }
 
 /** Whether a message written to it is still to be worked through, its turn not begun yet included. */
