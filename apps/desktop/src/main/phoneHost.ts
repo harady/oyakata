@@ -30,7 +30,7 @@ import { isDraftAgent } from './draftAgent'
 import { isLocalPath } from './pathChecks'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
-import { makePhonePull, phoneNewPull, phonePullWords } from './phoneNewPull'
+import { makePhonePull, phoneCanMakePull, phoneNewPull, phonePullWords } from './phoneNewPull'
 import { phonePush, phonePushArrived, pushFromPhone } from './phonePush'
 import { phoneCommit } from './phoneCommit'
 import { phonePull, phonePullAct, phoneReview } from './phonePull'
@@ -325,7 +325,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       changes: (sessionId, file, phone) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return changesElsewhere(() => sessionById(sessionId), phone, file)
-        return phoneChanges(session?.cwd, file, session?.worktree)
+        return phoneChanges(session?.cwd, file, session?.worktree, (branch) => phoneCanMakePull(session?.cwd, session?.worktree, branch))
       },
       prActivity: (sessionId) => {
         const session = sessionById(sessionId)
