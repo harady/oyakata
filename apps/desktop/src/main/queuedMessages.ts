@@ -129,8 +129,12 @@ function leave(q: Queue): void {
   delete q.page
 }
 
-/** The messages a page keeps for a session now, all of them. */
-export function keepQueued(sessionId: string, page: number, messages: readonly QueuedMessage[], pause?: QueuePause): void {
+/**
+ * The messages a page keeps for a session now, all of them. `quitting`: its agent was stopped as the
+ * app quits, which the page takes for one that failed, and lets go of the first message that waited for
+ * it: that one stays, for the next start.
+ */
+export function keepQueued(sessionId: string, page: number, messages: readonly QueuedMessage[], pause?: QueuePause, quitting = false): void {
   // The page still tells of one it was the last to have, as its agent ends.
   if (removed.has(sessionId)) return
   const q: Queue = queues.get(sessionId) ?? { messages: [], left: [] }
@@ -139,8 +143,9 @@ export function keepQueued(sessionId: string, page: number, messages: readonly Q
     if (!gone(q.page)) return
     leave(q)
   }
+  const first = quitting && !messages.some((m) => m.first) ? q.messages.find((m) => m.first) : undefined
   q.page = page
-  q.messages = messages
+  q.messages = first ? [first, ...messages] : messages
   // What was left before is not taken yet: why it waits still holds.
   if (!q.left.length) q.pause = pause
   queues.set(sessionId, q)

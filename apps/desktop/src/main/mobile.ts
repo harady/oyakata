@@ -30,6 +30,8 @@ import {
   type MobilePullDone,
   type MobileReviewAsk,
   parseMobileReview,
+  parseMobileNewPull,
+  parseNewPullStamp,
   parseMobilePullAsk,
   parseMobilePullNumber,
   mobileDeviceName,
@@ -65,6 +67,10 @@ import {
   type MobileComment,
   type MobileFileAsk,
   type MobileFolder,
+  type MobileNewPullAnswer,
+  type MobileNewPullAsk,
+  type MobileNewPullDone,
+  type MobileNewPullWords,
   type MobilePush,
   type MobilePushArrived,
   type MobilePushResult,
@@ -152,6 +158,12 @@ export interface MobileHooks {
   pushCommits(sessionId: string, stamp: string): Promise<MobilePushResult>
   /** Whether a push whose answer was lost arrived. */
   pushArrived(sessionId: string, stamp: string): Promise<MobilePushArrived>
+  /** The pull request that could be made of a session's branch (see phoneNewPull.ts). */
+  newPull(sessionId: string): Promise<MobileNewPullAnswer>
+  /** Makes it, when it is still what the phone was shown. */
+  makePull(sessionId: string, asked: MobileNewPullAsk): Promise<MobileNewPullDone>
+  /** Its title and description, written by the session's agent for the person to read and change. */
+  pullWords(sessionId: string, stamp: string): Promise<MobileNewPullWords>
   /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). `apart`: its machine is not connected. `phone`: the ID of the one that asks. */
   readFolder(sessionId: string, path: string, phone: string): Promise<MobileFolder | 'apart' | null>
   /** One file of a session's folder, as text or a picture. */
@@ -626,6 +638,19 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const stamp = parsePushStamp(body?.stamp)
     if (typeof asked !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(asked) || (req.method === 'POST' && !stamp)) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, stamp ? await hooks.pushCommits(asked, stamp) : { push: await hooks.push(asked) })
+  }
+  if (req.method === 'GET' && url === '/api/new-pull' && hooks) {
+    const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.newPull(sessionId))
+  }
+  if (req.method === 'POST' && (url === '/api/new-pull' || url === '/api/new-pull-words') && hooks) {
+    const body = (await bodyFrom(device, req, 256 * 1024)) as { session?: unknown; stamp?: unknown } | null
+    const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
+    const words = url === '/api/new-pull-words' ? parseNewPullStamp(body?.stamp) : null
+    const asked = url === '/api/new-pull' ? parseMobileNewPull(body) : null
+    if (!sessionId || (!words && !asked)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, asked ? await hooks.makePull(sessionId, asked) : await hooks.pullWords(sessionId, words!))
   }
   if (req.method === 'GET' && url === '/api/git-push-arrived' && hooks) {
     const query = new URL(req.url ?? '/', 'http://phone').searchParams

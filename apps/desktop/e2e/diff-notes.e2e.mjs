@@ -217,13 +217,20 @@ try {
   const toClaude = join(userData, 'claude.txt')
   check('sent again, to the agent shown, which takes it at once', await until(page, async () => existsSync(toClaude) && readFileSync(toClaude, 'utf8').replace(/\r/g, '\n') === want, 15000))
 
-  // Kept when the page is loaded again (as when a window let go of comes back).
+  // Kept when the page is loaded again (as when a window let go of comes back), one left unfinished too.
+  await diff.locator('.diff-line', { hasText: 'const limit = 10' }).hover()
+  await add(2).click()
+  await row.getByRole('textbox', { name: 'Note' }).fill('Not finished yet')
   await page.reload()
   await page.waitForSelector('.right-side')
   const again = page.locator('.right-side .changes-file', { hasText: 'loader.ts' })
   await again.waitFor({ timeout: 15000 })
   await again.locator('.changes-file-row').click()
-  check('the notes are there again after the page is loaded again', await until(page, async () => (await again.locator('.diff-note').count()) === 2))
+  check('the notes are there again after the page is loaded again', await until(page, async () => (await again.locator('.diff-note:not(.editing)').count()) === 2))
+  const unfinished = again.getByRole('textbox', { name: 'Note' })
+  check('so is the one left unfinished, under its line', await until(page, async () => (await unfinished.inputValue()) === 'Not finished yet') && (await again.locator('.diff-line', { hasText: 'const limit = 10' }).getByRole('textbox', { name: 'Note' }).count()) === 1)
+  check('which does not take the keyboard', !(await unfinished.evaluate((el) => el === document.activeElement)))
+  await unfinished.press('Escape')
 
   // Taken away, all of them.
   await page.locator('.notes-bar').getByRole('button', { name: 'Send again' }).click()

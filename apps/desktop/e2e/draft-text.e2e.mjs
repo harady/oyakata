@@ -1,4 +1,4 @@
-// "Write a draft" in the commit dialog asks the session's own agent, Claude Code or Codex, for the
+// "Generate with AI" in the commit dialog asks the session's own agent, Claude Code or Codex, for the
 // message. Both are stand-ins here: each answers the way its CLI does (Claude Code on its output,
 // Codex in the file it is told to write its last message to) and notes how it was asked.
 import { _electron as electron } from 'playwright-core'
@@ -82,7 +82,7 @@ try {
   const refused = async (agentName) => {
     await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
     await dialog.getByText('notes.txt', { exact: true }).waitFor()
-    await dialog.getByRole('button', { name: 'Write a draft' }).click()
+    await dialog.getByRole('button', { name: 'Generate with AI' }).click()
     const said = await dialog.getByRole('alert').first().innerText({ timeout: 15_000 }).catch(() => '')
     check(`in a folder not trusted yet, ${agentName} is not run for a draft, and why is said`,
       said.includes('This folder is not trusted yet.') && askedFor().length === asksBefore, `${said} ${askedFor().length}`)
@@ -91,7 +91,7 @@ try {
   const draft = async () => {
     await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
     await dialog.getByText('notes.txt', { exact: true }).waitFor()
-    await dialog.getByRole('button', { name: 'Write a draft' }).click()
+    await dialog.getByRole('button', { name: 'Generate with AI' }).click()
     for (const end = Date.now() + 30_000; Date.now() < end && !(await message.inputValue()).startsWith('Draft by'); ) await page.waitForTimeout(50)
     const value = await message.inputValue()
     const alert = dialog.getByRole('alert')
@@ -126,7 +126,7 @@ try {
   await page.locator('.pane .tab-title', { hasText: /^Shell work$/ }).click()
   await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
   await dialog.getByText('notes.txt', { exact: true }).waitFor()
-  check('a session of another kind offers no draft', await dialog.getByRole('button', { name: 'Write a draft' }).count() === 0)
+  check('a session of another kind offers no draft', await dialog.getByRole('button', { name: 'Generate with AI' }).count() === 0)
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   check('nothing was committed', git(['rev-list', '--count', 'HEAD']) === '1')
 } catch (error) {

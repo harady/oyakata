@@ -317,14 +317,18 @@ try {
   check('a changed account is refused and preserves the draft', reads().length === 0 &&
     await pr.getByRole('textbox', { name: 'Pull request title' }).inputValue() === 'Publish selected changes')
   published(committed)
-  await pr.getByRole('button', { name: 'Create pull request', exact: true }).click()
+  const asDraft = pr.getByRole('checkbox', { name: 'Create as draft' })
+  check('it is no draft unless chosen, and then its button says so', !(await asDraft.isChecked()) &&
+    await asDraft.check().then(() => pr.getByRole('button', { name: 'Create draft pull request' }).isVisible()))
+  await capture('draft')
+  await pr.getByRole('button', { name: 'Create draft pull request' }).click()
   await pr.waitFor({ state: 'hidden', timeout: 10_000 }).catch(async (error) => {
     throw new Error(`The pull request form stayed open: ${await pr.getByRole('alert').allTextContents()}`, { cause: error })
   })
   await sidebar.getByRole('status').filter({ hasText: 'Pull request created.' }).waitFor()
   check('the approved title and description reach the stand-in for the exact repo and account', reads().length === 1 &&
     reads()[0].login === 'fixture-author' && reads()[0].repo === 'example/test-app' && reads()[0].head === branch &&
-    reads()[0].title === 'Publish selected changes' && reads()[0].body.includes('\n\nThe second paragraph.'))
+    reads()[0].title === 'Publish selected changes' && reads()[0].draft === true && reads()[0].body.includes('\n\nThe second paragraph.'))
 
   // Pull needs a branch that origin has moved on: it only fast-forwards, and refuses anything else.
   git(repo, ['remote', 'set-url', 'origin', origin])

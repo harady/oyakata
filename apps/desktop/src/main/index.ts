@@ -67,7 +67,7 @@ import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onIt
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
-import { personStopped } from './personStopped'
+import { personStopped, startPersonStopped } from './personStopped'
 import { startWorktreeSetups } from './worktreeSetups'
 import { queuedFile, startQueuedMessages } from './queuedMessages'
 import { taskWatcher } from './pullRequestWatches'
@@ -776,9 +776,11 @@ app.whenReady().then(async () => {
   })
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
-  const sessionsNamed = stateNamingSessions()?.sessions
-  startWorktreeSetups(join(app.getPath('userData'), 'worktree-setups.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed(), sessionsNamed ? new Set(sessionsNamed.map((s) => s.id)) : null)
+  const stateNaming = stateNamingSessions()?.sessions
+  const sessionsNamed = stateNaming ? new Set(stateNaming.map((s) => s.id)) : null
+  startWorktreeSetups(join(app.getPath('userData'), 'worktree-setups.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed(), sessionsNamed)
   onBotRemoved(botWatchesRemoved)
+  startPersonStopped(join(app.getPath('userData'), 'stopped-sessions.json'), sessionsNamed)
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)
