@@ -436,7 +436,8 @@ export function SessionOptionsChips(props: {
             startWithEffort={byKeys && request.which === 'effort'} info={info} />
         )}
       </ChipMenu>
-      {nextTurnLabel && <span className="chip-note" title={t('To use it now, stop this turn.')}>{t('Next turn: {mode}', { mode: nextTurnLabel })}</span>}
+      {/* Cut short in a narrow pane, its words are in its tooltip too. */}
+      {nextTurnLabel && <span className="chip-note" title={`${t('Next turn: {mode}', { mode: nextTurnLabel })}\n${t('To use it now, stop this turn.')}`}>{t('Next turn: {mode}', { mode: nextTurnLabel })}</span>}
       {permissions.length > 0 && (
         <ChipMenu
           className="permission-chip"
@@ -470,7 +471,7 @@ export function SessionOptionsChips(props: {
           )}
         </ChipMenu>
       )}
-      {pendingMode && <span className="chip-note" title={t('To use it now, stop this turn.')}>{t('Next turn: {mode}', { mode: t(pendingMode.label) })}</span>}
+      {pendingMode && <span className="chip-note" title={`${t('Next turn: {mode}', { mode: t(pendingMode.label) })}\n${t('To use it now, stop this turn.')}`}>{t('Next turn: {mode}', { mode: t(pendingMode.label) })}</span>}
       {permissions.length > 0 && nextLabel && (
         <span className="chip-note" title={t('It is never started looser than the mode chosen for it')}>
           {t('Next start: {mode}', { mode: nextLabel })}

@@ -178,7 +178,8 @@ try {
   check('and beside it, what the next turn takes', (await notes()).some((n) => /^Next turn: Quick Model · High · Fast$/i.test(n)), JSON.stringify(await notes()))
   await captureWindow(app, join(shotsDir, 'codex-next-turn-chip.png'))
   const note = page.locator('.pane .chip-note', { hasText: 'Next turn: Quick Model' })
-  check('pointing at it says how to use it now', (await note.getAttribute('title')) === 'To use it now, stop this turn.', String(await note.getAttribute('title')))
+  // Its words too: cut short in a narrow pane, they are read there.
+  check('pointing at it says it whole, and how to use it now', /^Next turn: Quick Model · High · Fast\nTo use it now, stop this turn\.$/i.test(await note.getAttribute('title') ?? ''), String(await note.getAttribute('title')))
   menu = await open()
   check('and the menu says a change is used from the next turn', (await menu.locator('.menu-note').allInnerTexts()).includes('Used from its next turn.'), JSON.stringify(await menu.locator('.menu-note').allInnerTexts()))
   await page.keyboard.press('Escape')
