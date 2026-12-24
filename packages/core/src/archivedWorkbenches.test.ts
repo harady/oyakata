@@ -165,6 +165,20 @@ test('two windows putting away one each lose neither', () => {
   assert.deepEqual(both.workbenches.map((w) => w.id), ['wb_main'])
 })
 
+test('one put away while another window restores or removes the only other one is kept, in either order', () => {
+  const start2 = start()
+  start2.workbenches[2] = { ...start2.workbenches[2]!, layout: pane('p9', ['other']) }
+  const base = archiveWorkbench(start2, 'wb_sale', undefined, 100)
+  const put = diffState(base, archiveWorkbench(base, 'wb_shop', undefined, 101))!
+  for (const next of [restoreWorkbench(base, 'wb_sale', 102), forgetArchivedWorkbench(base, 'wb_sale')]) {
+    const gone = diffState(base, next)!
+    for (const [first, second] of [[put, gone], [gone, put]] as const) {
+      const both = reread(applyStatePatch(applyStatePatch(base, first), second))
+      assert.deepEqual(both.archivedWorkbenches?.map((w) => w.id), ['wb_shop'])
+    }
+  }
+})
+
 test('a damaged save keeps what can be read, and what a newer version added', () => {
   const put = archiveWorkbench(start(), 'wb_sale', undefined, 100)
   const [kept] = put.archivedWorkbenches!

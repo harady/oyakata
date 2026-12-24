@@ -35,6 +35,8 @@ import {
   setProjectMuted,
   shelfAsListed,
   archivedJobs,
+  botConversationIds,
+  shapedSessions,
   archiveProject,
   shelfKeysOf,
   unarchiveProject,
@@ -225,6 +227,8 @@ function SidebarLists(props: {
   /** Puts a workbench away whole; brings it back as it was; deletes it from the archive with its sessions. */
   onArchiveWorkbench: (id: string) => void
   onRestoreWorkbench: (id: string) => void
+  /** Makes a new workbench with the panes, folders and agents of this one. */
+  onWorkbenchLike: (id: string) => void
   onRemoveArchivedWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (ids: readonly string[]) => void
@@ -1618,6 +1622,7 @@ function SidebarLists(props: {
           elsewhere={props.elsewhere.has(menuWorkbench.id)}
           canRemove={props.state.workbenches.length > 1}
           asleep={menuWorkbench.asleep === true}
+          onSameShape={shapedSessions(props.state, menuWorkbench.id, botConversationIds(props.bots)).length ? () => props.onWorkbenchLike(menuWorkbench.id) : undefined}
           archive={typeof archiveOf === 'number' ? { sessions: archiveOf, run: () => props.onArchiveWorkbench(menuWorkbench.id) } : undefined}
           onSleep={() => {
             const ids = sessionsToSleep(props.state, menuWorkbench.id)

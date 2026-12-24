@@ -123,7 +123,8 @@ process.stdin.on('data', async (d) => {
       // With no model named, the default one, as Claude Code does.
       if (m.request?.subtype === 'set_model') model = typeof m.request.model === 'string' ? m.request.model : 'stand-in'
       if (m.request?.subtype === 'set_permission_mode' && typeof m.request.mode === 'string') mode = m.request.mode
-      send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+      // The answer to a change of model names the one it runs now, as Claude Code's does.
+      send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request?.subtype === 'set_model' ? { model } : {} } })
     }
     if (m.type !== 'user') continue
     const text = (m.message.content ?? []).map((c) => c.text ?? '').join('')
@@ -320,7 +321,8 @@ async function walk({ steps: given, seed, until }) {
    * Whether a chat's chips say what it runs with: until its agent has said, they say they are
    * checking. A chat not started shows what was chosen, with no "…", so its agent must run too.
    */
-  const settled = (chip) => !chip.endsWith('…')
+  // Until it has named its model, one with none chosen shows "Default model".
+  const settled = (chip) => !chip.endsWith('…') && !chip.startsWith('Default model')
   const agentsRunning = () => new Set(running().filter(Boolean).map((agent) => agent.session))
   /** Quits and opens again, then says what did not come back as it was, and how many chats it compared. */
   const restartAndCompare = async () => {
