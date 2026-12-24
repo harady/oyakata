@@ -1,15 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 // @ts-expect-error The checks' scripts are plain JavaScript.
-import { completeRounds, difference, judge, ORDERS, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
+import { completeRounds, difference, judge, ORDERS, perComputer, reportLines, ROUNDS } from '../e2e/perf-growing-report.mjs'
 
-type Round = Record<'previous' | 'again' | 'candidate' | 'fixed', number>
-/** Rounds that swing by a few percent around `level`, evenly to both sides. */
-const rounds = (level: Partial<Round> = {}, count = 32): Round[] =>
-  Array.from({ length: count }, (_, i) => {
-    const swing = (at: number) => 1 + ((i >> at) % 2 ? 0.05 : -0.05)
+type Round = Record<'previous' | 'again' | 'candidate' | 'fixed', number> & { computer: number }
+/** Rounds of computers, four each, that swing by a few percent around `level`, evenly to both sides. */
+const rounds = (level: Partial<Round> = {}, computers = 8): Round[] =>
+  Array.from({ length: computers * ROUNDS }, (_, i) => {
+    const computer = Math.floor(i / ROUNDS)
+    // As much from one computer to the next as from round to round.
+    const swing = (at: number) => 1 + ((computer >> at % 3) % 2 ? 0.015 : -0.015) + ((i >> at % 2) % 2 ? 0.015 : -0.015)
     const { previous = 4, again = 4, candidate = 4, fixed = 4 } = level
-    return { previous: previous * swing(0), again: again * swing(1), candidate: candidate * swing(2), fixed: fixed * swing(3) }
+    return { computer, previous: previous * swing(0), again: again * swing(1), candidate: candidate * swing(2), fixed: fixed * swing(3) }
   })
 const readings = (computers: number) =>
   Array.from({ length: computers }, (_, computer) => ORDERS.flatMap((order: string[], round: number) => order.map((name) => ({ computer, round, name, cpu: 4 })))).flat()
@@ -29,6 +31,17 @@ test('the range is that of Student’s t over the differences within each round'
   near(change, 0.2)
   near(low, 0.2 - 0.1963)
   near(high, 0.2 + 0.1963)
+})
+
+test('the rounds of a computer count as one reading, their average', () => {
+  // What a computer does in all its rounds is seen once: four rounds alike make the range no narrower.
+  const changes = [0, 0.05, -0.05, 0.1]
+  const all = changes.flatMap((change, computer) => Array.from({ length: ROUNDS }, () => ({ computer, previous: 4, again: 4, fixed: 4, candidate: 4 * Math.exp(change) })))
+  const own = perComputer(all)
+  assert.equal(own.length, 4)
+  own.forEach((computer: Round, i: number) => assert.ok(Math.abs(Math.log(computer.candidate / 4) - changes[i]!) < 1e-9))
+  assert.deepEqual(judge(all).sinceFixed, difference(own, ['fixed'], ['candidate']))
+  assert.ok(judge(all).sinceFixed.low < difference(all, ['fixed'], ['candidate']).low)
 })
 
 test('no growth is found where versions differ by chance', () => {
