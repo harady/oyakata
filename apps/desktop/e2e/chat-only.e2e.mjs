@@ -776,10 +776,6 @@ await page.evaluate(() => {
   await box.fill('and back')
   await box.press('Enter')
   check('and the one that answers next, when it is back to the first', await until(async () => /claude-stand-in/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
-  // Loaded again (View → Reload), the page is told nothing new by the chat till its next reply: it asks the app what it said.
-  await page.reload()
-  await page.locator('.pane .model-chip').waitFor({ timeout: 30_000 })
-  check('loaded again, the chip names the model it runs still', await until(async () => /claude-stand-in/.test(await page.locator('.pane .model-chip').innerText())), await page.locator('.pane .model-chip').innerText())
 
   // Its tab's menu: no terminal view to switch to, a way to continue in one instead.
   await page.locator('.pane .tab, .pane .pane-title').first().click({ button: 'right' })
@@ -1110,6 +1106,11 @@ await page.evaluate(() => {
   check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacted.png') })
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+  // Loaded again (View → Reload), the page is told nothing new by the chat till its next reply: it
+  // asks the app what the chat said of itself, its context among it.
+  await page.reload()
+  await contextChip.waitFor({ timeout: 30_000 }).catch(() => {})
+  check('loaded again, its context ring shows what it showed', await until(async () => (await contextChip.innerText()).trim() === '4%'), await contextChip.innerText().catch(() => 'none'))
 
   // One that begins by itself, in the middle of a turn: said while its hooks say it goes on.
   await box.fill('long work')
