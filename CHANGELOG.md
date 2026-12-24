@@ -7,7 +7,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 ## [0.3.2] - 2026-12-24
 
 ### Fixed
-- On a Mac without Git, the macOS window that offers to install the command line developer tools does not open by itself. Oyakata leaves the `git` that macOS puts in place of a real one alone, and says that Git was not found.
+- On a Mac without Git, the macOS window that offers to install the command line developer tools does not open by itself. Oyakata leaves the `git` that macOS puts in place of a real one alone, and says that Git was not found. Codex runs `git` itself, with or without Oyakata, so the window can still open when you use Codex in a Git repository on such a Mac.
 
 ## [0.3.1] - 2026-12-24
 
