@@ -42,6 +42,7 @@ const userData = tempFolder()
 const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 const log = join(userData, 'started.json')
+const modeFile = join(userData, 'mode.txt')
 const config = join(userData, 'claude-config')
 const folder = join(config, 'projects', 'work')
 mkdirSync(folder, { recursive: true })
@@ -50,7 +51,7 @@ writeFileSync(join(folder, `${conversation}.jsonl`), JSON.stringify({ type: 'use
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
-  `import { writeFileSync } from 'node:fs'
+  `import { readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 if (args[0] === '--version') {
   console.log('2.1.333 (Claude Code)')
@@ -61,6 +62,13 @@ if (!args.includes('-p')) {
   process.exit(0)
 }
 writeFileSync(${JSON.stringify(log)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
+// Says the permission mode it runs in, when the check changes it.
+let mode = ''
+setInterval(() => {
+  let now = ''
+  try { now = readFileSync(${JSON.stringify(modeFile)}, 'utf8') } catch {}
+  if (now !== mode) console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: '${conversation}', model: 'claude-sample', permissionMode: (mode = now) }))
+}, 100)
 process.stdin.resume()
 `,
 )
@@ -88,6 +96,7 @@ writeFileSync(join(leftover, 'page-1.png'), 'old')
 
 // A page to work on, and a record of what its form was sent.
 const heard = []
+const visited = []
 let neverAsked = 0
 const site = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
@@ -98,6 +107,18 @@ const site = createServer((req, res) => {
   }
   if (url.pathname === '/pay') {
     return res.end('<title>Pay</title><input name="street" placeholder="Street" autocomplete="shipping street-address"><input id="card" placeholder="Card number" value="4000 0000" autocomplete="section-a billing CC-Number"><input id="csc" placeholder="Security code" autocomplete="cc-csc"><select id="month" aria-label="Month" autocomplete="cc-exp-month"><option>01</option><option>02</option></select><input id="code" placeholder="Code" autocomplete="one-time-code"><input id="shown" placeholder="Shown password" autocomplete="current-password">')
+  }
+  // Sites with names of their own, all served here (see --host-resolver-rules below).
+  const host = (req.headers.host ?? '').split(':')[0]
+  if (host.endsWith('.example.com')) {
+    visited.push(host + url.pathname)
+    if (url.pathname === '/away') {
+      res.statusCode = 302
+      res.setHeader('location', 'http://shop.example.com/')
+      return res.end()
+    }
+    if (host === 'shop.example.com') res.setHeader('set-cookie', 'signed-in=yes; max-age=3600')
+    return res.end(`<title>${host}</title><p>Words of ${host}${url.pathname}</p><a href="http://shop.example.com/">To the shop</a><a href="/two">Second page</a><input placeholder="Note"><button onclick="fetch('/bought')">Buy it</button>`)
   }
   if (url.pathname === '/draft') return res.end("<title>Draft</title><p>Half written</p><script>addEventListener('beforeunload', (e) => e.preventDefault())</script>")
   // Never answered: a load of it does not end.
@@ -116,7 +137,7 @@ const address = `http://127.0.0.1:${site.address().port}/`
 const pathKey = Object.keys(process.env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
 const app = await electron.launch({
   executablePath: electronPath,
-  args: [...rootArgs, appDir],
+  args: [...rootArgs, `--host-resolver-rules=MAP *.example.com:80 127.0.0.1:${site.address().port}`, appDir],
   env: {
     ...process.env,
     CLAUDE_CONFIG_DIR: config,
@@ -285,6 +306,96 @@ try {
   const path = String(shot.message).match(/(?:[A-Za-z]:)?[^\s"'`]*agent-browser[\\/][^\s"'`]+\.png/)?.[0]
   check('a picture is saved and its path given', shot.ok === true && !!path && existsSync(path), JSON.stringify(shot))
   check('it is a PNG', !!path && readFileSync(path).subarray(1, 4).toString() === 'PNG')
+
+  // Each site of its own is asked for.
+  const press = (name) => card.getByRole('button', { name, exact: true }).click()
+  const shows = (...words) => until(async () => (await card.count()) === 1 && words.every((w) => cardText.includes(w)) || (cardText = await card.innerText().catch(() => ''), false), 10000)
+  let cardText = ''
+  const quiet = async (work) => {
+    const got = await Promise.race([work, new Promise((r) => setTimeout(r, 8000, null))])
+    return got ?? { ok: false, message: 'waits for a card' }
+  }
+  const docs = 'http://docs.example.com/'
+  const first = call('open', docs)
+  check('the card names the site', await shows('asks to use http://docs.example.com', 'Allow once'), cardText)
+  check('a site with no cookies is not said to have some', !cardText.includes('cookies'), cardText)
+  check('nothing was asked of the site before the answer', visited.length === 0, JSON.stringify(visited))
+  await press('Decline')
+  const no = await first
+  check('a site declined is not opened', no.ok === false && visited.length === 0, JSON.stringify([no, visited]))
+  const [one, two] = [call('open', docs), call('open', `${docs}two`)]
+  await shows('docs.example.com')
+  await press('Decline')
+  check('calls made together are declined together', (await quiet(one)).ok === false && (await quiet(two)).ok === false && (await card.count()) === 0)
+
+  const chat = call('open', docs)
+  await shows('docs.example.com')
+  await press('Allow in this chat')
+  check('an allowed site opens', (await chat).ok === true)
+  const read = await quiet(call('snapshot'))
+  check('and is read without another question', read.ok && read.message.includes('Words of docs.example.com'), read.message)
+  const item = async (label) => Number((await quiet(call('snapshot'))).message.match(new RegExp(`\\[(\\d+)\\] [^\\n]*"${label}"`))?.[1])
+  check('a page of the same site needs no question', (await quiet(call('click', String(await item('Second page'))))).ok === true && (await quiet(call('snapshot'))).message.includes('docs.example.com/two'))
+
+  const shopWords = 'Words of shop.example.com'
+  check('a link to another site may be pressed', (await quiet(call('click', String(await item('To the shop'))))).ok === true)
+  const across = call('snapshot')
+  check('but that site is asked for before it is read, with where the tab came from and its cookies', await shows('shop.example.com', 'came here from http://docs.example.com', 'cookies of this site'), cardText)
+  await press('Decline')
+  const kept = await across
+  check('declined, nothing of the page is told', kept.ok === false && !kept.message.includes(shopWords), kept.message)
+  for (const [name, ...args] of [['pressing', 'click', '3'], ['typing', 'type', '3', 'x'], ['a picture', 'screenshot']]) {
+    const tried = call(...args)
+    check(`${name} asks for it too`, await shows('shop.example.com'), cardText)
+    await press('Decline')
+    check(`${name} is refused with it`, (await tried).ok === false)
+  }
+
+  const led = await quiet(call('open', `${docs}away`))
+  check('a redirect to another site is told by its name only', led.ok === true && /led to another site: http:\/\/shop\.example\.com\./.test(led.message), led.message)
+  // The tab goes on while the card is open: what was allowed is not taken for where it is now.
+  const moved = call('snapshot')
+  await shows('shop.example.com')
+  await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview').loadURL('http://news.example.com/'))
+  await press('Allow once')
+  check('a page that went on while the card was open is asked for by its own site', await shows('news.example.com'), cardText)
+  await press('Decline')
+  check('and not read', !(await moved).message.includes('Words of'))
+
+  const once = call('open', 'http://shop.example.com/')
+  await shows('shop.example.com')
+  await press('Allow once')
+  check('"Allow once" opens the page', (await once).ok === true)
+  check('and lets it be read more than once', (await quiet(call('snapshot'))).message.includes(shopWords) && (await quiet(call('screenshot'))).ok === true)
+  const more = call('open', 'http://shop.example.com/two')
+  check('the next page of the site is asked for again', await shows('shop.example.com') && !cardText.includes('came here'), cardText)
+  await press('Decline')
+  await more
+  check('the page there stays allowed', (await quiet(call('snapshot'))).message.includes(shopWords))
+  await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview').reload())
+  await new Promise((r) => setTimeout(r, 1500))
+  const reloaded = call('snapshot')
+  check('until it is loaded again', await shows('shop.example.com'), cardText)
+  await press('Decline')
+  await reloaded
+
+  await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview').loadURL('data:text/html,<p>Words of nobody</p>').catch(() => {}))
+  const none = await quiet(call('snapshot'))
+  check('a page that is no web site is refused, with no card', none.ok === false && !none.message.includes('Words of') && (await card.count()) === 0, none.message)
+
+  // With full access: once for the tab, then any site.
+  writeFileSync(modeFile, 'bypassPermissions')
+  await new Promise((r) => setTimeout(r, 1500))
+  const full = call('open', 'http://news.example.com/')
+  check('with full access the card is for any site', await shows('on any site without asking') && !cardText.includes('Allow once'), cardText)
+  await press('Allow in this chat')
+  check('and no site is asked for after it', (await full).ok === true && (await quiet(call('snapshot'))).message.includes('news.example.com') && (await quiet(call('open', 'http://shop.example.com/'))).ok === true)
+  writeFileSync(modeFile, 'default')
+  await new Promise((r) => setTimeout(r, 1500))
+  const back = call('snapshot')
+  check('out of full access, sites are asked for again', await shows('shop.example.com', 'Allow once'), cardText)
+  await press('Decline')
+  await back
 } finally {
   site.close()
   await closeApp(app)

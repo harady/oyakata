@@ -58,13 +58,26 @@ export function parseBrowserCommand(verb: string | undefined, rest: readonly str
   return bad(`unknown browser command "${verb ?? ''}"`)
 }
 
-/** The card that asks the person to let a session's agent use a browser tab, once for the session. */
+/**
+ * The card that asks the person to let a session's agent use a site in its browser tab, or, where the
+ * agent runs with full access, to use the tab at all (`anySite`: it is not asked again for a site).
+ */
 export interface BrowserAccessRequest {
   id: string
   sessionId: string
+  /** The site it asks for (see browserSite.ts); none with `anySite`. */
+  site?: { name: string; local: boolean }
+  anySite?: true
+  /** The site the tab was on before, when a link or a redirect led here. */
+  from?: string
+  /** The browser holds cookies of the site: the person may be signed in there. */
+  cookies?: true
   /** The time the card waits for an answer. */
   expiresAt: number
 }
+
+/** The person's answer: for as long as the session runs, for the page the tab is on or is to open, or not. */
+export type BrowserAccessAnswer = 'chat' | 'once' | 'decline'
 
 /** How long the card waits for the person. */
 export const BROWSER_ACCESS_WAIT_MS = 10 * 60_000

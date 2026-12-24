@@ -760,7 +760,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('secret:pending', () => pendingSecrets())
   ipcMain.handle('secret:answer', (_e, id: unknown, value: unknown) => answerSecret(id, value))
   ipcMain.handle('browser-access:pending', () => pendingBrowserAccess())
-  ipcMain.handle('browser-access:answer', (_e, id: unknown, allow: unknown) => answerBrowserAccess(id, allow))
+  ipcMain.handle('browser-access:answer', (_e, id: unknown, answer: unknown) => answerBrowserAccess(id, answer))
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
   ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId, { hooksOnly: true }))

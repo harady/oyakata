@@ -68,6 +68,8 @@ interface StreamSession {
    * with each message, not before the first), and each one an answer or the chip puts it in.
    */
   tellPermission: (permission: string) => void
+  /** The mode last told so. */
+  permission?: string
   /** Who waits for the answer to a request of the app's own, by its id. */
   waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
   /** The chat's approval for each thing it asked and still waits for, by its request. */
@@ -81,6 +83,11 @@ const SIZE_WAIT_MS = 2000
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
 const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands'])
+
+/** The permission mode a running stream-mode session is in now; undefined until it says. */
+export function streamPermission(sessionId: string): string | undefined {
+  return sessions.get(sessionId)?.permission
+}
 
 export function isStreamSession(sessionId: string): boolean {
   return sessions.has(sessionId)
@@ -101,7 +108,10 @@ export function streamStarted(
   sessions.get(sessionId)?.tasks.end()
   const tasks = new ClaudeTasks((line) => p.write(line), (list) => page('stream:tasks', sessionId, list))
   tasks.setVendorSession(vendorSessionId)
-  const tellPermission = (permission: string) => page('agent:info', sessionId, { permission })
+  const tellPermission = (permission: string) => {
+    s.permission = permission
+    page('agent:info', sessionId, { permission })
+  }
   const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, input: new ClaudeInput(), commands: [], tellPermission, waiting: new Map(), asked: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
