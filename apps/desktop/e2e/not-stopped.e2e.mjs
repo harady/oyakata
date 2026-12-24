@@ -156,7 +156,8 @@ try {
   check('the Resource manager lists both still', (await rows.count()) === 2 && (await rows.allInnerTexts()).join().includes('"Goes" has not stopped yet'), (await rows.allInnerTexts()).join())
 
   await quit(app)
-  app = await launch(now, true)
+  // Quit at the end, it takes its host with it.
+  app = await launch(now, false)
   page = app.page
   check('the app opened again tells of them', await until(async () => (await said(page)).startsWith('2 sessions have not stopped yet'), 40_000), await said(page))
   check('they are the same programs', alive(ends) && alive(goes), `${ends} ${alive(ends)}, ${goes} ${alive(goes)}`)
