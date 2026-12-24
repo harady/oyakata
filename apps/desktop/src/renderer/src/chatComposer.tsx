@@ -68,7 +68,7 @@ import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'
 import { McpPanel } from './mcpPanel'
-import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, type SideQuestionRequest } from './sideQuestion'
+import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, sideQuestionText, sideQuote, sideTextMax, type SideAsked, type SideQuestionRequest } from './sideQuestion'
 import { changeHeld, heldOf, keepWhileChanging, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
 import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows } from './queuedMessageRows'
@@ -127,6 +127,9 @@ function onFirstLine(box: HTMLTextAreaElement): boolean {
   copy.remove()
   return first
 }
+
+/** What a quote's one line shows of it. */
+const firstLine = (quote: string) => quote.split('\n').find((line) => line.trim())
 
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
@@ -257,6 +260,10 @@ export function Composer(props: {
   const [mcpOpen, setMcpOpen] = useState(false)
   const [sideOpen, setSideOpen] = useState(false)
   const [sideText, setSideText] = useState('')
+  /** The part of a reply the question is about, shown in a line over its box. */
+  const [quoted, setQuoted] = useState('')
+  /** What is being asked now. */
+  const [sideAsked, setSideAsked] = useState<SideAsked>()
   const [sideReply, setSideReply] = useState<CodexSideReply>()
   const [sideError, setSideError] = useState<string>()
   /** The command typed that this agent has not got: it was not sent, and the words stay in the box. */
@@ -270,11 +277,12 @@ export function Composer(props: {
   }, [session.id])
   // The answers given so far, to step back through (kept while the chat is shown, and when the frame
   // is closed and opened again), and which of them is shown (none: the latest).
-  const [sideHistory, setSideHistory] = useState<{ question: string; answer: string }[]>([])
+  const [sideHistory, setSideHistory] = useState<(SideAsked & { answer: string })[]>([])
   const [sideBack, setSideBack] = useState<number | null>(null)
   useEffect(() => {
     setSideOpen(false)
     setSideText('')
+    setQuoted('')
     setSideReply(undefined)
     setSidePending(false)
     setSideHistory([])
@@ -295,7 +303,7 @@ export function Composer(props: {
       }
       setSideError(undefined)
       setSideOpen(true)
-      if (quote) setSideText(formatChatQuote(quote))
+      if (quote) setQuoted(sideQuote(quote))
       setSideBack(null)
       requestAnimationFrame(() => sideBox.current?.focus())
     }
@@ -303,17 +311,19 @@ export function Composer(props: {
     return () => window.removeEventListener(SIDE_QUESTION_EVENT, open)
   }, [session.id])
   const sideBox = useRef<HTMLTextAreaElement>(null)
+  useHalfPane(sideBox, sideOpen)
 
-  const askSide = async (question: string) => {
-    if (!askCodexSideQuestion || !question.trim() || sideRequest.current) return
+  const askSide = async (asked: SideAsked) => {
+    if (!askCodexSideQuestion || !asked.text.trim() || sideRequest.current) return
     const id = crypto.randomUUID()
     sideRequest.current = id
     setSideReply(undefined)
     setSideBack(null)
     setSidePending(true)
+    setSideAsked(asked)
     let reply: CodexSideReply
     try {
-      reply = await askCodexSideQuestion(session, id, question)
+      reply = await askCodexSideQuestion(session, id, sideQuestionText(asked))
     } catch {
       reply = { ok: false, error: 'failed' }
     }
@@ -321,19 +331,33 @@ export function Composer(props: {
     sideRequest.current = null
     setSidePending(false)
     setSideReply(reply)
-    if (reply.ok) setSideHistory((now) => [...now, { question, answer: reply.answer }].slice(-SIDE_HISTORY_MAX))
+    if (reply.ok) return setSideHistory((now) => [...now, { ...asked, answer: reply.answer }].slice(-SIDE_HISTORY_MAX))
+    // Not answered: what was asked goes back in the box, to ask again, unless something else is typed there by now.
+    if (sideBox.current?.value) return
+    setSideText(asked.text)
+    setQuoted((now) => now || asked.quote)
+  }
+  /** Asks what is typed in the frame's box, which is then empty for the next question. */
+  const askTyped = () => {
+    if (!sideText.trim() || sideRequest.current) return
+    setSideText('')
+    setQuoted('')
+    void askSide({ quote: quoted, text: sideText })
   }
   const closeSide = () => {
     cancelSide()
     setSideOpen(false)
     setSideText('')
+    setQuoted('')
     setSideReply(undefined)
     setSidePending(false)
     setSideBack(null)
     ref.current?.focus()
   }
   // The answer shown: one stepped back to, or the one just given.
-  const sidePast = sideBack !== null ? sideHistory[sideBack] : undefined
+  const sideShown = sideBack !== null ? sideHistory[sideBack] : sideReply?.ok ? sideHistory[sideHistory.length - 1] : undefined
+  /** The question over it, or over the wait for its answer. */
+  const sideHeading = sideShown ?? (sidePending ? sideAsked : undefined)
   const sideShownAt = sideBack ?? (sideReply?.ok ? sideHistory.length - 1 : sideHistory.length)
   const stepSide = (delta: -1 | 1) => {
     const to = sideShownAt + delta
@@ -610,10 +634,9 @@ export function Composer(props: {
       if (sideRequest.current) return false
       const question = codexSideDraft[1]?.trim() ?? ''
       setSideOpen(true)
-      setSideText(question)
       setSideReply(undefined)
       setText('')
-      if (question) void askSide(question)
+      if (question) void askSide({ quote: '', text: question })
       return false
     }
     if (claudeSideDraft && !props.onShowTerminal) {
@@ -1171,42 +1194,52 @@ export function Composer(props: {
             <button type="button" className="mini" aria-label={t('Close side chat')} title={t('Close side chat')} onClick={closeSide}>×</button>
           </header>
           <ApiKeyNote text={sideText} onChange={(value) => { setSideText(value); sideBox.current?.focus() }} />
-          <form onSubmit={(event) => { event.preventDefault(); void askSide(sideText) }}>
+          <form className="side-box" onSubmit={(event) => { event.preventDefault(); askTyped() }}>
+            {quoted && (
+              <div className="composer-note composer-reply" role="group" aria-label={t('Quoted text')}>
+                <span className="composer-reply-words" title={quoted}>
+                  <b>{t('Quoted text')}</b> <span dir="auto">{firstLine(quoted)}</span>
+                </span>
+                <button type="button" aria-label={t('Remove quote')} title={t('Remove quote')} onClick={() => { setQuoted(''); sideBox.current?.focus() }}>×</button>
+              </div>
+            )}
             <textarea
               ref={sideBox}
+              dir="auto"
               aria-label={t('Ask a side question')}
               placeholder={t('Ask a side question')}
               autoFocus
-              rows={2}
-              maxLength={8000}
+              rows={1}
+              maxLength={sideTextMax(quoted)}
               value={sideText}
-              disabled={sidePending}
               onChange={(event) => setSideText(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return
                 if (modifierSends && !(event.ctrlKey || event.metaKey)) return
                 event.preventDefault()
-                void askSide(sideText)
+                askTyped()
               }}
             />
-            <button type="submit" className="primary" disabled={sidePending || !sideText.trim()}>{t('Ask')}</button>
+            <button type="submit" className="primary send" aria-label={t('Ask')} title={t('Ask')} disabled={sidePending || !sideText.trim()}>↑</button>
           </form>
-          {sidePending && <p role="status">{t('Answering in side chat…')}</p>}
-          {sidePast && <p className="side-asked">{sidePast.question}</p>}
-          {(sidePast || sideReply?.ok) && (() => {
-            const shown = sidePast ?? sideHistory[sideHistory.length - 1]
-            if (!shown) return null
-            return (
+          <div className="side-answer">
+            {sideHeading && (
+              <div className="side-asked">
+                {sideHeading.quote && <p className="side-asked-quote" title={sideHeading.quote} dir="auto">{firstLine(sideHeading.quote)}</p>}
+                <p dir="auto">{sideHeading.text}</p>
+              </div>
+            )}
+            {sideShown && (
               <>
-                <MessageText text={shown.answer} />
+                <MessageText text={sideShown.answer} />
                 <div className="side-actions">
-                  <CopyTextButton label="Copy answer" read={() => shown.answer} />
+                  <CopyTextButton label="Copy answer" read={() => sideShown.answer} />
                   <button
                     type="button"
                     className="mini"
                     title={t('Put the question and its answer in the message box, to read over and send')}
                     onClick={() => {
-                      props.addQuote.current?.(formatChatQuote(`${shown.question}\n\n${shown.answer}`))
+                      props.addQuote.current?.(formatChatQuote(`${sideQuestionText(sideShown)}\n\n${sideShown.answer}`))
                       closeSide()
                     }}
                   >
@@ -1214,16 +1247,17 @@ export function Composer(props: {
                   </button>
                 </div>
               </>
-            )
-          })()}
-          {sideReply && !sideReply.ok && (
+            )}
+            {sidePending && <p role="status">{t('Answering in side chat…')}</p>}
+            {sideReply && !sideReply.ok && (
             <p role="alert">{t(sideReply.error === 'not-ready'
               ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
               : sideReply.error === 'untrusted' ? 'This folder is not trusted yet. Start a chat in it and trust it first.'
               : sideReply.error === 'apart' ? 'Not connected to {machine}. Open or restart a session there to connect.'
               : sideReply.error === 'stopped' ? 'The side chat stopped.'
                 : 'Could not answer in side chat.', { machine: parsePlace(session.cwd)?.machine?.name ?? '' })}</p>
-          )}
+            )}
+          </div>
         </section>
       )}
       <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
@@ -1232,7 +1266,7 @@ export function Composer(props: {
         {reply && (
           <div className="composer-note composer-reply" role="group" aria-label={t('Replying to your message')}>
             <span className="composer-reply-words" title={reply}>
-              <b>{t('Replying to your message')}</b> <span dir="auto">{reply.split('\n').find((line) => line.trim())}</span>
+              <b>{t('Replying to your message')}</b> <span dir="auto">{firstLine(reply)}</span>
             </span>
             <button type="button" disabled={replyLocked} aria-label={t('Cancel reply')} title={t('Cancel reply')} onClick={() => { setReply(''); ref.current?.focus() }}>×</button>
           </div>
