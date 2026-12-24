@@ -111,8 +111,8 @@ try {
   page = await app.firstWindow({ timeout: 20_000 })
   await page.locator('.sidebar').waitFor({ timeout: 20_000 })
   const now = () => page.locator('.pane').evaluateAll((all) => all.map((pane) => ['Agent', 'Folder'].map((name) => pane.querySelector(`[role="radiogroup"][aria-label="${name}"] [aria-checked="true"]`)?.textContent ?? '')))
-  const kept = (all) => all.length === 3 && all[0][0].includes('Claude') && all[0][1].includes('shop-app') && all[1].join('') === '' && all[2][0].includes('Shell') && all[2][1].includes('shop-logs')
-  check('started again, its pages are there as chosen, without the one closed', await until(async () => kept(await now())), JSON.stringify(await now()))
+  const kept = (all) => all.length === 2 && all[0][0].includes('Claude') && all[0][1].includes('shop-app') && all[1][0].includes('Shell') && all[1][1].includes('shop-logs')
+  check('started again, its pages are there as chosen, without the one closed (its pane went with it)', await until(async () => kept(await now())), JSON.stringify(await now()))
   check('and a New session page opened otherwise is not', await until(() => saved().sessions.filter((s) => s.draft).length === 2 && !saved().workbenches.find((w) => w.id === 'wb_main').layout.sessionId), JSON.stringify(saved()))
 } catch (error) {
   check('the check ran to its end', false, String(error?.stack ?? error))
