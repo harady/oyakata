@@ -19,6 +19,7 @@ import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermiss
 import type { AgentHookEvent } from './status.ts'
 import type { LaunchOptions } from './launch.ts'
 import { codexToolSummary } from './codexChat.ts'
+import { isRecord, num, recordOfLine, str } from './records.ts'
 
 type RpcId = number | string
 
@@ -89,9 +90,6 @@ export const CODEX_OVERLONG_LINE = '\u0000codex-overlong-line'
 // Keep at most one small snapshot of the turn, even when a large rewrite is reported.
 const MAX_TURN_DIFF = 512 * 1024
 const DETAIL_LIMIT = 4000
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
 const rpcId = (v: unknown): RpcId | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.length <= 200 ? v : undefined)
 
 const APPROVALS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'execCommandApproval', 'applyPatchApproval'])
@@ -113,13 +111,8 @@ function needsSignIn(error: Record<string, unknown>): boolean {
 export function parseCodexServerLine(line: string): CodexServerEvent[] {
   if (!line) return []
   if (line === CODEX_OVERLONG_LINE || line.length > MAX_LINE) return [{ kind: 'line-too-large' }]
-  let o: unknown
-  try {
-    o = JSON.parse(line)
-  } catch {
-    return []
-  }
-  if (!isRecord(o)) return []
+  const o = recordOfLine(line)
+  if (!o) return []
   const method = str(o.method)
   const id = rpcId(o.id)
   if (!method) {

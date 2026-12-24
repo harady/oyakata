@@ -23,6 +23,7 @@
 .file-tree-dialog .hint { overflow-wrap: anywhere; }
 .file-tree-form { display: flex; gap: 8px; margin-bottom: 10px; }
 .file-tree-form input { flex: 1; min-width: 0; }
+.file-tree-form button { flex-shrink: 0; white-space: nowrap; }
 .file-search-matches { list-style: none; margin: 0; padding: 0; }
 .file-search-matches button { display: grid; gap: 4px; width: 100%; padding: 6px; border: 0; border-top: 1px solid var(--line); background: transparent; color: inherit; text-align: start; cursor: pointer; }
 .file-search-matches button:hover { background: var(--accent-soft); }

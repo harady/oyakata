@@ -5,7 +5,6 @@ import {
   leaveTabWindow,
   moveTabBack,
   moveTabToWindow,
-  handOffSession,
   shellBeside,
   setupLine,
   type SetupStep,
@@ -13,6 +12,7 @@ import {
   shellLaunch,
   windowsShellPreset,
   trustFolder,
+  noteConversationSent,
   addSessionFolder,
   removeSessionFolder,
   otherProjectFolders,
@@ -163,6 +163,7 @@ import {
   type Bot,
   setPaneCollapsed,
   setPaneSession,
+  setLimitWait,
   setVendorSessionId,
   markCleared,
   undoClear,
@@ -170,6 +171,9 @@ import {
   splitPane,
   updateLayout,
   openDraft,
+  addFolderPage,
+  permissionFolderKey,
+  type CliReply,
   pruneDrafts,
   recentFolders,
   recentFoldersHere,
@@ -199,14 +203,15 @@ import {
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
-import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
+import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { OpenElsewhereDialog } from './openElsewhere'
-import { projectsToMoveTo, WorkLocationDialog } from './workLocation'
+import { machinesToMoveTo, projectsToMoveTo, WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
@@ -226,6 +231,7 @@ import { tellRefusedPorts } from './farLinks'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
 import { farFile } from './farFile'
+import { notHereText } from './farFolder'
 import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
@@ -233,13 +239,13 @@ import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
-import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
-import { forgetClosedImages } from './imageFile'
+import { forgetClosedOutside, forgetText } from './outsideFiles'
+import { closedSince, noteClosed } from './closedSince'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { ALL_FOLDERS, RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide, type SideFolder } from './rightSidebar'
+import { ALL_FOLDERS, RightSidebar, toggleSide, toggleSideTab, useSide, useSideWidth, type SideFolder } from './rightSidebar'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
 import { formattingChanges } from './editorFormat'
@@ -265,6 +271,7 @@ import { useLinkedPullRequests } from './appHooks/useLinkedPullRequests'
 import { useHeldRelease } from './appHooks/useHeldRelease'
 import { useScheduledStarts } from './appHooks/useScheduledStarts'
 import { usePhoneActs } from './appHooks/usePhoneActs'
+import { handOffNow } from './appHooks/handOffNow'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
@@ -331,6 +338,7 @@ export function App() {
     if (!drag) setEdgeOver(null)
   }, [drag])
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
+  const rightWidth = useSideWidth(sidebarWidth)
   const side = useSide()
   // Counted when the changes are brought up, not when the app opens with them already shown.
   const changesShown = side.open && side.tab === 'changes'
@@ -492,13 +500,13 @@ export function App() {
     if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && setToShow({ id, highlight: false }))
   }, [loaded])
   useEffect(() => {
-    if (!toShow || !state || (!toShow.id.startsWith('item:') && !state.sessions.some((s) => s.id === toShow.id))) return
+    if (!toShow || !state || (!/^(?:item|folder|scheduled):/.test(toShow.id) && !state.sessions.some((s) => s.id === toShow.id))) return
     setToShow(null)
     showSessionRef.current(toShow.id, toShow.highlight)
   }, [toShow, state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
-  // Folders just trusted that are links (see where they are sent, below).
+  // Folders just trusted whose place is known (see where they are sent, below).
   const trustedLinks = useRef(new Set<string>())
   /** The person trusts a folder: it is kept, with where it really is when a link leads there. */
   const trustAnswered = useCallback(async (folder: string): Promise<void> => {
@@ -585,9 +593,10 @@ export function App() {
     if (!workbenchesNow) return
     const kept = closedPages.current
     const tabs = [...new Set(workbenchesNow.flatMap((w) => panesOf(w.layout).flatMap(tabsOf)))]
-    forgetClosedImages(tabs)
+    forgetClosedOutside(tabs)
     const closed = closedTabs(kept.seen, tabs, kept.pages)
     if (closed.length) kept.list = rememberClosedTabs(kept.list, closed)
+    noteClosed(closed.map((tab) => tab.id))
     kept.seen = tabs
     kept.pages = browserPagesNow
   }, [workbenchesNow, browserPagesNow])
@@ -604,7 +613,7 @@ export function App() {
   // Given to the agent only now, with the state sent to the app first (it is sent a moment later
   // otherwise): there, the folder is the session's and trusted as the agent starts again.
   const changedFolders = useRef(new Map<string, string | undefined>())
-  // A link just trusted too: the app looks from then on where it leads.
+  // A folder just trusted too: the app looks from then on where it leads.
   useEffect(() => {
     if (changedFolders.current.size || trustedLinks.current.size) sendStateNow()
     for (const folder of trustedLinks.current) terminals.linkTrustSaved(folder)
@@ -639,6 +648,10 @@ export function App() {
     ]
     return () => offs.forEach((off) => off())
   }, [update])
+  // Chats their usage limit stopped, chosen to go on by themselves (see usageLimit.tsx).
+  useEffect(() => watchLimitWaits((id, wait) => update((s) => setLimitWait(s, id, wait))), [update])
+  const limitWaits = state?.sessions.flatMap((s) => (s.limitWait ? [`${s.id} ${s.limitWait.resetsAt} ${s.limitWait.refusedEarly ?? ''}`] : [])).join('\n')
+  useEffect(() => lookAtLimitWaits(), [limitWaits])
   // A Claude Code conversation opened here before it was told where it was launched from (it may sit
   // under another one in the app that launched it): its record is searched once, one at a time, and the
   // answer kept with the session, so the record is never read again.
@@ -795,7 +808,8 @@ export function App() {
   useEffect(() => {
     if (cliChanges.size) setSideFolders((now) => (([...cliChanges.keys()].some((id) => now.has(id))) ? new Map([...now].filter(([id]) => !cliChanges.has(id))) : now))
   }, [cliChanges])
-  useCliRequests(stateRef, update, setCliChanges, botConversations)
+  const openFolderRef = useRef<(folder: string, callerId: string) => CliReply>(() => ({ ok: false, message: 'oyakata: the app is still loading' }))
+  useCliRequests(stateRef, update, setCliChanges, botConversations, openFolderRef)
   const { claudeNamesRef } = useAgentNames(state, update)
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
@@ -1180,10 +1194,14 @@ export function App() {
       if (position && paneId) setEditorJump({ path, position, workbenchId: wb.id, paneId })
     }
   }
-  openChatEditorRef.current = ({ editorPath: path, origin, position }) => {
+  openChatEditorRef.current = ({ editorPath: path, asked, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
     if (origin && (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId)) return
-    if (!position && isHere(path) && /\.html?$/i.test(path)) previewHtmlBeside(path)
+    const asPage = !position && isHere(path) && /\.html?$/i.test(path)
+    const tab = asPage ? htmlPreviewTabId(path) : fileTabId(path)
+    // And after they have closed the very tab it was to show.
+    if (closedSince(tab, asked) && !paneHolding(wb.layout, tab)) return forgetText(path)
+    if (asPage) previewHtmlBeside(path)
     else {
       const paneId = openEditorTab(path, false)
       setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
@@ -1215,9 +1233,10 @@ export function App() {
   /**
    * Opens the New session page: in a given pane (its ＋, as a new tab), or else
    * where openDraft puts it. The folder is the one asked for, else the pane's
-   * own session's folder, else the most recent one.
+   * own session's folder, else the most recent one. `apart`: asked for from outside
+   * the window, so a page open for another folder stays as the person left it.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest; apart?: boolean } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const fallbackCwd = recentFolders(state.sessions)[0]
@@ -1233,7 +1252,10 @@ export function App() {
       cwd: itsPages?.size ? undefined : opts.cwd ?? (paneCwd || undefined),
       fallbackCwd,
       // Its own page is shown again also while it asks something or could not make its worktree.
-      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id)),
+      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
+        ...[...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id),
+        ...(opts.apart ? state.sessions.filter((s) => s.draft && permissionFolderKey(s.cwd) !== permissionFolderKey(opts.cwd ?? '')).map((s) => s.id) : []),
+      ]),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
@@ -1266,6 +1288,24 @@ export function App() {
     setTimeout(() => document.querySelector<HTMLTextAreaElement>(`.new-page[data-session-id="${CSS.escape(draftId)}"] textarea`)?.focus(), 0)
   }
   openNewRef.current = openNew
+  // `oyakata open <folder>`: typed by the person in the shell on screen, its page comes to the front; asked by an agent, it waits as a tab.
+  openFolderRef.current = (folder, callerId) => {
+    const caller = state.sessions.find((s) => s.id === callerId)
+    const holder = paneHolding(wb.layout, callerId)
+    if (caller?.vendor === 'shell' && holder?.sessionId === callerId) {
+      openNew({ cwd: folder, paneId: holder.id, apart: true })
+      return { ok: true, message: `Opened a New session page for ${folder}. Nothing starts until it is sent there` }
+    }
+    const vendor = defaultVendor(state.settings, folder)
+    const id = newId('s')
+    const input = { vendor, launch: newSessionDefaults(state.settings, vendor, folder) }
+    const { reply } = addFolderPage(state, callerId, folder, input, id)
+    if (reply.ok) update((s) => {
+      const next = addFolderPage(s, callerId, folder, input, id).state
+      return worktreeRemembered(s.settings, folder) ? updateDraft(next, id, { useWorktree: true }) : next
+    })
+    return reply
+  }
   const folders = recentFolders(state.sessions)
   const keepWorktreeAttempt = (id: string, attempt?: DraftWorktreeAttempt) => {
     setWorktreeAttempts((before) => {
@@ -1426,13 +1466,15 @@ export function App() {
       folderBack(sessionFolder(session))
       return null
     },
-    onMoveFolder: (session: Session) =>
-      void window.oyakata.pickFolder().then((cwd) => {
-        if (!cwd) return
-        update((s) => moveSession(s, session.id, cwd))
-        // Its start was refused while the folder was not there: it starts now, in the new one.
-        terminals.restart({ ...session, cwd })
-      }),
+    onMoveFolder: async (session: Session): Promise<string | null> => {
+      const cwd = await window.oyakata.pickFolder()
+      const why = cwd && notHereText(cwd)
+      if (!cwd || why) return why
+      update((s) => moveSession(s, session.id, cwd))
+      // Its start was refused while the folder was not there: it starts now, in the new one.
+      terminals.restart({ ...session, cwd })
+      return null
+    },
     statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
     focusedId,
     drag,
@@ -1499,18 +1541,7 @@ export function App() {
       if (paneId) setFocusedPaneId(paneId)
     },
     onHandOff: async (session: Session, vendor: VendorId) => {
-      // Asked for while it is answering, it goes through once the turn ends. The brief is read
-      // first, so the new session is opened with everything it needs.
-      await waitForTurnEnd(terminals.statusOf, session.id)
-      const text = await buildHandoff(session)
-      if (text === null) {
-        window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
-        return
-      }
-      const id = newId('s')
-      update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
-      terminals.sendWhenReady(id, text, undefined, { vendor, attachments: [], source: 'composer' })
-      window.oyakata.countFeature('handoff')
+      if (!(await handOffNow(stateRef, update, session, vendor))) window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
     },
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
@@ -1668,6 +1699,10 @@ export function App() {
   showSessionRef.current = (id, highlight = false) => {
     // A notification about an item's question names no session: it opens Your turn, where the question is.
     if (id.startsWith('item:')) return setOverlay('turn')
+    // One about scheduled tasks that did not run opens those.
+    if (id.startsWith('scheduled:')) return openScheduled()
+    // A folder the app was opened with: its New session page. Nothing starts there by itself.
+    if (id.startsWith('folder:')) return openNew({ cwd: id.slice('folder:'.length), apart: true })
     // A bot's conversation opens as its row opens it, also one made only now (asked from another
     // window, which may have told of it before this one has heard).
     const home = bots.find((b) => b.homeSessionId === id)
@@ -1773,6 +1808,8 @@ export function App() {
     workbenchFolders: shownProjects,
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
+    far: state.farConversations,
+    onForgetFar: (c: PastConversation) => update((s) => forgetFarConversation(s, c.file)),
     onResume: (c: PastConversation, view?: 'terminal') => void resumeConversation(c, view),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
@@ -2119,7 +2156,7 @@ export function App() {
         onSessionResources={() => setOverlay('resources')}
       />
       <SavedFilesBar />
-      <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
+      <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${rightWidth}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <ErrorBoundary place="sidebar">
           <Sidebar
@@ -2257,9 +2294,10 @@ export function App() {
       {openElsewhere && <OpenElsewhereDialog conversation={openElsewhere.conversation} onClose={() => setOpenElsewhere(null)}
         onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
       {workLocationSession && <WorkLocationDialog session={workLocationSession} projects={projectsToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)}
-        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd) => {
+        there={machinesToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)} sentTo={state.settings?.conversationMachines ?? []} onSent={(machine) => update((s) => noteConversationSent(s, machine))}
+        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd, goesOn) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
-        if (now && !now.archived) await terminals.continueInChat({ ...now, cwd })
+        if (now && !now.archived) await terminals.continueInChat({ ...now, cwd, ...goesOn })
       }} />}
       {(creatingBot || editingBot) && (
         <BotDialog key={editingBot?.id ?? 'new'} bot={editingBot ?? undefined} vendor={defaultVendor(state.settings)} commandFor={(vendor) => vendorCommand(state.settings, vendor)}
@@ -2318,6 +2356,10 @@ export function App() {
             const sessionId = quickCommandsSession.id
             const pane = paneHolding(wb.layout, sessionId)
             if (!pane) return false
+            if ('url' in preview) {
+              openPage(preview.url, true, pane.id)
+              return true
+            }
             const id = newId('s')
             if (trust) terminals.trustFolderHere(trust)
             terminals.prepareCommandShell(id, {

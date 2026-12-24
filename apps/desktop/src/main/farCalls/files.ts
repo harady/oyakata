@@ -1,12 +1,13 @@
-// What the app may ask of the files of a session's folder on another machine: to read them, and to
-// save one that is there. Runs there, with the same code as for a folder of this computer
-// (readFiles.ts, writeFiles.ts), which looks at the folders of the app's own sessions and at nothing
+// What the app may ask of the files of a session's folder on another machine: to read them, to
+// save one, and to make, rename or delete one. Runs there, with the same code as for a folder of this
+// computer (readFiles.ts, writeFiles.ts, folderEntry.ts), which looks at the folders of the app's own sessions and at nothing
 // outside them.
 
 import { dirname, relative, sep } from 'node:path'
 import { isProtectedFile, type SavedFile } from '@oyakata/core'
 import { folderOk, sessionFolderHolding } from '../changes'
 import { replaceFile } from '../fileInPlace.ts'
+import { createFolderEntry, deleteFolderEntry, renameFolderEntry } from '../folderEntry'
 import { documentImage, fileInSession, folderEntries, folderStatus, namedFile, readTextFile, searchFolderText, sessionImage } from '../readFiles'
 import { noteShown, unwatchShown, watchShown } from '../shownFolders'
 import { writeTextFile } from '../writeFiles'
@@ -30,6 +31,9 @@ export const fileCalls = {
     if ([path, await fileInSession(path)].some((file) => file && isProtectedFile(file))) return { error: 'failed' }
     return writeTextFile(path, text, expected ?? null, false, anew, replaceFile)
   },
+  'files:create-entry': (_tell: () => void, folder: unknown, sub: unknown, name: unknown, directory: unknown) => createFolderEntry(folder, sub, name, directory),
+  'files:rename-entry': (_tell: () => void, folder: unknown, path: unknown, name: unknown) => renameFolderEntry(folder, path, name),
+  'files:delete-entry': (_tell: () => void, folder: unknown, path: unknown) => deleteFolderEntry(folder, path),
   'files:find-text': (_tell: () => void, folder: unknown, sub: unknown, query: unknown) => searchFolderText(folder, sub, query),
   'files:document-image': (_tell: () => void, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null),
   'files:image': (_tell: () => void, path: unknown) => sessionImage(path),

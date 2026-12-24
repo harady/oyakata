@@ -1,7 +1,7 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
-import { keysForPlatform, isProtectedFile, parsePlace, pressesShortcut } from '@oyakata/core'
+import { isHere, keysForPlatform, isProtectedFile, mayHoldSecrets, parsePlace, pressesShortcut } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { refreshChanges } from './changes'
 import { showConflicts, type ConflictsLeft, type EditorConflicts } from './editorConflicts'
@@ -12,7 +12,8 @@ import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
 import { t } from './i18n'
-import { FileNotShown, SvgPreview, type WhyNotShown } from './imageFile'
+import { FileNotShown, isOutsidePicture, OpenElsewhere, SvgPreview, type WhyNotShown } from './imageFile'
+import { askForText, forgetText, onTextAsked, textAsked } from './outsideFiles'
 import { chosenShortcutKeys } from './shortcutChoices'
 import { DiffView } from './chatDiff'
 import type { ChangePatch } from '../../shared/api'
@@ -190,6 +191,89 @@ function EditorChanges({ path, folder }: { path: string; folder: string | null }
   </section>
 }
 
+/**
+ * A text file outside the session's folder: shown once the person asks for it (here, or by pressing
+ * its name in a chat), and to read only. It is read again as its tab is come back to.
+ */
+function OutsideFile({ path, at, tools }: { path: string; at: FileLinkPosition | null; tools: HTMLElement | null }) {
+  const [shown, setShown] = useState<{ text: string } | { why: WhyNotShown } | null>(() =>
+    mayHoldSecrets(path) ? { why: 'hidden' } : textAsked(path) === undefined ? { why: 'outside' } : null)
+  const asked = useSyncExternalStore(onTextAsked, () => textAsked(path)) !== undefined
+  const live = useRef(true)
+  const read = async () => {
+    const got = await window.oyakata.readOutsideText(path, undefined, textAsked(path)).catch(() => ({ error: 'unreadable' as const }))
+    if (!live.current) return
+    if ('text' in got) {
+      askForText(path, got.real)
+      setShown({ text: got.text })
+    } else if (got.error === 'moved') {
+      // Another file now: it is asked for anew.
+      forgetText(path)
+      setShown({ why: 'outside' })
+    } else setShown({ why: got.error })
+  }
+  useEffect(() => {
+    live.current = true
+    if (asked && !(shown && 'text' in shown)) void read()
+    return () => { live.current = false }
+    // As the tab is shown, or once its file is asked for in a chat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked])
+  if (!shown) return <p className="changes-none">{t('Loading…')}</p>
+  if ('why' in shown) return <FileNotShown path={path} why={shown.why} onShowText={shown.why === 'outside' ? () => void read() : undefined} />
+  return <>
+    {tools && createPortal(<><span className="image-file-size">{t('Read-only')}</span><OpenElsewhere path={path} /></>, tools)}
+    <ReadOnlyText path={path} text={shown.text} at={at} />
+  </>
+}
+
+let readOnlyTexts = 0
+
+function ReadOnlyText({ path, text, at }: { path: string; text: string; at: FileLinkPosition | null }) {
+  const box = useRef<HTMLDivElement>(null)
+  const editor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
+  const place = useRef(at)
+  place.current = at
+  const go = () => {
+    const to = place.current
+    const model = editor.current?.getModel()
+    if (!to || !editor.current || !model) return
+    const position = model.validatePosition({ lineNumber: to.line, column: to.column })
+    editor.current.setPosition(position)
+    editor.current.revealPositionInCenterIfOutsideViewport(position)
+    editor.current.focus()
+  }
+  useEffect(() => {
+    let stop = () => {}
+    let live = true
+    void loadMonaco().then((api) => {
+      if (!live) return
+      // Its own model, also when two panes show the file: the name is only for its colors.
+      const model = api.editor.createModel(text, undefined, api.Uri.file(path).with({ scheme: 'read-only', query: String(++readOnlyTexts) }))
+      const made = api.editor.create(box.current!, {
+        model, theme: themeOf(), autoDetectHighContrast: false, automaticLayout: true, scrollBeyondLastLine: false, fontSize: 13,
+        renderLineHighlight: 'line', readOnly: true, domReadOnly: true, ...optionsOf(look),
+      })
+      editor.current = made
+      open.add(made)
+      made.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
+      const themeWatch = new MutationObserver(() => api.editor.setTheme(themeOf()))
+      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-editor-theme'] })
+      go()
+      stop = () => {
+        themeWatch.disconnect()
+        editor.current = null
+        open.delete(made)
+        made.dispose()
+        model.dispose()
+      }
+    })
+    return () => { live = false; stop() }
+  }, [path, text])
+  useEffect(go, [at])
+  return <div className="file-editor-box" ref={box} />
+}
+
 export function FileEditor(props: {
   path: string
   folder: string | null
@@ -222,6 +306,8 @@ export function FileEditor(props: {
   const [state, setState] = useState<'loading' | 'ready' | WhyNotShown>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
   const [staleResult, setStaleResult] = useState(false)
+  // Where a link names a file outside the folder: gone to once it is shown.
+  const [outsideAt, setOutsideAt] = useState<FileLinkPosition | null>(null)
   const [imageFailed, setImageFailed] = useState(false)
   useLayoutEffect(() => {
     const element = root.current
@@ -247,6 +333,7 @@ export function FileEditor(props: {
       if (match) root.current?.focus()
       complete(jump)
     }
+    if (state === 'outside' && 'position' in jump) setOutsideAt(jump.position)
     if (!doc || !editor || !model) return cannotJump()
     setPreview(false)
     setFindRequest(null)
@@ -654,7 +741,9 @@ export function FileEditor(props: {
       )}
       {resolveError && <div className="file-editor-bar" role="alert"><span>{resolveError}</span></div>}
       {state !== 'ready' && state !== 'loading' && (
-        <FileNotShown path={path} why={state} />
+        state === 'outside' && isHere(path) && !isOutsidePicture(path)
+          ? <OutsideFile path={path} at={outsideAt} tools={props.tools} />
+          : <FileNotShown path={path} why={state} />
       )}
       {preview && doc && (
         <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>

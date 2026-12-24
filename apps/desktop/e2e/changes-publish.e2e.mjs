@@ -421,12 +421,37 @@ try {
     git(repo, ['show', 'HEAD:picked.txt']) === 'revised selection' &&
     git(repo, ['rev-parse', 'HEAD^']) === commits(other))
   await commit.click()
-  await message.fill('Updated subject')
-  await amend.click()
+  // Nothing is staged now: every change is listed to be committed together, and the message alone can still be amended.
+  const allDialog = page.getByRole('dialog', { name: 'Stage all and commit' })
+  const allMessage = allDialog.getByRole('textbox', { name: 'Commit message' })
+  await allMessage.fill('Updated subject')
+  await allDialog.getByRole('button', { name: 'Amend last commit…' }).click()
+  await amendDialog.getByText(/Changes that are not staged stay as they are/).waitFor()
   await amendNow.click()
   await sidebar.getByText('Commit amended.', { exact: true }).waitFor()
   check('a message-only amend leaves working edits out', git(repo, ['show', '-s', '--format=%s']) === 'Updated subject' &&
     git(repo, ['show', 'HEAD:picked.txt']) === 'revised selection')
+
+  writeFileSync(join(repo, 'brand-new.txt'), 'new\n')
+  await commit.click()
+  const allNow = allDialog.getByRole('button', { name: 'Stage all and commit' })
+  const allRow = (file) => allDialog.getByRole('listitem').filter({ hasText: file })
+  await allRow('brand-new.txt').waitFor()
+  check('with nothing staged, every change is listed with new files marked', await allRow('brand-new.txt').getByText('New', { exact: true }).isVisible() &&
+    await allRow('picked.txt').isVisible() && await allRow('picked.txt').getByText('New', { exact: true }).count() === 0 && await allNow.isDisabled())
+  await capture('stage-all')
+  const beforeAll = commits(repo)
+  await allMessage.fill('Everything')
+  writeFileSync(join(repo, 'late.txt'), 'written while the list was open\n')
+  await allNow.click()
+  await allDialog.getByRole('alert').getByText(/branch or its changes changed/).waitFor()
+  await allRow('late.txt').waitFor()
+  check('a change made meanwhile stops it, and the list is shown again with the message kept', commits(repo) === beforeAll &&
+    git(repo, ['diff', '--cached', '--name-only']) === '' && await allMessage.inputValue() === 'Everything')
+  await allNow.click()
+  await sidebar.getByText('Commit created.', { exact: true }).waitFor()
+  check('all of what was listed is committed together', git(repo, ['status', '--porcelain']) === '' &&
+    git(repo, ['show', '-s', '--format=%s']) === 'Everything' && git(repo, ['show', 'HEAD:late.txt']) !== '')
   git(repo, ['push', '-q', 'origin', branch])
   const remoteTip = () => git(origin, ['rev-parse', headRef])
   const beforeRewrite = remoteTip()

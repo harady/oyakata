@@ -16,7 +16,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileS
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { rootArgs, tempFolder } from './testData.mjs'
-import { command, mac } from './commandKey.mjs'
+import { command, mac, shownKeys } from './commandKey.mjs'
 import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -595,10 +595,13 @@ async function checkAdoptedHandoff() {
   }
 }
 
+// Room on the computer, for what the app sends at a limit's reset (see goOnTurns.ts).
+const roomFile = join(userData, 'room.json')
+writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_MOBILE_PORT: '0', OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
+  env: { ...process.env, OYAKATA_MOBILE_PORT: '0', OYAKATA_TEST_SYSTEM_ROOM: roomFile, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CODEX_HOME: codexHome, OYAKATA_KEEP_SESSIONS: '0' },
 })
 const capture = (name) => captureWindow(app, join(shotsDir, name))
 try {
@@ -1150,9 +1153,9 @@ try {
   const immediate = 'read this in the current turn'
   await box.fill(immediate)
   await page.getByRole('button', { name: 'Queue', exact: true }).waitFor()
-  check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(mac ? 'Cmd+Enter' : 'Ctrl+Enter'))
+  check('Queue tells it does what Ctrl+Enter does', (await page.getByRole('button', { name: 'Queue', exact: true }).getAttribute('title'))?.includes(shownKeys('Ctrl+Enter')))
   check('the composer names the two shortcuts for the running Codex turn',
-    (await box.getAttribute('title')) === `Steer (Enter) · Queue (${mac ? 'Cmd' : 'Ctrl'}+Enter)`)
+    (await box.getAttribute('title')) === shownKeys('Steer (Enter) · Queue (Ctrl+Enter)'))
   await box.press('Enter')
   check('Enter steers the running turn directly, as Codex does unless chosen otherwise', await until(() => sent().some((m) =>
     m.method === 'turn/steer' && m.params.threadId === THREAD && m.params.expectedTurnId &&

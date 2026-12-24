@@ -61,6 +61,7 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   ipcMain.handle('changes:publish-repository', (_e, folder, revision, draft) => publishChangesRepository(folder, revision, draft))
   ipcMain.handle('changes:github-repository', (_e, folder) => githubRepositoryOf(folder))
   ipcMain.handle('changes:commit', act('changes:commit', CUT_OFF))
+  ipcMain.handle('changes:commit-all', act('changes:commit-all', CUT_OFF))
   ipcMain.handle('changes:push', act('changes:push', CUT_OFF))
   ipcMain.handle('changes:pull', act('changes:pull', CUT_OFF))
   ipcMain.handle('changes:preview-pr', (_e, folder: unknown, revision) => (elsewhere(folder) ? previewFarPullRequest(folder, revision) : previewChangesPullRequest(folder, revision)))

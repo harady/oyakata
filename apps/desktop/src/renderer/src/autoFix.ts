@@ -53,7 +53,7 @@ export function useAutoFixQuestions(): void {
 }
 
 /**
- * Auto-fix: while it is on for a session, its pull request's failing checks and new review comments
+ * Auto-fix: while it is on for a session, its pull request's failing checks, conflicts and new review comments
  * are put to its agent by the app itself (see pullRequestWatches.ts): only while the agent waits, each
  * failure once, at most AUTO_FIX_LIMIT messages for a pull request, with or without a window open, and
  * across a restart. This only tells the app which pull request a session's is, and shows what the app

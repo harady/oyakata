@@ -98,6 +98,57 @@ const PHONE_PAGE_FORMS: readonly Form[] = [[/^Port (?<port>\d+) is in use \(anot
 /** Why the phone's page is not open (see main/mobile.ts), else as the system said it. */
 export const phonePageProblem = (error: string, t: Translate): string => formOf(PHONE_PAGE_FORMS, error, t) ?? error
 
+/** Why a worktree was not made, where that names something (see main/worktrees.ts, moveTarget.ts and sessionRuntime.ts). */
+export const WORKTREE_FORMS: readonly Form[] = [
+  [/^The name (?<name>[^]+) is taken in (?<repo>[^]+)\. Please choose another\.$/, 'The name {name} is taken in {repo}. Please choose another.'],
+  [/^The name (?<name>[^]+) is taken\. Please choose another\.$/, 'The name {name} is taken. Please choose another.'],
+  [/^The name (?<name>[^]+) is taken\. Please try again\.$/, 'The name {name} is taken. Please try again.'],
+  [/^The folder for worktrees is not there: (?<folder>[^]+)$/, 'The folder for worktrees is not there: {folder}'],
+  [/^There is no branch (?<branch>[^]+) to start from\.$/, 'There is no branch {branch} to start from.'],
+  [/^There is no branch (?<branch>[^]+)\.$/, 'There is no branch {branch}.'],
+  [/^Its branch (?<branch>[^]+) is not there either\.$/, 'Its branch {branch} is not there either.'],
+  [/^The branch (?<branch>[^]+) is checked out in another worktree\.$/, 'The branch {branch} is checked out in another worktree.'],
+  [/^The branch (?<branch>[^]+) here and the pull request have gone separate ways\. Rename or delete that branch, then try again\.$/, 'The branch {branch} here and the pull request have gone separate ways. Rename or delete that branch, then try again.'],
+  [/^The branch (?<branch>[^:]+) could not be fetched: it is not on the remote\.$/, 'The branch {branch} could not be fetched: it is not on the remote.'],
+  [/^The branch (?<branch>[^:]+) could not be fetched: (?<error>[^]+)$/, 'The branch {branch} could not be fetched: {error}'],
+  [/^The pull request could not be fetched: (?<error>[^]*)$/, 'The pull request could not be fetched: {error}'],
+  [/^The branch (?<branch>[^]+) there has commits of its own\.$/, 'The branch {branch} there has commits of its own.'],
+  [/^The branch (?<branch>[^]+) there changed\. Look at it again before moving\.$/, 'The branch {branch} there changed. Look at it again before moving.'],
+  [/^The repository (?<folder>[^]+) is not there\.$/, 'The repository {folder} is not there.'],
+]
+
+/** Why a worktree was not made, in the app's own words where they are the app's; git's own stay as they are. In one of several repositories, that one is named first. */
+export function worktreeProblem(error: string, t: Translate): string {
+  const whole = formOf(WORKTREE_FORMS, error, t)
+  if (whole !== null) return whole
+  const own = t(error)
+  if (own !== error) return own
+  const of = /^(?<repo>[^:\n]+): (?<said>[^]+)$/.exec(error)?.groups
+  return of ? `${of.repo}: ${formOf(WORKTREE_FORMS, of.said!, t) ?? t(of.said!)}` : error
+}
+
+const START_FORMS: readonly Form[] = [
+  [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
+  [/^(?<machine>[^]+): another machine answers to this name now, so the setup command was not run\.$/, '{machine}: another machine answers to this name now, so the setup command was not run.'],
+  [/^The session host on (?<machine>[^]+) must be replaced first, which ends its (?<count>\d+) sessions: its sessions cannot go on with this version \((?<versions>[^)]+)\)$/, 'The session host on {machine} must be replaced first, which ends its {count} sessions: its sessions cannot go on with this version ({versions})'],
+  [/^(?<command>[^]+) was not found on (?<machine>[^]+)\. Install it there, then restart this session\.$/, '{command} was not found on {machine}. Install it there, then restart this session.'],
+]
+
+/** Why a session did not start (see main/sessionRuntime.ts and machineReady.ts), else as the system said it. On another machine, that one is named first. */
+export function whyNotStarted(error: string, t: Translate): string {
+  const whole = formOf(START_FORMS, error, t)
+  if (whole !== null) return whole
+  const own = t(error)
+  if (own !== error) return own
+  const on = /^(?<machine>[^:\n]+): (?<said>[^]+)$/.exec(error)?.groups
+  return on ? `${on.machine}: ${t(on.said!)}` : error
+}
+
+const BOT_FORMS: readonly Form[] = [[/^Its agent stopped \((?<code>[^)]+)\)\.$/, 'Its agent stopped ({code}).']]
+
+/** Why a bot could not wake or look around (see main/botWakes.ts and lookAround.ts), else as its agent said it. */
+export const botProblem = (why: string, t: Translate): string => formOf([...BOT_FORMS, ...START_FORMS], why, t) ?? worktreeProblem(why, t)
+
 /** Whether an answer was sent: said in the answer's own line, after it. */
 export const ITEM_ANSWER_ENDS: Readonly<Record<string, string>> = {
   'The answer was sent to the session that asked': '(sent to the session that asked)',
@@ -122,4 +173,4 @@ export function itemLogLines(log: readonly { at: number; by: string; what: strin
 }
 
 /** Every text the forms above are shown as, for the test for missing translations. */
-export const HISTORY_TEXTS: readonly string[] = [...[...RUN_FORMS, ...RUN_ENDINGS, ...ITEM_LOG_FORMS, ...PHONE_PAGE_FORMS].map(([, text]) => text), ...Object.values(ITEM_ANSWER_ENDS)]
+export const HISTORY_TEXTS: readonly string[] = [...[...RUN_FORMS, ...RUN_ENDINGS, ...ITEM_LOG_FORMS, ...PHONE_PAGE_FORMS, ...WORKTREE_FORMS, ...START_FORMS, ...BOT_FORMS].map(([, text]) => text), ...Object.values(ITEM_ANSWER_ENDS)]

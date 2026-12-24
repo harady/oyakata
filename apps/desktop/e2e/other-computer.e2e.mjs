@@ -250,6 +250,25 @@ try {
   }
   await say('hello from the notebook')
   check('a message is sent and answered', await until(async () => (await text()).includes('Echo: hello from the notebook'), 30_000), (await text()).slice(-300))
+  // A link in it opens in the usual browser when it is clicked, and once.
+  const outside = () => book.evaluate(() => globalThis.oyakataTestOpened ?? null)
+  await new Promise((r) => setTimeout(r, 5_500))
+  await inTab("void window.open('https://example.com/by-itself')")
+  await new Promise((r) => setTimeout(r, 500))
+  check('nothing opens in the usual browser with no click', (await outside()) === null, JSON.stringify(await outside()))
+  // A click of the person's on a link to `to` in the tab, which then asks for `second` too.
+  const clickOut = async (to, second) => {
+    await inTab(`{ const a = Object.assign(document.createElement('a'), { id: 'way-out', href: '${to}', target: '_blank', textContent: 'out' }); a.style.cssText = 'position:fixed;top:0;left:0;width:90px;height:40px;z-index:99999'; ${second ? `a.addEventListener('click', () => setTimeout(() => window.open('${second}'), 50));` : ''} document.body.append(a) }`)
+    await book.evaluate(({ webContents, session }) => {
+      const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
+      for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) guest.sendInputEvent({ type, x: 30, y: 20, button: 'left', clickCount: 1 })
+    })
+  }
+  await clickOut('https://example.com/clicked', 'https://example.com/second')
+  check('a link clicked does', await until(async () => (await outside()) === 'https://example.com/clicked', 10_000), JSON.stringify(await outside()))
+  await new Promise((r) => setTimeout(r, 500))
+  check('and only that one', (await outside()) === 'https://example.com/clicked', JSON.stringify(await outside()))
+  await inTab("document.getElementById('way-out').remove()")
   // At home nobody looks at that session: what is done there is news.
   await homePage.getByRole('button', { name: 'New workbench' }).click()
   await say('write notes.txt')
@@ -285,9 +304,51 @@ try {
   check('answered in the tab, the agent goes on', await until(async () => (await text()).includes('Decision for notes.txt: allow'), 30_000), (await text()).slice(-300))
   check('its text can be copied', (await inTab("navigator.clipboard.writeText('copied').then(() => 'yes', (e) => e.message)")) === 'yes')
 
+  // ---- Loaded while that computer cannot be reached ----
+  const notice = page.locator('.web-failed')
+  const phoneOpen = async (on) => {
+    await homePage.getByRole('button', { name: 'Settings' }).click()
+    await settings.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+    if (on) await onPhone.check()
+    else await onPhone.uncheck()
+    await homePage.keyboard.press('Escape')
+    return until(async () => (await fetch(origin).then((r) => r.status === 200, () => false)) === on)
+  }
+  const reload = () => page.evaluate(() => document.querySelector('webview').reload())
+  const isBack = () => inTab("document.querySelectorAll('.phone-session, .phone-chat').length").then((n) => n > 0, () => false)
+  await phoneOpen(false)
+  await reload()
+  check('loaded while that computer is away, the tab says so by its name', await until(async () => (await notice.innerText()).includes(`${name} cannot be reached`)), await page.locator('.web-layer').innerText())
+  await new Promise((r) => setTimeout(r, 5_000))
+  check('it goes on saying so while it tries', (await notice.count()) === 1 && (await notice.getByRole('button', { name: 'Try again' }).isVisible()))
+  check('its name stays', (await page.locator('.web-tab .tab-title').innerText()) === name && bookState().settings.otherComputers?.[0]?.name === name, await page.locator('.web-tab .tab-title').innerText())
+  await picture('other-computer-6-away.png')
+  // What stands before a computer whose app is closed answers in its place.
+  let answered = 0
+  const before = createServer((_req, res) => { answered++; res.writeHead(502, { 'content-type': 'text/html' }).end('<title>Bad gateway</title>') }).listen(port, '127.0.0.1')
+  await new Promise((r) => before.once('listening', r))
+  check('so it does when only what stands before it answers', await until(async () => answered > 1 && (await notice.innerText()).includes('502'), 60_000), `${answered} ${await notice.innerText().catch(() => 'nothing')}`)
+  check('and its name stays then too', (await page.locator('.web-tab .tab-title').innerText()) === name)
+  before.closeAllConnections()
+  await new Promise((r) => before.close(r))
+  await phoneOpen(true)
+  check('once it is there again, the tab loads by itself', await until(async () => (await notice.count()) === 0 && (await isBack()), 45_000), await page.locator('.web-layer').innerText())
+  await inTab('void (window.stillThere = true)')
+  await new Promise((r) => setTimeout(r, 4_000))
+  check('and is not loaded again after that', (await inTab('window.stillThere')) === true)
+  await phoneOpen(false)
+  await reload()
+  await notice.waitFor()
+  await page.getByRole('button', { name: 'New workbench' }).click()
+  await phoneOpen(true)
+  check('out of sight it comes back too', await until(isBack, 45_000))
+  await page.locator('.workbench').first().click()
+  await page.locator('.web-tab', { hasText: name }).click()
+  check('with nothing left over it', await until(async () => (await notice.count()) === 0))
+
   check('it leaves no worker of its page behind', (await inTab('navigator.serviceWorker.getRegistrations().then((r) => r.length)')) === 0)
 
-  await inTab("document.querySelector('.phone-back').click()")
+  // Loaded again, the page shows its list.
   await until(async () => (await inTab("document.querySelectorAll('.phone-gear').length")) === 1)
   await inTab("document.querySelector('.phone-gear').click()")
   check('its settings speak of a device, not a phone', await until(async () => (await text()).includes('Unpair this device')) && !/phone|home screen/i.test(await text()), (await text()).slice(0, 400))
@@ -306,7 +367,7 @@ try {
   check('not even when the app loads one in it', reached.length === 0, String(reached))
   await page.evaluate((to) => document.querySelector('webview').loadURL(to).catch(() => {}), `${origin}/`)
   check('loaded again, it is still paired', await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 20_000), (await text()).slice(0, 300))
-  await inTab(`void window.open('${away}/outside')`)
+  await clickOut(`${away}/outside`)
   check('a link out opens in the usual browser', await until(async () => String(await book.evaluate(() => globalThis.oyakataTestOpened)).includes('/outside')) && (await page.locator('webview').count()) === 1)
   const partition = await page.evaluate(() => document.querySelector('webview').getAttribute('partition'))
   const attachWith = (src) => page.evaluate(async ({ partition, src }) => {

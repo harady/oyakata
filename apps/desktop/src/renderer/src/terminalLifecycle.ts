@@ -45,7 +45,8 @@ import {
   type ChatAttachment,
 } from '@oyakata/core'
 import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/api'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
+import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
@@ -259,7 +260,7 @@ async function restoreHistory(id: string, d: Drawing): Promise<void> {
   if (!history) return
   d.replaying = true
   if (history.size && (d.term.cols !== history.size.cols || d.term.rows !== history.size.rows)) d.term.resize(history.size.cols, history.size.rows)
-  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString() })
+  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString(dateLocale()) })
   await new Promise<void>((done) => d.term.write(history.text + terminalHistoryEnd(label), done))
   // Back at the size it starts at, before the screen is moved up.
   if (d.term.cols !== cols || d.term.rows !== rows) d.term.resize(cols, rows)
@@ -414,7 +415,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     // Not started for the mode its command would start it in: its chip says so too.
     if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
-    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error === SKIPPING_NOT_ALLOWED || res.error === AGENT_REMOVED ? t(res.error) : res.error })}\x1b[0m\r\n`)
+    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: whyNotStarted(res.error ?? '', t) })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
     // was stopped or replaced needs nothing.
     if (!refusedForFolder.has(session.id) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
@@ -1118,7 +1119,7 @@ function forgetTerminal(sessionId: string): void {
   inputFreeAt.delete(sessionId)
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
-  forgetUsageLimit(sessionId)
+  forgetUsageLimit(sessionId, false)
   if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
@@ -1176,15 +1177,15 @@ export function forgetTrustedOn(machine: string): void {
   for (const folder of trustedNow.keys()) if (isOnMachine(folder, machine)) trustedNow.delete(folder)
 }
 
-/** A trusted folder that is a link is in the saved settings now: where it leads is looked at from here on, at each start. */
+/** A trusted folder is in the saved settings now, with its place: where it leads is looked at from here on, at each start. */
 export function linkTrustSaved(folder: string): void {
   for (const [cwd, answered] of trustedNow) if (answered === folder) trustedNow.delete(cwd)
 }
 
-/** Whether a start may say its folder is trusted; not for one that is a link, which the main process looks at. */
-const saidTrusted = (cwd: string): boolean => trustedWithoutLook(settingsSource(), cwd) || insideAny(trustedNow.keys(), cwd)
+/** Whether a start may say its folder is trusted: of one on this computer the main process looks where it is by now. */
+const saidTrusted = (cwd: string): boolean => (!isHere(cwd) && folderTrustedHere(settingsSource(), cwd)) || insideAny(trustedNow.keys(), cwd)
 
-/** Whether a folder may be added with no question: a link is asked about, as it may lead elsewhere by now. */
+/** Whether a folder may be added with no question: one known to be a link is asked about, as it may lead elsewhere by now. */
 export function folderTrusted(folder: string): boolean {
   return trustedWithoutLook(settingsSource(), folder)
 }

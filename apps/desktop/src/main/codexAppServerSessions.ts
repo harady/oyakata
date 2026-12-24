@@ -894,6 +894,12 @@ function stillOpening(s: CodexSession): boolean {
   return !s.threadId || (!s.adopted && !s.threadOpened)
 }
 
+/** Whether the session has nothing under way and nothing waiting: a message sent now begins a turn of its own. */
+export function codexServerAtRest(sessionId: string): boolean {
+  const s = sessions.get(sessionId)
+  return !!s && !stillOpening(s) && !s.turnId && !s.startingTurn && !s.reviewTurnId && !s.compaction && !s.queued.length
+}
+
 function drainChatQueue(sessionId: string, s: CodexSession): void {
   if (stillOpening(s) || s.turnId || s.startingTurn || s.reviewTurnId || s.compaction) return
   const next = s.queued.shift()

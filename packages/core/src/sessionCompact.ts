@@ -5,6 +5,7 @@
 // (see sessionMail.ts in the app); this file decides what is asked and what is typed.
 
 import { vendorById, type Session, type VendorId } from './index.ts'
+import { readFlags } from './flags.ts'
 import { vendorsWith } from './vendorAbilities.ts'
 import type { ContextUsage } from './agentInfo.ts'
 import type { SessionStatus } from './status.ts'
@@ -36,32 +37,16 @@ export const SESSION_COMPACT_KEEP_MAX = 1000
 /** Reads the words after `oyakata session compact`: the session, then what to keep (or `--to`, `--keep`). */
 export function parseSessionCompact(rest: readonly string[]): SessionCompactRequest | { ok: false; message: string } {
   const usage = 'as in: oyakata session compact "Docs" "the plan and the open questions"'
-  const words: string[] = []
-  let name: string | undefined
-  let keep: string | undefined
-  for (let i = 0; i < rest.length; i++) {
-    const word = rest[i]!
-    if (word === '--') {
-      words.push(...rest.slice(i + 1))
-      break
-    }
-    if (!word.startsWith('--')) {
-      words.push(word)
-      continue
-    }
-    const eq = word.indexOf('=')
-    const flag = eq >= 0 ? word.slice(2, eq) : word.slice(2)
-    if (flag !== 'to' && flag !== 'name' && flag !== 'keep') return { ok: false, message: `oyakata: unknown option "--${flag}" for session compact; ${usage}` }
-    const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
-    if (value === undefined) return { ok: false, message: `oyakata: --${flag} needs a value, ${usage}` }
-    if (flag === 'keep') {
-      if (keep !== undefined) return { ok: false, message: 'oyakata: give --keep once' }
-      keep = value
-    } else {
-      if (name !== undefined) return { ok: false, message: `oyakata: give the name once, ${usage}` }
-      name = value
-    }
-  }
+  // --to and --name both give the session.
+  const read = readFlags(rest, { valued: ['to', 'name', 'keep'], key: { to: 'name' } }, {
+    unknown: (flag) => `oyakata: unknown option "--${flag}" for session compact; ${usage}`,
+    noValue: (flag) => `oyakata: --${flag} needs a value, ${usage}`,
+    twice: (key) => (key === 'keep' ? 'oyakata: give --keep once' : `oyakata: give the name once, ${usage}`),
+  })
+  if ('ok' in read) return read
+  const { words } = read
+  let name = read.values.name?.[0]
+  let keep = read.values.keep?.[0]
   // Without --to, the first word is the session; the words after it are what to keep.
   if (name === undefined) name = words.shift()
   if (words.length) {

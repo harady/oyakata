@@ -1,8 +1,8 @@
 // End-to-end check of a chat in WSL: a Claude Code chat whose folder is in a distribution of WSL
 // (wsl://<name>/<path>) runs there, in its stream mode, in that folder, with the environment of the
 // user's programs there; what is sent reaches it and its answer shows. Then the app closes (its
-// sessions end) and, opened again, shows the conversation read from its file there. Hidden like
-// layout.e2e.mjs.
+// sessions end) and, opened again, shows the conversation read from its file there. Removed, it is
+// resumed from the History tab. Hidden like layout.e2e.mjs.
 //
 //   pnpm build && pnpm e2e wsl-chat
 //
@@ -59,6 +59,10 @@ const id = value('--session-id') ?? value('--resume') ?? 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', 'e2e-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
+if (args.includes('--resume') && !existsSync(file)) {
+  console.error('No conversation found with session ID: ' + id)
+  process.exit(1)
+}
 let n = 0
 let last = null
 const record = (o) => {
@@ -133,6 +137,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
     record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
+    // What it says of its plan's usage: that of the sign-in there.
+    out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', resetsAt: Math.floor(Date.now() / 1000) + 3600, unifiedWindows: { five_hour: { utilization: 0.93, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } })
     out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
     hook('Stop')
   }
@@ -192,6 +198,9 @@ try {
 
   // Its hooks post to the host there, which takes them.
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(called()) && /^Stop 20\d$/m.test(called()), 30_000), called())
+  const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
+  await new Promise((r) => setTimeout(r, 3000))
+  check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))
 
   const readThere = (name) => {
     try {
@@ -250,6 +259,37 @@ try {
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
   // The machine is still reached: its files can be looked at when the agent has ended.
   await checkFilesThere(page, check, until, { app, write: (name, text) => writeInWsl(`${folder}/${name}`, text), place, chat: true })
+
+  // Removed, its conversation stays there, and the History tab resumes it.
+  const conversation = await page.evaluate(async () => (await window.oyakata.loadState()).sessions.find((s) => s.id === 's_chat').vendorSessionId)
+  const record = `${home}/.claude/projects/e2e-project/${conversation}.jsonl`
+  const remove = async () => {
+    await page.evaluate(() => { window.confirm = (question) => { window.asked = question; return true } })
+    await page.locator('.sidebar .session').filter({ hasText: 'Chat in WSL' }).first().click({ button: 'right' })
+    await page.locator('.menu-item').filter({ hasText: 'Remove…' }).first().click()
+    return until(async () => !(await page.evaluate(() => window.oyakata.loadState())).sessions.some((s) => s.vendorSessionId === conversation), 60_000)
+  }
+  check('its session is removed', await remove())
+  check('the question says the History tab resumes it', (await page.evaluate(() => window.asked)).includes('you can resume it from the History tab'), await page.evaluate(() => window.asked))
+  if (!(await page.locator('.right-side').isVisible())) await page.locator('.side-toggle').click()
+  const side = page.locator('.right-side')
+  await side.getByRole('tab', { name: 'History' }).click()
+  await side.getByRole('radio', { name: 'All' }).click()
+  const row = side.locator('.history-row').filter({ hasText: 'Chat in WSL' })
+  check('the History tab lists it, with its machine', await until(async () => (await row.locator('.history-meta').innerText()).startsWith(distribution)), await side.innerText())
+  await row.locator('.history-head').dblclick()
+  check('resumed, the conversation shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(answer), 120_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
+  const box3 = page.locator('.composer textarea')
+  await until(() => box3.isEnabled(), 60_000)
+  await box3.fill('hello again')
+  await box3.press('Enter')
+  check('and goes on in the same record', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes('Got it: hello again') && inWsl('cat', record).includes('hello again'), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
+
+  // Its record deleted there meanwhile: said once it is resumed.
+  check('it is removed again', await remove())
+  inWsl('rm', '--', record)
+  await row.locator('.history-head').dblclick()
+  check('with no record there, resuming it says so', await until(() => page.locator('.conversation-gone').isVisible(), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {

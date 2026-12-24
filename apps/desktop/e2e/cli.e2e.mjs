@@ -596,8 +596,8 @@ try {
   check('sent together, none starts once 3 started in the minute', started === 0 && asked.every((r) => /started 3 sessions in the last minute/.test(r.message)), JSON.stringify(asked))
   await longerThanSaving()
   check('and none is made', !saved().sessions.some((s) => s.title.startsWith('Together')))
-  // A session starts at most 3 sessions a minute, counted by the real time: those below wait it out.
-  await new Promise((r) => setTimeout(r, 61_000))
+  // A session starts at most 3 sessions a minute, counted by the page's clock: for those below, the minute has passed.
+  await page.clock.setSystemTime(Date.now() + 61_000)
   // An agent that never draws anything readable (only the codes a program sends as it starts) is
   // not taken as ready: the first message is not typed into it, and once the wait runs out, its
   // terminal says the message was not sent, so it is not lost unseen.
@@ -614,8 +614,8 @@ try {
   check('given up at the limit, its terminal says the first message was not sent', await waitForText(/could not send the first message/), (await terminalText()).slice(-300))
   await page.waitForTimeout(1_000)
   check('and it was never typed in', !silentInput(), JSON.stringify(silentInput()))
-  // A session starts at most 3 sessions a minute: the ones below wait it out again.
-  await new Promise((r) => setTimeout(r, 61_000))
+  // A session starts at most 3 sessions a minute: for the ones below, another minute has passed.
+  await page.clock.setSystemTime((await page.evaluate(() => Date.now())) + 61_000)
   // Claude Code's question drawn under a rule of its own, whichever choice its arrow is on: the
   // first message waits for it too, nothing typed in, and goes once the question is answered.
   for (const choice of ['1', '2', '3']) {
@@ -738,13 +738,21 @@ try {
   check('Antigravity is not started looser than the caller', agyLoose.ok === false && /cannot start a looser session/.test(agyLoose.message), JSON.stringify(agyLoose))
   const agyMode = await post(unbornUrl, { args: ['session', 'new', '--agent', 'antigravity', '--cwd', helperDir, '--permission', 'workspace-write'] }).then((r) => r.json())
   check('Antigravity takes only its own permission modes', agyMode.ok === false && /acceptEdits, auto, plan, bypassPermissions/.test(agyMode.message), JSON.stringify(agyMode))
-  const agyStarted = await post(unbornUrl, { args: ['session', 'new', '--agent', 'antigravity', '--view', 'terminal', '--cwd', helperDir, '--name', 'From Antigravity', '--permission', 'plan'] }).then((r) => r.json())
+  const focusedPane = () => page.evaluate(() => document.querySelector('.pane.focused')?.textContent.slice(0, 60) ?? 'none')
+  const focusBefore = await focusedPane()
+  const agyStarted = await post(unbornUrl, { args: ['session', 'new', '--agent', 'antigravity', '--view', 'terminal', '--cwd', helperDir, '--name', 'From Antigravity', '--permission', 'plan', '--split'] }).then((r) => r.json())
   check('session new starts Antigravity', agyStarted.ok === true && /Started "From Antigravity" \(Antigravity, Plan mode\)/.test(agyStarted.message), JSON.stringify(agyStarted))
   const agySession = () => saved().sessions.find((s) => s.title === 'From Antigravity')
   check('the Antigravity session is kept in plan mode, in a terminal', await waitForSaved(() => {
     const s = agySession()
     return s?.vendor === 'antigravity' && s.launch?.permission === 'plan' && s.chosenPermission === 'plan' && s.chatOnly !== true && s.cwd === helperDir
   }), JSON.stringify(agySession()))
+  // Asked for in a pane of its own: beside the caller's, which goes on showing what it did and keeps the focus.
+  const panesIn = (n) => (n.kind === 'pane' ? [n] : n.children.flatMap(panesIn))
+  const holding = (id) => saved().workbenches.flatMap((w) => panesIn(w.layout)).find((p) => (p.tabs ?? [p.sessionId]).includes(id))
+  check('session new --split shows it in a pane of its own', await waitForSaved(() => agySession() && holding(agySession().id)?.sessionId === agySession().id && (holding(agySession().id).tabs ?? [1]).length === 1) &&
+    /in a pane beside this session/.test(agyStarted.message), agyStarted.message)
+  check('the focus stays where it was', focusBefore === await focusedPane(), `${focusBefore} → ${await focusedPane()}`)
 
   // Keep the caller behind an editor in a second window. Only that editor knows about the draft.
   await page.locator('.sidebar .session').filter({ has: page.getByText('Files shell', { exact: true }) }).click()

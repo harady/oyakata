@@ -107,6 +107,7 @@ const api: OyakataApi = {
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   sessionResources: () => ipcRenderer.invoke('session:resources'),
+  sessionUsage: (pids) => ipcRenderer.invoke('session:usage', pids),
   restartSessionHost: () => ipcRenderer.invoke('host:restart'),
   onHostRestarted: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[]) => listener(sessionIds, working)
@@ -299,7 +300,7 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },
-  streamSend: (sessionId, text, attachments, source) => ipcRenderer.invoke('stream:send', sessionId, text, attachments, source),
+  streamSend: (sessionId, text, attachments, source, onlyAtRest) => ipcRenderer.invoke('stream:send', sessionId, text, attachments, source, onlyAtRest),
   codexSideQuestion: (req) => ipcRenderer.invoke('codex:side-question', req),
   cancelCodexSideQuestion: (sessionId, id) => ipcRenderer.send('codex:side-question:cancel', sessionId, id),
   claudeSideQuestion: (req) => ipcRenderer.invoke('claude:side-question', req),
@@ -330,6 +331,7 @@ const api: OyakataApi = {
   streamTasks: (sessionId) => ipcRenderer.invoke('stream:tasks', sessionId),
   streamTaskOutput: (sessionId, taskId) => ipcRenderer.invoke('stream:task-output', sessionId, taskId),
   streamStopTask: (sessionId, taskId) => ipcRenderer.invoke('stream:stop-task', sessionId, taskId),
+  streamBackgroundTask: (sessionId, toolUseId) => ipcRenderer.invoke('stream:background-task', sessionId, toolUseId),
   onStreamTasks: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, tasks: ClaudeTask[]) => listener(id, tasks)
     ipcRenderer.on('stream:tasks', handler)

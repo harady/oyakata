@@ -1,0 +1,101 @@
+// A merge, or a change of auto-merge, whose answer is lost on the way: what GitHub holds now is
+// what is said of it (src/main/pullRequests.ts). GitHub and gh are stand-ins.
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { loadAsBuilt } from './mainImports.ts'
+
+type Done = (error: unknown, out: string, err: string) => void
+const head = 'a'.repeat(40)
+const url = 'https://github.com/example/app/pull/7'
+/** `cut`: when the connection breaks, before GitHub has the request or after it did what was asked. */
+const github = { merged: false, auto: '', writes: 0, cut: '' as '' | 'before' | 'after', reads: true, error: 'read: connection reset by peer' }
+const stands = globalThis as { gh?: unknown }
+stands.gh = (args: string[], done: Done) => {
+  let input = ''
+  setImmediate(() => {
+    const at = args.join(' ')
+    const cut = () => done({ code: 1 }, '', github.error)
+    if (args[0] === 'pr') return done(null, JSON.stringify([{ number: 7, title: 'Fix', url, state: 'OPEN', isDraft: false, headRefName: 'fix' }]), '')
+    const merge = at.includes('/pulls/7/merge')
+    if (!merge && !at.includes('graphql')) {
+      if (!github.reads) return cut()
+      return done(null, JSON.stringify({ number: 7, state: github.merged ? 'closed' : 'open', merged: github.merged, title: 'Fix', mergeable_state: 'blocked',
+        node_id: 'PR_7', head: { sha: head }, auto_merge: github.auto ? { merge_method: github.auto } : null }), '')
+    }
+    github.writes++
+    if (github.cut === 'before') return cut()
+    if (merge) {
+      if (github.merged) return done({ code: 1 }, '', 'gh: Pull Request is not mergeable (HTTP 405)')
+      github.merged = true
+      return github.cut ? cut() : done(null, 'true', '')
+    }
+    const { query, variables } = JSON.parse(input) as { query: string; variables: { method?: string } }
+    github.auto = query.includes('enable') ? variables.method!.toLowerCase() : ''
+    return github.cut ? cut() : done(null, JSON.stringify({ data: { x: { pullRequest: { autoMergeRequest: github.auto ? { mergeMethod: variables.method } : null } } } }), '')
+  })
+  return { stdin: { on() {}, end: (text: string) => { input = text } } }
+}
+loadAsBuilt({
+  electron: 'export const app = {}',
+  '../shared/hiddenChild': 'export const execFileHidden = (file, args, options, done) => globalThis.gh(args, done)',
+  './farFiles': 'export const isFar = () => false',
+  './farRepositories': 'export const farRepositoryName = async () => null, repositoryToAgree = 0',
+  './farWorktrees': 'export const farHeadOfOurs = 0, farRepositoryRoot = 0',
+  './worktrees': 'export const git = 0, repositoryRoot = 0, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
+})
+const { autoMergePullRequest, mergePullRequest, pullRequestsOf } = await import('./main/pullRequests.ts')
+
+const root = process.cwd()
+/** The pull request as first listed (open), with GitHub answering as given. */
+const anew = async (given: Partial<typeof github> = {}) => {
+  Object.assign(github, { merged: false, auto: '', writes: 0, cut: '', reads: true, error: 'read: connection reset by peer' }, given)
+  assert.equal((await pullRequestsOf([root]))[root]?.fix?.state, 'open')
+}
+const merge = () => mergePullRequest(root, 'fix', url, 'merge', head)
+const auto = (method: string | null) => autoMergePullRequest(root, 'fix', url, method, head)
+const said = (reply: { ok: boolean; error?: string }) => (reply.ok ? 'ok' : reply.error)
+
+test('a merge whose answer was lost is merged, and asked for once', async () => {
+  await anew({ cut: 'after' })
+  const reply = await merge()
+  assert.ok(reply.ok && reply.pullRequest.state === 'merged', JSON.stringify(reply))
+  assert.equal(github.writes, 1)
+})
+
+test('a server error in place of the answer is looked into the same way', async () => {
+  await anew({ cut: 'after', error: 'gh: Bad Gateway (HTTP 502)' })
+  assert.equal(said(await merge()), 'ok')
+})
+
+test('one that never reached GitHub is not merged, and it says so', async () => {
+  await anew({ cut: 'before' })
+  assert.equal(said(await merge()), 'GitHub did not answer. Oyakata checked, and the pull request is not merged. Try again.')
+})
+
+test('when GitHub does not say either, it is not known; trying again then finds it merged', async () => {
+  await anew({ cut: 'after', reads: false })
+  assert.match(said(await merge())!, /it is not known whether the pull request was merged/)
+  Object.assign(github, { cut: '', reads: true })
+  const again = await merge()
+  assert.ok(again.ok && again.pullRequest.state === 'merged', JSON.stringify(again))
+})
+
+test('refused, it is not looked into', async () => {
+  await anew({ cut: 'before', error: 'gh: Head branch was modified (HTTP 409)' })
+  assert.match(said(await merge())!, /has new commits/)
+  await anew({ cut: 'before', error: 'gh: Not Found (HTTP 404)' })
+  assert.match(said(await merge())!, /could not find/)
+  await anew({ cut: 'before', error: 'gh: Pull Request is not mergeable (HTTP 405)' })
+  assert.match(said(await merge())!, /not ready yet/)
+})
+
+test('auto-merge turned on or off whose answer was lost is as GitHub holds it', async () => {
+  await anew({ cut: 'after' })
+  const on = await auto('squash')
+  assert.ok(on.ok && on.pullRequest.autoMerge === 'squash', JSON.stringify(on))
+  const off = await auto(null)
+  assert.ok(off.ok && !off.pullRequest.autoMerge, JSON.stringify(off))
+  await anew({ cut: 'before' })
+  assert.equal(said(await auto('merge')), 'GitHub did not answer. Oyakata checked, and auto-merge has not changed. Try again.')
+})

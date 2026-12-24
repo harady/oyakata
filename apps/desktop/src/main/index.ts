@@ -6,6 +6,7 @@ import { APP_HOST, APP_SCHEME } from './ipcSender'
 import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
 import { lookForPageStorage } from './pageStorage'
+import { startCarriedFiles, sweepCarriedFiles } from './carriedFiles'
 import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
@@ -30,16 +31,19 @@ import { forgetCommandsOn } from './repoSetup'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
+import { machineSaidWho } from './machineReady'
+import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
 import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
+import { folderLaunchArg, whatIsAt } from './folderLaunch'
 import { stopWatchingCodexSession } from './codexSessions'
 import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, startAttention } from './attention'
+import { delegated, noteStatus, notifyMissedTasks, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { pullRequestListCommand } from './cliPullRequest'
@@ -56,6 +60,7 @@ import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onIt
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
+import { personStopped } from './personStopped'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
@@ -75,7 +80,7 @@ import {
   codexServerTurnUnderWay,
   isCodexServerSession,
 } from './codexAppServerSessions'
-import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust } from './mainContext'
+import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessions, openWindows, ptys, send, sendStatePatch, sessionFolders, starting, statuses, unconfirmedCodex, isDevBuild, productName, baseWindowTitle, hiddenWindow, closesToTray, PHONE_ACT_MS, say, ui, waitingForTrust } from './mainContext'
 import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
@@ -92,6 +97,7 @@ import {
   workingNow,
   sessionAccountFolder,
   stateNamingSessions,
+  runsElsewhere,
 } from './appState'
 import { hostHome, setUpSessionHost } from './hostStart'
 import { itemsChangedForPhones, noteItemsToldBefore, startPhone } from './phoneHost'
@@ -135,7 +141,9 @@ if (envProxy) {
 lookForPageStorage()
 const draftAttachments = new DraftAttachments(app.getPath('userData'))
 const launchResume = claudeResumeArg(process.argv.slice(process.defaultApp ? 2 : 1))
-const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : {})
+// A folder the program was started with (`Oyakata ~/work`): a New session page is opened for it.
+const launchFolder = folderLaunchArg(process.argv, process.cwd(), process.defaultApp === true)
+const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : launchFolder ? { folder: launchFolder } : {})
 const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
 // Electron starts.
@@ -186,6 +194,14 @@ protocol.registerSchemesAsPrivileged([
 
 
 const resumeRequests: (string | null)[] = launchResume ? [launchResume.id] : []
+const folderRequests: string[] = launchFolder ? [launchFolder] : []
+// macOS hands over a folder this way (`open -a Oyakata ~/work`), also before the app is ready.
+app.on('open-file', (event, path) => {
+  event.preventDefault()
+  if (uninstalling || !isFirstInstance) return
+  folderRequests.push(path)
+  void drainFolderRequests()
+})
 let desktopStarted = false
 let resuming = false
 
@@ -261,12 +277,34 @@ async function drainClaudeResumeRequests(): Promise<void> {
   }
 }
 
+/** Opens the New session page for each folder asked for from outside, in the window in front. Nothing starts there by itself. */
+async function drainFolderRequests(): Promise<void> {
+  if (!desktopStarted) return
+  for (let folder = folderRequests.shift(); folder !== undefined; folder = folderRequests.shift()) {
+    const found = isAbsolute(folder) ? await whatIsAt(folder) : 'network'
+    if (found === 'network') {
+      resumeProblem('Only a folder on this computer can be opened this way. Choose others on the New session page.', 'この方法で開けるのは、このコンピューターのフォルダーだけです。ほかの場所は「新しいセッション」のページで選んでください。')
+      continue
+    }
+    if (found !== 'folder') {
+      resumeProblem(found === 'missing' ? `The folder is not there: ${folder}` : `This is not a folder: ${folder}`, found === 'missing' ? `フォルダーがありません：${folder}` : `フォルダーではありません：${folder}`)
+      continue
+    }
+    showWindow()
+    const w = openWindows().find((o) => o.win === leadWindow()) ?? openWindows()[0]
+    if (w) showSessionWhenUp(w, `folder:${folder}`)
+  }
+}
+
 app.on('second-instance', (_event, args, _cwd, data) => {
   // Opened at login while already running (signed out and in again quickly): it stays as it is.
   if (uninstalling || args.includes(OPENED_AT_LOGIN_ARG)) return
   if (data && typeof data === 'object' && 'claudeResume' in data) {
     resumeRequests.push(checkedClaudeResumeId(data.claudeResume))
     void drainClaudeResumeRequests()
+  } else if (data && typeof data === 'object' && 'folder' in data && typeof data.folder === 'string') {
+    folderRequests.push(data.folder)
+    void drainFolderRequests()
   } else showWindow()
 })
 
@@ -282,6 +320,7 @@ app.whenReady().then(async () => {
   // A shell slow to start does not hold the window long; what starts after it is read uses its PATH.
   await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
+  startCarriedFiles(join(app.getPath('userData'), 'carried'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
   startFarRepositories(join(app.getPath('userData'), 'repositories-agreed.json'))
@@ -338,12 +377,12 @@ app.whenReady().then(async () => {
   }
   // What comes to the endpoint for the agents' hooks, the session host's or the app's own.
   const hookHandlers: HookHandlers = {
-    event: (event: AgentEvent) => {
+    event: (event: AgentEvent, machine?: string) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
       if (conversationIdFromHook(event)) stopWatchingCodexSession(event.sessionId)
       // The session moved on, so a prompt still open in the chat was answered in the terminal.
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
-      if (event.name === 'Stop' && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
+      if (event.name === 'Stop' && !machine && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
       send('agent:event', event)
       // A chat's turns are told by its stream (see sessionRuntime.ts).
       if (event.sessionId && !event.agentId && !isStreamSession(event.sessionId) && !isCodexServerSession(event.sessionId)) botTurnHook(event.sessionId, event)
@@ -362,7 +401,8 @@ app.whenReady().then(async () => {
         watchedSubagents.delete(event.sessionId)
         forgetApprovalAgent(event.sessionId)
       }
-      if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath) {
+      // The record named is on the machine the session runs on.
+      if (event.name === 'SubagentStart' && event.sessionId && event.agentId && event.transcriptPath && !machine && !runsElsewhere(event.sessionId)) {
         noteSubagentStarted(event.sessionId, event.agentId, event.transcriptPath)
         noteSubagentRecord(event.sessionId, event.agentId, event.transcriptPath)
         void describeSubagent(event.sessionId, event.agentId, event.transcriptPath)
@@ -377,9 +417,10 @@ app.whenReady().then(async () => {
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone, { viaStream: isStreamSession(sessionId) })
     },
     statusLine: onStatusLine,
+    // Once the start of its session is through (whenStarted): its agent can ask as soon as it runs.
     cli: (payload, caller, machine) =>
-      machine
-        ? farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: farSessionCurrent })
+      whenStarted(runsHere(caller) ? undefined : starting.get(caller)).then(() => machine
+        ? machineSaidWho(machine).then((said) => farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: (id, name) => said && farSessionCurrent(id, name) }))
         : handleCli(
             payload,
             caller,
@@ -397,7 +438,7 @@ app.whenReady().then(async () => {
             (json) => pullRequestListCommand(parseState(appState()), (id) => (runsHere(id) ? (statuses.get(id)?.status ?? 'running') : undefined), json),
             (id, request, home) => conversationSearchCommand(parseState(appState()), id, request, home),
             (place, vendor) => farSessionFolder(place, vendor, parseState(appState()), askedOfMachine),
-          ),
+          )),
   }
   startSessionMail(
     {
@@ -539,6 +580,8 @@ app.whenReady().then(async () => {
       sweepSecrets((name) => known.has(name))
     }
     sweepSecretFiles()
+    const named = stateNamingSessions()
+    if (named) void sweepCarriedFiles(named.sessions)
     setInterval(sweepSecretFiles, 60 * 60_000).unref()
     // No session host to run the hooks' endpoint: the app runs its own.
     if (hostHookKeys()) return
@@ -635,6 +678,7 @@ app.whenReady().then(async () => {
       send: sendAppWord,
       changed: () => send('auto-fix:changed'),
       asks: () => send('auto-fix:asks'),
+      personStopped,
     })
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
@@ -644,7 +688,7 @@ app.whenReady().then(async () => {
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
-  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId))
+  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId), notifyMissedTasks)
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {
@@ -663,6 +707,7 @@ app.whenReady().then(async () => {
   app.on('activate', () => showWindow())
   desktopStarted = true
   void drainClaudeResumeRequests()
+  void drainFolderRequests()
 })
 
 registerQuitCleanup(isFirstInstance, draftAttachments)

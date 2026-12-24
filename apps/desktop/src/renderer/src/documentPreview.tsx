@@ -6,7 +6,7 @@ import { splitFrontMatter } from '@oyakata/core'
 import { NotebookPreview } from './notebookPreview'
 import { DocumentFind } from './documentFind'
 import { TablePreview } from './tablePreview'
-import { cellEdit } from './tableCells'
+import { cellEdit, csvSeparator } from './tableCells'
 import { Diagram } from './diagram'
 import { t } from './i18n'
 import { openFile } from './files'
@@ -155,6 +155,7 @@ export default function DocumentPreview({ model, path, editable, showOutline, fi
   const snapshot = useCallback(() => model.getValue(), [model])
   const text = useSyncExternalStore(subscribe, snapshot)
   const notebook = /\.ipynb$/i.test(path)
+  const separator = useRef<{ path: string; is: string } | null>(null)
   const body = useRef<HTMLDivElement>(null)
   const article = useRef<HTMLElement>(null)
   const quoteOffer = useSelectionOffer(article, !!onQuote)
@@ -173,8 +174,10 @@ export default function DocumentPreview({ model, path, editable, showOutline, fi
   } else if (/\.(?:mmd|mermaid)$/i.test(path)) {
     content = <Diagram code={text} fallback={<pre>{text}</pre>} interactive />
   } else if (/\.[ct]sv$/i.test(path)) {
-    const delimiter = /\.tsv$/i.test(path) ? '\t' : ','
-    content = <TablePreview text={text} tabs={delimiter === '\t'}
+    // The one it was read with is kept while it still fits, so a change to a cell never turns the table into another.
+    const delimiter = /\.tsv$/i.test(path) ? '\t' : csvSeparator(text, separator.current?.path === path ? separator.current.is : ',')
+    separator.current = { path, is: delimiter }
+    content = <TablePreview text={text} delimiter={delimiter}
       onEditCell={editable ? (row, column, shown, value) => editTableCell(model, delimiter, row, column, shown, value) : undefined} />
   } else {
     const { front, body: bodyText } = splitFrontMatter(text)

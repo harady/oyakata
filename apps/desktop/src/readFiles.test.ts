@@ -11,7 +11,7 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
 const { asSessionNames, setSessionFolders } = await import('./main/changes.ts')
-const { documentImage, folderEntries, folderStatus, localImage, namedFile, readImageFile, readOutsideImage, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
+const { documentImage, folderEntries, folderStatus, localImage, namedFile, readImageFile, readOutsideImage, readOutsideText, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
 const { findFileContents } = await import('./main/composerSources.ts')
 const { LeadsElsewhere, realPlace } = await import('./main/drivePath.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
@@ -140,6 +140,29 @@ test('an image outside the folders is given when it is asked for, by what is in 
   }
   assert.equal(await shown(put('large.png', Buffer.concat([png, Buffer.alloc(8 * 1024 * 1024)]))), 'large')
   if (link(t, join(outside, 'secret.txt'), join(outside, 'linked.png'), 'file')) assert.equal(await shown(join(outside, 'linked.png')), 'unreadable')
+})
+
+test('a text file outside the folders is given to read when it is asked for, and no other', async (t) => {
+  const put = (name: string, data: string | Buffer) => { writeFileSync(join(outside, name), data); return join(outside, name) }
+  const why = async (...ask: Parameters<typeof readOutsideText>) => { const got = await readOutsideText(...ask); return 'error' in got ? got.error : got.text }
+  const plan = put('plan.md', '\uFEFF# Plan\n')
+  const real = realpathSync.native(plan)
+  assert.deepEqual(await readOutsideText(plan), { path: plan, real, text: '# Plan\n' })
+  // As a chat names it: from the session's folder.
+  assert.deepEqual(await readOutsideText('../outside/plan.md', root), { path: plan, real, text: '# Plan\n' })
+  assert.equal(await why(put('bin.txt', Buffer.from([1, 0]))), 'binary')
+  assert.equal(await why(put('sjis.txt', Buffer.from([0x82, 0xa0]))), 'encoding')
+  assert.equal(await why(put('large.txt', Buffer.alloc(5 * 1024 * 1024 + 1, 97))), 'large')
+  assert.equal(await why(put('.env', 'KEY=1')), 'hidden')
+  for (const path of [outside, join(outside, 'gone.txt'), 'plan.md', '//server/share/a.txt', '\\\\server\\share\\a.txt', null]) assert.equal(await why(path), 'unreadable', String(path))
+  // Where it led when it was asked for is where it must lead still.
+  assert.equal(await why(plan, undefined, real), '# Plan\n')
+  assert.equal(await why(plan, undefined, join(outside, 'other.md')), 'moved')
+  if (process.platform === 'win32') {
+    writeFileSync(plan + ':more', 'more')
+    assert.equal(await why(plan + ':more'), 'unreadable')
+  }
+  if (link(t, join(outside, '.env'), join(outside, 'notes.md'), 'file')) assert.equal(await why(join(outside, 'notes.md')), 'hidden')
 })
 
 test('a change in a listed folder is told, until it is not watched', async () => {
