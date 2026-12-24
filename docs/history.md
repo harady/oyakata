@@ -17,6 +17,15 @@ A Claude Code or Codex conversation that no session holds can also be removed fr
 
 Their conversations are listed once you have started a session of that agent in Oyakata. They can be resumed and found by their title, but not searched by what was said, previewed or removed. Which ones each agent lists is in [Supported agents](agents.md#the-agents). The conversations of other agents are not listed.
 
+## Conversations on another machine
+
+When you remove a session in a folder in WSL or on another machine, its conversation stays there, and **History** goes on listing it with the machine's name.
+
+- Resuming it connects to that machine. Showing the list or searching connects to nothing, so these conversations are found by title and folder, not by what was said.
+- When the agent has no record of it there any more, the session says so as it is resumed.
+- Right-click it and choose **Remove from history** to take it off the list. Its record on that machine stays.
+- The newest 200 are listed. Conversations that no session in Oyakata had there are not listed, nor is one whose worktree was deleted with its session.
+
 ## Conversations started in other apps
 
 Conversations started in a terminal are listed too, and so are those of other programs that run the same agents, when they are kept on this computer. Conversations that are only on the web are not.
