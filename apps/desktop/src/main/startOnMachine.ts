@@ -166,6 +166,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       runTerminal(found ? { ...req, adopt: true } : req, p, spawn.statusSource ?? 'none')
       return { ok: true, statusSource: spawn.statusSource ?? 'none' }
     } catch (err) {
+      codexSessions.delete(req.sessionId)
       return notStarted(err)
     }
   }
@@ -253,8 +254,9 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
         const helper = machineHelper(far.machine)
         const windows = machineSystem(far.machine) === 'win32'
         const files = { ...(settings ? { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } } : {}), ...(helper ? farCliFiles() : {}) }
-        const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files) : null
-        if (settings) settingsFile = `${folder}/claude-settings.json`
+        // Where they cannot be written there (a full disk), it starts without them, as a terminal does.
+        const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files).catch(() => null) : null
+        if (settings && folder) settingsFile = `${folder}/claude-settings.json`
         cli = helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(keys).cliEndpoint(req.sessionId), folder, helper, windows, home: env.USERPROFILE }) : null
       }
       const statusSource: StatusSource = settingsFile ? 'hooks' : 'activity'

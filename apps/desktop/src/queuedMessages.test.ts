@@ -155,7 +155,7 @@ test('a first message left is sent only where its agent ran on, and is given bac
   // Still kept, should the app go away before it is given on.
   assert.match(saved(), /the first words/)
   await new Promise((done) => setTimeout(done, 1100))
-  assert.deepEqual(given, [['a', { ...message, first: true }, true], ['b', { text: 'another', vendor: 'codex', first: true }, false]])
+  assert.deepEqual(given, [['a', { ...message, first: true }, 'closed'], ['b', { text: 'another', vendor: 'codex', first: true }, false]])
   page.keepFirstMessage('a', null)
   page.keepFirstMessage('b', null)
   assert.doesNotMatch(saved(), /first/)
@@ -189,7 +189,7 @@ test('a first message whose window alone went goes as it would have, and once', 
   const one = await openPage()
   one.keepFirstMessage('a', { text: 'the first words', vendor: 'claude' })
   const two = await openPage()
-  const given: boolean[] = []
+  const given: unknown[] = []
   two.setFirstTaker((_id, _m, anew) => given.push(anew))
   await two.takeLeftQueues(['a'])
   assert.equal(given.length, 0)
