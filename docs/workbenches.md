@@ -71,7 +71,7 @@ Double-click a workbench to rename it, or right-click it and choose **Rename…*
 
 ## Make another in the same shape
 
-For a job like one you did before, right-click its workbench and choose **New one in the same shape**. The new workbench comes right below it, in the same group, and has the same panes at the same sizes, with a New session page for each session: its folder, agent and account are chosen, so you can start with the first message. A session that had a worktree of its own gets a new one. The conversations are not copied, nor the files and web pages that were open beside them.
+For a job like one you did before, right-click its workbench and choose **New one in the same shape**. The new workbench comes right below it, in the same group, and has the same panes at the same sizes, with a New session page for each session: its folder, agent and account are chosen, so you can start with the first message. A session that had a worktree of its own gets a new one. Pages you have not used yet are there again after Oyakata restarts; close the ones you do not need. The conversations are not copied, nor the files and web pages that were open beside them.
 
 ## Open in its own window
 

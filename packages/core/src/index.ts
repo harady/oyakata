@@ -117,6 +117,8 @@ export interface Session {
   draft?: true
   /** On the New session page: start in a new worktree of the folder's repository. */
   useWorktree?: true
+  /** A New session page of a workbench made in the shape of another (see sameShape.ts): there again after a restart with nothing typed on it too. */
+  shaped?: true
   /** The worktree the session runs in (its folder is `cwd`): made for it when it started, or one there already. */
   worktree?: SessionWorktree
   /** Pinned to the top of its group in the sidebar. */
@@ -915,7 +917,7 @@ export function startDraft(
     ...state,
     sessions: state.sessions.map((s): Session => {
       if (s.id !== id || !s.draft || !s.cwd) return s
-      const { draft: _draft, view: _view, chatOnly: _chatOnly, useWorktree: _useWorktree, ...rest } = s
+      const { draft: _draft, view: _view, chatOnly: _chatOnly, useWorktree: _useWorktree, shaped: _shaped, ...rest } = s
       const next: Session = {
         ...rest,
         title: titleFromMessage(input.message ?? '') || emptyDraftTitle(state, s),
@@ -1166,13 +1168,13 @@ export function savedState(state: AppState): unknown {
 /**
  * The state without the drafts (New session pages) `left` names. The app opens without those an
  * earlier run left with nothing typed on them; a page's words are in the window's storage, so the
- * window says which those are.
+ * window says which those are. Those a workbench was made with stay: they are its shape.
  */
 export function withoutDrafts(raw: unknown, left: (id: string) => boolean): unknown {
   const drafts = new Set(draftIds(raw).filter(left))
   if (!drafts.size) return raw
-  const s = raw as { sessions: { id?: unknown }[] }
-  return { ...s, sessions: s.sessions.filter((x) => !drafts.has(x?.id as string)) }
+  const s = raw as { sessions: { id?: unknown; shaped?: unknown }[] }
+  return { ...s, sessions: s.sessions.filter((x) => !drafts.has(x?.id as string) || x.shaped === true) }
 }
 
 /** The drafts (New session pages) in a state as saved. */
@@ -1276,7 +1278,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, codexNextTurn, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, shaped, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1287,6 +1289,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (options.drafts && draft === true) {
       out.draft = true
       if (useWorktree === true) out.useWorktree = true
+      if (shaped === true) out.shaped = true
     }
     // A worktree there already is saved under a key of its own (see savedState).
     const cleanTree = savedWorktree({ worktree, existingWorktree, worktreeOnBranch })

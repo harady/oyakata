@@ -61,12 +61,13 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
 }))
 const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
 
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'), args: [appDir],
   env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0' },
 })
+let app = await launch()
 try {
-  const page = await app.firstWindow({ timeout: 20_000 })
+  let page = await app.firstWindow({ timeout: 20_000 })
   await page.locator('.sidebar').waitFor({ timeout: 20_000 })
   const row = (name) => page.locator('.workbench-list .workbench', { has: page.locator('.wb-name', { hasText: name }) })
   const item = page.locator('.workbench-menu .menu-item', { hasText: /^New one in the same shape/ })
@@ -96,6 +97,23 @@ try {
     return (await contents.capturePage()).toPNG().toString('base64')
   })
   writeFileSync(join(shots, 'workbench-same-shape.png'), Buffer.from(png, 'base64'))
+
+  // Started again with nothing typed: its pages are there, but for one closed; a New session page opened otherwise is not.
+  await panes.nth(1).getByRole('button', { name: /^Close tab/ }).first().click()
+  await until(() => saved().sessions.filter((s) => s.draft).length === 2)
+  await row('Main').click()
+  await page.locator('.pane .tab-new').first().click()
+  await until(() => saved().sessions.filter((s) => s.draft).length === 3)
+  await row('Workbench 4').click()
+  await until(() => saved().workbenches.find((w) => w.id === saved().activeWorkbenchId)?.name === 'Workbench 4')
+  await app.close()
+  app = await launch()
+  page = await app.firstWindow({ timeout: 20_000 })
+  await page.locator('.sidebar').waitFor({ timeout: 20_000 })
+  const now = () => page.locator('.pane').evaluateAll((all) => all.map((pane) => ['Agent', 'Folder'].map((name) => pane.querySelector(`[role="radiogroup"][aria-label="${name}"] [aria-checked="true"]`)?.textContent ?? '')))
+  const kept = (all) => all.length === 3 && all[0][0].includes('Claude') && all[0][1].includes('shop-app') && all[1].join('') === '' && all[2][0].includes('Shell') && all[2][1].includes('shop-logs')
+  check('started again, its pages are there as chosen, without the one closed', await until(async () => kept(await now())), JSON.stringify(await now()))
+  check('and a New session page opened otherwise is not', await until(() => saved().sessions.filter((s) => s.draft).length === 2 && !saved().workbenches.find((w) => w.id === 'wb_main').layout.sessionId), JSON.stringify(saved()))
 } catch (error) {
   check('the check ran to its end', false, String(error?.stack ?? error))
 } finally {
