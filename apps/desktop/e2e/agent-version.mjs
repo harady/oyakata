@@ -1,26 +1,32 @@
-// Does the newest Claude Code or Codex work in a published Oyakata? The maker's own installer and the released
+// Does the newest Claude Code or Codex, or an older one people still have, work in a published Oyakata? The maker's own installer and the released
 // app, on one of GitHub's fresh machines (.github/workflows/agent-versions.yml). No one is signed in: the
 // agent's settings name a stand-in for the model service on this computer (standInModels.mjs).
 // Each step is told by itself, and the ones after a failed one still run where they can.
 //   AGENT=claude|codex  CHECK_ROOT=<a folder for pictures and data>  APP_EXE=<the installed app>
+//   AGENT_VERSION=<an older version>  also looks whether the app offers the newer one, and updates with it
 import assert from 'node:assert/strict'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
-import { agent, home, newSession, outside, root, shots, terminal, until, vendor, windows, withApp, worksOutside } from './installedWalk.mjs'
+import { agent, enter, home, newSession, outside, root, shots, terminal, until, vendor, windows, withApp, worksOutside } from './installedWalk.mjs'
 import { standInModels } from './standInModels.mjs'
 
 const summary = (line) => { console.log(line); if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + '\n') }
-if (!worksOutside()) {
+const older = process.env.AGENT_VERSION
+if (!worksOutside(older)) {
   console.log('::error::The installer of ' + vendor.label + ' does not work: its maker\'s server, or a change in how it is installed.')
   process.exit(2)
 }
-const version = /\d+\.\d+\.\d+\S*/.exec(outside((windows ? '$env:PATH += ";$HOME\\.local\\bin"; ' : 'PATH="$HOME/.local/bin:$PATH" ') + vendor.command + ' --version').stdout ?? '')?.[0] ?? '(version not told)'
+const versionNow = () => /\d+\.\d+\.\d+\S*/.exec(outside((windows ? '$env:PATH += ";$HOME\\.local\\bin"; ' : 'PATH="$HOME/.local/bin:$PATH" ') + vendor.command + ' --version').stdout ?? '')?.[0] ?? '(version not told)'
+const version = versionNow()
+assert(!older || version === older, 'Another version was installed: ' + version)
 
 const models = await standInModels()
 const put = (parts, content) => { mkdirSync(join(home, parts[0]), { recursive: true }); writeFileSync(join(home, ...parts), content) }
 if (agent === 'claude') {
-  put(['.claude', 'settings.json'], JSON.stringify({ env: { ANTHROPIC_BASE_URL: models.url, ANTHROPIC_AUTH_TOKEN: 'stand-in' } }))
+  put(['.claude', 'settings.json'], JSON.stringify({ env: { ANTHROPIC_BASE_URL: models.url, ANTHROPIC_AUTH_TOKEN: 'stand-in',
+    // An older one would bring itself up to date while it is being looked at.
+    ...(older ? { DISABLE_AUTOUPDATER: '1' } : {}) } }))
   const file = join(home, '.claude.json')
   writeFileSync(file, JSON.stringify({ ...(existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : {}), hasCompletedOnboarding: true, theme: 'dark' }))
 } else {
@@ -108,6 +114,20 @@ await withApp('chat', async (page) => {
     const state = JSON.parse(readFileSync(join(root, 'data', 'state.json'), 'utf8'))
     assert(state.sessions.some((one) => one.cwd && existsSync(join(one.cwd, 'example-made'))), 'The command did not do its work')
   })
+  await step(page, 'switch the model', async () => {
+    const used = models.requests.filter((one) => one.agent === agent && one.texts?.includes('Paint the mast red')).at(-1)?.body.model
+    await page.locator('.pane .model-chip:visible').last().click()
+    const rows = page.locator('.options-menu .menu-scroll .menu-item')
+    assert(await until(async () => await rows.count() > 2, 30), 'No models are listed')
+    console.log('Models: ' + (await rows.allInnerTexts()).map((text) => text.replace(/\s+/g, ' ').trim()).join(' | '))
+    await rows.last().click()
+    await wait(3000)
+    await say(page, 'Paint the oars black')
+    await heard(page, 'Paint the oars black')
+    const now = sent('Paint the oars black').body.model
+    console.log('Model: ' + used + ', then ' + now)
+    assert(now && now !== used, 'The model did not change')
+  })
   await step(page, 'stop a turn', async () => {
     await allow(page, windows ? 'ping -n 90 127.0.0.1' : 'sleep 90')
     assert(await until(() => stop(page).isVisible(), 20), 'There is no Stop while a command runs')
@@ -134,6 +154,16 @@ await withApp('opened-again', async (page) => {
     console.log(await terminal(page))
     assert(reached, 'The message did not reach the model')
     assert(await until(async () => (await terminal(page)).includes('Heard: Raise the sail'), 30), 'The answer is not shown')
+  })
+  if (older) await step(page, 'update from the New session page', async () => {
+    await newSession(page)
+    const offer = page.locator('.new-page button').filter({ hasText: /^Update$/ }).first()
+    assert(await until(() => offer.isVisible(), 40), 'No newer version is offered')
+    await page.screenshot({ path: join(shots, 'offer.png') })
+    await offer.click()
+    await enter(page)
+    assert(await until(() => versionNow() !== older, 180), 'It is still the older version')
+    console.log('Updated to ' + versionNow())
   })
 })
 models.close()
