@@ -71,7 +71,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.172.0 (fixtures)' } })
     else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt' } } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
-      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'gpt-6.2-sol', sandbox: { type: 'workspaceWrite' }, approvalPolicy: m.params.approvalPolicy ?? 'on-request' } })
+      out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'stand-in', sandbox: { type: 'workspaceWrite' }, approvalPolicy: m.params.approvalPolicy ?? 'on-request' } })
     } else if (m.method === 'thread/read') {
       out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: turn ? 'active' : m.params.threadId === threadId ? 'idle' : 'notLoaded' } } } })
     } else if (m.method === 'turn/start') {
@@ -103,7 +103,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 const seed = (trustedFolders) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [{ id: 's_codex', vendor: 'codex', cwd: place, title: 'Codex in WSL', createdAt: 1, view: 'chat', chatOnly: true }],
+  sessions: [{ id: 's_codex', vendor: 'codex', cwd: place, title: 'Codex in WSL', createdAt: 1, view: 'chat', chatOnly: true, launch: { model: 'gpt-6.2-sol' } }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_codex' } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { codex: 'codex' }, ...(trustedFolders ? { trustedFolders } : {}) },
