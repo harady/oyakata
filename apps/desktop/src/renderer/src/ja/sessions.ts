@@ -490,4 +490,6 @@ export const sessions: Readonly<Record<string, string>> = {
   'Press Enter to install {agent}. If it asks to start {agent}, answer N, then go back to New session.': 'Enter を押すと、{agent} のインストールが始まります。{agent} を起動するか聞かれたら N と答えて、新しいセッションに戻ってください。',
   'Press Enter to sign in to {agent}. When it is done, go back to New session.': 'Enter を押すと、{agent} のサインインが始まります。終わったら、新しいセッションに戻ってください。',
   'Back to New session': '新しいセッションに戻る',
+  'Installing it needs Node.js.': 'インストールには Node.js が必要です。',
+  'Get Node.js': 'Node.js をダウンロード',
 }
