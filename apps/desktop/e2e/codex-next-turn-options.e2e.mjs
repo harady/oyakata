@@ -231,9 +231,12 @@ try {
   await page.waitForTimeout(800)
   check('a model with no Fast tier chosen mid-turn asks for no restart, and starts nothing again', !asked && appServers() === serversNow, JSON.stringify({ asked, servers: appServers() }))
   check('it is what the next turn takes', await until(async () => (await notes()).some((n) => /^Next turn: Plain Model · High$/i.test(n))), JSON.stringify(await notes()))
-  // Back to what runs now: nothing waits for the next turn, so no note.
+  // Back to what runs now (its model, then its Fast tier): nothing waits for the next turn, so no note.
   menu = await open()
   await menu.locator('.menu-item', { hasText: 'Quick Model' }).click()
+  check('its model chosen back, the next turn still goes without Fast', await until(async () => (await notes()).some((n) => /^Next turn: Quick Model · High$/i.test(n))), JSON.stringify(await notes()))
+  menu = await open()
+  await menu.getByRole('group', { name: 'Speed' }).locator('.menu-item', { hasText: 'Fast' }).click()
   check('chosen back to what runs now, the note goes', await until(async () => !(await notes()).some((n) => n.startsWith('Next turn'))), JSON.stringify(await notes()))
   writeFileSync(finishSlow, '')
 } finally {

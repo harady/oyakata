@@ -391,9 +391,12 @@ export function SessionOptionsChips(props: {
   const optionsLabel = (o: CodexTurnOptions) => [
     o.model ? (findModel(models, o.model) ? modelName(models, o.model) : o.model) : t('Default model'),
     o.effort && effortLabel(o.effort),
-    o.speed ? t(speedChoices(models, o.model).find((c) => c.id === o.speed)?.label ?? o.speed) : null,
+    // A tier its model does not offer is not one it runs with.
+    o.speed && (!findModel(models, o.model) || speedChoices(models, o.model).some((c) => c.id === o.speed))
+      ? t(speedChoices(models, o.model).find((c) => c.id === o.speed)?.label ?? o.speed) : null,
   ].filter(Boolean).join(' · ')
-  const nextTurnLabel = pendingTurn?.next ? optionsLabel({ ...pendingTurn.now, ...Object.fromEntries(Object.entries(pendingTurn.next).filter(([, v]) => v)) }) : null
+  // An empty speed in what comes next: standard speed, in place of what runs now.
+  const nextTurnLabel = pendingTurn?.next ? optionsLabel({ ...pendingTurn.now, ...Object.fromEntries(Object.entries(pendingTurn.next).filter(([, v]) => v !== undefined)) }) : null
   // Claude Code, once running, names the mode it runs in (its answer to the hello, its screen): the
   // chip shows that, not what was chosen or read from its settings, which its own settings or the
   // flags of its command can override. Until it has said, the chip says it is checking.
