@@ -864,12 +864,20 @@ export function onSetupDone(listener: (shellId: string) => void): () => void {
 /** Sessions asked to start unseen while held. One made just now may not be listed yet when it is let go. */
 const heldStarts = new Map<string, Session>()
 
-function release(sessionId: string): void {
-  const asked = heldStarts.get(sessionId)
+/**
+ * Lets a held session start, once it is listed as it was started. Asked the moment its page started
+ * it, it can still be listed as that page's draft, whose folder is the project's own and not the
+ * worktree made for it, and which is no chat yet: never started from that.
+ */
+function release(sessionId: string, until = Date.now() + 10_000): void {
+  const listed = sessionsSource().find((s) => s.id === sessionId)
+  const session = listed?.draft ? undefined : (listed ?? heldStarts.get(sessionId))
+  if (!session && held.has(sessionId) && Date.now() < until) {
+    setTimeout(() => release(sessionId, until), 20)
+    return
+  }
   heldStarts.delete(sessionId)
-  if (!held.delete(sessionId)) return
-  const session = sessionsSource().find((s) => s.id === sessionId) ?? asked
-  if (session && !session.archived) startHidden(session)
+  if (held.delete(sessionId) && session && !session.archived) startHidden(session)
 }
 
 /**

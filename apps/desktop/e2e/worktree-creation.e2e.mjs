@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -22,7 +22,9 @@ git('commit', '-q', '--allow-empty', '-m', 'Initial commit')
 git('branch', branch, 'main')
 
 const standIn = join(userData, 'shell.mjs')
-writeFileSync(standIn, "process.stdout.write('Ready\\r\\n> ')\nprocess.stdin.resume()\n")
+// Each start is written down with its folder.
+const startsFile = join(userData, 'starts.txt')
+writeFileSync(standIn, `import { appendFileSync } from 'node:fs'\nappendFileSync(${JSON.stringify(startsFile)}, process.cwd() + '\\n')\nprocess.stdout.write('Ready\\r\\n> ')\nprocess.stdin.resume()\n`)
 const statePath = join(userData, 'state.json')
 writeFileSync(statePath, JSON.stringify({
   version: 2,
@@ -119,6 +121,34 @@ try {
   await older.getByRole('button', { name: 'Close', exact: true }).click()
   await older.waitFor({ state: 'hidden' })
   console.log('PASS A worktree made from the copy fetched earlier says so, until closed')
+
+  // What the page draws comes late, as on a busy computer: the lookup of the repository's setup command
+  // is answered before the session is listed as started.
+  await page.addInitScript(() => {
+    const post = MessagePort.prototype.postMessage
+    MessagePort.prototype.postMessage = function (...args) {
+      if (args.length === 1 && args[0] === null) setTimeout(() => post.apply(this, args), 150)
+      else post.apply(this, args)
+    }
+  })
+  await page.reload()
+  await page.locator('.sidebar .project-head', { hasText: 'project' }).hover()
+  await page.getByRole('button', { name: 'New session in project', exact: true }).click()
+  await page.locator('.new-page .worktree-chip').click()
+  await menu.getByRole('menuitemradio', { name: /^New worktree/ }).click()
+  await menu.getByRole('textbox', { name: 'Worktree name' }).fill('Drawn late')
+  await page.keyboard.press('Escape')
+  await command.fill('echo drawn-late')
+  const before = existsSync(startsFile) ? readFileSync(startsFile, 'utf8').length : 0
+  await page.locator('.new-page .start').click()
+  await page.getByRole('tab', { name: /echo drawn-late/ }).waitFor({ timeout: 60_000 })
+  const madeAt = /^worktree (.*drawn-late.*)$/m.exec(git('worktree', 'list', '--porcelain'))?.[1]
+  assert.ok(madeAt)
+  let started = []
+  for (const end = Date.now() + 20_000; Date.now() < end && !started.length; await new Promise((done) => setTimeout(done, 200)))
+    started = readFileSync(startsFile, 'utf8').slice(before).split('\n').filter(Boolean)
+  assert.deepEqual(started.map((folder) => resolve(folder)), [resolve(madeAt)])
+  console.log('PASS A session in a new worktree starts there, however late the page draws it')
 
   // Two windows can start a session with the same worktree name at the same time.
   git('branch', 'topic', 'main')
