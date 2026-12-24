@@ -24,6 +24,7 @@ mkdirSync(cwd, { recursive: true })
 const linked = join(userData, 'linked')
 symlinkSync(cwd, linked, 'junction')
 writeFileSync(file, contents)
+writeFileSync(join(userData, 'plan.md'), contents)
 // Four seconds of silent 8-bit PCM. The small VP8 fixture contains generated test bars.
 writeFileSync(join(cwd, 'voice.wav'), Buffer.concat([
   Buffer.from('UklGRiR9AABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQB9AAA=', 'base64'),
@@ -50,7 +51,7 @@ writeFileSync(join(cwd, 'white.png'), Buffer.concat([
 ]))
 const messages = [
   { role: 'user', text: 'Show a section' },
-  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm)' },
+  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' },
   { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
@@ -289,6 +290,15 @@ try {
   await video.waitFor({ state: 'detached' })
   await page.locator('.topbar .side-toggle').click()
   console.log('PASS Files opens a video with playback controls in the app')
+
+  await page.locator('.md .file-link', { hasText: 'Plan elsewhere' }).click({ timeout: 15_000 })
+  await page.waitForFunction(position, { prefix: 'Here', column: 4 }, { timeout: 10_000 })
+  await page.locator('.pane-head').getByText('Read-only', { exact: true }).waitFor({ timeout: 5_000 })
+  await page.keyboard.type('typed')
+  assert.equal(readFileSync(join(userData, 'plan.md'), 'utf8'), contents)
+  await captureWindow(app, join(shots, 'outside-text.png'))
+  console.log('PASS a link to a text file outside the folder opens it at its line, to read only')
+  await page.locator('.pane .tab.file-tab', { hasText: 'plan.md' }).locator('.tab-x').click()
 
   await link.click({ timeout: 15_000 })
   await page.waitForFunction(position, { prefix: 'Here', column: 4 }, { timeout: 10_000 })

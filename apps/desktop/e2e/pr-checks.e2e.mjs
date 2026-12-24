@@ -258,14 +258,14 @@ try {
 
   // A pull request tied by hand is the one shown for the branch, until it is let go.
   const prBadge = row.locator('.s-pr')
-  const linkDialog = page.getByRole('dialog', { name: 'Link a pull request' })
+  const linkDialog = page.getByRole('dialog', { name: 'Link an issue or pull request' })
   await row.click({ button: 'right' })
   check('a session with a branch offers to link a pull request, and no way back while none is linked',
-    await sessionMenu.getByText('Link a pull request…', { exact: true }).isVisible() && (await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).count()) === 0)
-  await sessionMenu.getByText('Link a pull request…', { exact: true }).click()
+    await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).isVisible() && (await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).count()) === 0)
+  await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).click()
   await linkDialog.getByRole('textbox').fill('999')
   await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
-  check('a number with no pull request is refused in the dialog, and nothing changes', await until(page, async () => /no pull request #999/.test(await linkDialog.innerText())) && (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7'))
+  check('a number with no pull request is refused in the dialog, and nothing changes', await until(page, async () => /no issue or pull request #999/.test(await linkDialog.innerText())) && (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7'))
   await linkDialog.getByRole('textbox').fill('https://github.com/other/app/pull/8')
   await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
   check('the address of another repository’s pull request is refused', await until(page, async () => /another repository/.test(await linkDialog.innerText())))
@@ -277,6 +277,27 @@ try {
   await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).click()
   check('letting it go brings back the one found by the branch', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7') === true), await prBadge.getAttribute('aria-label'))
   check('and the link is gone from what is saved', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.pullRequest === undefined))
+
+  // An issue is linked from the same place, by its number or address, and leaves the pull request alone.
+  const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.githubLink
+  const issueMark = page.locator('.sidebar li', { hasText: 'Loader work' }).locator('.s-worktree-link')
+  const linkTo = async (text) => {
+    await row.click({ button: 'right' })
+    await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).click()
+    await linkDialog.getByRole('textbox').fill(text)
+    if (text === '#10') await shot('pr-checks-link-issue.png')
+    await linkDialog.getByRole('textbox').press('Enter')
+    return until(page, async () => (await linkDialog.count()) === 0)
+  }
+  check('the number of an issue links the issue, shown in the row', await linkTo('#10') && await until(page, async () => (await issueMark.count()) === 1 && (await issueMark.getAttribute('aria-label')) === 'Linked issue #10'), await row.innerText())
+  check('the pull request of its branch still shows', (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #7') === true)
+  check('the issue is saved with the session', await until(page, async () => saved() === 'https://github.com/example/app/issues/10'))
+  check('an issue’s address, of another repository too, takes its place', await linkTo('https://github.com/example/api/issues/5#issuecomment-1') && await until(page, async () => (await issueMark.count()) === 1 && (await issueMark.getAttribute('href')) === 'https://github.com/example/api/issues/5'))
+  await shot('pr-checks-issue-row.png')
+  await row.click({ button: 'right' })
+  await shot('pr-checks-unlink-issue.png')
+  await sessionMenu.getByText('Unlink example/api#5', { exact: true }).click()
+  check('the menu takes it off, and it is gone from what is saved', await until(page, async () => (await issueMark.count()) === 0 && saved() === undefined))
 
   // Its list: failing and running first.
   await mark.click()

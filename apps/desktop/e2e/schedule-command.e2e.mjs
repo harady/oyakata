@@ -127,9 +127,21 @@ try {
   const ran = await oyakata('schedule', 'run', 'Gated by command')
   check('run starts it now, without its check', ran.ok && (await until(() => lines('gated.txt') === 1)), ran.message)
 
-  for (const doing of ['pause', 'remove']) {
-    const refused = await asksFirst('schedule', doing, 'By command')
-    check(`a session that asks first may not ${doing} it, and is told where the person can`, !refused.ok && /on the Scheduled page$/.test(refused.message) && taskNamed('By command')?.enabled === true, refused.message)
+  const before = { ...taskNamed('By command'), runs: runsOf('By command').length }
+  const edited = await oyakata('schedule', 'edit', 'By command', '--daily', '10:00', '--name', 'Edited by command')
+  const after = taskNamed('Edited by command')
+  check('edit changes only what is given, and the history stays', edited.ok && /Edited by command\n {2}daily 10:00 · shell/.test(edited.message) && after?.id === before.id && after.prompt === before.prompt && after.enabled &&
+    before.runs > 0 && runsOf('Edited by command').length === before.runs, `${edited.message} ${JSON.stringify(after)}`)
+  check('the page shows it changed', await until(async () => (await page.locator('.scheduled-page .scheduled-item', { hasText: 'Edited by command' }).count()) >= 1))
+  const taken = await oyakata('schedule', 'edit', 'Edited by command', '--name', 'gated by command')
+  check('not to a name already taken', !taken.ok && !!taskNamed('Edited by command'), taken.message)
+  const noCheck = await oyakata('schedule', 'edit', 'Gated by command', '--clear', 'precheck')
+  check('a check is taken away', noCheck.ok && taskNamed('Gated by command')?.precheck === undefined, noCheck.message)
+  check('and the name is changed back', (await oyakata('schedule', 'edit', before.id, '--name', 'By command')).ok && !!taskNamed('By command'))
+
+  for (const doing of ['pause', 'remove', 'edit']) {
+    const refused = await asksFirst('schedule', doing, 'By command', ...(doing === 'edit' ? ['--daily', '11:00'] : []))
+    check(`a session that asks first may not ${doing} it, and is told where the person can`, !refused.ok && /on the Scheduled page$/.test(refused.message) && taskNamed('By command')?.enabled === true && taskNamed('By command').schedule.hour === 10, refused.message)
   }
   const itsOwn = await asksFirst('schedule', 'add', '--name', 'Its own', '--agent', 'claude', '--cwd', planned, '--model', 'sonnet', '--manual', '--prompt', 'Look')
   check('it may add one of its own, with a model the agent has', itsOwn.ok && taskNamed('Its own')?.enabled === true && taskNamed('Its own').launch?.model === 'sonnet', itsOwn.message)
@@ -137,6 +149,14 @@ try {
   const startedThere = await asksFirst('schedule', 'run', 'Its own')
   const itsSession = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'Its own')
   check('its session starts with the effort of that project too', startedThere.ok && (await until(() => itsSession()?.launch?.effort === 'low' && itsSession().launch.permission === 'plan')), `${startedThere.message} ${JSON.stringify(itsSession()?.launch)}`)
+  const held = () => JSON.stringify(taskNamed('Its own'))
+  const itsWas = held()
+  for (const more of [['--permission', 'bypassPermissions'], ['--precheck', 'git fetch'], ['--agent', 'shell'], ['--prompt', '!make']]) {
+    const refused = await asksFirst('schedule', 'edit', 'Its own', ...more)
+    check(`it may not edit it to do more than it may (${more.join(' ')})`, !refused.ok && held() === itsWas, refused.message)
+  }
+  const itsNew = await asksFirst('schedule', 'edit', 'Its own', '--prompt', 'Look again')
+  check('it may change its prompt, in the same mode', itsNew.ok && taskNamed('Its own')?.prompt === 'Look again' && taskNamed('Its own').launch?.permission === 'plan' && taskNamed('Its own').launch.model === 'sonnet', itsNew.message)
   check('pause it', (await asksFirst('schedule', 'pause', 'Its own')).ok && taskNamed('Its own')?.enabled === false)
   check('and remove it', (await asksFirst('schedule', 'remove', 'Its own')).ok && !taskNamed('Its own'))
 
@@ -144,6 +164,11 @@ try {
   await page.getByRole('button', { name: 'Run now' }).click()
   const byPage = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.title === 'By page')
   check('a task with no mode of its own starts in the project’s, not the one last picked there', await until(() => byPage()?.launch?.permission === 'plan'), JSON.stringify(byPage()?.launch))
+
+  const timed = await oyakata('schedule', 'edit', 'By page', '--daily', '08:00')
+  check('another time leaves its mode at Default, and it paused', timed.ok && !taskNamed('By page')?.launch?.permission && taskNamed('By page')?.enabled === false, JSON.stringify(taskNamed('By page')))
+  const worded = await oyakata('schedule', 'edit', 'By page', '--prompt', 'Look closer')
+  check('another prompt keeps the mode it has now', worded.ok && taskNamed('By page')?.launch?.permission === 'plan', worded.message)
 
   const removed = await oyakata('schedule', 'remove', 'By command')
   check('remove takes it away', removed.ok && !taskNamed('By command'), removed.message)

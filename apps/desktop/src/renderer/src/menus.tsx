@@ -23,6 +23,7 @@ import {
   STATUS_FILTERS,
   WORKBENCH_COLORS,
   type WorkbenchColor,
+  githubWorkItemName,
   pullRequestName,
   type PullRequest,
   type Session,
@@ -34,7 +35,6 @@ import { MenuSub } from './menuSub'
 import { editorsKnownYet, fileManagerName, openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { useTranscriptViewOptions } from './chatViewState'
-import { handOffTargets } from './handoff'
 import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { removeDetail } from './appHelpers'
 import { useInWindow, useMenuDismiss } from './popup'
@@ -275,7 +275,10 @@ export function SessionRowMenu(props: {
   onGitHubIssues: () => void
   /** Opens the list of the open pull requests of the session's project. */
   onProjectPullRequests: () => void
-  /** Opens the dialog to tie a pull request to the session by hand, and (when one is tied) takes it away again. */
+  /** The issue or pull request linked to the session's worktree, to be taken off. */
+  workItem?: string
+  onUnlinkWorkItem: () => void
+  /** Opens the dialog to link an issue or a pull request to the session by hand, and (when a pull request is tied) takes that away again. */
   onLinkPullRequest?: () => void
   onUnlinkPullRequest?: () => void
   onSplit: () => void
@@ -336,7 +339,7 @@ export function SessionRowMenu(props: {
               <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', worktree.root, worktree.branch, pullRequest))} />
               <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', worktree.root, worktree.branch, pullRequest))} />
               {props.autoFix && <MenuItem toggle checked={props.autoFix.on} label={t('Auto-fix')}
-                detail={t('Its agent answers failing checks and new review comments by itself, when it is waiting')} onPick={pick(props.autoFix.toggle)} />}
+                detail={t('Its agent answers failing checks, conflicts with the base branch and new review comments by itself, when it is waiting')} onPick={pick(props.autoFix.toggle)} />}
             </>}
             {pullRequest.state !== 'merged' && <MenuItem
               label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
@@ -359,7 +362,8 @@ export function SessionRowMenu(props: {
           </Fragment>
         ))}
         {props.unreadLinks.map((url) => <MenuItem key={url} label={t('Unlink {name}', { name: pullRequestName(url) })} onPick={pick(() => props.onUnlinkAddress(url))} />)}
-        {props.onLinkPullRequest && <MenuItem label={t('Link a pull request…')} onPick={pick(props.onLinkPullRequest)} />}
+        {props.workItem && <MenuItem label={t('Unlink {name}', { name: githubWorkItemName(props.workItem) })} onPick={pick(props.onUnlinkWorkItem)} />}
+        {props.onLinkPullRequest && <MenuItem label={t('Link an issue or pull request…')} onPick={pick(props.onLinkPullRequest)} />}
         {props.onUnlinkPullRequest && <MenuItem
           label={t('Use the pull request of its branch')}
           detail={t('Now #{number}, linked by hand', { number: String(worktree?.pullRequest ?? '') })}
