@@ -23,8 +23,9 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - On the **New session** page, choose an agent and a folder. To start another session, click **＋** on a pane's tab bar or press Ctrl+N.
 - Open that page for a folder from outside: [start Oyakata with the folder](how-agents-run.md#open-a-folder-from-outside), or run `oyakata open <folder>` in a session. Nothing starts until you send a message there.
+- A link on a web page or in a document can open that page with a message written in it: see [Links that open a new session](how-agents-run.md#links-that-open-a-new-session). Read the message before you start: anyone can make such a link.
 - A New session page with a task typed on it is there again after Oyakata restarts. Files attached to it are not kept.
-- **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent.
+- **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. A line above it says what to press and brings you back to the New session page. [Supported agents](agents.md) lists the options for each agent.
 - Choose an agent that is not installed yet, under **Other agents**, to get **Check again** and, where its maker's are known, a setup guide and an **Install** button.
 - If Oyakata finds just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. Change the default in **Settings → New sessions**.
 - Choose whether sessions start as a chat or in a terminal, for all agents in **Settings → New sessions** or for each one in **Settings → Agents**.
@@ -150,7 +151,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ## Status and notifications
 
-- Check the tab or sidebar to see who is working, needs approval or is waiting for you. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
+- Check the tab or sidebar to see who is working, needs approval or is waiting for you. A turn that did not finish says **Limit reached** (your plan's usage limit) or **Failed**, until the next one goes through. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
 - Expand a session's subagents to see what each one did.
 - If an agent needs you or finishes while you're elsewhere, or away from the computer, you get a notification and the session turns bold.
 - To quiet one project, right-click its heading and choose **Mute notifications**. Its sessions send no notification, sound or phone alert; they still turn bold and show in **Your turn**.
@@ -372,7 +373,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Subscription limits
 
 - The bottom bar shows usage and reset times for Claude Code, Codex, Grok Build and Antigravity when available, for each account. For Antigravity it leads with the Gemini limits, and adds the Claude/GPT ones once they run high. If you used GitHub Copilot CLI in a session on this computer in the last month, the bar also shows how much of this month's allowance is used: premium requests, or chat on a plan without them.
-- **Usage by session**, at the foot of the usage panel, shows what each session, project folder or model of Claude Code, Codex and Antigravity used over the last day, week or month, as what it would cost on the API (Antigravity in tokens only, as its prices are not published; Grok Build keeps no count to read). It is counted from the agents' records on this computer while it is open (not those in WSL or on another machine), so it can be lower than the vendors' own figures; see [Privacy](privacy.md#what-stays-on-your-computer).
+- **Usage by session**, at the foot of the usage panel, shows what each session, project folder or model of Claude Code, Codex and Antigravity used over the last day, week or month, as what it would cost on the API (Antigravity in tokens only, as its prices are not published; Grok Build keeps no count to read). It is counted, while it is open, from the agents' records on this computer and on the Linux and macOS machines (over SSH or in WSL) your sessions run on, so it can be lower than the vendors' own figures; see [Privacy](privacy.md#what-stays-on-your-computer).
 - If Claude Code or Codex hits a usage limit in chat, choose **Continue when it resets** to resume work automatically. The choice is kept if you close Oyakata; opened again more than a day after the reset, it asks instead of going on. Sending a message yourself takes the choice back. To have every chat do this, turn on **Continue chats when the usage limit resets** in **Settings → Agents**. If the 5-hour or weekly limit is lifted sooner, such as after using a reset, a session on this computer goes on once Oyakata next reads your usage; press refresh in the usage bar to have it read sooner. Several sessions go on one at a time. Resuming the queue yourself cancels that scheduled continuation.
 - **Hand off…**, beside it, passes the work of a chat a limit stopped to another vendor's agent that is installed, with how much of its limit is used where known. The chat then no longer continues by itself, unless you choose it again.
 - [On your phone](phone.md#read-answer-and-start), a chat a limit stopped says so with the same two ways on. The new session opens there.

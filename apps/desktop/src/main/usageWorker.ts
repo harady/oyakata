@@ -1,9 +1,12 @@
 // Reads the agents' conversation records for the usage breakdown, off the main process (see
 // usageReader.ts): started when the breakdown opens, stopped when it closes. What it counted is kept
 // in a file of the app's own, so the next time only what is new is read.
+//
+// It also runs on another machine, started there by the helper sent with the host (see
+// usageElsewhere.ts): there it keeps its counts beside the host's, and says what it counted.
 
-import { readFile, rename, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { parentPort, threadId } from 'node:worker_threads'
 import { antigravityListed } from '@oyakata/core'
 import {
@@ -11,10 +14,12 @@ import {
   listUsageRecords,
   readUsageRecord,
   tidyUsageCache,
+  usageByConversation,
   usageBySession,
   usageProgress,
   usageRecordChanged,
   USAGE_READ_BYTES_PER_SECOND,
+  type ConversationUse,
   type UsagePass,
   type UsageReadCache,
 } from './usageReader'
@@ -31,6 +36,8 @@ let file = ''
 let reading: Promise<void> | null = null
 let stopped = false
 let pass: UsagePass | null = null
+/** What other machines counted, by their names. */
+let elsewhere: Record<string, ConversationUse[]> = {}
 
 async function load(path: string): Promise<UsageReadCache> {
   try {
@@ -46,7 +53,8 @@ async function save(): Promise<void> {
   if (!cache || !file) return
   // A file of its own: a worker still writing down its counts after the breakdown closed and opened
   // again does not write into the same one as the next.
-  const part = `${file}.${threadId}.part`
+  const part = `${file}.${process.pid}.${threadId}.part`
+  await mkdir(dirname(file), { recursive: true, mode: 0o700 })
   await writeFile(part, JSON.stringify(tidyUsageCache(cache, Date.now())), { mode: 0o600 })
   await rename(part, file)
 }
@@ -103,7 +111,13 @@ parentPort?.on('message', (message: UsageWorkerRequest) => {
   } else if (message.type === 'stop') {
     stopped = true
     void (reading ?? Promise.resolve()).then(() => reply({ type: 'stopped' }))
+  } else if (message.type === 'counted') {
+    void (reading ?? Promise.resolve()).then(() => {
+      if (!stopped && cache) reply({ type: 'counted', used: usageByConversation(cache, Date.now() - READ_BACK_MS) })
+    })
+  } else if (message.type === 'elsewhere') {
+    elsewhere = message.used
   } else if (message.type === 'ask') {
-    reply({ type: 'answer', id: message.id, conversations: cache ? usageBySession(cache, message.from) : [], progress: usageProgress(pass, message.from) })
+    reply({ type: 'answer', id: message.id, conversations: cache ? usageBySession(cache, message.from, elsewhere) : [], progress: usageProgress(pass, message.from) })
   }
 })

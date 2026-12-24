@@ -14,7 +14,7 @@ import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
 import type { PullRequestActivity, PullRequestState } from './pullRequests.ts'
 import { unknownKeys } from './unknownKeys.ts'
 import { canHandOffNow, folderName, folderTrustedHere, hasChatView, isHere, isOverSsh, parsePlace, recentFolders, recentFoldersHere, vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
-import type { SessionStatus } from './status.ts'
+import type { SessionStatus, TurnEnd } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey, sameProjects, type SameProjects } from './projects.ts'
 import { cleanStartingPoint, folderToTrust, projectFolder } from './worktrees.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
@@ -47,6 +47,8 @@ export interface MobileSession {
   /** The project's name; the same name as another project's is shown with its parent folder. */
   projectName?: string
   status: SessionStatus
+  /** What is to be said of its last turn beside that it is over. */
+  turnEnd?: TurnEnd
   /** It has not started: it waits for the person to trust this folder (its whole path), which is answered on the computer. */
   trustFolder?: string
   unread: boolean
@@ -485,7 +487,7 @@ function machineNamed(cwd: string): { machine?: string } {
  * trusted (`waitsForTrust`) needs the person, whatever its status says. `places` tells the projects opened
  * by more than one path, listed as one as in the sidebar.
  */
-export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }): MobileSnapshot {
+export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }, endOf: (sessionId: string) => TurnEnd | undefined = () => undefined): MobileSnapshot {
   const statusOf = (id: string): SessionStatus => (waitsForTrust(id) ? 'needs-approval' : statusSaid(id))
   const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
@@ -508,6 +510,7 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         ...machineNamed(s.cwd),
         ...projects.get(listedFolder(s)),
         status: statusOf(s.id),
+        ...(statusOf(s.id) === 'waiting' && endOf(s.id) ? { turnEnd: endOf(s.id) } : {}),
         ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
         unread: Boolean(s.unread),
         ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),

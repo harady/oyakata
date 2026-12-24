@@ -223,6 +223,7 @@ import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
+import { noteSetup } from './setupBar'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -261,7 +262,9 @@ import type { DocumentNotes } from './documentNotes'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { pullRequestTask } from './itemsPullRequests'
-import { keepOnlyNewSessions, newSessionItem, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, type NewSessionPullRequest } from './newSessionKept'
+import type { OpenedSessionLink } from '../../shared/openedSessionLink'
+import { linkLaunch, openSessionLink } from './appHooks/openSessionLink'
+import { keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
 import { anyFirstMessageWaiting } from './firstMessages'
@@ -515,7 +518,7 @@ export function App() {
     if (loaded) void window.oyakata.pendingNotificationClick().then((id) => id && setToShow({ id, highlight: false }))
   }, [loaded])
   useEffect(() => {
-    if (!toShow || !state || (!/^(?:item|folder|scheduled):/.test(toShow.id) && !state.sessions.some((s) => s.id === toShow.id))) return
+    if (!toShow || !state || (!/^(?:item|folder|link|scheduled):/.test(toShow.id) && !state.sessions.some((s) => s.id === toShow.id))) return
     setToShow(null)
     showSessionRef.current(toShow.id, toShow.highlight)
   }, [toShow, state])
@@ -1286,10 +1289,11 @@ export function App() {
       cwd: itsPages?.size ? undefined : opts.cwd ?? (paneCwd || undefined),
       fallbackCwd,
       // Its own page is shown again also while it asks something or could not make its worktree.
-      preservedDrafts: new Set(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
+      // A link's page keeps what it asks of the person: it is no page to go on with for something else.
+      preservedDrafts: new Set([...state.sessions.filter((s) => s.draft && newSessionLink(s.id)).map((s) => s.id), ...(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
         ...[...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id),
         ...(opts.apart ? state.sessions.filter((s) => s.draft && permissionFolderKey(s.cwd) !== permissionFolderKey(opts.cwd ?? '')).map((s) => s.id) : []),
-      ]),
+      ])]),
       paneId: opts.paneId,
       focusedPaneId: focusedId,
     }
@@ -1428,7 +1432,7 @@ export function App() {
     defaultSessionAgent: defaultVendor(state.settings),
     otherFoldersOf: (folder: string) => otherProjectFolders(state.settings, { cwd: folder }),
     onDraftVendor: (session: Session, vendor: VendorId) =>
-      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionDefaults(s.settings, vendor, session.cwd) })),
+      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionLink(session.id) ? linkLaunch(s, vendor, session.cwd) : newSessionDefaults(s.settings, vendor, session.cwd) })),
     onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
     // A folder with a remembered permission mode replaces the page's; with none, a mode already
     // picked on the page stays. The model and effort stay either way.
@@ -1438,6 +1442,8 @@ export function App() {
       update((s) => {
         const draft = s.sessions.find((x) => x.id === session.id)
         const useWorktree = worktreeRemembered(s.settings, cwd)
+        // Neither the folder's agent nor its permission mode comes to a link's page.
+        if (newSessionLink(session.id)) return updateDraft(s, session.id, { cwd, useWorktree })
         // Agent, model and effort still as the folder left set them (nothing picked on the page) follow the new folder's project.
         const left = draft?.cwd
         const same = (a?: string, b?: string) => (a ?? '') === (b ?? '')
@@ -1476,6 +1482,7 @@ export function App() {
       // The Windows installers are PowerShell commands, whatever shell is set.
       const windowsShell = step === 'install' && onWindows ? ('powershell' as const) : itsShell
       terminals.startShellWithAccount(id, session)
+      if (step !== 'update') noteSetup(id, { vendor: session.vendor, step, page: session.id })
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)
@@ -1749,6 +1756,8 @@ export function App() {
     if (id.startsWith('scheduled:')) return openScheduled()
     // A folder the app was opened with: its New session page. Nothing starts there by itself.
     if (id.startsWith('folder:')) return openNew({ cwd: id.slice('folder:'.length), apart: true })
+    // A link opened outside the app: the page with its message, which nothing starts by itself either.
+    if (id.startsWith('link:')) return openSessionLink(JSON.parse(id.slice('link:'.length)) as OpenedSessionLink, { state, update, focusedPaneId: focusedId, focusPane: setFocusedPaneId })
     // A bot's conversation opens as its row opens it, also one made only now (asked from another
     // window, which may have told of it before this one has heard).
     const home = bots.find((b) => b.homeSessionId === id)

@@ -54,7 +54,11 @@ export async function linesHandedOver(text: string): Promise<CodexItem[]> {
   const picked = codexHandOver()
   let read = 0
   for (const line of text.split('\n')) {
-    if (line) picked.line(`{"type":"response_item","payload":${line}}`)
+    try {
+      if (line) picked.item(JSON.parse(line))
+    } catch {
+      // Not an entry.
+    }
     if ((read += line.length) < READ) continue
     read = 0
     await breathe()
