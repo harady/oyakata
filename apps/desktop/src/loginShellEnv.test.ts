@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { applyShellEnv, mergePath, parseShellEnv, readShellEnv, withInstallersFolders } from './main/loginShellEnv.ts'
+import { applyShellEnv, mergePath, parseShellEnv, readShellEnv, renewLoginShellPath, takeLoginShellEnv, withInstallersFolders } from './main/loginShellEnv.ts'
 
 const MARK = '_OYAKATA_SHELL_ENV_'
 
@@ -59,6 +59,29 @@ test('on Windows too the folders the agents’ installers use are looked in last
   assert.equal(withInstallersFolders('C:\\Windows;', 'C:\\Users\\a'), `C:\\Windows;C:\\Users\\a\\.local\\bin;${others}`)
   // There already, written another way: it stays where it is.
   assert.equal(withInstallersFolders('c:\\users\\A\\.local\\bin\\;C:\\Windows', 'C:\\Users\\a'), `c:\\users\\A\\.local\\bin\\;C:\\Windows;${others}`)
+})
+
+test('a shell that did not answer as the app started is asked again when the person checks again', async (t) => {
+  const { platform, env } = process
+  t.after(() => {
+    Object.defineProperty(process, 'platform', { value: platform })
+    process.env = env
+  })
+  Object.defineProperty(process, 'platform', { value: 'linux' })
+  process.env = { PATH: '/usr/bin', HOME: '/home/a', SHELL: '/bin/zsh' }
+  const asked: string[] = []
+  let answer: Record<string, string> | null = null
+  const read = async (shell: string) => (asked.push(shell), answer)
+  assert.equal(await takeLoginShellEnv(read), false)
+  await renewLoginShellPath(read)
+  assert.ok(!process.env.PATH!.includes('/opt/tools/bin'))
+  answer = { PATH: '/opt/tools/bin:/usr/bin' }
+  await renewLoginShellPath(read)
+  assert.deepEqual(asked, ['/bin/zsh', '/bin/zsh', '/bin/zsh'])
+  assert.ok(process.env.PATH!.startsWith('/opt/tools/bin:/usr/bin'))
+  // The PATH is known from then on.
+  assert.equal(await takeLoginShellEnv(read), true)
+  assert.equal(asked.length, 3)
 })
 
 test('a PATH read again brings the version managers\' values with it, as the first reading does', () => {
