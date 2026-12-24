@@ -12,7 +12,7 @@ import { machineName } from '../farConversations'
 import { FarError } from '../farParts'
 import { portHere } from '../farPorts'
 import { farAgents, farEnv, farFolders, farPort, putFarFile } from '../farSession'
-import { machineParts, partsReady, readyMachine } from '../machineReady'
+import { machineParts, machineSystem, partsReady, readyMachine } from '../machineReady'
 import { startOn } from '../machineStart'
 import { isFullPath } from '../pathChecks'
 import { sshHosts } from '../sshHosts'
@@ -102,6 +102,10 @@ export function registerMachinesIpc(ipcMain: IpcMain): void {
       },
       () => e.sender.isDestroyed() || e.sender.send('machines:port-refused', { machine: far.machine, port: far.port }),
     )
+  })
+  ipcMain.handle('machines:system', (_e, value: unknown) => {
+    const machine = machineIn(value)
+    return machine && machineSystem(machine)
   })
   ipcMain.handle('machines:agent', async (_e, value: unknown, vendor: unknown, force: unknown) => {
     const machine = machineIn(value)

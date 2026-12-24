@@ -69,6 +69,7 @@ jobs:
           CHECKS: ${{ matrix.checks }}
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '6'
+          OYAKATA_E2E_OWN_HOME: '1'
           OYAKATA_E2E_AGAIN: '3'
         run: |
           read -ra names <<< "$CHECKS"

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux (beta) has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux-beta).
+What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux).
 
 ## Windows stops the installer
 
@@ -98,7 +98,7 @@ A session can start in a folder whose path starts with `\\`, such as one on a ne
 
 ## On Linux, the app does not start or shows boxes for Japanese
 
-- **The AppImage says that AppImages require FUSE** or prints `dlopen(): error loading libfuse.so.2`. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64` and launch the AppImage again. For other systems, see [Install and update](install-and-update.md#linux-beta).
+- **The AppImage says that AppImages require FUSE** or prints `dlopen(): error loading libfuse.so.2`. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64` and launch the AppImage again. For other systems, see [Install and update](install-and-update.md#linux).
 - **Starting from a terminal prints `error while loading shared libraries: lib…`.** A library the system lacks is named: install it with your package manager. The .deb and .rpm name what they need, so a package installed with `apt` or `dnf` brings them in; a bare system or container may lack more than a desktop does.
 - **The terminal stays empty on a bare system.** On a system with no fonts at all (a bare container, for one), a test of the terminal never saw its text. Install any font, such as `fonts-dejavu-core`, `dejavu-sans-fonts` or `ttf-dejavu`, and restart Oyakata.
 - **Japanese text appears as empty boxes.** Install a font with Japanese characters, then restart Oyakata. On Debian and Ubuntu, run `sudo apt install fonts-noto-cjk`. On Fedora, install `google-noto-sans-cjk-fonts`.
