@@ -11,7 +11,7 @@ import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsen
 import { isPhotoFile, phoneFile, phonePhoto } from './phonePhoto'
 import { askAgain } from './askAgain'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
-import { MessagesOnce, type Delivery, type MessageAnswer } from './messagesOnce'
+import { MessagesOnce, newId, type Delivery, type MessageAnswer } from './messagesOnce'
 import { takeLeftWaiting, WaitingMessages, type StoppedWhy } from './waitingMessages'
 import { loadJson, saveItem, saveJson } from '../storage'
 import { shrinkPhoto, toBase64 } from './photo'
@@ -105,7 +105,7 @@ async function post(path: string, body: unknown): Promise<{ ok?: boolean } | nul
 /**
  * The person's answer to an item's question: kept on the item by the computer, and typed to the session
  * that asked, which may have to start first. The connection lost meanwhile, the same is asked again: the
- * computer gives it once, and tells what became of it (see the main process's phoneItemAnswers.ts).
+ * computer gives it once, and tells what became of it (see the main process's phoneDoneOnce.ts).
  */
 export async function answerPhoneItem(n: number, askedAt: number, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
   const r = await askAgain(async (): Promise<{ ok?: boolean; sent?: boolean; error?: unknown } | null | 'lost'> => {
@@ -258,17 +258,31 @@ export async function sendFile(data: Uint8Array, name: string): Promise<string |
   }
 }
 
-/** Asks the app to start a session (see MobileStart): its id, or why it could not. */
+/** The start whose answer was lost, by what was asked: pressed again, it is the same one. */
+let openStart: { asked: string; once: string } | null = null
+
+/**
+ * Asks the app to start a session (see MobileStart): its id, or why it could not. A worktree takes a
+ * while to make: the connection lost meanwhile, the same is asked again, and starts no second one.
+ */
 export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
-  try {
-    const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify(start) })
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string; machine?: string } | null
-    if (!res.ok || !body?.ok || !body.sessionId) return { ok: false, error: body?.error ?? '', machine: body?.machine }
-    startingFor(body.sessionId, start.prompt)
-    return { ok: true, sessionId: body.sessionId }
-  } catch {
-    return { ok: false, error: '' }
+  type Answer = { ok?: boolean; sessionId?: string; error?: string; machine?: string } | null
+  const asked = JSON.stringify(start)
+  const once = !phoneHas('start-once') ? undefined : openStart?.asked === asked ? openStart.once : newId()
+  const ask = async (): Promise<Answer | 'lost'> => {
+    try {
+      const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify({ ...start, ...(once ? { once } : {}) }) })
+      const body = (await res.json().catch(() => (res.ok ? 'lost' : null))) as Answer | 'lost'
+      return body === 'lost' || res.ok ? body : { ...body, ok: false }
+    } catch {
+      return 'lost'
+    }
   }
+  const body = await (once ? askAgain(ask, pause) : ask())
+  openStart = once && body === 'lost' ? { asked, once } : null
+  if (body === 'lost' || !body?.ok || !body.sessionId) return { ok: false, error: (body !== 'lost' && body?.error) || '', machine: body === 'lost' ? undefined : body?.machine }
+  startingFor(body.sessionId, start.prompt)
+  return { ok: true, sessionId: body.sessionId }
 }
 
 /** What the computer answers to a request that only reads; undefined when it did not answer. */

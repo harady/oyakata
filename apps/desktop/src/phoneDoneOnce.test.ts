@@ -1,5 +1,5 @@
-// The answer to an item's question given on a phone, with the connection lost before it is told
-// what became of it: the phone asks the same again, and the computer gives it once.
+// What a phone asks for that takes a while (the answer to an item's question, a new session), with the
+// connection lost before it is told what became of it: it asks the same again, and it is done once.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -8,48 +8,47 @@ import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { initMobile, newPairing, startMobile, stopMobile, type MobileHooks } from './main/mobile.ts'
-import { ANSWERS_REMEMBERED, PhoneItemAnswers } from './main/phoneItemAnswers.ts'
+import { DONE_REMEMBERED, PhoneDoneOnce } from './main/phoneDoneOnce.ts'
 import { ASK_AGAIN_MS, askAgain } from './renderer/src/mobile/askAgain.ts'
 
 const GONE = { ok: false as const, error: 'This question was answered or taken back already.' }
 
-test('an answer is given once, and what became of it is told each time', async () => {
-  const answers = new PhoneItemAnswers()
-  let given = 0
+test('it is done once, and what became of it is told each time', async () => {
+  const once = new PhoneDoneOnce()
+  let done = 0
   let finish = (_sent: boolean) => {}
-  const how = () => (given++, new Promise<{ ok: true; sent: boolean }>((r) => (finish = (sent) => r({ ok: true, sent }))))
-  const first = answers.give('phone', 1, 100, { choice: 0 }, how)
-  const again = answers.give('phone', 1, 100, { choice: 0 }, how)
+  const how = () => (done++, new Promise<{ ok: true; sent: boolean }>((r) => (finish = (sent) => r({ ok: true, sent }))))
+  const first = once.do('phone', 'a', how)
+  const again = once.do('phone', 'a', how)
   finish(false)
   assert.deepEqual(await Promise.all([first, again]), [{ ok: true, sent: false }, { ok: true, sent: false }])
-  assert.deepEqual(await answers.give('phone', 1, 100, { choice: 0 }, how), { ok: true, sent: false })
-  assert.equal(given, 1)
-  // Another answer, another question of the item and another phone are for the item to take or refuse.
-  for (const [phone, at, answer] of [['phone', 100, { choice: 1 }], ['phone', 100, { text: '0' }], ['phone', 200, { choice: 0 }], ['other phone', 100, { choice: 0 }]] as const) {
-    assert.deepEqual(await answers.give(phone, 1, at, answer, async () => GONE), GONE)
-  }
+  assert.deepEqual(await once.do('phone', 'a', how), { ok: true, sent: false })
+  assert.equal(done, 1)
+  // Something else, and the same from another phone, are done.
+  assert.deepEqual(await once.do('phone', 'b', async () => GONE), GONE)
+  assert.deepEqual(await once.do('other phone', 'a', async () => GONE), GONE)
 })
 
-test('one not kept, or that failed, can be given again', async () => {
-  const answers = new PhoneItemAnswers()
-  assert.deepEqual(await answers.give('phone', 1, 100, { choice: 0 }, async () => GONE), GONE)
-  await assert.rejects(answers.give('phone', 1, 100, { choice: 0 }, async () => { throw new Error('no') }))
-  assert.deepEqual(await answers.give('phone', 1, 100, { choice: 0 }, async () => ({ ok: true, sent: true })), { ok: true, sent: true })
+test('what was not done, or failed, can be asked for again', async () => {
+  const once = new PhoneDoneOnce()
+  assert.deepEqual(await once.do('phone', 'a', async () => GONE), GONE)
+  await assert.rejects(once.do('phone', 'a', async () => { throw new Error('no') }))
+  assert.deepEqual(await once.do('phone', 'a', async () => ({ ok: true })), { ok: true })
 })
 
 test('only the latest are remembered, and none of a phone removed', async () => {
-  const answers = new PhoneItemAnswers()
-  let given = 0
-  const how = async () => (given++, { ok: true as const, sent: true })
-  for (let n = 0; n <= ANSWERS_REMEMBERED; n++) await answers.give('phone', n, 100, { choice: 0 }, how)
-  given = 0
-  await answers.give('phone', ANSWERS_REMEMBERED, 100, { choice: 0 }, how)
-  assert.equal(given, 0)
-  await answers.give('phone', 0, 100, { choice: 0 }, how)
-  assert.equal(given, 1)
-  answers.removed('phone')
-  await answers.give('phone', 0, 100, { choice: 0 }, how)
-  assert.equal(given, 2)
+  const once = new PhoneDoneOnce()
+  let done = 0
+  const how = async () => (done++, { ok: true })
+  for (let n = 0; n <= DONE_REMEMBERED; n++) await once.do('phone', String(n), how)
+  done = 0
+  await once.do('phone', String(DONE_REMEMBERED), how)
+  assert.equal(done, 0)
+  await once.do('phone', '0', how)
+  assert.equal(done, 1)
+  once.removed('phone')
+  await once.do('phone', '0', how)
+  assert.equal(done, 2)
 })
 
 test('the phone asks again while no answer comes, and not for ever', async () => {
@@ -69,6 +68,7 @@ test('over the connection: cut while the answer goes, the same one asked again i
   let asked: number | undefined = 100
   let given = 0
   let finish = () => {}
+  let started = 0
   initMobile({
     userData: dir,
     pageDir: dir,
@@ -82,6 +82,7 @@ test('over the connection: cut while the answer goes, the same one asked again i
         await new Promise<void>((r) => (finish = r))
         return { ok: true, sent: true }
       },
+      startSession: async () => ({ ok: true, sessionId: `s_${++started}` }),
     } as unknown as MobileHooks,
     testTailscale: { installed: false },
   })
@@ -106,4 +107,12 @@ test('over the connection: cut while the answer goes, the same one asked again i
   assert.deepEqual(await answer({ at: 100, answer: { choice: 1 } }), GONE)
   // A page from before the question's time was sent with it.
   assert.deepEqual(await answer({}), GONE)
+  // A new session: the same start asked again is the one there is; another, and one from an older page, is one more.
+  const start = async (more = {}) => {
+    const res = await fetch(`http://127.0.0.1:${port}/api/new`, { method: 'POST', headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ vendor: 'claude', folder: '/work', prompt: 'Hello', ...more }) })
+    return res.ok ? ((await res.json()) as { sessionId?: string }).sessionId : res.status
+  }
+  const [a, b] = ['a'.repeat(32), 'b'.repeat(32)]
+  assert.deepEqual([await start({ once: a }), await start({ once: a }), await start({ once: b }), await start(), await start()], ['s_1', 's_1', 's_2', 's_3', 's_4'])
+  assert.equal(await start({ once: 'x' }), 400)
 })

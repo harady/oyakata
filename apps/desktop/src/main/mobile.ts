@@ -89,7 +89,7 @@ import {
 } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
-import { PhoneItemAnswers } from './phoneItemAnswers.ts'
+import { PhoneDoneOnce } from './phoneDoneOnce.ts'
 import { isMessageId, PhoneMessagesOnce } from './phoneMessagesOnce.ts'
 import { messagesFrom } from './messagesFrom.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
@@ -243,8 +243,8 @@ function findPhotos(ids: readonly string[]): { path: string; image: boolean }[] 
 
 /** The phones' messages, so that each goes once. */
 let messagesOnce = new PhoneMessagesOnce()
-/** Their answers to items' questions, the same. */
-let itemAnswers = new PhoneItemAnswers()
+/** Their answers to items' questions and the sessions they start, the same. */
+let doneOnce = new PhoneDoneOnce()
 
 const hash = (text: string) => createHash('sha256').update(text).digest()
 const token = () => randomBytes(32).toString('base64url')
@@ -971,9 +971,14 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     return send(res, 200, item ? { ok: true, item } : { ok: false })
   }
   if (req.method === 'POST' && url === '/api/new' && hooks) {
-    const start = parseMobileStart(await bodyFrom(device, req, 256 * 1024))
-    if (!start) return send(res, 400, { error: 'Not something a phone can start.' })
-    return send(res, 200, await hooks.startSession(start, stillPaired))
+    const body = await bodyFrom(device, req, 256 * 1024)
+    const start = parseMobileStart(body)
+    // The ID of this start, from a page that asks again when the answer is lost.
+    const { once } = (body ?? {}) as { once?: unknown }
+    if (!start || (once !== undefined && !isMessageId(once))) return send(res, 400, { error: 'Not something a phone can start.' })
+    const { startSession } = hooks
+    const begin = () => startSession(start, stillPaired)
+    return send(res, 200, await (once === undefined ? begin() : doneOnce.do(device.id, `start ${once}`, begin)))
   }
   // By POST, for the word looked for to be in no address.
   if (req.method === 'POST' && url === '/api/history' && hooks) {
@@ -1001,7 +1006,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const { n, at } = body
     if (typeof at !== 'number') return send(res, 200, await hooks.answerItem(n, answer))
     const { answerItem } = hooks
-    return send(res, 200, await itemAnswers.give(device.id, n, at, answer, () => answerItem(n, answer, at)))
+    return send(res, 200, await doneOnce.do(device.id, `item ${JSON.stringify([n, at, answer])}`, () => answerItem(n, answer, at)))
   }
   if (req.method === 'POST' && url === '/api/shown' && hooks) {
     const body = (await bodyFrom(device, req)) as { sessions?: unknown } | null
@@ -1051,7 +1056,7 @@ export function initMobile(options: {
   devicesFile = join(options.userData, 'mobile-devices.json')
   servedFile = join(options.userData, 'mobile-served.json')
   messagesOnce = new PhoneMessagesOnce()
-  itemAnswers = new PhoneItemAnswers()
+  doneOnce = new PhoneDoneOnce()
   pushKeysFile = join(options.userData, 'mobile-push.json')
   pushKeys = null
   pageDir = options.pageDir
@@ -1237,7 +1242,7 @@ export function renameMobileDevice(id: string, name: string): void {
 export function removeMobileDevice(id: string): void {
   devices = devices.filter((d) => d.id !== id)
   messagesOnce.removed(id)
-  itemAnswers.removed(id)
+  doneOnce.removed(id)
   saveRemoval()
   for (const stream of [...streams]) {
     if (stream.deviceId !== id) continue

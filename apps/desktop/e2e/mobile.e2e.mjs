@@ -543,9 +543,19 @@ try {
   check('a new session is asked for on the phone with an agent and a recent folder to pick', await phone.locator('.phone-new-form select').count() === 2 && (await phone.locator('.phone-new-form select').nth(1).innerText()).trim().length > 0)
   check('and cannot be started with no message', await phone.getByRole('button', { name: 'Start', exact: true }).isDisabled())
   await phone.locator('.phone-new-form textarea').fill('hello from a new phone session')
+  // The connection goes while it starts, as when the phone's screen goes off: the computer has the request, the phone hears nothing.
+  let starts = 0
+  await phone.route('**/api/new', async (route) => {
+    if (starts++) return route.continue()
+    void ask('/api/new', { method: 'POST', headers: { authorization: route.request().headers().authorization, 'content-type': 'application/json' }, body: route.request().postData() })
+    await new Promise((r) => setTimeout(r, 500))
+    await route.abort()
+  })
   await phone.getByRole('button', { name: 'Start', exact: true }).click()
   check('started, the app has a new session in that folder', await until(async () => saved().sessions.length === before + 1 && saved().sessions.at(-1)?.cwd === work && saved().sessions.at(-1)?.vendor === 'claude', 30_000), JSON.stringify(saved().sessions.at(-1)))
-  check('and the phone shows it, as its chat', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
+  check('and the phone shows it, as its chat, though the connection was lost meanwhile', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
+  check('asked again, the computer started one session', starts === 2 && saved().sessions.length === before + 1, `${starts} ${saved().sessions.length - before}`)
+  await phone.unroute('**/api/new')
   await phone.goBack().catch(() => {})
   check('back goes to the list again', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
 
