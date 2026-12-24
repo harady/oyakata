@@ -31,6 +31,8 @@ on:
 
 permissions:
   contents: read
+  # To read where a pull request to merge comes from.
+  pull-requests: read
 
 jobs:
   walk:
