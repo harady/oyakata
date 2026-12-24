@@ -40,7 +40,8 @@ import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl
 import { firstRunSeen, isFirstRun } from '../firstRun'
 import { firstSessionAgent } from '../agentPresence'
 import { freeMemory } from '../freeMemory'
-import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
+import { readSystemRoom, startTurn } from '../goOnTurns'
+import { turnToGoOn } from '../waitedForMachine'
 import { watchGrokConversation } from '../grokWatch'
 import { restartHostFromApp } from '../hostRestart'
 import { registerHtmlPreview } from '../htmlPreview'
@@ -50,6 +51,7 @@ import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
 import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
 import { limitSaid } from '../sessionLimits'
+import { keepQueued, parseQueuedMessages, takeQueuedWithFiles } from '../queuedMessages'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { registerPageStorage } from '../pageStorage'
@@ -325,6 +327,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     // Another window drawing it too may have missed what this one did (a hand-off).
     if (typeof sessionId === 'string' && (ownerOf(sessionId) ?? e.sender.id) === e.sender.id) limitSaid(sessionId, parseSessionLimit(limit))
   })
+  ipcMain.on('queue:keep', (e, sessionId: unknown, messages: unknown, pause: unknown) => {
+    if (typeof sessionId === 'string') keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' ? pause : undefined)
+  })
+  ipcMain.handle('queue:take', (e, sessionIds: unknown, anew: unknown) =>
+    takeQueuedWithFiles(Array.isArray(sessionIds) ? sessionIds.filter((id): id is string => typeof id === 'string') : [], e.sender.id, anew === true))
   ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
     if (typeof n === 'number') phoneActs.answer(n, ok === true || ok === 'unsure' ? ok : false, isMailNotNow(why) ? why : undefined)
   })
@@ -389,7 +396,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('working:atStart', () => cutOffNow())
   ipcMain.handle('go-on:waits', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? waitsToGoOn(sessionId) : null))
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
-  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown, cutOff: unknown): boolean | null => {
+  // Never for one that now runs on another machine than the one it was cut off on.
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown, cutOff: unknown): boolean | 'never' | null => {
     if (typeof sessionId !== 'string') return false
     // Turned off, even while some waited: it is left as it is, for the person to see to.
     if (cutOff === true && !continuesAfterRestart(savedSettings())) {
@@ -397,9 +405,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       setUnread(sessionId, true, true)
       return null
     }
-    const given = goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined)
-    noteGoOnTurn(sessionId, given)
-    return given
+    return turnToGoOn(sessionId, shown === true, typeof since === 'number' ? since : undefined)
   })
   // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
   ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>

@@ -4,6 +4,7 @@ import { mkdir, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, stateVerdict, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, machineKey, type AppSettings, type AppState, type Session, type SessionStatus } from '@oyakata/core'
 import { attentionMarks, noteState, withAttention } from './attention'
+import { queuedSessionsListed } from './queuedMessages'
 import { withBotFoldersNow } from './botFolders'
 import { nameCarriedFiles } from './carriedFiles'
 import { setSessionFolders } from './changes'
@@ -86,6 +87,7 @@ export function appState(): unknown {
     noteAccounts(read)
     noteFar(read)
     noteCpuShare(read)
+    noteQueuedSessions(read)
     stateNow = withAttention(read)
   }
   return stateNow
@@ -151,6 +153,12 @@ export function sessionAccountFolder(sessionId: string): string | undefined {
   return Array.isArray(sessions) ? cleanAccount(sessions.find((s) => s?.id === sessionId)?.account)?.folder : undefined
 }
 
+/** What is queued for a session goes with it once the state lists it no more (see queuedMessages.ts). */
+function noteQueuedSessions(state: unknown): void {
+  const sessions = (state as { sessions?: unknown } | null)?.sessions
+  if (Array.isArray(sessions)) queuedSessionsListed(sessions.flatMap((s: { id?: unknown } | null) => (typeof s?.id === 'string' ? [s.id] : [])))
+}
+
 /** A change to the state: kept with the marks, written a moment later. */
 export function keepState(state: unknown): void {
   noteSessionFolders(state)
@@ -160,6 +168,7 @@ export function keepState(state: unknown): void {
   noteAccounts(state)
   noteFar(state)
   noteCpuShare(state)
+  noteQueuedSessions(state)
   stateNow = withAttention(state)
   writeStateSoon()
   mobileChanged()

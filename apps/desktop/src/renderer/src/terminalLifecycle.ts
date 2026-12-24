@@ -42,16 +42,19 @@ import {
   childrenAfter,
   describeChild,
   accountEnv,
+  chatPastes,
   type ChatAttachment,
 } from '@oyakata/core'
-import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected, type SideExchange } from '../../shared/api'
+import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected, type QueuedMessage, type SideExchange } from '../../shared/api'
 import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
+import { heldOf, keepFirstMessage, noteQueueState, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { addToChatDraft } from './chatDraft'
+import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -59,7 +62,7 @@ import { entries, currentPool, poolElement, settingsSource, sessionsSource, know
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
-import { waitingFirstMessage } from './firstMessages'
+import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { hostSlow, hostSlowWords, setHostSlow } from './hostSlow'
 import { dropGoOnWaiting, machineOf, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
@@ -201,7 +204,14 @@ function wireIpc(): void {
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
-  window.oyakata.onOwnedTerminals((ids) => setOwnedTerminals(ids))
+  setQueueKeeper({ keep: (id, messages, pause) => window.oyakata.keepQueued(id, messages, pause), take: (ids, anew) => window.oyakata.takeQueued(ids, anew) })
+  setFirstTaker(takeFirstMessage)
+  // Said at once that this page is new: loaded again, it has nothing of what it kept before.
+  void takeLeftQueues([])
+  window.oyakata.onOwnedTerminals((ids) => {
+    setOwnedTerminals(ids)
+    void takeLeftQueues(ids)
+  })
   void window.oyakata.agentStatuses().then((list) => {
     for (const [id, status, end, resetsAt] of list) {
       noteTurnEnd(id, end, resetsAt)
@@ -424,10 +434,16 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       refusedForFolder.delete(session.id)
       // It was waiting to be asked to go on as the app went away again (an update, say): it waits on.
       const waits = await window.oyakata.waitsToGoOn(session.id).catch(() => null)
+      // Its turn is cut short still: what is queued goes after the one that goes on with it, not before.
+      if (!waits) queueRanOn(session.id)
       if (waits && !messageComes(session.id) && asksToGoOn(session.id)) {
         const cut = waits === 'background' ? 'app-background' : 'app'
         if (e.stream) goOnInTurn(session, e, cut)
-        else goOnWhenReady(session, cut)
+        else {
+          goOnWhenReady(session, cut)
+          const first = firstMessages.get(session.id)
+          if (first) first.takenUp = true
+        }
       }
       return
     }
@@ -549,11 +565,11 @@ async function withoutUnsaidConversation(session: Session, command: string): Pro
 }
 
 /**
- * Hears whether a session to be told only of its work in the background gets to work before that
- * (someone wrote to it, or its agent looked into it by itself): then it is not told any more.
+ * Hears whether a session waiting for its turn to be asked to go on gets to work before that
+ * (someone wrote to it, in its terminal too, or its agent went on by itself): then it is not asked,
+ * as the main process has it (see noteWorking in main/appState.ts).
  */
-function untilAtWork(session: Session, cut: GoOnCause, then: () => void): void {
-  if (cut !== 'app-background' && cut !== 'host-background') return
+function untilAtWork(session: Session, then: () => void): void {
   const stop = onStatus((id, status) => {
     if (id !== session.id || (status !== 'working' && status !== 'exited')) return
     stop()
@@ -561,23 +577,43 @@ function untilAtWork(session: Session, cut: GoOnCause, then: () => void): void {
   })
 }
 
+/**
+ * A first message a page now gone had not sent yet. Its agent ran on, waiting (for the folder to be
+ * trusted, say): it goes as it would have. Started again since (`anew`), it is given back to the
+ * person to send: in the chat's message box, or in the agent's own.
+ */
+function takeFirstMessage(id: string, m: QueuedMessage, anew: boolean): void {
+  const chat = sessionsSource().find((s) => s.id === id)?.view === 'chat'
+  const attachments = m.attachments ?? []
+  if (anew && (chat || entries.get(id)?.stream)) {
+    keepFirstMessage(id, null)
+    // The chat shows it as not delivered, to put back in the box.
+    if (restoredSentCards(id).some((c) => c.text === m.text)) return
+    addToChatDraft(id, chatPastes(m.vendor, m.text, attachments).join('\n'))
+    firstMessageNotSent(id, m.text)
+    return
+  }
+  sendWhenReady(id, m.text, undefined, { vendor: m.vendor, attachments, source: 'composer' }, undefined, Infinity, anew ? 'box' : 'send')
+}
+
 /** Asks a session in a terminal to go on once its agent is ready and its turn to be asked has come. */
 function goOnWhenReady(session: Session, cut: GoOnCause): void {
   goOnSince.set(session.id, Date.now())
   sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
-  untilAtWork(session, cut, () => dropGoOnWaiting(session.id))
+  untilAtWork(session, () => dropGoOnWaiting(session.id))
 }
 
 /** Asks a chat to go on once its turn to be asked has come, while it runs. */
 function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
   goOnSince.set(session.id, Date.now())
   let atWork = false
-  untilAtWork(session, cut, () => (atWork = true))
+  untilAtWork(session, () => (atWork = true))
   const timer = setInterval(() => {
     const now = entries.get(session.id)
     if (now === e && now.status !== 'exited' && !atWork) {
-      if (!goOnNow(session.id, () => clearInterval(timer))) return
-      sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
+      const turn = goOnNow(session.id, () => clearInterval(timer))
+      if (!turn) return
+      if (turn === true) sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
     }
     clearInterval(timer)
   }, GO_ON_LOOK_MS)

@@ -28,6 +28,16 @@ export function saveItem(key: string, value: string | null): void {
   }
 }
 
+/** Lets go of everything the app keeps here but what is under `keys`. */
+export function forgetAllBut(keys: ReadonlySet<string>): void {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('oyakata') && !keys.has(key)) localStorage.removeItem(key)
+    kept()
+  } catch {
+    // Nothing could be kept either.
+  }
+}
+
 /** What is kept under `key`, read as JSON: undefined when nothing is, or it cannot be read. */
 export function loadJson(key: string): unknown {
   const text = loadItem(key)

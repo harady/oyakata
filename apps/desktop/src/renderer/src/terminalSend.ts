@@ -72,17 +72,18 @@ export function machineOf(sessionId: string): string | null {
  * if it were pasted into the terminal and Enter pressed. Returns false when
  * the session's terminal is not running. For an agent on another machine, the
  * files attached are sent there first; when one cannot be, nothing goes.
+ * `unsent`: only put in the box, for the person to read over and send.
  */
-export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'background', after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold): boolean | Promise<boolean> {
+export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'background', after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold, unsent = false): boolean | Promise<boolean> {
   if (!attachments.length) forgetRefused(sessionId)
   const machine = attachments.length ? machineOf(sessionId) : null
-  if (!machine) return sendHere(sessionId, text, vendor, attachments, source, after, hold)
+  if (!machine) return sendHere(sessionId, text, vendor, attachments, source, after, hold, unsent)
   const e = entries.get(sessionId)
   if (!e || e.status === 'not-started' || e.status === 'exited') return false
-  return sendThere(sessionId, machine, attachments, !!e.stream).then((there) => there !== null && sendHere(sessionId, text, vendor, there, source, after, hold))
+  return sendThere(sessionId, machine, attachments, !!e.stream).then((there) => there !== null && sendHere(sessionId, text, vendor, there, source, after, hold, unsent))
 }
 
-function sendHere(sessionId: string, text: string, vendor: string, attachments: readonly ChatAttachment[], source: TurnSource, after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold): boolean | Promise<boolean> {
+function sendHere(sessionId: string, text: string, vendor: string, attachments: readonly ChatAttachment[], source: TurnSource, after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold, unsent = false): boolean | Promise<boolean> {
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
@@ -157,7 +158,7 @@ function sendHere(sessionId: string, text: string, vendor: string, attachments: 
     if (e.drawing !== d) return after?.('gone')
     // Someone has typed there since the first paste, or is putting words together with an IME:
     // Enter would send their words with it. The message is left in the box, where they see it.
-    if (hold?.cancelled) return after?.('held')
+    if (hold?.cancelled || unsent) return after?.('held')
     if (typedBetween || typedSince(sessionId, pastedAt)) return after?.('held')
     if (hold) hold.entered = true
     window.oyakata.notePrompt(sessionId, source)

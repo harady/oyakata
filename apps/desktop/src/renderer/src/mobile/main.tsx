@@ -21,13 +21,14 @@ import { FolderTrustWait } from '../folderTrustWait'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
-import { COMMENT_DRAFTS_KEY } from './phoneComments'
+import { forgetTheComputers, TOKEN_KEY, UNHEARD_KEY } from './phoneKeeps'
 import { TurnAnswer } from '../turnAnswer'
 import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { reconnectingWords, useReconnecting } from '../reconnecting'
 import { ReconnectingBadge } from '../reconnectingBadge'
-import { PhoneChanges, phoneChangesShown } from './phoneChanges'
+import { PhoneChanges } from './phoneChanges'
+import { phoneChangesShown } from './phoneOver'
 import { PhoneFiles } from './phoneFolder'
 import { PhoneLimit } from './phoneLimit'
 import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions } from './phoneStartOptions'
@@ -38,13 +39,10 @@ import './mobile.css'
 // Before anything asks the app for something.
 installPhoneBridge()
 
-const TOKEN_KEY = 'oyakata-phone-token'
 // Opened from a relay (the QR code for using the phone away from home): everything goes through it.
 const { way: fromRelay, other: otherComputer } = relayInviteFromPage(savedToken() !== null)
 if (fromRelay) setPhoneRelay(new RelayLink(fromRelay.invite))
 
-/** Set while the computer has not heard that this phone left: it still lists it. */
-const UNHEARD_KEY = 'oyakata-phone-unpair-unheard'
 /** The sessions as last seen, shown until the computer answers (and while it does not). */
 const SEEN_KEY = 'oyakata-phone-seen'
 
@@ -66,12 +64,17 @@ function saveToken(token: string | null): void {
   saveItem(TOKEN_KEY, token || null)
 }
 
+// Paired with another computer, or unpaired, in another tab of the browser: this one goes by that too,
+// rather than keep or forget here what is the other computer's now.
+window.addEventListener('storage', (e) => {
+  if (e.key === TOKEN_KEY || e.key === null) location.reload()
+})
+
 /** What this page kept of the computer it was paired with: nothing of it is left, nor shown for another. */
 function forgetComputer(): void {
-  saveItem(SEEN_KEY, null)
-  saveItem(COMMENT_DRAFTS_KEY, null)
   forgetPhoneMessages()
   forgetChatDrafts()
+  forgetTheComputers()
 }
 
 /** Trades the pairing code in the address for this phone's token, and takes the code out of the address. */
@@ -154,6 +157,9 @@ function App() {
         try {
           const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
           if (res.status === 401) {
+            // Paired with another computer in another tab meanwhile: what is kept here is that one's.
+            const now = savedToken()
+            if (now && now !== token) return location.reload()
             saveToken(null)
             forgetComputer()
             forgetRelay()
