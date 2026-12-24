@@ -150,6 +150,8 @@ const patch = (before, after) => [{ oldStart: 1, oldLines: before.length, newSta
  * The app with one scene's data. `stories` are what its agents say (featureStandIns.mjs); `size` is the
  * window in the page's own points, drawn at `scale` of them.
  */
+/** One for each scene, as the one before may still be held. */
+const PLAIN = ['projects', 'code', 'dev', 'repos', 'src', 'apps', 'sites', 'web']
 let opened = 0
 async function open(lang, { stories = {}, sessions, workbenches, settings = {}, env = {}, size = [1416, 908], scale = 2, sidebar = 270, prepare }) {
   const userData = tempFolder()
@@ -168,7 +170,7 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
   writeFileSync(join(catalogs, 'sample-cc.json'), JSON.stringify({ catalog: { config: { models: [{ id: 'claude-opus-5-6', name: 'Opus 5.6', section: 'main' }], provider_alias_targets: { opus: { default: 'claude-opus-5-6' } } } } }))
   writeFileSync(join(homes.CODEX_HOME, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list', priority: 1 }] }))
   // On GitHub's machines in a folder with a plain name, as the New session page shows where a project is.
-  const projects = process.env.GITHUB_ACTIONS === 'true' && process.platform === 'win32' ? `C:\\work\\${lang}-${++opened}` : join(userData, 'projects')
+  const projects = process.env.GITHUB_ACTIONS === 'true' && process.platform === 'win32' ? `C:\\${PLAIN[opened++]}` : join(userData, 'projects')
   const at = Date.now() - 3 * 3600_000
   const made = (typeof sessions === 'function' ? sessions(projects) : sessions).map((s, i) => ({ createdAt: at + i * 60_000, view: 'chat', chatOnly: true, ...s }))
   writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions: made, workbenches, activeWorkbenchId: workbenches[0].id, settings: { theme: 'light', commands, ...settings } }))
