@@ -1,7 +1,7 @@
-// Where a pane's agent works, at the lower left: the folder, whether it is the repository's main
-// folder or one of its worktrees, and the branch checked out there. A click on the folder, a
-// worktree, local or the branch opens what can be done with it; nothing here switches branches itself:
-// the agent is asked to, in its message box.
+// Where a pane's agent works, at the lower left: the folder, the machine it is on when that is not
+// this computer, whether it is the repository's main folder or one of its worktrees, and the branch
+// checked out there. A click on the folder, a worktree, local, the machine or the branch opens what
+// can be done with it; nothing here switches branches itself: the agent is asked to, in its message box.
 // The branch is read when useGitHead reads it, and again when the pane gets the focus.
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
@@ -10,6 +10,7 @@ import type { SessionWorktree } from '@oyakata/core'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys, useAgentInfo } from './agents'
 import { MenuSub } from './menuSub'
+import { machineOf } from './moveSends'
 import { openFileWith } from './files'
 import { headDetail, headLabel, useGitHead } from './gitHead'
 import { t } from './i18n'
@@ -80,6 +81,8 @@ export function PaneLocation(props: {
     }
   }, [folder])
   const tree = head && found?.folder === folder ? found.tree : undefined
+  // Known from the folder itself, so said before that machine is connected.
+  const machine = machineOf(folder)
   // The other folders of its project, as the running agent was started with them.
   const others = useAgentInfo(props.sessionId)?.folders
 
@@ -176,9 +179,10 @@ export function PaneLocation(props: {
           [...others.given, ...others.leftOut.map((f) => f.path)].join('\n'),
           `+${others.given.length}${others.leftOut.length ? ` · ${t('{n} not given', { n: others.leftOut.length })}` : ''}`,
         )}
-        {tree !== undefined && (tree
-          ? chip('worktree', 'loc-tree', tree.path, `${t('Worktree')} ${worktreeLabel(tree)}`)
-          : chip('local', 'loc-kind', undefined, t('Local')))}
+        {machine
+          ? chip('local', 'loc-machine', machine.label, machine.name)
+          : tree === null && chip('local', 'loc-kind', undefined, t('Local'))}
+        {tree && chip('worktree', 'loc-tree', tree.path, `${t('Worktree')} ${worktreeLabel(tree)}`)}
         {head && chip('branch', 'loc-branch', headDetail(head), <><BranchIcon size={11} /><span className="loc-name">{headLabel(head)}</span></>)}
       </div>
       {open && <ChipMenu open={open} folder={folder} onClose={close} />}

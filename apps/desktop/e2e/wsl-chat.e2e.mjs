@@ -86,7 +86,7 @@ const hook = (name) => {
     appendFileSync('hooks.log', name + ' ' + code + '\\n')
   })
 }
-out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+out({ type: 'system', subtype: 'init', model: 'claude-opus-5-6', permissionMode: 'default', slash_commands: [] })
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
@@ -179,6 +179,10 @@ try {
   const box = page.locator('.composer textarea')
   // The first time, Node and the host are sent there: some minutes on a slow network.
   check('it can be written to', await until(() => box.isEnabled(), 240_000))
+  // Which machine it works on, and its model by name: no list of this computer names the one there.
+  const foot = page.locator('.pane .pane-foot')
+  check('its foot names the machine there, and does not say Local', await until(async () => (await foot.locator('.loc-machine').innerText()) === there.name) && !/Local/.test(await foot.innerText()), await foot.innerText())
+  check('and its model by name, not by its ID', await until(async () => /Opus 5\.6/.test(await foot.innerText())) && !/claude-opus/.test(await foot.innerText()), await foot.innerText())
   await box.fill('hello there')
   await box.press('Enter')
   const called = () => {

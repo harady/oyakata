@@ -103,7 +103,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 const seed = (trustedFolders) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [{ id: 's_codex', vendor: 'codex', cwd: place, title: 'Codex in WSL', createdAt: 1, view: 'chat', chatOnly: true }],
+  sessions: [{ id: 's_codex', vendor: 'codex', cwd: place, title: 'Codex in WSL', createdAt: 1, view: 'chat', chatOnly: true, launch: { model: 'gpt-6.2-sol' } }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_codex' } }],
   activeWorkbenchId: 'wb_main',
   settings: { commands: { codex: 'codex' }, ...(trustedFolders ? { trustedFolders } : {}) },
@@ -162,6 +162,10 @@ try {
   check('it runs app-server there', await until(() => readThere('started.log').split('\n').some((l) => l.includes('"app-server"')), 240_000), readThere('started.log'))
   // What is sent before it runs is given back, as for any chat starting: sent once its conversation is open.
   check('its conversation opens', await until(() => sent().some((m) => m.method === 'thread/start'), 60_000), readThere('sent.log').slice(0, 600))
+  // Which machine it works on, and its model by name: no list of this computer names the one there.
+  const foot = page.locator('.pane .pane-foot')
+  check('its foot names the machine there, and does not say Local', await until(async () => (await foot.locator('.loc-machine').innerText()) === there.name) && !/Local/.test(await foot.innerText()), await foot.innerText())
+  check('and its model by name, not by its ID', await until(async () => /GPT-6\.2-Sol/.test(await foot.innerText())), await foot.innerText())
   await box.fill('hello there')
   await box.press('Enter')
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).includes(answer('hello there')) && !(await said()).includes(`${answer('hello there')}root`), 120_000), (await said().catch(() => '')).slice(-600))
