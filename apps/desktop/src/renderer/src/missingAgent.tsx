@@ -48,19 +48,33 @@ export function useMissingAgent(vendor: VendorId | undefined, command: string, l
   return { missing: absent === key, check, reread: () => setRevision((n) => n + 1) }
 }
 
-export function MissingAgentNote(props: { vendor: VendorId; onInstall?: () => void; onCheck: () => void; checking?: boolean }) {
+/** `onSettings`: given once it was looked for again and still not found; opens the settings where its command is set. */
+export function MissingAgentNote(props: { vendor: VendorId; onInstall?: () => void; onCheck: () => void; checking?: boolean; onSettings?: () => void }) {
   const v = vendorById(props.vendor)
   const guide = setupUrlIn(v, currentLanguage())
+  const install = props.onInstall && setupLine(props.vendor, 'install', window.oyakata.platform, v.command)
+  // One installed with npm: without Node.js its command would only fail in the terminal.
+  const npm = useMissingAgent(install?.startsWith('npm ') ? props.vendor : undefined, 'npm')
   return (
     <div className="agent-next" role="status">
-      {missingMessage(props.vendor)}{' '}
-      {props.onInstall && setupLine(props.vendor, 'install', window.oyakata.platform, v.command) && (
+      {props.onSettings ? (
+        <>
+          {t('{program} is still not found. If it is installed, enter its full path in Settings.', { program: vendorProgram(props.vendor) })}{' '}
+          <button type="button" className="mini" onClick={props.onSettings}>{t('Open settings')}</button>
+        </>
+      ) : missingMessage(props.vendor)}{' '}
+      {npm.missing ? (
+        <>
+          {t('Installing it needs Node.js.')}{' '}
+          <a href="https://nodejs.org/en/download" target="_blank" rel="noreferrer">{t('Get Node.js')}</a>
+        </>
+      ) : install && (
         <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={props.onInstall}>
           {t('Install')}
         </button>
       )}{' '}
       {guide && <a href={guide} target="_blank" rel="noreferrer">{t('Setup guide')}</a>}{' '}
-      <button type="button" className="link-button" disabled={props.checking} onClick={props.onCheck}>{t('Check again')}</button>
+      <button type="button" className="link-button" disabled={props.checking} onClick={() => { props.onCheck(); if (npm.missing) void npm.check(true) }}>{t('Check again')}</button>
     </div>
   )
 }

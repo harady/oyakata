@@ -177,14 +177,18 @@ try {
   cdp.on('LayerTree.layerTreeDidChange', (tree) => { layers = tree.layers ?? layers })
   await cdp.send('LayerTree.enable')
   // The layers are told of only when they change, and a page at rest changes none: a layer of a pixel comes or goes at each look.
-  const stir = () => page.evaluate(() => {
-    const was = document.getElementById('e2e-stir')
-    if (was) return was.remove()
-    const dot = document.createElement('div')
-    dot.id = 'e2e-stir'
-    dot.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; background: #888; will-change: transform; pointer-events: none'
-    document.body.append(dot)
-  })
+  // A window kept off screen draws no frame of its own, and layers are told of only with a frame: one is asked for each time.
+  const stir = async () => {
+    await page.evaluate(() => {
+      const was = document.getElementById('e2e-stir')
+      if (was) return was.remove()
+      const dot = document.createElement('div')
+      dot.id = 'e2e-stir'
+      dot.style.cssText = 'position: fixed; right: 0; bottom: 0; width: 1px; height: 1px; background: #888; will-change: transform; pointer-events: none'
+      document.body.append(dot)
+    })
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.webContents.invalidate())
+  }
   const moved = async () => {
     const height = await scrollHeight()
     if (layers.some((l) => l.drawsContent && Math.abs(l.height - height) <= 1)) return true

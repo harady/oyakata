@@ -123,17 +123,17 @@ export interface MobileHooks {
    */
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
-  changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
+  changes(sessionId: string, file: MobileFileAsk | undefined, phone: string): Promise<PhoneChangesAnswer>
   /** The description, comments and reviews of the pull request of a session's branch, to read (see phoneChanges.ts). */
   prActivity(sessionId: string): Promise<MobileActivity | null>
   /** Words the person wrote on that pull request, posted to GitHub as the account they were shown. */
   prComment(sessionId: string, asked: MobileComment): Promise<PhoneCommentResult>
   /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
   commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
-  /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). */
-  readFolder(sessionId: string, path: string): Promise<MobileFolder | null>
+  /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). `apart`: its machine is not connected. `phone`: the ID of the one that asks. */
+  readFolder(sessionId: string, path: string, phone: string): Promise<MobileFolder | 'apart' | null>
   /** One file of a session's folder, as text or a picture. */
-  readFile(sessionId: string, path: string): Promise<MobileFile>
+  readFile(sessionId: string, path: string, phone: string): Promise<MobileFile>
 }
 /** The most a phone is sent of one list: about 1 MB of paths, a few seconds on a mobile network. */
 const COMPOSER_FILES_MOST = 20_000
@@ -587,7 +587,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const asksFile = url === '/api/read-file'
     const path = parseMobilePathAsk(query, asksFile)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || path === null) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, asksFile ? { file: await hooks.readFile(sessionId, path) } : { folder: await hooks.readFolder(sessionId, path) })
+    if (asksFile) return send(res, 200, { file: await hooks.readFile(sessionId, path, device.id) })
+    const folder = await hooks.readFolder(sessionId, path, device.id)
+    return send(res, 200, folder === 'apart' ? { folder: null, apart: true } : { folder })
   }
   if (req.method === 'POST' && url === '/api/commit' && hooks) {
     const body = (await bodyFrom(device, req, 64 * 1024)) as { session?: unknown } | null
@@ -601,7 +603,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = query.get('session') ?? ''
     const file = parseMobileFileAsk(query)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, await hooks.changes(sessionId, file))
+    return send(res, 200, await hooks.changes(sessionId, file, device.id))
   }
   if (req.method === 'GET' && url === '/api/pr-activity' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''

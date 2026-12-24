@@ -8,49 +8,43 @@
 //
 // No real agent is started: `claude` there is a small stand-in (written below, run by the Node the
 // app sends there) that speaks stream-json and writes its conversation file as Claude Code does.
-// There is no `claude` on this computer: nothing of it is asked here. Needs WSL as
-// wsl-terminal.e2e.mjs does (OYAKATA_E2E_WSL), and passes without it.
+// There is no `claude` on this computer: nothing of it is asked here.
+// On Windows it needs WSL, as wsl-terminal.e2e.mjs does (OYAKATA_E2E_WSL), and passes without it.
+// On Linux and macOS the other machine is this one, reached over SSH (see unixThere.mjs).
 
 import { _electron as electron } from 'playwright-core'
-import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedRepository, checkChangesThere } from './farChanges.mjs'
 import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
+import { checkHistoryThere } from './farHistory.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
+import { unixThere } from './unixThere.mjs'
 
-const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
-if (!distribution) {
-  console.log('skipped: no distribution of WSL named (OYAKATA_E2E_WSL)')
-  process.exit(0)
-}
+const there = unixThere()
+if (!there) process.exit(0)
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
-const wslEnv = { ...process.env, WSL_UTF8: '1' }
-const inWsl = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--', ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-// --exec: not through the shell there, which would read $1 itself.
-const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1" && chmod +x "$1"', 'sh', path], { input: text, env: wslEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
-const home = inWsl('sh', '-c', 'printf %s "$HOME"')
-const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
-const place = `wsl://${distribution}${folder}`
-const gitThere = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'git', '-C', folder, ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] })
-changedRepository((name, text) => writeInWsl(`${folder}/${name}`, text), gitThere, `${folder}/.git/pushed.git`)
+const { home } = there
+const folder = there.run('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
+const place = there.place(folder)
+const gitThere = (...args) => there.run('git', '-C', folder, ...args)
+changedRepository((name, text) => there.write(`${folder}/${name}`, text), gitThere, `${folder}/.git/pushed.git`)
 
 // The stand-in there, found on the PATH of a login shell (Ubuntu's profile adds ~/.local/bin).
 // It runs on the Node the app sends with its host, as there is none of its own.
-inWsl('mkdir', '-p', `${home}/.local/bin`)
-writeInWsl(`${home}/.local/bin/claude`, `#!/bin/sh
+there.write(`${home}/.local/bin/claude`, `#!/bin/sh
 for node in "$HOME"/.oyakata/host/*/node; do
   [ -x "$node" ] && exec "$node" "$HOME/.local/bin/fake-claude.mjs" "$@"
 done
 echo 'no Node there' >&2
 exit 1
 `)
-writeInWsl(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+there.write(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -92,7 +86,7 @@ const hook = (name) => {
     appendFileSync('hooks.log', name + ' ' + code + '\\n')
   })
 }
-out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+out({ type: 'system', subtype: 'init', model: 'claude-opus-5-6', permissionMode: 'default', slash_commands: [] })
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
@@ -135,7 +129,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const mid = 'msg_' + n
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
-    record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+    record({ type: 'assistant', message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
     // What it says of its plan's usage: that of the sign-in there.
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', resetsAt: Math.floor(Date.now() / 1000) + 3600, unifiedWindows: { five_hour: { utilization: 0.93, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } })
@@ -173,10 +167,10 @@ const until = async (fn, ms = 20_000) => {
 const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+  env: { ...process.env, ...there.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
 
-const answer = `Got it: hello there | ${folder} | linux | `
+const answer = `Got it: hello there | ${folder} | ${there.system} | `
 let app = await launch()
 try {
   let page = await app.firstWindow({ timeout: 30_000 })
@@ -185,11 +179,15 @@ try {
   const box = page.locator('.composer textarea')
   // The first time, Node and the host are sent there: some minutes on a slow network.
   check('it can be written to', await until(() => box.isEnabled(), 240_000))
+  // Which machine it works on, and its model by name: no list of this computer names the one there.
+  const foot = page.locator('.pane .pane-foot')
+  check('its foot names the machine there, and does not say Local', await until(async () => (await foot.locator('.loc-machine').innerText()) === there.name) && !/Local/.test(await foot.innerText()), await foot.innerText())
+  check('and its model by name, not by its ID', await until(async () => /Opus 5\.6/.test(await foot.innerText())) && !/claude-opus/.test(await foot.innerText()), await foot.innerText())
   await box.fill('hello there')
   await box.press('Enter')
   const called = () => {
     try {
-      return inWsl('cat', `${folder}/hooks.log`)
+      return there.run('cat', `${folder}/hooks.log`)
     } catch {
       return ''
     }
@@ -202,9 +200,22 @@ try {
   await new Promise((r) => setTimeout(r, 3000))
   check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))
 
+  // The usage breakdown counts what was used there, too. Asked for as its dialog does: the usage bar has nothing to open it from here.
+  const counted = await page.evaluate(async () => {
+    window.oyakata.openUsageBreakdown()
+    let answer = null
+    for (let i = 0; i < 60 && (!answer || answer.progress.reading || !answer.machines.some((m) => m.countedAt)); i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      answer = await window.oyakata.usageBreakdown(Date.now() - 24 * 3_600_000)
+    }
+    window.oyakata.closeUsageBreakdown()
+    return answer
+  })
+  check('what it used there is in the usage breakdown', counted?.conversations.find((c) => c.sessionId === 's_chat')?.models['claude-stand-in']?.output > 0, JSON.stringify(counted))
+
   const readThere = (name) => {
     try {
-      return inWsl('cat', `${folder}/${name}`)
+      return there.run('cat', `${folder}/${name}`)
     } catch {
       return ''
     }
@@ -258,42 +269,19 @@ try {
   check('ended, it can be started again', await until(() => page.getByRole('button', { name: 'Restart' }).isVisible(), 60_000), (await page.locator('body').innerText().catch(() => '')).slice(-600))
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
   // The machine is still reached: its files can be looked at when the agent has ended.
-  await checkFilesThere(page, check, until, { app, write: (name, text) => writeInWsl(`${folder}/${name}`, text), place, chat: true })
+  await checkFilesThere(page, check, until, { app, write: (name, text) => there.write(`${folder}/${name}`, text), place, chat: true })
 
   // Removed, its conversation stays there, and the History tab resumes it.
-  const conversation = await page.evaluate(async () => (await window.oyakata.loadState()).sessions.find((s) => s.id === 's_chat').vendorSessionId)
-  const record = `${home}/.claude/projects/e2e-project/${conversation}.jsonl`
-  const remove = async () => {
-    await page.evaluate(() => { window.confirm = (question) => { window.asked = question; return true } })
-    await page.locator('.sidebar .session').filter({ hasText: 'Chat in WSL' }).first().click({ button: 'right' })
-    await page.locator('.menu-item').filter({ hasText: 'Remove…' }).first().click()
-    return until(async () => !(await page.evaluate(() => window.oyakata.loadState())).sessions.some((s) => s.vendorSessionId === conversation), 60_000)
-  }
-  check('its session is removed', await remove())
-  check('the question says the History tab resumes it', (await page.evaluate(() => window.asked)).includes('you can resume it from the History tab'), await page.evaluate(() => window.asked))
-  if (!(await page.locator('.right-side').isVisible())) await page.locator('.side-toggle').click()
-  const side = page.locator('.right-side')
-  await side.getByRole('tab', { name: 'History' }).click()
-  await side.getByRole('radio', { name: 'All' }).click()
-  const row = side.locator('.history-row').filter({ hasText: 'Chat in WSL' })
-  check('the History tab lists it, with its machine', await until(async () => (await row.locator('.history-meta').innerText()).startsWith(distribution)), await side.innerText())
-  await row.locator('.history-head').dblclick()
-  check('resumed, the conversation shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(answer), 120_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
-  const box3 = page.locator('.composer textarea')
-  await until(() => box3.isEnabled(), 60_000)
-  await box3.fill('hello again')
-  await box3.press('Enter')
-  check('and goes on in the same record', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes('Got it: hello again') && inWsl('cat', record).includes('hello again'), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
-
-  // Its record deleted there meanwhile: said once it is resumed.
-  check('it is removed again', await remove())
-  inWsl('rm', '--', record)
-  await row.locator('.history-head').dblclick()
-  check('with no record there, resuming it says so', await until(() => page.locator('.conversation-gone').isVisible(), 60_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
+  const record = (id) => `${home}/.claude/projects/e2e-project/${id}.jsonl`
+  await checkHistoryThere(page, check, until, {
+    title: 'Chat in WSL', machine: there.name, said: answer,
+    readRecord: (id) => there.run('cat', record(id)), deleteRecord: (id) => there.run('rm', '--', record(id)),
+    moveFolder: (away) => there.run('mv', '--', ...(away ? [folder, `${folder}-away`] : [`${folder}-away`, folder])),
+  })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {
-    inWsl('rm', '-rf', '--', folder)
+    there.run('rm', '-rf', '--', folder)
   } catch {
     // Left in a machine thrown away after the run.
   }

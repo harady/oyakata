@@ -13,6 +13,8 @@ export interface Drawing {
   /** Finds text in the terminal; loaded the first time it is searched. */
   search: SearchAddon | null
   opened: boolean
+  /** Characters typed there since the last Enter, as far as the keys tell; null when they do not (a paste, an earlier message brought back). */
+  typedLength?: number | null
   awaitingReplay: boolean
   replaying: boolean
   replayCompleted?: true
@@ -29,7 +31,7 @@ export interface Entry {
   drawing?: Drawing
   /** The size at which the program printed the output we will replay. */
   released?: { cols: number; rows: number; linesBack: number }
-  exit?: { code: number; tail: string }
+  exit?: { code: number | null; tail: string }
   /** As where its process runs keeps it (see shared/statusTracker.ts), told by the main process. */
   status: SessionStatus
   /** Started, its status not told yet: not to be started again meanwhile (shown while started in turn). */
@@ -66,8 +68,11 @@ export interface Entry {
   goingOn?: GoOnCause
 }
 
-/** What cut a session off in the middle of a turn: the app going away, or the session host restarted from the app. */
-export type GoOnCause = 'app' | 'host'
+/**
+ * What cut a session off in the middle of a turn: the app going away, or the session host restarted
+ * from the app. `-background`: its turn was over, and only the work it had left in the background was cut off.
+ */
+export type GoOnCause = 'app' | 'host' | 'app-background' | 'host-background'
 
 export type StatusListener = (sessionId: string, status: SessionStatus) => void
 

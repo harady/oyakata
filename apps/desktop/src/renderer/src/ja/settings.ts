@@ -73,6 +73,9 @@ export const settings: Readonly<Record<string, string>> = {
   'A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.':
     '20 万トークンを超える Claude Code の会話が 1 時間近く待っていると、キャッシュが切れる前にコンパクトします。次のターンで会話を全部読み直さずに済みます。',
   'Continue chats when the usage limit resets': '使用量の上限リセット時にチャットを再開',
+  'Continue interrupted work after a restart': '再起動時に実行中だったエージェントを再開',
+  'After Oyakata or the computer restarts, agents that were working, also in the background, are asked to carry on, one at a time. This counts toward your plan. When off, their sessions are marked unread instead.':
+    'Oyakata やコンピューターの再起動のあと、作業中（バックグラウンドを含む）だったエージェントに 1 つずつ続行を依頼します。この依頼も、プランの使用量に数えられます。オフにすると、依頼せずにセッションを未読にします。',
   'When a usage limit stops a Claude Code or Codex chat, its agent is asked to carry on once the limit is lifted, one chat at a time. Chats already stopped when you turn this on are not included.':
     '使用量の上限で Claude Code・Codex のチャットが止まったとき、上限がリセットされたら、エージェントに作業の再開を依頼します（1 つずつ）。オンにした時点ですでに止まっているチャットは対象になりません。',
   'Suggest the next message in Claude Code chats': 'Claude Code のチャットで次のメッセージの候補を表示',
@@ -110,6 +113,22 @@ export const settings: Readonly<Record<string, string>> = {
   Blip: 'ブリップ',
   Bong: 'ボン',
   'Sound volume': '音量',
+  'Send a test notification': 'テスト通知を送信',
+  'Sent. If none appeared, look at the notification settings of this computer: they may be off for Oyakata, or held back by Do not disturb.':
+    '送りました。出なかったときは、このコンピューターの通知の設定をご確認ください。Oyakata の通知がオフか、「応答不可」などで止められていることがあります。',
+  'Windows did not show the last notification from Oyakata, so you may miss an agent that needs you. Turn notifications on for Oyakata in the settings of Windows.':
+    'Oyakata が最後に送った通知を、Windows が表示しませんでした。このままだと、返事を待つエージェントに気づけないことがあります。Windows の設定で、Oyakata の通知をオンにしてください。',
+  'macOS did not show the last notification from Oyakata, so you may miss an agent that needs you. Turn on Allow notifications for Oyakata in System Settings.':
+    'Oyakata が最後に送った通知を、macOS が表示しませんでした。このままだと、返事を待つエージェントに気づけないことがあります。システム設定で、Oyakata の「通知を許可」をオンにしてください。',
+  'Your desktop did not show the last notification from Oyakata, so you may miss an agent that needs you. Look at its notification settings.':
+    'Oyakata が最後に送った通知を、デスクトップが表示しませんでした。このままだと、返事を待つエージェントに気づけないことがあります。通知の設定をご確認ください。',
+  'This computer has nothing that shows notifications, so you may miss an agent that needs you. On Linux, install libnotify and a notification service.':
+    'このコンピューターには、通知を表示する仕組みがありません。このままだと、返事を待つエージェントに気づけないことがあります。Linux では、libnotify と通知のサービスを入れてください。',
+  'Open notification settings': '通知の設定を開く',
+  'Windows is not showing notifications from Oyakata, so you may miss an agent that needs you.':
+    'Windows が Oyakata の通知を表示していないため、返事を待つエージェントに気づけないことがあります。',
+  'macOS is not showing notifications from Oyakata, so you may miss an agent that needs you.':
+    'macOS が Oyakata の通知を表示していないため、返事を待つエージェントに気づけないことがあります。',
   'Play sound': '音を鳴らす',
   'Unread mark only': '未読の印だけ',
   'Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.':
@@ -170,6 +189,22 @@ export const settings: Readonly<Record<string, string>> = {
   'The change could not be made.': '変更できませんでした。もう一度お試しください。',
   'Write each variable as NAME=value on its own line.': '環境変数は 1 行に 1 つ、名前=値 の形で書いてください。',
   'Check servers': 'サーバーの状態を確認',
+  'MCP servers: {agent}': 'MCP サーバー：{agent}',
+  'What you change here holds for Codex in every folder, from the next session you start or resume. Codex itself writes it to its settings (config.toml).': 'ここでの変更は、すべてのフォルダーの Codex に効きます。効くのは、次に始めるか再開するセッションからです。Codex の設定（config.toml）は、Codex 自身が書き換えます。',
+  'Codex gets this server in every folder.': 'このサーバーは、すべてのフォルダーの Codex で使えるようになります。',
+  'Remove the MCP server "{name}" from Codex, in every folder? This cannot be undone. To keep it for later, turn it off instead.': 'MCP サーバー「{name}」を、すべてのフォルダーの Codex から削除しますか？ 元に戻せません。あとで使うなら、削除せずにオフにできます。',
+  'Remove the MCP server "{name}" from Claude Code? This cannot be undone.': 'MCP サーバー「{name}」を Claude Code から削除しますか？ 元に戻せません。',
+  'Show servers': 'サーバーの一覧を表示',
+  'Refresh the list': '一覧を更新',
+  'Every folder': 'すべてのフォルダー',
+  'This project (.codex/config.toml)': 'このプロジェクト（.codex/config.toml）',
+  'A server with this name is already set up.': '同じ名前のサーバーが、もう設定されています。',
+  'The settings of Codex were changed at the same time. Try again.': 'Codex の設定が、ちょうどほかからも変更されました。もう一度お試しください。',
+  'Names of variables to pass on': '渡す環境変数の名前',
+  'Only the names, with spaces between. Codex reads their values from the environment when it runs.': '名前だけを、空白で区切って書きます。値は、Codex が動くときに環境変数から読みます。',
+  'Name of the variable with the token': 'トークンの環境変数の名前',
+  'Only the name. Leave it empty for a server you sign in to, or one that needs neither.': '名前だけを書きます。サインインして使うサーバーや、どちらも要らないサーバーなら、空のままにします。',
+  'Write only the names of the variables, not their values.': '環境変数は、値ではなく名前だけを書いてください。',
   'No MCP servers are set up.': 'MCP サーバーは設定されていません。',
   'Sign-in needed': 'サインインが必要です',
   'Failed to connect': '接続できませんでした',

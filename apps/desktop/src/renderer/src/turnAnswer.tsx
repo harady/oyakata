@@ -12,6 +12,7 @@ import { ApprovalCard, PlanCard, QuestionCard } from './chatCards'
 import { chatTerminal } from './chatTerminal'
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
+import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
 import { useSendWithModifierEnter } from './sendKeyChoice'
@@ -54,6 +55,7 @@ export function TurnAnswer(props: {
   // The box shows this session's questions as its chat does, so those that wait for a chat come here.
   approvals.useChatShown(session.id)
   const secretRequest = useSecretRequest(session.id)
+  const scheduleAsk = useScheduleHereAsk(session.id)
   const browserAccess = useBrowserAccess(session.id)
   const label = vendorById(session.vendor).label
   const trustFolder = chatTerminal().waitsForTrustOf?.(session.id)
@@ -101,6 +103,7 @@ export function TurnAnswer(props: {
       {last && <pre className="turn-last">{endOf(last)}</pre>}
       {secretRequest && <SecretCard key={secretRequest.id} request={secretRequest} label={label} />}
       {browserAccess && <BrowserAccessCard key={browserAccess.id} request={browserAccess} label={label} />}
+      {scheduleAsk && <ScheduleHereCard key={scheduleAsk.id} ask={scheduleAsk} />}
       {approval?.questions?.length ? (
         <QuestionCard key={approval.id} sessionId={session.id} questions={approval.questions} label={label}
           subagent={approval.subagent}
@@ -111,7 +114,7 @@ export function TurnAnswer(props: {
           streamApproval={approval.viaStream ? approval : undefined} onShowTerminal={props.onShowTerminal} />
       ) : approval && !approval.answerInTerminal ? (
         <ApprovalCard key={approval.id} request={approval} label={label} onShowTerminal={props.onShowTerminal} />
-      ) : secretRequest || browserAccess ? null : trustFolder ? (
+      ) : secretRequest || browserAccess || scheduleAsk ? null : trustFolder ? (
         <FolderTrustWait folder={trustFolder} />
       ) : status === 'needs-approval' ? (
         <p className="turn-note" role="status">

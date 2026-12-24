@@ -80,6 +80,8 @@ export function autoFixOn(sessionId: string, root: string, number: number): bool
   if (!watching?.watchSession(sessionId, root, number)) return false
   const pr = knownPullRequest(root, number)
   if (pr) mustAgree(sessionId, { root, url: pr.url })
+  // Checks failing now are answered now, not at the next look, minutes later.
+  void watching.look()
   return true
 }
 

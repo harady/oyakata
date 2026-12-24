@@ -26,7 +26,7 @@ import * as pty from 'node-pty'
 import {
   JsonLineSplitter,
   parseCliArgs,
-  claudeStreamStatusEvent,
+  claudeStreamStatusReader,
   codexServerStatusEvent,
   parseClaudeStreamLine,
   parseCodexServerLine,
@@ -41,7 +41,7 @@ import { startHookServer, type HookKeys } from './hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { HOST_RENEWAL } from '../shared/hostRenewal'
 import { StatusTracker } from '../shared/statusTracker'
-import { killSessionMembersSync, killTreesSync } from '../shared/childEnd'
+import { askWhetherTaskkillIsRefused, killSessionMembersSync, killTreesSync } from '../shared/childEnd'
 import { spawnHidden } from '../shared/hiddenChild'
 import { changeTrees, coresForSessions, everyCore, keepToCores, setSessionsBelowNormal, startAsSession } from '../shared/sessionPriority'
 import {
@@ -199,6 +199,20 @@ let hooks: HookKeys | null = null
 const lastEvents = new Map<string, AgentEvent>()
 const lastStatusLines = new Map<string, unknown>()
 
+/** What was asked to end and runs still, by its terminal's ID for the client: it can be asked again, and told of. */
+const ending = new Map<number, { id: string; r: Running; title?: string }>()
+
+/** Ends a terminal that is listed no more. */
+function endForgotten(id: string, r: Running | undefined, title?: string): void {
+  if (!r) return
+  ending.set(r.pid, { id, r, ...(title ? { title } : {}) })
+  try {
+    r.p.kill()
+  } catch {
+    // Ended already: its exit, which comes yet, says so.
+  }
+}
+
 /**
  * A terminal let go of, with what its agent last reported. Its exit, which comes after, finds
  * another (or none) under its ID and leaves those alone, so they go here; else every session
@@ -229,11 +243,7 @@ function startsAnew(id: string): void {
   startingPipes.delete(id)
   const last = terminals.get(id)
   terminals.delete(id)
-  try {
-    last?.p.kill()
-  } catch {
-    // Ended already.
-  }
+  endForgotten(id, last)
   lastEvents.delete(id)
   lastStatusLines.delete(id)
   notTakenUp.delete(id)
@@ -319,7 +329,7 @@ function send(message: FromHost): void {
  * the socket it listens on (on Windows a pipe, which goes by itself), and ends.
  */
 function end(code: number): void {
-  killTreesSync([...terminals.values()].map((r) => r.p.pid))
+  killTreesSync([...terminals.values(), ...[...ending.values()].map(({ r }) => r)].map((r) => r.p.pid))
   terminals.clear()
   try {
     const info = JSON.parse(readFileSync(infoFile, 'utf8')) as Partial<HostInfo>
@@ -331,9 +341,9 @@ function end(code: number): void {
   process.exit(code)
 }
 
-/** With no client, the host stays only while it was asked to and something runs. */
+/** With no client, the host stays only while it was asked to and something runs, if only what has not ended as asked. */
 function endIfAlone(): void {
-  if (!client && (!keep || terminals.size === 0)) end(0)
+  if (!client && (!keep || terminals.size + ending.size === 0)) end(0)
 }
 
 function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
@@ -406,6 +416,7 @@ function spawnTerminal(id: string, rid: number, spawn: HostSpawn): void {
       }
       status.exited()
       status.dispose()
+      if (ending.get(pid)?.r === r) ending.delete(pid)
       if (terminals.get(id) === r) {
         terminals.delete(id)
         lastEvents.delete(id)
@@ -471,19 +482,21 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
         if (child.stdin && !child.stdin.destroyed) child.stdin.write(d)
       },
       resize: () => {},
-      kill: () => killTreesSync([pid]),
+      // Refused, what it started stays, but the program itself ends: by its handle, not its number.
+      kill: () => void (killTreesSync([pid]) || child.kill()),
     }
     const r: Running = { pid: proc.pid, p: proc, kind: 'pipe', cwd: spawn.cwd, cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
     startsAnew(id)
     terminals.set(id, r)
     const lines = new JsonLineSplitter()
+    const claudeStatus = claudeStreamStatusReader()
     // What in its output tells its status, as its protocol says it.
     const statusOf: (line: string) => AgentHookEvent[] =
       spawn.protocol === 'acp'
         ? () => []
         : spawn.protocol === 'codex-app-server'
           ? (line) => parseCodexServerLine(line).flatMap((e) => codexServerStatusEvent(e) ?? [])
-          : (line) => parseClaudeStreamLine(line).flatMap((e) => claudeStreamStatusEvent(e) ?? [])
+          : (line) => parseClaudeStreamLine(line).flatMap((e) => claudeStatus(e) ?? [])
     let errors = ''
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (d: string) => {
@@ -501,6 +514,7 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
     child.once('exit', (code) => {
       status.exited()
       status.dispose()
+      if (ending.get(pid)?.r === r) ending.delete(pid)
       if (terminals.get(id) === r) {
         terminals.delete(id)
         lastEvents.delete(id)
@@ -573,7 +587,7 @@ function handle(socket: Socket, raw: unknown): void {
     const running: HostTerminal[] = [...terminals].map(([id, r]) => ({ id, pid: r.pid, cwd: r.cwd, agentEnded: r.agentEnded, ...(keepsStatus ? r.status.current() : {}) }))
     toldOf = new Set(terminals.keys())
     notTakenUp = new Set(terminals.keys())
-    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, renewal, execPath: process.execPath, keepsStatus, shellAfter: true, reads: true, ...(hooks ? { hooks: { ...hooks, byHeader: true } } : {}) })
+    send({ t: 'hello', protocol: HOST_PROTOCOL, pid: process.pid, terminals: running, fingerprint, renewal, execPath: process.execPath, keepsStatus, shellAfter: true, reads: true, ending: [...ending].map(([pid, { id, r, title }]) => ({ id, pid, ...(r.cwd ? { cwd: r.cwd } : {}), ...(title ? { title } : {}) })), ...(hooks ? { hooks: { ...hooks, byHeader: true } } : {}) })
     return
   }
   switch (m.t) {
@@ -610,11 +624,12 @@ function handle(socket: Socket, raw: unknown): void {
       const r = terminals.get(m.id)
       // Forgotten at once, so a terminal started again under the same ID is the one asked for.
       forget(m.id)
-      try {
-        r?.p.kill()
-      } catch {
-        // Ended already.
-      }
+      endForgotten(m.id, r, typeof m.title === 'string' ? m.title : undefined)
+      return
+    }
+    case 'end-again': {
+      const late = ending.get(m.pid)
+      if (late?.id === m.id) endForgotten(late.id, late.r, late.title)
       return
     }
     case 'attach':
@@ -635,7 +650,10 @@ function handle(socket: Socket, raw: unknown): void {
       if (!Array.isArray(m.ids)) return
       const wanted = new Set(m.ids.filter((x): x is string => typeof x === 'string'))
       const gone = [...terminals].filter(([id]) => toldOf.has(id) && !wanted.has(id))
-      for (const [id] of gone) forget(id)
+      for (const [id, r] of gone) {
+        forget(id)
+        ending.set(r.pid, { id, r })
+      }
       killTreesSync(gone.map(([, r]) => r.p.pid))
       return
     }
@@ -708,5 +726,7 @@ void startHooks().then(() =>
     writeFileSync(tmp, JSON.stringify(info), { encoding: 'utf8', mode: 0o600 })
     renameSync(tmp, infoFile)
     process.stdout.write('ready\n')
+    // Started over SSH (see startAway in connect.ts), where it can be.
+    if (process.argv[3] === 'away') askWhetherTaskkillIsRefused()
   }),
 )

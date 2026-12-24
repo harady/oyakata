@@ -109,6 +109,18 @@ try {
   check('Undo brings them back', await until(async () => (await titles()) === 'Alpha,Bravo,Charlie'), await titles())
   check('and the computer has them out of Archived', await until(async () => (await page.locator('section.project.archived').count()) === 0))
 
+  // The browser sends no click when the press ends off the row: the next tap counts all the same.
+  const row = await phone.locator('.phone-session', { hasText: 'Alpha' }).boundingBox()
+  await phone.mouse.move(row.x + 40, row.y + row.height / 2)
+  await phone.mouse.down()
+  await until(async () => (await bar.getByText('1 selected').count()) === 1)
+  await phone.mouse.move(row.x + 40, 700)
+  await phone.mouse.up()
+  await phone.locator('.phone-session', { hasText: 'Bravo' }).click()
+  check('a tap after a long press that ended off the row adds another too', await until(async () => (await bar.getByText('2 selected').count()) === 1))
+  await bar.getByRole('button', { name: 'Cancel' }).click()
+  await until(async () => (await bar.count()) === 0)
+
   await phone.locator('.phone-session', { hasText: 'Charlie' }).click()
   check('a tap with nothing picked still opens the session', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
 } finally {

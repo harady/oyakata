@@ -61,6 +61,7 @@
 .chat-mail-from.link { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-color: var(--line);  color: var(--ink); }
 .chat-mail-from.link:hover { text-decoration-color: currentColor; }
 .chat-mail-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-mail-about { margin: 0; padding-left: 18px; overflow-wrap: anywhere; }
 .chat-mail-more { align-self: flex-start; }
 /* Rewind to here: under a message the user typed, shown while the pointer is on it (or its menu is open). */
 .chat-rewind { position: relative; display: flex; justify-content: flex-end; height: 18px; margin-top: -4px; }
@@ -240,6 +241,8 @@
 .composer-reply { flex-basis: 100%; min-width: 0; }
 .composer-reply-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer-reply button { border: none; background: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 14px; }
+.composer-note.link-note { flex-direction: column; align-items: flex-start; gap: 2px; }
+.link-note code { overflow-wrap: anywhere; font-weight: 700; margin-left: 6px; }
 .composer-note.ask { background: var(--ask-soft); color: var(--ask); font-weight: 700; }
 .composer-note.work { background: var(--work-soft); color: var(--work); }
 .composer-stopped { flex-direction: column; align-items: stretch; gap: 4px; }
@@ -258,6 +261,15 @@
 .approval-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--chat-text, 13px); }
 .approval-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ask); color: var(--on-accent); font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .approval-summary { color: var(--muted); }
+.browser-site-title { min-width: 0; overflow-wrap: anywhere; }
+.approval-summary.browser-site-own { color: var(--warn); }
+.schedule-here-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+.schedule-here-card dt { color: var(--muted); }
+.schedule-here-card dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.schedule-here-prompt { max-height: 160px; overflow: auto; white-space: pre-wrap; }
+/* Its scrollbar always shows, also where they hide themselves: a long message must not look whole. */
+.schedule-here-prompt::-webkit-scrollbar { width: 8px; }
+.schedule-here-prompt::-webkit-scrollbar-thumb { background: var(--muted); border-radius: 4px; }
 .approval-detail { margin: 0; max-height: 160px; overflow: auto; font-family: Consolas, 'Cascadia Mono', monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .composer > .approval > .approval-review { flex-shrink: 1; min-height: 3em; max-height: 30vh; overflow: auto; margin: 0; padding-inline-start: 2em; }

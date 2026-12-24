@@ -13,6 +13,7 @@
 // project's AGENTS.md, the environment, image wrappers) is left out.
 
 import { askQuestions, compactionNotice, parseTodos, todoSummary, TOOL_RESULT_LIMIT, MAX_RESULT_IMAGES, type ChatEntry } from './chat.ts'
+import { codexMessageTime } from './codexHandOver.ts'
 import { patchEdits } from './fileChanges.ts'
 import { isValidVendorSessionId } from './resume.ts'
 
@@ -26,6 +27,13 @@ function parseArgs(raw: string): unknown {
 }
 
 type Obj = Record<string, unknown>
+
+/** Why a turn failed. What the service answered can be in it as JSON: then only the sentence in it. */
+function failure(message: unknown): string {
+  const said = str(message).trim()
+  const answer = said.startsWith('{') ? obj(parseArgs(said)) : {}
+  return (str(obj(answer.error).message) || str(answer.detail) || str(answer.message)).trim() || said
+}
 
 const IMAGE_URL = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/
 
@@ -204,7 +212,7 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
     }
     if (type === 'task_complete' || type === 'turn_complete') {
       // A turn that failed (a usage limit, say) says why in Codex's own words, with when to try again.
-      const error = str(obj(payload.error).message).trim()
+      const error = failure(obj(payload.error).message)
       const failed: ChatEntry[] = error ? [{ kind: 'command-output', id: `${str(payload.turn_id) || id}:error`, text: error, isError: true }] : []
       return [{ kind: 'codex-turn', id: null }, ...failed]
     }
@@ -223,9 +231,9 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
           .map((c) => str(c.image_url))
           .filter((u) => IMAGE_URL.test(u))
         if (!texts.length && !images.length) return []
-        // When it was recorded, as a Claude Code message keeps it (see ChatUser's `at`).
-        const at = Date.parse(str(entry.timestamp))
-        return [{ kind: 'user', id, text: texts.join('\n\n'), images, ...(Number.isNaN(at) ? {} : { at }) }]
+        // When it was written, as a Claude Code message keeps it (see ChatUser's `at`).
+        const at = codexMessageTime(payload, entry.timestamp)
+        return [{ kind: 'user', id, text: texts.join('\n\n'), images, ...(at === undefined ? {} : { at: Math.round(at * 1000) }) }]
       }
       if (payload.role === 'assistant') {
         const text = content.filter((c) => c.type === 'output_text').map((c) => str(c.text)).join('\n\n')

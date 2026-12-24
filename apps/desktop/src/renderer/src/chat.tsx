@@ -23,12 +23,14 @@ import {
   type Session,
   type SessionStatus,
   streamingReplyText,
+  withCutReplies,
   runsChatOnly,
   MOBILE_FILE_BYTES,
   MOBILE_MAX_PHOTOS,
   mobileFileProblem,
+  unansweredSinceHandOver,
 } from '@oyakata/core'
-import { useAddedFolders, withAddedFolders } from './addedFolders'
+import { useOwnNotices, withOwnNotices } from './ownNotices'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
@@ -56,6 +58,7 @@ import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
 import { blockKey, useChatWindow } from './chatWindow'
 import { keepSentCards, restoredSentCards } from './sentCards'
+import { useCutReplies } from './cutReplies'
 import { connectionEnded, markPassed, nextDue, settleDue } from './sentSettling'
 
 // App imports the type from here.
@@ -101,6 +104,8 @@ export function ChatView(props: {
   overSsh?: boolean
   conversationGone?: boolean
   onContinueInCopy?: () => void
+  /** Opens the choice of where the chat works. */
+  onChangeLocation?: () => void
   workbenchId?: string
   paneId?: string
   status: SessionStatus
@@ -149,7 +154,11 @@ export function ChatView(props: {
   // are marked as sent now. The user's own Esc still shows as an interruption.
   const steerTimes = useSteerTimes(session.id)
   const steered = useMemo(() => steeredIn(items, steerTimes), [items, steerTimes])
-  const shownItems = useMemo(() => (steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items), [items, steered])
+  const cuts = useCutReplies(session.vendorSessionId)
+  const shownItems = useMemo(() => {
+    const said = steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items
+    return cuts.length ? withCutReplies(said, cuts) : said
+  }, [items, steered, cuts])
   const chatRef = useRef<HTMLDivElement>(null)
   const [found, setFound] = useState<ChatFindMatch | null>(null)
   const searchMatch = props.searchRequest ? found : null
@@ -279,7 +288,7 @@ export function ChatView(props: {
   const photoNote = remote
     ? fileNote || (photoLimit ? (withFiles ? 'Up to 4 photos or files go in one message.' : 'Up to 4 photos go in one message.') : onPhone.failed ? (withFiles ? 'A photo or file could not be sent to the computer. Try again.' : 'A photo could not be sent to the computer. Try again.') : undefined)
     : undefined
-  const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, addFiles, addPaths, addNamedImages, remove, discard } = remote
+  const { attachments, loading: attachmentsLoading, error: attachmentsError, tooLarge: attachmentsTooLarge, refusedFolder, addFiles, addPaths, addNamedImages, remove, discard } = remote
     ? { ...onComputer, attachments: onPhone.attachments, loading: onPhone.loading, addFiles: addPhotos, remove: onPhone.remove, discard: (files: readonly { id: number }[]) => { setPhotoLimit(false); setFileNote(''); onPhone.clearFailed(); files.forEach((f) => onPhone.remove(f.id)) } }
     : onComputer
   // An image of a conversation (this one's or another's) dropped on the box goes as its path: the
@@ -312,12 +321,13 @@ export function ChatView(props: {
   }, [busy])
   // The turns before the last one are worked out once, not on every line added (see shownConversation).
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
-  const addedFolders = useAddedFolders(session.id)
+  const ownNotices = useOwnNotices(session.id)
   const blocks = useMemo(
-    () => withAddedFolders(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), addedFolders, session.clearedAt),
-    [shownItems, busy, sawWorking, view, addedFolders, session.clearedAt],
+    () => withOwnNotices(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), ownNotices, session.clearedAt),
+    [shownItems, busy, sawWorking, view, ownNotices, session.clearedAt],
   )
   const todos = useMemo(() => latestTodos(items), [items])
+  const unansweredThere = useMemo(() => session.vendor === 'codex' && !!session.movedFrom && unansweredSinceHandOver(items), [items, session.vendor, session.movedFrom])
   const goal = useMemo(() => (session.vendor === 'claude' ? claudeGoal(items) : null), [items, session.vendor])
   const plan = useMemo(() => {
     if (session.vendor !== 'claude') return
@@ -326,7 +336,7 @@ export function ChatView(props: {
       if (item?.kind === 'tool' && item.plan) return item.plan
     }
   }, [items, session.vendor])
-  const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
+  const showEmpty = ((items.length === 0 && blocks.length === 0) || !loaded) && !streamingText.length && !begun.length
   // Only the agent itself has a chat run over ACP: one that ended before giving it has nothing on its way.
   const willLoad = !(status === 'exited' && usesAcp(session))
   const showWorking = busy || compacting || streaming.compactingSince !== undefined
@@ -514,6 +524,7 @@ export function ChatView(props: {
         agentMissing={props.agentMissing}
         conversationGone={props.conversationGone}
         onContinueInCopy={props.onContinueInCopy}
+        onMoveBack={unansweredThere ? props.onChangeLocation : undefined}
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}
@@ -536,6 +547,7 @@ export function ChatView(props: {
         photoNote={photoNote}
         photoLost={remote && onPhone.failed}
         attachmentsError={attachmentsError}
+        refusedFolder={refusedFolder}
         attachmentsTooLarge={attachmentsTooLarge}
         onShowTerminal={showTerminal}
         addQuote={addQuote}

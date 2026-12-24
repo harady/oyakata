@@ -284,6 +284,20 @@ function contextReport(id: string, content: unknown): ChatCommandOutput | null {
 }
 
 /**
+ * What to show first of the /context report: down to the table of what fills the context, by kind.
+ * The tables after it (each tool, memory file and skill) can run to many screens. The whole report
+ * when it has no such table, or nothing after it.
+ */
+export function contextReportStart(report: string): string {
+  const lines = report.split('\n')
+  const table = lines.findIndex((line) => /^\s*\|\s*Category\s*\|/.test(line))
+  if (table < 0) return report
+  const after = lines.findIndex((line, i) => i > table && !line.trimStart().startsWith('|'))
+  if (after < 0 || !lines.slice(after).some((line) => line.trim())) return report
+  return lines.slice(0, after).join('\n')
+}
+
+/**
  * A command's printed result, which Claude Code records wrapped in local-command tags.
  * Undefined when the text is not one; null when the command printed nothing.
  */

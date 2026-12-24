@@ -2,19 +2,20 @@
 // folders, and whether an agent is there and signed in.
 
 import type { IpcMain } from 'electron'
-import { farPortOf, hasLaunchOptions, MACHINE_KINDS, parsePlace, parseState, usableMachineName, usesAcp, usesCodexAppServer, type AgentReadiness, type ChatAttachment, type Machine, type VendorId } from '@oyakata/core'
-import type { FilesThere, MachineConnected, MachineList, MachineProgress, PortHere } from '../../shared/api'
+import { farPortOf, hasLaunchOptions, MACHINE_KINDS, parsePlace, parseState, returnPortOf, usableMachineName, usesAcp, usesCodexAppServer, type AgentReadiness, type ChatAttachment, type Machine, type VendorId } from '@oyakata/core'
+import type { FilesThere, MachineConnected, MachineList, MachineProgress, PortHere, ReturnHere } from '../../shared/api'
 import { acpTakesPictures } from '../acpSessions'
 import { appState } from '../appState'
 import { sentAsPicture } from '../attachedPicture'
 import { filesThere } from '../farAttachments'
 import { machineName } from '../farConversations'
 import { FarError } from '../farParts'
-import { portHere } from '../farPorts'
+import { portHere, type PortThere } from '../farPorts'
 import { farAgents, farEnv, farFolders, farPort, putFarFile } from '../farSession'
-import { machineParts, partsReady, readyMachine } from '../machineReady'
+import { machineParts, machineSystem, partsReady, readyMachine } from '../machineReady'
 import { startOn } from '../machineStart'
 import { isFullPath } from '../pathChecks'
+import { leadReturn } from '../signInReturns'
 import { sshHosts } from '../sshHosts'
 import { wslDistributions } from '../wslDistributions'
 
@@ -24,6 +25,19 @@ function machineIn(value: unknown): Machine | null {
 }
 
 const wordsOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+/** Of a session's machine, whatever the page says it is; and an address the page names, if `read` finds a port of it there. */
+function portOf(sessionId: unknown, address: unknown, read: typeof farPortOf): { machine: Machine; port: number } | null {
+  const cwd = parseState(appState())?.sessions.find((s) => s.id === sessionId)?.cwd ?? ''
+  const far = typeof address === 'string' && address.length <= 8192 ? read(address, cwd) : null
+  const machine = parsePlace(cwd)?.machine
+  return far && machine ? { machine, port: far.port } : null
+}
+
+const portsThere = (machine: Machine): PortThere => ({
+  find: async (port) => farPort((command) => startOn(machine, command), await machineParts(machine), port),
+  lead: async (forward) => startOn(machine, [...(await machineParts(machine)).helper, 'wait', String(forward.there), forward.at], undefined, forward),
+})
 
 /** Each agent's answer, till it is asked again: its command takes a second or two there. */
 const agents = new Map<string, Promise<AgentReadiness>>()
@@ -89,19 +103,18 @@ export function registerMachinesIpc(ipcMain: IpcMain): void {
     )
   })
   ipcMain.handle('machines:port', async (e, sessionId: unknown, address: unknown): Promise<PortHere> => {
-    // The machine is the session's own, whatever the page says.
-    const cwd = parseState(appState())?.sessions.find((s) => s.id === sessionId)?.cwd ?? ''
-    const far = typeof address === 'string' && address.length <= 8192 ? farPortOf(address, cwd) : null
-    const machine = parsePlace(cwd)?.machine
-    if (!far || !machine) return { ok: false, message: 'Not an address on another machine' }
-    return portHere(
-      machine, far.port,
-      {
-        find: async (port) => farPort((command) => startOn(machine, command), await machineParts(machine), port),
-        lead: async (forward) => startOn(machine, [...(await machineParts(machine)).helper, 'wait', String(forward.there), forward.at], undefined, forward),
-      },
-      () => e.sender.isDestroyed() || e.sender.send('machines:port-refused', { machine: far.machine, port: far.port }),
-    )
+    const far = portOf(sessionId, address, farPortOf)
+    if (!far) return { ok: false, message: 'Not an address on another machine' }
+    return portHere(far.machine, far.port, portsThere(far.machine), () => e.sender.isDestroyed() || e.sender.send('machines:port-refused', { machine: far.machine.name, port: far.port }))
+  })
+  ipcMain.handle('machines:sign-in-return', async (e, sessionId: unknown, address: unknown): Promise<ReturnHere> => {
+    const far = portOf(sessionId, address, returnPortOf)
+    if (!far) return 'none'
+    return leadReturn(far.machine, far.port, String(sessionId), portsThere(far.machine), () => e.sender.isDestroyed() || e.sender.send('machines:port-refused', { machine: far.machine.name, port: far.port }))
+  })
+  ipcMain.handle('machines:system', (_e, value: unknown) => {
+    const machine = machineIn(value)
+    return machine && machineSystem(machine)
   })
   ipcMain.handle('machines:agent', async (_e, value: unknown, vendor: unknown, force: unknown) => {
     const machine = machineIn(value)

@@ -14,18 +14,20 @@
 // repository are listed for the New session page, made by git, by another
 // tool or for another session.
 
-import { execFileHidden } from '../shared/hiddenChild'
+import { killTree, killTreesSync } from '../shared/childEnd'
+import { execFileHidden, spawnHidden } from '../shared/hiddenChild'
 import { BASE_FETCH_MS } from '../shared/worktreeWaits'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, lstat, mkdir, opendir, readdir, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
-import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type FolderLink, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, EmptySubmodule, MakeWorktreeAgainResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { onItsDrive, realChosenPlace, realPlace } from './drivePath'
 import { TRUST_FIRST } from './folderTrust'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { ignoredOnlyHere } from './ignoredFiles'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
+import { gitOnlyOffersTools } from './macGit'
 import { isInRealDirectory } from './realDirectory'
 import { readingBeforeTrust, readsFiles } from './repoFilters'
 import { submodulesOf, submoduleWork, type Submodule } from './submodules'
@@ -39,6 +41,8 @@ export interface GitResult {
   code?: number
   /** Files of a submodule were left out, as the folder is not trusted yet (see repoFilters.ts). */
   partial?: true
+  /** It was stopped (see GitRun.started), or ran out of time, before it ended by itself. */
+  stopped?: true
 }
 
 /**
@@ -100,6 +104,13 @@ export interface GitRun {
   localObjectsOnly?: boolean
   /** More variables for this one command. */
   env?: NodeJS.ProcessEnv
+  /**
+   * Given a way to stop it as it starts: a git the person may stop (a push, whose hooks can run long).
+   * Stopped, or out of time, it ends with what it started, its hooks among them.
+   */
+  started?: (stop: () => void) => void
+  /** What a stoppable git writes, as it comes (its hooks' output among it). */
+  output?: (text: string) => void
 }
 
 /**
@@ -126,6 +137,8 @@ export async function git(cwd: string, args: string[], timeout = 20_000, input?:
 }
 
 function runGit(cwd: string, args: string[], timeout: number, input: string | undefined, run: GitRun): Promise<GitResult> {
+  if (gitOnlyOffersTools()) return Promise.resolve({ ok: false, out: '', err: 'Git was not found' })
+  if (run.started) return runStoppableGit(cwd, args, timeout, input, run, run.started)
   return new Promise<GitResult>((done) => {
     const child = execFileHidden(
       'git',
@@ -140,6 +153,72 @@ function runGit(cwd: string, args: string[], timeout: number, input: string | un
       },
       (err, stdout, stderr) => done({ ok: !err, out: String(stdout), err: String(stderr || err?.message || ''), ...(typeof err?.code === 'number' ? { code: err.code } : {}) }),
     )
+    child.stdin?.end(input ?? '')
+  })
+}
+
+/** What is kept of a stoppable git's output, from its end. */
+const STOPPABLE_OUTPUT_MAX = 1024 * 1024
+/**
+ * Ends those still running when the app ends, so that neither git nor its hooks go on with no one
+ * to see them: elsewhere than Windows each leads a group of its own, which does not end with the app.
+ * On Windows they are ended together, waited for: taskkill started and not waited for may come too
+ * late, after a hook has gone on.
+ */
+const stoppableGits = new Map<() => void, number | undefined>()
+let endsWithApp = false
+
+/**
+ * Git with a way to stop it. Elsewhere than Windows it leads a process group of its own, so that
+ * the hooks it runs end with it: ending git alone leaves a hook (tests that take minutes) running.
+ */
+function runStoppableGit(cwd: string, args: string[], timeout: number, input: string | undefined, run: GitRun, started: (stop: () => void) => void): Promise<GitResult> {
+  return new Promise<GitResult>((done) => {
+    const group = process.platform !== 'win32'
+    const child = spawnHidden('git', [...SAFE_GIT, ...args], {
+      cwd,
+      detached: group,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never', ...run.env },
+    })
+    let out = ''
+    let err = ''
+    let stopped = false
+    let ended = false
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => {
+      out = (out + d).slice(-STOPPABLE_OUTPUT_MAX)
+      run.output?.(d)
+    })
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => {
+      err = (err + d).slice(-STOPPABLE_OUTPUT_MAX)
+      run.output?.(d)
+    })
+    const stop = () => {
+      if (stopped || ended) return
+      stopped = true
+      killTree(child, { group })
+    }
+    const timer = setTimeout(stop, timeout)
+    stoppableGits.set(stop, child.pid)
+    if (!endsWithApp) {
+      endsWithApp = true
+      process.once('exit', () => {
+        if (process.platform === 'win32') killTreesSync([...stoppableGits.values()].filter((pid): pid is number => !!pid))
+        else for (const end of stoppableGits.keys()) end()
+      })
+    }
+    const finish = (result: GitResult) => {
+      if (ended) return
+      ended = true
+      clearTimeout(timer)
+      stoppableGits.delete(stop)
+      done(result)
+    }
+    child.on('error', (e) => finish({ ok: false, out, err: e.message }))
+    child.on('close', (code) => finish(stopped
+      ? { ok: false, out, err, stopped: true }
+      : { ok: code === 0, out, err, ...(typeof code === 'number' && code !== 0 ? { code } : {}) }))
+    started(stop)
     child.stdin?.end(input ?? '')
   })
 }
@@ -402,6 +481,19 @@ async function registered(root: string, path: string): Promise<boolean | null> {
 }
 
 /**
+ * Has git forget a worktree whose folder is gone, and only that one. `git worktree prune` forgets
+ * all whose folder it does not find: one on a drive that is not connected, or of a repository that
+ * was moved, would be no worktree any more once it is back, and `git worktree repair` could not help.
+ */
+async function forgetWorktree(root: string, path: string): Promise<void> {
+  // Only with its folder gone: by force, git would delete one that is there.
+  if (!existsSync(path) && (await git(root, ['worktree', 'remove', '--force', '--', path], 30_000)).ok) return
+  // Forgotten already, or a folder left there without git's part of it, which only this forgets: when it would take no other.
+  const would = await git(root, ['worktree', 'prune', '--dry-run', '--verbose'], 30_000)
+  if (would.ok && `${would.out}\n${would.err}`.split('\n').filter((line) => line.trim()).length === 1 && (await registered(root, path)) === true) await git(root, ['worktree', 'prune'], 30_000)
+}
+
+/**
  * Where a new worktree starts. `olderBase` names a remote's branch that could not be fetched, so
  * that the copy of it fetched earlier is what the worktree starts from.
  */
@@ -525,8 +617,8 @@ async function excludeWorktrees(root: string, sample: string): Promise<void> {
   }
 }
 
-/** Copies what `.worktreeinclude` names, of the files git ignores, into a new worktree. */
-async function copyIncluded(root: string, worktree: string): Promise<string[]> {
+/** What `.worktreeinclude` names, of the files git ignores: a new worktree gets a copy of each. */
+export async function includedFiles(root: string): Promise<string[]> {
   if (!existsSync(join(root, '.worktreeinclude'))) return []
   // The files it names that are not in git; then, of those, the ones git ignores (only those are copied).
   const named = await git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-from=.worktreeinclude'], 30_000)
@@ -534,8 +626,13 @@ async function copyIncluded(root: string, worktree: string): Promise<string[]> {
   const candidates = named.out.split('\0').filter((f) => f && !f.startsWith(`${WORKTREES_DIR}/`))
   if (!candidates.length) return []
   const ignored = await git(root, ['check-ignore', '-z', '--stdin'], 30_000, `${candidates.join('\0')}\0`)
+  return ignored.out.split('\0').filter(Boolean)
+}
+
+/** Copies those into a new worktree. */
+async function copyIncluded(root: string, worktree: string): Promise<string[]> {
   const copied: string[] = []
-  for (const file of ignored.out.split('\0').filter(Boolean)) {
+  for (const file of await includedFiles(root)) {
     const to = resolve(worktree, file)
     if (relative(worktree, to).startsWith('..')) continue
     // Taken away meanwhile (removed right after it was made): the copy would make its folder again.
@@ -571,6 +668,8 @@ export interface WorktreeOptions {
   branch?: string
   /** A GitHub pull request, as the user named it (its number, its page): the worktree is on its branch. */
   pullRequest?: string
+  /** Only the session's own: none in the repositories of its project's other folders. */
+  ownOnly?: true
   /** The folder for its repository in `folder`, when not of the repository's name (never from the page). */
   repositoryFolder?: string
 }
@@ -715,6 +814,7 @@ export function worktreeOptionsFrom(value: unknown): WorktreeOptions {
   const branch = branchNamed(o.branch)
   if (branch) out.branch = branch
   if (typeof o.pullRequest === 'string' && o.pullRequest.length <= 300) out.pullRequest = o.pullRequest
+  if (o.ownOnly === true) out.ownOnly = true
   return out
 }
 
@@ -765,6 +865,31 @@ async function placeForWorktree(root: string, options: WorktreeOptions): Promise
 }
 
 /**
+ * Where in a repository a folder is, as the path from its main folder ('' for that one); null when it
+ * is not in it. Also one opened through a link: git tells the main folder by its real place.
+ */
+async function insideRepository(root: string, folder: string): Promise<string | null> {
+  if (isFolderIn(folder, root)) return relative(root, resolve(folder))
+  const [at, real] = await Promise.all([root, folder].map((path) => realChosenPlace(path).catch(() => null)))
+  return at && real && isFolderIn(real, at) ? relative(at, real) : null
+}
+
+/** A worktree just made, with the folders that lead into its repositories by a link: the session finds them by it. */
+export async function withLinks(made: CreateWorktreeResult, folder: string, others: readonly string[]): Promise<CreateWorktreeResult> {
+  if (!made.ok) return made
+  const linksTo = async (root: string) => {
+    const links: FolderLink[] = []
+    for (const other of others) {
+      const inside = isFolderIn(other, root) ? null : await insideRepository(root, other)
+      if (inside !== null) links.push({ folder: other, place: join(root, inside) })
+    }
+    return links.length ? { links } : {}
+  }
+  const beside = made.others && (await Promise.all(made.others.map(async (o) => ({ ...o, ...(await linksTo(o.root)) }))))
+  return { ...made, ...(isFolderIn(folder, made.root) ? {} : { openedAt: folder }), ...(await linksTo(made.root)), ...(beside ? { others: beside } : {}) }
+}
+
+/**
  * The repositories of a project's other folders that get a worktree with the session's own: each once,
  * and only one with a commit to start from. A folder in none of them is worked on where it is.
  */
@@ -773,7 +898,7 @@ async function otherRepositories(root: string, folders: readonly string[]): Prom
   for (const folder of folders) {
     const found = await repositoryRoot(folder)
     // A folder in a worktree is one already: it is not in its repository's main folder.
-    if (!found || !isFolderIn(folder, found) || [root, ...roots].some((r) => sameFolder(r, found))) continue
+    if (!found || [root, ...roots].some((r) => sameFolder(r, found)) || (await insideRepository(found, folder)) === null) continue
     if ((await git(found, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], 10_000)).ok) roots.push(found)
   }
   return roots
@@ -828,7 +953,8 @@ export async function worktreesTogether(folder: string, others: readonly string[
   const apart: string[] = []
   const noTree: string[] = []
   // A folder in the session's own repository is in its worktree.
-  for (const other of others.filter((o) => !isFolderIn(o, root))) {
+  for (const other of others) {
+    if ((await insideRepository(root, other)) !== null) continue
     const found = await repositoryRoot(other)
     if (found && roots.some((r) => sameFolder(r, found))) {
       if (!place) apart.push(other)
@@ -843,8 +969,12 @@ export async function worktreesTogether(folder: string, others: readonly string[
  * made before it go again, and the answer says which repository it was.
  */
 export async function createWorktrees(folder: string, others: readonly string[], options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined, end = submodulesEnd()): Promise<CreateWorktreeResult> {
+  return withLinks(await createEach(folder, others, options, end, preferredBase), folder, others)
+}
+
+async function createEach(folder: string, others: readonly string[], options: WorktreeOptions, end: number, preferredBase?: (root: string) => string | undefined): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
-  const roots = root && !options.branch ? await otherRepositories(root, others) : []
+  const roots = root && !options.branch && !options.ownOnly ? await otherRepositories(root, others) : []
   if (!root || !roots.length) return createWorktree(folder, options, preferredBase, undefined, end)
   const chosen = typeof options.folder === 'string' && isAbsolute(options.folder) ? normalize(options.folder) : null
   if (chosen && !existsSync(chosen)) return { ok: false, error: `The folder for worktrees is not there: ${chosen}` }
@@ -1010,8 +1140,8 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   // Before the files copied in: git fetches a submodule only into an empty folder.
   const empty = await fillSubmodules(root, path, end)
   const copied = await copyIncluded(root, path)
-  const inside = relative(root, resolve(folder))
-  const cwd = inside && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(join(path, inside)) ? join(path, inside) : path
+  const inside = await insideRepository(root, folder)
+  const cwd = inside && existsSync(join(path, inside)) ? join(path, inside) : path
   rememberMade({ root, path, branch, ...(at ? { name, container: at.container } : {}) })
   return { ok: true, root, path, branch, cwd, copied, ...(at ? { name } : {}), ...(from.olderBase ? { olderBase: from.olderBase } : {}), ...(empty.length ? { emptySubmodules: empty } : {}) }
 }
@@ -1118,8 +1248,8 @@ export async function makeOnBranch(root: string, folder: string, chosen: { branc
   // Before the files copied in: git fetches a submodule only into an empty folder.
   const empty = await fillSubmodules(root, path, end)
   const copied = await copyIncluded(root, path)
-  const inside = relative(root, resolve(folder))
-  const cwd = inside && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(join(path, inside)) ? join(path, inside) : path
+  const inside = await insideRepository(root, folder)
+  const cwd = inside && existsSync(join(path, inside)) ? join(path, inside) : path
   rememberMade({ root, path, branch: chosen.branch, keepBranch: true })
   return { ok: true, root, path, branch: chosen.branch, cwd, copied, keepsBranch: true, ...(empty.length ? { emptySubmodules: empty } : {}) }
 }
@@ -1135,7 +1265,7 @@ async function discardNew(root: string, path: string, branch: string | null): Pr
   } catch {
     // A folder still in use is left; it holds nothing yet.
   }
-  await git(root, ['worktree', 'prune'], 30_000)
+  await forgetWorktree(root, path)
   if (branch) await git(root, ['branch', '-D', branch], 30_000)
 }
 
@@ -1354,7 +1484,7 @@ export async function makeWorktreeAgain(root: string, path: string, branch: stri
   if (existsSync(path)) return { ok: false, error: 'Its folder is there already.' }
   if ((await repositoryRoot(root)) === null) return { ok: false, error: `The repository ${root} is not there.` }
   // What git still holds of the old worktree goes first, so the branch can be checked out again.
-  await git(root, ['worktree', 'prune'], 20_000)
+  await forgetWorktree(root, path)
   const there = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${branch}`], 10_000)
   if (!there.ok) return { ok: false, error: `Its branch ${branch} is not there either.` }
   const made = await git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', '--end-of-options', path, branch], 120_000)
@@ -1549,7 +1679,7 @@ async function removeWorktreeNow(root: string, path: string, branch: string, opt
     }
   }
   // Taken away outside the app (or only in part): git forgets it.
-  await git(root, ['worktree', 'prune'], 30_000)
+  await forgetWorktree(root, path)
   // A branch that was there before the worktree is the user's: it stays.
   if (options.keepBranch) return { ok: true, branch: 'kept' }
   const dropped = await git(root, ['branch', options.dropBranch ? '-D' : '-d', branch], 30_000)

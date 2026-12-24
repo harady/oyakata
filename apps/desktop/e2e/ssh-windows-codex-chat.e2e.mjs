@@ -176,7 +176,7 @@ try {
   const fork = sent().find((m) => m.method === 'thread/fork')
   check('from a copy of the conversation, which may only read', fork?.params.threadId === THREAD && fork.params.ephemeral === true && fork.params.sandbox === 'read-only', JSON.stringify(fork))
   check('and the conversation goes on without it', !(await page.locator('.pane .chat-list').first().innerText()).includes('Side answer'))
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  await side.locator('textarea').press('Escape')
   const all = read('sent.log')
   check('nothing it is told holds a path of this computer', !all.includes(slashed(userData)) && !all.includes(JSON.stringify(userData).slice(1, -1)) && !all.includes('ssh://'), all.slice(0, 600))
   check('nothing says Codex is not installed', !(await page.locator('body').innerText()).includes('is not installed'))

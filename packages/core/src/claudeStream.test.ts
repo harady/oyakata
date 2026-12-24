@@ -30,10 +30,11 @@ import {
   permissionReply,
   planLaunch,
   type AppState,
-  claudeContextPercent,
+  contextShown,
   claudeContextUsageLine,
   compactsBeforeMail,
   claudeStreamLiveChange,
+  claudeChangeRefused,
   claudeStreamLiveChangeLines,
   claudeStreamPlan,
   createInitialState,
@@ -49,6 +50,7 @@ import {
   claudeShowsThinking,
   isClaudeProgram,
   claudeStreamStatusEvent,
+  claudeStreamStatusReader,
   claudeUserMessageLine,
   NO_STREAMING_REPLY,
   STREAMING_REPLY_LIMIT,
@@ -56,8 +58,10 @@ import {
   parseClaudeStreamLine,
   parseClaudeTranscriptLine,
   pictureGoesByPath,
+  cutReply,
   reduceStreamingReply,
   streamingReplyText,
+  withCutReplies,
   CHAT_IMAGE_MAX_BYTES,
   type ChatItem,
   type Session,
@@ -273,11 +277,11 @@ test('what a terminal’s status line would say comes from the stream: the model
   assert.deepEqual(payloads, [
     { model: { id: 'claude-haiku-5-5' } },
     { model: { id: 'claude-haiku-5-5' } },
-    { model: { id: 'claude-haiku-5-5' }, context_window: { context_window_size: 1000000, current_usage: { input_tokens: 39033 } } },
+    { model: { id: 'claude-haiku-5-5' }, context_window: { context_window_size: 1000000, auto_compact_window: 1000000, current_usage: { input_tokens: 39033 } } },
     { rate_limits: { seven_day: { used_percentage: 38, resets_at: 1796436000 } } },
   ])
   // Read as the status line's would be.
-  assert.deepEqual(parseClaudeStatusLineInfo(payloads[2])?.context, { used: 39033, size: 1000000, percent: 4 })
+  assert.deepEqual(parseClaudeStatusLineInfo(payloads[2])?.context, { used: 39033, size: 1000000, percent: 4, limit: 1000000 })
   assert.deepEqual(parseClaudeStatusLineUsage(payloads[3], 0)?.windows, [{ label: 'Week', usedPercent: 38, resetsAt: 1796436000000 }])
 })
 
@@ -285,7 +289,7 @@ test('the ring uses the reported full window even when the model names a larger 
   const answer = one('{"type":"control_response","response":{"subtype":"success","request_id":"context-1","response":{"totalTokens":24261,"maxTokens":400000,"rawMaxTokens":400000,"percentage":6}}}')
   assert.deepEqual(answer, { kind: 'control-response', requestId: 'context-1', ok: true, fullWindow: 400000, autoCompactWindow: 400000 })
   const told = claudeStreamStatusLine({ model: 'm', usedTokens: 100000, contextWindow: 1000000 }, answer)
-  assert.deepEqual(parseClaudeStatusLineInfo(told.payload)?.context, { used: 100000, size: 400000, percent: 25 })
+  assert.deepEqual(parseClaudeStatusLineInfo(told.payload)?.context, { used: 100000, size: 400000, percent: 25, limit: 400000 })
   const later = claudeStreamStatusLine(told.status, { kind: 'turn-end', contextWindow: 1000000, subtype: 'success', isError: false, interrupted: false })
   assert.equal(parseClaudeStatusLineInfo(later.payload)?.context?.size, 400000)
   const changed = claudeStreamStatusLine(later.status, { kind: 'context', model: 'other', usedTokens: 100000 })
@@ -303,7 +307,7 @@ for (const limit of ['maxTokens', 'rawMaxTokens']) {
     const { payload, status } = claudeStreamStatusLine({ usedTokens: 50000, contextWindow: 1000000 }, answer)
     const context = parseClaudeStatusLineInfo(payload)?.context
     assert.ok(context)
-    assert.equal(claudeContextPercent(context), 25)
+    assert.equal(contextShown(context).percent, 25)
     assert.equal(answer.kind === 'control-response' && answer.breakdown?.percent, 25)
     assert.equal(context.percent, 5)
     assert.equal(compactsBeforeMail('claude', context), false)
@@ -316,7 +320,18 @@ for (const limit of ['maxTokens', 'rawMaxTokens']) {
   })
 }
 
-test('context categories use the full window, keep deferred counts separate and ignore empty rows', () => {
+test('a chat with a terminal and one without show the same context, menu included', () => {
+  const answer = one(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'ctx', response: { totalTokens: 97700, rawMaxTokens: 1000000, maxTokens: 400000, categories: [{ name: 'Messages', tokens: 97700 }] } } }))
+  const without = parseClaudeStatusLineInfo(claudeStreamStatusLine({ usedTokens: 97700, contextWindow: 1000000 }, answer).payload)?.context
+  const withOne = parseClaudeStatusLineInfo({ context_window: { context_window_size: 1000000, used_percentage: 24, current_usage: { input_tokens: 97700 } } })?.context
+  assert.ok(without && withOne)
+  assert.deepEqual(contextShown(without), { used: 97700, size: 400000, percent: 24 })
+  assert.deepEqual(contextShown(withOne), { ...contextShown(without), about: true })
+  const menu = answer.kind === 'control-response' ? answer.breakdown : undefined
+  assert.deepEqual([menu?.used, menu?.size, menu?.percent], [97700, 400000, 24])
+})
+
+test('context categories use the size it compacts within, keep deferred counts separate and ignore empty rows', () => {
   const reply = (response: unknown) => one(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'ctx', response } }))
   const categories = [
     { name: ' Messages ', tokens: 4000, details: 'private' },
@@ -326,7 +341,7 @@ test('context categories use the full window, keep deferred counts separate and 
   const answer = reply({ totalTokens: 4000, rawMaxTokens: 20000, maxTokens: 18000, percentage: 22, categories })
   assert.deepEqual(answer, {
     kind: 'control-response', requestId: 'ctx', ok: true, fullWindow: 20000, autoCompactWindow: 18000,
-    breakdown: { used: 4000, size: 20000, percent: 20, categories: [
+    breakdown: { used: 4000, size: 18000, percent: 22, categories: [
       { name: 'Free space', tokens: 16000, deferred: false },
       { name: 'Tools', tokens: 5000, deferred: true },
       { name: 'Messages', tokens: 4000, deferred: false },
@@ -335,10 +350,9 @@ test('context categories use the full window, keep deferred counts separate and 
   const status = claudeStreamStatusLine({ usedTokens: 4000, contextWindow: 1000000 }, answer)
   const context = parseClaudeStatusLineInfo(status.payload)?.context
   assert.ok(context)
-  assert.equal(claudeContextPercent(context), 20)
+  assert.deepEqual(contextShown(context), { used: 4000, size: 18000, percent: 22 })
   assert.equal(context.percent, 22) // The compaction decision for session send --compact is unchanged.
   assert.equal(compactsBeforeMail('claude', context), true)
-  assert.equal(claudeContextPercent({ used: 129000, size: 400000 }), 32)
   const fallback = reply({ totalTokens: 4000, maxTokens: 20000, categories })
   assert.equal(fallback.kind === 'control-response' && fallback.breakdown?.percent, 20)
   for (const response of [{ categories }, { totalTokens: 0, maxTokens: 0, categories }, { totalTokens: 1, maxTokens: 4, categories: [] }]) {
@@ -353,8 +367,43 @@ test('gives the status events the hooks leave out', () => {
   assert.deepEqual(status(RESULT_FAILED), { name: 'StopFailure' })
   assert.deepEqual(status(ASK), { name: 'Notification', notificationType: 'elicitation_dialog' })
   assert.equal(status(TEXT_DELTA), null)
+  assert.deepEqual(status(JSON.stringify({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } })), { name: 'TurnGoesOn' })
+  assert.deepEqual(status(JSON.stringify({ type: 'system', subtype: 'status', status: 'requesting', session_id: 's' })), { name: 'TurnGoesOn' })
+  const asks = (tool_name: string, more = {}) => status(JSON.stringify({ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name, input: {}, ...more } }))
+  assert.deepEqual(asks('Bash'), { name: 'PermissionRequest' })
+  assert.deepEqual(asks('Bash', { agent_id: 'a1' }), { name: 'PermissionRequest', agentId: 'a1' })
+  assert.equal(asks('mcp__oyakata__browser_open'), null)
+  assert.equal(nextStatus('waiting', { kind: 'hook', hook: { name: 'TurnGoesOn' } }), 'working')
+  assert.equal(nextStatus('needs-approval', { kind: 'hook', hook: { name: 'TurnGoesOn' } }), 'needs-approval')
   assert.equal(nextStatus('working', { kind: 'hook', hook: status(RESULT_INTERRUPTED)! }), 'waiting')
   assert.equal(nextStatus('working', { kind: 'hook', hook: status(ASK)! }), 'needs-approval')
+})
+
+test('a model or a mode its settings refuse is told apart from other failures', () => {
+  // As Claude Code 2.1.358 says them, with `availableModels` and `disableAutoMode`.
+  const error = 'Model "opus" is restricted by your organization\'s settings. Using claude-opus-5-6 instead.'
+  const refused = { kind: 'option-refused', vendor: 'claude', option: 'model', asked: 'opus', used: 'claude-opus-5-6' }
+  assert.deepEqual(claudeChangeRefused({ model: 'opus' }, error), refused)
+  assert.deepEqual(one(JSON.stringify({ type: 'system', subtype: 'informational', content: error, level: 'warning', model_restriction: { requested_model: 'opus', effective_model: 'claude-opus-5-6', at: 'switch' } })), refused)
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'system', subtype: 'informational', content: 'Something else' })), [])
+  for (const [asked, said] of [['auto', 'Cannot set permission mode to auto: auto mode disabled by settings'], ['bypassPermissions', 'Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration']] as const) {
+    assert.deepEqual(claudeChangeRefused({ permission: asked }, said), { kind: 'option-refused', vendor: 'claude', option: 'permission', asked, own: true })
+  }
+  assert.equal(claudeChangeRefused({ permission: 'auto' }, 'Failed'), null)
+  assert.equal(claudeChangeRefused({ model: 'opus' }, undefined), null)
+})
+
+test('what is asked of the model between two turns is not a turn', () => {
+  const read = claudeStreamStatusReader()
+  const says = (o: object) => read(one(JSON.stringify(o)))?.name
+  const init = { type: 'system', subtype: 'init', session_id: 's' }
+  const requesting = { type: 'system', subtype: 'status', status: 'requesting', session_id: 's' }
+  const start = { type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } }
+  assert.deepEqual([requesting, init, requesting, start].map(says), [undefined, undefined, 'TurnGoesOn', 'TurnGoesOn'])
+  assert.equal(read(one(RESULT_OK))?.name, 'Stop')
+  assert.deepEqual([requesting, start].map(says), [undefined, undefined])
+  // One it starts itself, as when work in the background ends.
+  assert.deepEqual([init, requesting].map(says), [undefined, 'TurnGoesOn'])
 })
 
 test('splits output into lines across chunks', () => {
@@ -371,7 +420,7 @@ test('reads the next message Claude Code predicts', () => {
 
 test('asks a side question in an unsaved copy with no tools', () => {
   const args = claudeSideQuestionArgs('c-1', 'opus')
-  assert.deepEqual(args.slice(0, 6), ['-p', '--output-format', 'json', '--resume', 'c-1', '--fork-session'])
+  assert.deepEqual(args.slice(0, 9), ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--resume', 'c-1', '--fork-session'])
   assert.ok(args.includes('--no-session-persistence'))
   assert.equal(args[args.indexOf('--tools') + 1], '')
   assert.equal(args[args.indexOf('--model') + 1], 'opus')
@@ -379,9 +428,10 @@ test('asks a side question in an unsaved copy with no tools', () => {
   assert.ok(!claudeSideQuestionArgs('c-1', 'bad value; x').includes('--model'))
 })
 
-test('takes a side answer from Claude Code’s one JSON result', () => {
+test('takes a side answer from the result among the lines Claude Code prints', () => {
   assert.deepEqual(claudeSideAnswer(JSON.stringify({ type: 'result', is_error: false, result: '  It is in src/a.ts.\n' })), { ok: true, answer: 'It is in src/a.ts.' })
-  for (const bad of [JSON.stringify({ is_error: true, result: 'x' }), JSON.stringify({ result: ' ' }), 'not json', 'null']) assert.deepEqual(claudeSideAnswer(bad), { ok: false, error: 'failed' })
+  for (const bad of [{ type: 'result', is_error: true, result: 'x' }, { type: 'result', result: ' ' }]) assert.deepEqual(claudeSideAnswer(JSON.stringify(bad)), { ok: false })
+  for (const other of [JSON.stringify({ type: 'assistant', result: 'x' }), 'not json', 'null']) assert.equal(claudeSideAnswer(other), null)
 })
 
 test('starts Claude Code in its stream mode, with the session’s options', () => {
@@ -483,6 +533,41 @@ test('follows the reply being written, and hands it over to the conversation fil
   // Another reply's text does not.
   const other = parseClaudeTranscriptLine('{"type":"assistant","uuid":"u-8","message":{"id":"msg_0","role":"assistant","content":[{"type":"text","text":"still here"}]}}')
   assert.deepEqual(streamingReplyText(reply, other as ChatItem[]), ['still here'])
+})
+
+test('puts a reply cut short back where it was', () => {
+  const began = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'message-start', messageId: 'msg_1', at: 200 })
+  const reply = reduceStreamingReply(began, { kind: 'text-delta', index: 0, text: 'Half a' })
+  const event = { kind: 'reply-cut', threadId: 't-1', turnId: 'u-1' } as const
+  assert.equal(cutReply(began, event), null)
+  const cut = cutReply(reply, event)!
+  assert.deepEqual(cut, { threadId: 't-1', turnId: 'u-1', at: 200, item: { kind: 'text', id: 'cut:msg_1', text: 'Half a', messageId: 'msg_1' } })
+  assert.deepEqual(streamingReplyText(reduceStreamingReply(reply, event), []), [])
+  const asked: ChatItem = { kind: 'user', id: 'a', text: 'Count', images: [], at: 100 }
+  const more: ChatItem = { kind: 'user', id: 'b', text: 'Stop there', images: [], at: 300 }
+  const stopped: ChatItem = { kind: 'notice', id: 'u-1', text: 'Interrupted' }
+  // Before the message that cut it, before the word that the turn was stopped, or last.
+  assert.deepEqual(withCutReplies([asked, more], [cut]), [asked, cut.item, more])
+  assert.deepEqual(withCutReplies([asked, stopped, more], [cut]), [asked, cut.item, stopped, more])
+  assert.deepEqual(withCutReplies([asked], [cut]), [asked, cut.item])
+  // Never above the message its turn began with, whose time can be the same, or later by the other clock.
+  assert.deepEqual(withCutReplies([{ ...asked, at: 200 }, more], [cut]), [{ ...asked, at: 200 }, cut.item, more])
+  const own: ChatItem = { ...asked, at: 203, codexTurnId: 'u-1' }
+  assert.deepEqual(withCutReplies([own, more], [cut]), [own, cut.item, more])
+  assert.deepEqual(withCutReplies([own, stopped, more], [cut]), [own, cut.item, stopped, more])
+  assert.deepEqual(withCutReplies([own, { ...more, at: 200 }], [cut]), [own, cut.item, { ...more, at: 200 }])
+  // Its place is before what is loaded, or the file has it after all: nothing is added.
+  const items = [more]
+  assert.equal(withCutReplies(items, [cut]), items)
+  const recorded: ChatItem[] = [asked, { kind: 'text', id: 'x', text: 'Half a reply', messageId: 'msg_1' }, more]
+  assert.equal(withCutReplies(recorded, [cut]), recorded)
+  const unnamed: ChatItem[] = [asked, { kind: 'text', id: 'x', text: 'Half a reply' }, more]
+  assert.equal(withCutReplies(unnamed, [cut]), unnamed)
+  // The same words in another turn are another reply.
+  const before: ChatItem = { kind: 'text', id: 'y', text: 'Half a reply' }
+  assert.deepEqual(withCutReplies([before, asked, more], [cut]), [before, asked, cut.item, more])
+  // With no time to place it by, it is not kept.
+  assert.equal(cutReply({ ...reply, at: undefined }, event), null)
 })
 
 test('the end of a turn keeps what was written until the file has it, unless it was stopped', () => {
@@ -812,9 +897,9 @@ test('a compaction says what is left of the context, until a reply counts it all
   const [left] = parseClaudeStreamLine('{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":41408,"post_tokens":9033}}')
   assert.deepEqual(left, { kind: 'context', usedTokens: 9033, compacted: true })
   const after = claudeStreamStatusLine({ model: 'claude-haiku-5-5', usedTokens: 41000, contextWindow: 1000000 }, left!)
-  assert.deepEqual(after.payload?.context_window, { context_window_size: 1000000, current_usage: { input_tokens: 9033 }, compacted: true })
+  assert.deepEqual(after.payload?.context_window, { context_window_size: 1000000, auto_compact_window: 1000000, current_usage: { input_tokens: 9033 }, compacted: true })
   const replied = claudeStreamStatusLine(after.status, { kind: 'context', usedTokens: 30000 })
-  assert.deepEqual(replied.payload?.context_window, { context_window_size: 1000000, current_usage: { input_tokens: 30000 } })
+  assert.deepEqual(replied.payload?.context_window, { context_window_size: 1000000, auto_compact_window: 1000000, current_usage: { input_tokens: 30000 } })
 })
 
 test('a resume Claude Code could not check is run again, a few times, and nothing else is', () => {

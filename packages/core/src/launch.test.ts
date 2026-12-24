@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  askingPermission,
   addSession,
   cleanCommand,
   cleanLaunchOptions,
@@ -147,6 +148,15 @@ test('a configured command replaces the vendor’s default', () => {
   assert.equal(planLaunch(session('shell'), NEW, { command: '' }).command, '')
 })
 
+test('the full path of a Windows program with spaces is kept as one', () => {
+  const kept = (command: string) => setVendorCommand(createInitialState(), 'claude', command).settings?.commands?.claude
+  assert.equal(kept(' C:\\Users\\Ann Lee\\.local\\bin\\claude.exe '), '"C:\\Users\\Ann Lee\\.local\\bin\\claude.exe"')
+  assert.deepEqual(commandWords(kept('D:\\R & D\\claude.cmd')!), ['D:\\R & D\\claude.cmd'])
+  // Quoted already, with nothing to quote, or with more than a path: as it was entered.
+  for (const command of ['"C:\\Ann Lee\\claude.exe" --x', 'C:\\bin\\claude.exe', 'C:\\bin\\claude.exe --x', 'C:\\bin\\claude.exe C:\\a\\b.exe', 'claude --model a.exe', '/Users/Ann Lee/claude'])
+    assert.equal(kept(command), command)
+})
+
 test('vendor commands are kept per vendor and reset when cleared', () => {
   let state = createInitialState()
   assert.equal(vendorCommand(state.settings, 'antigravity'), 'agy')
@@ -273,6 +283,9 @@ test('sign-in state is read from each vendor’s status output', () => {
   assert.equal(parseSignIn('codex', 'Not logged in'), 'signed-out')
   assert.equal(parseSignIn('grok', 'You are logged in with grok.com.\n\nDefault model: grok-4.7'), 'signed-in')
   assert.equal(parseSignIn('grok', 'You are not logged in. Run grok login.'), 'signed-out')
+  assert.equal(parseSignIn('grok', 'You are not authenticated.\n\nDefault model: default\n\nAvailable models:\n  * default (default)\n'), 'signed-out')
+  // Only as Grok's own line: an error about a server's answer does not say who is signed in.
+  assert.equal(parseSignIn('grok', 'Error: the proxy says you are not authenticated. Try again.'), 'unknown')
   assert.equal(parseSignIn('grok', 'something else'), 'unknown')
 })
 
@@ -393,4 +406,12 @@ test('a Claude Code command that starts it in Bypass permissions by its words is
   // The flag that only lets a person switch to it later does not start it there.
   assert.equal(skips('claude --allow-dangerously-skip-permissions'), false)
   assert.equal(skips('claude'), false)
+})
+
+test('the mode for a message someone else wrote is the one that asks each time, else the least free', () => {
+  assert.equal(askingPermission('claude'), 'manual')
+  assert.equal(askingPermission('codex'), 'read-only')
+  assert.equal(askingPermission('grok'), 'default')
+  assert.equal(askingPermission('antigravity'), 'plan')
+  assert.equal(askingPermission('shell'), undefined)
 })

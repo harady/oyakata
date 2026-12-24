@@ -51,7 +51,7 @@ function farTerminalLibrary() {
     writeBundle(output: { dir?: string }) {
       if (!output.dir) return
       for (const { library, to, parts } of [
-        { library: 'node-pty-windows-part', to: 'node-pty', parts: ['x64', 'arm64'].map((arch) => `linux-${arch}/pty.node`) },
+        { library: 'node-pty-windows-part', to: 'node-pty', parts: ['x64', 'arm64'].flatMap((arch) => [`linux-${arch}/pty.node`, `darwin-${arch}/pty.node`, `darwin-${arch}/spawn-helper`]) },
         { library: 'node-pty', to: 'node-pty-win32', parts: ['x64', 'arm64'].flatMap((arch) => ['conpty.node', 'conpty_console_list.node'].map((part) => `win32-${arch}/${part}`)) },
       ]) {
         const from = dirname(createRequire(join(__dirname, 'package.json')).resolve(`${library}/package.json`))
@@ -90,6 +90,13 @@ function monacoCurrentDompurify() {
   }
 }
 
+/**
+ * The code is written without its comments and spaces (electron-vite leaves them in otherwise): each
+ * process keeps the text of what it loads, so this takes some 15 MB less memory with ten sessions open. The
+ * names stay as they are, so that an error in the log or in a report can still be read.
+ */
+const compact = (shortNames = false) => ({ minify: { compress: { keepNames: { function: true, class: true } }, mangle: shortNames, codegen: { removeWhitespace: true } } })
+
 export default defineConfig({
   main: {
     plugins: [windowsLauncher(), farTerminalLibrary(), notices()],
@@ -112,6 +119,7 @@ export default defineConfig({
         },
         // Native module: loaded from node_modules at runtime, never bundled.
         external: ['node-pty'],
+        output: compact(),
       },
     },
   },
@@ -135,8 +143,11 @@ export default defineConfig({
           previous: resolve(__dirname, 'src/renderer/previous.html'),
           mobile: resolve(__dirname, 'src/renderer/mobile.html'),
         },
+        output: compact(),
       },
     },
+    // The editor's own workers, none of the app's code: with short names too.
+    worker: { rollupOptions: { output: compact(true) } },
     plugins: [react(), monacoCurrentDompurify(), notices()],
   },
 })

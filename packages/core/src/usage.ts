@@ -6,6 +6,7 @@
 //   for its own sessions that forwards the payload and then runs the user's
 //   own status line, so the terminal looks the same as before.
 // - Codex answers `account/rateLimits/read` through `codex app-server`.
+// - GitHub Copilot answers `account.getQuota` through `copilot --headless --stdio`.
 
 import { accountKey } from './accounts.ts'
 import type { VendorId } from './index.ts'
@@ -387,6 +388,69 @@ export function parseGrokBilling(answer: unknown, readAt: number): VendorUsage {
   if (used !== null && limit !== null && limit > 0) windows.push({ label: 'Month', usedPercent: clampPercent((used / limit) * 100), resetsAt: toMillis(c.billingPeriodEnd) })
   const plan = typeof c.subscriptionTier === 'string' && c.subscriptionTier ? c.subscriptionTier : undefined
   return { vendor: 'grok', state: windows.length ? 'ok' : 'no-limits', windows, readAt, ...(plan ? { plan } : {}) }
+}
+
+/** The allowances of Copilot's month, the one its plans are sold by first. */
+const COPILOT_ALLOWANCES = ['premium_interactions', 'chat'] as const
+
+/**
+ * Reads the Copilot CLI's answer to `account.getQuota`: one window, the month's. Newer versions list
+ * `meters`; those before (and beside them) name `quotaSnapshots`. The window is the first allowance the
+ * plan has of its own: premium requests, else chat (a free plan answers with no premium requests). One
+ * without a limit is no share of anything, and one whose share is not said is not read as none used:
+ * neither shows a number.
+ */
+export function parseCopilotQuota(answer: unknown, readAt: number): VendorUsage {
+  const none = (state: UsageState): VendorUsage => ({ vendor: 'copilot', state, windows: [], readAt })
+  const object = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined)
+  const a = object(answer)
+  const snapshots = object(a?.quotaSnapshots) ?? {}
+  const meters = (Array.isArray(a?.meters) ? (a.meters as unknown[]) : []).map(object).filter((m) => m !== undefined)
+  const isMonth = (m: Record<string, unknown>) => m.windowDuration === undefined || m.windowDuration === null || m.windowDuration === 'P1M'
+  let unlimited = false
+  for (const id of COPILOT_ALLOWANCES) {
+    const old = object(snapshots[id])
+    const meter = meters.find((m) => m.id === id && isMonth(m))
+    if (!old && !meter) continue
+    // Not part of the plan: nothing is allowed, or nothing is to be had though nothing was used.
+    if (old && (old.entitlementRequests === 0 || (old.hasQuota === false && old.usedRequests === 0))) continue
+    if (meter ? meter.unlimited === true : old?.isUnlimitedEntitlement === true || old?.entitlementRequests === -1) {
+      unlimited = true
+      continue
+    }
+    const left = finite(meter ? meter.percentRemaining : old?.remainingPercentage)
+    if (left === null) return none('unavailable')
+    // Not every allowance says when the month ends; they all end with it.
+    const ends = toMillis(meter?.resetsAt) ?? toMillis(old?.resetDate) ?? Object.values(snapshots).reduce<number | null>((at, s) => at ?? toMillis(object(s)?.resetDate), null)
+    return { vendor: 'copilot', state: 'ok', windows: [{ label: 'Month', usedPercent: clampPercent(100 - left), resetsAt: ends }], readAt }
+  }
+  return none(unlimited ? 'no-limits' : 'unavailable')
+}
+
+/**
+ * The whole messages at the start of `buffer`, each under a `Content-Length` header, and what is left
+ * for the next piece. Null when it is no such stream.
+ */
+export function takeFramedMessages(buffer: Uint8Array): { messages: unknown[]; rest: Uint8Array } | null {
+  const text = new TextDecoder()
+  const messages: unknown[] = []
+  let rest = buffer
+  for (;;) {
+    // A header is short and ASCII: looked for in the first bytes only.
+    const head = String.fromCharCode(...rest.subarray(0, 1024))
+    const end = head.indexOf('\r\n\r\n')
+    if (end < 0) return rest.length >= 1024 ? null : { messages, rest }
+    const length = /^content-length: *(\d+)\s*$/im.exec(head.slice(0, end))?.[1]
+    if (length === undefined) return null
+    const from = end + 4
+    if (rest.length < from + Number(length)) return { messages, rest }
+    try {
+      messages.push(JSON.parse(text.decode(rest.subarray(from, from + Number(length)))))
+    } catch {
+      return null
+    }
+    rest = rest.subarray(from + Number(length))
+  }
 }
 
 /**

@@ -4,7 +4,9 @@
 // storage, so they are there too after the window was folded to its icon or the app was started
 // again; the rest lasts as long as the window's page does.
 
+import type { VendorId } from '@oyakata/core'
 import type { PendingAttachment } from './attachments'
+import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import type { WorktreeChoiceValue } from './newSession'
 import { loadJson, saveJson } from './storage'
 
@@ -12,6 +14,7 @@ const TEXTS_KEY = 'oyakata.newSessionTexts'
 const SCRATCH_KEY = 'oyakata.newSessionScratch'
 const ITEMS_KEY = 'oyakata.newSessionItems'
 const PULL_REQUESTS_KEY = 'oyakata.newSessionPullRequests'
+const LINKS_KEY = 'oyakata.newSessionLinks'
 
 export interface KeptNewSession {
   attachments: readonly PendingAttachment[]
@@ -19,6 +22,8 @@ export interface KeptNewSession {
   choice: WorktreeChoiceValue
   cwd: string
   worktreeDraft?: { name: string }
+  /** The other agents chosen to get the same message. */
+  also?: readonly VendorId[]
 }
 
 const pages = new Map<string, KeptNewSession>()
@@ -81,6 +86,20 @@ export function saveNewSessionPullRequest(id: string, { url, number, title, root
   saveJson(PULL_REQUESTS_KEY, { ...readPages(PULL_REQUESTS_KEY), [id]: JSON.stringify({ url, number, title, root }) })
 }
 
+/** The link a page was opened from: its message is someone else's until the session starts, whatever was changed in it. */
+export function newSessionLink(id: string): OpenedSessionLink | undefined {
+  try {
+    const link = JSON.parse(readPage(LINKS_KEY, id) ?? 'null') as Partial<OpenedSessionLink> | null
+    return link && typeof link.prompt === 'string' ? { ...link, prompt: link.prompt, cleaned: link.cleaned === true } : undefined
+  } catch {
+    return undefined
+  }
+}
+
+export function saveNewSessionLink(id: string, link: OpenedSessionLink): void {
+  saveJson(LINKS_KEY, { ...readPages(LINKS_KEY), [id]: JSON.stringify(link) })
+}
+
 export function keptNewSession(id: string): KeptNewSession | undefined {
   return pages.get(id)
 }
@@ -92,7 +111,7 @@ export function keepNewSession(id: string, page: KeptNewSession): void {
 /** Forgets the pages started or closed: all but `open`. */
 export function keepOnlyNewSessions(open: ReadonlySet<string>): void {
   for (const id of pages.keys()) if (!open.has(id)) pages.delete(id)
-  for (const key of [TEXTS_KEY, SCRATCH_KEY, ITEMS_KEY, PULL_REQUESTS_KEY]) {
+  for (const key of [TEXTS_KEY, SCRATCH_KEY, ITEMS_KEY, PULL_REQUESTS_KEY, LINKS_KEY]) {
     const all = Object.entries(readPages(key))
     const kept = all.filter(([id]) => open.has(id))
     if (kept.length < all.length) saveJson(key, Object.fromEntries(kept))

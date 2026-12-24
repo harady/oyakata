@@ -3,7 +3,7 @@
 import { strict as assert } from 'node:assert'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { copyFileSync, linkSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
@@ -45,15 +45,15 @@ test('a setup command runs in place of a shell, and nothing is left after it', (
   assert.deepEqual([windows.env.OYAKATA_WORKTREE_NAME, windows.then], ['fix', undefined])
 })
 
-test('the login shell finds the home and the folder from nothing but PATH', { skip: process.platform !== 'linux' }, () => {
+test('the login shell finds the home, the shell and the folder from nothing but PATH', { skip: process.platform === 'win32' }, () => {
   const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-login-')))
   const run = (path: string, command: string) => execFileSync('/bin/sh', ['-c', LOGIN_SHELL, 'sh', path, command], {
     env: { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin' }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
   })
-  const said = run(folder, 'printf "%s|%s|%s" "$PWD" "$HOME" "$USER"').trim().split('\n').pop()!.split('|')
+  const said = run(folder, 'printf "%s|%s|%s|%s" "$PWD" "$HOME" "$USER" "$SHELL"').trim().split('\n').pop()!.split('|')
   assert.equal(said[0], folder)
-  assert.ok(said[1] && said[1] !== '/', String(said[1]))
-  assert.ok(said[2])
+  const own = userInfo()
+  assert.deepEqual(said.slice(1), [own.homedir, own.username, own.shell])
   assert.throws(() => run(join(folder, 'gone'), 'true'), /The folder is not there/)
 })
 

@@ -69,6 +69,32 @@ try {
   const count = () => page.evaluate(() => document.querySelectorAll('.right-side .history-row').length)
   check('the first page of a long history is listed', await until(page, async () => (await count()) > 0) && (await count()) < 100, `${await count()} rows`)
 
+  // A search looks in all of them, though only the first page is listed; so does Jump to a session.
+  const first = await count()
+  const search = page.locator('.right-side .history-search')
+  const only = (text) => page.evaluate((text) => {
+    const rows = [...document.querySelectorAll('.right-side .history-row')]
+    return rows.length === 1 && rows[0].textContent.includes(text)
+  }, text)
+  await search.fill(`Review change ${COUNT - 1}`)
+  check('a search finds the oldest by its title, with no Show more pressed', await until(page, () => only(`Review change ${COUNT - 1}`), 30_000), `${await count()} rows`)
+  await search.fill(OLDEST)
+  check('and by the words said in it', await until(page, () => only(OLDEST), 30_000), `${await count()} rows`)
+  // One that finds them all lists a batch of them, and more when asked.
+  await search.fill('Review change')
+  const batch = await until(page, async () => (await count()) > first) ? await count() : 0
+  await page.waitForTimeout(1500)
+  check('a search that finds thousands lists some of them', batch > 0 && (await count()) === 250, `${await count()} rows`)
+  await page.evaluate(() => document.querySelector('.right-side .history-more')?.click())
+  check('and more with Show more', await until(page, async () => (await count()) === 500), `${await count()} rows`)
+  await search.fill('')
+  check('without the search the list is as short as before', await until(page, async () => (await count()) === first), `${await count()} rows`)
+  await page.keyboard.press('Control+Shift+J')
+  await page.locator('.jump-palette input').fill(`Review change ${COUNT - 1}`)
+  check('Jump to a session finds the oldest too', await until(page, () => page.evaluate((title) =>
+    [...document.querySelectorAll('.jump-palette [role=option]')].some((o) => o.querySelector('.palette-title')?.textContent === title), `Review change ${COUNT - 1}`), 30_000))
+  await page.keyboard.press('Escape')
+
   const place = await page.evaluate(async () => {
     const side = document.querySelector('.right-side')
     const count = () => side.querySelectorAll('.history-row').length

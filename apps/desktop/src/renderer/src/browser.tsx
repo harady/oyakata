@@ -4,7 +4,8 @@
 // that is made once and never moved in the page: a pane showing a page's tab holds only its place
 // (BrowserSlot), and the page is laid over that place. So switching tabs, splitting a pane or
 // moving a tab never loads a page again, and the app's menus and dialogs still show above it. A
-// hidden page stays live until closed or released by Memory Saver. What a page
+// hidden page stays live until closed or released by Memory Saver, or until another workbench is
+// shown while it holds nothing the person would lose. What a page
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
@@ -16,6 +17,7 @@ import { BrowserDownloads } from './browserDownloads'
 import { BrowserSiteDataDialog } from './browserSiteData'
 import { browserPartition } from '../../shared/browserProfile'
 import { COMPUTER_TAB_AGENT, computerPartition } from '../../shared/otherComputer'
+import { leavingPageName } from '../../shared/leavingPage'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
@@ -43,6 +45,7 @@ interface WebviewElement extends HTMLElement {
   findInPage(text: string, options: { forward: boolean; findNext: boolean }): number
   stopFindInPage(action: 'clearSelection'): void
   setZoomFactor(factor: number): void
+  getZoomFactor(): number
   setAudioMuted(muted: boolean): void
 }
 
@@ -192,6 +195,42 @@ function zoomOf(pageId: string): number {
   return (fitFactors.get(pageId) ?? 1) * ownZoom(pageId)
 }
 
+/** The pages shown now that have the engine's zoom of this one (the same host and profile), this one first. */
+function zoomSiblings(pageId: string): string[] {
+  const host = zoomHost(pageId)
+  if (host === null) return [pageId]
+  const partition = views.get(pageId)?.getAttribute('partition')
+  return [pageId, ...[...views].filter(([id, view]) => id !== pageId && ready.has(id) && zoomHost(id) === host &&
+    view.getAttribute('partition') === partition && shownPageView(id) !== null).map(([id]) => id)]
+}
+
+/**
+ * Gives a shrunk page its zoom. The engine has one zoom for the pages of a host shown together, so it is the
+ * smallest shrink among them, times the page's own zoom (which they share): none is then wider than its pane,
+ * and each that works it out comes to the same zoom, so they do not undo each other. Not set again when it is so.
+ */
+function applyFit(pageId: string): void {
+  const view = views.get(pageId)
+  if (!view) return
+  const fit = Math.min(...zoomSiblings(pageId).map((id) => fitFactors.get(id) ?? 1))
+  const zoom = fit * ownZoom(pageId)
+  if (Math.abs(view.getZoomFactor() - zoom) > 0.0005) view.setZoomFactor(zoom)
+}
+
+/**
+ * A page of a host left the pages shown (hidden, closed or gone to another site): the pages of that host still
+ * shown go back to the zoom they need without it (a page that needs no shrink, to its own zoom).
+ */
+function refitAfterLeaving(host: string | null, partition: string | null | undefined): void {
+  if (host === null) return
+  setTimeout(() => {
+    for (const [id, view] of views) {
+      if (!ready.has(id) || zoomHost(id) !== host || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
+      applyFit(id)
+    }
+  })
+}
+
 /**
  * The engine shares one zoom per host name and profile, so a page of the same host shown beside this one is zoomed with
  * it: its own zoom follows, so that the zoom it shows is the zoom it has. (Pages of another profile do not share it.)
@@ -212,7 +251,9 @@ function followZoom(pageId: string, zoom: number): void {
   for (const [id, view] of views) {
     if (id === pageId || !ready.has(id) || zoomHost(id) !== host || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
     keepZoom(id, zoom)
-    fitFactors.delete(id)
+    // A shrink is measured at a zoom of 1, so it stays while the shrink is on for the page.
+    const origin = browserOrigin(navs.get(id)?.url ?? '')
+    if (origin === null || !shrinkSites.has(origin)) fitFactors.delete(id)
   }
   zoomListeners.tell()
 }
@@ -240,12 +281,33 @@ export function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
 const MIN_SHRINK = 0.25
 
 const fitRuns = new WeakMap<WebviewElement, number>()
+// Pages that share the engine's zoom (one host and profile) are measured one at a time: measuring sets that zoom
+// to 1, and a page measured meanwhile would take its zoomed width for its own. One that does not answer holds the
+// next only so long.
+const fitTurns = new Map<string, Promise<void>>()
+const FIT_TURN_WAIT_MS = 3000
 
 /** Shrinks the page in `view` to the width of its pane when it is wider (1 when it fits or `on` is off). */
 async function fitPageWidth(view: WebviewElement, on: boolean, pageId: string): Promise<void> {
   const run = (fitRuns.get(view) ?? 0) + 1
   fitRuns.set(view, run)
   const stale = () => fitRuns.get(view) !== run
+  const host = zoomHost(pageId)
+  if (host === null) return fitPageWidthNow(view, on, pageId, stale)
+  const key = `${view.getAttribute('partition') ?? ''} ${host}`
+  const before = fitTurns.get(key) ?? Promise.resolve()
+  const mine = Promise.race([before, new Promise<void>((resolve) => setTimeout(resolve, FIT_TURN_WAIT_MS))])
+    .then(() => (stale() ? undefined : fitPageWidthNow(view, on, pageId, stale)))
+  const turn = mine.catch(() => undefined)
+  fitTurns.set(key, turn)
+  try {
+    await mine
+  } finally {
+    if (fitTurns.get(key) === turn) fitTurns.delete(key)
+  }
+}
+
+async function fitPageWidthNow(view: WebviewElement, on: boolean, pageId: string, stale: () => boolean): Promise<void> {
   try {
     // A page that is not shown has no width to fit to, and its zoom may be shared with another page of the
     // same site that is shown: it is fitted again when it is shown.
@@ -270,7 +332,7 @@ async function fitPageWidth(view: WebviewElement, on: boolean, pageId: string): 
     const factor = Number.isFinite(width) && width > pane && pane > 0 ? Math.max(MIN_SHRINK, pane / width) : 1
     if (factor === 1) fitFactors.delete(pageId)
     else fitFactors.set(pageId, factor)
-    view.setZoomFactor(zoomOf(pageId))
+    applyFit(pageId)
     view.dataset.shrink = `${width}/${pane}=${factor.toFixed(3)}`
   } catch {
     // The page went, or is not loaded yet: it is fitted again when it stops loading.
@@ -324,6 +386,31 @@ function BrowserPageSizeDialog(props: {
 }
 
 /** The id of the page a tab shows, once it is ready (for the main process, which works an agent's tab). */
+/** What the person last asked of a page from its bar, to be done again once they agree to leave it. */
+const barActions = new Map<string, { run: () => void; at: number }>()
+function fromBar(pageId: string, run: () => void): void {
+  barActions.set(pageId, { run, at: Date.now() })
+  run()
+}
+
+/** What is asked before a page with something unsaved is left or closed. `pages`: their sites or files. */
+export const leavingQuestion = (pages: readonly string[]): string =>
+  t('Leave {pages}? Changes you made may not be saved.', { pages: pages.join(', ') })
+
+/** A page stayed because something in it is not saved: asks, and on a yes does again what was asked of it. */
+function askToLeave(guestId: number, byPerson: boolean): void {
+  const id = [...attached].find(([, guest]) => guest === guestId)?.[0]
+  const url = id && views.get(id)?.getURL()
+  if (!id || !url) return
+  const bar = barActions.get(id)
+  barActions.delete(id)
+  const action = bar && Date.now() - bar.at < 10_000 ? bar.run : null
+  // A page out of sight, or one leaving again and again by itself, stays without a question.
+  if (!slots.has(id) || (!action && !byPerson)) return
+  if (!confirm(leavingQuestion([leavingPageName(url)]))) return
+  void window.oyakata.leaveBrowserPage(guestId, !action).then(() => action?.())
+}
+
 export function guestIdOf(pageId: string): number | undefined {
   return navs.get(pageId)?.guestId
 }
@@ -388,7 +475,7 @@ export function profileOf(page: BrowserPage, profiles: readonly BrowserProfile[]
  * Every page of the window, each laid over its place when its tab is shown, hidden (and kept)
  * when not. `onChange` is told where a page went and its title, to keep with the state.
  */
-export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; idleHours?: number; profiles?: readonly BrowserProfile[]; defaultZoom?: number; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }) {
+export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; outOfSight: readonly string[]; idleHours?: number; profiles?: readonly BrowserProfile[]; defaultZoom?: number; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }) {
   const [rects, setRects] = useState<Map<string, Rect>>(new Map())
   const measure = useCallback(() => {
     const next = new Map<string, Rect>()
@@ -418,8 +505,10 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     else audibleGuests.delete(guestId)
     changed()
   }), [])
+  useEffect(() => window.oyakata.onBrowserLeaving(askToLeave), [])
   // A page let go of (its tab closed) is forgotten.
-  const ids = props.pages.map((p) => p.id).join('\n')
+  const pages = usePagesKept(props.pages, props.openPages, props.outOfSight)
+  const ids = pages.map((p) => p.id).join('\n')
   useEffect(() => {
     const open = new Set(ids.split('\n'))
     for (const id of [...navs.keys()]) if (!open.has(id)) navs.delete(id)
@@ -440,11 +529,46 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
   }, [props.openPages])
   return (
     <div className="web-layer">
-      {props.pages.map((p) => (
+      {pages.map((p) => (
         <PageFrame key={p.id} page={p} idleHours={p.computer ? 0 : props.idleHours ?? DEFAULT_BROWSER_IDLE_HOURS} partition={p.computer ? computerPartition(p.computer) : browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} defaultZoom={startZoom} cleanUserAgent={props.cleanUserAgent && !p.computer} onChange={props.onChange} />
       ))}
     </div>
   )
+}
+
+const NO_PAGES: readonly BrowserPage[] = []
+/**
+ * The pages to keep loaded: those given (of the workbench shown), and those that were among them and
+ * hold something the person would lose, such as what they wrote or a video partway through. The others
+ * are let go as another workbench is shown, and load again there: keeping all would cost their memory.
+ * In the state's order whatever is shown: a page that changes places among the others loads again.
+ */
+function usePagesKept(given: readonly BrowserPage[], open: readonly BrowserPage[] = NO_PAGES, outOfSight: readonly string[]): readonly BrowserPage[] {
+  const shown = new Set(given.map((p) => p.id))
+  const shownKey = [...shown].join('\n')
+  const [was, setWas] = useState({ key: shownKey, ids: [...shown] })
+  const [kept, setKept] = useState<readonly string[]>([])
+  // One closed, or in another window now, is not kept here.
+  // Another computer's pages are kept by a rule of their own (computerPagesKept).
+  const mayStay = new Set(open.filter((p) => !p.computer && outOfSight.includes(p.id)).map((p) => p.id))
+  // While drawing, so that a page is not let go before it was asked about.
+  if (was.key !== shownKey) {
+    setWas({ key: shownKey, ids: [...shown] })
+    setKept([...new Set([...kept, ...was.ids])].filter((id) => !shown.has(id) && mayStay.has(id)))
+  }
+  const keptKey = kept.join('\n')
+  // All are asked again each time another workbench is shown: a video may have ended since.
+  useEffect(() => {
+    let over = false
+    for (const id of keptKey ? keptKey.split('\n') : []) {
+      const guest = attached.get(id)
+      void (guest === undefined ? Promise.resolve(false) : window.oyakata.browserPageInUse(guest).catch(() => false)).then((inUse) => {
+        if (!inUse && !over) setKept((now) => now.filter((other) => other !== id))
+      })
+    }
+    return () => { over = true }
+  }, [keptKey, shownKey])
+  return open.filter((p) => shown.has(p.id) || (kept.includes(p.id) && mayStay.has(p.id)))
 }
 
 function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
@@ -607,6 +731,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       const { isMainFrame, isInPlace } = e as Event & { isMainFrame?: boolean; isInPlace?: boolean }
       if (isMainFrame && !isInPlace) {
         loads++
+        barActions.delete(id)
         // What is said of a computer that is away stays until it is there: it does not come and go with each try.
         setFailed((f) => (f?.away ? f : null))
         for (const fn of documentListeners) fn(id)
@@ -707,6 +832,14 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       window.removeEventListener('online', again)
     }
   }, [page.id, failed, shown])
+  // Shown and shrunk beside another page of its host, this page holds their zoom down: as it is hidden, closed or
+  // goes to another site, the others are fitted to what they need.
+  useEffect(() => {
+    if (!shown) return
+    const host = zoomHost(page.id)
+    const partition = views.get(page.id)?.getAttribute('partition')
+    return () => refitAfterLeaving(host, partition)
+  }, [page.id, shown, nav.url])
   useEffect(() => {
     const view = views.get(page.id)
     if (!shown || !view || !ready.has(page.id) || nav.loading || shrinkRef.current || shrunk.current) return
@@ -1053,7 +1186,7 @@ export function BrowserBar(props: {
     const load = (target: WebviewElement, wasDeferred: boolean) => {
       // Keep any new text typed while waiting, and leave focus where the user moved it.
       setTyped((value) => value === typed ? null : value)
-      void target.loadURL(address).then(() => props.onVisitAddress(address)).catch(() => {})
+      fromBar(props.pageId, () => void target.loadURL(address).then(() => props.onVisitAddress(address)).catch(() => {}))
       if (!wasDeferred || field === document.activeElement) target.focus()
     }
     const target = view()
@@ -1082,10 +1215,10 @@ export function BrowserBar(props: {
   return (
     <div className="web-controls" ref={controls}>
       <div className="web-bar" role="toolbar" aria-label={t('Browser')}>
-        <button className="mini" disabled={!nav.canBack} aria-label={t('Back')} title={t('Back')} onClick={() => view()?.goBack()}>
+        <button className="mini" disabled={!nav.canBack} aria-label={t('Back')} title={t('Back')} onClick={() => fromBar(props.pageId, () => view()?.goBack())}>
           ←
         </button>
-        <button className="mini" disabled={!nav.canForward} aria-label={t('Forward')} title={t('Forward')} onClick={() => view()?.goForward()}>
+        <button className="mini" disabled={!nav.canForward} aria-label={t('Forward')} title={t('Forward')} onClick={() => fromBar(props.pageId, () => view()?.goForward())}>
           →
         </button>
         {nav.loading ? (
@@ -1095,10 +1228,10 @@ export function BrowserBar(props: {
         ) : (
           <ReloadButton
             disabled={!url || !ready.has(props.pageId)}
-            onReload={(ignoreCache) => {
+            onReload={(ignoreCache) => fromBar(props.pageId, () => {
               if (ignoreCache) view()?.reloadIgnoringCache()
               else view()?.reload()
-            }}
+            })}
           />
         )}
         <div ref={addressField} className={`web-address${refused ? ' refused' : ''}`}>

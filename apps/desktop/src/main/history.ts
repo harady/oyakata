@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, sep } from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { foldersOfConversations, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript } from '@oyakata/core'
 import { keptConversations } from './acpHistory'
+import { historyTogether } from './historyTogether'
 import { isLocalPath } from './pathChecks'
 import { accountHomes } from './vendorHome'
 
@@ -122,10 +123,7 @@ export async function listPastConversations(limit: unknown, fresh: unknown, vend
   const result = await ask({ kind: 'list', limit, fresh, vendors })
   const asked = keptConversations(vendors)
   const files = result && 'conversations' in result ? result : { conversations: [], more: false }
-  if (!asked.length) return files
-  const all = [...files.conversations, ...asked].sort((a, b) => b.updatedAt - a.updatedAt)
-  const n = typeof limit === 'number' && limit > 0 ? limit : all.length
-  return { conversations: all.slice(0, n), more: files.more || all.length > n }
+  return historyTogether(files, asked, limit)
 }
 
 /** The listed conversations (of the agents chosen) with  in their text, newest first, each with a snippet. */

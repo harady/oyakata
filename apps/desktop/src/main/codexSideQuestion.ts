@@ -1,11 +1,6 @@
-import { setTimeout as delay } from 'node:timers/promises'
 import { codexInitializeLines, codexRequestLine, codexServerDeclineLine, codexUserInput, isValidVendorSessionId, JsonLineSplitter } from '@oyakata/core'
-import type { CodexSideQuestion, CodexSideReply } from '../shared/api'
 import type { StartPiped } from '../shared/pipedProgram'
-
-const timeoutMs = 120_000
-const maxAnswer = 64 * 1024
-const active = new Map<string, { id: string; stop: AbortController }>()
+import { sideCopy, type SideCopy } from './sideChats'
 
 function asObject(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -39,39 +34,30 @@ function sideConfig(config: Record<string, unknown>): Record<string, unknown> | 
   }
 }
 
-export function cancelCodexSideQuestion(sessionId: string, id?: string): void {
-  const question = active.get(sessionId)
-  if (question && (id === undefined || id === question.id)) question.stop.abort()
-}
-
-/** The side server has no link to the session host or the main chat's status and event handlers. */
-export async function askCodexSideQuestion(
-  req: CodexSideQuestion,
+/**
+ * A temporary copy of a Codex conversation, read only and without tools, on a server of its own that has
+ * no link to the session host or the main chat's status and event handlers.
+ */
+export function openCodexSideCopy(
+  { threadId, model }: { threadId: string; model: string },
   { cwd, start: startProgram, version }: { cwd: string; start: StartPiped; version: string },
-): Promise<CodexSideReply> {
-  if (!isValidVendorSessionId(req.threadId) || !req.model || !req.question.trim() || req.question.length > 8000) return { ok: false, error: 'not-ready' }
-  if (active.has(req.sessionId)) return { ok: false, error: 'busy' }
-  const stop = new AbortController()
-  active.set(req.sessionId, { id: req.id, stop })
-  const timeout = setTimeout(() => stop.abort(), timeoutMs)
-
-  try {
+): SideCopy {
+  return sideCopy((on) => {
     const lines = new JsonLineSplitter()
     let nextId = 2
     let forkId: string | undefined
     let turnId: string | undefined
     let answer = ''
     let finishedTurn: Record<string, unknown> | undefined
+    let closed = false
     const pending = new Map<number, (value: unknown) => void>()
-    let finish!: (result: CodexSideReply) => void
-    const done = new Promise<CodexSideReply>(resolve => { finish = resolve })
-    const fail = () => finish({ ok: false, error: 'failed' })
-    const abort = () => finish({ ok: false, error: 'stopped' })
     const write = (line: string) => program.write(line + '\n')
     const checkTurn = () => {
       if (turnId === undefined || finishedTurn?.id !== turnId) return
-      if (finishedTurn.status !== 'completed' || !answer.trim()) fail()
-      else finish({ ok: true, answer: answer.trim() })
+      const completed = finishedTurn.status === 'completed'
+      turnId = finishedTurn = undefined
+      if (completed) on.answered(answer)
+      else on.failed()
     }
     const request = (method: string, params: Record<string, unknown>): Promise<unknown> => {
       const id = nextId++
@@ -80,7 +66,7 @@ export async function askCodexSideQuestion(
         write(codexRequestLine(id, method, params))
       })
     }
-    const program = startProgram(['app-server'], { ended: fail, output: (data) => {
+    const program = startProgram(['app-server'], { ended: () => on.failed(), output: (data) => {
       for (const line of lines.push(data)) {
         let message: Record<string, unknown> | undefined
         try { message = asObject(JSON.parse(line)) } catch { continue }
@@ -88,7 +74,7 @@ export async function askCodexSideQuestion(
         const { id, method } = message
         if (typeof method === 'string' && (typeof id === 'number' || typeof id === 'string')) {
           write(codexServerDeclineLine(id, method))
-          fail()
+          on.failed()
           continue
         }
         if (typeof id === 'number') {
@@ -100,65 +86,64 @@ export async function askCodexSideQuestion(
         const params = asObject(message.params)
         if (!forkId || params?.threadId !== forkId) continue
         const item = asObject(params.item)
-        if (method === 'item/completed' && item?.type === 'agentMessage' && item.phase !== 'commentary' && typeof item.text === 'string') {
-          if (item.text.length > maxAnswer) fail()
-          else answer = item.text
-        }
+        if (method === 'item/completed' && item?.type === 'agentMessage' && item.phase !== 'commentary' && typeof item.text === 'string') answer = item.text
         if (method === 'turn/completed') {
           finishedTurn = asObject(params.turn)
           checkTurn()
         }
       }
     } })
-    stop.signal.addEventListener('abort', abort, { once: true })
 
-    const start = async () => {
+    /** The copy, once it is there and is what was asked for. */
+    const fork = async (): Promise<string | undefined> => {
       const [hello, ready] = codexInitializeLines(1, version)
       const welcome = new Promise<unknown>(resolve => { pending.set(1, resolve) })
       write(hello!)
-      if (!asObject(await welcome) || stop.signal.aborted) return fail()
+      if (!asObject(await welcome) || closed) return
       write(ready!)
-      const source = asObject(asObject(await request('thread/read', { threadId: req.threadId, includeTurns: false }))?.thread)
-      if (source?.id !== req.threadId || typeof source.modelProvider !== 'string' || stop.signal.aborted) return fail()
+      const source = asObject(asObject(await request('thread/read', { threadId, includeTurns: false }))?.thread)
+      if (source?.id !== threadId || typeof source.modelProvider !== 'string' || closed) return
       // Use only the server names from the effective config. Never log or retain that response.
       const config = asObject(asObject(await request('config/read', { cwd, includeLayers: false }))?.config)
       const overrides = config && sideConfig(config)
-      if (!overrides || stop.signal.aborted) return fail()
-      const fork = asObject(await request('thread/fork', {
-        threadId: req.threadId, cwd, ephemeral: true, excludeTurns: true,
-        model: req.model, modelProvider: source.modelProvider, sandbox: 'read-only', approvalPolicy: 'never',
+      if (!overrides || closed) return
+      const made = asObject(await request('thread/fork', {
+        threadId, cwd, ephemeral: true, excludeTurns: true,
+        model, modelProvider: source.modelProvider, sandbox: 'read-only', approvalPolicy: 'never',
         config: overrides,
       }))
-      const thread = asObject(fork?.thread)
-      if (!isValidVendorSessionId(thread?.id) || thread.id === req.threadId || thread.ephemeral !== true ||
-          thread.path != null || fork?.model !== req.model || fork.modelProvider !== source.modelProvider ||
-          fork.approvalPolicy !== 'never' || asObject(fork.sandbox)?.type !== 'readOnly' || stop.signal.aborted) return fail()
-      forkId = thread.id
-      const question = 'Answer only the following side question using the conversation as context. Do not continue the main task or use tools.\n\n' + req.question.trim()
+      const thread = asObject(made?.thread)
+      if (!isValidVendorSessionId(thread?.id) || thread.id === threadId || thread.ephemeral !== true ||
+          thread.path != null || made?.model !== model || made.modelProvider !== source.modelProvider ||
+          made.approvalPolicy !== 'never' || asObject(made.sandbox)?.type !== 'readOnly') return
+      return thread.id
+    }
+    const forked = fork()
+    const ask = async (question: string) => {
+      forkId = await forked
+      if (closed) return
+      if (!forkId) return on.failed()
+      answer = ''
+      turnId = finishedTurn = undefined
       const turn = asObject(asObject(await request('turn/start', {
-        threadId: forkId, input: codexUserInput(question, []),
+        threadId: forkId,
+        input: codexUserInput(`Answer only the following side question using the conversation as context. Do not continue the main task or use tools.\n\n${question}`, []),
         sandboxPolicy: { type: 'readOnly' }, approvalPolicy: 'never',
       }))?.turn)
-      if (typeof turn?.id !== 'string') return fail()
+      if (typeof turn?.id !== 'string') return on.failed()
       turnId = turn.id
       checkTurn()
     }
-    void start().catch(fail)
-
-    try {
-      return await done
-    } finally {
-      pending.clear()
-      if (forkId) write(codexRequestLine(nextId++, 'thread/unsubscribe', { threadId: forkId }))
-      program.end()
-      // EOF lets Codex discard the ephemeral thread. Bound the wait even if the CLI is stuck.
-      await delay(500, undefined, { ref: false })
-      program.stop()
+    return {
+      ask: (question) => void ask(question).catch(() => on.failed()),
+      close: () => {
+        closed = true
+        pending.clear()
+        if (forkId) write(codexRequestLine(nextId++, 'thread/unsubscribe', { threadId: forkId }))
+        program.end()
+        // The end of its input lets Codex discard the ephemeral thread. Bound the wait even if the CLI is stuck.
+        setTimeout(() => program.stop(), 500).unref()
+      },
     }
-  } catch {
-    return { ok: false, error: 'failed' }
-  } finally {
-    clearTimeout(timeout)
-    active.delete(req.sessionId)
-  }
+  })
 }

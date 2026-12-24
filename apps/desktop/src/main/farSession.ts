@@ -35,14 +35,26 @@ export function sessionEnvOf({ plain, shell }: Pick<FarEnvironments, 'plain' | '
 /** How long the shell's startup files may take. */
 const SHELL_MS = 20_000
 
+/** How long they may take when the machine is connected to again: what they said before can do. */
+const SHELL_AGAIN_MS = 5_000
+
+/** What a machine says of itself: the environment there, and its own word (see machineIdentity.ts). */
+export interface FarSaid {
+  env: Record<string, string>
+  word: string | null
+}
+
 /**
  * The environment the person's programs have on a machine, for a session's program started there
  * without a shell. Startup files can take seconds: asked for once for each connection. With it comes
- * the machine's own word (see machineIdentity.ts).
+ * the machine's own word. `before`: what it said at an earlier connection. That environment stays
+ * when the shell does not say in time and the machine is the same.
  */
-export async function farEnv(start: StartFar, far: Pick<FarReady, 'helper' | 'data'>, shellMs = SHELL_MS): Promise<{ env: Record<string, string>; word: string | null }> {
+export async function farEnv(start: StartFar, far: Pick<FarReady, 'helper' | 'data'>, before: FarSaid | null = null, shellMs = before ? SHELL_AGAIN_MS : SHELL_MS): Promise<FarSaid> {
   const said = (await ask(start, far, ['env', String(shellMs), far.data], undefined, shellMs + QUIET_MS)) as FarEnvironments
-  return { env: sessionEnvOf(said), word: said.word }
+  // Windows has no such shell: what it says is all there is.
+  const kept = said.shell || isWindowsProgram(far.helper[0]!) || !said.word || said.word !== before?.word ? null : before.env
+  return { env: kept ?? sessionEnvOf(said), word: said.word }
 }
 
 /** An agent's own check has this long there, as here (see agentCheck.ts). */

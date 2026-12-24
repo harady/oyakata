@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { streamEnded, streamSetOptions, streamStarted } from './main/claudeStreamSessions.ts'
+import type { Terminal } from './main/sessionHost.ts'
+
+/** A chat with what it wrote to the agent, and what the page was told of refused choices and of its mode. */
+function chat(startedIn?: string) {
+  const wrote: { request_id: string; request: { subtype: string } }[] = []
+  const refused: unknown[] = []
+  const modes: unknown[] = []
+  const terminal = { pid: 1, write: (line: string) => void wrote.push(JSON.parse(line)), statusHook: () => {} } as unknown as Terminal
+  const feed = streamStarted('s', terminal, (channel, _id, said) => {
+    if (channel === 'stream:event' && (said as { kind: string }).kind === 'option-refused') refused.push(said)
+    if (channel === 'agent:info') modes.push((said as { permission?: string }).permission)
+  }, () => {}, undefined, startedIn)
+  const answer = (subtype: string, response: object) => {
+    const id = wrote.findLast((w) => w.request.subtype === subtype)!.request_id
+    feed(JSON.stringify({ type: 'control_response', response: { request_id: id, ...response } }) + '\n')
+  }
+  return { feed, refused, modes, answer, end: () => streamEnded('s', terminal) }
+}
+const settle = () => new Promise((r) => setTimeout(r, 0))
+
+test('a chat its settings start in another mode than Bypass permissions says so, once', () => {
+  const { answer, refused, end } = chat('bypassPermissions')
+  const hello = { subtype: 'success', response: { current_permission_mode: 'default' } }
+  answer('initialize', hello)
+  answer('initialize', hello)
+  assert.deepEqual(refused, [{ kind: 'option-refused', vendor: 'claude', option: 'permission', asked: 'bypassPermissions', own: true }])
+  end()
+  // One taken up, or started in the mode it was asked for.
+  for (const [startedIn, mode] of [[undefined, 'default'], ['bypassPermissions', 'bypassPermissions'], ['default', 'default']] as const) {
+    const other = chat(startedIn)
+    other.answer('initialize', { subtype: 'success', response: { current_permission_mode: mode } })
+    assert.deepEqual(other.refused, [])
+    other.end()
+  }
+})
+
+test('a mode refused as it runs is said, and the mode before it is shown again', async () => {
+  const { answer, refused, modes, end } = chat()
+  answer('initialize', { subtype: 'success', response: { current_permission_mode: 'acceptEdits' } })
+  await streamSetOptions('s', { permission: 'auto' })
+  answer('set_permission_mode', { subtype: 'error', error: 'Cannot set permission mode to auto: auto mode disabled by settings' })
+  await settle()
+  assert.equal(refused.length, 1)
+  assert.deepEqual(modes, ['acceptEdits', 'auto', 'acceptEdits'])
+  end()
+})
+
+test('a model refused as it runs is said once, and again when it is chosen again', async () => {
+  const { feed, answer, refused, end } = chat()
+  const error = 'Model "opus" is restricted by your organization\'s settings. Using claude-opus-5-6 instead.'
+  for (let n = 1; n <= 2; n++) {
+    const set = streamSetOptions('s', { model: 'opus' })
+    answer('set_model', { subtype: 'error', error })
+    await set
+    feed(JSON.stringify({ type: 'system', subtype: 'informational', content: error, model_restriction: { requested_model: 'opus', effective_model: 'claude-opus-5-6', at: 'switch' } }) + '\n')
+    assert.equal(refused.length, n)
+  }
+  end()
+})

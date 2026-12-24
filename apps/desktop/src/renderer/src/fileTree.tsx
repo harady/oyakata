@@ -243,7 +243,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
       fileActions.push(own('rename', 'Rename…'), own('delete', machine ? 'Delete permanently…' : 'Move to trash…'))
     }
     const link: terminals.TerminalLink = { kind: 'file', target: at ? joinPath(folder, at.path) : folder, sessionId: '', cwd: folder }
-    window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fileActions } }))
+    window.dispatchEvent(new CustomEvent(terminals.LINK_MENU_EVENT, { detail: { link, x: e.clientX, y: e.clientY, fileActions, isFolder: !at || at.folder } }))
   }
 
   // Up and down move along the rows; right opens a folder (or goes into it), left closes it (or
