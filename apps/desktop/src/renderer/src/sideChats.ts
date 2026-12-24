@@ -38,7 +38,8 @@ function change(sessionId: string, next: Partial<SideChatState>): void {
 /** The side chat of a session as it stands; none before it is first opened, nor of an earlier conversation. */
 export function sideChatOf(session: Pick<Session, 'id' | 'vendorSessionId'>): SideChatState | undefined {
   const chat = chats.get(session.id)
-  return chat && chat.of === session.vendorSessionId ? chat : undefined
+  // Opened before the conversation had its name, it is beside this one: nothing could be answered in it till now.
+  return chat && (chat.of === session.vendorSessionId || chat.of === undefined) ? chat : undefined
 }
 
 export function useSideChat(session: Pick<Session, 'id' | 'vendorSessionId'> | undefined): SideChatState | undefined {
@@ -61,7 +62,7 @@ export function setSideChatPlace(show: () => boolean): void {
 export function openSideChat(session: Session, quote?: string): boolean {
   const now = sideChatOf(session)
   if (!now) stop(session.id)
-  chats.set(session.id, { ...(now ?? { of: session.vendorSessionId, exchanges: [], text: '', quoted: '' }), ...(quote ? { quoted: sideQuote(quote) } : {}), opened: (now?.opened ?? 0) + 1 })
+  chats.set(session.id, { ...(now ?? { exchanges: [], text: '', quoted: '' }), of: session.vendorSessionId, ...(quote ? { quoted: sideQuote(quote) } : {}), opened: (now?.opened ?? 0) + 1 })
   tell()
   return sidebar?.() ?? false
 }
@@ -85,7 +86,7 @@ export function askSideChat(session: Session, asked: SideAsked): boolean {
   if (!ask || !chat || chat.asking || !asked.text.trim()) return false
   const id = crypto.randomUUID()
   const before = chat.exchanges.slice(-SIDE_HISTORY_MAX).map((e) => ({ question: sideQuestionText(e), answer: e.answer }))
-  change(session.id, { asking: { ...asked, id }, problem: undefined })
+  change(session.id, { of: session.vendorSessionId, asking: { ...asked, id }, problem: undefined })
   void ask(session, id, sideQuestionText(asked), before).catch((): CodexSideReply => ({ ok: false, error: 'failed' })).then((reply) => {
     const now = chats.get(session.id)
     // Started anew, or of another conversation by now.
