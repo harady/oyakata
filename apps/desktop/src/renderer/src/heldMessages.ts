@@ -124,9 +124,10 @@ export function keepFirstMessage(sessionId: string, message: Omit<QueuedMessage,
 
 /**
  * What a first message that a page now gone kept is given to. `anew`: it is not sent unasked, as its
- * agent was started again since ('closed'), or a file that goes with it is gone ('file').
+ * agent was started again since ('closed'), its session was put away meanwhile ('away'), or a file
+ * that goes with it is gone ('file').
  */
-type FirstTaker = (sessionId: string, message: QueuedMessage, anew: 'closed' | 'file' | false) => void
+type FirstTaker = (sessionId: string, message: QueuedMessage, anew: 'closed' | 'away' | 'file' | false) => void
 let firstTaker: FirstTaker = () => {}
 export function setFirstTaker(taker: FirstTaker): void {
   firstTaker = taker
@@ -142,7 +143,7 @@ export function giveFirstBack(sessionId: string): void {
   // Not while its pane is being drawn.
   setTimeout(() => {
     const message = firsts.get(sessionId)
-    if (aside.delete(sessionId) && message) firstTaker(sessionId, message, true)
+    if (aside.delete(sessionId) && message) firstTaker(sessionId, message, 'away')
   })
 }
 

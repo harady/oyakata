@@ -103,7 +103,7 @@ test('one whose session is put away before its agent is ready is given back once
     giveFirstBack('s')
     giveFirstBack('s')
     mock.timers.tick(3000)
-    assert.deepEqual(given.splice(0), [['s', 'First words', true]])
+    assert.deepEqual(given.splice(0), [['s', 'First words', 'away']])
     assert.deepEqual(page.sent, [])
     keepFirstMessage('s', null)
     giveFirstBack('s')
