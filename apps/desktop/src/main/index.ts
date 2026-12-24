@@ -32,6 +32,7 @@ import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
 import { startFarDownloads } from './farDownload'
+import { machineSaidWho } from './machineReady'
 import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -421,7 +422,7 @@ app.whenReady().then(async () => {
     // Once the start of its session is through (whenStarted): its agent can ask as soon as it runs.
     cli: (payload, caller, machine) =>
       whenStarted(runsHere(caller) ? undefined : starting.get(caller)).then(() => machine
-        ? farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: farSessionCurrent })
+        ? machineSaidWho(machine).then((said) => farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: (id, name) => said && farSessionCurrent(id, name) }))
         : handleCli(
             payload,
             caller,

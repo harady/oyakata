@@ -40,7 +40,7 @@ What a session there needs, such as the address of a proxy or the folder of an S
 - **On Linux and in WSL**, in the file your login shell reads, as `export NAME=value`: `~/.profile` for bash (`~/.bash_profile` when there is one), `~/.zprofile` for zsh. bash reads `~/.bashrc` for this only where that file runs it, as Ubuntu's does.
 - **On Windows**, for your user, with Windows' own **Edit environment variables for your account**.
 
-A terminal on Linux or in WSL reads that file each time, so the next session has a change. For chats, and for every session on a Windows machine, Oyakata reads the variables once, when it first connects: quit Oyakata and open it again after a change. A chat that kept running there while Oyakata was closed has the change once you restart that chat.
+A terminal on Linux or in WSL reads that file each time, so the next session has a change. For chats, and for every session on a Windows machine, Oyakata reads the variables each time it connects to that machine: quit Oyakata and open it again after a change, and what you start from then on has it. A chat that kept running there has it once you restart that chat. A connection that was lost and made again does the same, unless your shell there takes more than five seconds to start: then the variables from before are used.
 
 ## Work in a worktree there
 

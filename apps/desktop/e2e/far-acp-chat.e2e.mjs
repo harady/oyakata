@@ -216,6 +216,18 @@ const sent = () => read('sent.log').split('\n').filter(Boolean).map((l) => JSON.
 const launch = (more = {}) => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...process.env, ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', ...more } })
 const answer = (said) => `Got it: ${said} | ${folder} | ${distribution ? 'linux' : process.platform}`.toLowerCase()
 
+/** Cuts the connection to the session host there, on Linux: its programs run on this machine. */
+const cut = () => {
+  for (const id of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    try {
+      const words = readFileSync(`/proc/${id}/cmdline`, 'utf8')
+      if (words.includes(`${homeThere}/.oyakata/host/`) && words.includes('connect.js')) process.kill(Number(id), 'SIGKILL')
+    } catch {
+      // Ended meanwhile.
+    }
+  }
+}
+
 let app = await launch()
 try {
   let page = await app.firstWindow({ timeout: 40_000 })
@@ -292,10 +304,29 @@ try {
   check('in the same session', sent().filter((m) => m.method === 'session/prompt').at(-1)?.params.sessionId === SESSION)
   await idle()
 
-  // As docs/another-machine.md says: a chat has a change of the variables there once the app is opened again.
+  // As docs/another-machine.md says: what starts has a change of the variables there once the machine is connected to again.
   const variables = () => read('variable.log').split('\n').filter(Boolean)
-  const chatsBefore = variables().length
-  setThere?.('second')
+  const restart = page.locator('.pane').getByRole('button', { name: 'Restart', exact: true }).locator('visible=true').first()
+  if (setThere) {
+    const askBeside = async (text) => {
+      const started = variables().length
+      await say(`/btw ${text}`)
+      const beside = page.locator('section.side-question')
+      check(`a side question is answered (${text})`, await until(async () => (await beside.innerText()).toLowerCase().includes(answer(text).replace('got it:', 'beside it:')), 60_000), await shown())
+      await beside.getByRole('button', { name: 'Close side chat' }).click()
+      await box.fill('')
+      return variables().slice(started).at(-1)
+    }
+    setThere('second')
+    const same = await askBeside('before the cut')
+    check('what starts at the same connection has the variables of when it was made', same === 'first', variables().join())
+    cut()
+    check('the connection going shows', await until(() => restart.isVisible(), 60_000), await shown())
+    await restart.click()
+    await until(() => box.isEnabled(), 60_000)
+    const later = await askBeside('after the cut')
+    check('connected to again, what starts has them as they are now', later === 'second', variables().join())
+  }
   const sentBefore = sent().length
   await say('/fork')
   check('/fork copies the conversation there', await until(() => sent().slice(sentBefore).some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
@@ -319,10 +350,10 @@ try {
     await page.locator('.tab', { hasText: 'Antigravity there' }).first().click()
     return before
   }
-  if (setThere) check('a chat has the variables set there, as they were when the app connected', variables().length > chatsBefore && variables().every((v) => v === 'first'), variables().join())
+  setThere?.('third')
   let before = await openAgain('second')
   check('on the same machine, a folder trusted is not asked about again', await until(() => loads() > before, 120_000) && (await trust().count()) === 0, await shown())
-  if (setThere) check('and with the app opened again, as they are now', await until(() => variables().at(-1) === 'second'), variables().join())
+  if (setThere) check('and with the app opened again, as they are now', await until(() => variables().at(-1) === 'third'), variables().join())
   const word = `${homeThere}/.oyakata/data/${readFileSync(join(userData, 'far-id'), 'utf8').trim()}/machine-word`
   writeThere(word, '00000000-0000-4000-8000-000000000000\n')
   before = await openAgain('third')
@@ -330,6 +361,18 @@ try {
   await captureWindow(app, join(shotsDir, 'far-acp-chat-trust.png')).catch(() => {})
   await trust().click()
   check('and a yes starts it', await until(() => loads() > before, 120_000), await shown())
+
+  if (setThere) {
+    // The same once the connection is made again while the app runs.
+    writeThere(word, '00000000-0000-4000-8000-000000000002\n')
+    before = loads()
+    cut()
+    await until(() => restart.isVisible(), 60_000)
+    await page.locator('.pane').getByRole('button', { name: 'Restart', exact: true }).locator('visible=true').first().click()
+    check('connected to again, another by the same name is asked about too', (await until(async () => (await trust().count()) === 1, 60_000)) && loads() === before, await shown())
+    await trust().click()
+    check('and a yes starts it there', await until(() => loads() > before, 120_000), await shown())
+  }
 
   // A terminal that is the first to reach another machine waits for its word too. Its agent is one whose folder the app asks about.
   check('the app closes by itself', await closeApp(app, 'fourth'))
