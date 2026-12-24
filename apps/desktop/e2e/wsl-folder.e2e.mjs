@@ -153,7 +153,15 @@ try {
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Scheduled', exact: true }).first().click()
   await page.getByRole('button', { name: 'New task' }).first().click()
-  await refused('a scheduled task', () => page.getByRole('button', { name: 'Other folder…' }).click(), page.locator('.scheduled-problem'))
+  // A scheduled task takes one, as a new session does: at once when connected to, else once the person connects.
+  const task = page.locator('.scheduled-edit')
+  await task.getByRole('button', { name: 'Other folder…' }).click()
+  const taken = distribution
+    ? async () => (await task.locator('select', { has: page.locator('option[value="?"]') }).inputValue()) === `wsl://${distribution}${folder}`
+    : idle
+      ? async () => (await task.locator('.far-folder').innerText()).includes(`${idle} is stopped. Connect starts it`)
+      : async () => /no WSL 2 distribution named No-Such-Linux/.test(await page.locator('.scheduled-problem').innerText())
+  check('a scheduled task takes one in WSL', await until(taken, 60_000), await task.innerText())
   check('and nothing was started for them', stopped().join() === before, `${before} | ${stopped().join()}`)
 } finally {
   await closeApp(app)

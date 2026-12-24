@@ -18,6 +18,7 @@ import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermissions } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import type { LaunchOptions } from './launch.ts'
+import type { CodexTurnOptions } from './agentInfo.ts'
 import { codexToolSummary } from './codexChat.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
@@ -686,9 +687,48 @@ export function cleanCodexTurnOverrides(raw: unknown): Record<string, unknown> {
   return out
 }
 
+/** What was chosen for a Codex chat's next turn, kept until that turn takes it: `now` is what its turns run with, `turn` what the next one is given (see codexTurnOverrides). */
+export interface CodexNextTurn {
+  now: CodexTurnOptions
+  turn: Record<string, unknown>
+}
+
+/** As it was saved with the session; undefined when nothing of it can be given. */
+export function cleanCodexNextTurn(raw: unknown): CodexNextTurn | undefined {
+  if (!isRecord(raw)) return undefined
+  const turn = cleanCodexTurnOverrides(raw.turn)
+  if (!Object.keys(turn).length) return undefined
+  const now = cleanCodexTurnOverrides(isRecord(raw.now) ? { model: raw.now.model, effort: raw.now.effort, serviceTier: raw.now.speed } : undefined)
+  return { now: { ...(now.model ? { model: String(now.model) } : {}), ...(now.effort ? { effort: String(now.effort) } : {}), ...(now.serviceTier ? { speed: String(now.serviceTier) } : {}) }, turn }
+}
+
+/** What of it still holds: only what the session's options (`launch`) say too, which may have been changed by an app that does not know of this. */
+export function codexNextTurnStill({ now, turn }: CodexNextTurn, launch: LaunchOptions | undefined): CodexNextTurn {
+  const chosen = codexTurnOverrides(undefined, launch) ?? {}
+  return { now, turn: Object.fromEntries(Object.entries(turn).filter(([name, value]) => JSON.stringify(value) === JSON.stringify(chosen[name] ?? null))) }
+}
+
 /** A message from the user, with images by their paths, as Codex takes them. */
 export function codexUserInput(text: string, imagePaths: readonly string[] = []): Record<string, unknown>[] {
   const input: Record<string, unknown>[] = imagePaths.map((path) => ({ type: 'localImage', path }))
   if (text) input.push({ type: 'text', text, text_elements: [] })
   return input
+}
+
+/** The names an administrator's requirements give the sandboxes a turn is asked to run in. */
+const SANDBOX_MODES: Record<string, string> = { dangerFullAccess: 'danger-full-access', workspaceWrite: 'workspace-write', readOnly: 'read-only' }
+
+/**
+ * Whether an administrator's requirements (Codex's answer to `configRequirements/read`; checked with
+ * 0.180.0) refuse what a turn would be asked to run with. Codex then runs it with something stricter.
+ */
+export function codexRequirementsRefuse(answer: unknown, turn: { approvalPolicy?: unknown; sandboxPolicy?: unknown }): boolean {
+  const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
+  const required = record(record(answer).requirements)
+  const sandbox = SANDBOX_MODES[String(record(turn.sandboxPolicy).type)]
+  if (Array.isArray(required.allowedApprovalPolicies) && typeof turn.approvalPolicy === 'string' && !required.allowedApprovalPolicies.includes(turn.approvalPolicy)) return true
+  if (Array.isArray(required.allowedSandboxModes) && sandbox && !required.allowedSandboxModes.includes(sandbox)) return true
+  // Permission profiles take the place of the sandbox modes; a custom one may stand for the narrower two.
+  const profiles = required.allowedPermissionProfiles
+  return !!profiles && typeof profiles === 'object' && sandbox === 'danger-full-access' && record(profiles)[':danger-full-access'] !== true
 }

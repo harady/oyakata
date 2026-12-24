@@ -10,13 +10,15 @@ export interface FarFolderParts {
   reach: (machine: Machine) => Promise<{ problem: 'first' | 'sessions' | 'other'; message: string } | null>
   folders: (machine: Machine, path: string) => Promise<FarFolders>
   agent: (machine: Machine, vendor: VendorId) => Promise<AgentReadiness>
+  /** Whether the person trusts `folder`, asked once the machine is reached and before anything there is read; not asked when left out. */
+  trusts?: (folder: string) => boolean
 }
 
 /**
  * What stopped it: no place or no machine worked on ('unknown'), a machine to connect to on this computer first
- * ('connect'), one that cannot be reached now ('apart'), or its folder or agent.
+ * ('connect'), one that cannot be reached now ('apart'), or its folder ('trust': see FarFolderParts.trusts) or agent.
  */
-export type FarStop = 'unknown' | 'connect' | 'apart' | 'folder' | 'agent'
+export type FarStop = 'unknown' | 'connect' | 'apart' | 'trust' | 'folder' | 'agent'
 
 /** Whether the person has worked on the machine of `place` in this app: a session was started there, or a folder of it trusted. */
 export function workedOnMachine(state: AppState, place: string): boolean {
@@ -39,6 +41,7 @@ export async function farSessionFolder(text: string, vendor: VendorId, state: Ap
   if (why?.problem === 'first') return { error: `oyakata: ${name} has nothing of the app's yet; the person connects to it once, from the New session page`, why: 'connect' }
   if (why?.problem === 'sessions') return { error: `oyakata: an earlier Oyakata still runs sessions on ${name}; the person closes them, then connects again`, why: 'connect' }
   if (why) return { error: `oyakata: could not connect to ${name}, so nothing was started: ${why.message}`, why: 'apart' }
+  if (parts.trusts && !parts.trusts(text.trim())) return { error: `oyakata: the folder is not trusted on ${name}, so nothing was started: ${place.path}`, why: 'trust' }
   let found: FarFolders
   try {
     found = await parts.folders(machine, place.path)

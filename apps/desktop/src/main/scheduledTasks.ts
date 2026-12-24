@@ -6,7 +6,7 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, apartTryAfterMs, isHere, isOnMachine, lastLine, machineKey, decideDue, nextDue, parseTask, parsePlace, pastCatchUp, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
 import { botFolderNow } from './botFolders'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
@@ -18,7 +18,7 @@ export type ScheduledStart = { ok: true; sessionId: string; sent?: boolean } | {
 /** How the chat a task goes on in is now: `free` also while it is at work (the prompt waits for it, see holdTaskPrompt) or its agent has ended. */
 export type ChatNow = 'free' | 'limit' | Exclude<ChatPause, 'over'>
 
-const SAVED_KEYS: ReadonlySet<string> = new Set(['tasks', 'runs', 'checkedAt', 'waiting', 'orphans'] satisfies (keyof Saved)[])
+const SAVED_KEYS: ReadonlySet<string> = new Set(['tasks', 'runs', 'checkedAt', 'waiting', 'apart', 'orphans'] satisfies (keyof Saved)[])
 
 interface Saved {
   tasks: ScheduledTask[]
@@ -27,6 +27,8 @@ interface Saved {
   checkedAt: Record<string, number>
   /** Runs due that wait for one at work to end (the time each was due): kept, so a restart does not lose them. */
   waiting: Record<string, number>
+  /** Those of `waiting` whose machine could not be reached: since when, and when it was last tried. */
+  apart?: Record<string, { since: number; triedAt: number }>
   /** Sessions of removed tasks' scheduled runs (when each started), counted while they are at work. */
   orphans?: Record<string, number>
 }
@@ -42,6 +44,10 @@ const SETTLE_MS = 10_000
  * Tests give a shorter time (OYAKATA_SCHEDULED_WAITING_LOOK_MS).
  */
 const WAITING_LOOK_MS = Number(process.env.OYAKATA_SCHEDULED_WAITING_LOOK_MS) > 0 ? Number(process.env.OYAKATA_SCHEDULED_WAITING_LOOK_MS) : 30_000
+/** How long until a machine that could not be reached is tried again (see apartTryAfterMs). Tests give a shorter time. */
+const tryAfterMs = (a: { since: number; triedAt: number }): number => Number(process.env.OYAKATA_SCHEDULED_APART_TRY_MS) || apartTryAfterMs(a.since, a.triedAt)
+/** A machine reached is taken as reached for this long: a run that waits longer for its turn has it reached again. */
+const REACHED_MS = 60_000
 /** The longest the timer is set for: a clock changed meanwhile is caught up with by then. */
 const LONGEST_WAIT_MS = 6 * 60 * 60_000
 let file = ''
@@ -84,6 +90,22 @@ let looking = false
 const backgroundRunning = new Set<string>()
 /** Tasks a run is being started for (its check, then its session): at work already, though no run of them is recorded yet. */
 const starting = new Set<string>()
+/** Tasks whose machine is being reached now, and those whose machine was (when). */
+const reaching = new Set<string>()
+const reachedAt = new Map<string, number>()
+/** What the tasks in folders on other machines need of the app. */
+export interface FarTaskParts {
+  /** Asks for a task's folder there: null when a run can start in it, else why not (`apart`: it may another time). */
+  reach: (task: ScheduledTask) => Promise<{ why: string; apart: boolean } | null>
+  /** Why nothing is started there though the folder was reached: the person does not trust it now. Null when they do. */
+  untrusted: (task: ScheduledTask) => string | null
+  /** Told of a task whose run, due at `dueAt`, starts to wait for its machine. */
+  waits: (task: ScheduledTask, dueAt: number) => void
+  /** Told of a task whose run was not started for `untrusted`: once, till one starts again. */
+  stopped: (task: ScheduledTask) => void
+}
+const NO_FAR: FarTaskParts = { reach: async () => null, untrusted: () => null, waits: () => {}, stopped: () => {} }
+let far = NO_FAR
 /** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
 let stopping = false
 /** What the look going on found due, and the run it is at now (its check, or its start). */
@@ -110,7 +132,10 @@ function load(dataDir: string): Saved {
     const ids = new Set([...tasks.map((t) => t.id), ...others.map((t) => (t as { id: string }).id)])
     const keep = <T>(map: unknown): Record<string, T> =>
       Object.fromEntries(Object.entries(map && typeof map === 'object' ? (map as Record<string, T>) : {}).filter(([id]) => ids.has(id)))
-    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting: keep<number>(raw.waiting), orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
+    const waiting = keep<number>(raw.waiting)
+    // Only of a run that waits: an earlier version, which keeps `apart` unread, may have started or dropped it since.
+    const apart = Object.fromEntries(Object.entries(keep<NonNullable<Saved['apart']>[string]>(raw.apart)).filter(([id]) => waiting[id] !== undefined))
+    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting, apart, orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
   } catch {
     return { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   }
@@ -131,9 +156,9 @@ function save(): void {
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
  * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted;
  * `missed` is told of the tasks whose time passed with no run for it. `drop` takes back a prompt still waiting for its session;
- * `inChats` tells of the chats some go on in.
+ * `inChats` tells of the chats some go on in; `farParts` has what those on other machines need.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}, drop: typeof dropPrompts = () => [], inChats: ChatParts = NO_CHATS): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}, drop: typeof dropPrompts = () => [], inChats: ChatParts = NO_CHATS, farParts: FarTaskParts = NO_FAR): void {
   file = join(dataDir, 'scheduled-tasks.json')
   notRead = { tasks: [], keys: {} }
   saved = existsSync(file) ? load(dataDir) : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
@@ -147,12 +172,15 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   changed = onChange
   giveBot = give
   triggerDropped = dropped
+  far = farParts
+  reachedAt.clear()
+  tryApartNow()
   const early = notSentEarly ?? []
   notSentEarly = null
   for (const one of early) taskPromptNotSent(...one)
   // Back from sleep: what came due meanwhile is looked at at once.
   // (Loaded when asked, so this file can be run by a test outside the app.)
-  void import('electron').then((e) => e.powerMonitor?.on('resume', () => void lookNow()), () => {})
+  void import('electron').then((e) => e.powerMonitor?.on('resume', () => (tryApartNow(), void lookNow())), () => {})
   void lookNow()
 }
 
@@ -178,8 +206,10 @@ function setTimer(now = Date.now()): void {
   timer = null
   if (!file || stopping) return
   let next = Infinity
-  const someWait = Object.keys(saved.waiting).length > 0
+  const someWait = Object.keys(saved.waiting).some((id) => !saved.apart?.[id])
   if (someWait) next = now + WAITING_LOOK_MS
+  // One whose machine is being reached is looked at when that ends.
+  for (const [id, a] of Object.entries(saved.apart ?? {})) if (!reaching.has(id)) next = Math.min(next, a.triedAt + tryAfterMs(a))
   for (const task of saved.tasks) {
     if (!task.enabled) continue
     const due = nextDue(task.schedule, Math.max(saved.checkedAt[task.id] ?? task.createdAt, now - 60_000))
@@ -208,6 +238,14 @@ export async function lookNow(now = Date.now()): Promise<void> {
       const decision = decideDue(task, since, now, goingOn(task))
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
+      // The one that waits for its machine gives way to a later one, and does not wait past its time.
+      const held = saved.apart?.[task.id] && saved.waiting[task.id]
+      if (held !== undefined && (decision.run !== null || pastCatchUp(task, held, now))) {
+        saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [{ taskId: task.id, dueAt: held, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
+        if (decision.run === null) notWaiting(task.id)
+        // It is due: its machine is tried again, but not at every turn of a task due every minute.
+        else if (now - saved.apart![task.id]!.triedAt >= apartTryAfterMs(0, 0)) saved.apart![task.id]!.triedAt = 0
+      }
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
       // One that runs now for the latest time makes up for those before it; one skipped for a run still going is at work.
       if (decision.skipped.at(-1)?.status === 'skipped-missed' && decision.run === null) missed.push(task)
@@ -229,14 +267,92 @@ export async function lookNow(now = Date.now()): Promise<void> {
 
 /** A run not started as the app quits: its task is looked at from just before it was due, at the next start. */
 function dueAgain(taskId: string, dueAt: number): void {
-  delete saved.waiting[taskId]
+  notWaiting(taskId)
   saved.checkedAt[taskId] = dueAt - 1
+}
+
+function notWaiting(taskId: string): void {
+  delete saved.waiting[taskId]
+  if (saved.apart) delete saved.apart[taskId]
+}
+
+/** The runs that wait for a machine try it at the next look, whenever it was last tried. */
+function tryApartNow(machine?: string): boolean {
+  let some = false
+  for (const task of saved.tasks) {
+    const a = saved.apart?.[task.id]
+    if (!a || (machine !== undefined && !isOnMachine(task.cwd, machine))) continue
+    a.triedAt = 0
+    some = true
+  }
+  return some
+}
+
+/** `machine` (its machineKey) was reached for something else: what waits for it starts now. */
+export function scheduledMachineReached(machine: string): void {
+  // Reached by a try of these runs themselves: what it finds is said when it ends.
+  if ([...reaching].some((id) => saved.tasks.some((t) => t.id === id && isOnMachine(t.cwd, machine)))) return
+  if (!tryApartNow(machine) || stopping) return
+  void lookNow()
+  setTimer()
+}
+
+const untrustedNow = (task: ScheduledTask): { why: string } | null => {
+  const why = far.untrusted(task)
+  return why === null ? null : { why }
+}
+
+/** Nobody may be there to see that a task no longer runs: they are told, but not again at each run after it. */
+function tellStopped(task: ScheduledTask, why: string): void {
+  if (why === far.untrusted(task) && saved.runs[task.id]?.at(-1)?.detail !== why) far.stopped(task)
+}
+
+const reachedLately = (taskId: string): boolean => Date.now() - (reachedAt.get(taskId) ?? 0) < REACHED_MS
+
+/**
+ * Reaches the machines of the waiting runs that are on one, each by itself: one that does not
+ * answer holds up no other run. A run waits on when its machine cannot be reached, and starts at the
+ * look after it was.
+ */
+function reachForWaiting(): void {
+  for (const id of Object.keys(saved.waiting)) {
+    const task = saved.tasks.find((t) => t.id === id)
+    if (!task || isHere(task.cwd) || reaching.has(id) || starting.has(id) || reachedLately(id)) continue
+    const before = saved.apart?.[id]
+    if (before && Date.now() < before.triedAt + tryAfterMs(before)) continue
+    reaching.add(id)
+    void far.reach(task).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err), apart: true })).then((no) => {
+      reaching.delete(id)
+      const dueAt = saved.waiting[id]
+      // Dropped meanwhile (paused, removed or changed).
+      if (stopping || dueAt === undefined || !saved.tasks.includes(task)) return void setTimer()
+      if (no?.apart) {
+        const now = Date.now()
+        // Told once, however long it waits, and though a later run takes its place meanwhile.
+        if (!saved.apart?.[id]) far.waits(task, dueAt)
+        saved.apart = { ...saved.apart, [id]: { since: saved.apart?.[id]?.since ?? now, triedAt: now } }
+      } else {
+        if (saved.apart) delete saved.apart[id]
+        if (no) {
+          tellStopped(task, no.why)
+          delete saved.waiting[id]
+          saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: Date.now(), status: 'failed', detail: no.why }])
+        } else {
+          reachedAt.set(id, Date.now())
+          // The others on that machine need not wait for their next try.
+          tryApartNow(machineKey(task.cwd)!)
+        }
+      }
+      save()
+      if (!no) void lookNow()
+    })
+  }
 }
 
 /** Pauses a task whose chat it cannot go on in, saying why; what waited for the chat is let go. */
 function pauseChat(taskId: string, why: ChatPause): void {
   saved.tasks = saved.tasks.map((t) => (t.id === taskId && t.chat ? { ...t, enabled: false, chat: { ...t.chat, paused: why } } : t))
-  delete saved.waiting[taskId]
+  notWaiting(taskId)
   cancelWaitingPrompt(taskId)
 }
 
@@ -255,11 +371,17 @@ function runningCount(): number {
 async function startWaiting(): Promise<void> {
   // Those of removed tasks that have ended are no longer kept.
   if (saved.orphans) saved.orphans = Object.fromEntries(Object.entries(saved.orphans).filter(([id, at]) => Date.now() - at < SETTLE_MS || isWorking(id)))
+  reachForWaiting()
+  /** Here, gone, or on a machine that was reached. */
+  const ready = (id: string): boolean => {
+    const task = saved.tasks.find((t) => t.id === id)
+    return !task || isHere(task.cwd) || reachedLately(id)
+  }
   while (runningCount() < MAX_RUNNING) {
     // The one that was due first, not the first one listed.
-    const next = Object.entries(saved.waiting).filter(([id]) => !starting.has(id)).sort((a, b) => a[1] - b[1])[0]
+    const next = Object.entries(saved.waiting).filter(([id]) => !starting.has(id) && ready(id)).sort((a, b) => a[1] - b[1])[0]
     if (!next || stopping) return
-    delete saved.waiting[next[0]]
+    notWaiting(next[0])
     // Removed or paused while it waited.
     const task = saved.tasks.find((t) => t.id === next[0])
     runningNow = { taskId: next[0], dueAt: next[1] }
@@ -416,6 +538,14 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
       saved.tasks = saved.tasks.map((t) => (t.id === task.id ? { ...t, cwd } : t))
     }
   }
+  // One the schedule asked for had its machine reached before (see reachForWaiting).
+  const unreached = isHere(task.cwd) ? null : reachedLately(task.id) ? untrustedNow(task) : await far.reach(task).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err) }))
+  if (unreached) {
+    tellStopped(task, unreached.why)
+    const record: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: unreached.why, ...(check || trigger ? {} : { manual: true }) }
+    if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
+    return record
+  }
   // A shell task kept in the background has no session: it is started here, and recorded when it ends.
   if (task.vendor === 'shell' && task.background) return runInBackground(task, dueAt, !check)
   let started: ScheduledStart
@@ -441,8 +571,10 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
   return record
 }
 
-export function scheduledTasks(): { tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> } {
-  return { tasks: saved.tasks, runs: saved.runs }
+/** `apart`: the tasks with a run that waits for its machine to be reached, and when that run was due. */
+export function scheduledTasks(): { tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]>; apart: Record<string, number> } {
+  const apart = Object.keys(saved.apart ?? {}).filter((id) => saved.waiting[id] !== undefined)
+  return { tasks: saved.tasks, runs: saved.runs, apart: Object.fromEntries(apart.map((id) => [id, saved.waiting[id]!])) }
 }
 
 /**
@@ -467,7 +599,12 @@ export function saveScheduledTask(value: unknown, editing = false): ScheduledTas
   // What it waited for is not what it waits for now (or it waits for nothing): the watch is dropped.
   if (before?.pullRequest && JSON.stringify(before.pullRequest) !== JSON.stringify(task.pullRequest)) triggerDropped(task.id)
   // The run it waits for belongs to its old schedule: paused, or with another schedule, it is dropped.
-  if (!task.enabled || task.schedule.kind === 'manual' || (before && JSON.stringify(before.schedule) !== JSON.stringify(task.schedule))) delete saved.waiting[task.id]
+  if (!task.enabled || task.schedule.kind === 'manual' || (before && JSON.stringify(before.schedule) !== JSON.stringify(task.schedule))) notWaiting(task.id)
+  // In another folder, its machine is asked anew.
+  if (before && before.cwd !== task.cwd) {
+    if (saved.apart) delete saved.apart[task.id]
+    reachedAt.delete(task.id)
+  }
   // Nor does one that waits for its session go in once the task is paused.
   if (before?.enabled && !task.enabled) cancelWaitingPrompt(task.id)
   save()
@@ -482,7 +619,7 @@ export function removeScheduledTask(id: unknown): void {
   if (last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))) saved.orphans = { ...saved.orphans, [last.sessionId]: last.at }
   if (saved.tasks.some((t) => t.id === id && t.pullRequest)) triggerDropped(id)
   saved.tasks = saved.tasks.filter((t) => t.id !== id)
-  delete saved.waiting[id]
+  notWaiting(id)
   delete saved.runs[id]
   delete saved.checkedAt[id]
   save()

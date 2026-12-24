@@ -121,10 +121,17 @@ setStartFarUsage((machine) => {
   return r?.env && askedAtThis(r) ? startFarUsage(r.start, r.far, r.env) : null
 })
 
+let machineKnown: (machine: Machine) => void = () => {}
+/** Told each time a machine is reached, whatever for, once it has said which one it is. */
+export function onMachineKnown(listener: typeof machineKnown): void {
+  machineKnown = listener
+}
+
 /** What waited for `machine` to be reached goes on: its chats, and the panels that show folders there. */
 function readOn(machine: Machine): void {
   chatMachineReached(machine)
   farFoldersReached(machine)
+  machineKnown(machine)
 }
 
 let machineReached: (machine: Machine) => void = () => {}
