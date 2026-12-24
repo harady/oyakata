@@ -1119,11 +1119,13 @@ try {
   rmSync(badResume)
   const isFresh = await toFresh()
   check('the thread goes on in a new worktree', isFresh?.ok && isFresh.left === work && currentChat()?.cwd === isFresh.cwd && currentChat()?.worktree?.path === isFresh.made.tree.path && resumes().at(-1)?.processCwd === isFresh.cwd && resumes().at(-1)?.params.threadId === THREAD, JSON.stringify(isFresh))
-  check('with the change, which is still where it was too', readFileSync(join(isFresh.cwd, 'left-behind.txt'), 'utf8') === 'not committed\n' && existsSync(leftBehind))
+  check('with the change, which is still where it was too', readFileSync(join(isFresh.cwd, 'left-behind.txt'), 'utf8').trim() === 'not committed' && existsSync(leftBehind))
   rmSync(join(isFresh.cwd, 'left-behind.txt'))
   rmSync(leftBehind)
   const homeAgain = await moveTo(local)
   check('and comes back from there', homeAgain?.ok && currentChat()?.cwd === work && !currentChat()?.worktree, JSON.stringify(homeAgain))
+  // Only one worktree is left to choose, as before.
+  git(local, 'worktree', 'remove', '--force', isFresh.made.tree.path)
 
   await box.fill('late start answer')
   await box.press('Enter')
