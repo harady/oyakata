@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -44,7 +44,20 @@ const standIn = (name, body) => {
   writeFileSync(file, body)
   return file
 }
-const codexSignedOut = `${windows ? `"${process.execPath}"` : 'node'} "${standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)}"`
+// Signing in to it fails until `letIn` is there, and writes `signedIn` then.
+const letIn = join(root, 'let-in')
+const signedIn = join(root, 'signed-in')
+const codexSignedOut = `${windows ? `"${process.execPath}"` : 'node'} "${standIn('codex-signed-out', `
+import { existsSync, writeFileSync } from 'node:fs'
+const line = process.argv.slice(2).join(' ')
+if (line === 'login status') { const ok = existsSync(${JSON.stringify(signedIn)}); console.log(ok ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(ok ? 0 : 1) }
+if (line === 'login') {
+  const ok = existsSync(${JSON.stringify(letIn)})
+  if (ok) writeFileSync(${JSON.stringify(signedIn)}, '')
+  console.log(ok ? 'Successfully signed in' : 'Sign-in failed: no answer')
+  process.exit(ok ? 0 : 1)
+}
+`)}"`
 const brokenHelper = `node "${standIn('helper-missing', "console.log('helper: command not found')")}"`
 const installedVersion = join(root, 'installed-version')
 const ranUpdate = join(root, 'ran-update')
@@ -133,6 +146,31 @@ try {
   await sleep(2000)
   check('the line is about signing in there', (await line.locator('span').innerText()).startsWith('Press Enter to sign in to Codex.'))
   check('and it is not run either', (await screen()).endsWith(signInLine), (await screen()).slice(-300))
+
+  // The person presses Enter; a sign-in that failed leaves its terminal in the list, to be read.
+  const rows = page.locator('.session', { hasText: 'Sign in to Codex' })
+  const run = async (said) => {
+    await page.locator('.pane .xterm-helper-textarea:visible').first().press('Enter')
+    check(`run by the person, it says: ${said}`, await until(async () => (await screen()).includes(said)), (await screen()).slice(-300))
+    await sleep(1500)
+    await advancePageTime(page, 10_000)
+    await line.getByRole('button', { name: 'Back to New session' }).click()
+  }
+  await run('Sign-in failed: no answer')
+  check('the page asks again, and Sign in is still offered', await until(async () => (await signInButton.count()) === 1))
+  await sleep(2000)
+  check('the terminal whose sign-in failed stays in the list', (await rows.count()) > 0, String(await rows.count()))
+  writeFileSync(letIn, '')
+  await signInButton.click()
+  check('a second terminal has it typed again', await until(async () => (await screen()).endsWith(signInLine)), (await screen()).slice(-300))
+  await run('Successfully signed in')
+  check('signed in, the Sign in button is gone', await until(async () => (await signInButton.count()) === 0))
+  check('and its terminals have left the list', await until(async () => (await rows.count()) === 0), String(await rows.count()))
+  check('a notice says they were archived, with a way back', await until(async () => (await page.locator('.archive-undo').innerText().catch(() => '')).includes('Archived')))
+  const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions
+  check('they are kept as archived, and marked as set-up terminals',
+    await until(() => { const kept = saved().filter((s) => s.title === 'Sign in to Codex'); return kept.length === 2 && kept.every((s) => s.archived && s.setup) }), JSON.stringify(saved().map((s) => [s.title, s.archived, s.setup])))
+  check('the terminal with the installer not run is still there', saved().some((s) => s.title === 'Install Claude' && s.setup && !s.archived))
 
   await backToPage()
   await agents.getByRole('radio', { name: /Antigravity/ }).click()
