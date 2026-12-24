@@ -39,6 +39,7 @@ export const botsApi: BotsApi = {
   reopenItem: (n) => ipcRenderer.invoke('items:reopen', n),
   leaveItemForLater: (n) => ipcRenderer.invoke('items:later', n),
   itemNotDoneBy: (n, urls) => ipcRenderer.invoke('items:not-done-by', n, urls),
+  itemsMergedFound: (found) => ipcRenderer.send('items:merged-found', found),
   finishItem: (n, anyway) => ipcRenderer.invoke('items:done', n, anyway),
   dismissItem: (n) => ipcRenderer.invoke('items:dismiss', n),
   assignItem: (n, to, anyway) => ipcRenderer.invoke('items:assign', n, to, anyway),

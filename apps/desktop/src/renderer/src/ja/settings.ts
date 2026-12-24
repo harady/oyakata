@@ -192,7 +192,7 @@ export const settings: Readonly<Record<string, string>> = {
   'MCP servers: {agent}': 'MCP サーバー：{agent}',
   'What you change here holds for Codex in every folder, from the next session you start or resume. Codex itself writes it to its settings (config.toml).': 'ここでの変更は、すべてのフォルダーの Codex に効きます。効くのは、次に始めるか再開するセッションからです。Codex の設定（config.toml）は、Codex 自身が書き換えます。',
   'Codex gets this server in every folder.': 'このサーバーは、すべてのフォルダーの Codex で使えるようになります。',
-  'Remove the MCP server "{name}" from Codex, in every folder? This cannot be undone. To keep it for later, turn it off instead.': 'MCP サーバー「{name}」を、すべてのフォルダーの Codex から削除しますか？ 元に戻せません。あとで使うなら、削除せずにオフにできます。',
+  'Remove the MCP server "{name}" from Codex, in every folder? This cannot be undone. To keep it for later, turn it off instead.': 'MCP サーバー「{name}」を、すべてのフォルダーの Codex から削除しますか？ 元に戻せません。後で使うなら、削除せずにオフにできます。',
   'Remove the MCP server "{name}" from Claude Code? This cannot be undone.': 'MCP サーバー「{name}」を Claude Code から削除しますか？ 元に戻せません。',
   'Show servers': 'サーバーの一覧を表示',
   'Refresh the list': '一覧を更新',
