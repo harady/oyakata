@@ -74,9 +74,9 @@ try {
   const compose = async (where, value) => {
     await turn(true)
     await type('nihongo')
-    await wait(700)
-    // Mozc under IBus can begin in direct input: its own key turns it on, as a person would.
-    if ((await value()).includes('nihongo')) {
+    // Mozc under IBus can begin in direct input: its own key turns it on, as a person would. The letters
+    // can take a moment to show then.
+    if (await until(async () => (await value()).includes('nihongo'), 4)) {
       for (let i = 0; i < 7; i++) await key('BackSpace')
       await key('Zenkaku_Hankaku')
       await type('nihongo')
