@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { answerApproval, describeApprovalAgent, forgetApprovalAgent, leaveAll, noteApprovalAgent, onApprovals, pendingApprovals, releaseAll } from './main/approvals.ts'
-import { streamEnded, streamStarted } from './main/claudeStreamSessions.ts'
+import { setBrowserAsk, streamEnded, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 function chat(id: string) {
@@ -181,5 +181,56 @@ test('a background subagent’s question named in the hello’s answer is asked 
   assert.deepEqual(c.answers(), [])
   answerApproval(c.open()[0]!.id, { behavior: 'allow' })
   assert.deepEqual(c.answers().map(([id, behavior]) => [id, behavior]), [['agent-ask', 'allow']])
+  c.end()
+})
+
+test("a browser tool is answered by the site's card, and no second question shows", async () => {
+  let given = true
+  const asked: { command: unknown; done: (no: string | null) => void; dropped: boolean }[] = []
+  setBrowserAsk((_id, command) => {
+    const one = { command, done: (_no: string | null) => {}, dropped: false }
+    asked.push(one)
+    return { answer: new Promise((r) => (one.done = r)), drop: () => void (one.dropped = true) }
+  }, () => given)
+  const c = chat('browser')
+  const ask = (id: string, more: Record<string, unknown> = {}) =>
+    c.say({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: 'mcp__oyakata__browser_click', mcp_server: { name: 'oyakata', source: 'dynamic' }, input: { ref: 2 }, server_policy_ask_only: false, ...more } })
+  const settle = () => new Promise((r) => setImmediate(r))
+
+  ask('yes')
+  ask('yes')
+  assert.equal(asked.length, 1, 'asked again, it is still one')
+  assert.deepEqual(asked[0]!.command, { kind: 'browser', verb: 'click', ref: 2 })
+  assert.deepEqual([c.open(), c.answers(), c.told], [[], [], []])
+  asked[0]!.done(null)
+  await settle()
+  ask('no')
+  asked[1]!.done('The person did not allow it.')
+  await settle()
+  assert.deepEqual(c.answers(), [['yes', 'allow', undefined], ['no', 'deny', 'The person did not allow it.']])
+
+  // Taken back, nothing is said; ended with no answer, that is.
+  ask('back')
+  c.say({ type: 'control_cancel_request', request_id: 'back' })
+  asked[2]!.done(null)
+  await settle()
+  assert.deepEqual([asked[2]!.dropped, c.answers().length], [true, 2])
+  ask('late')
+  c.say({ type: 'result', subtype: 'success', is_error: false })
+  asked[3]!.done(null)
+  await settle()
+  assert.equal(asked[3]!.dropped, true)
+  assert.deepEqual(c.answers().slice(2).map(([id, behavior]) => [id, behavior]), [['late', 'deny']])
+
+  // One a rule of the person's settings asks for stays theirs to answer, and says that it waits.
+  ask('rule', { decision_reason_type: 'rule' })
+  assert.deepEqual([asked.length, c.open().length], [4, 1])
+  assert.deepEqual(c.told, ['PermissionRequest undefined'])
+  assert.equal(answerApproval(c.open()[0]!.id, { behavior: 'allow' }), true)
+
+  // And so does one of a session the app gave no tools: the server is another of that name.
+  given = false
+  ask('other')
+  assert.deepEqual([asked.length, c.open().length], [4, 1])
   c.end()
 })

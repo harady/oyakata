@@ -18,6 +18,7 @@
 // defensive: a line that cannot be understood is skipped, never fatal.
 
 import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentPrompts.ts'
+import { browserToolAsk, type BrowserCommand } from './browserCommand.ts'
 import { denialMessage, parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
@@ -75,7 +76,7 @@ export type ClaudeStreamEvent =
   /** The agent's plan, which the user approves or sends back (ExitPlanMode), asked the same way. */
   | { kind: 'plan'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; plan: string }
   /** Any other tool Claude Code asks to use through `can_use_tool`. */
-  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[] }
+  | { kind: 'permission'; requestId: string; toolName: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; suggestions: unknown[]; /** See browserToolAsk. */ browser?: BrowserCommand | { ok: false; message: string } }
   /** Tools Claude ran in the turn are done: their results go back to the model next. */
   | { kind: 'tools-done' }
   /** Claude Code took back something it asked (the turn was stopped, or it was settled elsewhere). */
@@ -220,7 +221,8 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
     if (questions.length) return [{ kind: 'question', requestId, ...from, input, questions }]
   }
   const suggestions = Array.isArray(r.permission_suggestions) ? r.permission_suggestions : []
-  return [{ kind: 'permission', requestId, toolName, ...from, input, suggestions }]
+  const browser = browserToolAsk(r)
+  return [{ kind: 'permission', requestId, toolName, ...from, input, suggestions, ...(browser ? { browser } : {}) }]
 }
 
 export type LiveMcpState = 'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'unknown'
@@ -662,6 +664,11 @@ export function claudeQuestionAnswerLine(
     if (chosen.length) answers[q.question] = chosen.join(', ')
   })
   return controlAnswer(event.requestId, { behavior: 'allow', updatedInput: { ...event.input, answers } })
+}
+
+/** Allows one use of a tool, as it was asked. */
+export function claudeAllowLine(requestId: string, input: Record<string, unknown>): string {
+  return controlAnswer(requestId, { behavior: 'allow', updatedInput: input })
 }
 
 /** Declines a question or a tool, with a message Claude Code passes on to the model. */
