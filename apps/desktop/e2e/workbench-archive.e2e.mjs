@@ -100,6 +100,8 @@ const choose = async (page, target, name) => {
   await page.getByRole('menuitem', { name }).click()
 }
 
+// As it was when it was last put away, with the file in front.
+let left = ''
 try {
   {
     const { app, page } = await launch()
@@ -154,6 +156,8 @@ try {
       await questions.sayNoTo(null)
       await archive(page, 'Autumn sale')
       check('shown in this window, it is put away too', await until(async () => archivedNow().length === 2 && saved().activeWorkbenchId === 'wb_main' && (await row(page, 'Autumn sale').count()) === 0))
+      left = arrangement(archivedNow().find((w) => w.id === 'wb_sale'))
+      check('with the file that was in front', left.includes('"file:'), left)
       check('what was discarded is not written', readFileSync(notes, 'utf8') === 'First line.\n')
       await row(page, 'Main').click({ button: 'right' })
       check('the last workbench is not offered to be put away', (await page.locator('.workbench-menu').count()) === 1 && (await item(page).count()) === 0)
@@ -177,8 +181,9 @@ try {
       check('pressed, it shows its sessions', (await inside.allInnerTexts()).join() === 'Coupon page,Discount sums,Mail', (await inside.allInnerTexts()).join())
       await shot(app, 'workbench-archive-2-list.png')
       await choose(page, archivedRow(page, 'Autumn sale'), 'Restore workbench')
-      check('restored, it is shown, arranged as it was', await until(() => saved().activeWorkbenchId === 'wb_sale' && arrangement(saved().workbenches.find((w) => w.id === 'wb_sale')) === arrangement(sale)), JSON.stringify(saved().workbenches))
+      check('restored, it is shown, arranged as it was', await until(() => saved().activeWorkbenchId === 'wb_sale' && arrangement(saved().workbenches.find((w) => w.id === 'wb_sale')) === left), JSON.stringify(saved().workbenches))
       check('its sessions are back in the list', ['s_page', 's_sums', 's_mail'].every((id) => !sessionNow(id).archived))
+      await page.locator('.pane .tab', { hasText: 'Mail' }).click()
       check('and its terminals start again', await until(async () => (await page.locator('.pane .xterm').count()) >= 2))
 
       // One of its sessions brought back on its own: it was the last, so the row goes with it.
@@ -196,7 +201,9 @@ try {
       check('removing it says that its sessions go too', await until(async () => (await questions.asked()).some((q) => q.includes('Remove the archived workbench "Autumn sale" and its sessions (3)?'))), JSON.stringify(await questions.asked()))
       check('it and its sessions are gone', await until(() => !saved().archivedWorkbenches && !['s_page', 's_sums', 's_mail'].some(sessionNow)))
       await page.locator('.archive-undo').getByRole('button', { name: 'Undo' }).click()
-      check('Undo puts both back in the archive', await until(() => arrangement(archivedNow()[0]) === arrangement(sale) && ['s_page', 's_sums', 's_mail'].every((id) => sessionNow(id)?.archived)))
+      check('Undo puts both back in the archive', await until(() => archivedNow()[0]?.name === sale.name && ['s_page', 's_sums', 's_mail'].every((id) => sessionNow(id)?.archived)), JSON.stringify(archivedNow()))
+      await choose(page, archivedRow(page, 'Autumn sale'), 'Restore workbench')
+      check('from where it can be restored still', await until(() => saved().workbenches.find((w) => w.id === 'wb_sale')?.layout.children.map((p) => (p.tabs ?? [p.sessionId]).length).join() === '2,3'), JSON.stringify(saved().workbenches))
     } finally {
       await app.close()
     }
