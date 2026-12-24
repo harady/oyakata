@@ -5,7 +5,8 @@ import { keepFirstMessage } from './heldMessages'
 import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, outputAt, untrusted } from './terminalState'
 import type { Entry, FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
-import { sendMessage } from './terminalSend'
+import { hostSlow } from './hostSlow'
+import { machineOf, sendMessage } from './terminalSend'
 import { sleptThrough } from '../../shared/awakeTimer'
 
 /** The agent counts as ready for its first message once its screen has been still this long. */
@@ -25,6 +26,9 @@ const ownLines = () => new Set([`[${t('Oyakata sends the first message once this
 function endedForGood(sessionId: string, e: Entry | undefined): boolean {
   return e?.status === 'exited' && !(e.starting || untrusted.has(sessionId))
 }
+
+/** Whether a session waits for the session host, which takes long to start. */
+const waitsForHost = (sessionId: string, e: Entry | undefined): boolean => hostSlow() && (e?.starting ?? true) && !machineOf(sessionId)
 
 /**
  * When a terminal taken up as it ran was last drawn, while its screen shows that its agent waits for
@@ -92,9 +96,9 @@ export function sendWhenReady(
       // Time this look came late does not count (see above).
       if (sleptThrough(now - tick)) since += now - tick
       tick = now
-      // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
-      // ready has not begun.
-      if (isHeld(sessionId) || (e && untrusted.has(sessionId))) since = now
+      // Waiting for its worktree's setup, for the person to trust its folder, or for a session host
+      // slow to start: the time to get ready has not begun.
+      if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || waitsForHost(sessionId, e)) since = now
       if (!running && now - since < FIRST_MESSAGE_TIMEOUT_MS && now < giveUpAt && !endedForGood(sessionId, e)) return
       clearInterval(timer)
       keepFirstMessage(sessionId, null)
@@ -130,11 +134,11 @@ export function sendWhenReady(
         firstMessageDone(sessionId)
         void Promise.resolve(sent).then((went) => onDone?.(went))
       }
-      // Waiting for its worktree's setup, or for the person to trust its folder: the time to get
-      // ready has not begun.
+      // Waiting for its worktree's setup, for the person to trust its folder, or for a session host
+      // slow to start: the time to get ready has not begun.
       // A go-on for a tab not shown yet likewise: nothing is drawn there to be ready, so it is not
       // given up, and counts from when the tab is shown.
-      if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || (turnCome && !d?.opened)) m.since = now
+      if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || waitsForHost(sessionId, e) || (turnCome && !d?.opened)) m.since = now
       if (m.toBox) {
         // Nobody waits for it: it is never given up while its session is here, and says nothing.
         // Put away meanwhile (its worktree sleeps, say): what is kept stays, for when it is taken up again.

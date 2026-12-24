@@ -3,37 +3,52 @@
 // nothing can be sent to it until it is back.
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { reduceChat, type ChatItem, type Session } from '@oyakata/core'
+import { isHere, reduceChat, type ChatItem, type Session } from '@oyakata/core'
 import { MessageText } from './chatMarkdown'
+import { noRecordWords } from './conversationGone'
 import { t } from './i18n'
 
 /** How many of the latest messages are shown; an older part stays in the agent's own file. */
 const SHOWN = 60
 
-export function ArchivedView(props: { session: Session; onUnarchive: () => void; onClose: () => void }) {
-  const { session } = props
+/**
+ * The messages of a session's conversation; 'gone' when its agent keeps no record of it any more, null when
+ * it could not be read. One never written to has none, and never had a record.
+ */
+async function messagesOf(session: Session, command: string): Promise<ChatItem[] | 'gone' | null> {
+  const { vendor, vendorSessionId: id } = session
+  if (!id) return []
+  const { entries, path } = await window.oyakata.readConversation(vendor, id)
+  if (path || !session.lastActiveAt || (vendor !== 'claude' && vendor !== 'codex')) {
+    return reduceChat([], entries).filter((item) => item.kind === 'user' || item.kind === 'text')
+  }
+  // On another machine, the folders here say nothing of it.
+  return isHere(session.cwd) && (await window.oyakata.conversationGone(vendor, id, command)) ? 'gone' : null
+}
+
+/** `command`: the agent's, which says where it keeps its records. */
+export function ArchivedView(props: { session: Session; command: string; onUnarchive: () => void; onClose: () => void }) {
+  const { session, command } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const title = useId()
-  const [items, setItems] = useState<ChatItem[] | null>()
+  const [items, setItems] = useState<ChatItem[] | 'gone' | null>()
   useEffect(() => {
     let live = true
     dialog.current?.showModal()
-    const read = session.vendorSessionId
-      ? window.oyakata.readConversation(session.vendor, session.vendorSessionId).then((r) => reduceChat([], r.entries))
-      : Promise.resolve<ChatItem[]>([])
-    void read.then(
-      (all) => live && setItems(all.filter((item) => item.kind === 'user' || item.kind === 'text')),
+    void messagesOf(session, command).then(
+      (read) => live && setItems(read),
       () => live && setItems(null),
     )
     return () => {
       live = false
     }
-  }, [session.vendor, session.vendorSessionId])
+    // Another session is another view (its key).
+  }, [session.vendor, session.vendorSessionId, command])
   const close = () => {
     dialog.current?.close()
     props.onClose()
   }
-  const older = items ? Math.max(0, items.length - SHOWN) : 0
+  const older = Array.isArray(items) ? Math.max(0, items.length - SHOWN) : 0
   return (
     <dialog ref={dialog} className="modal archived-view" aria-labelledby={title} onCancel={(event) => { event.preventDefault(); close() }}>
       <header className="modal-head">
@@ -46,6 +61,8 @@ export function ArchivedView(props: { session: Session; onUnarchive: () => void;
           <p role="status" className="history-note">{t('Reading…')}</p>
         ) : items === null ? (
           <p role="status" className="history-note">{t('The conversation could not be read.')}</p>
+        ) : items === 'gone' ? (
+          <p role="status" className="history-note">{noRecordWords(session.vendor)}</p>
         ) : items.length === 0 ? (
           <p role="status" className="history-note">{t('There is nothing to read in this conversation.')}</p>
         ) : (
