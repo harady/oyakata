@@ -25,6 +25,17 @@ const standIn = join(userData, 'shell.mjs')
 // Each start is written down with its folder.
 const startsFile = join(userData, 'starts.txt')
 writeFileSync(standIn, `import { appendFileSync } from 'node:fs'\nappendFileSync(${JSON.stringify(startsFile)}, process.cwd() + '\\n')\nprocess.stdout.write('Ready\\r\\n> ')\nprocess.stdin.resume()\n`)
+// A Claude Code that writes down where it runs, whether as a chat, and what reaches it.
+const agentFile = join(userData, 'agent.txt')
+const agent = join(userData, 'agent.mjs')
+writeFileSync(agent, `import { appendFileSync } from 'node:fs'
+if (process.argv.includes('--version')) { console.log('2.1.333 (Claude Code)'); process.exit(0) }
+const note = (what) => appendFileSync(${JSON.stringify(agentFile)}, JSON.stringify(what) + '\\n')
+const chat = process.argv.includes('stream-json')
+note({ folder: process.cwd(), chat })
+if (!chat) process.stdout.write('Ready\\r\\n> ')
+process.stdin.setEncoding('utf8').on('data', (text) => note({ got: text }))
+`)
 const statePath = join(userData, 'state.json')
 writeFileSync(statePath, JSON.stringify({
   version: 2,
@@ -34,7 +45,7 @@ writeFileSync(statePath, JSON.stringify({
   ],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_repo' } }],
   activeWorkbenchId: 'wb_main',
-  settings: { defaultVendor: 'shell', shell: '"' + process.execPath + '" "' + standIn + '"' },
+  settings: { defaultVendor: 'shell', shell: '"' + process.execPath + '" "' + standIn + '"', commands: { claude: '"' + process.execPath + '" "' + agent + '"' } },
 }))
 const app = await electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
@@ -157,6 +168,23 @@ try {
     started = readFileSync(startsFile, 'utf8').slice(before).split('\n').filter(Boolean)
   assert.deepEqual(started.map((folder) => resolve(folder)), [resolve(madeAt)])
   console.log('PASS A session in a new worktree starts there, however late the page draws it')
+
+  await page.locator('.sidebar .project-head', { hasText: 'project' }).hover()
+  await page.getByRole('button', { name: 'New session in project', exact: true }).click()
+  await page.locator('.new-page .agent[data-vendor="claude"]').click()
+  await page.locator('.new-page .worktree-chip').click()
+  await menu.getByRole('menuitemradio', { name: /^New worktree/ }).click()
+  await menu.getByRole('textbox', { name: 'Worktree name' }).fill('Late chat')
+  await page.keyboard.press('Escape')
+  await page.locator('.new-page textarea').fill('Paint the fence')
+  await page.locator('.new-page .start').click()
+  const told = () => (existsSync(agentFile) ? readFileSync(agentFile, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [])
+  for (const end = Date.now() + 60_000; Date.now() < end && !told().some((one) => one.got?.includes('Paint the fence')); await new Promise((done) => setTimeout(done, 200)));
+  const chatAt = /^worktree (.*late-chat.*)$/m.exec(git('worktree', 'list', '--porcelain'))?.[1]
+  assert.ok(chatAt)
+  assert.deepEqual(told().filter((one) => one.folder).map((one) => [resolve(one.folder), one.chat]), [[resolve(chatAt), true]])
+  assert.equal(told().filter((one) => one.got?.includes('Paint the fence')).length, 1, JSON.stringify(told()))
+  console.log('PASS A chat started so runs in its worktree, as a chat, and gets its first message once')
 
   // Two windows can start a session with the same worktree name at the same time.
   git('branch', 'topic', 'main')
