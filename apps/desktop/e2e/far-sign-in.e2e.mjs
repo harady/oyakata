@@ -61,6 +61,9 @@ const answers = (port) => new Promise((done) => {
 /** Where this computer listens at a port. */
 const listening = (port) => run('ss', '-Hltn', `sport = :${port}`).split('\n').filter(Boolean).map((line) => line.trim().split(/\s+/)[3])
 
+/** What the browser brought back to the command there. The page lies over the terminal by then. */
+const got = () => readFileSync(join(home, 'got.log'), 'utf8')
+
 let app
 let letGo = () => {}
 const asked = []
@@ -108,7 +111,7 @@ const server = require('node:http').createServer((req, res) => {
   if (url.pathname !== '/auth/callback') return res.writeHead(404).end()
   res.setHeader('connection', 'close')
   res.end('Signed in there, ' + state)
-  console.log('GOT ' + url.searchParams.get('code'))
+  require('node:fs').appendFileSync(${JSON.stringify(join(home, 'got.log'))}, url.searchParams.get('code') + ' ')
   setTimeout(() => process.exit(0), 1000)
 }).listen(${BACK}, '127.0.0.1', () => console.log('OPEN ' + ${JSON.stringify(page('STATE'))}.replace('STATE', state)))
 `)
@@ -163,7 +166,7 @@ const server = require('node:http').createServer((req, res) => {
   check('the page opens here', await until(() => asked.join() === 'first', 60_000), await state())
   check('and the port it sends the browser back by leads there by then, for this computer only', listening(BACK).join() === `127.0.0.1:${BACK}`, listening(BACK).join())
   letGo()
-  check('the browser gets back to the command there', await until(async () => (await text()).includes('GOT first')), await state())
+  check('the browser gets back to the command there', await until(async () => got() === 'first '), await state())
   check('which answers it', await until(async () => (await guests()).some((g) => g.includes('Signed in there, first'))), await state())
   check('nothing was asked or said', !(await told()), await told())
   check('and that port is closed soon after', await until(async () => !(await answers(BACK)), 40_000))
@@ -179,7 +182,7 @@ const server = require('node:http').createServer((req, res) => {
   await signIn('third')
   check('free again, it opens', await until(() => asked.join() === 'first,third', 60_000), await state())
   letGo()
-  check('and ends there', await until(async () => (await text()).includes('GOT third')), await state())
+  check('and ends there', await until(async () => got() === 'first third '), await state())
 } catch (error) {
   check('the check runs to its end', false, error instanceof Error ? `${error.stack} ${error.stderr ?? ''}` : String(error))
 } finally {
