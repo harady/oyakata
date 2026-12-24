@@ -3,7 +3,7 @@
 // computer's tab. Only their names and states, as their pages tell them (see computerList.ts).
 
 import { useState } from 'react'
-import { vendorById, type AttentionSummary, type BrowserPage, type ComputerListSession, type VendorId } from '@oyakata/core'
+import { computerListRows, vendorById, type AttentionSummary, type BrowserPage, type VendorId } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { ArrowIcon, AttentionBadge, StatusBadge } from './badges'
 import { useComputerLists } from './computerList'
@@ -11,16 +11,6 @@ import { t } from './i18n'
 
 /** Shown before Show more. */
 const FIRST_ROWS = 10
-
-/** Waits for the person: asks, or has finished and is not seen yet. */
-const waitsForYou = (s: ComputerListSession) => s.status === 'needs-approval' || (s.unread && s.status !== 'working' && s.status !== 'background')
-
-/** Those waiting first, the longest waiting at the top; then the rest, the latest first. */
-export function computerRows(sessions: readonly ComputerListSession[]): ComputerListSession[] {
-  const waiting = sessions.filter(waitsForYou).sort((a, b) => a.since - b.since)
-  const rest = sessions.filter((s) => !waitsForYou(s)).sort((a, b) => b.since - a.since)
-  return [...waiting, ...rest]
-}
 
 export function ComputerSessions(props: {
   /** The other computers' pages this window keeps loaded. */
@@ -45,7 +35,7 @@ export function ComputerSessions(props: {
     const folded = props.isFolded(key)
     const list = what && 'list' in what ? what.list : null
     const live = list?.live === true
-    const rows = list ? computerRows(list.sessions) : []
+    const rows = list ? computerListRows(list.sessions) : []
     const more = moreShown.has(computer)
     const shown = more ? rows : rows.slice(0, FIRST_ROWS)
     const summary = props.waiting.get(page.id)
@@ -55,7 +45,7 @@ export function ComputerSessions(props: {
           <button className="section-toggle" aria-expanded={!folded} onClick={() => props.toggleFolded(key)}>
             <span className="chevron" aria-hidden="true">{folded ? '›' : '⌄'}</span>
             <span className="section-name">{name}</span>
-            {list && !live && <span className="section-current">{t('Reconnecting…')}</span>}
+            {!live && rows.length > 0 && <span className="section-current">{t('Reconnecting…')}</span>}
           </button>
           {live && summary && <AttentionBadge summary={summary} />}
         </div>

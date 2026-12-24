@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   COMPUTER_LIST_MAX,
+  computerChatOpen,
+  computerListRows,
   computerListAsk,
   readComputerList,
   addWorkbench,
@@ -188,4 +190,15 @@ test('what the app runs in the page names no more than a telling it had', () => 
   assert.equal(computerListAsk(null), `typeof window.oyakataList === 'function' ? window.oyakataList("") : null`)
   assert.equal(computerListAsk('k3x:12'), `typeof window.oyakataList === 'function' ? window.oyakataList("k3x:12") : null`)
   assert.equal(computerListAsk('"); alert(1); ("'), computerListAsk(null), 'anything else asks from the start')
+})
+
+test("a computer's rows: what waits for the person first, the longest waiting at the top, then the latest", () => {
+  const row = (id: string, since: number, extra: Record<string, unknown> = {}) => ({ id, title: id, vendor: 'claude', unread: false, since, status: 'waiting' as const, ...extra })
+  const rows = computerListRows([row('old', 1), row('asks-late', 30, { status: 'needs-approval' }), row('new', 50), row('done-early', 10, { unread: true }), row('working', 60, { status: 'working', unread: true })])
+  assert.deepEqual(rows.map((r) => r.id), ['done-early', 'asks-late', 'working', 'new', 'old'])
+})
+
+test("what opens a listed session's chat names that session only", () => {
+  assert.equal(computerChatOpen('s_build'), 'location.hash = "#chat=s_build"')
+  assert.equal(computerChatOpen('x"; alert(1); "'), null)
 })
