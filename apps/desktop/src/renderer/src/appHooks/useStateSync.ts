@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import { activeWorkbench, createInitialState, findPane, parseState as parseStateOnly, savedState, setCustomAgents, StateFollower, validCustomAgents, withoutDrafts, type AppState } from '@oyakata/core'
 import type { ConversationVisits } from '../conversationVisits'
 import { refreshAllChanges, refreshChangesElsewhere } from '../changes'
@@ -90,8 +90,18 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
     if (trustSent.current !== null && trustSent.current !== trusted) refreshAllChanges()
     trustSent.current = trusted
   }, [])
-  useEffect(() => {
+  // The main process answers for the folders of the sessions it knows, and for no other: one in a
+  // new folder is sent at once. A layout effect comes before the effects of every part of the
+  // page, so before the panel beside it asks what that folder has changed.
+  const foldersSent = useRef<ReadonlySet<string>>(new Set())
+  useLayoutEffect(() => {
     shown.current = state
+    const folders = new Set(state?.sessions.map((s) => s.cwd))
+    const isNew = [...folders].some((folder) => !foldersSent.current.has(folder))
+    foldersSent.current = folders
+    if (isNew) sendStateNow()
+  }, [state, sendStateNow])
+  useEffect(() => {
     if (!state) return
     const timer = setTimeout(sendStateNow, STATE_SEND_MS)
     return () => clearTimeout(timer)
