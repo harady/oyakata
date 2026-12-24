@@ -471,6 +471,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Show scheduled tasks': 'スケジュールを表示',
   'Hide scheduled tasks': 'スケジュールを非表示',
   'Unread': '未読',
+  'The connection to {machine} was lost. Reconnecting…': '{machine} との接続が切れました。再接続しています…',
   'The connection to {machine} was lost. Restart connects again.': '{machine} との接続が切れました。「再起動」を押すと再接続します。',
   'The session host on {machine} is of an earlier version. Replacing it ends the {count} sessions it runs there. Replace it and start the sessions here?': '{machine} のセッションホストは以前のバージョンです。入れ替えると、そこで動いている {count} 個のセッションが終了します。入れ替えて、ここのセッションを開始しますか？',
   'This conversation is open somewhere else': 'この会話は、ほかで開かれています',

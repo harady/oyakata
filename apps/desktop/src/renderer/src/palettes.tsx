@@ -41,6 +41,7 @@ import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../sh
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { PlusIcon } from './badges'
 import { onPointerMoved } from './pointerMoved'
+import { reconnectingTo } from './reconnecting'
 import { matchAppShortcut } from './shortcutChoices'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
@@ -700,7 +701,7 @@ export function JumpPalette(props: {
             <span className="palette-title">{item.session.title}</span>
             <span className="palette-meta">
               {[
-                activity && t(STATUS_LABEL[item.status]),
+                activity && t(reconnectingTo(item.session.id) ? 'Reconnecting…' : STATUS_LABEL[item.status]),
                 activity && item.session.unread && t('Unread'),
                 // Found by its pull request's title: the title says why the row is here.
                 item.pullRequestNumber && (typed && !item.session.title.toLowerCase().includes(needle) &&

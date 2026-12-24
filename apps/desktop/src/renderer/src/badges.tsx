@@ -2,6 +2,8 @@ import { folderName, isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL, type PullReq
 import * as terminals from './terminalPool'
 import { STATUS_ICON } from './agentMark'
 import { t } from './i18n'
+import { useReconnecting } from './reconnecting'
+import { ReconnectingBadge } from './reconnectingBadge'
 import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { useWorkingMark } from './spin'
 
@@ -49,6 +51,11 @@ export function WindowIcon(props: { className?: string; label: string }) {
       <path d="M5.5 2.5h7a1.5 1.5 0 0 1 1.5 1.5v7" fill="none" stroke="currentColor" />
     </svg>
   )
+}
+
+/** A session's own status, or that it is being reconnected. */
+export function SessionStatusBadge(props: { sessionId: string; status: SessionStatus }) {
+  return useReconnecting(props.sessionId) ? <ReconnectingBadge /> : <StatusBadge status={props.status} short />
 }
 
 /** Status in words, color and a shape, so it never relies on color alone. */
@@ -149,9 +156,11 @@ export function AttentionBadge(props: { summary: { needsApproval: number; waitin
 }
 
 /** The status of a tab as a symbol only; the words are in its tooltip and the pane's badge. */
-export function TabStatus(props: { status: SessionStatus }) {
+export function TabStatus(props: { sessionId: string; status: SessionStatus }) {
   const { status } = props
+  const reconnecting = useReconnecting(props.sessionId)
   const mark = useWorkingMark('turn', status === 'working' || status === 'background')
+  if (reconnecting) return <span className="tab-status ts-exited" title={t('Reconnecting…')} aria-label={t('Reconnecting…')}>↻</span>
   if (status === 'not-started' || status === 'running') return null
   return (
     <span className={`tab-status ts-${status}`} title={t(STATUS_LABEL[status])} aria-label={t(STATUS_LABEL[status])} ref={mark}>

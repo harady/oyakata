@@ -25,6 +25,8 @@ import { COMMENT_DRAFTS_KEY } from './phoneComments'
 import { TurnAnswer } from '../turnAnswer'
 import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
+import { reconnectingWords, useReconnecting } from '../reconnecting'
+import { ReconnectingBadge } from '../reconnectingBadge'
 import { PhoneChanges, phoneChangesShown } from './phoneChanges'
 import { PhoneFiles } from './phoneFolder'
 import { PhoneLimit } from './phoneLimit'
@@ -836,7 +838,7 @@ function SessionList(props: { sessions: readonly MobileSession[]; off: boolean; 
               <WaitingCount sessionId={s.id} />
               {s.trustFolder && <span className="ps-detail ps-waits">{t('Waiting for you to trust the folder')}</span>}
             </span>
-            <StatusBadge status={s.status} />
+            {s.reconnecting ? <ReconnectingBadge /> : <StatusBadge status={s.status} />}
           </button>
         </li>
       ))}
@@ -997,6 +999,7 @@ function unavailableTerminal(status?: MobileSession['status']): string {
 function PhoneTerminal({ id, status, off }: { id: string; status: MobileSession['status']; off: boolean }) {
   // null: the computer has no terminal to show; false: it did not answer.
   const [text, setText] = useState<string | null | false>()
+  const reconnecting = useReconnecting(id)
   const output = useRef<HTMLPreElement>(null)
   const atEnd = useRef(true)
   useEffect(() => {
@@ -1051,7 +1054,7 @@ function PhoneTerminal({ id, status, off }: { id: string; status: MobileSession[
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 2
         }}>{text}</pre>
       ) : (
-        <p className="phone-note" role="status">{text === undefined ? t('Loading output…') : text === null || text === false ? unavailableTerminal(text === false ? undefined : status) : t('No output available.')}</p>
+        <p className="phone-note" role="status">{reconnecting ? reconnectingWords(reconnecting) : text === undefined ? t('Loading output…') : text === null || text === false ? unavailableTerminal(text === false ? undefined : status) : t('No output available.')}</p>
       )}
       {phoneHas('terminal-message') && <TerminalComposer id={id} disabled={off || typeof text !== 'string'} />}
     </section>
@@ -1079,7 +1082,7 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
           ‹
         </button>
         <span className="phone-chat-title">{s.title}</span>
-        <StatusBadge status={s.status} />
+        {s.reconnecting ? <ReconnectingBadge /> : <StatusBadge status={s.status} />}
         {props.lost}
       </header>
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}

@@ -56,6 +56,7 @@ import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chat
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
+import { reconnectingWords, useReconnecting } from './reconnecting'
 import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { useHalfPane } from './halfPane'
@@ -210,6 +211,7 @@ export function Composer(props: {
       if (id === session.id) setEndings((n) => n + 1)
     })
   }, [session.id])
+  const reconnecting = useReconnecting(session.id)
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const openElsewhere = !!stoppedError && saysOpenElsewhere(session.vendor, stoppedError)
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
@@ -1060,7 +1062,8 @@ export function Composer(props: {
       {!running && chatTerminal().needsFolderTrust?.(session.id) && (
         <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(session.vendor)} onTrust={() => chatTerminal().trustFolderAndStart?.(session)} />
       )}
-      {!props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
+      {reconnecting && <div className="composer-note composer-stopped" role="status">{reconnectingWords(reconnecting)}</div>}
+      {!reconnecting && !props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
@@ -1074,7 +1077,7 @@ export function Composer(props: {
           {stoppedError && !openElsewhere && <pre className="composer-error">{whyNotStarted(stoppedError, t)}</pre>}
         </div>
       )}
-      {startsIt && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
+      {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
       {filesGoing.to && <div className="composer-note" role="status">{t('Sending the files to {machine}…', { machine: filesGoing.to })}</div>}
       {((failed && running) || firstUnsent) && <div className="composer-note ask">{filesGoing.refused ?? t('The message could not be sent. Try again in a moment.')}</div>}
       {goal && <GoalRow goal={goal} actions={goalActions} editing={editingGoal} onEditing={setEditingGoal} disabled={!running} />}

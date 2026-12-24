@@ -48,6 +48,7 @@ import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/ap
 import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
+import { reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
@@ -97,7 +98,8 @@ function wireIpc(): void {
       if (drawnElsewhereHas(id)) setStatusElsewhere(id, 'exited')
       return
     }
-    const error = said === MACHINE_CONNECTION_LOST ? connectionLost(id) : said
+    const to = said === MACHINE_CONNECTION_LOST ? reconnectingTo(id) : undefined
+    const error = said === MACHINE_CONNECTION_LOST ? (to ? reconnectingWords(to) : connectionLost(id)) : said
     // Nothing feeds what it said of itself any more (its context count, its mode): the next process starts it over.
     forgetInfo(id)
     if (e.stream) {
@@ -108,10 +110,20 @@ function wireIpc(): void {
     if (e.drawing?.awaitingReplay) drawOutput(id, e, e.drawing, tail ?? '', true)
     if (e.drawing) {
       if (said === MACHINE_CONNECTION_LOST && !e.stream) e.drawing.term.write(`\r\n\x1b[33m${error}\x1b[0m`)
-      drawExit(e.drawing, code)
+      if (!to) drawExit(e.drawing, code)
     }
     setChildren(id, NO_CHILDREN)
   })
+  let heardReconnecting = false
+  window.oyakata.onReconnecting((sessions) => {
+    heardReconnecting = true
+    for (const id of reconnectingIds()) if (!sessions[id]) notReconnected(id)
+    setReconnecting(sessions)
+  })
+  void window.oyakata.reconnecting().then((sessions) => {
+    if (!heardReconnecting) setReconnecting(sessions)
+  })
+  window.oyakata.onTakenUp((ids) => ids.forEach(drawTakenUp))
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
   // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
   window.oyakata.onAgentStatus((id, status, source, awaitResult) => {
@@ -274,6 +286,43 @@ function connectionLost(sessionId: string): string {
   const cwd = sessionsSource().find((s) => s.id === sessionId)?.cwd
   const machine = (cwd && parsePlace(cwd)?.machine?.name) || '?'
   return t('The connection to {machine} was lost. Restart connects again.', { machine })
+}
+
+/** Drops the words of a cut, and draws a session's terminal from what it printed: it runs here again (see the main process's machineBack.ts). */
+function drawTakenUp(id: string): void {
+  const e = entries.get(id)
+  const session = sessionsSource().find((s) => s.id === id)
+  if (!e || !session) return
+  e.exit = e.exitError = undefined
+  e.starting = false
+  const d = e.drawing
+  if (!d) return
+  d.term.reset()
+  screenChanged(id)
+  setStatus(id, 'not-started')
+  void start(session, e, d)
+}
+
+/** The connection of a session was not made again, or it had ended there: as any that ended, its Restart is offered. */
+function notReconnected(id: string): void {
+  const e = entries.get(id)
+  if (e?.status !== 'exited' || e.starting) return
+  const words = connectionLost(id)
+  if (e.stream) e.exitError = words
+  else e.drawing?.term.write(`\r\n\x1b[33m${words}\x1b[0m\r\n`)
+}
+
+/**
+ * Restart, or a message, for a session being reconnected: its machine is tried at once, and the
+ * session taken up. Only one that does not run there any more is started again.
+ */
+async function reconnectFirst(session: Session, e: Entry): Promise<void> {
+  if (e.starting) return
+  e.starting = true
+  const got = await window.oyakata.reconnectNow(session.id).catch(() => 'away' as const)
+  if (got === 'back') return
+  e.starting = false
+  if (got === 'ended' && entries.get(session.id) === e) restart(session)
 }
 
 /** Sessions whose next start replaces the session host of their machine, the person having agreed. */
@@ -549,7 +598,9 @@ function restoreDrawing(id: string, e: Entry, d: Drawing): void {
   e.released = undefined
   if (e.exit) {
     drawOutput(id, e, d, e.exit.tail, true)
-    drawExit(d, e.exit.code)
+    const to = reconnectingTo(id)
+    if (to) d.term.write(`\r\n\x1b[33m${reconnectingWords(to)}\x1b[0m\r\n`)
+    else drawExit(d, e.exit.code)
   } else {
     d.awaitingReplay = true
   }
@@ -570,7 +621,7 @@ export function attach(session: Session, container: HTMLElement): void {
   if (parked.delete(session.id)) scheduleRelease()
   restoreDrawing(session.id, e, d)
   safeFit(d)
-  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e, d)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id) && !reconnectingTo(session.id)) void start(session, e, d)
 }
 
 export function canOpenTerminalWindow(id: string): boolean {
@@ -694,7 +745,7 @@ export function startHidden(session: Session): void {
   const d = openHiddenDrawing(session, e)
   restoreDrawing(session.id, e, d)
   if (held.has(session.id)) heldStarts.set(session.id, session)
-  else if (e.status === 'not-started' && !e.starting) void start(session, e, d)
+  else if (e.status === 'not-started' && !e.starting && !reconnectingTo(session.id)) void start(session, e, d)
 }
 
 export function openHiddenDrawing(session: Session, e: Entry): Drawing {
@@ -720,7 +771,7 @@ export function sendForPhone(sessionId: string, text: string, files: { vendor: s
 export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[], source: 'phone' | 'bot', onSent?: (sent: boolean) => void, stillWanted?: () => boolean): void {
   startedToSend.add(session.id)
   const e = ensure(session)
-  if (e.status === 'exited' && !e.starting) restart(session)
+  if ((e.status === 'exited' || reconnectingTo(session.id)) && !e.starting) restart(session)
   else startHidden(session)
   sendForPhone(session.id, text, { vendor: session.vendor, attachments, source }, (sent) => {
     startedToSend.delete(session.id)
@@ -774,7 +825,7 @@ export function startInTurn(sessions: readonly Session[]): void {
     inTurnRunning = true
     for (let s = inTurn.shift(); s; s = inTurn.shift()) {
       const e = ensure(s)
-      if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
+      if (e.status !== 'not-started' || e.starting || held.has(s.id) || reconnectingTo(s.id)) continue
       // An agent waits for its turn (see startTurn in the main process); a shell starts quickly.
       if (s.vendor !== 'shell' && !(await startTurnFor(s.id, e))) continue
       if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
@@ -1009,6 +1060,7 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   restartsAfterTurn.delete(session.id)
   forgetResumeAgain(session.id)
   const e = ensure(session)
+  if (!options.fresh && reconnectingTo(session.id)) return void reconnectFirst(session, e)
   const d = openHiddenDrawing(session, e)
   window.oyakata.kill(session.id, !options.fresh)
   d.term.reset()

@@ -47,6 +47,8 @@ export interface MobileSession {
   /** The project's name; the same name as another project's is shown with its parent folder. */
   projectName?: string
   status: SessionStatus
+  /** The connection to its machine went, and the computer is making it again: it has not ended. Missing from an older app. */
+  reconnecting?: true
   /** It has not started: it waits for the person to trust this folder (its whole path), which is answered on the computer. */
   trustFolder?: string
   unread: boolean

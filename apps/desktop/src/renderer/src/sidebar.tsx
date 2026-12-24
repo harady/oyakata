@@ -98,7 +98,7 @@ import { resetTimeText } from './limitBand'
 import { SubagentDialog } from './subagentDialog'
 import type { RepositoryPullRequest } from './appHooks/usePullRequests'
 import { RowPullRequests } from './rowPullRequests'
-import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, StatusBadge, WindowIcon } from './badges'
+import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, SessionStatusBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -781,7 +781,7 @@ function SidebarLists(props: {
             >
               <AgentMark vendor={s.vendor} size={14} />
               <span className="s-title">{s.title}</span>
-              <StatusBadge status={statusOf(s.id)} short />
+              <SessionStatusBadge sessionId={s.id} status={statusOf(s.id)} />
             </button>
           </li>
         ))}
@@ -1439,7 +1439,7 @@ function SidebarLists(props: {
                               ) : sleepingSessions.has(s.id) && (status === 'not-started' || status === 'exited') ? (
                                 <span className="status st-gone">{t('Sleeping')}</span>
                               ) : (
-                                <StatusBadge status={status} short />
+                                <SessionStatusBadge sessionId={s.id} status={status} />
                               )}
                               {/* What its agent says it is doing now (oyakata session note), a line under the name. */}
                               {s.note && <span className="s-note">{s.note}</span>}
