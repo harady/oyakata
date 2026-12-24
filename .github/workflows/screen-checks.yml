@@ -475,6 +475,10 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/far-session-new.e2e.mjs far-person
+      - name: A chat moved there and back
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/move-to-machine.e2e.mjs far-person
       - name: A page served there
         if: '!cancelled()'
         working-directory: apps/desktop
