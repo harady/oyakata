@@ -7,7 +7,8 @@
 #
 # `merge` builds the app with those pull requests merged into the branch, the walk staying the
 # branch's own: run once without and once with them, and the walk should find in the first what
-# they fix.
+# they fix. Only pull requests from this repository are taken: a run started by hand can write the
+# caches main's release builds read, so a fork's is refused, as the screen checks do.
 #
 # Each machine walks from a seed of its own (the seed given, plus its number). One that finds a
 # problem writes the seed and the steps, then the fewest steps it found that break it the same way;
@@ -51,11 +52,15 @@ jobs:
         shell: bash
         env:
           MERGE: ${{ inputs.merge }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           read -ra numbers <<< "$MERGE"
           base=$(git rev-parse HEAD)
           for n in "${numbers[@]}"; do
             case "$n" in ''|*[!0-9]*) echo "$n is not a pull request number"; exit 1 ;; esac
+            from=$(gh api "repos/$GH_REPO/pulls/$n" --jq '.head.repo.full_name')
+            [ "$from" = "$GH_REPO" ] || { echo "#$n is from another repository, and is not taken here"; exit 1; }
             git fetch --no-tags origin "pull/$n/head:pr-$n"
             git -c user.name=walk -c user.email=walk@localhost merge --no-edit "pr-$n"
           done

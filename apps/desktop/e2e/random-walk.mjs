@@ -315,7 +315,7 @@ async function walk({ steps: given, seed, until }) {
   }
   /** Whether a chat's chips say what it runs with: until its agent has said, they say they are checking. */
   const settled = (chip) => !chip.endsWith('…')
-  /** Quits and opens again, then says what did not come back as it was. */
+  /** Quits and opens again, then says what did not come back as it was, and how many chats it compared. */
   const restartAndCompare = async () => {
     // What a chat just started or reloaded shows is read once its agent has said what it runs with.
     let before = await snapshot()
@@ -328,17 +328,25 @@ async function walk({ steps: given, seed, until }) {
     }
     await quit()
     await launch()
-    // Given a moment to read what it keeps, as a person would see it.
+    // Each chat shown before is waited for till it is shown again and its agent has said what it
+    // runs with, as a person would see it: one not there yet is not taken for one that came back right.
     let after = await snapshot()
-    const same = (a) => [...before.chips].every(([id, chip]) => !a.chips.has(id) || a.chips.get(id) === chip)
-    await waitFor(async () => same(after = await snapshot()), 10_000)
+    const back = (a) => [...before.chips.keys()].every((id) => a.chips.has(id) && settled(a.chips.get(id)))
+    const same = (a) => back(a) && [...before.chips].every(([id, chip]) => a.chips.get(id) === chip)
+    if (await waitFor(async () => back(after = await snapshot()), 30_000)) await waitFor(async () => same(after = await snapshot()), 10_000)
+    let compared = 0
     for (const [id, chip] of before.chips) {
-      if (after.chips.has(id) && after.chips.get(id) !== chip) problems.push(`opened again, ${id} showed "${after.chips.get(id)}", not "${chip}" as before`)
+      const now = after.chips.get(id)
+      if (now === undefined) problems.push(`opened again, ${id} was not shown again within 30 seconds`)
+      else if (!settled(now)) problems.push(`opened again, ${id} still showed "${now}" after 30 seconds`)
+      else if (now !== chip) problems.push(`opened again, ${id} showed "${now}", not "${chip}" as before`)
+      else compared++
     }
     const shown = new Set([...after.chips.keys()].map((id) => world.sessions.find((x) => x.id === id)?.title))
     for (const title of before.unread) {
       if (!shown.has(title) && !after.unread.includes(title)) problems.push(`opened again, ${title} no longer said its answer was not seen`)
     }
+    return `${compared} of ${before.chips.size} chats came back as they were`
   }
 
   /** Does one step. A step that finds nothing to do it on does nothing: that is not a problem. */
@@ -398,8 +406,7 @@ async function walk({ steps: given, seed, until }) {
         return 'sleep and wake'
       }
       case 'restart': {
-        await restartAndCompare()
-        return 'quit and open again'
+        return `quit and open again: ${await restartAndCompare()}`
       }
       case 'choose': {
         const panes = await chatPanes()
@@ -423,8 +430,7 @@ async function walk({ steps: given, seed, until }) {
         await sendIn(pane, session, step.n)
         await page.waitForTimeout(600)
         const chose = await chooseIn(pane, session, step.at)
-        await restartAndCompare()
-        return `${chose} mid-answer, then quit and open again`
+        return `${chose} mid-answer, then quit and open again: ${await restartAndCompare()}`
       }
       // Its tab closed while the answer is still coming.
       case 'sendClose': {
