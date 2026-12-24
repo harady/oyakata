@@ -5,10 +5,10 @@
 // Beside them, the open pull requests of every repository (see itemsPullRequests.tsx).
 
 import { useEffect, useRef, useState } from 'react'
-import { isClosed, itemBefore, ITEM_LIMITS, itemsToFollow, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
+import { isClosed, itemBefore, ITEM_LIMITS, itemsToFollow, itemTurnCame, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
 import { PlusIcon } from './badges'
 import { dateLocale, t } from './i18n'
-import { useItems } from './items'
+import { finishItem, useItems } from './items'
 import { itemLogLines } from './ownWords'
 import { ItemAnswer } from './itemAnswer'
 import { PullRequestGroups, useOverview, type PullRequestsPageProps } from './itemsPullRequests'
@@ -267,14 +267,9 @@ function ItemRow(props: {
     if (busy) return
     setBusy(true)
     setError('')
-    let done: Awaited<ReturnType<typeof window.oyakata.finishItem>> = await window.oyakata.finishItem(item.n).catch(notSaved)
-    if (!done.ok && done.busy) {
-      done = confirm(t('A session linked to this item is at work now, and is not stopped. Mark the item done anyway?'))
-        ? await window.oyakata.finishItem(item.n, true).catch(notSaved)
-        : { ok: true }
-    }
+    const why = await finishItem(item.n)
     setBusy(false)
-    if (!done.ok) setError(t(done.error))
+    if (why) setError(t(why))
   }
   const passedOn = item.state === 'canceled' && item.log.at(-1)?.what === 'Canceled: Dismissed'
   const result = item.state === 'canceled' && item.result === 'the bot was removed' ? t('the bot was removed') : item.result
@@ -285,6 +280,7 @@ function ItemRow(props: {
       <button type="button" className="items-pick" aria-expanded={props.open} onClick={props.onToggle}>
         <span className="item-mark" aria-hidden>#{item.n}</span>
         <span className="items-title">{item.title}</span>
+        {itemTurnCame(props.items, item) && <span className="items-ready">{t('Ready to start')}</span>}
         {said && <span className="items-said">{said}</span>}
         <span className="items-owner" title={props.ownerName(item.owner)}>{props.ownerName(item.owner)}</span>
       </button>

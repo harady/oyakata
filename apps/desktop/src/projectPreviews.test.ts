@@ -39,7 +39,7 @@ test('project preview configuration is read-only and launches the displayed revi
     assert.deepEqual(plan.args, ['serve.mjs', 'two words'])
     assert.deepEqual(plan.env, { EXAMPLE: 'value' })
     assert.equal(plan.port, 3000)
-    assert.equal(plan.autoPort, true)
+    assert.equal(plan.autoPort, undefined)
     await writeFile(path, source.replace('"Web"', '"Changed"'))
     await assert.rejects(projectPreviewLaunch(root, entry.id), /configuration changed/)
     await writeFile(path, '{ configurations: [{ name: "Outside", program: "serve.mjs", cwd: ".." }] }')

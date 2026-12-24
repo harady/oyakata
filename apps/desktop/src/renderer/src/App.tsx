@@ -234,7 +234,7 @@ import { NotStoppedBar } from './notStopped'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
 import { SessionAnnouncements } from './sessionAnnouncements'
-import { itemsOf, useItemAsks, useItems, useItemsDone } from './items'
+import { itemsMerged, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf, pairComputerPage } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
@@ -411,7 +411,7 @@ export function App() {
   // Answered from "Your turn" and not yet seen at work: left out of it, and of its count.
   const [answered, setAnswered] = useState<ReadonlyMap<string, number>>(new Map())
   const itemAsks = useItemAsks()
-  const itemsDone = useItemsDone()
+  const itemsEnded = useItemsEnded()
   useEffect(() => {
     if (overlay === 'jump') window.oyakata.countFeature('jump')
     else if (overlay === 'files' || overlay === 'contents') window.oyakata.countFeature('search')
@@ -565,6 +565,8 @@ export function App() {
       }),
     [update],
   )
+  // One a window now gone had not asked about yet is looked for again.
+  useEffect(() => terminals.setSetupLook((id, tree, from) => setUpWorktree(stateRef, update, id, tree, from)), [update])
   const { folderGone, folderBack } = useGoneFolders(state)
   const { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
   const { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf } = useLinkedPullRequests(state, pullRequestOf, pullRequestsOf)
@@ -1772,7 +1774,12 @@ export function App() {
   // Items' questions wait for the person too, in the same box, and the items done for them.
   // And the bots paused as their wakes failed, until resumed or kept paused there.
   const pausedBots = botsPausedByFailures(bots, botWakes)
-  const turnCount = turns.length + itemAsks.length + itemsDone.length + pausedBots.length
+  // And the items whose pull requests were merged, to be said done or not.
+  const mergedItems = itemsMerged(items, (id) => {
+    const s = sessionsById.get(id)
+    return s ? [pullRequestOf(s), ...pullRequestsOf(s).map((o) => o.pr), ...linkedPullRequestsOf(s).map((l) => l.pullRequest)].flatMap((pr) => pr ?? []) : []
+  }, (id) => paneProps.statusOf(id) === 'working')
+  const turnCount = turns.length + itemAsks.length + itemsEnded.length + mergedItems.length + pausedBots.length
 
   showSessionRef.current = (id, highlight = false) => {
     // A notification about an item's question names no session: it opens Your turn, where the question is.
@@ -2512,7 +2519,7 @@ export function App() {
           onClose={closePalette}
         />
       )}
-      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} done={itemsDone} paused={pausedBots} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
+      {overlay === 'turn' && <YourTurn items={turns} asks={itemAsks} ended={itemsEnded} merged={mergedItems} onStartSession={(item) => { setOverlay(null); paneProps.onStartItemSession(item) }} paused={pausedBots} sessions={state.sessions} onOpenSession={(id) => { setOverlay(null); showSessionRef.current(id) }} onSent={(item) => setAnswered((all) => new Map(all).set(item.session.id, item.since))} onOpen={(item) => { setOverlay(null); jumpTo(item) }} onClose={() => setOverlay(null)} />}
       {overlay === 'files' && sideFolder && <QuickOpen folder={sideFolder} initialQuery={paletteQuery}
         onOpen={(path) => openFileTab(path, true)} onClose={closePalette} />}
       {overlay === 'contents' && sideFolder && <FileContentPalette key={sideFolder} folder={sideFolder} onClose={closePalette}
