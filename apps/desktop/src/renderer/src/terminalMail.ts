@@ -30,7 +30,14 @@ export function typeMail(sessionId: string, text: string, vendor: string, midTur
   if (checkOnly) return true
   if (midTurn) return typeIntoTurn(sessionId, text, vendor)
   const source = scheduled ? 'schedule' : 'mail'
-  if (vendor !== 'claude' || entries.get(sessionId)?.stream) return sendMessage(sessionId, text, vendor, [], source)
+  if (entries.get(sessionId)?.stream) {
+    // Kept by a chat still opening its conversation, it would be lost, told as sent, if that failed.
+    return Promise.resolve(sendMessage(sessionId, text, vendor, [], source, undefined, undefined, 'refuse')).then((sent) => {
+      if (!sent) mailNotTyped.set(sessionId, { why: 'opening', at: Date.now() })
+      return sent
+    })
+  }
+  if (vendor !== 'claude') return sendMessage(sessionId, text, vendor, [], source)
   return typeMailAtRest(sessionId, text, vendor, source)
 }
 

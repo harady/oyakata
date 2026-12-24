@@ -2,6 +2,7 @@ import { isHere, parsePlace, placePlatform, chatPastes, terminalDropPastes, path
 import { streamingReplyOf } from './streamingReplies'
 import { t } from './i18n'
 import { firstMessageDone } from './firstMessages'
+import type { WhileOpening } from '../../shared/api'
 import { forgetRefused, refusedFiles, sendThere } from './filesThere'
 import { inputFreeAt, entered, lastInputAt, composing, typedAfterMail, mailHolds, mailNotTyped, firstMessages, startedShellOf, entries, sessionsSource } from './terminalState'
 import type { Drawing, GoOnCause, MailHold } from './terminalTypes'
@@ -73,23 +74,23 @@ function machineOf(sessionId: string): string | null {
  * the session's terminal is not running. For an agent on another machine, the
  * files attached are sent there first; when one cannot be, nothing goes.
  */
-export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'background', after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold): boolean | Promise<boolean> {
+export function sendMessage(sessionId: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'background', after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold, whileOpening?: WhileOpening): boolean | Promise<boolean> {
   if (!attachments.length) forgetRefused(sessionId)
   const machine = attachments.length ? machineOf(sessionId) : null
-  if (!machine) return sendHere(sessionId, text, vendor, attachments, source, after, hold)
+  if (!machine) return sendHere(sessionId, text, vendor, attachments, source, after, hold, whileOpening)
   const e = entries.get(sessionId)
   if (!e || e.status === 'not-started' || e.status === 'exited') return false
-  return sendThere(sessionId, machine, attachments, !!e.stream).then((there) => there !== null && sendHere(sessionId, text, vendor, there, source, after, hold))
+  return sendThere(sessionId, machine, attachments, !!e.stream).then((there) => there !== null && sendHere(sessionId, text, vendor, there, source, after, hold, whileOpening))
 }
 
-function sendHere(sessionId: string, text: string, vendor: string, attachments: readonly ChatAttachment[], source: TurnSource, after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold): boolean | Promise<boolean> {
+function sendHere(sessionId: string, text: string, vendor: string, attachments: readonly ChatAttachment[], source: TurnSource, after?: (outcome: 'sent' | 'held' | 'gone') => void, hold?: MailHold, whileOpening?: WhileOpening): boolean | Promise<boolean> {
   const e = entries.get(sessionId)
   if (e?.stream) {
     if (e.status === 'not-started' || e.status === 'exited' || (!text.trim() && !attachments.length)) return false
     if (e.vendor === 'codex' && streamingReplyOf(sessionId).compactingSince !== undefined) {
       return isCodexCompactCommand(text, attachments.length)
     }
-    return window.oyakata.streamSend(sessionId, text, attachments, source).catch(() => false)
+    return window.oyakata.streamSend(sessionId, text, attachments, source, undefined, whileOpening).catch(() => false)
   }
   const pastes = chatPastes(vendor, text, attachments)
   const d = e?.drawing

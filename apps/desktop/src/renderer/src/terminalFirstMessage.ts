@@ -48,6 +48,8 @@ export function sendWhenReady(
   mostMs = Infinity,
 ): void {
   const giveUpAt = Date.now() + mostMs
+  // Whoever is told by then whether it went is told only once a chat has opened its conversation and taken it.
+  const whileOpening = () => (mostMs === Infinity ? undefined : Math.max(0, giveUpAt - Date.now()))
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
   // The stream mode takes a message as soon as its process runs: there is no screen to wait for.
@@ -69,7 +71,7 @@ export function sendWhenReady(
       if (!running && now - since < FIRST_MESSAGE_TIMEOUT_MS && now < giveUpAt && !endedForGood(sessionId, e)) return
       clearInterval(timer)
       firstMessageDone(sessionId)
-      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments, files.source)).then((sent) => onDone?.(sent))
+      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments, files.source, undefined, undefined, whileOpening())).then((sent) => onDone?.(sent))
     }, 100)
     return
   }
@@ -108,7 +110,7 @@ export function sendWhenReady(
       // A session started a moment ago is known to run in the stream mode only once its pane has
       // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
       if (e?.stream) {
-        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome())) finish(sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
+        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome())) finish(sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source, undefined, undefined, whileOpening()))
         return
       }
       if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || !m.lastOutputAt) return

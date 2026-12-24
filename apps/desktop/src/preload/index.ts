@@ -324,7 +324,7 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },
-  streamSend: (sessionId, text, attachments, source, onlyAtRest) => ipcRenderer.invoke('stream:send', sessionId, text, attachments, source, onlyAtRest),
+  streamSend: (sessionId, text, attachments, source, onlyAtRest, whileOpening) => ipcRenderer.invoke('stream:send', sessionId, text, attachments, source, onlyAtRest, whileOpening),
   codexSideQuestion: (req) => ipcRenderer.invoke('codex:side-question', req),
   cancelCodexSideQuestion: (sessionId, id) => ipcRenderer.send('codex:side-question:cancel', sessionId, id),
   claudeSideQuestion: (req) => ipcRenderer.invoke('claude:side-question', req),

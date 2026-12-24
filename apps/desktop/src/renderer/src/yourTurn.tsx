@@ -185,7 +185,7 @@ export function YourTurn(props: {
                     status={item.status}
                     since={item.since}
                     autoFocus
-                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer'))}
+                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer', ANSWER_WAIT_MS))}
                     ready={() => void takeUp(session)}
                     // A chat with no terminal has none to show; its row's Open goes to it.
                     onShowTerminal={runsChatOnly(session) ? undefined : () => props.onOpen(item)}
@@ -205,6 +205,9 @@ export function YourTurn(props: {
   )
 }
 
+/** How long an answer waits for a chat to open its conversation, before it is told as not sent (and is not sent after). */
+const ANSWER_WAIT_MS = 90_000
+
 /**
  * The person's answer to item n's question, given on the computer: kept on the item, then typed to
  * the session that asked (`asker`, while it is there), and whether that went noted on the item.
@@ -212,7 +215,7 @@ export function YourTurn(props: {
 export async function answerOnComputer(n: number, askedAt: number, asker: Session | undefined, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
   const kept = await window.oyakata.answerItem(n, given, askedAt)
   if (!kept.ok) return kept
-  const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor, [], 'answer')))().catch(() => false) : false
+  const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor, [], 'answer', ANSWER_WAIT_MS)))().catch(() => false) : false
   window.oyakata.itemAnswerSent(n, sent)
   return { ok: true, sent }
 }
