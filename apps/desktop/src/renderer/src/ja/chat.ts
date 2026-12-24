@@ -147,6 +147,7 @@ export const chat: Readonly<Record<string, string>> = {
   'The files could not be sent to {machine}. Check the connection, then try again.': 'ファイルを {machine} に送信できませんでした。接続を確認して、もう一度送ってください。',
   'The message could not be sent. Try again in a moment.': 'メッセージを送信できませんでした。少し待ってから、もう一度送ってください。',
   'Not sent yet, because Oyakata was closed. Send it when you are ready.': 'Oyakata が終了したため、まだ送っていません。よければ、このまま送信してください。',
+  'Not sent yet. Send it when you are ready.': 'まだ送っていません。よければ、このまま送信してください。',
   'Sent messages': '送ったメッセージ',
   'Copy code': 'コードをコピー',
   'Copy message': 'メッセージをコピー',
