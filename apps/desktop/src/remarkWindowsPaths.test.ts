@@ -26,6 +26,8 @@ test('a Windows path keeps each of its backslashes', () => {
   }
   assert.equal(words('**C:\\a\\.b**'), '<strong>C:\\a\\.b</strong>')
   assert.equal(words('~~C:\\a\\.b~~ and ~~old C:\\PROGRA~1\\x~~'), '<del>C:\\a\\.b</del> and <del>old C:\\PROGRA~1\\x</del>')
+  assert.equal(words('~~C:\\a\\.b~~は古い'), '<del>C:\\a\\.b</del>は古い')
+  for (const path of ['C:\\a~~b\\.c', 'C:\\a~~\\.c', 'C:\\a~~~\\.c']) assert.equal(words(path), path)
   assert.equal(words('(C:\\a\\.b), then *this*'), '(C:\\a\\.b), then <em>this</em>')
   assert.equal(words('C:\\a\\.b and D:\\c\\.d'), 'C:\\a\\.b and D:\\c\\.d')
   assert.ok(drawn('| at |\n| - |\n| C:\\a\\.b |').includes('<td>C:\\a\\.b</td>'))

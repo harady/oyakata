@@ -23,6 +23,9 @@ const endsName = (code: Code) => code === null || code <= SPACE || isAnyOf('<>"|
 /** Signs a name may hold that more often end the path: a bold one, one in brackets, a link's words. */
 const endsWords = isAnyOf('*()[]')
 
+/** What a name goes on with. Words in another script may follow a struck-out path with no space between. */
+const goesOn = (code: Code) => isLetter(code) || (code !== null && ((code >= 48 && code <= 57) || code === BACKSLASH || code === 95 || code === TILDE))
+
 /** After a space: another word of the same name, as in C:\Users\Ann Lee\.claude. */
 const moreOfName: { partial: true; tokenize: Tokenize } = {
   partial: true,
@@ -41,14 +44,18 @@ const moreOfName: { partial: true; tokenize: Tokenize } = {
   },
 }
 
-/** Two tildes end a path that is struck out. One may be part of a name, as in C:\PROGRA~1. */
+/** Two tildes end a path that is struck out, unless its name goes on after them. One is part of a name, as in C:\PROGRA~1. */
 const struckOut: { partial: true; tokenize: Tokenize } = {
   partial: true,
   tokenize(effects, ok, nok) {
     return (code) => {
       effects.enter('data')
       effects.consume(code)
-      return (next) => (next === TILDE ? ok(next) : nok(next))
+      return (second) => {
+        if (second !== TILDE) return nok(second)
+        effects.consume(second)
+        return (after) => (goesOn(after) ? nok(after) : ok(after))
+      }
     }
   },
 }
