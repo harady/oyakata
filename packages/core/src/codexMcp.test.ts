@@ -13,6 +13,8 @@ const LIST = JSON.stringify([
   { name: 'docs', enabled: false, transport: { type: 'stdio', command: 'npx', args: ['-y', 'docs'], env: { TOKEN: 'made-up-secret' } }, auth_status: 'unsupported' },
   { name: 'tickets', enabled: true, transport: { type: 'streamable_http', url: 'https://example.com/mcp', http_headers: { 'X-Key': 'made-up-secret' } }, auth_status: 'not_logged_in' },
   { name: 'staging', enabled: true, transport: { type: 'stdio', command: 'node', args: [], env: null }, auth_status: 'unsupported' },
+  { name: 'bridge', enabled: true, transport: { type: 'stdio', command: 'npx', args: ['bridge', 'https://example.com/p?key=made-up-secret', '--db=postgres://me:made-up-secret@db.example.com/shop', 'https://example.com/plain'] } },
+  { name: 'unreadable', enabled: true, transport: { type: 'streamable_http', url: 'https://me:made-up-secret@example.com:port/p?key=made-up-secret' } },
   { name: 'from-plugin', enabled: true, transport: { type: 'streamable_http', url: 'https://me:made-up-secret@example.com/p?key=made-up-secret' }, auth_status: 'o_auth' },
 ])
 
@@ -22,6 +24,8 @@ test('Codex servers are read with where each is set up, and without the values o
     { name: 'docs', target: 'npx -y docs', on: false, from: 'user' },
     { name: 'tickets', target: 'https://example.com/mcp', on: true, signedIn: false, from: 'user' },
     { name: 'staging', target: 'node', on: true, from: 'project', file: 'C:\\shop\\.codex\\config.toml' },
+    { name: 'bridge', target: 'npx bridge https://example.com/p?… --db=postgres://db.example.com/shop https://example.com/plain', on: true, from: 'other' },
+    { name: 'unreadable', target: 'https://example.com:port/p?…', on: true, from: 'other' },
     { name: 'from-plugin', target: 'https://example.com/p?…', on: true, signedIn: true, from: 'other' },
   ])
   assert.ok(!JSON.stringify(rows).includes('made-up-secret'))

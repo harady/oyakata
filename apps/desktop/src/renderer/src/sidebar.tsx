@@ -247,6 +247,12 @@ function SidebarLists(props: {
       saveSidebarKeys(COLLAPSED_KEY, next)
       return next
     })
+  const setAllFolded = (keys: string[], fold: boolean) =>
+    setFolded((prev) => {
+      const next = [...prev.filter((k) => !keys.includes(k)), ...(fold ? keys : [])]
+      saveSidebarKeys(COLLAPSED_KEY, next)
+      return next
+    })
   const [editingWb, setEditingWb] = useState<string | null>(null)
   const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number } | null>(null)
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
@@ -637,6 +643,8 @@ function SidebarLists(props: {
       ...(count ? [{ button: 'foot' as const, open, count, rest, next: Math.min(rest, MORE_STEP) }] : []),
     ]
   })
+  const projectKeys = listView.groupBy === 'folder' ? groups.filter((g) => g.label !== '').map((g) => g.key) : []
+  const allFolded = projectKeys.every(isFolded)
   const visibleSessionRows = groupRows.flatMap((rows) => rows.flatMap((row) => 'session' in row ? [row.session.id] : []))
   const visibleArchived = isFolded('open:archived') ? archived : []
   for (const s of visibleArchived) visibleSessionRows.push(s.id)
@@ -1085,7 +1093,9 @@ function SidebarLists(props: {
                     defaultValue={w.name}
                     aria-label={t('Workbench name')}
                     onBlur={(e) => {
-                      props.update((s) => renameWorkbench(s, w.id, e.currentTarget.value))
+                      // Read now: when another change waits to be drawn, the function runs once the event is over, with no element.
+                      const name = e.currentTarget.value
+                      props.update((s) => renameWorkbench(s, w.id, name))
                       setEditingWb(null)
                     }}
                     onKeyDown={(e) => {
@@ -1173,7 +1183,8 @@ function SidebarLists(props: {
             <span className="section-name">{listView.groupBy === 'folder' ? t('Projects') : t('Sessions')}</span>
           </button>
           <ListViewMenu view={listView} onChange={changeListView} projectChoices={projectChoices}
-            resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
+            resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined}
+            allFolded={allFolded} onFoldAll={projectKeys.length ? () => setAllFolded(projectKeys, !allFolded) : undefined} />
           <button className="head-action" title={t('New session')} aria-label={t('New session in a folder')} onClick={open}>
             <PlusIcon />
           </button>

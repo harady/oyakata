@@ -171,6 +171,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Organize the sidebar
 
 - Pin a project or session to the top of the list. Less active sessions appear under **Show more**.
+- Fold all projects at once with **⚙ → Collapse all projects** beside **Projects**, and open them again there. A folded project still shows on its heading that a session in it needs you.
 - Archive a session to stop it and keep its conversation.
 - Just after you remove a session, **Undo** brings it back to the list and its tab, where it goes on with its conversation. A removal that deleted the session's worktree is not undone.
 - Archive a project once all its sessions have stopped. It returns to the list when you restore it or start a session there.

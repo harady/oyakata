@@ -44,7 +44,7 @@ let nextPort = 9900 + Math.floor(Math.random() * 400)
 const launch = async (data, extra = {}) => {
   const port = nextPort++
   const proc = spawn(electronPath, [appDir, ...rootArgs, `--remote-debugging-port=${port}`], {
-    env: { ...env, CLAUDE_CONFIG_DIR: join(data, 'claude-home'), OYAKATA_E2E_DIR: data, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1', ...extra },
+    env: { ...env, CLAUDE_CONFIG_DIR: join(data, 'claude-home'), CODEX_HOME: join(data, 'codex-home'), OYAKATA_E2E_DIR: data, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1', ...extra },
     stdio: 'ignore',
   })
   let browser = null
@@ -167,10 +167,62 @@ if (args.includes('-p')) {
   process.stdin.resume()
 }
 `
+/**
+ * The stand-in for Codex's app-server, one conversation each. A turn asked to "wait for it" lasts until
+ * a file says so; what is given into it is noted beside the turns. The one of "s_behind" has printed so
+ * much that the word of its start is gone from what the host keeps. One that says "refuse" is not taken.
+ */
+const codexStandIn = `import { appendFileSync, existsSync } from 'node:fs'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+if (args[0] === 'login') console.log('Logged in using ChatGPT')
+if (args.includes('app-server')) {
+  const who = process.env.OYAKATA_SESSION_ID ?? 'none'
+  const at = (name) => join(process.env.OYAKATA_E2E_DIR, who + '.' + name)
+  const thread = '0a0b0c0d-2222-7222-8333-94445556667' + (who === 's_behind' ? '1' : '2')
+  const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
+  let turn = null
+  let n = 0
+  let rest = ''
+  process.stdin.setEncoding('utf8').on('data', (d) => {
+    rest += d
+    for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+      const m = JSON.parse(rest.slice(0, i))
+      const text = (m.params?.input ?? []).map((x) => x.text ?? '').join('')
+      if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
+      else if (m.method === 'thread/start' || m.method === 'thread/resume') {
+        appendFileSync(at('starts'), process.pid + '\\n')
+        out({ id: m.id, result: { thread: { id: thread, cwd: process.cwd() }, model: 'stand-in' } })
+      } else if (m.method === 'thread/read') out({ id: m.id, result: { thread: { id: thread, cwd: process.cwd(), status: turn ? { type: 'active', activeFlags: [] } : { type: 'idle' } } } })
+      else if (m.method === 'turn/start') {
+        turn = 'turn-' + ++n
+        appendFileSync(at('got'), 'turn: ' + text + '\\n')
+        out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
+        out({ method: 'turn/started', params: { threadId: thread, turn: { id: turn, status: 'inProgress' } } })
+        if (who === 's_behind') {
+          for (let k = 0; k < 40; k++) out({ method: 'item/commandExecution/outputDelta', params: { threadId: thread, turnId: turn, itemId: 'c', delta: 'x'.repeat(50_000) } })
+          out({ method: 'item/started', params: { threadId: thread, turnId: turn, item: { type: 'commandExecution', id: 'd', command: 'sleep', status: 'inProgress' } } })
+        }
+        const ends = setInterval(() => {
+          if (text.includes('wait for it') && !existsSync(at('go'))) return
+          clearInterval(ends)
+          out({ method: 'turn/completed', params: { threadId: thread, turn: { id: turn, status: 'completed', error: null } } })
+          turn = null
+        }, 100)
+      } else if (m.method === 'turn/steer') {
+        const joins = turn !== null && m.params.expectedTurnId === turn && m.params.threadId === thread && !text.includes('refuse')
+        if (joins) appendFileSync(at('got'), 'into the turn: ' + text + '\\n')
+        out(joins ? { id: m.id, result: { turnId: turn } } : { id: m.id, error: { code: -32600, message: 'no such turn' } })
+      } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
+    }
+  })
+} else process.exit(0)
+`
 const newData = (sessions, layout) => {
   const data = tempFolder()
-  for (const dir of ['work', 'claude-home']) mkdirSync(join(data, dir))
+  for (const dir of ['work', 'claude-home', 'codex-home']) mkdirSync(join(data, dir))
   writeFileSync(join(data, 'stand-in.mjs'), standIn)
+  writeFileSync(join(data, 'codex-stand-in.mjs'), codexStandIn)
   writeFileSync(
     join(data, 'state.json'),
     JSON.stringify({
@@ -179,7 +231,7 @@ const newData = (sessions, layout) => {
       sessions: sessions.map((s, i) => ({ cwd: join(data, 'work'), createdAt: i + 1, ...s })),
       workbenches: [{ id: 'wb_main', name: 'Main', layout }],
       activeWorkbenchId: 'wb_main',
-      settings: { commands: { claude: `node '${join(data, 'stand-in.mjs')}'` } },
+      settings: { commands: { claude: `node '${join(data, 'stand-in.mjs')}'`, codex: `node '${join(data, 'codex-stand-in.mjs')}'` } },
     }),
   )
   return data
@@ -328,6 +380,75 @@ const panes = (...ids) => ({ kind: 'split', id: 'sp', direction: 'row', sizes: i
     await sleep(1000)
     check('each went in once, in order', count(got(), 'One, sent') === 1 && count(got(), 'Two, sent') === 1 && got().indexOf('One, sent') < got().indexOf('Two, sent'), got().slice(0, 600))
     check('and the chat was not started again', count(read(data, 's_chat.starts'), '\n') === 1)
+  } finally {
+    await quit(after)
+  }
+  await until(() => !alive(host))
+  endPid(host)
+}
+
+// --- The same of Codex chats: one no window has taken up, and one shown ---------------------------
+{
+  const chats = [['s_behind', 'Behind'], ['s_shown', 'Shown']]
+  const data = newData(
+    [{ id: 's_agent', vendor: 'claude', title: 'Agent' }, ...chats.map(([id, title]) => ({ id, vendor: 'codex', title, view: 'chat', chatOnly: true }))],
+    panes('s_agent', 's_behind', 's_shown'),
+  )
+  const trusted = { OYAKATA_TRUST_ALL_FOLDERS: '1' }
+  const got = (id) => read(data, `${id}.got`)
+  const send = (to, message) =>
+    fetch(read(data, 's_agent.url').trim(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_agent', cwd: join(data, 'work'), args: ['session', 'send', '--to', to, '--message', message] }) }).then(
+      (r) => r.json(),
+      (e) => ({ ok: false, message: String(e) }),
+    )
+  let host = 0
+  const before = await launch(data, trusted)
+  try {
+    await until(() => read(data, 's_agent.url') !== '' && chats.every(([id]) => read(data, `${id}.starts`) !== ''), 40_000)
+    for (const [i, [id, title]] of chats.entries()) {
+      const box = before.page.locator('.composer textarea').nth(i)
+      await box.fill('A long question, wait for it')
+      await box.press('Enter')
+      await until(() => got(id).includes('A long question'))
+      await until(async () => (await rowText(before.page, title)).includes('Working'))
+    }
+    host = hostOf(data)
+    // Their conversations are saved, to be taken up by.
+    await until(() => chats.every(([id]) => JSON.parse(read(data, 'state.json')).sessions.find((s) => s.id === id)?.vendorSessionId))
+  } finally {
+    await quit(before)
+  }
+  const state = JSON.parse(read(data, 'state.json'))
+  for (const w of state.workbenches) w.layout = panes('s_agent', 's_shown')
+  writeFileSync(join(data, 'state.json'), JSON.stringify(state))
+  const after = await launch(data, { ...trusted, OYAKATA_KEEP_SESSIONS: '' })
+  try {
+    for (const [id, title] of chats) {
+      const name = id === 's_shown' ? 'a Codex chat that is shown' : 'a Codex chat no window shows'
+      check(`${name} goes on with its turn after a restart`, (await until(async () => (await rowText(after.page, title)).includes('Working'))) && hostOf(data) === host, `host ${hostOf(data)}, was ${host}`)
+      // Three at most in a minute from one session.
+      const words = id === 's_shown' ? ['Two, sent meanwhile'] : ['One, sent meanwhile', 'Two, sent meanwhile']
+      const said = []
+      for (const text of words) said.push(await send(title, text))
+      check(`messages sent to ${name} go into that turn`, await until(() => got(id).includes('Two, sent meanwhile'), 40_000), JSON.stringify(said))
+      check('its turn was still going on then', !existsSync(join(data, `${id}.go`)) && (await rowText(after.page, title)).includes('Working'))
+      if (id === 's_shown') {
+        const box = after.page.locator('.composer textarea').last()
+        await box.fill('Join in by hand')
+        await box.press('Enter')
+        check('what is typed in the chat goes into that turn too', await until(() => got(id).includes('into the turn: Join in by hand')), got(id))
+        await box.fill('Please refuse this')
+        await box.press('Enter')
+        await sleep(1500)
+      }
+      writeFileSync(join(data, `${id}.go`), '')
+      check('its turns end', await until(async () => (await rowText(after.page, title)).includes('Done')), await rowText(after.page, title))
+      await sleep(1000)
+      const places = words.map((text) => got(id).indexOf(text))
+      check('each went in once, in order, and into that turn', words.every((text) => count(got(id), text) === 1) && places.every((at, i) => at > (places[i - 1] ?? 0)) && got(id).split('\n').findLastIndex((line) => line.startsWith('turn: ')) === (id === 's_shown' ? got(id).split('\n').findIndex((line) => line.includes('refuse')) : 0), got(id).slice(0, 1200))
+      if (id === 's_shown') check('one the turn refuses starts the next, once', count(got(id), 'Please refuse this') === 1 && got(id).includes('\nturn: Please refuse this'), got(id).slice(0, 1200))
+      check('and the chat was not started again', count(read(data, `${id}.starts`), '\n') === 1)
+    }
   } finally {
     await quit(after)
   }

@@ -1,5 +1,6 @@
 // Whether an agent's program has a newer release than the one installed, for the notice with its
-// Update button (a terminal with `<command> update` typed, never run by the app).
+// Update button (a terminal with `<command> update` typed, or the maker's installer for a program too
+// old to have that; never run by the app).
 //
 // It is asked only when a screen that shows the agent is open (Settings → Agents, the New session
 // page, a session's model menu), never at launch or on a timer. The newest version is read from npm's public registry for
@@ -7,7 +8,7 @@
 // Antigravity's own manifest (agyUpdate.ts). An answer is kept for hours; a failed one for less.
 
 import { net } from 'electron'
-import { newerVersion, npmTagFor, UPDATE_PACKAGES, versionIn, type VendorId } from '@oyakata/core'
+import { newerVersion, npmTagFor, UPDATE_PACKAGES, updateStep, versionIn, type AgentUpdate, type VendorId } from '@oyakata/core'
 import { readFileSync } from 'node:fs'
 import { agentVersion, claudeSettingsFiles } from './agentCheck'
 import { antigravityUpdate } from './agyUpdate'
@@ -58,10 +59,14 @@ function publishedVersion(vendor: VendorId, tag: string): Promise<string | null>
 }
 
 /** The newer release of an agent's program, or null: none, not installed, or not known. */
-export async function agentUpdate(vendor: VendorId, command: string): Promise<string | null> {
-  if (vendor === 'antigravity') return antigravityUpdate(command)
+export async function agentUpdate(vendor: VendorId, command: string): Promise<AgentUpdate | null> {
+  if (vendor === 'antigravity') {
+    const version = await antigravityUpdate(command)
+    return version ? { version, step: 'update' } : null
+  }
   if (!UPDATE_PACKAGES[vendor] || !command) return null
   const installed = await agentVersion(vendor, command, true)
   if (!installed) return null
-  return newerVersion(installed, await publishedVersion(vendor, npmTagFor(vendor, vendor === 'claude' ? claudeChannel() : null)))
+  const version = newerVersion(installed, await publishedVersion(vendor, npmTagFor(vendor, vendor === 'claude' ? claudeChannel() : null)))
+  return version ? { version, step: updateStep(vendor, installed) } : null
 }

@@ -252,6 +252,15 @@ try {
   await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Mark all sessions as read', exact: true }).click()
   check('the shortcut sheet can mark all sessions read too', await until(page, allRead))
   await page.keyboard.press('Escape')
+  const foldAll = async (name) => {
+    await page.getByRole('button', { name: 'Filter and sort' }).click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+  }
+  await foldAll('Collapse all projects')
+  check('with every project folded, the heading shows that a session in it needs the user',
+    (await row('Other work').count()) === 0 && (await page.locator('.project-toggle .wb-badge').count()) === 1, await page.locator('.project-toggle').first().innerHTML())
+  await shot('attention-2-folded.png')
+  await foldAll('Expand all projects')
   await page.keyboard.press(command('Control+Slash'))
   const squeezed = await page.locator('.shortcut-row dt').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().width < el.parentElement.getBoundingClientRect().width * 0.45).map((el) => el.textContent))
   check('no shortcut label is squeezed into a column of single words', squeezed.length === 0, JSON.stringify(squeezed))

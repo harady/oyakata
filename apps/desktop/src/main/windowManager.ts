@@ -526,7 +526,7 @@ export function showNotification(note: AttentionNote): void {
     if (folded) foldState.clicked = sessionId
     else (showing ?? leadWindow())?.webContents.send('notify:clicked', sessionId)
   })
-  void followNotification(notification).then(() => noteAnswer(note.request === true))
+  void followNotification(notification).then((answer) => noteAnswer(note.request === true && answer === 'failed'))
   notification.show()
 }
 

@@ -1,8 +1,17 @@
 diff --git a/lib/windowsConoutConnection.js b/lib/windowsConoutConnection.js
-index 1be15ca061370127d2e24e943067538ab395a566..3927ae1b6678e4f60934be0e4ca7ad9bb7318c77 100644
+index 1be15ca061370127d2e24e943067538ab395a566..60cc370a3b3c08ce369f8eb682b8960d398cf7ac 100644
 --- a/lib/windowsConoutConnection.js
 +++ b/lib/windowsConoutConnection.js
-@@ -62,27 +62,53 @@ var FLUSH_DATA_INTERVAL = 1000;
+@@ -41,7 +41,7 @@ var __generator = (this && this.__generator) || function (thisArg, body) {
+ Object.defineProperty(exports, "__esModule", { value: true });
+ exports.ConoutConnection = void 0;
+ var worker_threads_1 = require("worker_threads");
+-var conout_1 = require("./shared/conout");
++var stream_1 = require("stream");
+ var path_1 = require("path");
+ var eventEmitter2_1 = require("./eventEmitter2");
+ /**
+@@ -62,27 +62,59 @@ var FLUSH_DATA_INTERVAL = 1000;
   * - https://github.com/microsoft/terminal/issues/1810
   * - https://docs.microsoft.com/en-us/windows/console/closepseudoconsole
   */
@@ -11,6 +20,9 @@ index 1be15ca061370127d2e24e943067538ab395a566..3927ae1b6678e4f60934be0e4ca7ad9b
 + * engine of its own (well over 10 MB), and all a worker does is pipe each socket on. Started with
 + * the first terminal and ended with the last. It is told which sockets to take up (`add`) and let
 + * go of (`remove`), and says when each is ready (`{ ready }`).
++ *
++ * What a terminal writes comes as messages (`{ from, data }`, then `{ from, end }`), and each is
++ * told how much of it was read (`{ read, length }`).
 + */
 +var shared = null;
 +function sharedWorker() {
@@ -19,21 +31,21 @@ index 1be15ca061370127d2e24e943067538ab395a566..3927ae1b6678e4f60934be0e4ca7ad9b
 +    }
 +    var scriptPath = __dirname.replace('node_modules.asar', 'node_modules.asar.unpacked');
 +    var worker = new worker_threads_1.Worker(path_1.join(scriptPath, 'worker/conoutSocketWorker.js'));
-+    var state = { worker: worker, users: 0, ready: new Map() };
++    var state = { worker: worker, users: 0, connections: new Map() };
 +    worker.on('message', function (message) {
-+        var fire = message && typeof message === 'object' ? state.ready.get(message.ready) : undefined;
-+        if (!fire) {
-+            console.warn('Unexpected ConoutWorkerMessage', message);
-+            return;
++        // One let go of meanwhile: what was still on its way is for no one.
++        var connection = state.connections.get(message.ready || message.from);
++        if (connection) {
++            connection._onMessage(message);
 +        }
-+        state.ready.delete(message.ready);
-+        fire();
 +    });
 +    // A worker that ends by itself serves no one: the next terminal starts another.
 +    worker.on('exit', function () {
 +        if (shared === state) {
 +            shared = null;
 +        }
++        state.connections.forEach(function (connection) { connection.output.destroy(); });
++        state.connections.clear();
 +    });
 +    worker.on('error', function (err) {
 +        console.warn('Conout worker failed', err);
@@ -42,7 +54,8 @@ index 1be15ca061370127d2e24e943067538ab395a566..3927ae1b6678e4f60934be0e4ca7ad9b
 +    return state;
 +}
  var ConoutConnection = /** @class */ (function () {
-     function ConoutConnection(_conoutPipeName, _useConptyDll) {
+-    function ConoutConnection(_conoutPipeName, _useConptyDll) {
++    function ConoutConnection(_conoutPipeName, _useConptyDll, conoutFD) {
          var _this = this;
          this._conoutPipeName = _conoutPipeName;
          this._useConptyDll = _useConptyDll;
@@ -65,12 +78,57 @@ index 1be15ca061370127d2e24e943067538ab395a566..3927ae1b6678e4f60934be0e4ca7ad9b
 -        });
 +        this._shared = sharedWorker();
 +        this._shared.users++;
-+        this._shared.ready.set(_conoutPipeName, function () { return _this._onReady.fire(); });
-+        this._shared.worker.postMessage({ add: _conoutPipeName });
++        this._unread = 0;
++        /** What the terminal writes. */
++        this.output = new stream_1.Readable({ encoding: 'utf8', read: function () { return _this._tellRead(); } });
++        this._shared.connections.set(_conoutPipeName, this);
++        this._shared.worker.postMessage({ add: _conoutPipeName, fd: conoutFD });
      }
      Object.defineProperty(ConoutConnection.prototype, "onReady", {
          get: function () { return this._onReady.event; },
-@@ -109,9 +135,26 @@ var ConoutConnection = /** @class */ (function () {
+@@ -97,8 +129,39 @@ var ConoutConnection = /** @class */ (function () {
+         // Drain all data from the socket before closing
+         this._drainDataAndClose();
+     };
+-    ConoutConnection.prototype.connectSocket = function (socket) {
+-        socket.connect(conout_1.getWorkerPipeName(this._conoutPipeName));
++    ConoutConnection.prototype._onMessage = function (message) {
++        if (message.ready) {
++            this._onReady.fire();
++        }
++        else if (this.output.destroyed) {
++            return;
++        }
++        else if (message.data) {
++            this._unread += message.data.length;
++            this.output.push(message.data, 'utf8');
++        }
++        else if (message.end) {
++            this.output.push(null);
++        }
++        else {
++            this.output.destroy();
++        }
++    };
++    /** Asked for more, so what came was read: the worker goes on with a terminal it had stopped reading. */
++    ConoutConnection.prototype._tellRead = function () {
++        if (this._unread && !this._removed) {
++            this._shared.worker.postMessage({ read: this._conoutPipeName, length: this._unread });
++            this._unread = 0;
++        }
++    };
++    /**
++     * About to be closed: closing waits, on this thread, until all the terminal wrote was read, so
++     * the worker reads on whether or not this thread does.
++     */
++    ConoutConnection.prototype.readToEnd = function () {
++        if (!this._removed) {
++            this._shared.worker.postMessage({ readToEnd: this._conoutPipeName });
++        }
+     };
+     ConoutConnection.prototype._drainDataAndClose = function () {
+         var _this = this;
+@@ -109,9 +172,27 @@ var ConoutConnection = /** @class */ (function () {
      };
      ConoutConnection.prototype._destroySocket = function () {
          return __awaiter(this, void 0, void 0, function () {
@@ -84,7 +142,8 @@ index 1be15ca061370127d2e24e943067538ab395a566..3927ae1b6678e4f60934be0e4ca7ad9b
 +                        }
 +                        this._removed = true;
 +                        state = this._shared;
-+                        state.ready.delete(this._conoutPipeName);
++                        state.connections.delete(this._conoutPipeName);
++                        this.output.destroy();
 +                        state.users--;
 +                        // The last terminal gone: the worker goes too (it holds an engine of its own).
 +                        if (state.users <= 0) {
@@ -99,10 +158,87 @@ index 1be15ca061370127d2e24e943067538ab395a566..3927ae1b6678e4f60934be0e4ca7ad9b
                          _a.sent();
                          return [2 /*return*/];
 diff --git a/lib/windowsPtyAgent.js b/lib/windowsPtyAgent.js
-index a358ffb177357e177661033c1b092f9c9d0e5f5a..4a031dd522756fd331c0cc5d9429f0943216b20d 100644
+index a358ffb177357e177661033c1b092f9c9d0e5f5a..2468946aded15ec998ba3b4b1378f3803f6aafe0 100644
 --- a/lib/windowsPtyAgent.js
 +++ b/lib/windowsPtyAgent.js
-@@ -181,15 +181,21 @@ var WindowsPtyAgent = /** @class */ (function () {
+@@ -55,7 +55,7 @@ var WindowsPtyAgent = /** @class */ (function () {
+         // Open pty session.
+         var term;
+         if (this._useConpty) {
+-            term = this._ptyNative.startProcess(file, cols, rows, debug, this._generatePipeName(), conptyInheritCursor, this._useConptyDll);
++            term = this._startOwned(file, cols, rows, debug, conptyInheritCursor);
+         }
+         else {
+             term = this._ptyNative.startProcess(file, commandLine, env, cwd, cols, rows, debug);
+@@ -67,18 +67,13 @@ var WindowsPtyAgent = /** @class */ (function () {
+         // Generated incremental number that has no real purpose besides  using it
+         // as a terminal id.
+         this._pty = term.pty;
+-        // Create terminal pipe IPC channel and forward to a local unix socket.
+-        this._outSocket = new net_1.Socket();
+-        this._outSocket.setEncoding('utf8');
+         // The conout socket must be ready out on another thread to avoid deadlocks
+-        this._conoutSocketWorker = new windowsConoutConnection_1.ConoutConnection(term.conout, this._useConptyDll);
++        this._conoutSocketWorker = new windowsConoutConnection_1.ConoutConnection(term.conout, this._useConptyDll, term.conoutFD);
++        this._outSocket = this._conoutSocketWorker.output;
+         this._conoutSocketWorker.onReady(function () {
+-            _this._conoutSocketWorker.connectSocket(_this._outSocket);
+-        });
+-        this._outSocket.on('connect', function () {
+             _this._outSocket.emit('ready_datapipe');
+         });
+-        var inSocketFD = fs.openSync(term.conin, 'w');
++        var inSocketFD = term.coninFD === undefined ? fs.openSync(term.conin, 'w') : term.coninFD;
+         this._inSocket = new net_1.Socket({
+             fd: inSocketFD,
+             readable: false,
+@@ -90,6 +85,30 @@ var WindowsPtyAgent = /** @class */ (function () {
+             this._innerPid = connect.pid;
+         }
+     }
++    /**
++     * A pseudoconsole both of whose pipes this process has opened, which it does before any program
++     * is started: where one does not open, that pseudoconsole is closed with nothing run in it, and
++     * another is made.
++     */
++    WindowsPtyAgent.prototype._startOwned = function (file, cols, rows, debug, conptyInheritCursor) {
++        for (var tries = 1;; tries++) {
++            var term = this._ptyNative.startProcess(file, cols, rows, debug, this._generatePipeName(), conptyInheritCursor, this._useConptyDll);
++            try {
++                term.conoutFD = fs.openSync(term.conout, 'r');
++                term.coninFD = fs.openSync(term.conin, 'w');
++                return term;
++            }
++            catch (err) {
++                if (term.conoutFD !== undefined) {
++                    fs.closeSync(term.conoutFD);
++                }
++                this._ptyNative.kill(term.pty, this._useConptyDll);
++                if (tries >= 5) {
++                    throw err;
++                }
++            }
++        }
++    };
+     Object.defineProperty(WindowsPtyAgent.prototype, "inSocket", {
+         get: function () { return this._inSocket; },
+         enumerable: false,
+@@ -147,12 +166,14 @@ var WindowsPtyAgent = /** @class */ (function () {
+                         }
+                     });
+                 });
++                this._conoutSocketWorker.readToEnd();
+                 this._ptyNative.kill(this._pty, this._useConptyDll);
+                 this._conoutSocketWorker.dispose();
+             }
+             else {
+                 // Close the input write handle to signal the end of session.
+                 this._inSocket.destroy();
++                this._conoutSocketWorker.readToEnd();
+                 this._ptyNative.kill(this._pty, this._useConptyDll);
+                 this._outSocket.on('data', function () {
+                     _this._conoutSocketWorker.dispose();
+@@ -181,15 +202,21 @@ var WindowsPtyAgent = /** @class */ (function () {
      WindowsPtyAgent.prototype._getConsoleProcessList = function () {
          var _this = this;
          return new Promise(function (resolve) {
@@ -127,7 +263,7 @@ index a358ffb177357e177661033c1b092f9c9d0e5f5a..4a031dd522756fd331c0cc5d9429f094
              }, 5000);
          });
      };
-@@ -243,6 +249,11 @@ var WindowsPtyAgent = /** @class */ (function () {
+@@ -243,6 +270,11 @@ var WindowsPtyAgent = /** @class */ (function () {
          this._inSocket.readable = false;
          this._outSocket.readable = false;
          this._outSocket.destroy();
@@ -140,13 +276,14 @@ index a358ffb177357e177661033c1b092f9c9d0e5f5a..4a031dd522756fd331c0cc5d9429f094
      return WindowsPtyAgent;
  }());
 diff --git a/lib/worker/conoutSocketWorker.js b/lib/worker/conoutSocketWorker.js
-index 0451e2c6b36df6c94a474efdce7d42c2ef2c9388..e392541b73fd5643ee30d31db80dbbe93cb95b1c 100644
+index 0451e2c6b36df6c94a474efdce7d42c2ef2c9388..8ca4f10be7078946b640f6703346f6f83896da32 100644
 --- a/lib/worker/conoutSocketWorker.js
 +++ b/lib/worker/conoutSocketWorker.js
-@@ -6,17 +6,56 @@ Object.defineProperty(exports, "__esModule", { value: true });
+@@ -5,18 +5,75 @@
+ Object.defineProperty(exports, "__esModule", { value: true });
  var worker_threads_1 = require("worker_threads");
  var net_1 = require("net");
- var conout_1 = require("../shared/conout");
+-var conout_1 = require("../shared/conout");
 -var conoutPipeName = worker_threads_1.workerData.conoutPipeName;
 -var conoutSocket = new net_1.Socket();
 -conoutSocket.setEncoding('utf8');
@@ -154,58 +291,77 @@ index 0451e2c6b36df6c94a474efdce7d42c2ef2c9388..e392541b73fd5643ee30d31db80dbbe9
 -    var server = net_1.createServer(function (workerSocket) {
 -        conoutSocket.pipe(workerSocket);
 +/**
-+ * Pipes every terminal's conout socket on to the socket the main thread reads, on this one
++ * Reads every terminal's conout socket and hands what it reads to the main thread, on this one
 + * thread for all of them (see sharedWorker in windowsConoutConnection.js). Each is taken up when
 + * the main thread says `add`, and let go of on `remove`. A socket that fails ends only its own
 + * terminal's connection, never the worker the others share.
 + */
 +var connections = new Map();
++/** Characters of one terminal sent and not read yet, past which it is not read from for now. */
++var MOST_UNREAD = 256 * 1024;
 +function remove(pipeName) {
 +    var c = connections.get(pipeName);
-+    if (!c) {
-+        return;
-+    }
-+    connections.delete(pipeName);
-+    c.conoutSocket.destroy();
-+    c.sockets.forEach(function (s) { s.destroy(); });
-+    if (c.server) {
-+        c.server.close();
++    if (c) {
++        connections.delete(pipeName);
++        c.socket.destroy();
 +    }
 +}
-+function add(pipeName) {
++/** Takes up a terminal by the end of its pipe opened already (`fd`), or else by the pipe's name. */
++function add(pipeName, fd) {
 +    remove(pipeName);
-+    var c = { conoutSocket: new net_1.Socket(), server: null, sockets: new Set() };
++    var c = { socket: fd === undefined ? new net_1.Socket() : new net_1.Socket({ fd: fd, readable: true, writable: false }), unread: 0, most: MOST_UNREAD };
 +    connections.set(pipeName, c);
-+    c.conoutSocket.setEncoding('utf8');
-+    c.conoutSocket.on('error', function () { remove(pipeName); });
-+    c.conoutSocket.connect(pipeName, function () {
-+        if (connections.get(pipeName) !== c) {
-+            c.conoutSocket.destroy();
-+            return;
++    var say = function (message) {
++        if (connections.get(pipeName) === c) {
++            worker_threads_1.parentPort.postMessage(message);
 +        }
-+        c.server = net_1.createServer(function (workerSocket) {
-+            c.sockets.add(workerSocket);
-+            workerSocket.on('error', function () { });
-+            workerSocket.on('close', function () { c.sockets.delete(workerSocket); });
-+            c.conoutSocket.pipe(workerSocket);
-+        });
-+        c.server.on('error', function () { remove(pipeName); });
-+        c.server.listen(conout_1.getWorkerPipeName(pipeName));
-+        worker_threads_1.parentPort.postMessage({ ready: pipeName });
++    };
++    c.socket.setEncoding('utf8');
++    c.socket.on('error', function () {
++        say({ from: pipeName, failed: true });
++        remove(pipeName);
      });
 -    server.listen(conout_1.getWorkerPipeName(conoutPipeName));
 -    if (!worker_threads_1.parentPort) {
 -        throw new Error('worker_threads parentPort is null');
++    c.socket.on('data', function (data) {
++        say({ from: pipeName, data: data });
++        c.unread += data.length;
++        if (c.unread > c.most) {
++            c.socket.pause();
++        }
++    });
++    c.socket.on('end', function () { say({ from: pipeName, end: true }); });
++    if (fd === undefined) {
++        c.socket.connect(pipeName, function () { say({ ready: pipeName }); });
++    }
++    else {
++        say({ ready: pipeName });
++    }
++}
++function readMore(c) {
++    if (c && c.unread <= c.most && c.socket.isPaused()) {
++        c.socket.resume();
++    }
 +}
 +if (!worker_threads_1.parentPort) {
 +    throw new Error('worker_threads parentPort is null');
 +}
 +worker_threads_1.parentPort.on('message', function (message) {
-+    if (message && typeof message.add === 'string') {
-+        add(message.add);
++    var c = connections.get(message.read || message.readToEnd);
++    if (typeof message.add === 'string') {
++        add(message.add, message.fd);
 +    }
-+    else if (message && typeof message.remove === 'string') {
++    else if (typeof message.remove === 'string') {
 +        remove(message.remove);
++    }
++    else if (c && message.read) {
++        c.unread -= message.length;
++        readMore(c);
++    }
++    else if (c) {
++        c.most = Infinity;
++        readMore(c);
      }
 -    worker_threads_1.parentPort.postMessage(1 /* READY */);
  });
