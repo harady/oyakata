@@ -158,6 +158,7 @@ export const git: Readonly<Record<string, string>> = {
   'Enable auto-merge': '自動マージを有効にする',
   'Turn off auto-merge': '自動マージを取り消す',
   'With auto-merge, GitHub merges it by itself once they allow.': '自動マージにすると、そろった時点で GitHub が自分でマージします。',
+  'Commits pushed after this are merged with it.': 'このあと push されたコミットも、いっしょにマージされます。',
   'Auto-merge is on: GitHub will merge it ({method}) once its checks and reviews allow.': '自動マージが有効です。チェックとレビューがそろうと、GitHub がマージします（{method}）。',
   'Turned on by @{login}.': '@{login} が有効にしました。',
   'This will turn on auto-merge on GitHub as @{login} using gh. The branch is kept.': 'gh を使い、GitHub に @{login} として自動マージを有効にします。ブランチは残ります。',

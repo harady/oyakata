@@ -30,6 +30,7 @@ import { isLocalPath } from './pathChecks'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
 import { phoneCommit } from './phoneCommit'
+import { phonePull, phonePullAct } from './phonePull'
 import { changesElsewhere, fileElsewhere, folderElsewhere, isElsewhere } from './phoneElsewhere'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { writeFoundTerminal, type RecentOutput } from './sessionHost'
@@ -323,6 +324,14 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       prComment: async (sessionId, asked) => {
         const session = sessionById(sessionId)
         return session && !session.archived && !session.draft ? phoneComment(session.cwd, session.worktree, asked) : { ok: false, error: 'There is no such pull request.' }
+      },
+      pull: async (sessionId, number) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phonePull(session.cwd, session.worktree, number) : { error: 'There is no such pull request.' }
+      },
+      pullAct: async (sessionId, asked) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phonePullAct(session.cwd, session.worktree, asked) : { ok: false, why: 'refused', error: 'There is no such pull request.' }
       },
       commit: async (sessionId, message, stamp) => {
         const session = sessionById(sessionId)

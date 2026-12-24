@@ -1,5 +1,5 @@
 // Writing on a pull request from the phone's page: a comment on it, or a reply under a comment on its
-// lines. Nothing else is done to it from here (no approval, no merge). What is written is kept on the
+// lines. Merging it has a screen of its own (phonePull.tsx). What is written is kept on the
 // phone until it is known to be on GitHub, so a lost connection or a closed page loses none of it.
 
 import { useId, useState } from 'react'
