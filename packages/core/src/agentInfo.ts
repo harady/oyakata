@@ -64,15 +64,17 @@ function usage(used: number | undefined, size: number | undefined, percent?: num
 }
 
 /**
- * About where Claude Code compacts on its own, in tokens, worked out from the share it reports: that
- * share is of this point, not of the full window. Undefined when it is not known: the share is a
- * whole number, too coarse while low, says nothing once at its end, and just after a compaction is
+ * About the count Claude Code compacts on its own before reaching, worked out from the share it reports: that
+ * share is of this point, not of the full window. The share is a whole number, so it fits a range of
+ * points: the roundest of them is given. Undefined when it is not known: the share is too coarse while low, says nothing once at its end, and just after a compaction is
  * the app's own count; and when it comes to about the full window, there is no earlier point to tell.
  */
 export function claudeAutoCompactAt({ used, size, percent, compacted }: ContextUsage): number | undefined {
   if (compacted || percent < 20 || percent >= 100) return undefined
-  const at = Math.round(used / percent / 100) * 10_000
-  return at > 0 && at < size * 0.95 ? at : undefined
+  const most = used / (percent - 0.5) * 100
+  const least = used / (percent + 0.5) * 100
+  const at = [100_000, 50_000, 10_000, 1000].map((step) => Math.floor(most / step) * step).find((n) => n >= least)
+  return at && at < size * 0.95 ? at : undefined
 }
 
 /** Reads Claude Code's status line input. Null when it is not one. */

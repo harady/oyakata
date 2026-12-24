@@ -84,7 +84,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - To let a session that has started work in one more folder, choose **＋ → Add working folder…** in its chat. You are asked to trust the folder, and it stays with that session, not with the project; a fork of the session, its copy in a terminal and a hand-off from it get it too. Take it away from the list of folders at the lower left of the pane. A Claude Code chat without a terminal gets it at once; Codex, and agents that say they take more folders, are started again once the turn has ended and resume the conversation. A Claude Code terminal is given `/add-dir` instead, and Grok Build's chat cannot take one.
 - The context ring shows how much of the context window is in use. In Claude Code and Codex you can also compact the conversation from its menu.
 - Open the ring in a Claude Code chat without a terminal to see what takes up space. In Claude Code with a terminal, **See what fills it** runs `/context`, whose report shows in the chat too. The report stays in the conversation, so it takes up some of the context.
-- The ring counts against the full context window. When Claude Code with a terminal compacts on its own before that, the ring's menu says at about how many tokens.
+- The ring counts against the full context window. When Claude Code with a terminal compacts on its own before that, the ring's menu says before about how many tokens.
 - In a Grok Build chat, choose Plan mode to have the agent propose changes without making them.
 - In Grok Build and Antigravity chats, unrecognized slash commands stay in the box for you to edit.
 

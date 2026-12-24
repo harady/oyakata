@@ -20,6 +20,8 @@ test('where Claude Code compacts on its own is worked out from the share it repo
   const at = (used: number, size: number, percent: number, more = {}) => claudeAutoCompactAt({ used, size, percent, ...more })
   assert.equal(at(312_000, 1_000_000, 78), 400_000)
   assert.equal(at(80_400, 1_000_000, 20), 400_000)
+  assert.equal(at(97_700, 1_000_000, 24), 400_000)
+  assert.equal(at(300_000, 1_000_000, 67), 450_000)
   // The share is of the full window: nothing earlier to tell.
   assert.equal(at(312_000, 1_000_000, 31), undefined)
   assert.equal(at(100_000, 200_000, 50), undefined)

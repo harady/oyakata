@@ -558,7 +558,7 @@ function ContextChip(props: { session: Session; status: SessionStatus; context?:
   const count = (
     <p className="menu-note">
       {context ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
-      {compactsAt !== undefined && <span className="context-compacts-at">{t('Compacts on its own at about {size}', { size: tokenCount(compactsAt) })}</span>}
+      {compactsAt !== undefined && <span className="context-compacts-at">{t('Compacts on its own before about {size}', { size: tokenCount(compactsAt) })}</span>}
     </p>
   )
   return (

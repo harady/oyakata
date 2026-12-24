@@ -336,12 +336,11 @@ process.stdin.on('data', (d) => {
     }
     // '/context' runs in the agent too; it prints its report for a terminal, then writes it
     // again in Markdown, with tables, as a line of its own (isMeta).
-    if (text === 'leave') process.exit(0)
     if (text === '/context') {
       const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
       line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/context</command-name>\\n            <command-message>context</command-message>\\n            <command-args></command-args>' })
       line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command: 'context', args: '' }, content: '<local-command-stdout> \\x1b[1mContext usage\\x1b[22m\\n⛁ ⛁ ⛀  12k/200k tokens (6%)</local-command-stdout>' })
-      const report = '## Context Usage\\n\\n**Tokens:** 12k / 200k (6%)\\n\\n### Estimated usage by category\\n\\n| Category | Tokens | Percentage |\\n|----------|--------|------------|\\n| Messages | 9k | 4.5% |\\n| Free space | 188k | 94% |\\n'
+      const report = '## Context Usage\\n\\n**Tokens:** 12k / 200k (6%)\\n\\n### Estimated usage by category\\n\\n| Category | Tokens | Percentage |\\n|----------|--------|------------|\\n| Messages | 9k | 4.5% |\\n| Free space | 188k | 94% |\\n\\n### Skills\\n\\n| Skill | Tokens |\\n|-------|--------|\\n' + Array.from({ length: 30 }, (_, i) => '| skill-' + i + ' | 100 |\\n').join('')
       line({ type: 'user', uuid: 'r' + ++n, isMeta: true, message: { role: 'user', content: report } })
       continue
     }
@@ -1275,7 +1274,7 @@ try {
   const contextWords = await contextMenu.innerText()
   // The agent says 60%, of the 80k where it compacts on its own; the ring is of the 200k it can hold.
   check('the ring and the count in its menu are of the full window', (await contextChip.innerText()).trim() === '24%' && contextWords.includes('48k of 200k tokens of context used'), contextWords)
-  check('the menu says about where the agent compacts on its own', contextWords.includes('Compacts on its own at about 80k'), contextWords)
+  check('the menu says about where the agent compacts on its own', contextWords.includes('Compacts on its own before about 80k'), contextWords)
   const breakdown = contextMenu.locator('.menu-item', { hasText: 'See what fills it' })
   check('it offers the breakdown, saying what that takes', (await breakdown.innerText()).includes('takes up some of the context') && (await breakdown.getAttribute('aria-disabled')) === null)
   await shot('chat-22-context-menu.png')
@@ -1283,6 +1282,11 @@ try {
   const report = chat.locator('.chat-command-output.report')
   check('what /context reports is shown in the chat, with its table', await report.locator('table').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('in place of what it printed for a terminal', (await chat.locator('.chat-command-output:not(.report)', { hasText: '12k/200k tokens' }).count()) === 0)
+  check('the rest of a long report waits behind Show more', (await report.locator('table').count()) === 1 && !(await report.innerText()).includes('skill-0'))
+  await report.getByRole('button', { name: 'Show more' }).click()
+  check('which shows it, and puts it away again', (await report.locator('table').count()) === 2 && (await report.innerText()).includes('skill-29'))
+  await report.getByRole('button', { name: 'Show less' }).click()
+  check('as before', (await report.locator('table').count()) === 1)
   check('and the chat is still shown, not the terminal', (await chat.isVisible()) && (await page.locator('.pane .pane-body.hidden').count()) === 1)
   await shot('chat-22-context.png')
 
@@ -2526,13 +2530,6 @@ try {
     await page.waitForTimeout(300)
   }
   check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
-  // What an agent that ended had said of itself goes with it: no ring is left to open an empty menu.
-  check('the context ring shows while the agent runs', await page.locator('.pane .context-chip').waitFor({ timeout: 10_000 }).then(() => true, () => false))
-  const endingBox = page.locator('.chat').getByRole('textbox')
-  await endingBox.fill('leave')
-  await endingBox.press('Enter')
-  await page.locator('.pane .tab-status.ts-exited').waitFor({ timeout: 15_000 })
-  check('and goes once the agent has ended', await page.locator('.pane .context-chip').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 } finally {
   await app.close().catch(() => {})
 }

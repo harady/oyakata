@@ -163,7 +163,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'See what fills it': '中身の内訳を表示',
   'Its report stays in the conversation and takes up some of the context': '結果は会話に残り、その分コンテキストを使います',
   'Available when this turn ends': 'このターンが終わると使えます',
-  'Compacts on its own at about {size}': '自動圧縮：約 {size}',
+  'Compacts on its own before about {size}': '自動圧縮：約 {size} の手前',
   'Compact conversation': '会話を圧縮',
   'Loaded on demand. Not included in usage.': '必要時に読み込まれます。使用量には含まれません。',
   'Filter folders': 'フォルダーを絞り込む',

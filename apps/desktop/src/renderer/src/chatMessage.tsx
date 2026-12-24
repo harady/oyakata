@@ -1,7 +1,7 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { chatInput, parseHandoff, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
+import { chatInput, contextReportStart, parseHandoff, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
 import { ChatFindTarget, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { compactNumber } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
@@ -280,6 +280,21 @@ function ClearedLine() {
   )
 }
 
+/** A command's report, in Markdown. Of a long one its `start` is shown until it is opened. */
+function ReportRow(props: { text: string; start: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="chat-command-output report">
+      <MessageText text={open ? props.text : props.start} />
+      {props.start !== props.text && (
+        <button className="mini chat-plan-more" onClick={() => setOpen(!open)}>
+          {open ? t('Show less') : t('Show more')}
+        </button>
+      )}
+    </div>
+  )
+}
+
 export function ChatMessage(props: { item: ChatItem }) {
   const { item } = props
   const sentNow = useContext(SentNow)
@@ -345,11 +360,7 @@ export function ChatMessage(props: { item: ChatItem }) {
     case 'command-output':
       // A report written in Markdown (what /context reports, with tables) is drawn as such.
       if (item.markdown) {
-        return (
-          <div className="chat-command-output report">
-            <MessageText text={item.text} />
-          </div>
-        )
+        return <ReportRow text={item.text} start={item.command === 'context' ? contextReportStart(item.text) : item.text} />
       }
       // Printed by a command such as /rename, in columns at times, so kept in a fixed-width face.
       return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.isError ? standIn(item.text, t) : item.text}</pre>
