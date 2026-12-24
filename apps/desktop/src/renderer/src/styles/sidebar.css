@@ -168,29 +168,41 @@
 
 .status { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .st-icon { font-size: 10px; line-height: 1; }
-/* In a row, the session's name is what stays. The words of its status are cut before it is, and as the
-   row narrows these go, all of them still in the tooltips: with a pull request, the workbenches' dots and
-   its number; then the words of the status, down to its mark; last, what the marks left say too. */
+/* In a row, the session's name is what stays. The words of its status are there whole or not at all, only
+   its mark, never cut: --beside is what the rest of the row takes, --name what the name keeps at least
+   (less of it when the session needs the person, whose words go last). What gives way stays in the
+   tooltips and for screen readers. */
 .session { container-type: inline-size; }
-.session .status { flex: 0 1 auto; min-width: 24px; position: relative; }
-.st-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.session .st-gone { display: block; overflow: hidden; text-overflow: ellipsis; }
-@container (max-width: 240px) {
+.s-line { --name: 52px; --beside: calc(26px + var(--machine, 0px) + var(--pr, 0px) + var(--pr-more, 0px) + var(--checks, 0px) + var(--pinned, 0px) + var(--dots, 0px)); }
+.s-line:has(.s-machine) { --machine: 36px; }
+.s-line:has(.s-pr) { --pr: 17px; }
+.s-line:has(.s-pr:not(:has(.s-pr-number)), .pr-review, .pr-auto-merge) { --pr-more: 22px; }
+.s-line:has(.s-checks) { --checks: 23px; }
+.s-line:has(.s-pin) { --pinned: 17px; }
+.s-line:has(.wb-dots) { --dots: 14px; }
+.s-line .wb-dots { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.s-line .status:has(.st-word) {
+  flex: none; overflow: clip; overflow-clip-margin: content-box;
+  width: calc-size(max-content, max(24px, min(size, (100cqw - var(--beside) - var(--name) - size) * 9999)));
+}
+.s-line .status:has(.st-word) > * { flex: none; }
+.s-line .st-icon { min-width: 10px; text-align: center; }
+.s-line .s-title { min-width: var(--name); }
+.s-line:has(.st-needs-approval) { --name: 34px; }
+.session .st-gone { flex: 0 1 auto; display: block; overflow: hidden; text-overflow: ellipsis; }
+/* With a pull request, its number and the workbenches' dots go first. */
+@container (max-width: 280px) {
+  .s-line:has(.s-pr) { --dots: 0px; }
   .s-line:has(.s-pr) .wb-dots { display: none; }
   .s-line .s-pr { position: relative; }
   .s-line .s-pr-number { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
-@container (max-width: 170px) {
-  .s-line:has(.s-pr) .status:has(.st-word) { min-width: 0; flex-shrink: 0; padding: 0 3px; gap: 0; }
-  .s-line:has(.s-pr) .st-word { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
-}
 @container (max-width: 140px) {
   .s-line { gap: 4px; }
+  .s-line:has(.wb-dots) { --dots: 0px; }
   .s-line .s-title { min-width: 40px; }
   .s-line .wb-dots { display: none; }
   .s-line .s-checks { margin-left: 0; }
-  .s-line .status:has(.st-word) { min-width: 0; flex-shrink: 0; padding: 0 3px; gap: 0; }
-  .s-line .st-word { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
 }
 @container (max-width: 110px) {
   .s-line .s-title { min-width: 24px; }

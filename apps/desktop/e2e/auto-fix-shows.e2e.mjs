@@ -114,29 +114,33 @@ try {
 
   // As the sidebar narrows, the session's name is what stays, whatever the words of its status are.
   await row.locator('.s-checks').waitFor({ timeout: 20_000 })
-  const word = await row.locator('.st-word').textContent()
-  for (const [width, least] of [[180, 40], [200, 52], [240, 52], [320, 52]]) {
-    const found = await row.evaluate((e, width) => {
-      document.querySelector('.body').style.gridTemplateColumns = `${width}px 1fr`
-      return ['Needs approval', 'Done'].map((status) => {
-        e.querySelector('.st-word').textContent = status
-        const wide = (q) => e.querySelector(q)?.getBoundingClientRect().width ?? 0
-        return { title: wide('.s-title'), over: e.scrollWidth - e.clientWidth, number: wide('.s-pr-number') > 1, mark: wide('.st-icon') > 0 }
+  const ended = (status, end) => app.evaluate(({ BrowserWindow }, args) => BrowserWindow.getAllWindows()[0].webContents.send('agent:status', ...args), ['s_more', status, 'hooks', false, end])
+  const STATUSES = { 'Needs you': ['needs-approval'], 'In background': ['background'], 'Limit reached': ['waiting', 'limit'], Done: ['waiting'] }
+  for (const [width, least] of [[180, 34], [200, 34], [240, 34], [280, 52], [360, 52]]) {
+    await page.evaluate((width) => { document.querySelector('.body').style.gridTemplateColumns = `${width}px 1fr` }, width)
+    const found = {}
+    for (const [words, as] of Object.entries(STATUSES)) {
+      await ended(...as)
+      await until(async () => (await row.locator('.st-word').textContent()) === words)
+      found[words] = await row.evaluate((e) => {
+        const box = (q) => e.querySelector(q)?.getBoundingClientRect()
+        const [status, word] = [box('.status'), box('.st-word')]
+        const end = status.right - 7
+        return { title: box('.s-title').width, over: e.scrollWidth - e.clientWidth, number: box('.s-pr-number').width > 1, words: word.right <= end + 0.6 ? 'whole' : word.left >= end ? 'gone' : 'cut' }
       })
-    }, width)
-    check(`in a sidebar of ${width}px the name stays, and all of the row is within it`, found.every((f) => f.title >= least && f.over <= 0 && f.mark), JSON.stringify(found))
-    check(`and the pull request's number ${width < 300 ? 'gives way' : 'is there'}`, found.every((f) => f.number === width >= 300), JSON.stringify(found))
-    if (width !== 200) await captureWindow(app, join(shotsDir, `auto-fix-shows-row-${width}.png`))
+    }
+    const all = Object.values(found)
+    check(`in a sidebar of ${width}px the name stays, and all of the row is within it`, all.every((f) => f.title >= least && f.over <= 0), JSON.stringify(found))
+    check('the words of its status are there whole or not at all, those that ask for the person the longest', all.every((f) => f.words !== 'cut') && (width < 240 || found['Needs you'].words === 'whole') && (width < 360 || all.every((f) => f.words === 'whole')), JSON.stringify(found))
+    check(`the pull request's number ${width < 340 ? 'gives way' : 'is there'}`, all.every((f) => f.number === width >= 340), JSON.stringify(found))
   }
+  check('words left out are in the tooltip', (await row.locator('.status').getAttribute('title')) === 'Done')
   await page.evaluate(() => { document.querySelector('.body').style.gridTemplateColumns = '180px 1fr' })
   await row.locator('.s-checks').click()
   const [mark, list] = [await row.locator('.s-checks').boundingBox(), await page.getByRole('dialog').boundingBox()]
   check('the list of the checks still opens under their mark', Math.abs(list.x - mark.x) < 1 && Math.abs(list.y - mark.y - mark.height - 4) < 1, JSON.stringify([mark, list]))
   await page.keyboard.press('Escape')
-  await row.evaluate((e, word) => {
-    e.querySelector('.st-word').textContent = word
-    document.querySelector('.body').style.gridTemplateColumns = '320px 1fr'
-  }, word)
+  await page.evaluate(() => { document.querySelector('.body').style.gridTemplateColumns = '360px 1fr' })
 
   const toggle = async () => {
     await row.click({ button: 'right' })

@@ -779,9 +779,11 @@ function SidebarLists(props: {
                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
               }}
             >
-              <AgentMark vendor={s.vendor} size={14} />
-              <span className="s-title">{s.title}</span>
-              <StatusBadge status={statusOf(s.id)} session={s.id} short />
+              <span className="s-line">
+                <AgentMark vendor={s.vendor} size={14} />
+                <span className="s-title">{s.title}</span>
+                <StatusBadge status={statusOf(s.id)} session={s.id} short />
+              </span>
             </button>
           </li>
         ))}
