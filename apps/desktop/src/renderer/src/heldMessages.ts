@@ -1,23 +1,18 @@
 // Messages kept by the app while an agent works. They can be edited, moved or cancelled
 // until the turn ends, when they are handed over
 // (or at once, on Send now). Kept outside the chat view, which is not on the page while another tab
-// of the pane or the terminal is shown.
+// of the pane or the terminal is shown, and with the main process too (see main/queuedMessages.ts),
+// so they outlive this page.
 
 import { useSyncExternalStore } from 'react'
-import type { ChatAttachment, SessionStatus } from '@oyakata/core'
+import type { SessionStatus } from '@oyakata/core'
+import type { LeftQueue, QueuedMessage, QueuePause } from '../../shared/api'
 import { chatTerminal } from './chatTerminal.ts'
 import { createListeners } from './listeners.ts'
 import type { QueuedMessageChange } from './queuedMessageRows'
 
-export interface HeldMessage {
+export interface HeldMessage extends QueuedMessage {
   id: number
-  text: string
-  vendor: string
-  /**
-   * Files sent with it, as copies the agent can still read when it is handed over. Kept with the
-   * message, so one with files waits its turn too: going at once, it went before those typed first.
-   */
-  attachments?: readonly ChatAttachment[]
 }
 
 const NONE: readonly HeldMessage[] = []
@@ -25,7 +20,7 @@ const all = new Map<string, readonly HeldMessage[]>()
 const listeners = createListeners()
 // A status change and the result that explains it can arrive separately. Remember the
 // outcome outside the chat as well: an inactive tab releases from a status listener.
-const paused = new Map<string, 'pending' | 'failed'>()
+const paused = new Map<string, 'pending' | QueuePause>()
 
 export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | undefined): boolean {
   if (paused.get(sessionId) === state) return false
@@ -36,12 +31,19 @@ export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | 
     byHandUntil.delete(sessionId)
     afterFirst.delete(sessionId)
   }
+  if (heldOf(sessionId).length) keepBeside(sessionId)
   listeners.tell()
   return true
 }
 
-export function useQueuePaused(sessionId: string): boolean {
-  return useSyncExternalStore(listeners.subscribe, () => paused.get(sessionId) === 'failed')
+/** Why the messages kept for a session are not handed over by themselves; null when they are. */
+export function queuePause(sessionId: string): QueuePause | null {
+  const why = paused.get(sessionId)
+  return why === 'failed' || why === 'closed' ? why : null
+}
+
+export function useQueuePaused(sessionId: string): QueuePause | null {
+  return useSyncExternalStore(listeners.subscribe, () => queuePause(sessionId))
 }
 
 let nextId = 1
@@ -53,11 +55,69 @@ export function heldOf(sessionId: string): readonly HeldMessage[] {
 function setHeld(sessionId: string, list: readonly HeldMessage[]): void {
   if (list.length) all.set(sessionId, list)
   else all.delete(sessionId)
+  keepBeside(sessionId)
   listeners.tell()
 }
 
+// ---- What outlives this page -------------------------------------------------------------------
+
+/** Where the messages are kept beside this page, and what a page before it left there is taken from. */
+export interface QueueKeeper {
+  keep: (sessionId: string, messages: readonly QueuedMessage[], pause?: QueuePause) => void
+  take: (sessionIds: string[], anew: boolean) => Promise<Record<string, LeftQueue>>
+}
+let keeper: QueueKeeper = { keep: () => {}, take: async () => ({}) }
+let tookBefore = false
+/** Sessions that ran on while the app was closed: what was kept for them goes as their turn ends. */
+const ranOn = new Set<string>()
+
+function keepBeside(sessionId: string): void {
+  keeper.keep(sessionId, heldOf(sessionId).map(({ id: _id, ...message }) => message), queuePause(sessionId) ?? undefined)
+}
+
+export function setQueueKeeper(to: QueueKeeper): void {
+  keeper = to
+  tookBefore = false
+}
+
+/**
+ * This window looks after these sessions now: what pages now gone kept for them is kept here. After
+ * the app was closed it waits for the person, unless the session ran on or works again: an agent that
+ * was only started again would else be sent, unasked, words written for a turn long over.
+ */
+export async function takeLeftQueues(sessionIds: readonly string[]): Promise<void> {
+  const anew = !tookBefore
+  tookBefore = true
+  if (!sessionIds.length && !anew) return
+  const left = await keeper.take([...sessionIds], anew).catch(() => ({}) as Record<string, LeftQueue>)
+  for (const [id, { messages, pause }] of Object.entries(left)) {
+    const status = chatTerminal().statusOf(id)
+    if (pause && status !== 'working' && !(pause === 'closed' && ranOn.has(id))) paused.set(id, pause)
+    setHeld(id, [...messages.map((m) => ({ ...m, id: nextId++ })), ...heldOf(id)])
+    releaseEnded(id, status)
+  }
+}
+
+/** The session was found running as this window took it up: nothing kept for it waits for the person. */
+export function queueRanOn(sessionId: string): void {
+  ranOn.add(sessionId)
+  if (paused.get(sessionId) !== 'closed') return
+  noteQueueState(sessionId, undefined)
+  releaseEnded(sessionId, chatTerminal().statusOf(sessionId))
+}
+
+/** Hands over what is kept when the turn is known to have ended meanwhile. One only said to run may be in it still. */
+function releaseEnded(sessionId: string, status: SessionStatus): void {
+  if (status !== 'running') releaseHeld(sessionId, status)
+}
+
+/** Whether messages kept here go by themselves as a turn ends, which takes this page. */
+export function anyQueueGoing(): boolean {
+  return [...all.keys()].some((id) => !queuePause(id))
+}
+
 /** Keeps a message back, after those already kept. */
-export function holdMessage(sessionId: string, text: string, vendor: string, attachments: readonly ChatAttachment[] = []): void {
+export function holdMessage(sessionId: string, text: string, vendor: string, attachments: QueuedMessage['attachments'] = []): void {
   setHeld(sessionId, [...heldOf(sessionId), { id: nextId++, text, vendor, ...(attachments.length ? { attachments } : {}) }])
 }
 
@@ -130,7 +190,8 @@ const AFTER_FIRST_MS = 30_000
 export function noteWorking(sessionId: string, working: boolean): void {
   // A failure belongs to one turn. The next can end with Esc alone, without a Stop hook.
   // Keep a pending stream result until it distinguishes failure from interruption.
-  if (working && paused.get(sessionId) === 'failed') noteQueueState(sessionId, undefined)
+  // So does having been closed: the messages go as the turn that began since ends.
+  if (working && queuePause(sessionId)) noteQueueState(sessionId, undefined)
   const wait = afterFirst.get(sessionId)
   if (!wait) return
   if (working) wait.sawWorking = true

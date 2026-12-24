@@ -12,6 +12,7 @@ export const chat: Readonly<Record<string, string>> = {
   '{count} times missed up to this one': 'この回までに {count} 回、実行できませんでした',
   'Queued follow-ups': 'キュー内のフォローアップ',
   'Queue paused because the last turn failed.': '前回のターンが失敗したため、キューを一時停止しました。［再開］を押すと、続きを送ります。',
+  'Queue paused because Oyakata was closed.': 'Oyakata が終了したため、キューを一時停止しました。［再開］を押すと、続きを送ります。',
   'Edit queued message': 'キュー内のメッセージを編集',
   'Move queued message up': 'キュー内のメッセージを上へ',
   'Move queued message down': 'キュー内のメッセージを下へ',

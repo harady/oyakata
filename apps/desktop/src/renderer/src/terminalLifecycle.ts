@@ -51,7 +51,7 @@ import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
+import { heldOf, noteQueueState, queueRanOn, releaseHeld, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -192,7 +192,13 @@ function wireIpc(): void {
   window.oyakata.onAgentChildDescribed((id, agentId, description) => setChildren(id, describeChild(childrenOf(id), agentId, description)))
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
-  window.oyakata.onOwnedTerminals((ids) => setOwnedTerminals(ids))
+  setQueueKeeper({ keep: (id, messages, pause) => window.oyakata.keepQueued(id, messages, pause), take: (ids, anew) => window.oyakata.takeQueued(ids, anew) })
+  // Said at once that this page is new: loaded again, it has nothing of what it kept before.
+  void takeLeftQueues([])
+  window.oyakata.onOwnedTerminals((ids) => {
+    setOwnedTerminals(ids)
+    void takeLeftQueues(ids)
+  })
   void window.oyakata.agentStatuses().then((list) => {
     for (const [id, status, end, resetsAt] of list) {
       noteTurnEnd(id, end, resetsAt)
@@ -389,6 +395,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       // The mark may be long gone from what is drawn again: ask the app, which has kept it.
       if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
+      queueRanOn(session.id)
       // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
