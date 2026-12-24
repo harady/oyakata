@@ -266,8 +266,8 @@ const SCENES = {
     }
     const scene = await open(lang, {
       stories,
-      size: [1600, 1000],
-      scale: 1.2,
+      size: [1760, 1100],
+      scale: 1.1,
       prepare: ({ projects }) => { for (const name of ['shop-api', 'shop-web', 'docs']) repository(join(projects, name), { 'README.md': `# ${name}\n` }) },
       sessions: (projects) => [
         { id: 's_api', vendor: 'claude', cwd: join(projects, 'shop-api'), title: w.api },
@@ -281,7 +281,7 @@ const SCENES = {
     })
     try {
       await scene.say(w.api, w.apiAsk)
-      await until('the first answer', () => scene.paneOf(w.api).getByText('200').first().isVisible())
+      await until('the first answer', () => scene.paneOf(w.api).getByText(lang === 'ja' ? '最大 200 件' : '200 at most').first().isVisible())
       for (const [title, text] of [[w.web, w.webAsk], [w.docs, w.docsAsk], [w.tests, w.testsAsk], [w.stock, w.stockAsk], [w.release, w.releaseAsk], [w.api, w.apiMore]]) await scene.say(title, text)
       await sleep(3000)
       await scene.rest()
@@ -313,7 +313,7 @@ const SCENES = {
     try {
       const { page } = scene
       await scene.say(w.stock, w.stockAsk)
-      await until('its answer', () => scene.paneOf(w.stock).getByText('5').first().isVisible())
+      await until('its answer', () => scene.paneOf(w.stock).getByText(w.stockTyped.slice(0, 12)).first().isVisible())
       await scene.oyakata('s_lead', 'item', 'add', w.item, '--goal', w.itemGoal, '--link', w.stock)
       for (const [title, goal] of w.itemsMore) await scene.oyakata('s_lead', 'item', 'add', title, '--goal', goal)
       for (const n of ['1', '2', '3']) await scene.oyakata('s_lead', 'item', 'set', n, '--active')
