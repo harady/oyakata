@@ -24,6 +24,7 @@
 //   pnpm build && node e2e/random-walk.mjs [--minutes 30] [--seed <n>] [--out <folder>] [--replay <steps.json>]
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -205,6 +206,42 @@ async function walk({ steps: given, seed, until }) {
     }
     return { session, pid, ...about }
   }).filter(Boolean)
+  /**
+   * What the system says of these processes: when each began, what it runs, and what started it.
+   * A stand-in ended by force leaves its file behind, and Windows soon gives its number to another
+   * program, so a number alone does not say the stand-in still runs.
+   */
+  const lookUp = (ids) => {
+    const found = new Map()
+    try {
+      if (process.platform === 'win32') {
+        const script = `Get-CimInstance Win32_Process | Where-Object { @(${ids.join(',')}) -contains $_.ProcessId } | ForEach-Object { [pscustomobject]@{ pid = $_.ProcessId; ppid = $_.ParentProcessId; began = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(); line = $_.CommandLine } } | ConvertTo-Json -Compress`
+        const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 30_000 }).trim()
+        for (const p of out ? [JSON.parse(out)].flat() : []) found.set(p.pid, { ppid: p.ppid, began: p.began, line: p.line ?? '' })
+      } else {
+        const out = execFileSync('ps', ['-o', 'pid=,ppid=,etimes=,args=', '-p', ids.join(',')], { encoding: 'utf8', timeout: 30_000 })
+        for (const row of out.trim().split('\n').filter(Boolean)) {
+          const [pid, ppid, age, ...line] = row.trim().split(/\s+/)
+          found.set(Number(pid), { ppid: Number(ppid), began: Date.now() - Number(age) * 1000, line: line.join(' ') })
+        }
+      }
+    } catch (error) {
+      problems.push(`the processes could not be looked up: ${String(error.message ?? error).slice(0, 200)}`)
+      return null
+    }
+    return found
+  }
+  /** Those of the agents still a stand-in that began when its file says, with what started each. */
+  const stillRunning = (agents) => {
+    const found = lookUp([...new Set(agents.flatMap((a) => [a.pid, a.ppid]).filter(Boolean))])
+    if (!found) return agents
+    return agents.filter((a) => {
+      const p = found.get(a.pid)
+      const same = p && p.line.includes('walk-agent') && Math.abs(p.began - a.started) < 5000
+      if (!same) rmSync(join(world.pids, `${a.session}.${a.pid}`), { force: true })
+      return same
+    }).map((a) => ({ ...a, parentLine: (found.get(a.ppid)?.line ?? 'gone').slice(0, 160) }))
+  }
   /** Since when each session has had two agents (one ending as the next starts is not two). */
   const twoSince = new Map()
   const titleOf = async (pane) => {
@@ -324,8 +361,13 @@ async function walk({ steps: given, seed, until }) {
       }
       if (!twoSince.has(session)) twoSince.set(session, Date.now())
       else if (Date.now() - twoSince.get(session) >= 5000) {
-        const said = agents.map((a) => `pid ${a.pid}, parent ${a.ppid}, ${a.resumed ? 'resumed' : 'new'}, ${Math.round((Date.now() - a.started) / 1000)}s old`).join('; ')
-        problems.push(`${agents.length} agents ran at once for ${session}, for 5 seconds or more (${said})`)
+        const real = stillRunning(agents)
+        if (real.length < 2) {
+          twoSince.delete(session)
+          continue
+        }
+        const said = real.map((a) => `pid ${a.pid}, parent ${a.ppid} (${a.parentLine}), ${a.resumed ? 'resumed' : 'new'}, ${Math.round((Date.now() - a.started) / 1000)}s old`).join('; ')
+        problems.push(`${real.length} agents ran at once for ${session}, for 5 seconds or more (${said})`)
       }
     }
     if (!app) return
