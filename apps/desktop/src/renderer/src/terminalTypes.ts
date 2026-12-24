@@ -91,6 +91,8 @@ export interface FirstMessage {
   attachments: readonly ChatAttachment[]
   lastOutputAt: number
   since: number
+  /** Put in the agent's box for the person to read over, not sent: its agent was started again since it was written. */
+  toBox?: boolean
   /** Said in the terminal that it waits for a selector to be answered. */
   toldWaiting?: boolean
   /** When the selector was seen gone, after it was answered. */

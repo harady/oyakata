@@ -50,7 +50,7 @@ import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
 import { WorkingRow } from './chatWorking'
 import { Composer, RUNNING } from './chatComposer'
-import { dropHeld, holdMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
+import { dropHeld, holdMessage, keepFirstMessage, releaseHeld, sendHeld, setReleaser, useHeld, type HeldMessage } from './heldMessages'
 import { conversationFor, readWhole, useConversation } from './chatConversation'
 import { NO_SENDER, SenderOpener } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
@@ -191,6 +191,9 @@ export function ChatView(props: {
     // Kept beyond a restart too: what the agent had not read goes with its process (see sentCards.ts).
     // Of the messages it was sent after, only those of the same words matter: an earlier one of them must not be taken for it. One not loaded yet is kept: the conversation is not read when a page opens.
     keepSentCards(session.id, sent.map((m) => ({ ...m, before: m.before.filter((id) => { const i = itemsNow.current.find((x) => x.id === id && x.kind === 'user'); return !i || (i.kind === 'user' && !undelivered({ ...m, before: [] }, [i])) }) })))
+    // What is shown here as not sent is not given back a second time.
+    const first = waitingFirstMessage(session.id)
+    if (first && sent.some((m) => m.text === first.text)) keepFirstMessage(session.id, null)
   }, [session.id, sent])
   const nextSent = useRef(Math.max(0, ...sent.map((m) => m.id)) + 1)
   // Messages typed while the agent works, kept back by the app (heldMessages.ts) until its turn ends.
