@@ -1,9 +1,11 @@
 import { useEffect, type RefObject } from 'react'
-import { runsChatOnly, unarchiveSession, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
+import { canHandOffNow, runsChatOnly, unarchiveSession, type AppState, type MobileAct, type Session, type SessionMailAct, type SessionCommandAct } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { waitingFirstMessage } from '../firstMessages'
 import { startProblem } from '../missingAgent'
 import { takeUp } from '../takeUp'
+import { chooseLimitWait, handedOff, knowLimit } from '../usageLimit'
+import { handOffNow } from './handOffNow'
 
 export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archive: RefObject<(sessions: Session[]) => void>; update: (fn: (s: AppState) => AppState) => void }) {
   // What a phone asked this window to do in a session's terminal: send a message, type keys, or
@@ -68,6 +70,20 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
       if (!session.archived) return false
       put.update((s) => unarchiveSession(s, sessionId))
       return true
+    }
+    // A chat its usage limit stopped: its own agent is asked nothing now, so it is not taken up either.
+    if (act.kind === 'limit-wait') {
+      knowLimit(sessionId, act.limit)
+      return chooseLimitWait(sessionId, act.on)
+    }
+    if (act.kind === 'hand-off') {
+      if (session.archived || !canHandOffNow(session)) return false
+      knowLimit(sessionId, act.limit)
+      const to = handedOff(sessionId)
+      // Pressed again, here or on the phone: one session takes over, not two.
+      if (to === 'now') return 'unsure'
+      if (to && stateRef.current?.sessions.some((s) => s.id === to && !s.archived)) return true
+      return handOffNow(stateRef, put.update, session, act.vendor, true)
     }
     if (!(await takeUp(session))) return false
     if (act.kind === 'escape') {

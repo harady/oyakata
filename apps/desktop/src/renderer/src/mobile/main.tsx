@@ -9,7 +9,7 @@ import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached,
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
@@ -26,6 +26,7 @@ import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { PhoneChanges, phoneChangesShown } from './phoneChanges'
 import { PhoneFiles } from './phoneFolder'
+import { PhoneLimit } from './phoneLimit'
 import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions } from './phoneStartOptions'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
 import '../styles.css'
@@ -259,6 +260,12 @@ function App() {
     setOpen(id)
   }
 
+  /** From one chat to another: back leads to the list, not to the first. */
+  const showInstead = useCallback((id: string) => {
+    history.replaceState({ chat: id }, '')
+    setOpen(id)
+  }, [])
+
   // Opened at a session or an item's question (`#session=…`, `#item=…`, from a tapped note), or told so by a note tapped while open.
   useEffect(() => {
     const fromAddress = () => {
@@ -384,7 +391,7 @@ function App() {
     return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
   }
   const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
-  if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} />
+  if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} onOpenSession={showInstead} />
 
   return (
     <div className={`phone ${off ? 'off' : ''}`}>
@@ -1056,7 +1063,7 @@ function WaitingCount(props: { sessionId: string }) {
 }
 
 /** A session's chat, or its last terminal screen when it has no chat. */
-function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void }) {
+function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void; onOpenSession: (id: string) => void }) {
   const s = props.session
   const agent = useMissingAgent(s.status === 'exited' || s.status === 'not-started' ? s.vendor : undefined, '', missingOnComputer)
   // What the chat view reads of a session: the conversation it follows is looked up by the app.
@@ -1074,6 +1081,7 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}
       {phoneHas('changes') && <PhoneChanges key={`changes-${s.id}`} session={s} />}
       {phoneHas('read-files') && <PhoneFiles key={`files-${s.id}`} session={s} />}
+      <PhoneLimit key={`limit-${s.id}`} session={s} off={props.off} onOpenSession={props.onOpenSession} />
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
           <ChatView key={session.id} session={session} status={s.status} overSsh={s.overSsh} agentMissing={agent.missing} onShowTerminal={() => {}} />
