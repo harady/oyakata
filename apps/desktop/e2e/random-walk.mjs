@@ -313,9 +313,19 @@ async function walk({ steps: given, seed, until }) {
     const unread = await page.locator('.sidebar .session.unread .s-title').allInnerTexts().catch(() => [])
     return { chips, unread: unread.map((t) => t.trim()) }
   }
+  /** Whether a chat's chips say what it runs with: until its agent has said, they say they are checking. */
+  const settled = (chip) => !chip.endsWith('…')
   /** Quits and opens again, then says what did not come back as it was. */
   const restartAndCompare = async () => {
-    const before = await snapshot()
+    // What a chat just started or reloaded shows is read once its agent has said what it runs with.
+    let before = await snapshot()
+    await waitFor(async () => [...(before = await snapshot()).chips.values()].every(settled), 20_000)
+    for (const [id, chip] of before.chips) {
+      if (settled(chip)) continue
+      // One whose agent is not running says nothing more: it is not compared.
+      console.log(`  ${id} still showed "${chip}" after 20 seconds, so it is not compared`)
+      before.chips.delete(id)
+    }
     await quit()
     await launch()
     // Given a moment to read what it keeps, as a person would see it.
