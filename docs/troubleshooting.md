@@ -44,6 +44,8 @@ An agent that cannot be found is marked **Not installed**. The line under the li
 
 On macOS and Linux, an app opened from the Finder, the Dock, Spotlight or a desktop's menu may be given a shorter `PATH` than a terminal has. Oyakata asks your login shell for its `PATH` when it starts (it waits up to 10 seconds), and looks in `~/.local/bin` too, where most agents' own installers put the program, and in the folders Kilo Code's and MiMo Code's use. So a program added only where that shell does not look, or that the shell takes longer than that to find, can be missed: set the program's full path in **Settings → Agents**.
 
+On Windows, Oyakata uses the `PATH` Windows keeps, and looks in those same folders in your user folder too: Claude Code's installer puts the program in `.local\bin` and leaves the `PATH` as it was.
+
 If the command runs in your terminal but the app still says it was not found, check that the command in Settings → Agents is the one you ran, and that it does not need a shell alias, which the app does not read.
 
 ## A running session says the agent is not signed in
