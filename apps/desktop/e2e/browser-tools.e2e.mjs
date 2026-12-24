@@ -216,8 +216,11 @@ try {
 
   // A page the person used, with something unsaved, is not taken from under them; the agent is told, and no question waits.
   await call('open', `${address}draft`)
-  await touch([{ type: 'mouseDown', x: 5, y: 5, button: 'left', clickCount: 1 }, { type: 'mouseUp', x: 5, y: 5, button: 'left', clickCount: 1 }])
-  await new Promise((r) => setTimeout(r, 300))
+  // A page may take no press before it is first drawn, and one never pressed may not ask to stay.
+  check('the page took the press', await until(async () => {
+    await touch([{ type: 'mouseDown', x: 5, y: 5, button: 'left', clickCount: 1 }, { type: 'mouseUp', x: 5, y: 5, button: 'left', clickCount: 1 }])
+    return app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview').executeJavaScript('navigator.userActivation.hasBeenActive'))
+  }))
   const before = (await questions.asked()).length
   const held = await call('open', address)
   const stayed = await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview').getURL())
