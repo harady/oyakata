@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { changeLineBreakdown, changeTotals, isHere, parsePlace, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type FileLinkPosition, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chatDiff'
 import { watchFolder } from './files'
-import { NoteCard, NoteEditor, NotesBar, type ChangesNotes } from './diffNotes'
+import { newNoteKey, NoteCard, NoteEditor, NotesBar, unfinishedNoteLines, type ChangesNotes } from './diffNotes'
 import { useMissingGitHint } from './gitHead'
 import { t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
@@ -862,6 +862,15 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const fresh = sameDiff?.file === file
   // Keep the editor mounted when a list refresh rereads the same diff. Mutating Git still needs a fresh patch.
   const diff = recorded === undefined ? sameDiff?.result ?? (fresh ? null : undefined) : recorded
+  // One left unfinished before the app was opened again, or its file folded, is open again.
+  const looked = useRef(false)
+  useEffect(() => {
+    if (looked.current || !notes || !diff) return
+    looked.current = true
+    const lines = unfinishedNoteLines(props.folder, props.group, file.path)
+    const line = lines.length ? diff.lines.find((l) => l.newNo !== undefined && lines.includes(l.newNo)) : undefined
+    if (line) setWriting((now) => now ?? line)
+  }, [diff, notes, props.folder, props.group, file.path])
   useEffect(() => {
     if (!shown || image || recorded !== undefined) return
     let live = true
@@ -1052,7 +1061,7 @@ function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing:
       ))}
       {open && (
         <NoteEditor
-          draftKey={JSON.stringify(['new', props.folder, props.group, props.file, line.newNo])}
+          draftKey={newNoteKey(props.folder, props.group, props.file, line.newNo)}
           saveLabel={t('Add note')}
           onSave={(body) => {
             props.all.add({ group: props.group, file: props.file, line: line.newNo!, text: line.text, body })

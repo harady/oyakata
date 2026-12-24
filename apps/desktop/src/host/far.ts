@@ -374,7 +374,11 @@ function ownWord(folder: string): string | null {
 async function main([job, what = '', ...more]: string[]): Promise<void> {
   if (job === 'env') answer({ plain: process.env as Record<string, string>, shell: process.platform === 'win32' ? null : await readShellEnv(ownShell(), process.execPath, Number(what)), word: more[0] ? ownWord(more[0]) : null } satisfies FarEnvironments)
   else if (job === 'files' && what) answer(await files(what).then(() => true))
-  else if (job === 'file' && what && more.length === 2) answer(await file(what, Buffer.from(more[0]!, 'base64url').toString(), Number(more[1])))
+  else if (job === 'file' && what && (more.length === 2 || more.length === 3)) {
+    // Who this is comes first: the file is sent once that is known (see putFarFile in src/main/farSession.ts).
+    if (more[2]) answer({ word: ownWord(more[2]) })
+    answer(await file(what, Buffer.from(more[0]!, 'base64url').toString(), Number(more[1])))
+  }
   else if (job === 'folders') answer(folders(what))
   else if (job === 'check') answer(await check())
   else if (job === 'program') answer(await program())

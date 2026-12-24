@@ -24,11 +24,13 @@ import { farSessionFolder, type FarStop } from './farSessionFolder'
 import { askedOfMachine } from './farSessionParts'
 import { reconnecting } from './machineBack'
 import { machineEnv, partsReady } from './machineReady'
-import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
+import { initMobile, mobileChanged, mobileDevices, mobilePaired, mobilePushItem, mobileStatus, startMobile, unserveMobile } from './mobile'
 import { askPlaces, knownPlace } from './realPlaces'
+import { isDraftAgent } from './draftAgent'
 import { isLocalPath } from './pathChecks'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
+import { makePhonePull, phoneCanMakePull, phoneNewPull, phonePullWords } from './phoneNewPull'
 import { phonePush, phonePushArrived, pushFromPhone } from './phonePush'
 import { phoneCommit } from './phoneCommit'
 import { phonePull, phonePullAct, phoneReview } from './phonePull'
@@ -40,7 +42,7 @@ import { appState, savedSettings, sessionById } from './appState'
 import { lastAnswer } from './sessionRead'
 import { discoveredCommands, folderFiles } from './composerSources'
 import { acpCommands } from './acpSessions'
-import { streamCommands } from './claudeStreamSessions'
+import { streamCommands, streamStillAsks } from './claudeStreamSessions'
 
 /** A test run's Tailscale, as OYAKATA_TEST_TAILSCALE gives it (JSON); none when it gives nothing. */
 function testTailscaleState(): TailscaleState {
@@ -124,14 +126,13 @@ const STOPPED_THERE: Record<FarStop, string> = {
   agent: 'That agent was not found on {machine}. Nothing was started.',
 }
 
-/** Reaches the machine of `cwd` for a start a phone asks for: why nothing can start there, or null. It does not wait for one out of reach. */
-async function stoppedThere(state: AppState, cwd: string, start: MobileStart): Promise<string | null> {
+/** Reaches the machine of `cwd` for a start a phone asks for: why nothing can start there, or which machine it was (see SpawnRequest.replacedSeen). It does not wait for one out of reach. */
+async function lookedThere(state: AppState, cwd: string, start: MobileStart): Promise<string | { replacedSeen?: number }> {
   // None of these is offered there (see mobileStartOptionsElsewhere).
   if (start.worktree || start.launch?.model || start.launch?.effort) return 'That is not available for a folder on another computer.'
   const found = await farSessionFolder(cwd, start.vendor, state, askedOfMachine)
   if ('error' in found) return STOPPED_THERE[found.why]
-  // Whether it is still the machine whose folders were trusted is known only once its environment is.
-  return machineEnv(parsePlace(cwd)!.machine!).then(() => null, () => STOPPED_THERE.apart)
+  return { replacedSeen: found.replacedSeen }
 }
 
 /**
@@ -251,16 +252,16 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       },
       unwatchChat: (key) => unwatchChat(key),
       // A message to a session that is not running (ended, or not started since the app opened) starts it.
-      act: async (sessionId, act) => {
+      act: async (sessionId, act, stillPaired) => {
         if (act.kind === 'limit-wait' || act.kind === 'hand-off') {
           const limit = limitSeen(sessionId) ?? sessionById(sessionId)?.limitWait
           if (!limit || (act.kind === 'limit-wait' && act.on && !limit.resetsAt)) return false
           // Only one the phone is offered, looked at again now: it may have reached its limit since.
           if (act.kind === 'hand-off' && !(await phoneHandOffs(sessionId)).some((o) => o.vendor === act.vendor && !o.full)) return false
-          return actInWindow(sessionId, { ...act, limit }, PHONE_ACT_MS)
+          return actInWindow(sessionId, { ...act, limit }, PHONE_ACT_MS, undefined, stillPaired)
         }
         const status = statuses.get(sessionId)?.status ?? 'not-started'
-        return actInWindow(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act, PHONE_ACT_MS)
+        return actInWindow(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act, PHONE_ACT_MS, undefined, stillPaired)
       },
       asksPerson: (sessionId) => statuses.get(sessionId)?.status === 'needs-approval' || waitingForTrust.has(sessionId),
       itemSeen: (n, at) => seeKeptItem(n, at),
@@ -274,21 +275,25 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       handOffOffers: phoneHandOffs,
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startOptions: phoneStartOptions,
-      startSession: async (start) => {
+      startSession: async (start, stillPaired) => {
         let state = parseState(appState())
         const cwd = state ? mobileStartFolder(state, start) : null
+        let replacedSeen: number | undefined
         if (state && cwd && !isHere(cwd)) {
-          const stopped = await stoppedThere(state, cwd, start)
-          if (stopped) return { ok: false, error: stopped, machine: parsePlace(cwd)!.machine!.name }
-          // Its folder may be trusted no longer: another machine answered, or the person took it back meanwhile.
+          const there = await lookedThere(state, cwd, start)
+          // Its folder may be trusted no longer: another machine answered, or the person took it back meanwhile. Said before what else stops it.
           state = parseState(appState())
           if (!state || mobileStartFolder(state, start) !== cwd) return { ok: false, error: 'That folder is not trusted any more. Open it on your computer first. Nothing was started.' }
+          if (typeof there === 'string') return { ok: false, error: there, machine: parsePlace(cwd)!.machine!.name }
+          replacedSeen = there.replacedSeen
         }
         if (!cwd) return { ok: false, error: 'That agent or folder is not available.' }
         // Only a mode the phone was offered, looked at again now: the settings may have forbidden it since.
         const permission = start.launch?.permission
         if (permission && !phonePermissions(state?.settings, start.vendor).some((p) => p.id === permission)) return { ok: false, error: 'That permission mode is not available.' }
-        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.launch ? { launch: start.launch } : {}), ...(start.worktree ? { worktree: true } : {}), ...(start.from ? { worktreeFrom: start.from } : {}) })
+        // The phone was removed while its folder there was got ready: nothing is started (and it is told nothing).
+        if (!stillPaired()) return { ok: false, error: 'This phone is not paired any more.' }
+        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.launch ? { launch: start.launch } : {}), ...(start.worktree ? { worktree: true } : {}), ...(start.from ? { worktreeFrom: start.from } : {}) }, replacedSeen)
       },
       pendingApprovals: () => pendingApprovals(),
       lastAnswer: async (sessionId) => {
@@ -323,7 +328,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       changes: (sessionId, file, phone) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return changesElsewhere(() => sessionById(sessionId), phone, file)
-        return phoneChanges(session?.cwd, file, session?.worktree)
+        return phoneChanges(session?.cwd, file, session?.worktree, (branch) => phoneCanMakePull(session?.cwd, session?.worktree, branch))
       },
       prActivity: (sessionId) => {
         const session = sessionById(sessionId)
@@ -353,6 +358,9 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       push: async (sessionId) => phonePush(pushedFrom(sessionId)),
       pushCommits: async (sessionId, stamp) => pushFromPhone(pushedFrom(sessionId), stamp),
       pushArrived: async (sessionId, stamp) => phonePushArrived(pushedFrom(sessionId), stamp),
+      newPull: async (sessionId) => phoneNewPull(pushedFrom(sessionId), sessionById(sessionId)?.worktree, isDraftAgent(sessionById(sessionId)?.vendor)),
+      makePull: async (sessionId, asked) => makePhonePull(pushedFrom(sessionId), sessionById(sessionId)?.worktree, asked),
+      pullWords: async (sessionId, stamp) => phonePullWords(pushedFrom(sessionId), sessionId, stamp),
       readFolder: async (sessionId, path, phone) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return folderElsewhere(() => sessionById(sessionId), phone, path)
@@ -383,7 +391,10 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         const asked = pendingApprovals().find((r) => r.id === id)
         const ok = answerApproval(id, answer)
         // Answered from the phone: the session's status takes it, as from the app's chat.
-        if (ok && asked && !pendingApprovals().some((r) => r.sessionId === asked.sessionId)) ptys.get(asked.sessionId)?.approvalAnswered()
+        if (ok && asked && !pendingApprovals().some((r) => r.sessionId === asked.sessionId)) {
+          ptys.get(asked.sessionId)?.approvalAnswered()
+          streamStillAsks(asked.sessionId)
+        }
         return ok
       },
       chatsShown: (deviceId, ids) => {
@@ -407,5 +418,8 @@ export function startPhone({ phoneTerminal, recentOutput }: {
     void startMobile(mobilePort()).then((status) => {
       if (status.open && savedSettings().mobileRelay === true) setRelay(true)
     })
+  } else if (mobileDevices().length) {
+    // The page stays closed: a serve left from before is undone.
+    void unserveMobile(mobilePort())
   }
 }
