@@ -120,7 +120,8 @@ process.stdin.on('data', async (d) => {
     rest = rest.slice(i + 1)
     if (m.type === 'control_request') {
       if (m.request?.subtype === 'interrupt') stopped = true
-      if (m.request?.subtype === 'set_model' && typeof m.request.model === 'string') model = m.request.model
+      // With no model named, the default one, as Claude Code does.
+      if (m.request?.subtype === 'set_model') model = typeof m.request.model === 'string' ? m.request.model : 'stand-in'
       if (m.request?.subtype === 'set_permission_mode' && typeof m.request.mode === 'string') mode = m.request.mode
       // The answer to a change of model names the one it runs now, as Claude Code's does.
       send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request?.subtype === 'set_model' ? { model } : {} } })
@@ -257,7 +258,9 @@ async function walk({ steps: given, seed, until }) {
   const twoSince = new Map()
   const titleOf = async (pane) => {
     const tab = pane.locator('[role="tab"][aria-selected="true"]').first()
-    const title = (await tab.count()) ? await tab.getAttribute('title') : await pane.locator('.tab-title').first().innerText().catch(() => '')
+    // An empty pane has neither: not waited for, as an element that is not there would be (30 seconds).
+    const named = pane.locator('.tab-title').first()
+    const title = (await tab.count()) ? await tab.getAttribute('title', { timeout: 1000 }).catch(() => '') : (await named.count()) ? await named.innerText({ timeout: 1000 }).catch(() => '') : ''
     return (title ?? '').split('\n')[0].trim()
   }
   const sessionTitled = (title) => world.sessions.find((s) => s.title === title)
@@ -520,14 +523,19 @@ async function walk({ steps: given, seed, until }) {
       if (given) counter = Math.max(counter, step.n ?? 0)
       steps.push(step)
       let said
+      const began = Date.now()
       try {
         said = await act(step)
       } catch (error) {
         said = `could not: ${String(error.message ?? error).split('\n')[0].slice(0, 160)}`
       }
       step.said = said
+      // How long it took, and the look after it: a walk that makes few steps says where it waited.
+      step.took = Date.now() - began
       // A message is given eight seconds to reach its agent (a turn of the stand-in takes about two).
+      const looked = Date.now()
       await look(8000)
+      step.looked = Date.now() - looked
       if (problems.length) break
     }
     if (!problems.length) {
@@ -576,7 +584,8 @@ async function shrink(found) {
 /** How much a walk did: a walk that sent nothing found nothing either. */
 const did = (r) => `Sent ${r.sent} messages, ${r.reached} reached their agent; ${r.couldNot} of ${r.steps.length} steps could not be done.`
 
-const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${s.said ?? ''}`).join('\n')
+const seconds = (ms) => (ms === undefined ? '' : `${(ms / 1000).toFixed(1)}s`)
+const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${seconds(s.took).padStart(6)} ${seconds(s.looked).padStart(6)} ${s.said ?? ''}`).join('\n')
 
 if (replayFile) {
   const { steps, seed } = JSON.parse(readFileSync(resolve(replayFile), 'utf8'))

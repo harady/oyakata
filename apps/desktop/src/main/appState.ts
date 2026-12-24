@@ -235,23 +235,25 @@ async function writeStateInTime(): Promise<StateWritten> {
   }
 }
 
-/** Writes the state at once, as the app quits with a change not written yet. */
-export function writeStateNow(): void {
+/** Writes the state at once, as the app quits with a change not written yet. False when it could not be. */
+export function writeStateNow(): boolean {
   if (stateTimer) clearTimeout(stateTimer)
   stateTimer = null
-  if (stateNow === undefined || stateNow === null) return
+  if (stateNow === undefined || stateNow === null) return true
   stateWrites++
   try {
     const file = statePath()
-    if (isUnread(file)) return
+    if (isUnread(file)) return false
     mkdirSync(dirname(file), { recursive: true })
     const tmp = `${file}.tmp`
     writeWholeSync(tmp, JSON.stringify(stateNow, null, 2))
     keepBackup(file)
     // No later write comes after this one: a busy file is waited for.
     renameSyncInTime(tmp, file)
+    return true
   } catch (err) {
     console.warn('Oyakata could not write its state:', err)
+    return false
   }
 }
 
