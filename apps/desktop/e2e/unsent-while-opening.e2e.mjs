@@ -70,6 +70,9 @@ const chats = [
   { id: 's_api', vendor: 'codex', title: 'API', fails: true },
   { id: 's_docs', vendor: 'antigravity', title: 'Docs', fails: false },
   { id: 's_web', vendor: 'codex', title: 'Web', fails: false },
+  // Answered on a phone.
+  { id: 's_ideas', vendor: 'antigravity', title: 'Ideas', fails: true, phone: true },
+  { id: 's_plans', vendor: 'codex', title: 'Plans', fails: false, phone: true },
 ].map((c, i) => ({ ...c, conversation: conversation(i, c.fails) }))
 // What Codex keeps of a conversation: without it, there is none to open.
 const kept = join(codexHome, 'sessions', '2026', '12', '01')
@@ -77,10 +80,12 @@ mkdirSync(kept, { recursive: true })
 for (const c of chats.filter((c) => c.vendor === 'codex')) {
   writeFileSync(join(kept, `rollout-2026-12-01T01-00-00-${c.conversation}.jsonl`), JSON.stringify({ timestamp: '2026-12-01T01:00:00.000Z', type: 'session_meta', payload: { id: c.conversation, cwd: work } }) + '\n')
 }
+// Each chat asks something; those answered on a phone ask twice, the second answered as the first starts the chat.
+const questions = [...chats, ...chats.filter((c) => c.phone)]
 writeFileSync(join(userData, 'items.json'), JSON.stringify({
-  lastN: chats.length,
-  items: chats.map((c, i) => ({
-    n: i + 1, title: `${c.title} 1.2`, state: 'needs-you', owner: { session: c.id },
+  lastN: questions.length,
+  items: questions.map((c, i) => ({
+    n: i + 1, title: `${c.title} 1.${i}`, state: 'needs-you', owner: { session: c.id },
     ask: { question: `Publish ${c.title} today?`, choices: ['Yes', 'No'], by: c.id, at: 1000 + i },
     links: { sessions: [c.id], urls: [] }, log: [], createdAt: 1000 + i, updatedAt: 1000 + i,
   })),
@@ -93,7 +98,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   ],
   // The chats are in no workbench, so none is started before it is answered.
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_lead' } }],
-  settings: { commands: { claude: `node '${lead}'`, antigravity: `node '${chat}'`, codex: `node '${chat}'` } },
+  settings: { mobile: true, commands: { claude: `node '${lead}'`, antigravity: `node '${chat}'`, codex: `node '${chat}'` } },
 }))
 
 let failed = 0
@@ -111,18 +116,19 @@ const heardBy = (c, words) => linesOf(heard).map((l) => JSON.parse(l)).filter((h
 const opening = (c) => until(() => linesOf(starts).includes(c.conversation), 40_000)
 const notes = (n) => JSON.parse(readFileSync(join(userData, 'items.json'), 'utf8')).items.find((i) => i.n === n).log.map((l) => l.what).join(' | ')
 
+const port = 20000 + Math.floor(Math.random() * 20000)
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_') && !k.startsWith('OYAKATA_')))
 const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_TRUST_ALL_FOLDERS: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome },
+  env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_TRUST_ALL_FOLDERS: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_MOBILE_PORT: String(port), CLAUDE_CONFIG_DIR: claudeHome, CODEX_HOME: codexHome },
 })
 try {
   const page = await app.firstWindow()
   check('the session that sends runs', await until(() => existsSync(where), 60_000))
   const cli = async (...args) => (await fetch(JSON.parse(readFileSync(where, 'utf8')).url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: 's_lead', args, cwd: work }) })).json()
 
-  for (const [i, c] of chats.entries()) {
+  for (const [i, c] of chats.filter((c) => !c.phone).entries()) {
     const turn = page.getByRole('dialog', { name: 'Your turn' })
     await page.locator('.sidebar .side-turn').click()
     const row = turn.locator('li', { hasText: `Publish ${c.title} today?` })
@@ -148,6 +154,29 @@ try {
     check(`${c.title}: the agent hears the answer ${c.fails ? 'not at all' : 'once'}`, heardBy(c, 'Yes') === (c.fails ? 0 : 1), String(heardBy(c, 'Yes')))
     await page.keyboard.press('Escape')
     await turn.waitFor({ state: 'hidden' })
+  }
+
+  const post = async (path, body, token) => {
+    const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) })
+    return JSON.parse(await res.text())
+  }
+  let code
+  await until(async () => !!(code = (await page.evaluate(() => window.oyakata.mobilePair()))?.code))
+  const { token } = await post('/api/pair', { code, name: 'Phone' })
+  for (const c of chats.filter((c) => c.phone)) {
+    const first = chats.indexOf(c) + 1
+    const second = questions.lastIndexOf(c) + 1
+    const starts = post('/api/item-answer', { n: first, answer: { choice: 0 } }, token)
+    check(`${c.title}: its agent is started by an answer from the phone`, await opening(c))
+    const joins = post('/api/item-answer', { n: second, answer: { choice: 1 } }, token)
+    await pause(1000)
+    check(`${c.title}: another given meanwhile is not said to be sent yet`, !/was sent/.test(notes(second)), notes(second))
+    const told = [(await starts).sent, (await joins).sent]
+    check(`${c.title}: the phone is told both ${c.fails ? 'did not go' : 'went'}`, told.every((sent) => sent === !c.fails), JSON.stringify(told))
+    check(`${c.title}: as is the item`, (c.fails ? /could not be sent/ : /was sent/).test(notes(second)), notes(second))
+    await pause(1000)
+    const times = [heardBy(c, 'Yes'), heardBy(c, 'No')]
+    check(`${c.title}: the agent hears each ${c.fails ? 'not at all' : 'once'}`, times.every((n) => n === (c.fails ? 0 : 1)), JSON.stringify(times))
   }
 } finally {
   await closeApp(app)

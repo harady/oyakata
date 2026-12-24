@@ -31,7 +31,12 @@ interface Pending {
 }
 
 const pending = new Map<string, Pending>()
-let notify: { request: (r: ApprovalRequest) => void; cleared: (id: string, sessionId: string) => void } | null = null
+let notify: {
+  request: (r: ApprovalRequest) => void
+  cleared: (id: string, sessionId: string) => void
+  /** A file as a path in the session's folder, when it is surely there (see approvalPlace.ts). */
+  place?: (sessionId: string, file: string) => Promise<string | null>
+} | null = null
 interface ApprovalAgent { name: string; description?: string }
 const agents = new Map<string, Map<string, ApprovalAgent>>()
 
@@ -91,6 +96,17 @@ let chatsShown = new Set<string>()
 export function setChatsShown(sessionIds: readonly string[]): void {
   chatsShown = new Set(sessionIds)
   for (const [id, p] of pending) if (p.request.waitsForChat && !chatsShown.has(p.request.sessionId)) finish(id, null)
+}
+
+/** The card is there at once with the whole path of its file, and says the short one when that is known. */
+async function placeFile(id: string): Promise<void> {
+  const asked = pending.get(id)?.request
+  const inFolder = asked?.file && (await notify?.place?.(asked.sessionId, asked.file))
+  const p = pending.get(id)
+  if (!inFolder || !p) return
+  p.request = { ...p.request, inFolder }
+  const shown = visibleRequest(p.request.sessionId)
+  if (shown) notify?.request(shown)
 }
 
 /** Only the oldest unanswered request in each session is offered for a decision. */
@@ -161,6 +177,7 @@ export function holdApproval(
   pending.set(request.id, { request: card, agentId, answer: (a) => reply(permissionReply(request, a)), timer })
   gone(() => dropApproval(request.id))
   notify.request(card)
+  void placeFile(request.id)
   return true
 }
 
@@ -174,6 +191,7 @@ export function holdStreamApproval(request: ApprovalRequest, answer: (answer: Ap
   pending.set(request.id, { request: attributed(request, agentId), agentId, answer })
   const shown = visibleRequest(request.sessionId)
   if (shown) notify?.request(shown)
+  void placeFile(request.id)
 }
 
 /** The user clicked in the chat. False when the question was already settled. */

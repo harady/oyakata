@@ -20,6 +20,7 @@ import type { AgentEvent } from '../shared/api'
 import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
 import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
+import { approvalPlace } from './approvalPlace'
 import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { askForUse, browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
@@ -649,6 +650,10 @@ app.whenReady().then(async () => {
       send('approval:cleared', id, sessionId)
       mobileApproval({ kind: 'approval-cleared', id, sessionId })
     },
+    place: async (sessionId, file) => {
+      const folder = sessionById(sessionId)?.cwd
+      return folder ? approvalPlace(folder, file) : null
+    },
   })
   setUpSessionHost()
   const hostFound = prepareSessionHost()
@@ -687,7 +692,8 @@ app.whenReady().then(async () => {
       // Sessions still run; they just report no status beyond running and exited.
       console.error('Could not start the status hook server:', err)
     }
-  })
+    // What runs still is not known: nothing is cleared, and no session starts (see findHost).
+  }, () => {})
   startAttention({
     looking: sessionLookedAt,
     notify: showNotification,

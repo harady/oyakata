@@ -442,6 +442,10 @@ if (args.includes('--no-session-persistence')) {
         ] } })
         await hook('SubagentStart', { agent_id: 'agent-plan', agent_type: 'Planner' })
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid, agent_id: 'agent-plan' } })
+      } else if (text === 'read a file') {
+        const rid = 'r' + ++n
+        asked.set(rid, 'write')
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Read', input: { file_path: join(process.cwd(), 'sub', 'read.txt') }, tool_use_id: 'toolu_' + rid } })
       } else if (text === 'write' || text === 'review another edit') {
         // As Claude Code does in its stream mode, both its hook and the stream are asked. The hook
         // is asked first here, so what it was told is known (it must not hold the prompt).
@@ -449,7 +453,7 @@ if (args.includes('--no-session-persistence')) {
         hookSaid = url ? await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: id, tool_name: 'Write', tool_input: { file_path: 'note.txt', content: 'hi' } }) }).then((r) => r.text()).catch(() => 'failed') : 'none'
         const rid = 'r' + ++n
         asked.set(rid, 'write')
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'note.txt', content: 'hi' }, permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], tool_use_id: 'toolu_' + rid } })
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: text === 'write' ? 'note.txt' : join(process.cwd(), 'sub', 'note.txt'), content: 'hi' }, permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], tool_use_id: 'toolu_' + rid } })
       } else if (text === '/compact') {
         // Keep the turn open until the check has seen the compacting state.
         await waitForSignal(${JSON.stringify(finishCompact)})
@@ -1161,11 +1165,22 @@ await page.evaluate(() => {
 
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+  // A card with nothing but its file says it on a line of its own.
+  await box.fill('read a file')
+  await box.press('Enter')
+  const readAsk = page.locator('.composer .approval').filter({ hasText: 'wants to use Read' })
+  const alone = readAsk.locator('.approval-detail')
+  check('so is the file that is all a card says', await until(async () => (await alone.innerText()).trim() === join('sub', 'read.txt')) && (await alone.getAttribute('title') ?? '').endsWith(join('work', 'sub', 'read.txt')) && (await readAsk.locator('.approval-summary').count()) === 0, await alone.innerText())
+  await readAsk.getByRole('button', { name: 'Yes', exact: true }).click()
+  await until(async () => (await readAsk.count()) === 0 && (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
   await box.fill('review another edit')
   await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
   const explain = allow.getByRole('button', { name: 'Decline with reason' })
   await explain.waitFor()
+  const named = allow.locator('.approval-summary')
+  check('a file in the folder is named by its path there, with the whole path on hover', await until(async () => (await named.innerText()).trim() === '— ' + join('sub', 'note.txt')) && (await named.getAttribute('title')).endsWith(join('work', 'sub', 'note.txt')), await named.innerText())
   await box.fill('A separate follow-up')
   await box.press(command('Control+Enter'))
   const followUp = page.locator('.chat-sent-card').filter({ hasText: 'A separate follow-up' })
