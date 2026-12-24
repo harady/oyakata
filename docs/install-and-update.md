@@ -1,5 +1,7 @@
 # Install and update
 
+How to install Oyakata on Windows, macOS and Linux, how its updates arrive, and how to remove it.
+
 ## Windows
 
 Run `Oyakata-Setup-<version>.exe`, or on Windows on Arm `Oyakata-Setup-<version>-arm64.exe` (the x64 one runs there too, emulated and slower, and keeps updating as x64). It installs for your user only (no administrator rights) and adds Start menu and desktop shortcuts. The installer is not code-signed yet, so Windows SmartScreen asks the first time; choose **More info**, then **Run anyway**.
@@ -8,9 +10,24 @@ To remove it, uninstall **Oyakata** in Windows's list of installed apps. That en
 
 In **Settings → General → Updates → Automatic updates**, choose **Download automatically** (the default), **Notify only** to see a **Download** button in the top bar, or **Off** to stop automatic checks, including checks of a local update folder. **Check for updates** works in all three modes. In **Notify only** and **Off**, select **Download update** to start the download. Changing this setting leaves downloads already in progress and the **When you quit** setting alone.
 
-By default the installed app checks for a new version at launch, after the computer wakes, and every four hours (every hour on the Latest channel), and downloads it in the background. A check that fails is tried again after ten minutes. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button. Your sessions run on through the restart and are taken up by the new version (their terminals run in a process of their own, apart from the app's files). A chat that runs over ACP (see [agents](agents.md)) is the exception: its agent is started again and loads the conversation, so what it was asking for approval is dropped, and a turn it was in the middle of is asked to go on. Now and then a version cannot go on with them, which its release notes say: each session then starts again and continues its conversation, but what it had running in the background stops, and a plain terminal ends. After quitting completely, they resume when Oyakata starts again.
+By default the installed app checks for a new version at launch, after the computer wakes, and every four hours (every hour on the Latest channel), and downloads it in the background. A check that fails is tried again after ten minutes. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button.
 
-Settings → General → **Updates** shows your version and has **Check for updates**. **Update channel** chooses which versions you get: **Stable** (the default, recommended) each version a day after it is out, if no serious problem was found; **Latest** each new version as soon as it is out, when it may still have problems. Each version is published first as a pre-release, which only Latest takes. A day later, if no serious problem was found, it becomes the stable release with the same files. Switching back to Stable keeps the version you have until a stable one is newer. **Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. With automatic checks enabled the folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting. To install updates only from that button, turn off **When you quit: Install a downloaded update**.
+What becomes of your sessions when you press the button:
+
+- **Most run on** through the restart and are taken up by the new version (their terminals run in a process of their own, apart from the app's files).
+- **A chat that runs over ACP** (see [agents](agents.md)) has its agent started again, which loads the conversation. What it was asking for approval is dropped, and a turn it was in the middle of is asked to go on.
+- **Now and then a version cannot go on with them,** which its release notes say. Each session then starts again and continues its conversation, but what it had running in the background stops, and a plain terminal ends.
+
+After quitting completely, they resume when Oyakata starts again.
+
+**Settings → General → Updates** shows your version and has **Check for updates**. **Update channel** chooses which versions you get:
+
+- **Stable** (the default, recommended): each version a day after it is out, if no serious problem was found.
+- **Latest**: each new version as soon as it is out, when it may still have problems.
+
+Each version is published first as a pre-release, which only Latest takes. A day later, if no serious problem was found, it becomes the stable release with the same files. Switching back to Stable keeps the version you have until a stable one is newer. To install updates only from the button in the top bar, turn off **When you quit: Install a downloaded update**.
+
+**Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. With automatic checks enabled the folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting.
 
 ## macOS
 
@@ -31,7 +48,9 @@ To remove Oyakata, quit it completely and move it from **Applications** to the T
 
 <a id="linux-experimental"></a>
 
-## Linux (beta)
+<a id="linux-beta"></a>
+
+## Linux
 
 [Releases](https://github.com/harady/oyakata/releases/latest) has the Linux build for x86_64 in three forms. [What differs from Windows](#what-differs-from-windows) is below.
 
@@ -41,11 +60,17 @@ To remove Oyakata, quit it completely and move it from **Applications** to the T
 
 On an Arm computer (aarch64), the .deb and .rpm are `Oyakata-<version>-arm64.deb` and `Oyakata-<version>-aarch64.rpm`, and update from their own file. There is no AppImage for Arm yet.
 
-When 0.1.28 was published, it was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen. Other systems may work and have not been checked.
-
 The packages install Oyakata to `/opt/Oyakata`, with a menu entry and the `oyakata` command. Where you can, choose a package over the AppImage: it keeps [the sandbox](#the-sandbox) on.
 
 Each updates itself from GitHub Releases: **Update x.y.z ready · Restart** appears in the top bar, as on Windows, and each takes the new version in its own form. A package is updated by the system's package manager (dpkg or apt; zypper, dnf, yum or rpm), so installing the update asks for an administrator's password, when you press **Restart** or when you quit. The AppImage replaces its file instead; when its name carries a version, the new file is named after the new one, so a shortcut to the old name has to be pointed at it.
+
+### What was checked
+
+- **Installing:** version 0.1.28 was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen.
+- **Updating:** 0.2.2 updated itself to 0.2.3 as a .deb and an AppImage on Ubuntu, and as an .rpm on Fedora and openSUSE Tumbleweed.
+- **On a desktop:** a build of 0.3.0 was used under GNOME Shell 50, and version 0.2.4 under KDE Plasma 6.6, both on Wayland and on a test machine with no screen of its own: resizing the window, typing Japanese with an input method, copying and pasting, opening links, and the notification when the last window closes.
+
+Not checked: a computer with a real screen and graphics card, display scaling, how notifications look, where the list of suggested words of an input method appears under KDE Plasma, the window that asks for the password when a package updates, and using it on an Arm computer. If something is wrong there, please [open an issue](https://github.com/harady/oyakata/issues). Other systems may work and have not been checked.
 
 ### The sandbox
 
@@ -56,7 +81,7 @@ Then neither is sandboxed. If that matters to you, install the .deb or .rpm inst
 ### What differs from Windows
 
 - There is no icon in the notification area. Closing the last window ends Oyakata, and its sessions keep running: start Oyakata again to find them as they are. The first time, a notification says so. While Oyakata is closed, scheduled tasks, bots, notifications and the phone wait for it to start again.
-- **⋯ → File → Quit completely** stops the sessions on this computer. It asks first when an agent is working or a shell runs a command, a job started with `&` included; a shell waiting at its prompt and an agent waiting for you are not asked about. Some cases are counted wrongly. A shell whose startup leaves a helper running (some prompt themes do) is always asked about. A command started with `setsid`, and an agent in a terminal that works without printing anything, are not. Their conversations resume when Oyakata starts again.
+- **☰ → File → Quit completely** stops the sessions on this computer. It asks first when an agent is working or a shell runs a command, a job started with `&` included; a shell waiting at its prompt and an agent waiting for you are not asked about. Some cases are counted wrongly. A shell whose startup leaves a helper running (some prompt themes do) is always asked about. A command started with `setsid`, and an agent in a terminal that works without printing anything, are not. Their conversations resume when Oyakata starts again.
 - **Update from** a folder of your own builds works on Windows only.
 
 ## Going back to an earlier version

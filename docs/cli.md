@@ -1,6 +1,6 @@
 # The `oyakata` command
 
-Every session's terminal has an `oyakata` command on its `PATH`. It lets an agent (or you, in a shell session) work with the other sessions of the app: list them, message them, read what they answered, start new ones, and say what this session is doing. It acts as the session it runs in, so what it may do is never more than that session may do.
+In Oyakata, every session's terminal has an `oyakata` command on its `PATH`. It lets an agent (or you, in a shell session) work with the other sessions of the app: list them, message them, read what they answered, start new ones, and say what this session is doing. It acts as the session it runs in, so what it may do is never more than that session may do.
 
 Run `oyakata help` for the short list, and `oyakata guide` for the guide the agents themselves are given, with examples.
 
