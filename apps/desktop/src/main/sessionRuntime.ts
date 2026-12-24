@@ -9,7 +9,7 @@ import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
-import { agentsWorkingChanged, appState, isWorkingStatus, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
+import { agentsWorkingChanged, appState, isWorkingStatus, noteGoOnTurn, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
@@ -35,7 +35,7 @@ import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, m
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
-import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIdentity'
+import { farSessionCurrent, meantFor, noteStartedThere, timesReplaced } from './machineIdentity'
 import { machineEnv, machineHelper, machineProgram, machineSaidWho, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
@@ -274,7 +274,11 @@ export function createSessionRuntime() {
       // Its hooks' permission questions are held as a Codex session's are, once it is known to start.
       if (codexHooked) codexSessions.add(req.sessionId)
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
-      if (!found) noteStartedThere(req.sessionId, replacedBefore, onTrust)
+      if (!found) {
+        noteStartedThere(req.sessionId, replacedBefore, onTrust)
+        // Cut off on the machine before: it is not asked to go on on this one, nor after another start of the app.
+        if (meantFor(req.sessionId, machineName(far.machine), 0, true) === 'another') noteGoOnTurn(req.sessionId, true)
+      }
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }

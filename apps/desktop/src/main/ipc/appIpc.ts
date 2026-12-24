@@ -13,7 +13,7 @@ import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { folderTrusted, placeToKeep, previewTrusted, setPlaceKeeper, terminalAsksAbout, TRUST_FIRST } from '../folderTrust'
 import { makeFolder } from '../madeFolders'
-import { appState, cutOffNow, keepState, newPagesFromBefore, noteGoOnTurn, savedSettings, sessionById, stateNamingSessions, statePath, waitsToGoOn } from '../appState'
+import { appState, cutOffNow, keepState, newPagesFromBefore, savedSettings, sessionById, stateNamingSessions, statePath, waitsToGoOn } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
@@ -40,8 +40,8 @@ import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl
 import { firstRunSeen, isFirstRun } from '../firstRun'
 import { firstSessionAgent } from '../agentPresence'
 import { freeMemory } from '../freeMemory'
-import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
-import { waitedFor } from '../waitedForMachine'
+import { readSystemRoom, startTurn } from '../goOnTurns'
+import { turnToGoOn } from '../waitedForMachine'
 import { watchGrokConversation } from '../grokWatch'
 import { restartHostFromApp } from '../hostRestart'
 import { registerHtmlPreview } from '../htmlPreview'
@@ -368,14 +368,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('working:atStart', () => cutOffNow())
   ipcMain.handle('go-on:waits', (_e, sessionId: unknown): boolean => typeof sessionId === 'string' && waitsToGoOn(sessionId))
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
-  // Never for one that now runs on another machine than the one it was cut off on: it waits no longer.
   ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean | 'never' => {
     if (typeof sessionId !== 'string') return false
-    const waiting = typeof since === 'number' ? since : undefined
-    const on = waitedFor(sessionId, waiting ?? Date.now())
-    const given = on === 'this' && goOnTurn(sessionId, shown === true, Date.now(), waiting)
-    noteGoOnTurn(sessionId, given || on === 'another')
-    return on === 'another' ? 'never' : given
+    return turnToGoOn(sessionId, shown === true, typeof since === 'number' ? since : undefined)
   })
   // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
   ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>

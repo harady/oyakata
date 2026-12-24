@@ -2,8 +2,9 @@
 // machine it waited for: not for another that answers to its name when the session starts again.
 
 import { parsePlace } from '@oyakata/core'
-import { sessionById } from './appState'
+import { noteGoOnTurn, sessionById } from './appState'
 import { machineName } from './farConversations'
+import { goOnTurn } from './goOnTurns'
 import { meantFor } from './machineIdentity'
 import { machineHasSaidWho } from './machineReady'
 
@@ -13,4 +14,15 @@ export function waitedFor(id: string, since: number): 'this' | 'another' | 'unkn
   if (!machine) return 'this'
   const name = machineName(machine)
   return meantFor(id, name, since, machineHasSaidWho(name))
+}
+
+/**
+ * Whether a session cut off mid-turn is given its turn to be asked to go on (see goOnTurn). 'never': it runs
+ * now on another machine than the one it was cut off on, and waits no longer, nor after another start of the app.
+ */
+export function turnToGoOn(id: string, shown: boolean, since?: number): boolean | 'never' {
+  const on = waitedFor(id, since ?? Date.now())
+  const given = on === 'this' && goOnTurn(id, shown, Date.now(), since)
+  noteGoOnTurn(id, given || on === 'another')
+  return on === 'another' ? 'never' : given
 }
