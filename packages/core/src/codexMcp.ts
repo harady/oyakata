@@ -2,8 +2,8 @@
 // writes Codex's settings file: the edits here are for Codex's own `config/batchWrite`, which changes
 // one table and leaves the rest of the file, comments too, as it is.
 
-import { withoutApiKeys } from './apiKeysInText.ts'
 import { isValidMcpName } from './mcpServers.ts'
+import { plainAddress, plainCommand } from './plainCommand.ts'
 
 export interface CodexMcpServer {
   name: string
@@ -51,37 +51,6 @@ export function codexMcpPlaces(read: unknown): { places: Map<string, Pick<CodexM
     for (const name of names) if (!places.has(name)) places.set(name, at)
   }
   return { places, own, version }
-}
-
-/** An address without its sign-in and its query, which can hold a key. */
-function plainAddress(address: string): string {
-  if (!address) return ''
-  try {
-    const url = new URL(address)
-    if (!url.username && !url.password && !url.search && !url.hash) return address
-    return `${url.protocol}//${url.host}${url.pathname}${url.search ? '?…' : ''}`
-  } catch {
-    return address.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1').replace(/[?#].*$/s, '?…')
-  }
-}
-
-/** What a secret is called: `--api-key`, `GITHUB_TOKEN`, `Authorization`. */
-const SECRET = String.raw`[\w-]*(?:token|secret|password|passwd|passphrase|(?<![a-z])pass|key|auth|authorization|credentials?|cookie)`
-const SECRET_FLAG = new RegExp(`^--?(?!-?no-)${SECRET}$`, 'i')
-/** The same in a line of its own inside one argument, as after `bash -c`. */
-const SECRET_FLAG_WITHIN = new RegExp(`((?:^|[\\s"'])--?(?!-?no-)${SECRET}\\s+)(?!--)(?:"[^"]*"|'[^']*'|[^\\s"']+)`, 'gi')
-/** Its value in the same argument, after `=` or, as a header's, after a colon. */
-const SECRET_VALUE = new RegExp(`((?:^|[\\s"'=])${SECRET}["']?(?:=|:(?!//)\\s*)).+$`, 'is')
-
-/** A command line without the values of what is named as a secret, and with each address in it made plain. */
-function plainCommand(command: string, args: readonly string[]): string {
-  const shown = args.map((arg, i) => {
-    // `--api-key value`: the value is an argument of its own.
-    if (SECRET_FLAG.test(args[i - 1] ?? '') && !arg.startsWith('--')) return '…'
-    const named = arg.replace(SECRET_FLAG_WITHIN, '$1…').replace(SECRET_VALUE, '$1…')
-    return withoutApiKeys(named) === named ? named : '…'
-  })
-  return [command, ...shown].join(' ').replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"']+/gi, plainAddress)
 }
 
 /** The servers in the output of `codex mcp list --json`, or null when it is no such list. Its values of variables and headers stop here. */

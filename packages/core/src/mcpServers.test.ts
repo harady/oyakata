@@ -25,6 +25,17 @@ test('claude mcp list lines become rows', () => {
   assert.equal(rows[1]?.target, 'https://mcp.slack.com/mcp')
 })
 
+test('a server is listed without the values of what is named as a secret', () => {
+  const shown = (target: string) => parseMcpList(`a: ${target} - ✔ Connected`)[0]?.target
+  assert.equal(shown('npx tool --api-key made-up --port 80'), 'npx tool --api-key … --port 80')
+  assert.equal(shown('npx tool --access-token=made-up --port=80'), 'npx tool --access-token=… --port=80')
+  assert.equal(shown('npx tool --header Authorization: Bearer made-up --port 80'), 'npx tool --header Authorization: … --port 80')
+  assert.equal(shown('docker run -e GITHUB_TOKEN=made-up image'), 'docker run -e GITHUB_TOKEN=… image')
+  assert.equal(shown('npx tool ghp_' + 'a1B2c3D4e5F6'.repeat(3) + ' on'), 'npx tool … on')
+  assert.equal(shown('https://me:made-up@example.com/mcp?key=made-up (HTTP)'), 'https://example.com/mcp?…')
+  assert.equal(shown('uvx sheets@latest --creds-file-path C:/x/a.json --no-auth 80'), 'uvx sheets@latest --creds-file-path C:/x/a.json --no-auth 80')
+})
+
 test('names are checked before they reach the CLI', () => {
   assert.equal(isValidMcpName('my-server'), true)
   assert.equal(isValidMcpName('--scope'), false)
