@@ -4,12 +4,12 @@
 // the next question goes to a new copy, told what was asked and answered before.
 
 import type { CodexSideReply, SideExchange } from '../shared/api'
+import { sideQuestionFits } from '../shared/sideQuestionLength.ts'
 
 /** A copy is ended this long after its last answer: about when what the agent read of the conversation is no longer kept ready for it. */
 const IDLE_MS = 10 * 60_000
 const ANSWER_MS = 120_000
 const MAX_ANSWER = 64 * 1024
-const MAX_QUESTION = 8000
 /** The most of the earlier questions and answers a new copy is told, in letters: the latest ones that fit. */
 const MAX_BEFORE = 24_000
 
@@ -128,7 +128,7 @@ export async function askInSideChat(
   { idleMs = IDLE_MS, answerMs = ANSWER_MS } = {},
 ): Promise<CodexSideReply> {
   const question = req.question.trim()
-  if (!question || question.length > MAX_QUESTION) return { ok: false, error: 'not-ready' }
+  if (!question || !sideQuestionFits(question)) return { ok: false, error: 'not-ready' }
   let chat = chats.get(req.sessionId)
   if (chat?.asking) return { ok: false, error: 'busy' }
   if (chat && (chat.copy.over || chat.of !== req.of || !req.before.length)) {

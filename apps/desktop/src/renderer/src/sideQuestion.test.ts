@@ -20,4 +20,6 @@ test('a short quote is kept whole, and a very long one leaves room for the quest
   const quote = sideQuote('x'.repeat(9000))
   assert.equal(sideTooLong({ quote, text: 'x'.repeat(sideTextMax(quote)) }), false)
   assert.equal(sideTooLong({ quote, text: 'x'.repeat(5000) }), true)
+  // The main process counts the same way: 8,000 pass and 8,001 do not, spaces at the ends are not counted, and an emoji is two.
+  for (const [text, tooLong] of [['x'.repeat(8000), false], ['x'.repeat(8001), true], [`${'x'.repeat(8000)}\n `, false], ['🙂'.repeat(4000), false], [`${'🙂'.repeat(4000)}x`, true]] as const) assert.equal(sideTooLong({ quote: '', text }), tooLong)
 })
