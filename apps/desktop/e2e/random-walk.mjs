@@ -86,7 +86,8 @@ const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'walk-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
 const alive = join(${JSON.stringify(pids)}, (process.env.OYAKATA_SESSION_ID ?? 'none') + '.' + process.pid)
-writeFileSync(alive, '')
+// What started it, said where two run at once for one session.
+writeFileSync(alive, JSON.stringify({ ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now() }))
 process.on('exit', () => rmSync(alive, { force: true }))
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => process.exit(0))
 let last = null
@@ -193,11 +194,19 @@ async function walk({ steps: given, seed, until }) {
     const [session, pid] = [name.slice(0, name.lastIndexOf('.')), Number(name.slice(name.lastIndexOf('.') + 1))]
     try {
       process.kill(pid, 0)
-      return { session, pid }
     } catch {
       return null
     }
+    let about = {}
+    try {
+      about = JSON.parse(readFileSync(join(world.pids, name), 'utf8'))
+    } catch {
+      // Being written.
+    }
+    return { session, pid, ...about }
   }).filter(Boolean)
+  /** Since when each session has had two agents (one ending as the next starts is not two). */
+  const twoSince = new Map()
   const titleOf = async (pane) => {
     const tab = pane.locator('[role="tab"][aria-selected="true"]').first()
     const title = (await tab.count()) ? await tab.getAttribute('title') : await pane.locator('.tab-title').first().innerText().catch(() => '')
@@ -306,8 +315,19 @@ async function walk({ steps: given, seed, until }) {
       if (message.at < late && !got.some((m) => m.text === message.text)) problems.push(`"${message.text}" was taken by the box and never reached its agent`)
     }
     const alive = new Map()
-    for (const { session } of running()) alive.set(session, (alive.get(session) ?? 0) + 1)
-    for (const [session, n] of alive) if (n > 1) problems.push(`${n} agents ran at once for ${session}`)
+    for (const agent of running()) alive.set(agent.session, [...(alive.get(agent.session) ?? []), agent])
+    for (const session of world.sessions.map((x) => x.id)) {
+      const agents = alive.get(session) ?? []
+      if (agents.length < 2) {
+        twoSince.delete(session)
+        continue
+      }
+      if (!twoSince.has(session)) twoSince.set(session, Date.now())
+      else if (Date.now() - twoSince.get(session) >= 5000) {
+        const said = agents.map((a) => `pid ${a.pid}, parent ${a.ppid}, ${a.resumed ? 'resumed' : 'new'}, ${Math.round((Date.now() - a.started) / 1000)}s old`).join('; ')
+        problems.push(`${agents.length} agents ran at once for ${session}, for 5 seconds or more (${said})`)
+      }
+    }
     if (!app) return
     let saved = null
     try {
