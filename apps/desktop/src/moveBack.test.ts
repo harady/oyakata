@@ -103,7 +103,7 @@ test('of a Codex conversation, what Codex here is given comes back, not its reco
   assert.equal(packed.bundle, null)
   const got = readFileSync((await fetchPacked(packed, empty('got-'), (name, at) => readOut('66666666', name, at))).record, 'utf8')
   assert.ok(!/sealed|environment_context/.test(got), got)
-  assert.deepEqual(linesHandedOver(got).map((item) => (item.content as { text: string }[])[0].text), ['asked there', 'answered there'])
+  assert.deepEqual(linesHandedOver(got).map((item) => (item.content as { text: string }[])[0]!.text), ['asked there', 'answered there'])
   await forgetOut('66666666')
   await assert.rejects(packOut(there, { id: '77777777', conversation: thread.replace('01a2', '01a3'), codex: true, state, known }), /not found/)
 })
