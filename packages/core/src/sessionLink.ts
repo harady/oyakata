@@ -32,12 +32,6 @@ export function gitHubRepoName(text: string): string | null {
   return m && name && !/^\.+$/.test(name) ? `${m[1]}/${name}` : null
 }
 
-/** The repository on GitHub a remote's address names, as `owner/name`; null when it is another host's. */
-export function gitHubRepoOfRemote(address: string): string | null {
-  const m = /^(?:https:\/\/(?:[^\s/@]*@)?github\.com\/|ssh:\/\/git@github\.com(?::22)?\/|git@github\.com:)([^\s?#]+?)\/?$/i.exec(address.trim())
-  return m ? gitHubRepoName(m[1]!) : null
-}
-
 /** Whether two names are of one repository: GitHub tells no upper case from lower case. */
 export const sameGitHubRepo = (a: string, b: string): boolean => a.toLowerCase() === b.toLowerCase()
 
@@ -97,4 +91,13 @@ export function sessionLinkInArgs(args: readonly string[]): string | null {
   const isLink = (arg: string) => /^oyakata:/i.test(arg)
   const last = args.at(-1)
   return last !== undefined && isLink(last) && args.filter(isLink).length === 1 ? last : null
+}
+
+/**
+ * The files a message has an agent read as it starts: some agents take `@path` as "put that file in",
+ * whoever wrote it. Taken widely, as each agent has its own rule: only an address of mail is left out.
+ */
+export function filesNamedIn(text: string): string[] {
+  const found = [...text.matchAll(/(?<![\p{Script=Latin}\d._%+-])@(?:"[^"\n]+"|'[^'\n]+'|[^\s"'@]+)/gu)].map((m) => m[0])
+  return [...new Set(found)]
 }
