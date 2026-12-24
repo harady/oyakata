@@ -12,6 +12,7 @@ import {
   codexServerStatusEvent,
   codexLimitReset,
   codexOwnWritableRoots,
+  codexRequirementsRefuse,
   codexThreadOptions,
   codexThreadPreset,
   codexThreadActive,
@@ -449,6 +450,20 @@ test('a thread whose workspace requests Codex reviews itself is not the preset t
   assert.equal(codexThreadPreset('on-request', 'workspaceWrite', 'auto_review'), undefined)
   assert.equal(codexThreadPreset('on-request', 'workspaceWrite', 'guardian_subagent'), undefined)
   assert.equal(codexThreadPreset('never', 'dangerFullAccess', 'auto_review'), 'full-access')
+})
+
+test("an administrator's requirements refuse what is not among what they allow", () => {
+  const full = { approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } }
+  const asks = { approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' } }
+  // As codex-cli 0.180.0 answers: what is not constrained is null.
+  const answer = (more: object) => ({ supportsIndependentSpeedModes: true, requirements: { allowedApprovalPolicies: null, allowedSandboxModes: null, allowedPermissionProfiles: null, ...more } })
+  for (const none of [answer({}), { requirements: null }, undefined, 'x']) assert.equal(codexRequirementsRefuse(none, full), false)
+  for (const more of [{ allowedApprovalPolicies: ['on-request'] }, { allowedSandboxModes: ['read-only', 'workspace-write'] }, { allowedPermissionProfiles: { ':read-only': true, ':workspace': true } }, { allowedPermissionProfiles: { ':workspace': true, ':danger-full-access': false } }]) {
+    assert.equal(codexRequirementsRefuse(answer(more), full), true, JSON.stringify(more))
+    assert.equal(codexRequirementsRefuse(answer(more), asks), false, JSON.stringify(more))
+  }
+  assert.equal(codexRequirementsRefuse(answer({ allowedSandboxModes: ['read-only'] }), asks), true)
+  assert.equal(codexRequirementsRefuse(answer({ allowedApprovalPolicies: ['on-request', 'never'], allowedSandboxModes: ['danger-full-access'] }), full), false)
 })
 
 test('what waits for the next turn is read as it was saved, and holds only while the session says the same', () => {

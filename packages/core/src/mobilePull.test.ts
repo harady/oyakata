@@ -58,6 +58,7 @@ test('other commits, another branch to go into or another account: not what was 
 test('held back, or a check not passed, since it was shown: not merged, but auto-merge can be turned on', () => {
   const asked = { act: 'merge' as const, head, base: 'main', login: 'dana' }
   assert.match(pullChangedSince(asked, { ...asked, blocker: 'blocked' })!, /does not let it merge/)
+  assert.match(pullChangedSince(asked, { ...asked, blocker: 'checking' })!, /still working out/)
   assert.equal(pullChangedSince({ ...asked, act: 'auto-on' }, { ...asked, blocker: 'blocked' }), null)
   assert.match(pullChangedSince(asked, { ...asked, failing: true })!, /has not passed/)
   assert.equal(pullChangedSince({ ...asked, failing: true }, { ...asked, failing: true }), null)

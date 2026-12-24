@@ -430,6 +430,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('agent:info', handler)
   },
   readCodexInfo: (vendorSessionId, sessionId) => ipcRenderer.invoke('agent:codex-info', vendorSessionId, sessionId),
+  readAgentInfo: (sessionId) => ipcRenderer.invoke('agent:info-now', sessionId),
   onCliRequest: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, sessionId: string, request: WindowCliRequest) => listener(id, sessionId, request)
     ipcRenderer.on('cli:request', handler)

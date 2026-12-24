@@ -2,7 +2,8 @@
 // while its agent asks for approval or asks a question, or has an unread reply to the person. The one that has waited longest comes first.
 
 import { jumpItems, type JumpItem } from './jumpPalette.ts'
-import type { AppState, Session } from './index.ts'
+import type { AppState, Session, Workbench } from './index.ts'
+import { sessionsInLayout } from './layout.ts'
 import type { MobileSession } from './mobile.ts'
 import type { SessionStatus } from './status.ts'
 
@@ -18,6 +19,24 @@ export interface TurnItem extends JumpItem {
 export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent = false): boolean {
   if (status === 'needs-approval') return true
   return unread && !forAgent && (status === 'waiting' || status === 'quiet')
+}
+
+/**
+ * The status the lists show of a session. After the computer was off, or the app was quit, its agent
+ * has said nothing yet, or has not been started, though the last answer to the person may still be
+ * unread: that is as it was before, a finished turn that waits for them. Only what is shown: the agent
+ * itself is at rest and can be sent to. What it asked before it ended is gone with it, and is not a
+ * reply; and one the person has answered since (`personPending`) was cut off, not finished. One whose
+ * workbenches (`workbenches`, all there are) were all put to sleep stays out of the way.
+ */
+export function statusWithReply(
+  session: Pick<Session, 'id' | 'vendor' | 'unread' | 'personReply' | 'personPending'>,
+  status: SessionStatus,
+  workbenches: readonly Pick<Workbench, 'layout' | 'asleep'>[] = [],
+): SessionStatus {
+  if ((status !== 'running' && status !== 'not-started') || !session.unread || !session.personReply || session.personPending || session.vendor === 'shell') return status
+  const holding = status === 'not-started' ? workbenches.filter((w) => sessionsInLayout(w.layout).includes(session.id)) : []
+  return holding.length && holding.every((w) => w.asleep) ? status : 'waiting'
 }
 
 /**
@@ -39,9 +58,14 @@ export function phoneNotesDone(noted: Iterable<string>, sessions: readonly Pick<
   return [...noted].filter((id) => id !== next && !phoneNoteStands(byId.get(id)))
 }
 
+/** The status a phone shows of a session, as the computer's lists do (`statusWithReply`). */
+export function phoneStatus(session: Pick<MobileSession, 'status' | 'replyWaits'>): SessionStatus {
+  return session.replyWaits ? 'waiting' : session.status
+}
+
 /** Of the sessions a phone is shown, those waiting for the person, the longest waiting first. */
 export function phoneTurns(sessions: readonly MobileSession[]): MobileSession[] {
-  return sessions.filter((s) => s.vendor !== 'shell' && isPersonsTurn(s.status, s.unread, s.forAgent === true)).sort((a, b) => a.since - b.since)
+  return sessions.filter((s) => s.vendor !== 'shell' && isPersonsTurn(phoneStatus(s), s.unread, s.forAgent === true)).sort((a, b) => a.since - b.since)
 }
 
 /**
