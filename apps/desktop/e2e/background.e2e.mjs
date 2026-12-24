@@ -2,7 +2,8 @@
 // in the background goes on (a command run with run_in_background, as its record of the
 // conversation says) shows as working in the background, not done: nothing says it finished, the
 // computer is kept awake, and it is not asked to go on after a restart (its turn is over). Once that work ends, the agent
-// carries on, and its turn's end is done as ever. Drives a build of the app with Playwright.
+// carries on, and its turn's end is done as ever. A turn that leaves only a monitor is over, and says
+// that the monitor goes on; one that its usage limit or an error ended says which. Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/background.e2e.mjs
 //
@@ -64,6 +65,19 @@ setInterval(async () => {
     line({ type: 'queue-operation', operation: 'enqueue', content: '<task-notification>\\n<task-id>b1</task-id>\\n<tool-use-id>toolu_bg1</tool-use-id>\\n<status>completed</status>\\n</task-notification>' })
   }
   if (what === 'stop') await hook('Stop')
+  // Turns that end in other ways.
+  const ends = {
+    subagent: ['Stop', { background_tasks: [{ id: 'a1', type: 'subagent', status: 'running', description: 'Read the docs' }] }],
+    monitor: ['Stop', { background_tasks: [{ id: 'm1', type: 'monitor', status: 'running', description: 'CI' }] }],
+    limit: ['StopFailure', { error: 'rate_limit', last_assistant_message: "You've hit your session limit · resets " + (new Date().getHours() % 12 || 12) + ':' + String(new Date().getMinutes()).padStart(2, '0') + (new Date().getHours() < 12 ? 'am' : 'pm') }],
+    busy: ['StopFailure', { error: 'rate_limit', last_assistant_message: 'API Error: Rate limit reached' }],
+    fine: ['Stop', { background_tasks: [] }],
+  }
+  if (ends[what]) {
+    await hook('UserPromptSubmit')
+    await hook(...ends[what])
+  }
+  if (what === 'subagent-done') line({ type: 'queue-operation', operation: 'enqueue', content: '<task-notification>\\n<task-id>a1</task-id>\\n<status>completed</status>\\n</task-notification>' })
   busy = false
 }, 150)
 process.stdin.resume()
@@ -119,6 +133,15 @@ try {
   const row = () => page.locator('.sidebar .session', { hasText: 'Agent' }).innerText()
   const notifications = () => app.evaluate(() => globalThis.oyakataTestNotifications ?? [])
   const awake = () => page.evaluate(() => window.oyakata.keepAwakeStatus())
+  const shot = async (name) => {
+    const png = await app.evaluate(async ({ BrowserWindow }) => {
+      const wc = BrowserWindow.getAllWindows()[0].webContents
+      wc.invalidate()
+      await new Promise((r) => setTimeout(r, 400))
+      return (await wc.capturePage()).toPNG().toString('base64')
+    })
+    writeFileSync(join(shotsDir, `${name}.png`), Buffer.from(png, 'base64'))
+  }
   // Shown once so it starts, then back to the other.
   await page.waitForSelector('.pane .xterm')
   await page.locator('.pane .tab', { hasText: 'Agent' }).click()
@@ -134,13 +157,7 @@ try {
   // The list says it in short (In background); its tooltip in full.
   check('a turn that ends with work going on in the background shows as working in the background', await until(async () => /in background/i.test(await row())), await row())
   check('in full where there is room', (await page.locator('.sidebar .session', { hasText: 'Agent' }).locator('.status').getAttribute('title')) === 'Working in background')
-  const png = await app.evaluate(async ({ BrowserWindow }) => {
-    const wc = BrowserWindow.getAllWindows()[0].webContents
-    wc.invalidate()
-    await new Promise((r) => setTimeout(r, 400))
-    return (await wc.capturePage()).toPNG().toString('base64')
-  })
-  writeFileSync(join(shotsDir, 'background-1-in-background.png'), Buffer.from(png, 'base64'))
+  await shot('background-1-in-background')
   await page.waitForTimeout(1500)
   check('it is not said to have finished', !(await notifications()).some((n) => n.sessionId === 's_agent'), JSON.stringify(await notifications()))
   check('nor made unread', !(await page.locator('.sidebar .session.unread', { hasText: 'Agent' }).count()))
@@ -154,6 +171,40 @@ try {
   check('its turn then ends as ever: done', await until(async () => (await row()).includes('Done')), await row())
   check('and says it finished', await until(async () => (await notifications()).some((n) => n.sessionId === 's_agent' && n.title.endsWith('finished'))), JSON.stringify(await notifications()))
   check('the computer is let sleep again', await until(async () => (await awake()).active === false), JSON.stringify(await awake()))
+
+  // Work its record does not mark, but the end of its turn lists.
+  cue('subagent')
+  check('a subagent the record does not mark is work in the background too', await until(async () => /in background/i.test(await row())), await row())
+  cue('subagent-done')
+  check('until it ends', await until(async () => /Working(?! in background)/.test(await row())), await row())
+
+  const tab = () => page.locator('.pane .tab', { hasText: 'Agent' }).locator('.tab-status').getAttribute('aria-label')
+  const told = async () => (await notifications()).filter((n) => n.sessionId === 's_agent').map((n) => n.title)
+  // A session is told of at most once in 5 seconds.
+  const ended = async (what, label, title) => {
+    await page.waitForTimeout(5200)
+    const before = (await told()).length
+    // What Enter in its terminal tells: the person asked for this turn.
+    await page.evaluate(() => window.oyakata.notePrompt('s_agent', 'terminal'))
+    cue(what)
+    check(`${what}: the list says "${label}"`, await until(async () => (await row()).includes(label)), await row())
+    check(`${what}: it is told, "${title}"`, await until(async () => (await told()).length > before && (await told()).at(-1).endsWith(title)), JSON.stringify(await told()))
+    await shot(`background-2-${what}`)
+  }
+  const workbench = () => page.locator('.sidebar .workbench .wb-badge').first().innerText()
+  await ended('monitor', 'In background', 'finished')
+  check('its workbench counts it as done', (await workbench()) === '✓ 1', await workbench())
+  check('the tab says so too', (await tab()) === 'Working in background', await tab())
+  check('and the computer may sleep: nothing is at work', (await awake()).active === false, JSON.stringify(await awake()))
+  await ended('limit', 'Limit reached', 'reached its limit')
+  check('the tab says so too', /^Limit reached\. It resets at \w+ \d+:\d\d [AP]M\.$/.test(await tab()), await tab())
+  check('with when it resets, on the row too', (await page.locator('.sidebar .session', { hasText: 'Agent' }).locator('.status').getAttribute('title')) === (await tab()))
+  check('and its workbench does not count it as done', (await workbench()) === '! 1', await workbench())
+  // Refused for a moment is not the plan's limit.
+  await ended('busy', 'Failed', 'failed')
+  check('nor one that failed', (await workbench()) === '! 1', await workbench())
+  await ended('fine', 'Done', 'finished')
+  check('one that went through is done there again', (await workbench()) === '✓ 1', await workbench())
 } finally {
   await app.close().catch(() => {})
 }

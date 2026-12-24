@@ -368,28 +368,31 @@ test('what the app sends', () => {
   ])
 })
 
-test('a change of model, effort or permission goes with the next turn, so the session is not started again', () => {
+test('a change of model, effort, speed or permission goes with the next turn, so the session is not started again', () => {
   assert.deepEqual(codexTurnOverrides({ permission: 'workspace-write' }, { permission: 'full-access' }), { approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } })
   assert.deepEqual(codexTurnOverrides(undefined, { permission: 'read-only' }), { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'readOnly' } })
   assert.deepEqual(codexTurnOverrides({ model: 'a', effort: 'low' }, { model: 'b', effort: 'high' }), { model: 'b', effort: 'high' })
   assert.deepEqual(codexTurnOverrides({ model: 'a' }, { model: 'a' }), {})
+  assert.deepEqual(codexTurnOverrides({ model: 'a' }, { model: 'a', speed: 'priority' }), { serviceTier: 'priority' })
 })
 
 test('going back to Codex’s own default is not something a turn can ask for', () => {
   assert.equal(codexTurnOverrides({ model: 'a' }, {}), null)
   assert.equal(codexTurnOverrides({ effort: 'low' }, {}), null)
+  assert.equal(codexTurnOverrides({ speed: 'priority' }, {}), null)
   assert.equal(codexTurnOverrides({ permission: 'full-access' }, {}), null)
   assert.equal(codexTurnOverrides({}, { permission: 'nonsense' }), null)
 })
 
 test('only what a turn takes is passed on', () => {
-  assert.deepEqual(cleanCodexTurnOverrides({ model: 'b', effort: 'high', approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess', extra: 1 }, cwd: '/x' }), {
+  assert.deepEqual(cleanCodexTurnOverrides({ model: 'b', effort: 'high', serviceTier: 'priority', approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess', extra: 1 }, cwd: '/x' }), {
     model: 'b',
     effort: 'high',
+    serviceTier: 'priority',
     approvalPolicy: 'never',
     sandboxPolicy: { type: 'dangerFullAccess' },
   })
-  assert.deepEqual(cleanCodexTurnOverrides({ approvalPolicy: 'whatever', sandboxPolicy: { type: 'externalSandbox' }, effort: 'Hi there' }), {})
+  assert.deepEqual(cleanCodexTurnOverrides({ approvalPolicy: 'whatever', sandboxPolicy: { type: 'externalSandbox' }, effort: 'Hi there', serviceTier: 'Fast please' }), {})
   assert.deepEqual(cleanCodexTurnOverrides(null), {})
 })
 

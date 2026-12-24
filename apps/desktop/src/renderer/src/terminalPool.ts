@@ -35,7 +35,7 @@ export { typedPath, pasteWithoutSending } from './terminalSend'
 export function sendMessage(id: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'composer') {
   return sendToAgent(id, text, vendor, attachments, source)
 }
-export { statusOf, onStatus } from './terminalStatus'
+export { statusOf, onStatus, limitResetOf, shownStatusOf, useShownStatus, useTurnEnds } from './terminalStatus'
 export { noteShownSessions } from './terminalGoOn'
 export { onScreenChange, holdTerminalSizes, TERMINAL_MENU_EVENT } from './terminalDrawing'
 export { sendWhenReady } from './terminalFirstMessage'

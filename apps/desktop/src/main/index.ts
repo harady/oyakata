@@ -67,7 +67,7 @@ import { personStopped } from './personStopped'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
-import { mobileApproval, mobilePush } from './mobile'
+import { mobileApproval, mobileChanged, mobilePush } from './mobile'
 import { bringWindowsIntoReach, keepWindowsAway, keepWindowsReachable, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
@@ -452,6 +452,7 @@ app.whenReady().then(async () => {
       // it up to type in it.
       // A Codex chat its move has stopped does not run till that is over, whatever its process says.
       status: (id) => (runsHere(id) && !unconfirmedCodex.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+      turnEnd: (id) => statuses.get(id)?.end,
       agentEnded: agentEndedHere,
       exited: (id) => exitedSessions.has(id),
       type: (id, text, scheduled) => actInWindow(id, { kind: 'mail', text, ...(scheduled ? { scheduled: true as const } : {}) }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
@@ -498,9 +499,11 @@ app.whenReady().then(async () => {
     const before = statuses.get(id)?.status ?? 'not-started'
     statuses.set(id, status)
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
-    send('agent:status', id, status.status, status.source)
+    send('agent:status', id, status.status, status.source, false, status.end, status.resetsAt)
+    // Only more is known of the turn that ended: it is not over once more.
+    if (before === status.status && status.end) return mobileChanged()
     noteWorking(id, status.status)
-    noteStatus(id, before, status.status)
+    noteStatus(id, before, status.status, undefined, status.end)
     mailStatusChanged(id, status.status, status.turnFailed)
   })
   hookSetup.grokHook = hookHandlers.event
@@ -524,7 +527,7 @@ app.whenReady().then(async () => {
       send('secret:cleared', id, sessionId)
       const now = statuses.get(sessionId)
       if (!now) return
-      send('agent:status', sessionId, now.status, now.source)
+      send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
       noteStatus(sessionId, 'needs-approval', now.status)
     },
   })
@@ -537,7 +540,7 @@ app.whenReady().then(async () => {
         send('agent:status', sessionId, 'needs-approval', 'hooks')
         noteStatus(sessionId, now?.status ?? 'working', 'needs-approval')
       } else if (now) {
-        send('agent:status', sessionId, now.status, now.source)
+        send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
       }
     },
@@ -561,7 +564,7 @@ app.whenReady().then(async () => {
         send('browser-access:cleared', id, sessionId)
         const now = statuses.get(sessionId)
         if (!now) return
-        send('agent:status', sessionId, now.status, now.source)
+        send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
       },
     },
