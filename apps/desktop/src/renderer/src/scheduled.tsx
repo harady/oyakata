@@ -590,7 +590,8 @@ export function ScheduledPage(props: {
                   <li key={`${r.dueAt}-${r.at}-${r.status}`} className={r.status} title={r.status === 'skipped-check' && r.detail ? runDetail(r.detail, t) : undefined}>
                     <span className="sr-when">{new Date(r.dueAt).toLocaleString(dateLocale())}</span>
                     <span className="sr-what">
-                      {t(RUN_WORDS[r.status], { machine: r.detail ?? '' })}
+                      {/* One a later version kept, of a kind it added, is shown as skipped. */}
+                      {t(RUN_WORDS[r.status] ?? 'Skipped', { machine: r.detail ?? '' })}
                       {r.detail && r.status !== 'skipped-check' && r.status !== 'skipped-apart' ? ` (${runDetail(r.detail, t)})` : ''}
                     </span>
                     {r.sessionId && (
