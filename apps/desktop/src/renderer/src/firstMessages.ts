@@ -12,8 +12,8 @@ export interface WaitingMessage {
 }
 
 const waiting = new Map<string, WaitingMessage>()
-/** First messages given up on, on the phone's page: back in the message box, with a word that they were not sent. */
-const unsent = new Map<string, string>()
+/** First messages that did not go: back in the message box, with a word that they were not sent. `closed`: because the app was closed before. */
+const unsent = new Map<string, { text: string; closed: boolean }>()
 const listeners = createListeners()
 const tell = listeners.tell
 
@@ -29,10 +29,10 @@ export function firstMessageDone(sessionId: string): void {
   if (waiting.delete(sessionId)) tell()
 }
 
-/** It did not go: no longer waiting, and the chat says so until the next one is sent. */
-export function firstMessageNotSent(sessionId: string, text: string): void {
+/** It did not go: no longer waiting, and the chat says so until the next one is sent. `closed`: the app was closed before it could. */
+export function firstMessageNotSent(sessionId: string, text: string, closed = false): void {
   waiting.delete(sessionId)
-  unsent.set(sessionId, text)
+  unsent.set(sessionId, { text, closed })
   tell()
 }
 
@@ -43,7 +43,12 @@ export function forgetUnsent(sessionId: string): void {
 
 /** The first message of a session that did not go (firstMessageNotSent); null when there is none. */
 export function unsentFirstMessage(sessionId: string): string | null {
-  return unsent.get(sessionId) ?? null
+  return unsent.get(sessionId)?.text ?? null
+}
+
+/** Whether it did not go because the app was closed: nothing failed, and it can be sent at once. */
+export function unsentAsClosed(sessionId: string): boolean {
+  return unsent.get(sessionId)?.closed ?? false
 }
 
 /** The first message waiting for a session's agent; null when none waits. */

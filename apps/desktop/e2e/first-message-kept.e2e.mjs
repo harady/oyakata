@@ -238,6 +238,7 @@ const quit = async ({ proc, browser, page }) => {
     const page = await app.firstWindow()
     const box = page.locator('.chat .composer-box textarea')
     check('in a chat, the message is in its box', await until(async () => (await box.inputValue({ timeout: 1000 })) === MESSAGE, 40_000), await box.inputValue({ timeout: 1000 }).catch((err) => String(err)))
+    check('which says why it did not go', await until(async () => (await page.locator('.chat .composer').innerText()).includes('Not sent yet, because Oyakata was closed.')), await page.locator('.chat .composer').innerText())
     check('and its agent runs', await until(() => read(data, 'started.log') !== ''))
     await sleep(3000)
     check('which is not sent it by itself', read(data, 'received.log') === '' && !kept(data).includes(MESSAGE), `${read(data, 'received.log')} ${kept(data)}`)
