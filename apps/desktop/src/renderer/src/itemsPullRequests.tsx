@@ -7,7 +7,7 @@ import { atRest, checksMark, PULL_REQUEST_GROUPS, pullRequestRepository, pullReq
 import type { PullRequestsOverview } from '../../shared/api'
 import { CHECKS_RUNNING_LOOK_MS, PULL_REQUEST_LOOK_MS } from './appHelpers'
 import { CheckRows } from './checks'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import type { NewSessionPullRequest } from './newSessionKept'
 import { PullRequestMergeDialog } from './pullRequestLand'
 import { agoText } from './usage'
@@ -180,7 +180,7 @@ function Row(props: {
         <span className="items-title">{pr.title}</span>
         <span className="items-said">{saidText(props.said)}</span>
         <span className="items-owner" title={names || undefined}>{sessions.length ? names : pr.author ? `@${pr.author}` : t('No session')}</span>
-        {pr.updatedAt !== undefined && <time className="items-at" title={new Date(pr.updatedAt).toLocaleString()}>{agoText(pr.updatedAt, Date.now())}</time>}
+        {pr.updatedAt !== undefined && <time className="items-at" title={new Date(pr.updatedAt).toLocaleString(dateLocale())}>{agoText(pr.updatedAt, Date.now())}</time>}
       </button>
       {props.open && (
         <div className="items-detail">

@@ -28,9 +28,11 @@
 //                               ends: runs the folder worker sent with it (FarFolderJob, then its requests)
 //   node far.js chat            reads conversations there for the chat, until its input ends: runs
 //                               the chat worker sent with it (FarChatJob, then its requests)
+//   node far.js run             runs a program there with its input and output led to the app, until its
+//                               own input ends (FarRunJob, then FarRunInput; see farRun.ts)
 //
 // The answer is one line marked as its own (farAnswer): a sign-in script may print others before it.
-// `chat` and `folder` give one for each message of the worker's. What goes wrong is told on the error output, and it ends with 1.
+// `chat` and `folder` give one for each message of the worker's, and `run` for each piece the program prints. What goes wrong is told on the error output, and it ends with 1.
 
 import { randomUUID } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
@@ -45,6 +47,7 @@ import { killTree } from '../shared/childEnd'
 import { spawnHidden, spawnSyncHidden } from '../shared/hiddenChild'
 import { wordsCommand } from '../main/pipeCommand'
 import type { FarFolderJob } from '../shared/farFolderJobs'
+import { runProgram } from './farRun'
 import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
 
 /** In ASCII: PowerShell reads what a program prints in the code page of its console. */
@@ -262,14 +265,14 @@ async function tidy(at: string, own: string[]): Promise<string[]> {
   return unused
 }
 
-/** How long a worker may take to finish what it is at once the app is gone. */
-const FINISH_MS = 5_000
+/** A worker told that the app is gone ends by itself (see folderServe.ts): this is for one that does not. */
+const FINISH_MS = 10 * 60_000
 
 /**
  * Runs a worker sent with this program, and passes on each line it is given and each message it
  * says. `started` gets the first line. Ends with the connection: its input ends when that is cut,
- * and writing to it fails. `finish`: the worker is told of that end, and has a moment to finish what it
- * is at.
+ * and writing to it fails. `finish`: the worker is told of that end, and ends itself once it has
+ * finished what it is at.
  */
 function runWorker(started: (line: string) => Worker, finish = false): Promise<void> {
   return new Promise((done, failed) => {
@@ -364,6 +367,7 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else if (job === 'tidy' && what) answer(await tidy(what, more))
   else if (job === 'chat') await chat()
   else if (job === 'folder') await folder()
+  else if (job === 'run') await runProgram(process.stdin, answer)
   else if (job === 'port') answer(await servedAt(Number(what)))
   else if (job === 'wait' && more.length === 1) {
     answer(true)
@@ -384,5 +388,5 @@ main(jobWords)
     // A worker keeps the program running otherwise, and so may what a check left. The other jobs end
     // once all is written.
     if (process.argv[2] === 'chat' || process.argv[2] === 'folder') process.exit()
-    if (process.argv[2] === 'check') process.stdout.write('', () => process.exit())
+    if (process.argv[2] === 'check' || process.argv[2] === 'run') process.stdout.write('', () => process.exit())
   })

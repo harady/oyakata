@@ -32,6 +32,15 @@ export interface MobileStartOptions {
   renewing?: true
 }
 
+/**
+ * The same for a folder on another machine: only the permission mode. The agent there is not this
+ * computer's, so which models it takes is not known here. `starts` has the mode it is told (see toldPermission).
+ */
+export function mobileStartOptionsElsewhere(settings: AppSettings | undefined, vendor: VendorId, starts: LaunchOptions | undefined): MobileStartOptions {
+  const { permissions, standard } = mobileStartOptions(settings, vendor, { models: [], defaults: {} }, starts)
+  return { models: [], permissions, standard: { efforts: [], ...(standard.permission ? { permission: standard.permission } : {}) } }
+}
+
 /** The permission modes a phone may start an agent in: those the computer offers, so none that never asks where its settings forbid that. */
 export function phonePermissions(settings: AppSettings | undefined, vendor: VendorId): PermissionChoice[] {
   const session = { vendor, ...newSessionViewFields(settings, vendor) }

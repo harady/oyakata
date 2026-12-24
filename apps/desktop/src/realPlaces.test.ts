@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { askPlaces, knownPlace, realPlaces } from './main/realPlaces.ts'
+import { LeadsElsewhere } from './main/drivePath.ts'
+import { askPlaces, knownPlace, realPlaces, tellPlaces } from './main/realPlaces.ts'
+import { placesTold } from './shared/placesTold.ts'
 
 const at = (name: string) => (process.platform === 'win32' ? `C:\\${name}` : `/${name}`)
 
@@ -51,4 +53,26 @@ test('the list made without a window asks for each folder once, and is told when
   assert.deepEqual(asked, [at('phone-link')])
   assert.equal(told, 1)
   assert.equal(knownPlace(at('phone-link')), at('real'))
+})
+
+test('why a folder has no place is told: not there, not looked up, or no answer', async () => {
+  const failing = (code: string) => Promise.reject(Object.assign(new Error(code), { code }))
+  const real = (folder: string) => {
+    if (folder === at('missing')) return failing('ENOENT')
+    if (folder === at('in-a-file')) return failing('ENOTDIR')
+    if (folder === at('refused')) return failing('EACCES')
+    if (folder === at('share')) return Promise.reject(new LeadsElsewhere())
+    if (folder === at('silent')) return new Promise<string>(() => {})
+    return Promise.resolve(folder)
+  }
+  assert.deepEqual(await tellPlaces([at('there'), at('missing'), at('in-a-file'), null, at('share'), at('refused'), at('silent'), at('after')], real, 20), [
+    { place: at('there') }, { why: 'gone' }, { why: 'gone' }, { why: 'elsewhere' }, { why: 'elsewhere' }, { why: 'unanswered' }, { why: 'unanswered' }, { why: 'unanswered' },
+  ])
+})
+
+test('what is not known is told apart from a folder that has no place', () => {
+  const placeOf = placesTold(['here', 'gone', 'far', 'silent', 'cut short'], [{ place: 'there' }, { why: 'gone' }, { why: 'elsewhere' }, { why: 'unanswered' }])
+  assert.deepEqual(['here', 'gone', 'far', 'silent', 'cut short', 'never asked'].map(placeOf), ['there', undefined, undefined, null, null, null])
+  // A New session page with no folder chosen yet keeps no worktree.
+  assert.equal(placeOf(''), undefined)
 })

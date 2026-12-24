@@ -1,10 +1,11 @@
 /* A session's changes on the phone (see phoneChanges.tsx): the line above its chat, and the list of
    files and one file's diff, each a screen of its own over the chat, sized for a finger. */
 .phone-changes, .phone-files-line { flex: none; display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 16px; border: 0; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; text-align: left; }
+.phone-elsewhere { flex: none; margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .phone-changes-open { margin-left: auto; color: var(--muted); font-size: 18px; line-height: 1; }
 .phone-counts { flex: none; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
-.phone-counts .add { color: var(--done); }
-.phone-counts .del { color: var(--ask); }
+.phone-counts .add { color: var(--diff-add); }
+.phone-counts .del { color: var(--diff-del); }
 
 .phone-over { position: fixed; inset: 0; z-index: 2; max-width: none; display: flex; flex-direction: column; background: var(--panel); outline: none; overscroll-behavior: none; }
 .phone-over-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }

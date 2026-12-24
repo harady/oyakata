@@ -21,3 +21,17 @@ Claude Code, Codex and Grok Build sessions remember their conversation ID and re
 Claude Code deletes old conversations, after 30 days unless `cleanupPeriodDays` in its settings says otherwise, and neither it nor Codex keeps one that never got a message. When Claude Code or Codex ends because it found no record of the conversation, and Oyakata finds none either, a bar over the pane says so and **New conversation** starts over in the same tab. The bar stays away when a record is there but could not be read, or when one of the folders it may be in cannot be opened.
 
 To open a local Claude Code conversation from your shell, close the conversation in that terminal, then run the Oyakata executable with `--resume-claude <conversation-id>`. Get the ID from Claude Code's `/status`. A conversation that is already open in Oyakata is shown in its existing tab.
+
+## Open a folder from outside
+
+Give the Oyakata program a folder, and the **New session** page opens with that folder chosen. If Oyakata is already running, its window comes to the front and the page opens there. For example:
+
+    "%LOCALAPPDATA%\Programs\Oyakata\Oyakata.exe" "C:\code\my app"
+    /Applications/Oyakata.app/Contents/MacOS/Oyakata ~/code/my-app
+
+- Nothing starts until you send a message on the page. If the folder is not trusted yet, you are asked then, as for any other folder.
+- A page you were writing on for another folder stays as it is. If one is already open for this folder, it is shown again.
+- The folder must be on this computer. For a folder in WSL, on a network share or on another machine, choose it on the page itself.
+- Oyakata adds nothing to the right-click menu of Explorer or Finder.
+
+Inside a session, `oyakata open <folder>` does the same: see [The `oyakata` command](cli.md#files-and-checkouts).

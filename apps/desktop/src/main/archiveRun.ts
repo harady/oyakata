@@ -117,3 +117,44 @@ export function runArchive(command: string, options: { cwd: string; env: NodeJS.
   })
   return { ended, stop: () => end('stopped') }
 }
+
+/**
+ * The archive commands asked for, by a name of their worktree. One can be stopped from the moment it
+ * is asked for: what is looked at first takes a while, and the person sees Stop meanwhile. It is then
+ * not started at all.
+ */
+export function archiveRuns<Other = never>() {
+  const asked = new Map<string, { stopped: boolean; running?: ArchiveRunning; ended: Promise<ArchiveEnd | Other> }>()
+  const stopOne = (one: { stopped: boolean; running?: ArchiveRunning }) => {
+    one.stopped = true
+    one.running?.stop()
+  }
+  return {
+    /** `ready` looks at what has to be looked at first, and gives how to start it, or the answer when nothing is to run. */
+    run(name: string, ready: () => Promise<(() => ArchiveRunning) | ArchiveEnd | Other>): Promise<ArchiveEnd | Other> {
+      const already = asked.get(name)
+      if (already) return already.ended
+      const one: { stopped: boolean; running?: ArchiveRunning } = { stopped: false }
+      const ended = (async () => {
+        try {
+          const next = await ready()
+          if (one.stopped) return { ok: false as const, why: 'stopped' as const, output: '' }
+          if (typeof next !== 'function') return next
+          one.running = (next as () => ArchiveRunning)()
+          return await one.running.ended
+        } finally {
+          asked.delete(name)
+        }
+      })()
+      asked.set(name, Object.assign(one, { ended }))
+      return ended
+    },
+    stop(name: string): void {
+      const one = asked.get(name)
+      if (one) stopOne(one)
+    },
+    stopAll(): void {
+      for (const one of asked.values()) stopOne(one)
+    },
+  }
+}

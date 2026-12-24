@@ -122,6 +122,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     agentStatusHooks: 'Agent status hooks',
     followUps: 'Messages sent while an agent works',
     compactIdleClaude: 'Compact idle Claude conversations',
+    continueLimitedChats: 'Continue chats when the usage limit resets',
     claudePromptSuggestions: 'Suggest the next message in Claude Code chats',
     commands: 'the command it starts with',
     accounts: 'Accounts',
@@ -138,6 +139,7 @@ test('each saved setting is in the document, or listed here as not on the settin
     'recentModels', // remembered from the model menu
     'rememberedPermissions', // remembered from the permission chip, per folder
     'rememberedWorktrees', // remembered when a session starts, per folder
+    'conversationMachines', // noted when a conversation is moved to a machine
     'trustedFolders', // answered when a chat asks to trust a folder
     'trustedPlaces', // kept with that answer
     'quickCommands', // saved from the Quick commands menu

@@ -12,9 +12,13 @@ import { machineKey, parsePlace, placePlatform, placeText, projectKey, type AppS
 import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, StartingPoints, WorktreeList, WorktreeState } from '../shared/api'
 import type { ArchiveRunning } from './archiveRun'
 import type { Bases, MarkedTree, PullRequestThere, worktreeCalls } from './farCalls/worktrees'
-import { askMachine } from './farFolder'
+import { askMachine, type FarAnswer } from './farFolder'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
-import type { WorktreeOptions } from './worktrees'
+import { fetchPacked } from './moveBack'
+import type { PackAsked, Packed, SendsAsked, SendsOut } from './moveOut'
+import type { MoveSource, SourceLook } from './moveSource'
+import type { MoveIn, MoveTarget } from './moveTarget'
+import type { CleanupKeptReason, WorktreeOptions } from './worktrees'
 
 const APART = 'That machine is not connected.'
 const CUT_OFF = 'That machine is not connected, or was cut off before it answered. The worktree may be there all the same.'
@@ -112,10 +116,58 @@ export async function farWorktreeHasChanges(root: string, path: string): Promise
 export async function createFarWorktree(folder: string, options: WorktreeOptions, settings: AppSettings | undefined, pr?: PullRequestToWorkOn): Promise<CreateWorktreeResult> {
   const { folder: _here, pullRequest: _asked, ...asked } = options
   const told: PullRequestThere | undefined = pr && { number: pr.number, branch: pr.branch, fork: pr.fork, repo: pr.repo, head: pr.head }
-  const answer = await askMachine<Exclude<CreateWorktreeResult, { ok: true }> | (Extract<CreateWorktreeResult, { ok: true }> & { mark: string })>(folder, told ? 'worktrees:create-for-pull-request' : 'worktrees:create', (path) => [path, asked, told ?? basesFor(folder, settings)])
+  return noteMade(folder, await askMachine<MadeThere>(folder, told ? 'worktrees:create-for-pull-request' : 'worktrees:create', (path) => [path, asked, told ?? basesFor(folder, settings)]))
+}
+
+/**
+ * Has that machine know that one just made there was heard of: until then it takes it back when the
+ * connection is cut. False when it did, or could not be told: it may be there or not.
+ */
+async function claimed(folder: string, mark: string): Promise<boolean> {
+  const answer = await askMachine<boolean>(folder, 'worktrees:claim', (path) => [path, mark])
+  return answer.ok && answer.value
+}
+
+type MadeThere = Exclude<CreateWorktreeResult, { ok: true }> | (Extract<CreateWorktreeResult, { ok: true }> & { mark: string })
+
+/** What the repository of `folder` there has of the one a conversation comes from (see moveTarget.ts), its paths as they are there. */
+export const farMoveTarget = (folder: string, from: Pick<MoveSource, 'first' | 'recent' | 'branch'>): Promise<MoveTarget | null> => ask<MoveTarget>(folder, 'worktrees:move-look', from)
+
+/** Makes the worktree there that a conversation goes on in (see moveTarget.ts). */
+export async function moveInFar(folder: string, given: MoveIn): Promise<CreateWorktreeResult> {
+  return noteMade(folder, await askMachine<MadeThere>(folder, 'worktrees:move-in', (path) => [path, given]))
+}
+
+/** What a conversation there would come back with (see moveOut.ts); null when it could not be looked at. */
+export const farMoveSource = (folder: string, conversation: string, carried?: string): Promise<{ look: SourceLook; recordBytes: number | null; entered: boolean } | null> => ask(folder, 'worktrees:move-source', conversation, carried)
+
+/** Which commits of it would come (see sendsOut in moveOut.ts); null when that could not be told. */
+export const farMoveSends = (folder: string, asked: SendsAsked): Promise<SendsOut | null> => ask<SendsOut>(folder, 'worktrees:move-sends', asked)
+
+/** Has it got ready there and fetches it into `into`, an empty folder of the app's; throws when it did not all come. */
+export async function fetchFromFar(folder: string, asked: PackAsked, into: string): Promise<{ record: string; bundle: string | null; changes: string | null }> {
+  const said = async <T>(call: `worktrees:move-${string}`, ...more: unknown[]): Promise<T> => {
+    const answer = await askMachine<T>(folder, call, (path) => [path, ...more])
+    if (answer.ok) return answer.value
+    throw new Error(answer.why === 'apart' ? APART : answer.message)
+  }
+  const packed = await said<Packed>('worktrees:move-pack', asked)
+  try {
+    return { ...(await fetchPacked(packed, into, (name, at) => said<string>('worktrees:move-read', asked.id, name, at))), changes: packed.changes }
+  } finally {
+    // Not told of it, it goes with the worker there.
+    await said('worktrees:move-done', asked.id).catch(() => {})
+  }
+}
+
+/** Takes back the files sent there for a move that failed; false when that machine could not be asked. */
+export const forgetSentTo = async (folder: string, paths: string[]): Promise<boolean> => (await askMachine(folder, 'worktrees:move-forget', (path) => [path, paths])).ok
+
+async function noteMade(folder: string, answer: FarAnswer<MadeThere>): Promise<CreateWorktreeResult> {
   if (!answer.ok) return { ok: false, error: answer.why === 'apart' ? CUT_OFF : answer.message }
   if (!answer.value.ok) return answer.value
   const { mark, ...rest } = answer.value
+  if (!(await claimed(folder, mark))) return { ok: false, error: CUT_OFF }
   const at = (path: string) => placeText(machineOf(folder), path)
   const tree = { ...rest, root: at(rest.root), path: at(rest.path), cwd: at(rest.cwd) }
   setMade([...made.filter((m) => !samePlace(m.path, tree.path)), { root: tree.root, path: tree.path, branch: tree.branch, mark, ...(tree.keepsBranch ? { keepBranch: true as const } : {}) }])
@@ -143,8 +195,9 @@ export async function makeFarWorktreeAgain(tree: SessionWorktree): Promise<MakeW
   const answer = await askMachine<MakeWorktreeAgainResult & { mark?: string }>(root, 'worktrees:again', (at) => [at, pathOf(path), branch, !tree.existing])
   if (!answer.ok) return { ok: false, error: answer.why === 'apart' ? CUT_OFF : answer.message }
   if (!answer.value.ok) return answer.value
-  gone.delete(path)
   const { mark, ...again } = answer.value
+  if (mark && !(await claimed(root, mark))) return { ok: false, error: CUT_OFF }
+  gone.delete(path)
   if (mark) setMade([...made.filter((m) => !samePlace(m.path, path)), { root, path, branch, mark, ...(tree.keepsBranch ? { keepBranch: true as const } : {}) }])
   return again
 }
@@ -172,10 +225,10 @@ export function runFarArchive(tree: MarkedTree, command: string, timeoutMs: numb
   return { ended, stop: () => void askMachine(tree.root, 'worktrees:archive-stop', () => [there(tree)]) }
 }
 
-/** What deleting one the app made would lose. */
-export async function farWorktreeState(tree: MarkedTree): Promise<WorktreeState> {
+/** What deleting one the app made would lose. `used`, here and below: the folders of the other sessions. */
+export async function farWorktreeState(tree: MarkedTree, used: readonly string[]): Promise<WorktreeState> {
   const none: WorktreeState = { changes: [], ignored: [], unmerged: null }
-  const answer = await askMachine<WorktreeState>(tree.root, 'worktrees:state', () => [there(tree)])
+  const answer = await askMachine<WorktreeState>(tree.root, 'worktrees:state', () => [there(tree), onTheMachineOf(tree, used)])
   if (answer.ok) return answer.value
   return answer.why === 'apart' ? { ...none, kept: 'apart' } : { ...none, unread: true }
 }
@@ -185,8 +238,29 @@ export async function farWorktreeLinks(tree: MarkedTree): Promise<string[]> {
   return answer.ok ? answer.value : []
 }
 
-export async function removeFarWorktree(tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }): Promise<RemoveWorktreeResult> {
-  const answer = await askMachine<RemoveWorktreeResult>(tree.root, 'worktrees:remove', () => [there(tree), options])
+const onTheMachineOf = (tree: MarkedTree, places: readonly string[]): string[] =>
+  places.filter((place) => machineKey(place) === machineKey(tree.root)).map(pathOf)
+
+/**
+ * Whether an archived session's worktree there can go, as one here is checked (see
+ * checkArchivedWorktree); null when it is gone already.
+ */
+export async function checkFarArchived(tree: MarkedTree, used: readonly string[]): Promise<{ head: string } | { reason: CleanupKeptReason } | null | 'apart'> {
+  const answer = await askMachine<{ head: string } | { reason: CleanupKeptReason } | null>(tree.root, 'worktrees:archived', () => [there(tree), onTheMachineOf(tree, used)])
+  if (answer.ok) return answer.value
+  return answer.why === 'apart' ? 'apart' : { reason: 'other' }
+}
+
+/** Takes it away; `apart` when that is not known: the machine was cut off, before it was done or after. */
+export async function cleanFarArchived(tree: MarkedTree, used: readonly string[], head: string, merged: boolean): Promise<{ removed: boolean; branchDeleted: boolean } | 'apart'> {
+  const answer = await askMachine<{ removed: boolean; branchDeleted: boolean }>(tree.root, 'worktrees:archived-clean', () => [there(tree), onTheMachineOf(tree, used), head, merged])
+  if (!answer.ok) return answer.why === 'apart' ? 'apart' : { removed: false, branchDeleted: false }
+  if (answer.value.removed) setMade(made.filter((m) => m !== tree))
+  return answer.value
+}
+
+export async function removeFarWorktree(tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }, used: readonly string[]): Promise<RemoveWorktreeResult> {
+  const answer = await askMachine<RemoveWorktreeResult>(tree.root, 'worktrees:remove', () => [there(tree), options, onTheMachineOf(tree, used)])
   if (!answer.ok) return { ok: false, reason: 'error', error: answer.why === 'apart' ? CUT_OFF : answer.message }
   if (answer.value.ok) setMade(made.filter((m) => m !== tree))
   return answer.value

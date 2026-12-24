@@ -97,6 +97,17 @@ export interface FarChatJob {
   homes: Record<string, string>
 }
 
+/** `run`: the first line it is given: a program and what it is given, run in a folder there with the person's environment. */
+export interface FarRunJob {
+  words: string[]
+  cwd: string
+  env: Record<string, string>
+}
+/** Each line after it: what the program is to read, or that its input ends. */
+export type FarRunInput = { write: string } | { end: true }
+/** Each answer: what the program printed, that it ended, or why it did not start. */
+export type FarRunOutput = { out: string } | { ended: number | null } | { failed: string }
+
 /** A line longer than this is not a chat's: the largest holds one image (see chatImages.ts). */
 const MAX_LINE = 128 * 1024 * 1024
 

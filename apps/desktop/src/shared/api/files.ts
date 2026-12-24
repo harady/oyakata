@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about files and folders, and their previews.
 
-import type { CopiedIn, FolderApart, FolderListing, ImageFile, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
+import type { CopiedIn, FolderApart, FolderListing, ImageFile, OutsideText, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
 import type { FileConflict } from './git'
 
 export interface FileContentMatch {
@@ -27,9 +27,10 @@ export interface ChangePatch extends RecordedPatch {
   revealed?: RecordedPatch['lines']
 }
 
-export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+/** `apart`: the folder is on another machine that is not reached, or was cut off before it said whether it was done. */
+export type CreateFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' | 'apart' }
 
-export type RenameFolderEntryReply = { path: string } | { error: 'name' | 'exists' | 'unavailable' | 'protected' }
+export type RenameFolderEntryReply = CreateFolderEntryReply
 
 export interface FolderTextMatch {
   path: string
@@ -89,6 +90,8 @@ export interface FilesApi {
   readImageFile(path: string, known?: number): Promise<ImageFile>
   /** One image outside the sessions' folders, once the person asked to see it. */
   readOutsideImage(path: string): Promise<ImageFile>
+  /** One text file outside the sessions' folders, to read only, once the person asked to see it (see OutsideText). */
+  readOutsideText(path: string, cwd?: string, known?: string): Promise<OutsideText>
   /** What the two sides are of a file Git still calls unmerged; null for any other file. */
   fileConflict(path: string): Promise<FileConflict | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>
@@ -99,6 +102,8 @@ export interface FilesApi {
   renameFolderEntry(folder: string, path: string, name: string): Promise<RenameFolderEntryReply>
   /** Moves the entry at `path` to the trash; false when it could not. */
   trashFolderEntry(folder: string, path: string): Promise<boolean>
+  /** Deletes the entry at `path` of a folder on another machine for good; `apart` as in CreateFolderEntryReply. */
+  deleteFarEntry(folder: string, path: string): Promise<'deleted' | 'failed' | 'apart'>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
   /**
    * Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same).
