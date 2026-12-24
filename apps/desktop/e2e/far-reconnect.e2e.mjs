@@ -17,6 +17,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpat
 import { createRequire } from 'node:module'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const windows = process.platform === 'win32'
@@ -30,11 +31,13 @@ const CUTS = 10
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
 const run = (file, args) => execFileSync(file, args, { encoding: 'utf8', windowsHide: true, maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'pipe'] })
 const there = (script) => run('ssh', ['-o', 'BatchMode=yes', host, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')]).trim()
 
 const root = windows ? join(there('$env:USERPROFILE'), `oyakata-reconnect-${Date.now().toString(36)}`) : realpathSync(tempFolder('far-reconnect-'))
-const [home, bin, down, refuses, tries] = ['home', 'bin', 'down', 'refuses', 'tries'].map((name) => join(root, name))
+const [home, bin, down, refuses, jumps, tries] = ['home', 'bin', 'down', 'refuses', 'jumps', 'tries'].map((name) => join(root, name))
 const folder = (name) => join(root, name)
 for (const name of [join('home', '.ssh'), 'bin', 'chat', 'shell', 'ends']) mkdirSync(folder(name), { recursive: true })
 
@@ -104,9 +107,11 @@ if (windows) {
   writeFileSync(join(bin, 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${join(bin, 'claude.js')}' "$@"\n`, { mode: 0o755 })
   for (const name of ['.profile', '.bash_profile', '.zprofile', '.bashrc', '.zshrc']) writeFileSync(join(home, name), `PATH='${bin}':$PATH\n`)
   mkdirSync(join(root, 'ours'))
+  // The app takes PATH from the person's login shell; macOS puts the system's folders first there.
+  for (const name of ['.profile', '.bash_profile', '.zprofile', '.bashrc', '.zshrc']) writeFileSync(join(own, name), `PATH='${join(root, 'ours')}':$PATH\n`)
   // Its settings, when asked for them; else what it is given is run here, unless the machine is away.
   writeFileSync(join(root, 'ours', 'ssh'), `#!/bin/sh
-if [ "$1" = -G ]; then printf 'user me\\nhostname dev-box\\nidentityfile ~/.ssh/id_ed25519\\n'; exit 0; fi
+if [ "$1" = -G ]; then printf 'user me\\nhostname dev-box\\nidentityfile ~/.ssh/id_ed25519\\n'; if [ -e '${jumps}' ]; then echo 'proxyjump gate'; fi; exit 0; fi
 echo "\${SSH_ASKPASS_REQUIRE:-asks} $*" | tr '\\n' ' ' | cut -c1-2000 >> '${tries}'
 if [ -e '${refuses}' ]; then cat '${refuses}' >&2; exit 255; fi
 if [ -e '${down}' ]; then echo 'ssh: connect to host dev-box port 22: Network is unreachable' >&2; exit 255; fi
@@ -279,9 +284,23 @@ try {
       await shell.getByRole('button', { name: 'Restart', exact: true }).click()
       check(`${what}: accepted again, they come back`, await until(async () => !(await restarts(chat)) && !(await restarts(shell)) && (await box.isEnabled()), 60_000), await said())
     }
+    // From here on its ssh settings name a jump host.
+    writeFileSync(jumps, '')
     await shell.getByRole('button', { name: 'Restart', exact: true }).click()
     check('one restarted, the machine is reached and the others come back', await until(async () => !(await restarts(chat)) && !(await restarts(shell)) && (await box.isEnabled()), 60_000), await said())
     check('as they ran', starts() === 1 && (await pidOf(shell, 'last')) === shellPid, `${starts()} ${await said()}`)
+    await wait(2000)
+    const before = tried().length
+    cut()
+    const words = 'Oyakata does not reconnect by itself through a jump host (ProxyJump).'
+    check('behind a jump host, the sessions offer Restart, and say why', await until(async () => (await restarts(chat)) === 1 && (await reconnecting()) === 0 && (await chat.innerText()).includes(words)), await said())
+    check('behind a jump host, in a terminal too', (await screen(shell)).replace(/\s+/g, '').includes(words.replace(/\s+/g, '')), await said())
+    await captureWindow(app, join(shotsDir, 'far-reconnect-jump-host.png'))
+    await wait(6000)
+    check('behind a jump host, it is not tried', tried().length === before, tried().slice(before).join('\n').slice(0, 2000))
+    await shell.getByRole('button', { name: 'Restart', exact: true }).click()
+    check('behind a jump host, Restart connects as before, and the others come back', await until(async () => !(await restarts(chat)) && !(await restarts(shell)) && (await box.isEnabled()), 60_000), await said())
+    check('behind a jump host, as they ran', starts() === 1 && (await pidOf(shell, 'jumped')) === shellPid, `${starts()} ${await said()}`)
   }
 } catch (error) {
   check('the check runs to its end', false, error instanceof Error ? error.stack : String(error))
