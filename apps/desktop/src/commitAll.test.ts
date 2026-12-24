@@ -55,6 +55,28 @@ test('every change is listed, new files marked, and committed together', async (
   assert.equal(git('log', '-1', '--format=%s').trim(), 'All of it')
 })
 
+test('a commit Git has no name for says so, and goes through once it has one', async (t) => {
+  const { root, git, write, state } = repository('nameless')
+  const own = process.env.GIT_CONFIG_GLOBAL
+  t.after(() => { if (own === undefined) delete process.env.GIT_CONFIG_GLOBAL; else process.env.GIT_CONFIG_GLOBAL = own })
+  process.env.GIT_CONFIG_GLOBAL = join(base, 'no-such-config')
+  git('config', '--unset', 'user.name')
+  git('config', '--unset', 'user.email')
+  // Never made up from the computer's own names.
+  git('config', 'user.useConfigOnly', 'true')
+  write('a.txt', 'edited\n')
+  const commit = async () => commitAllChanges(root, (await state())?.everything?.revision, 'All of it')
+  const refused = await commit()
+  assert.ok(!refused.ok)
+  assert.match(refused.error, /does not know your name and email yet/)
+  assert.ok('detail' in refused && refused.detail)
+  git('reset', '-q')
+  git('config', 'user.name', 'Test')
+  git('config', 'user.email', 'test@example.com')
+  const done = await commit()
+  assert.ok(done.ok, JSON.stringify(done))
+})
+
 test('nothing is staged or committed once the changes are not the ones shown', async () => {
   const { root, git, write, state } = repository('changed')
   write('a.txt', 'edited\n')
