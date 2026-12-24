@@ -7,9 +7,9 @@ import type { Session } from '@oyakata/core'
 import type { CodexSideReply } from '../../shared/api'
 import { chatTerminal } from './chatTerminal'
 import { createListeners } from './listeners'
-import { SIDE_HISTORY_MAX, sideQuestionText, sideQuote, type SideAsked } from './sideQuestion'
+import { SIDE_HISTORY_MAX, sideQuestionText, sideQuote, sideTooLong, type SideAsked } from './sideQuestion'
 
-export type SideProblem = Extract<CodexSideReply, { ok: false }>['error']
+export type SideProblem = Extract<CodexSideReply, { ok: false }>['error'] | 'too-long'
 
 export interface SideChatState {
   /** The conversation it is beside: another one of the same session has a side chat of its own. */
@@ -79,11 +79,15 @@ export function typeInSideChat(sessionId: string, typed: { text?: string; quoted
   change(sessionId, typed)
 }
 
-/** Asks a question; false while another is being answered. */
+/** Asks a question; false while another is being answered, or when it is too long, which the side chat then says. */
 export function askSideChat(session: Session, asked: SideAsked): boolean {
   const ask = chatTerminal().askCodexSideQuestion
   const chat = sideChatOf(session)
   if (!ask || !chat || chat.asking || !asked.text.trim()) return false
+  if (sideTooLong(asked)) {
+    change(session.id, { problem: 'too-long' })
+    return false
+  }
   const id = crypto.randomUUID()
   const before = chat.exchanges.slice(-SIDE_HISTORY_MAX).map((e) => ({ question: sideQuestionText(e), answer: e.answer }))
   change(session.id, { of: session.vendorSessionId, asking: { ...asked, id }, problem: undefined })
