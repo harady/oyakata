@@ -3,7 +3,8 @@
 // hidden first (see makeRedactor); the person is shown what goes in, and may look at the files,
 // before choosing where to save. Nothing is sent anywhere.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { join } from 'node:path'
 import { app, dialog, type BrowserWindow } from 'electron'
@@ -91,8 +92,18 @@ export async function saveDiagnosticBundle(w: BrowserWindow, from: DiagnosticSou
   }
   const preview = files.find((f) => f.name === 'about.txt')?.data ?? ''
   const detail = [...files.map((f) => `${f.name}  (${bytes(f.data.length)})`), '', preview].join('\n')
+  const read = { folder: '' }
+  try {
+    await offerBundle(w, files, detail, read, ja)
+  } finally {
+    // On Linux what was shown does not stay in the folder for temporary files.
+    if (read.folder && process.platform === 'linux') await rm(read.folder, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/** Asks what to do with the bundle until it is saved or left. `read.folder` is where its files were put to be read. */
+async function offerBundle(w: BrowserWindow, files: ZipEntry[], detail: string, read: { folder: string }, ja: boolean): Promise<void> {
   const buttons = ja ? ['保存…', 'ファイルを表示', 'キャンセル'] : ['Save…', 'View files', 'Cancel']
-  let folder = ''
   for (;;) {
     const { response } = await dialog.showMessageBox(w, {
       type: 'info',
@@ -106,12 +117,11 @@ export async function saveDiagnosticBundle(w: BrowserWindow, from: DiagnosticSou
     })
     if (response === 1) {
       // The very files that would be saved, to read in full.
-      if (!folder) {
-        folder = join(tmpdir(), `oyakata-diagnostics-${Date.now()}`)
-        mkdirSync(folder, { recursive: true })
-        for (const f of files) writeFileSync(join(folder, f.name), f.data)
+      if (!read.folder) {
+        read.folder = mkdtempSync(join(tmpdir(), 'oyakata-diagnostics-'))
+        for (const f of files) writeFileSync(join(read.folder, f.name), f.data, { mode: 0o600 })
       }
-      await openLocalPath(folder)
+      await openLocalPath(read.folder)
       continue
     }
     if (response !== 0) return
