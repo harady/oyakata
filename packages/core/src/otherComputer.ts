@@ -40,6 +40,8 @@ export interface ComputerList {
   /** Whether the page reaches its computer now; if not, these are the sessions it saw last. */
   live: boolean
   sessions: ComputerListSession[]
+  /** The page is not paired with its computer (any more): none of its sessions are to be shown. */
+  unpaired?: true
 }
 
 export interface ComputerListSession {
@@ -119,7 +121,8 @@ export function readComputerList(value: unknown): ComputerList | null {
   if (!value || typeof value !== 'object') return null
   const { rev, live, sessions } = value as Record<string, unknown>
   if (typeof rev !== 'string' || !LIST_REV.test(rev) || typeof live !== 'boolean' || !Array.isArray(sessions)) return null
-  return { rev, live, sessions: listRows(sessions.slice(0, COMPUTER_LIST_MAX), COMPUTER_LIST_MAX) }
+  const { unpaired } = value as Record<string, unknown>
+  return { rev, live, sessions: listRows(sessions.slice(0, COMPUTER_LIST_MAX), COMPUTER_LIST_MAX), ...(unpaired === true ? { unpaired: true as const } : {}) }
 }
 
 /** The page's answer, as text no longer than it may be (see computerListAsk), read as a list; null when it is none. */
@@ -146,9 +149,9 @@ export function computerListRows(sessions: readonly ComputerListSession[]): Comp
  * What a page tells the app of its sessions (see mobile/pageList.ts): only what a row shows, its text
  * as the app takes it, those that go first in the rows when there are more than may be told.
  */
-export function computerListText(rev: string, live: boolean, sessions: readonly unknown[]): string {
+export function computerListText(rev: string, live: boolean, sessions: readonly unknown[], unpaired = false): string {
   const rows = computerListRows(listRows(sessions, Infinity)).slice(0, COMPUTER_LIST_MAX)
-  return JSON.stringify({ rev, live, sessions: rows })
+  return JSON.stringify({ rev, live, sessions: rows, ...(unpaired ? { unpaired: true } : {}) })
 }
 
 /**

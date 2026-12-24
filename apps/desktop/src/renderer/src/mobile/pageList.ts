@@ -15,14 +15,14 @@ let said = ''
 // One wait for the next telling, however often it is asked for: asks again do not pile up.
 let next: { promise: Promise<string>; answer: (text: string) => void } | null = null
 
-/** The sessions the page has now, and whether it reaches its computer. */
-export function tellComputerList(live: boolean, sessions: readonly MobileSession[]): void {
+/** The sessions the page has now, whether it reaches its computer, and whether it is paired with it at all. */
+export function tellComputerList(live: boolean, sessions: readonly MobileSession[], unpaired = false): void {
   if (!inAppTab) return
-  const text = computerListText('', live, sessions)
+  const text = computerListText('', live, sessions, unpaired)
   if (text === said) return
   said = text
   rev = `${page}:${++n}`
-  now = computerListText(rev, live, sessions)
+  now = computerListText(rev, live, sessions, unpaired)
   next?.answer(now)
   next = null
 }

@@ -217,6 +217,8 @@ test('the answer leaves the page only as text no longer than it may be', async (
   assert.equal(await askIn(() => { throw new Error('no') }), '')
   assert.equal(await askIn(undefined), null, 'a page that tells none')
   assert.deepEqual(readComputerListText(told)?.sessions.map((s) => s.title), ['Build'])
+  assert.equal(readComputerListText(computerListText('k3x:2', false, [], true))?.unpaired, true, 'a page not paired says so')
+  assert.equal(readComputerListText(told)?.unpaired, undefined)
   assert.equal(readComputerListText(''), null)
   assert.equal(readComputerListText('{'), null)
 })

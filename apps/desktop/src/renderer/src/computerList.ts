@@ -52,9 +52,9 @@ export async function followComputerList(pageId: string, run: (code: string) => 
     }
     rev = list.rev
     // A page loaded again that does not reach its computer yet knows none of its sessions: those
-    // told before stay, as not reached, till it reaches it.
+    // told before stay, as not reached, till it reaches it. Not one that is not paired with it.
     const before = told.get(pageId)
-    const kept = !list.live && !list.sessions.length && before && 'list' in before ? before.list.sessions : null
+    const kept = !list.live && !list.unpaired && !list.sessions.length && before && 'list' in before ? before.list.sessions : null
     tell(pageId, { list: kept ? { ...list, sessions: kept } : list })
     await sleep(document.hidden ? HIDDEN_GAP_MS : GAP_MS)
   }

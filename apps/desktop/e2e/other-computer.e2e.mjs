@@ -440,6 +440,7 @@ try {
   await settings.locator('.mobile-devices li').getByRole('button', { name: 'Remove' }).click()
   const cut = await until(async () => (await text()).includes('not paired'), 5_000)
   check('removed at home, it is cut off at once', cut, `${Date.now() - from} ms; ${(await text()).slice(0, 200)}`)
+  check('and its sessions leave the sidebar, not left grey', await until(async () => (await page.locator('.computer-sessions .session').count()) === 0, 10_000), await sidebarText())
   await homePage.keyboard.press('Escape')
 
   // ---- What it costs this app when the list there changes all the time ----
