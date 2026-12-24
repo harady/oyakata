@@ -3,7 +3,7 @@
 // opens a program here; and that a file is downloaded from there.
 // Used by the checks of each kind of machine, after changedRepository made the folder's repository.
 
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { tempFolder } from './testData.mjs'
 
@@ -150,7 +150,8 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   check('nor does a very large one open', await until(() => editor.getByText('This file is too large to open here.').isVisible(), 30_000), await editor.innerText().catch(() => 'no editor'))
 
   // Downloaded from its tab, over one the person chose to have replaced, and from the menu of the list.
-  const saves = tempFolder('far-saves-')
+  const saves = join(tempFolder('far-saves-'), 'saved here')
+  mkdirSync(saves)
   const shelf = side.locator('.web-download')
   const saved = (name) => (existsSync(join(saves, name)) ? readFileSync(join(saves, name), 'utf8') : null)
   writeFileSync(join(saves, 'log here.txt'), 'what was there before')
