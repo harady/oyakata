@@ -9,7 +9,8 @@
 // red. So it is when a check ended some other way, which says nothing about what it looks for: a
 // timeout, a crashed app or page, a console window, an uncaught error (the lines run-all.mjs and
 // appEnd.mjs add). A check that runs on two hosts has noticed the break when it fails on one of them,
-// as a break may be in what only one has.
+// as a break may be in what only one has. Over SSH, far-windows runs first on each host, as in that
+// job: it leaves there the Node the other checks use. If it fails, theirs say nothing.
 
 import { spawn } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
@@ -80,6 +81,9 @@ function run(file, args, { env = {}, minutes = 0 } = {}) {
   })
 }
 
+/** The check that leaves on a host over SSH what the others need there. */
+const SSH_FIRST = 'far-windows'
+
 async function main() {
   const asked = process.argv.slice(2)
   const overSsh = asked[0] === '--ssh'
@@ -89,16 +93,20 @@ async function main() {
   if (overSsh) {
     const { load } = await import('js-yaml')
     const flow = load(readFileSync(join(here, '../../../.github/workflows/screen-checks.yml'), 'utf8'))
-    for (const { name, host, args, before } of sshRuns(flow.jobs.ssh.steps)) {
+    const runs = sshRuns(flow.jobs.ssh.steps)
+    const ready = new Set()
+    for (const { name, host, args, before } of runs) {
       // Done also when that check is not named: the ones after it run on the machine as it is then.
       if (before) {
         const { code } = await run('powershell', ['-NoProfile', '-Command', `$ErrorActionPreference = 'Stop'\n${before}`])
         if (code !== 0) throw new Error(`The machine could not be set up (exit ${code})`)
       }
-      if (!ends.has(name)) continue
+      const first = name === SSH_FIRST && runs.some((r) => r.host === host && r.name !== name && ends.has(r.name))
+      if (!ends.has(name) && !first) continue
       console.log(`\n=== ${name} on ${host}`)
       const { code, log } = await run(process.execPath, args, { minutes: 8 })
-      ends.get(name).push(howItEnded(code, log))
+      if (first && code === 0) ready.add(host)
+      ends.get(name)?.push(name === SSH_FIRST || ready.has(host) ? howItEnded(code, log) : 'other')
     }
   } else {
     for (const name of names) {
