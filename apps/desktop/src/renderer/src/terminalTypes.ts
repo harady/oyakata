@@ -97,5 +97,7 @@ export interface FirstMessage {
   selectorClosedAt?: number
   /** Sent only when its turn has come (a go-on): it holds nothing else back while it waits (see blocksMail). */
   waitsForTurn?: boolean
+  /** For a terminal taken up as it ran, its screen drawn again before this began to wait (see drawnAt). */
+  takenUp?: boolean
   timer: ReturnType<typeof setInterval>
 }

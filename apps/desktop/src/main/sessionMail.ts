@@ -1207,7 +1207,6 @@ function lost(sessionId: string): void {
   held.delete(sessionId)
   machineWaits.delete(sessionId)
   keep()
-  tasksLost(sessionId, queue)
   clearTimeout(timers.get(sessionId))
   timers.delete(sessionId)
   notDelivered(sessionId, queue)
@@ -1217,6 +1216,7 @@ function lost(sessionId: string): void {
 function notDelivered(sessionId: string, queue: readonly Held[]): void {
   for (const m of queue) sendWaits.failed(m.id)
   countUsage('message_delivery', queue.filter((m) => m.from).length)
+  tasksLost(sessionId, queue)
   const state = parts?.state()
   const target: Pick<Session, 'title'> = state?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
   const told = new Set<string>()
