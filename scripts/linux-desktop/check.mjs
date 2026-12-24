@@ -78,8 +78,9 @@ try {
     check(where + ': the word is taken', /日本|にほんご|ニホンゴ/.test(await value()))
     await hand('key ' + SWITCH); await wait(800)
   }
-  await compose('terminal-top', text); await hand('key ctrl+c')
+  // Before the input method is used: it stays on after the switch key.
   await hand('type seq 80'); await hand('key enter'); await wait(800)
+  check('the prompt is on the last row', /80\s+\S+\$\s*$/.test(await text()), JSON.stringify((await text()).slice(-80)))
   await compose('terminal-bottom', text); await hand('key ctrl+c')
   await press(page.locator('.sidebar').getByText('Chat', { exact: true }).first())
   const chat = page.locator('.composer textarea').first(); await chat.waitFor({ timeout: 20000 }); await press(chat)
