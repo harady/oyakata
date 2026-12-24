@@ -742,6 +742,7 @@ app.whenReady().then(async () => {
   // Bots wake by themselves for what comes in for them (see botWakes.ts).
   startBotWakes(app.getPath('userData'), {
     bots: listBots,
+    online: () => net.isOnline(),
     status: (id) => statuses.get(id)?.status,
     session: (id) => {
       const s = (appState() as AppState | null)?.sessions.find((x) => x.id === id)
