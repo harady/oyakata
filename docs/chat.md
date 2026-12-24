@@ -58,6 +58,8 @@ These sit at the bottom right of the pane, under the box. Select one to open its
 
 For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To keep your own settings, leave the permission mode at **Agent default**.
 
+A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
+
 ## Move between chat and terminal
 
 For a Claude Code or Codex session started in a terminal, right-click its tab and pick **Chat** or **Terminal** under **Show as**, or press **Ctrl+Shift+F11**. Where its chat asks you to approve something, **Show terminal** opens the same prompt in the terminal.
@@ -91,7 +93,7 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 
 To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 
-A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A Claude Code chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
+A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
 
 ## Resolve a merge conflict
 

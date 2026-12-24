@@ -86,7 +86,7 @@ const hook = (name) => {
     appendFileSync('hooks.log', name + ' ' + code + '\\n')
   })
 }
-out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+out({ type: 'system', subtype: 'init', model: 'claude-opus-5-6', permissionMode: 'default', slash_commands: [] })
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
@@ -179,6 +179,10 @@ try {
   const box = page.locator('.composer textarea')
   // The first time, Node and the host are sent there: some minutes on a slow network.
   check('it can be written to', await until(() => box.isEnabled(), 240_000))
+  // Which machine it works on, and its model by name: no list of this computer names the one there.
+  const foot = page.locator('.pane .pane-foot')
+  check('its foot names the machine there, and does not say Local', await until(async () => (await foot.locator('.loc-machine').innerText()) === there.name) && !/Local/.test(await foot.innerText()), await foot.innerText())
+  check('and its model by name, not by its ID', await until(async () => /Opus 5\.6/.test(await foot.innerText())) && !/claude-opus/.test(await foot.innerText()), await foot.innerText())
   await box.fill('hello there')
   await box.press('Enter')
   const called = () => {
@@ -196,19 +200,18 @@ try {
   await new Promise((r) => setTimeout(r, 3000))
   check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))
 
-  // The usage breakdown counts the records on this computer: what was used there is not in it, as its
-  // note says. Asked for as its dialog does: the usage bar has nothing to open it from here.
+  // The usage breakdown counts what was used there, too. Asked for as its dialog does: the usage bar has nothing to open it from here.
   const counted = await page.evaluate(async () => {
     window.oyakata.openUsageBreakdown()
     let answer = null
-    for (let i = 0; i < 60 && (!answer || answer.progress.reading); i++) {
+    for (let i = 0; i < 60 && (!answer || answer.progress.reading || !answer.machines.some((m) => m.countedAt)); i++) {
       await new Promise((r) => setTimeout(r, 500))
       answer = await window.oyakata.usageBreakdown(Date.now() - 24 * 3_600_000)
     }
     window.oyakata.closeUsageBreakdown()
     return answer
   })
-  check('what it used there is not in the usage breakdown', counted?.progress.reading === false && !counted.conversations.some((c) => c.sessionId === 's_chat' || 'claude-stand-in' in c.models), JSON.stringify(counted))
+  check('what it used there is in the usage breakdown', counted?.conversations.find((c) => c.sessionId === 's_chat')?.models['claude-stand-in']?.output > 0, JSON.stringify(counted))
 
   const readThere = (name) => {
     try {

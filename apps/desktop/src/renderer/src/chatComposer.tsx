@@ -138,6 +138,8 @@ export function Composer(props: {
   conversationGone?: boolean
   /** Goes on in a copy of the conversation, which another program has open. */
   onContinueInCopy?: () => void
+  /** Set when the agent of the machine it was moved to gave no answer yet: opens the choice of where the chat works. */
+  onMoveBack?: () => void
   session: Session
   status: SessionStatus
   sent: readonly SentMessage[]
@@ -1044,6 +1046,12 @@ export function Composer(props: {
             )}
           </div>
         )
+      )}
+      {props.onMoveBack && !working && (
+        <div className="composer-note ask" role="status">
+          <span>{t('{agent} there has not answered yet. Choose another model, or move the chat back to this computer.', { agent: label })}</span>
+          <button type="button" className="mini" onClick={props.onMoveBack}>{t('Change working location…')}</button>
+        </div>
       )}
       {typeof selector === 'object' ? (
         <TerminalModelChoice

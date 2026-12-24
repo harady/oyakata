@@ -5,16 +5,19 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { zstdCompressSync } from 'node:zlib'
 import {
+  conversationsUsed,
   emptyUsageCache,
   listUsageRecords,
   readUsageRecord,
   tidyUsageCache,
   usageBucket,
+  usageByConversation,
   usageBySession,
   usageProgress,
   usageRecordChanged,
   USAGE_HOURS_MS,
   USAGE_KEEP_MS,
+  type ConversationUse,
   type UsageReadCache,
   type UsagePace,
 } from './main/usageReader.ts'
@@ -75,6 +78,63 @@ test('a conversation and its subagents count as one, each reply once', async () 
     assert.equal(s?.models['claude-opus-5-5']?.calls, 3)
     assert.equal(outputOf(cache, SESSION), 25)
     assert.equal(s?.lastAt, Date.parse('2026-12-20T11:00:00Z'))
+  } finally {
+    h.done()
+  }
+})
+
+test('a copied conversation counts only what was said in it, while the first one is counted', async () => {
+  const h = homes()
+  const [KEEPS, TAKES] = ['22222222-2222-4333-8444-555555555555', '33333333-2222-4333-8444-555555555555']
+  const of = (line: string, ids: object) => JSON.stringify({ ...JSON.parse(line), ...ids }) + '\n'
+  const m1 = reply('m1', '2026-12-20T10:00:00Z')
+  const m2 = reply('m2', '2026-12-20T10:10:00Z')
+  try {
+    const first = join(h.project, SESSION + '.jsonl')
+    writeFileSync(first, of(m1, { sessionId: SESSION }) + of(m2, { sessionId: SESSION }))
+    // The two forms of a copy: the first's ID left on its lines, or the copy's with the first's beside it.
+    writeFileSync(join(h.project, KEEPS + '.jsonl'), of(m1, { sessionId: SESSION }) + of(m2, { sessionId: SESSION }) + of(reply('k', '2026-12-20T11:00:00Z', 3), { sessionId: KEEPS }))
+    writeFileSync(join(h.project, TAKES + '.jsonl'), of(m1, { sessionId: TAKES, requestSessionId: SESSION }) + of(reply('t', '2026-12-20T11:00:00Z', 4), { sessionId: TAKES }))
+    const cache = await readAll(h, emptyUsageCache())
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
+    // What was copied goes into days and out with the rest.
+    tidyUsageCache(cache, NOW + 3 * 24 * 3_600_000)
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
+    // Deleted once it was counted: its count stays, and the copies do not add to it.
+    rmSync(first)
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
+    // Deleted before it was: what a copy holds of it is counted, not lost.
+    const later = await readAll(h, emptyUsageCache())
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(later, s)), [undefined, 23, 14])
+    tidyUsageCache(later, NOW + USAGE_KEEP_MS + 24 * 3_600_000)
+    assert.ok(Object.values(later.records).every((r) => !r.copied))
+  } finally {
+    h.done()
+  }
+})
+
+test('what other machines counted is summed with what is here, a conversation on two of them once', async () => {
+  const h = homes()
+  const at = (hours: number) => NOW - hours * 3_600_000
+  const use = (session: string, output: number, hours: number, more: Partial<ConversationUse> = {}): ConversationUse =>
+    ({ vendor: 'claude', session, cwd: '/there', lastAt: at(hours), used: { [usageBucket(at(hours), NOW)]: { m: [0, 0, 0, 0, output, 0, 1] } }, ...more })
+  try {
+    // Moved here from there: it starts with what was said there.
+    const moved = (id: string, session: string, output: number) => JSON.stringify({ ...JSON.parse(reply(id, '2026-12-20T10:00:00Z', output)), sessionId: session }) + '\n'
+    writeFileSync(join(h.project, SESSION + '.jsonl'), moved('m1', 'first', 7).replace('/work/api', '/there') + moved('m2', SESSION, 5) + moved('m3', SESSION, 0).replace('/work/api', '/work/api/inside'))
+    const cache = await readAll(h, emptyUsageCache())
+    assert.equal(usageBySession(cache, 0)[0]?.cwd, '/work/api', 'the folder it went on in')
+    const sum = (elsewhere: Record<string, ConversationUse[]>, from = 0) => Object.fromEntries(usageBySession(cache, from, elsewhere).map((s) => [`${s.machine ?? 'here'}/${s.session}`, Object.values(s.models).reduce((n, t) => n + t.output, 0)]))
+    assert.deepEqual(sum({}), { [`here/${SESSION}`]: 12 })
+    assert.deepEqual(sum({ 'ssh:box': [use('first', 7, 3)] }), { [`here/${SESSION}`]: 5, 'ssh:box/first': 7 })
+    // One machine under two names, one of them asked later.
+    assert.deepEqual(sum({ 'ssh:box': [use('x', 1, 5)], 'ssh:same': [use('x', 4, 1)] }), { [`here/${SESSION}`]: 12, 'ssh:same/x': 4 })
+    assert.deepEqual(sum({ 'ssh:box': [use('x', 1, 5)] }, at(4)), { [`here/${SESSION}`]: 12 })
+    // What a machine says goes over as it is, and what is not of that form is left out.
+    const said = JSON.parse(JSON.stringify(usageByConversation(cache)))
+    assert.deepEqual(conversationsUsed(said), said)
+    assert.deepEqual(conversationsUsed([...said, null, { ...use('y', 1, 1), vendor: 'other' }, { ...use('y', 1, 1), used: { 1: { m: [1, 2] } } }, { ...use('y', 1, 1), used: { 1: { m: [0, 0, 0, 0, -5, 0, 1] } } }]), said)
+    assert.deepEqual(conversationsUsed({}), [])
   } finally {
     h.done()
   }
@@ -208,7 +268,7 @@ test('hours become days after two days, and what is older than kept goes', () =>
   assert.equal(new Date(old).getHours(), 0, 'the start of its day')
   const t = [1, 0, 0, 0, 2, 0, 1] as [number, number, number, number, number, number, number]
   const cache: UsageReadCache = {
-    version: 1,
+    version: 2,
     records: {
       a: { vendor: 'claude', session: 's', offset: 1, size: 1, mtimeMs: NOW, used: { [usageBucket(hour(50), hour(50))]: { m: t }, [usageBucket(hour(51), hour(51))]: { m: t }, [usageBucket(hour(1), NOW)]: { m: t } } },
       gone: { vendor: 'claude', session: 'g', offset: 1, size: 1, mtimeMs: NOW - USAGE_KEEP_MS - 1, used: { [NOW - USAGE_KEEP_MS - 1]: { m: t } } },

@@ -1,14 +1,17 @@
 // What goes to another machine with a conversation, or comes back with it, shown before it does (see workLocation.tsx).
 
 import type { ReactNode } from 'react'
-import { folderName, parsePlace, type VendorId } from '@oyakata/core'
+import { folderName, parsePlace, type Machine, type VendorId } from '@oyakata/core'
 import type { MoveProblem, MoveSends, WorkLocationPlan } from '../../shared/api'
 import { t } from './i18n'
+
+/** A machine's name, and how it is reached. */
+export const machineLabel = (machine: Machine): string => `${machine.name} (${machine.kind === 'wsl' ? 'WSL' : 'SSH'})`
 
 /** The other machine a folder is on, by its name and how it is reached; null for one of this computer. */
 export function machineOf(folder: string): { name: string; label: string } | null {
   const machine = parsePlace(folder)?.machine
-  return machine ? { name: machine.name, label: `${machine.name} (${machine.kind === 'wsl' ? 'WSL' : 'SSH'})` } : null
+  return machine ? { name: machine.name, label: machineLabel(machine) } : null
 }
 
 /** A project there as the list of destinations names it. */
@@ -124,6 +127,10 @@ const PROBLEMS_CODEX: Partial<Record<MoveProblem, string>> = {
   'no-agent': 'Codex is not installed there.',
   'signed-out': 'Codex is not signed in there.',
 }
+const PROBLEMS_CODEX_BACK: Partial<Record<MoveProblem, string>> = {
+  'no-agent': 'Codex did not start on this computer.',
+  'old-agent': 'Codex on this computer is too old to go on with this conversation. Update it, then try again.',
+}
 /** Those said another way of a new worktree on this computer, where the conversation can go without the changes. */
 const PROBLEMS_FRESH: Partial<Record<MoveProblem, string>> = {
   'under-way': 'A merge, rebase or similar is under way here, so the changes cannot be copied. Finish it first, or move only the conversation.',
@@ -132,4 +139,4 @@ const PROBLEMS_FRESH: Partial<Record<MoveProblem, string>> = {
 }
 export const freshProblem = (problem: MoveProblem): string => t(PROBLEMS_FRESH[problem] ?? PROBLEMS[problem])
 /** `back`: it would come back from another machine. */
-export const moveProblem = (problem: MoveProblem, vendor: VendorId, back = false): string => t((back && PROBLEMS_BACK[problem]) || (vendor === 'codex' && PROBLEMS_CODEX[problem]) || PROBLEMS[problem])
+export const moveProblem = (problem: MoveProblem, vendor: VendorId, back = false): string => t((back && ((vendor === 'codex' && PROBLEMS_CODEX_BACK[problem]) || PROBLEMS_BACK[problem])) || (vendor === 'codex' && PROBLEMS_CODEX[problem]) || PROBLEMS[problem])

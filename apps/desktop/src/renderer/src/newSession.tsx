@@ -28,6 +28,8 @@ import {
   vendorById,
   vendorProgram,
   seenText,
+  askingPermission,
+  filesNamedIn,
   worktreeNameFrom,
   type AgentReadiness,
   type LaunchOptions,
@@ -53,6 +55,7 @@ import { machineOf } from './moveSends'
 import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { CloneFromUrl } from './cloneFromUrl'
 import { FarFolder, farFolderLabel, notInWslText, wslFolder, type WslFolder } from './farFolder'
+import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
@@ -64,7 +67,7 @@ import { macSignInText, useOnMac } from './onMac'
 
 /** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
 const noLookup = async (): Promise<boolean> => false
-import { keepNewSession, keptNewSession, newSessionItem, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { keepNewSession, keptNewSession, newSessionItem, newSessionLink, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
 import { useItems } from './items'
 import { TOGETHER_MAX } from './togetherLayout'
 import { untrustedNote } from './worktreeSetupBar'
@@ -196,6 +199,8 @@ export function NewSessionPage(props: {
   }
   // Opened from an item: the session is linked to it when it starts (see draftStart.ts).
   const [itemNumber, setItemNumber] = useState(() => newSessionItem(session.id))
+  // Opened from a link outside the app: its message is not the person's own.
+  const [link] = useState(() => newSessionLink(session.id))
   const item = useItems().find((i) => i.n === itemNumber)
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
@@ -307,7 +312,8 @@ export function NewSessionPage(props: {
   const onPullRequest = worktree && choice.mode === 'pullRequest' && choice.pullRequest === forPullRequest?.url ? forPullRequest : undefined
   // Several agents get one message only where each has a worktree of its own, made for it from one
   // starting point: they would undo each other's changes in one folder. On this computer, for now.
-  const canGoTogether = chat && !there && !missing && typeof repository === 'string' && !choice.mode && !forPullRequest
+  // Nor for a link's message: the others would start in the modes the person has them in.
+  const canGoTogether = !link && chat && !there && !missing && typeof repository === 'string' && !choice.mode && !forPullRequest
   const also = canGoTogether && worktree ? alsoChosen.filter((v) => v !== session.vendor) : []
   const toggleAlso = (vendor: VendorId) => {
     if (also.includes(vendor)) return setAlsoChosen(also.filter((v) => v !== vendor))
@@ -355,8 +361,9 @@ export function NewSessionPage(props: {
 
   useHalfPane(ref, !attempt?.creating)
   useEffect(() => {
-    if (!attempt?.creating) ref.current?.focus()
-  }, [attempt?.creating])
+    // An Enter meant for elsewhere must not start what a link brought.
+    if (!attempt?.creating && !link) ref.current?.focus()
+  }, [attempt?.creating, link])
 
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
@@ -436,7 +443,7 @@ export function NewSessionPage(props: {
             <h3>{t('Agent')}</h3>
             <div className="pick-list" role="radiogroup" aria-label={t('Agent')}>
               {/* Those left out in the settings are not listed (unless chosen already). */}
-              {allVendors().filter((v) => ((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor).map((v) => (
+              {allVendors().filter((v) => !(link && v.id === 'shell') && (((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor)).map((v) => (
                 <AgentOption
                   key={`${v.id} ${checkedAgain[v.id] ?? 0}`}
                   vendor={v.id}
@@ -651,6 +658,7 @@ export function NewSessionPage(props: {
             <span>{t('Sends the same message to {count} agents. Each starts in a new worktree of its own, and uses its own plan or credit.', { count: also.length + 1 })}</span>
           </div>
         )}
+        {link && <LinkNote link={link} text={text} vendor={session.vendor} folderChosen={!!session.cwd} />}
         <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
         <div className="composer-box">
           {/* Only pictures open here: a tab for a file would take this page's place, and what is typed with it. */}
@@ -818,6 +826,26 @@ export function NewSessionPage(props: {
           </span>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** What the person is to know before starting a message that is not theirs. */
+function LinkNote(props: { link: OpenedSessionLink; text: string; vendor: VendorId; folderChosen: boolean }) {
+  const { link, vendor } = props
+  const agent = vendorById(vendor).label
+  const files = filesNamedIn(props.text)
+  return (
+    <div className="composer-note link-note" role="note">
+      <span>{t('This message came from a link outside Oyakata. Read all of it before you start.')}</span>
+      {link.cleaned && <span>{t('Characters that cannot be seen were taken out of it.')}</span>}
+      {files.length > 0 && (
+        <span>{t('Files it can make the agent read:')} {files.map((file) => <code key={file}>{file}</code>)}</span>
+      )}
+      {link.repo && !link.folder && !props.folderChosen && (
+        <span>{t('The link is for {repo}, which is none of the projects you trust here. Choose a folder.', { repo: link.repo })}</span>
+      )}
+      {!askingPermission(vendor) && <span>{t('{agent} has no permission mode to choose here: it asks as its own settings say.', { agent })}</span>}
     </div>
   )
 }

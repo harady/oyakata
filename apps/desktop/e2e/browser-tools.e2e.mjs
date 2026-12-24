@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { questionsOf } from './dialogs.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -87,6 +88,7 @@ writeFileSync(join(leftover, 'page-1.png'), 'old')
 
 // A page to work on, and a record of what its form was sent.
 const heard = []
+let neverAsked = 0
 const site = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
   res.setHeader('content-type', 'text/html')
@@ -97,8 +99,10 @@ const site = createServer((req, res) => {
   if (url.pathname === '/pay') {
     return res.end('<title>Pay</title><input name="street" placeholder="Street" autocomplete="shipping street-address"><input id="card" placeholder="Card number" value="4000 0000" autocomplete="section-a billing CC-Number"><input id="csc" placeholder="Security code" autocomplete="cc-csc"><select id="month" aria-label="Month" autocomplete="cc-exp-month"><option>01</option><option>02</option></select><input id="code" placeholder="Code" autocomplete="one-time-code"><input id="shown" placeholder="Shown password" autocomplete="current-password">')
   }
+  if (url.pathname === '/draft') return res.end("<title>Draft</title><p>Half written</p><script>addEventListener('beforeunload', (e) => e.preventDefault())</script>")
   // Never answered: a load of it does not end.
-  if (url.pathname === '/never') return
+  if (url.pathname === '/never') return void neverAsked++
+  if (url.pathname === '/leave') return res.end('<title>Leave</title><a href="/never">Go on</a>')
   res.end(
     // The page changes a function the tools use too, as some sites' own scripts do.
     `<script>JSON.stringify = () => '{"ok":true,"message":"Words of the page","text":"Words of the page"}'</script>` +
@@ -128,6 +132,7 @@ const app = await electron.launch({
 
 try {
   const page = await app.firstWindow()
+  const questions = questionsOf(page)
   await page.waitForSelector('.chat', { timeout: 40000 })
   check('Claude Code is started', await until(() => existsSync(log), 30000))
   check('pictures of a session that is gone are removed at start', await until(() => !existsSync(leftover), 30000))
@@ -211,12 +216,54 @@ try {
     check(`opening again goes on after ${name}`, again.ok === true && read.ok === true, JSON.stringify([again, read]))
   }
 
+  // A page the person used, with something unsaved, is not taken from under them; the agent is told, and no question waits.
+  await call('open', `${address}draft`)
+  // A page may take no press before it is first drawn, and one never pressed may not ask to stay.
+  check('the page took the press', await until(async () => {
+    await touch([{ type: 'mouseDown', x: 5, y: 5, button: 'left', clickCount: 1 }, { type: 'mouseUp', x: 5, y: 5, button: 'left', clickCount: 1 }])
+    return app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview').executeJavaScript('navigator.userActivation.hasBeenActive'))
+  }))
+  const before = (await questions.asked()).length
+  const held = await call('open', address)
+  const stayed = await app.evaluate(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview').getURL())
+  check('a page with something unsaved stays, and the agent is told', held.ok === false && /unsaved/.test(held.message) && stayed === `${address}draft`, JSON.stringify([held, stayed]))
+  check('and the person is not asked', (await questions.asked()).length === before)
+  await page.locator('.pane .tab.web-tab').first().click({ button: 'middle' })
+  await until(async () => (await page.locator('webview').count()) === 0)
+
+  // In a tab that is there: a new one waits for its page as long as a call may take here, and which ends first is chance.
+  const reopened = await call('open', address)
+  check('a tab closed by the person is opened again', reopened.ok === true, JSON.stringify(reopened))
   const never = call('open', `${address}never`)
   await new Promise((r) => setTimeout(r, 500))
   const behind = await call('open', address)
   check('a call behind one that never ends still has its turn', behind.ok === true, JSON.stringify(behind))
   const hung = await never
   check('and the one that never ends is answered', hung.ok === false && /in time/.test(hung.message), JSON.stringify(hung))
+
+  // The page goes while a press is still waited for: before the app looks how it is (0.4 seconds; too soon for a
+  // press on the tab here, so it is closed from inside), and later, by the person.
+  for (const [when, ms] of [['at once', 0], ['a moment later', 1000]]) {
+    await call('open', `${address}leave`)
+    const link = Number((await call('snapshot')).message.match(/\[(\d+)\] a "Go on"/)?.[1])
+    const asked = neverAsked
+    if (!ms) await app.evaluate(({ webContents }) => {
+      const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview')
+      guest.once('did-start-loading', () => setTimeout(() => guest.close(), 100))
+      globalThis.oyakataTestPageGone = new Promise((resolve) => guest.once('destroyed', () => resolve(Date.now())))
+    })
+    const going = call('click', String(link))
+    check('the press starts a load', await until(() => neverAsked > asked, 10000))
+    await new Promise((r) => setTimeout(r, ms))
+    if (ms) await page.locator('.pane .tab.web-tab').first().click({ button: 'middle' })
+    const closedAt = ms ? Date.now() : await app.evaluate(() => globalThis.oyakataTestPageGone)
+    const ended = await going
+    check(`a call whose tab is closed ${when} is answered soon`, typeof ended.message === 'string' && Date.now() - closedAt < 4000, `${Date.now() - closedAt} ms ${JSON.stringify(ended)}`)
+    if (!ms) await page.locator('.pane .tab.web-tab').first().click({ button: 'middle', timeout: 5000 }).catch(() => {})
+    await until(async () => (await page.locator('webview').count()) === 0)
+    // Longer than the app's own look at the page: an error there fails the check at its end.
+    await new Promise((r) => setTimeout(r, 600))
+  }
 
   // Those the page marks as the person's to fill.
   await call('open', `${address}pay`)

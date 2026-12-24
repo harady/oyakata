@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import { remarkWindowsPaths } from './renderer/src/remarkWindowsPaths.ts'
+
+const drawn = (text: string, plugins = [remarkGfm, remarkWindowsPaths]) =>
+  renderToStaticMarkup(createElement(Markdown, { remarkPlugins: plugins, urlTransform: (url: string) => url, children: text }))
+const words = (text: string) => drawn(text).replace(/^<p>|<\/p>$/g, '')
+
+test('a Windows path keeps each of its backslashes', () => {
+  for (const path of [
+    'C:\\Users\\me\\.claude\\skills\\_drafts\\a.md',
+    'c:\\logs\\*.log',
+    'D:\\site\\app\\[id]\\page.tsx',
+    'C:\\Users\\Ann Lee\\.claude',
+    'C:\\my_dir\\_a_b\\-x\\#1\\~tmp',
+    'C:\\Users\\',
+  ]) {
+    assert.equal(words(path), path)
+    assert.equal(words(`See ${path} for more`), `See ${path} for more`)
+    assert.equal(words(`(${path}`), `(${path}`)
+  }
+  assert.equal(words('**C:\\a\\.b**'), '<strong>C:\\a\\.b</strong>')
+  assert.equal(words('(C:\\a\\.b), then *this*'), '(C:\\a\\.b), then <em>this</em>')
+  assert.equal(words('C:\\a\\.b and D:\\c\\.d'), 'C:\\a\\.b and D:\\c\\.d')
+  assert.ok(drawn('| at |\n| - |\n| C:\\a\\.b |').includes('<td>C:\\a\\.b</td>'))
+  assert.ok(drawn('- C:\\a\\\n- C:\\b\\').includes('<li>C:\\a\\</li>'))
+})
+
+test('elsewhere a backslash escapes as before, and so does one of a doubled pair', () => {
+  for (const text of [
+    '\\*not bold\\* and 1\\. and snake\\_case and \\[x\\]',
+    'C:\\\\Users\\\\me\\\\.claude',
+    'C:\\a then \\*plain\\*',
+    'abc:\\_x',
+    '_C:\\a_',
+    'Note: \\_x https://example.com/\\_a me@example.com',
+    '`C:\\a\\.b`',
+    'line\\\nnext',
+  ]) assert.equal(drawn(text), drawn(text, [remarkGfm]), text)
+  assert.equal(words('C:\\\\Users\\\\me\\\\.claude'), 'C:\\Users\\me\\.claude')
+})
+
+test('a link to a Windows path leads to that path', () => {
+  assert.equal(words('[a](C:\\Users\\me\\.claude\\a.md)'), '<a href="C:%5CUsers%5Cme%5C.claude%5Ca.md">a</a>')
+  assert.equal(words('[a](<C:\\my dir\\_a.md>)'), '<a href="C:%5Cmy%20dir%5C_a.md">a</a>')
+  assert.equal(drawn('[a](C:\\\\b\\\\_a.md)'), drawn('[a](C:\\\\b\\\\_a.md)', [remarkGfm]))
+  assert.equal(drawn('[a](C:\\b "Title")'), drawn('[a](C:\\b "Title")', [remarkGfm]))
+})

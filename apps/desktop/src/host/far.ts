@@ -28,17 +28,19 @@
 //                               ends: runs the folder worker sent with it (FarFolderJob, then its requests)
 //   node far.js chat            reads conversations there for the chat, until its input ends: runs
 //                               the chat worker sent with it (FarChatJob, then its requests)
+//   node far.js usage           counts what the conversations there used, until its input ends: runs the
+//                               usage worker sent with it (FarUsageJob, then its requests)
 //   node far.js run             runs a program there with its input and output led to the app, until its
 //                               own input ends (FarRunJob, then FarRunInput; see farRun.ts)
 //
 // The answer is one line marked as its own (farAnswer): a sign-in script may print others before it.
-// `chat` and `folder` give one for each message of the worker's, and `run` for each piece the program prints. What goes wrong is told on the error output, and it ends with 1.
+// `chat`, `folder` and `usage` give one for each message of the worker's, and `run` for each piece the program prints. What goes wrong is told on the error output, and it ends with 1.
 
 import { randomUUID } from 'node:crypto'
 import { createWriteStream, existsSync, mkdirSync, opendirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { connect } from 'node:net'
-import { homedir, userInfo } from 'node:os'
+import { homedir, setPriority, userInfo } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { Worker } from 'node:worker_threads'
@@ -48,7 +50,7 @@ import { spawnHidden, spawnSyncHidden } from '../shared/hiddenChild'
 import { wordsCommand } from '../main/pipeCommand'
 import type { FarFolderJob } from '../shared/farFolderJobs'
 import { runProgram } from './farRun'
-import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FarProgram, type FarProgramJob, type FilesJob } from '../shared/farJobs'
+import { COPIES_FILE, eachLine, FAR_ANSWER, FAR_FOLDERS_MAX, type CopiesUsed, type FarChatJob, type FarCheckJob, type FarChecked, type FarEnvironments, type FarFolders, type FarProgram, type FarProgramJob, type FarUsageJob, type FilesJob } from '../shared/farJobs'
 
 /** In ASCII: PowerShell reads what a program prints in the code page of its console. */
 function answer(value: unknown): void {
@@ -314,6 +316,20 @@ const chat = (): Promise<void> => runWorker((line) => {
 
 const folder = (): Promise<void> => runWorker((line) => new Worker(join(__dirname, 'folder-worker.js'), { env: (JSON.parse(line) as FarFolderJob).env }), true)
 
+/** What works there goes before it. */
+const USAGE_PRIORITY = 15
+
+const usage = (): Promise<void> => runWorker((line) => {
+  const { homes, timeZone } = JSON.parse(line) as FarUsageJob
+  process.env.TZ = timeZone
+  try {
+    setPriority(USAGE_PRIORITY)
+  } catch {
+    // Not allowed there: its pace holds it back all the same.
+  }
+  return new Worker(join(__dirname, 'usage-worker.js'), { env: { ...process.env, ...homes } })
+})
+
 /** Whether a server here takes a connection at this address. */
 function serves(port: number, address: string): Promise<boolean> {
   return new Promise((done) => {
@@ -367,6 +383,7 @@ async function main([job, what = '', ...more]: string[]): Promise<void> {
   else if (job === 'tidy' && what) answer(await tidy(what, more))
   else if (job === 'chat') await chat()
   else if (job === 'folder') await folder()
+  else if (job === 'usage') await usage()
   else if (job === 'run') await runProgram(process.stdin, answer)
   else if (job === 'port') answer(await servedAt(Number(what)))
   else if (job === 'wait' && more.length === 1) {
@@ -387,6 +404,6 @@ main(jobWords)
   .then(() => {
     // A worker keeps the program running otherwise, and so may what a check left. The other jobs end
     // once all is written.
-    if (process.argv[2] === 'chat' || process.argv[2] === 'folder') process.exit()
+    if (process.argv[2] === 'chat' || process.argv[2] === 'folder' || process.argv[2] === 'usage') process.exit()
     if (process.argv[2] === 'check' || process.argv[2] === 'run') process.stdout.write('', () => process.exit())
   })
