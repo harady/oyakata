@@ -228,6 +228,7 @@ import { doneSetups, noteSetup, settleSetup } from './setupTerminals'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
+import { NotificationsOffBar } from './notificationsOffBar'
 import { NotStoppedBar } from './notStopped'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
@@ -733,7 +734,7 @@ export function App() {
   }, [loaded])
   // The session host restarted (from the Resource manager): the sessions it ran that this window
   // looked after start again, their conversations continued.
-  useEffect(() => window.oyakata.onHostRestarted((ids, working) => terminals.startAgainAfterHostRestart(ids, working)), [])
+  useEffect(() => window.oyakata.onHostRestarted((ids, working, background) => terminals.startAgainAfterHostRestart(ids, working, background)), [])
   // Started no looser than chosen: its options say what it started with.
   useEffect(() => terminals.onStartOptions((id, options) => update((s) => setLaunchOptions(s, id, options ?? {}))), [update])
   // A name given in the app also goes to the Claude Code conversation, between turns.
@@ -2226,6 +2227,7 @@ export function App() {
         onSessionResources={() => setOverlay('resources')}
       />
       <SavedFilesBar />
+      <NotificationsOffBar />
       <NotStoppedBar onOpen={() => setOverlay('resources')} />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${rightWidth}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />

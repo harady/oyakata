@@ -34,6 +34,13 @@ export interface TrackedStatus {
  * done. Awake time (see awakeTimer.ts): an agent the computer slept with is not done for that.
  */
 export const QUIET_AFTER_MS = 4000
+/**
+ * How long after Enter an agent whose hooks have never said anything is taken to have none: an
+ * administrator's settings may turn them off. It is estimated from activity then, if it still prints
+ * (within STILL_PRINTS_MS): a prompt of its own answered before its first turn runs no hook either.
+ */
+export const NO_HOOKS_AFTER_MS = 3000
+const STILL_PRINTS_MS = 1000
 /** Working in the background: how often it is looked at again whether that work goes on. */
 export const BACKGROUND_LOOK_MS = 3000
 
@@ -45,6 +52,10 @@ export class StatusTracker {
   private resetsAt: number | undefined
   private source: StatusSource
   private stopQuiet: (() => void) | null = null
+  /** Its hooks have said something: they run. */
+  private heard = false
+  private stopHookWait: (() => void) | null = null
+  private printedAt = 0
   private backgroundTimer: ReturnType<typeof setInterval> | null = null
   private readonly changed: (status: TrackedStatus) => void
   private readonly work: BackgroundWork
@@ -72,6 +83,8 @@ export class StatusTracker {
 
   /** What the agent reported. Once its hooks report, they replace the activity estimate. */
   hook(event: AgentEvent): void {
+    this.heard = true
+    this.clearHookWait()
     this.work.noted(event)
     const events: StatusEvent[] = [{ kind: 'hook', hook: event }]
     // A turn that ended: done, or working in the background (never said as done in between).
@@ -104,6 +117,7 @@ export class StatusTracker {
       this.apply({ kind: 'activity', activity: 'prompt' })
       if (this.state.status === 'working') this.armQuiet()
     }
+    if (this.source === 'hooks' && !this.heard && data.includes('\r')) this.awaitHook()
   }
 
   /**
@@ -117,6 +131,7 @@ export class StatusTracker {
       this.markTail = read.seen ? '' : read.tail
       if (read.seen) return this.exited()
     }
+    this.printedAt = Date.now()
     if (this.source === 'activity' && this.state.status === 'working') this.armQuiet()
   }
 
@@ -128,12 +143,14 @@ export class StatusTracker {
 
   exited(): void {
     this.clearQuiet()
+    this.clearHookWait()
     this.apply({ kind: 'exited' })
   }
 
   /** Stops its timers, for a session whose process is gone or taken away. */
   dispose(): void {
     this.clearQuiet()
+    this.clearHookWait()
     this.lookAtBackground(false)
   }
 
@@ -181,6 +198,22 @@ export class StatusTracker {
       clearInterval(this.backgroundTimer)
       this.backgroundTimer = null
     }
+  }
+
+  private awaitHook(): void {
+    this.clearHookWait()
+    this.stopHookWait = awakeTimeout(() => {
+      this.stopHookWait = null
+      if (Date.now() - this.printedAt > STILL_PRINTS_MS || this.state.status === 'exited') return
+      this.source = 'activity'
+      this.apply({ kind: 'activity', activity: 'prompt' })
+      if (this.state.status === 'working') this.armQuiet()
+    }, NO_HOOKS_AFTER_MS)
+  }
+
+  private clearHookWait(): void {
+    this.stopHookWait?.()
+    this.stopHookWait = null
   }
 
   private armQuiet(): void {

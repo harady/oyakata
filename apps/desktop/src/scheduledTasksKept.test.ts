@@ -4,7 +4,7 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { register } from 'node:module'
@@ -105,6 +105,22 @@ test('tasks whose time passed with no run for it are told of together, once, als
     due.setHours(due.getHours() + 1, 1)
     await lookNow(due.getTime())
     assert.equal(told.length, 0)
+  } finally {
+    stopScheduledTasks()
+  }
+})
+
+test("a bot's task looks in the bot's folder where the data is now", async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  mkdirSync(join(dir, 'bots', 'helper'), { recursive: true })
+  const gone = join(dir, 'before', 'bots', 'helper')
+  const task = { enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: gone, prompt: 'Look', precheck: 'exit 0', createdAt: 1 }
+  const tasks = [{ ...task, id: 't1', name: 'Of the bot', botId: 'bot_a' }, { ...task, id: 't2', name: 'Of a project' }]
+  writeFileSync(join(dir, 'scheduled-tasks.json'), JSON.stringify({ tasks, runs: {}, checkedAt: {}, waiting: {} }))
+  startScheduledTasks(dir, async () => ({ ok: false, error: 'not here' }), () => false, () => {}, () => true)
+  try {
+    // A project's folder that is gone is never taken for a bot's of the same name.
+    assert.deepEqual(scheduledTasks().tasks.map((t) => t.cwd), [join(dir, 'bots', 'helper'), gone])
   } finally {
     stopScheduledTasks()
   }

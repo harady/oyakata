@@ -10,6 +10,8 @@ To know whether a Claude Code session is working, needs approval or is waiting f
 
 Codex terminals get the same status through Codex's own hooks. Codex only runs command hooks, so Oyakata writes a small relay script for each session that posts the hook's JSON to the same local endpoint with `curl`. The hooks, and Codex's trust record for exactly these hooks, are passed as `-c` options on the command line. Nothing is written to `~/.codex`, and your own and your projects' hooks are still checked by Codex as usual. Codex prints a startup note that `-c` options make it run without its shared background server; the session itself works as usual.
 
+An administrator may let only the organization's own hooks run, or none, for Claude Code or Codex. Oyakata's hooks do not run then, and it does not work around that. A chat shows its status as usual, as the agent itself tells it. A terminal's status is estimated, as Antigravity's is (below): Oyakata cannot tell there that the agent is asking you something, and you answer in the terminal.
+
 Grok Build's status in a terminal is read from the record it keeps of the conversation, under `~/.grok/sessions` (or `$GROK_HOME/sessions`). Nothing is placed in Grok's own settings, and nothing runs inside Grok. Earlier versions of Oyakata installed `oyakata-*` hook files in `~/.grok/hooks`; the installed app removes them when it starts.
 
 Antigravity's status in a terminal is estimated from the terminal itself: **Working** after you press Enter, and **Done** once the output has stopped for a few seconds. An estimated **Done** only means the agent went quiet: it may have finished, or be asking you something. Grok Build sessions use the same estimate until their record says more.
@@ -19,6 +21,8 @@ Antigravity's status in a terminal is estimated from the terminal itself: **Work
 An administrator may decide settings of Claude Code for everyone (managed settings). Oyakata starts Claude Code with them in force and never works around them.
 
 Where they refuse plugins and tool servers given on the command line (`disableSideloadFlags`), Oyakata starts Claude Code again without its own: the guide to the `oyakata` command, and in a chat the card for a secret, figures shown in the chat and the browser tab. The rest works as usual.
+
+When a model or permission mode you chose is not allowed there, Claude Code and Codex use another one, and the chat says in one line which was refused. A terminal shows what the agent itself says.
 
 ## Resume
 

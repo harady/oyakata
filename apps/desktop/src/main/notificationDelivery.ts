@@ -12,23 +12,29 @@ const SURE_MS = 1500
 /** With no word at all by then, it was handed over, as far as is known. */
 const ANSWER_MS = 5000
 
-let refused = false
+/** Notifications are numbered as they go, since the answer to one can come after the answer to the next. */
+let sent = 0
+let lastTaken = 0
+let lastRefused = 0
+const refused = () => lastRefused > lastTaken
 
 /** Follows one until the computer has taken or refused it. Call it before `show()`. */
 export function followNotification(notification: Notification): Promise<'sent' | 'failed'> {
+  const number = ++sent
   return new Promise((resolve) => {
-    let timer = setTimeout(() => resolve('sent'), ANSWER_MS)
+    const taken = () => {
+      lastTaken = Math.max(lastTaken, number)
+      resolve('sent')
+    }
+    let timer = setTimeout(taken, ANSWER_MS)
     notification.once('failed', () => {
       clearTimeout(timer)
-      refused = true
+      lastRefused = Math.max(lastRefused, number)
       resolve('failed')
     })
     notification.once('show', () => {
       clearTimeout(timer)
-      timer = setTimeout(() => {
-        refused = false
-        resolve('sent')
-      }, SURE_MS)
+      timer = setTimeout(taken, SURE_MS)
     })
   })
 }
@@ -39,14 +45,36 @@ const inCheck = () => (globalThis as { oyakataTestNotifying?: NotificationTest }
 export function notificationHealth(): NotificationHealth {
   if (hiddenWindow) return inCheck() === 'sent' ? 'ok' : inCheck() as NotificationHealth
   if (!Notification.isSupported()) return 'unsupported'
-  return refused ? 'failed' : 'ok'
+  return refused() ? 'failed' : 'ok'
+}
+
+/** Whether one saying that an agent needs the person was refused, and none was shown since. */
+let missed = false
+let missedChanged = (_missed: boolean): void => {}
+export const requestMissed = (): boolean => missed
+export function onRequestMissed(listener: (missed: boolean) => void): void {
+  missedChanged = listener
+}
+
+/**
+ * After the answer to a notification. `request`: it said that an agent needs the person. Only
+ * Windows and macOS say that they refuse one, and have a page of settings to change it on.
+ */
+export function noteAnswer(request: boolean): void {
+  const now = notificationHealth() === 'failed' && (missed || request) && process.platform !== 'linux'
+  if (now === missed) return
+  missed = now
+  missedChanged(now)
 }
 
 /** Kept until its answer, or it may be collected before. */
 let trying: Notification | null = null
 
 export async function sendTestNotification(silent: boolean): Promise<NotificationTest> {
-  if (hiddenWindow) return inCheck()
+  if (hiddenWindow) {
+    noteAnswer(false)
+    return inCheck()
+  }
   if (!Notification.isSupported()) return 'unsupported'
   trying = new Notification({
     title: 'Oyakata',
@@ -55,7 +83,7 @@ export async function sendTestNotification(silent: boolean): Promise<Notificatio
   })
   const answer = followNotification(trying)
   trying.show()
-  return answer
+  return answer.finally(() => noteAnswer(false))
 }
 
 /** The page of the computer's settings where notifications are turned on for an app. Linux has none that every desktop shares. */

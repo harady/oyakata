@@ -94,6 +94,20 @@ Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata 
 
 Oyakata stops fetching submodules a minute after it began making the worktree, checkout included, so in a very large repository some may be left empty. To fetch them yourself, run `git submodule update --init --recursive` in the worktree's folder. On somebody else's branch, look at `.gitmodules` first: the command also fetches submodules the branch adds, from the addresses it names.
 
+## Git says a worktree is "not a valid repository"
+
+Up to version 0.3.3, deleting one worktree in Oyakata also made git forget worktrees whose folder was not there at that moment: on a drive or a network folder that was not connected, or in a repository that had been moved. Git then says `gitfile does not point to a valid repository` in them, and `git worktree repair` does not help. The files, those not committed too, and the branch are still there. To have git know the folder again, with the files left as they are:
+
+1. In the repository, run `git worktree add --no-checkout ../back <branch>`, with the branch the worktree was on.
+2. Replace the file `.git` in the worktree's folder with the file `.git` in `../back` (on Windows, both are hidden files). Delete the folder `back`.
+3. In the repository, run `git worktree repair <path of the worktree>`.
+4. In the worktree, run `git reset`. `git status` then shows what you had changed.
+
+Two things do not come back this way:
+
+- What was staged is not staged any more. If a file was changed again after you staged it, only the later text is in the folder.
+- Commits made on no branch (a detached HEAD). `git fsck --lost-found` in the repository lists them as dangling commits, and `git branch <new name> <commit>` keeps one. Do this soon: git deletes such commits when it cleans up, usually after two weeks.
+
 ## On Windows, a folder on the network does not work fully
 
 A session can start in a folder whose path starts with `\\`, such as one on a network share, but this is not tested, and Oyakata does not read such paths itself: it shows neither the folder's changes nor its worktrees. For those, connect the share to a drive letter (**Map network drive** in File Explorer) and choose the folder there, such as `Y:\project`; it is slower than a local disk, and a drive that is disconnected shows as a missing folder until it is back. A folder inside WSL is another matter: see [Using Oyakata with WSL](wsl.md).
@@ -122,6 +136,8 @@ Over a long use, the data folder holds mostly what the app keeps down by itself:
 Your conversations and drafts are never removed to make room.
 
 ## Notifications do not arrive
+
+On Windows and macOS, a line at the top of the window tells you the first time the computer refuses to show that an agent needs you. It is shown only once, so later on, try it yourself.
 
 Open **Settings → General → Notifications** and select **Send a test notification**. If a line says that the computer did not show it, or nothing appears:
 

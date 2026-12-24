@@ -8,6 +8,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
+import { botFolderNow } from './botFolders'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { runHidden } from './hiddenRun'
 
@@ -91,13 +92,15 @@ let runningNow: { taskId: string; dueAt: number } | null = null
 /** The longest a background run may take before it is stopped. */
 const BACKGROUND_MS = 60 * 60_000
 
-function load(): Saved {
+function load(dataDir: string): Saved {
   try {
     const raw = (readJsonKeepingUnreadable(file) ?? {}) as Partial<Saved>
     const all: unknown[] = Array.isArray(raw.tasks) ? raw.tasks : []
     const tasks = all.flatMap((t) => {
       const task = parseTask(t)
-      return task ? [task] : []
+      if (!task) return []
+      // A bot's task looks (its check before each run) in the bot's folder, which may have come here with the data.
+      return [task.botId ? { ...task, cwd: botFolderNow(task.cwd, join(dataDir, 'bots')) } : task]
     })
     // Only one with an ID: one with none is no task of any version's.
     // One of an ID a task read has is not kept: it would be written back beside it.
@@ -133,7 +136,7 @@ function save(): void {
 export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}, drop: typeof dropPrompts = () => [], inChats: ChatParts = NO_CHATS): void {
   file = join(dataDir, 'scheduled-tasks.json')
   notRead = { tasks: [], keys: {} }
-  saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
+  saved = existsSync(file) ? load(dataDir) : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   stopping = false
   startRun = start
   isWorking = working

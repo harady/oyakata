@@ -8,6 +8,7 @@ import type { TerminalLink } from './chatTerminal'
 import {
   type KeyStep, type ChatAttachment, type TurnSource,
   selectorOpen,
+  continuesAfterRestart,
   codexModelSwitchMenu,
   type CodexModelSwitchMenu,
   signedInShown,
@@ -17,7 +18,7 @@ import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit } from './usageLimit'
 
-import { entries, inputFreeAt, lastInputAt, composing, firstMessages, held, looksAfter } from './terminalState'
+import { entries, inputFreeAt, lastInputAt, composing, firstMessages, held, looksAfter, settingsSource } from './terminalState'
 import { sendWhenReady } from './terminalFirstMessage'
 import { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
 import { pasteWithoutSending, sendMessage as sendToAgent, SUBMIT_AFTER_MS } from './terminalSend'
@@ -291,7 +292,10 @@ export function agreeToStopWork(why: 'quit' | 'update' = 'quit', running: readon
   const n = new Set([...workingByHooks(), ...running]).size
   if (!n) return true
   // Linux: a shell running a command, or an agent read by its activity, is not asked to go on.
-  if (why === 'quit' && running.length) return confirm(n === 1 ? t('1 session is working or running a command. Quit anyway? It stops now.') : t('{n} sessions are working or running a command. Quit anyway? They stop now.', { n }))
+  // Nor is any when the person has turned that off.
+  const goesOn = continuesAfterRestart(settingsSource())
+  if (why === 'quit' && (running.length || !goesOn)) return confirm(n === 1 ? t('1 session is working or running a command. Quit anyway? It stops now.') : t('{n} sessions are working or running a command. Quit anyway? They stop now.', { n }))
+  if (why === 'update' && !goesOn) return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now.') : t('{n} sessions are working. Restart to update anyway? They stop now.', { n }))
   if (why === 'update') return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.') : t('{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.', { n }))
   return confirm(n === 1 ? t('1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.') : t('{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.', { n }))
 }

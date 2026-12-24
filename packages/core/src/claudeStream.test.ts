@@ -34,6 +34,7 @@ import {
   claudeContextUsageLine,
   compactsBeforeMail,
   claudeStreamLiveChange,
+  claudeChangeRefused,
   claudeStreamLiveChangeLines,
   claudeStreamPlan,
   createInitialState,
@@ -49,6 +50,7 @@ import {
   claudeShowsThinking,
   isClaudeProgram,
   claudeStreamStatusEvent,
+  claudeStreamStatusReader,
   claudeUserMessageLine,
   NO_STREAMING_REPLY,
   STREAMING_REPLY_LIMIT,
@@ -365,8 +367,43 @@ test('gives the status events the hooks leave out', () => {
   assert.deepEqual(status(RESULT_FAILED), { name: 'StopFailure' })
   assert.deepEqual(status(ASK), { name: 'Notification', notificationType: 'elicitation_dialog' })
   assert.equal(status(TEXT_DELTA), null)
+  assert.deepEqual(status(JSON.stringify({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } })), { name: 'TurnGoesOn' })
+  assert.deepEqual(status(JSON.stringify({ type: 'system', subtype: 'status', status: 'requesting', session_id: 's' })), { name: 'TurnGoesOn' })
+  const asks = (tool_name: string, more = {}) => status(JSON.stringify({ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name, input: {}, ...more } }))
+  assert.deepEqual(asks('Bash'), { name: 'PermissionRequest' })
+  assert.deepEqual(asks('Bash', { agent_id: 'a1' }), { name: 'PermissionRequest', agentId: 'a1' })
+  assert.equal(asks('mcp__oyakata__browser_open'), null)
+  assert.equal(nextStatus('waiting', { kind: 'hook', hook: { name: 'TurnGoesOn' } }), 'working')
+  assert.equal(nextStatus('needs-approval', { kind: 'hook', hook: { name: 'TurnGoesOn' } }), 'needs-approval')
   assert.equal(nextStatus('working', { kind: 'hook', hook: status(RESULT_INTERRUPTED)! }), 'waiting')
   assert.equal(nextStatus('working', { kind: 'hook', hook: status(ASK)! }), 'needs-approval')
+})
+
+test('a model or a mode its settings refuse is told apart from other failures', () => {
+  // As Claude Code 2.1.358 says them, with `availableModels` and `disableAutoMode`.
+  const error = 'Model "opus" is restricted by your organization\'s settings. Using claude-opus-5-6 instead.'
+  const refused = { kind: 'option-refused', vendor: 'claude', option: 'model', asked: 'opus', used: 'claude-opus-5-6' }
+  assert.deepEqual(claudeChangeRefused({ model: 'opus' }, error), refused)
+  assert.deepEqual(one(JSON.stringify({ type: 'system', subtype: 'informational', content: error, level: 'warning', model_restriction: { requested_model: 'opus', effective_model: 'claude-opus-5-6', at: 'switch' } })), refused)
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'system', subtype: 'informational', content: 'Something else' })), [])
+  for (const [asked, said] of [['auto', 'Cannot set permission mode to auto: auto mode disabled by settings'], ['bypassPermissions', 'Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration']] as const) {
+    assert.deepEqual(claudeChangeRefused({ permission: asked }, said), { kind: 'option-refused', vendor: 'claude', option: 'permission', asked, own: true })
+  }
+  assert.equal(claudeChangeRefused({ permission: 'auto' }, 'Failed'), null)
+  assert.equal(claudeChangeRefused({ model: 'opus' }, undefined), null)
+})
+
+test('what is asked of the model between two turns is not a turn', () => {
+  const read = claudeStreamStatusReader()
+  const says = (o: object) => read(one(JSON.stringify(o)))?.name
+  const init = { type: 'system', subtype: 'init', session_id: 's' }
+  const requesting = { type: 'system', subtype: 'status', status: 'requesting', session_id: 's' }
+  const start = { type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } }
+  assert.deepEqual([requesting, init, requesting, start].map(says), [undefined, undefined, 'TurnGoesOn', 'TurnGoesOn'])
+  assert.equal(read(one(RESULT_OK))?.name, 'Stop')
+  assert.deepEqual([requesting, start].map(says), [undefined, undefined])
+  // One it starts itself, as when work in the background ends.
+  assert.deepEqual([init, requesting].map(says), [undefined, 'TurnGoesOn'])
 })
 
 test('splits output into lines across chunks', () => {

@@ -73,6 +73,9 @@ export const settings: Readonly<Record<string, string>> = {
   'A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.':
     '20 万トークンを超える Claude Code の会話が 1 時間近く待っていると、キャッシュが切れる前にコンパクトします。次のターンで会話を全部読み直さずに済みます。',
   'Continue chats when the usage limit resets': '使用量の上限リセット時にチャットを再開',
+  'Continue interrupted work after a restart': '再起動時に実行中だったエージェントを再開',
+  'After Oyakata or the computer restarts, agents that were working, also in the background, are asked to carry on, one at a time. This counts toward your plan. When off, their sessions are marked unread instead.':
+    'Oyakata やコンピューターの再起動のあと、作業中（バックグラウンドを含む）だったエージェントに 1 つずつ続行を依頼します。この依頼も、プランの使用量に数えられます。オフにすると、依頼せずにセッションを未読にします。',
   'When a usage limit stops a Claude Code or Codex chat, its agent is asked to carry on once the limit is lifted, one chat at a time. Chats already stopped when you turn this on are not included.':
     '使用量の上限で Claude Code・Codex のチャットが止まったとき、上限がリセットされたら、エージェントに作業の再開を依頼します（1 つずつ）。オンにした時点ですでに止まっているチャットは対象になりません。',
   'Suggest the next message in Claude Code chats': 'Claude Code のチャットで次のメッセージの候補を表示',
@@ -122,6 +125,10 @@ export const settings: Readonly<Record<string, string>> = {
   'This computer has nothing that shows notifications, so you may miss an agent that needs you. On Linux, install libnotify and a notification service.':
     'このコンピューターには、通知を表示する仕組みがありません。このままだと、返事を待つエージェントに気づけないことがあります。Linux では、libnotify と通知のサービスを入れてください。',
   'Open notification settings': '通知の設定を開く',
+  'Windows is not showing notifications from Oyakata, so you may miss an agent that needs you.':
+    'Windows が Oyakata の通知を表示していないため、返事を待つエージェントに気づけないことがあります。',
+  'macOS is not showing notifications from Oyakata, so you may miss an agent that needs you.':
+    'macOS が Oyakata の通知を表示していないため、返事を待つエージェントに気づけないことがあります。',
   'Play sound': '音を鳴らす',
   'Unread mark only': '未読の印だけ',
   'Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.':

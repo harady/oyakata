@@ -119,7 +119,7 @@ const api: OyakataApi = {
   sessionUsage: (pids) => ipcRenderer.invoke('session:usage', pids),
   restartSessionHost: () => ipcRenderer.invoke('host:restart'),
   onHostRestarted: (listener) => {
-    const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[]) => listener(sessionIds, working)
+    const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[], background: string[]) => listener(sessionIds, working, background)
     ipcRenderer.on('host:restarted', handler)
     return () => ipcRenderer.removeListener('host:restarted', handler)
   },
@@ -192,7 +192,7 @@ const api: OyakataApi = {
   saveCopy: (path, cwd) => ipcRenderer.invoke('file:save-copy', path, cwd),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
   waitsToGoOn: (sessionId: string) => ipcRenderer.invoke('go-on:waits', sessionId),
-  goOnTurn: (sessionId: string, shown: boolean, since?: number) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since),
+  goOnTurn: (sessionId: string, shown: boolean, since?: number, cutOff?: boolean) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since, cutOff),
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   previousPageStorage: () => ipcRenderer.invoke('page-storage:previous'),
   pageStorageChanged: () => ipcRenderer.send('page-storage:changed'),
@@ -388,6 +388,12 @@ const api: OyakataApi = {
   notificationHealth: () => ipcRenderer.invoke('notify:health'),
   testNotification: () => ipcRenderer.invoke('notify:test'),
   openNotificationSettings: () => ipcRenderer.send('notify:settings'),
+  requestMissed: () => ipcRenderer.invoke('notify:request-missed'),
+  onRequestMissed: (listener) => {
+    const handler = (_e: unknown, missed: boolean) => listener(missed)
+    ipcRenderer.on('notify:request-missed', handler)
+    return () => ipcRenderer.removeListener('notify:request-missed', handler)
+  },
   playNotificationSound: (sound, volume) => ipcRenderer.send('notify:sound', sound, volume),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
   onFoldAsked: (listener) => {

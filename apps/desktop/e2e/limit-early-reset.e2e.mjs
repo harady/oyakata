@@ -142,7 +142,8 @@ try {
     await chat(id).locator('.composer textarea').press('Enter')
     await until(() => sent(id, text) > before)
   }
-  const barSays = async (id) => (await bar(id).count()) ? bar(id).innerText() : ''
+  // Read at once: one that goes just after it was counted would be waited for.
+  const barSays = async (id) => (await bar(id).allInnerTexts()).join(' ')
   const chosen = async (id) => (await barSays(id)).includes('The app will continue then.')
 
   await chat('late').waitFor({ timeout: 40_000 })

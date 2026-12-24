@@ -64,7 +64,7 @@ import { FolderTrustPath, FolderTrustQuestion, trustWords } from './folderTrustP
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
 import { whyNotStarted } from './ownWords'
-import { noteAddedFolder } from './addedFolders'
+import { noteAddedFolder } from './ownNotices'
 import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
 import { useAgentInfo } from './agents'

@@ -6,7 +6,7 @@ import { isValidMcpName } from './mcpServers.ts'
 
 export interface CodexMcpServer {
   name: string
-  /** The command line or address it is started or reached with. Never the values of its variables or headers. */
+  /** The command line or address it is started or reached with. Never the values of its variables or headers, nor what an address holds after its path. */
   target: string
   on: boolean
   /** Whether it takes a sign-in, and has one. Undefined: it takes none. */
@@ -52,6 +52,18 @@ export function codexMcpPlaces(read: unknown): { places: Map<string, Pick<CodexM
   return { places, own, version }
 }
 
+/** An address without its sign-in and its query, which can hold a key. */
+function plainAddress(address: string): string {
+  if (!address) return ''
+  try {
+    const url = new URL(address)
+    if (!url.username && !url.password && !url.search && !url.hash) return address
+    return `${url.protocol}//${url.host}${url.pathname}${url.search ? '?…' : ''}`
+  } catch {
+    return address.replace(/[?#].*$/s, '?…')
+  }
+}
+
 /** The servers in the output of `codex mcp list --json`, or null when it is no such list. Its values of variables and headers stop here. */
 export function parseCodexMcpList(output: string, read: unknown): CodexMcpServer[] | null {
   let list: unknown
@@ -66,7 +78,7 @@ export function parseCodexMcpList(output: string, read: unknown): CodexMcpServer
     const auth = text(row.auth_status)
     return [{
       name,
-      target: text(transport.url) || [text(transport.command), ...args].join(' '),
+      target: plainAddress(text(transport.url)) || [text(transport.command), ...args].join(' '),
       on: row.enabled !== false,
       ...(auth === 'not_logged_in' ? { signedIn: false } : auth === 'o_auth' || auth === 'oauth' ? { signedIn: true } : {}),
       ...(places.get(name) ?? { from: 'other' as const }),
