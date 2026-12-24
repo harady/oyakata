@@ -158,7 +158,7 @@ try {
     writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
   }
   const band = phone.locator('.limit-bar')
-  const says = async () => ((await band.count()) ? (await band.locator(':scope > span').innerText()) : '')
+  const says = async () => (await band.locator(':scope > span').allInnerTexts()).join(' ')
   const title = () => phone.locator('.phone-chat-title').innerText()
   const menu = band.locator('.options-menu')
   const items = menu.locator('.menu-item')
