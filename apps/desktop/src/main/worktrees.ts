@@ -20,7 +20,7 @@ import { BASE_FETCH_MS } from '../shared/worktreeWaits'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, lstat, mkdir, opendir, readdir, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
-import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type FolderLink, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, projectFolder, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type FolderLink, type PullRequestToWorkOn, type Session, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, EmptySubmodule, MakeWorktreeAgainResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { onItsDrive, realChosenPlace, realPlace } from './drivePath'
 import { TRUST_FIRST } from './folderTrust'
@@ -407,6 +407,22 @@ export async function workLocationPlan(cwd: string, target: string): Promise<Wor
   } catch {
     return null
   }
+}
+
+/**
+ * The folder a session's project was opened at, when that leads into the repository by a link: what
+ * was set for the project is kept by that path.
+ */
+export function openedByLink(session: Pick<Session, 'cwd' | 'worktree'>, root: string): string | undefined {
+  const opened = session.worktree?.openedAt ?? projectFolder(session)
+  return isFolderIn(opened, root) ? undefined : opened
+}
+
+/** The plan of a move back to the repository's main folder, to the path the project was opened at when that is the same folder. */
+export async function toWhereOpened(session: Pick<Session, 'cwd' | 'worktree'>, plan: WorkLocationPlan): Promise<WorkLocationPlan> {
+  const opened = plan.elsewhere || !sameFolder(plan.root, plan.to.path) ? undefined : openedByLink(session, plan.root)
+  const leadsTo = opened && await realChosenPlace(opened).catch(() => null)
+  return opened && leadsTo && sameFolder(leadsTo, plan.to.cwd) ? { ...plan, to: { ...plan.to, cwd: opened } } : plan
 }
 
 /**
