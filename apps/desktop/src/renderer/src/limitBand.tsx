@@ -40,6 +40,8 @@ export function LimitBand(props: {
   const { limit, goesOn, disabled } = props
   /** The last press of Continue sent nothing. */
   const [refused, setRefused] = useState(false)
+  /** One is on its way: pressed again, it would be sent twice. */
+  const [sending, setSending] = useState(false)
   const agent = vendorById(props.vendor).label
   const kind = limitWindowLabel(limit.window)
   const canSchedule = limit.resetsAt !== undefined
@@ -56,9 +58,10 @@ export function LimitBand(props: {
         {props.said ? ' ' + props.said : ''}
       </span>
       {limit.overdue && (
-        <button className="mini" disabled={disabled} onClick={() => {
+        <button className="mini" disabled={disabled || sending} onClick={() => {
           setRefused(false)
-          void props.onContinue().then((sent) => setRefused(!sent))
+          setSending(true)
+          void props.onContinue().then((sent) => setRefused(!sent)).finally(() => setSending(false))
         }}>
           {t('Continue')}
         </button>
