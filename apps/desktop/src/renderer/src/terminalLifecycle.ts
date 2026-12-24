@@ -45,7 +45,7 @@ import {
   chatPastes,
   type ChatAttachment,
 } from '@oyakata/core'
-import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected, type QueuedMessage, type SideExchange } from '../../shared/api'
+import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type KeptSetup, type NotReconnected, type QueuedMessage, type SetupShell, type SideExchange } from '../../shared/api'
 import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
@@ -56,7 +56,7 @@ import { heldOf, keepFirstMessage, noteQueueState, queueRanOn, releaseHeld, setF
 import { addToChatDraft } from './chatDraft'
 import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
-import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
+import { noteSetup, setSetupKeeper, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
@@ -95,8 +95,10 @@ function wireIpc(): void {
     if (d) followSize(d, size)
   })
   window.oyakata.onWorktreeSlept((ids) => ids.forEach(forgetTerminal))
+  setSetupKeeper((id, setup) => window.oyakata.keepSetup(id, setup))
   window.oyakata.onExit((id, code, said, tail) => {
     noteCompacting(id, false)
+    if (takenUp.has(id)) takenUp.set(id, { code })
     setupEnded(id, code)
     const e = entries.get(id)
     if (!e) {
@@ -399,6 +401,9 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       // The mark may be long gone from what is drawn again: ask the app, which has kept it.
       if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
+      if (session.vendor === 'shell') takenUp.set(session.id, null)
+      // The agent does not wait: only its setup's own terminal is gone on with.
+      else if (session.worktree) void mayStart(session)
       // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
@@ -417,6 +422,11 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       }
       return
     }
+  }
+  // Its worktree's setup, waited for in a page now gone, is waited for in this one.
+  if (session.worktree && session.vendor !== 'shell' && !setupRunOf(session.id) && !(await mayStart(session))) {
+    e.starting = false
+    return
   }
   e.claudeDraftEdited = undefined
   e.claudeEnterPending = undefined
@@ -954,7 +964,6 @@ export function startAgainAfterHostRestart(ids: readonly string[], working: read
 }
 
 /** The shells that run a setup command in place of a shell. */
-type SetupShell = { file: string; args: string[]; worktree: SessionWorktree; command?: string }
 const setupShells = new Map<string, SetupShell>()
 type CommandShell = { file: string; args: string[] } | { preview: string; trusted?: true; onStarted: (url: string) => void }
 const commandShells = new Map<string, CommandShell>()
@@ -1006,7 +1015,7 @@ function release(sessionId: string, until = Date.now() + 10_000): void {
 export function runSetup(sessionId: string, shellId: string, launch: SetupShell, waiting: boolean): void {
   if (waiting) held.add(sessionId)
   setupShells.set(shellId, launch)
-  noteSetup(sessionId, { state: 'running', shellId, waiting })
+  noteSetup(sessionId, { state: 'running', shellId, waiting, launch })
   const until = Date.now() + 10_000
   const timer = setInterval(() => {
     const shell = sessionsSource().find((s) => s.id === shellId)
@@ -1034,12 +1043,65 @@ const askedSetups = new Map<string, () => void>()
 export function askSetup(sessionId: string, command: string, run: () => void): void {
   held.add(sessionId)
   askedSetups.set(sessionId, run)
-  noteSetup(sessionId, { state: 'asking', shellId: '', waiting: true, command })
+  noteSetup(sessionId, { ...setupRunOf(sessionId), state: 'asking', shellId: '', waiting: true, command })
 }
 
 /** Holds a session's agent while it is looked up whether its repository asks for a setup. */
-export function holdForSetup(sessionId: string): void {
+export function holdForSetup(sessionId: string, tree: SessionWorktree, from?: string): void {
   held.add(sessionId)
+  noteSetup(sessionId, { state: 'looking', shellId: '', waiting: true, tree, ...(from ? { from } : {}) })
+}
+
+/** Looks for the setup of a session's worktree, and asks, as when the worktree was made (see setUpWorktree). */
+let lookForSetup: (sessionId: string, tree: SessionWorktree, from?: string) => void = (id) => startWithoutSetup(id)
+export function setSetupLook(look: typeof lookForSetup): void {
+  lookForSetup = look
+}
+
+/** The shells taken up as they ran on while the app was closed, and how each has ended since. */
+const takenUp = new Map<string, { code: number | null } | null>()
+/** How often a session waiting for its setup in another window is looked at again. */
+const ELSEWHERE_LOOK_MS = 1000
+
+/**
+ * Whether a session about to start has no setup of its worktree to wait for. One a page now gone
+ * left is gone on with here: asked about again, waited for where its command ran on, or said to be
+ * cut off, for the person to run it again.
+ */
+async function mayStart(session: Session): Promise<boolean> {
+  const { id } = session
+  const setup = await window.oyakata.takeSetup(id).catch(() => null)
+  if (!setup) return true
+  if (setup === 'elsewhere') {
+    setTimeout(() => {
+      const e = entries.get(id)
+      if (e?.drawing && e.status === 'not-started' && !e.starting && !held.has(id)) void start(session, e, e.drawing)
+    }, ELSEWHERE_LOOK_MS)
+    return false
+  }
+  if (setup.waiting) {
+    held.add(id)
+    heldStarts.set(id, session)
+  }
+  // Said at once, so nothing takes it twice.
+  noteSetup(id, setup)
+  if (!setup.shellId) lookForSetup(id, setup.tree ?? session.worktree!, setup.from)
+  else if (setup.state === 'running') void goOnWithSetup(id, setup)
+  return !setup.waiting
+}
+
+/** Goes on with a setup command that may have run on in its shell. */
+async function goOnWithSetup(sessionId: string, setup: KeptSetup): Promise<void> {
+  const shell = sessionsSource().find((s) => s.id === setup.shellId)
+  if (shell) {
+    startHidden(shell)
+    for (const until = Date.now() + 15_000; Date.now() < until && entries.get(shell.id)?.starting; ) await new Promise((r) => setTimeout(r, 50))
+  }
+  if (setupRunOf(sessionId)?.state !== 'running') return
+  if (!shell || !takenUp.has(shell.id) || !setup.launch) return noteSetup(sessionId, { ...setupRunOf(sessionId)!, state: 'closed' })
+  setupShells.set(shell.id, setup.launch)
+  const ended = takenUp.get(shell.id)
+  if (ended) setupEnded(shell.id, ended.code)
 }
 
 /** The person allowed the command that is shown. */
@@ -1056,16 +1118,21 @@ export function retrySetup(sessionId: string): void {
   const shell = run && sessionsSource().find((s) => s.id === run.shellId)
   // Its shell was closed meanwhile: nothing to run it in, and the agent need not wait longer.
   if (!run || !shell) return startWithoutSetup(sessionId)
+  if (run.launch) setupShells.set(shell.id, run.launch)
   noteSetup(sessionId, { ...run, state: 'running' })
   restart(shell)
 }
 
 /** Starts a session's agent without waiting for its setup any longer, which goes on if running. */
 export function startWithoutSetup(sessionId: string): void {
+  waitNoMore(sessionId)
+  release(sessionId)
+}
+
+function waitNoMore(sessionId: string): void {
   askedSetups.delete(sessionId)
   const run = setupRunOf(sessionId)
   noteSetup(sessionId, run?.state === 'running' ? { ...run, waiting: false } : null)
-  release(sessionId)
 }
 
 const RELEASE_MS = 30_000
@@ -1147,6 +1214,7 @@ export function showSession(sessionId: string): void {
  */
 export function restart(session: Session, options: { fresh?: boolean } = {}): void {
   // Started by hand: it waits for nothing.
+  if (held.has(session.id)) waitNoMore(session.id)
   held.delete(session.id)
   heldStarts.delete(session.id)
   restartsAfterTurn.delete(session.id)

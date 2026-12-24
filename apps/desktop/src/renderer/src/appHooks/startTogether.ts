@@ -45,7 +45,7 @@ export function createStartTogether(ctx: {
       const run = setupRunOf(id)
       // The question waits for the person, however long they take: its time is not counted.
       if (run?.state === 'asking') end = Date.now() + SETUP_WAIT_MS
-      if (run ? run.state === 'failed' : !isHeld(id)) return
+      if (run ? run.state === 'failed' || run.state === 'closed' : !isHeld(id)) return
       if (Date.now() > end) return
       await later(200)
     }
