@@ -44,7 +44,8 @@ loadAsBuilt({
   './farWorktrees': 'export const farHeadOfOurs = 0, farRepositoryRoot = 0',
   './worktrees': 'export const git = 0, repositoryRoot = 0, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
 })
-const { autoMergePullRequest, mergePullRequest, pullRequestsOf } = await import('./main/pullRequests.ts')
+const { pullRequestsOf } = await import('./main/pullRequests.ts')
+const { autoMergePullRequest, mergePullRequest } = await import('./main/pullRequestMerge.ts')
 
 const root = process.cwd()
 /** The pull request as first listed (open), with GitHub answering as given. */
