@@ -83,10 +83,10 @@ async function visit(label, use, { leave = false } = {}) {
       app, page, form, key, ended,
       shot: (what) => page.screenshot({ path: join(shots, `${String(++pictures).padStart(2, '0')}-${label}-${what.replace(/\W+/g, '-')}.png`), timeout: 20_000 }).catch((e) => log('no picture', e.message)),
       text: () => page.evaluate(() => document.body.innerText),
-      async step(name, run) {
+      async step(name, act) {
         const begun = Date.now()
         try {
-          const said = await run()
+          const said = await act()
           log(`PASS ${name} (${((Date.now() - begun) / 1000).toFixed(1)}s)${typeof said === 'string' ? `: ${said}` : ''}`)
           await t.shot(name)
           return true
