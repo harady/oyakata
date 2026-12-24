@@ -1776,7 +1776,12 @@ try {
   await until(async () => (await repeatedAnswered()) === 1)
   // Twice the time the first took to be answered: a second one would be in by then.
   await page.waitForTimeout(Math.max(500, 2 * (Date.now() - repeatedAt)))
-  check('they reach the agent once', (await repeatedAsked()) === 1 && (await repeatedAnswered()) === 1, (await page.locator('.chat-list').innerText()).slice(-300))
+  // When it fails, what tells "sent twice" from "not sent yet": the counts, what waits in the app's queue, and how long it has been.
+  const onceDetail = async () => JSON.stringify({
+    asked: await repeatedAsked(), answered: await repeatedAnswered(), ms: Date.now() - repeatedAt,
+    queued: await page.locator('.queued-message-row').allInnerTexts(), working: await page.locator('.composer .stop').count(),
+  }) + ' ' + (await page.locator('.chat-list').innerText()).slice(-300)
+  check('they reach the agent once', (await repeatedAsked()) === 1 && (await repeatedAnswered()) === 1, await onceDetail())
   // Sent again on purpose later, they go.
   await page.clock.fastForward(2_500)
   await box.fill(repeated)
