@@ -49,7 +49,7 @@ jobs:
           newest=$(jq -r 'map(select(.isPrerelease))[0].tagName // empty | ltrimstr("v")' <<< "$releases")
           number='^[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*$'
           for one in "$claude" "$codex" "$stable"; do [[ "$one" =~ $number ]] || { echo "::error::Not a version: $one"; exit 1; }; done
-          passed=$(gh cache list -L 100 --key agent-versions- --json key --jq '.[].key')
+          passed=$(gh cache list -L 100 --ref "$GITHUB_REF" --key agent-versions- --json key --jq '.[].key')
           cases='[]'
           for app in $(printf '%s\n' "$stable" "$newest" | sort -u); do
             for agent in "claude $claude" "codex $codex"; do
