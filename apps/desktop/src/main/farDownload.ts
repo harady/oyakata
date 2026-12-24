@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import { readFileSync, rmSync } from 'node:fs'
 import { link, lstat, open, rm, statfs } from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join } from 'node:path'
 import { isPlaceIn, machineKey, parsePlace, type Session } from '@oyakata/core'
 import type { FarDownload, FarDownloadProblem } from '../shared/api'
 import { FILE_PIECE_BYTES, type FilePiece, type FilePieceProblem } from '../shared/farFolderJobs'
@@ -28,10 +28,28 @@ class Stopped extends Error {
   }
 }
 
+/** Bytes a name offered has at most: 255 is the most of the common systems, and the save window may add to it. */
+const NAME_MAX = 240
+
+/** As much of `text` as fits in `bytes`, by whole letters. */
+function fitting(text: string, bytes: number): string {
+  let kept = ''
+  for (const letter of text) {
+    bytes -= Buffer.byteLength(letter)
+    if (bytes < 0) break
+    kept += letter
+  }
+  return kept
+}
+
 /** A name for the file here that any system takes: the last part of its own. */
 export function nameHere(path: string): string {
   const name = path.split(/[\\/]/).pop()!.replace(/[\u0000-\u001f<>:"/\\|?*]/g, '_').replace(/[. ]+$/, '').trimStart()
-  return !name || /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name) ? `download${name ? `-${name}` : ''}` : name
+  const named = !name || /^(?:con|prn|aux|nul|conin\$|conout\$|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(name) ? `download${name ? `-${name}` : ''}` : name
+  if (Buffer.byteLength(named) <= NAME_MAX) return named
+  const ending = extname(named)
+  const kept = Buffer.byteLength(ending) <= 20 ? ending : ''
+  return fitting(named.slice(0, named.length - kept.length), NAME_MAX - Buffer.byteLength(kept)).replace(/[. ]+$/, '') + kept
 }
 
 const PART_NAME = /^oyakata-[0-9a-f-]{36}\.part$/
@@ -99,7 +117,7 @@ export async function fetchFile(from: FetchFrom, first: FilePiece, to: string, o
   noteUnfinished()
   let removed = false
   try {
-    const file = await open(part, 'wx')
+    const file = await open(part, 'wx', 0o644)
     try {
       const ahead: ReturnType<FetchFrom['piece']>[] = []
       let next = FILE_PIECE_BYTES

@@ -187,4 +187,6 @@ test('what an app that ended at once has left is removed at the next start, and 
 
 test('the name offered is one any system takes', () => {
   assert.deepEqual(['ssh://b/home/a b.pdf', '/x/a:b?.txt', '/x/con.txt', '/x/end. ', '/x/...', '/x/設計.pdf'].map(nameHere), ['a b.pdf', 'a_b_.txt', 'download-con.txt', 'end', 'download', '設計.pdf'])
+  assert.equal(nameHere(`/x/${'設'.repeat(200)}.tar.pdf`), `${'設'.repeat(78)}.pdf`)
+  assert.equal(nameHere(`/x/a.${'b'.repeat(300)}`), `a.${'b'.repeat(238)}`)
 })

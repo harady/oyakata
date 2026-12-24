@@ -37,6 +37,8 @@ export type FarFolderMessage =
 
 /** How much of a file is read at once for its download: a number of threes, so that its base64 has no end of its own but at the file's. */
 export const FILE_PIECE_BYTES = 192 * 1024
+/** The longest answer that holds one: its base64, and what is said beside it. */
+export const FILE_PIECE_ANSWER_MAX = (FILE_PIECE_BYTES / 3) * 4 + 1000
 /** Part of a file, as `files:piece` gives it: `word` tells that file from another put in its place, `data` is base64. */
 export interface FilePiece { word: string; size: number; data: string }
 /** `changed`: another file is there now, or less of it. */
