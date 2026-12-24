@@ -124,8 +124,8 @@ export type ItemChange =
   | { kind: 'later' }
   /** The person says it is not done by these pull requests, merged for it. */
   | { kind: 'not-done-by'; urls: string[] }
-  /** The person starts a session from it: linked, and its owner when nobody else has it (`ownerGone`: the session that had it is gone). */
-  | { kind: 'start'; session: string; ownerGone?: boolean }
+  /** The person starts a session from it: linked, and its owner when nobody else has it (`ownerGone`: the session that had it is gone), but for a plain terminal (`shell`), which cannot say it is done. */
+  | { kind: 'start'; session: string; ownerGone?: boolean; shell?: boolean }
   /** `anyway`: the person's word for it while a session it links to is at work. */
   | { kind: 'done'; result?: string; force?: { reason: string }; anyway?: boolean }
   /** `botRemoved`: its bot is gone, which is not the person's own word on it: those after it stay, and are asked about. */
@@ -544,8 +544,9 @@ export function changeItem(items: readonly Item[], n: number, change: ItemChange
     case 'start': {
       const links = mergedLinks(was.links, { sessions: [change.session], urls: [] })
       if (!links) return refuse(`an item links to at most ${ITEM_LIMITS.links} sessions and addresses`)
-      const takes = startTakesItem(was, !!change.ownerGone)
-      const item: Item = { ...was, links, ...(takes ? { owner: { session: change.session }, fromPerson: true as const } : {}), ...(itemTurnCame(items, was) ? { later: true as const } : {}) }
+      const takes = !change.shell && startTakesItem(was, !!change.ownerGone)
+      // An open question goes with it: the answer would not reach the session that is gone.
+      const item: Item = { ...was, links, ...(takes && was.ask ? { ask: { ...was.ask, by: change.session } } : {}), ...(takes ? { owner: { session: change.session }, fromPerson: true as const } : {}), ...(itemTurnCame(items, was) ? { later: true as const } : {}) }
       return put(logged(item, actor, `Linked ${change.session}`, now), `Started a session for item ${n}`)
     }
     case 'done': {
