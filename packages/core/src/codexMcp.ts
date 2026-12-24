@@ -67,7 +67,7 @@ function plainAddress(address: string): string {
 
 /** What a secret is called: `--api-key`, `GITHUB_TOKEN`, `Authorization`. */
 const SECRET = String.raw`[\w-]*(?:token|secret|password|passwd|passphrase|key|auth|authorization|credentials?|cookie)`
-const SECRET_FLAG = new RegExp(`^--?(?!no-)${SECRET}$`, 'i')
+const SECRET_FLAG = new RegExp(`^--?(?!-?no-)${SECRET}$`, 'i')
 /** Its value in the same argument, after `=` or, as a header's, after a colon. */
 const SECRET_VALUE = new RegExp(`((?:^|[\\s"'=])${SECRET}["']?(?:=|:(?!//)\\s*)).+$`, 'is')
 
