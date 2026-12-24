@@ -90,6 +90,10 @@ try {
   await drafts.waitFor({ state: 'hidden' })
   assert.match(git('worktree', 'list', '--porcelain'), /branch refs\/heads\/worktree-try-once-more/)
   console.log('PASS Retry creates the chosen worktree and removes the draft row')
+  // The panel stays open on the changes while the next worktree is made.
+  const panel = page.locator('.right-side')
+  await page.locator('.side-toggle').first().click()
+  await panel.getByRole('tab', { name: 'Changes' }).click()
 
   // A remote that cannot be reached, with its main branch fetched earlier: said where the session runs.
   // So is a submodule the main folder uses, whose address cannot be reached either.
@@ -119,6 +123,10 @@ try {
   await older.getByRole('button', { name: 'Close', exact: true }).click()
   await older.waitFor({ state: 'hidden' })
   console.log('PASS A worktree made from the copy fetched earlier says so, until closed')
+  // Nothing has run in the terminal, so nothing makes the panel look a second time.
+  await panel.getByRole('combobox', { name: 'Compare committed changes with' }).waitFor({ timeout: 15_000 })
+  assert.equal(await panel.getByText('no base branch to compare with was found').count(), 0)
+  console.log('PASS The panel beside a session in a new folder tells its changes at once')
 
   // Two windows can start a session with the same worktree name at the same time.
   git('branch', 'topic', 'main')
