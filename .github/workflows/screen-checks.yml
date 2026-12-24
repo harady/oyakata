@@ -403,6 +403,10 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-chat.e2e.mjs far-admin
+      - name: An agent there ends with its session
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-ends.e2e.mjs far-admin
       - name: A Codex chat there, as an administrator
         if: '!cancelled()'
         working-directory: apps/desktop
@@ -443,6 +447,10 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-chat.e2e.mjs far-person
+      - name: An agent there ends with its session, as an ordinary user
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-ends.e2e.mjs far-person
       - name: A Codex chat there, as an ordinary user
         if: '!cancelled()'
         working-directory: apps/desktop

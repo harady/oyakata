@@ -471,7 +471,8 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
         if (child.stdin && !child.stdin.destroyed) child.stdin.write(d)
       },
       resize: () => {},
-      kill: () => killTreesSync([pid]),
+      // Refused, what it started stays, but the program itself ends: by its handle, not its number.
+      kill: () => void (killTreesSync([pid]) || child.kill()),
     }
     const r: Running = { pid: proc.pid, p: proc, kind: 'pipe', cwd: spawn.cwd, cols: 0, rows: 0, kept: new OutputTail(), agent: false, agentEnded: false, markTail: '', status }
     startsAnew(id)

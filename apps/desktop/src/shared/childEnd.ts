@@ -46,15 +46,15 @@ export function killTree(child: ChildProcess, options: KillTreeOptions = {}): vo
 /**
  * Ends the programs with these numbers and everything they started, waiting for it (up to 30
  * seconds on Windows). Only for the session host, a process of its own: in the main process the
- * wait would hold the app up.
+ * wait would hold the app up. False when Windows refused it.
  */
-export function killTreesSync(pids: readonly number[]): void {
-  if (!pids.length) return
+export function killTreesSync(pids: readonly number[]): boolean {
+  if (!pids.length) return true
   if (process.platform === 'win32') {
     // Given time to finish: cut short, it would leave an agent running with no app (a busy
     // computer can take long to end a whole tree).
-    spawnSyncHidden('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', timeout: 30_000 })
-    return
+    const ended = spawnSyncHidden('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', timeout: 30_000 })
+    return ended.status === 0 || endTreesWithoutTaskkill(pids)
   }
   // What a job control shell ran in the background leads a group of its own, and is no part of
   // the terminal's group: it is found by the session (the terminal) it belongs to.
@@ -68,6 +68,70 @@ export function killTreesSync(pids: readonly number[]): void {
     // Each leads a group of its own (a terminal's process does).
     for (const target of [-pid, pid]) signalOne(target, 'SIGKILL')
   }
+  return true
+}
+
+/**
+ * Ends the programs given and those they started, by handle. A number can be another program's by
+ * the time it is used, so each is looked at first: those given were started by the program that
+ * asks, the rest by one already found and not before it, and each ran when the list was read. One
+ * found is held open until the end, which keeps its number its own. The list is read again until it
+ * shows no more: one that is ending can have started another meanwhile.
+ */
+const END_TREES = `$ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Runtime.InteropServices;
+public static class Programs {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct Entry { public uint size, usage, id; public IntPtr heap; public uint module, threads, parent; public int priority; public uint flags; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string name; }
+  [DllImport("kernel32.dll")] static extern IntPtr CreateToolhelp32Snapshot(uint what, uint id);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32FirstW(IntPtr of, ref Entry entry);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool Process32NextW(IntPtr of, ref Entry entry);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+  [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int id);
+  [DllImport("kernel32.dll")] static extern bool GetProcessTimes(IntPtr of, out long started, out long ended, out long kernel, out long user);
+  [DllImport("kernel32.dll")] static extern bool TerminateProcess(IntPtr of, uint code);
+  static bool Started(IntPtr of, out long at) { long a, b, c; at = 0; return of != IntPtr.Zero && GetProcessTimes(of, out at, out a, out b, out c); }
+  public static void End(int asks, int[] given) {
+    long since; if (!Started(OpenProcess(0x1000, false, asks), out since)) throw new Exception("The one that asks is not there");
+    var found = new Dictionary<int, long>();
+    for (int round = 0; round < 20; round++) {
+      long now = DateTime.UtcNow.ToFileTimeUtc();
+      var all = new List<int[]>(); var entry = new Entry(); entry.size = (uint)Marshal.SizeOf(typeof(Entry));
+      IntPtr of = CreateToolhelp32Snapshot(2, 0);
+      for (bool more = Process32FirstW(of, ref entry); more; more = Process32NextW(of, ref entry)) all.Add(new int[] { (int)entry.id, (int)entry.parent });
+      CloseHandle(of);
+      bool any = false;
+      for (bool again = true; again;) {
+        again = false;
+        foreach (var one in all) {
+          long after;
+          if (found.ContainsKey(one[0]) || one[0] == asks) continue;
+          if (Array.IndexOf(given, one[0]) >= 0) { if (one[1] != asks) continue; after = since; }
+          else if (!found.TryGetValue(one[1], out after)) continue;
+          long at; IntPtr held = OpenProcess(0x1001, false, one[0]);
+          if (!Started(held, out at) || at < after || at > now) { if (held != IntPtr.Zero) CloseHandle(held); continue; }
+          found.Add(one[0], at); TerminateProcess(held, 1); again = any = true;
+        }
+      }
+      if (!any) return;
+    }
+  }
+}
+'@
+[Programs]::End(ASKS, @(GIVEN))`
+
+/**
+ * The same where `taskkill` is refused: it asks Windows' management service, which turns away a
+ * person who is no administrator and signed in over SSH. Each may still end the programs of their
+ * own. Only for programs this one started. False when it could not be done.
+ */
+export function endTreesWithoutTaskkill(pids: readonly number[]): boolean {
+  const left = pids.filter((pid) => !ended(pid))
+  if (!left.length) return true
+  const script = END_TREES.replace('ASKS', String(process.pid)).replace('GIVEN', left.join(', '))
+  const did = spawnSyncHidden('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'ignore', timeout: 30_000 })
+  return did.status === 0
 }
 
 /** How long a shell is given to end after it was hung up. */
