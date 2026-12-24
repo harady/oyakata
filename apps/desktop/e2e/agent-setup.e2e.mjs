@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -188,6 +188,32 @@ try {
   await sleep(4000)
   check('and they stay, back on the page', (await rows.count()) === back && saved().filter((s) => s.title === 'Sign in to Codex').every((s) => !s.archived), String(await rows.count()))
   check('the terminal with the installer not run is still there', saved().some((s) => s.title === 'Install Claude' && s.setup && !s.archived))
+
+  // Signed out, and in again in a terminal moved to a window of its own: it is looked at there.
+  rmSync(signedIn)
+  await rows.first().click()
+  await advancePageTime(page, 10_000)
+  await backToPage()
+  check('signed out again, the Sign in button is back', await until(async () => (await signInButton.count()) === 1))
+  await signInButton.click()
+  await until(async () => (await screen()).endsWith(signInLine))
+  const opened = app.waitForEvent('window', { timeout: 15_000 })
+  await page.locator('.pane .tab.on', { hasText: 'Sign in to Codex' }).click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByText('Move to new window', { exact: true }).click()
+  const own = await opened
+  const ownScreen = async () => (await own.locator('.pane .xterm-rows:visible').first().innerText().catch(() => '')).replace(/\n/g, '').trimEnd()
+  check('the terminal is in a window of its own', await until(async () => (await ownScreen()).endsWith(signInLine)), (await ownScreen()).slice(-300))
+  await own.locator('.pane .xterm-helper-textarea').first().press('Enter')
+  check('signed in from there', await until(async () => (await ownScreen()).includes('Successfully signed in')), (await ownScreen()).slice(-300))
+  await sleep(1500)
+  await rows.first().click()
+  await advancePageTime(page, 10_000)
+  await backToPage()
+  check('the page finds it signed in', await until(async () => (await signInButton.count()) === 0))
+  await sleep(3000)
+  check('the terminal stays in the window it is looked at in', app.windows().length === 2 && !own.isClosed() && (await ownScreen()).includes('Successfully signed in') && saved().filter((s) => s.title === 'Sign in to Codex').at(-1)?.archived !== true, String(app.windows().length))
+  await (await app.browserWindow(own)).evaluate((w) => w.close()).catch(() => {})
+  await until(async () => app.windows().length === 1)
 
   // A Codex from before its `update` command would send the word to the model.
   await backToPage()

@@ -224,7 +224,7 @@ import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
-import { doneSetups, noteSetup, settleSetup } from './setupTerminals'
+import { doneSetups, noteSetup, sessionsInSight, settleSetup } from './setupTerminals'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -1495,8 +1495,8 @@ export function App() {
     onDraftAgentFound: (session: Session, readiness: AgentReadiness) => {
       const now = stateRef.current
       if (!now) return
-      const shown = panesOf(activeWorkbench(now).layout).map((p) => p.sessionId)
-      const done = doneSetups(session, readiness).filter((id) => !shown.includes(id) && terminals.backAtPrompt(id))
+      const shown = sessionsInSight(now, elsewhere)
+      const done = doneSetups(session, readiness).filter((id) => !shown.has(id) && !terminals.terminalInWindow(id) && terminals.backAtPrompt(id))
       const sessions = now.sessions.filter((s) => done.includes(s.id) && !s.archived)
       if (!sessions.length) return
       for (const { id } of sessions) settleSetup(id)
