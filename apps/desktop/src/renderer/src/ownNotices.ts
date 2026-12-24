@@ -13,18 +13,8 @@ type Refused = Extract<ClaudeStreamEvent, { kind: 'option-refused' }>
 const own = new Map<string, Own[]>()
 const listeners = new Set<() => void>()
 const NONE: Own[] = []
-let following = false
-
-function follow(): void {
-  if (following) return
-  following = true
-  window.oyakata.onStreamEvent((sessionId, event) => {
-    if (event.kind === 'option-refused') note(sessionId, 'refused', () => refusedText(event))
-  })
-}
 
 const subscribe = (listener: () => void) => {
-  follow()
   listeners.add(listener)
   return () => void listeners.delete(listener)
 }
@@ -37,6 +27,11 @@ function note(sessionId: string, what: string, text: () => string): void {
 
 export function noteAddedFolder(sessionId: string, path: string): void {
   note(sessionId, 'added-folder', () => t('Added working folder: {path}', { path }))
+}
+
+/** The agent's settings refused a choice. Heard from the window's start: a chat may begin before one is shown. */
+export function noteRefused(sessionId: string, refused: Refused): void {
+  note(sessionId, 'refused', () => refusedText(refused))
 }
 
 function refusedText({ vendor, option, asked, used, own }: Refused): string {

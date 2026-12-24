@@ -5,7 +5,7 @@ import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { AGENT_REMOVED, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { AGENT_REMOVED, continuesAfterRestart, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, CodexMcpChange, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -385,10 +385,16 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
   // the list outlives a quit or a crash. The list found at start is what the window asks for.
   ipcMain.handle('working:atStart', () => cutOffNow())
-  ipcMain.handle('go-on:waits', (_e, sessionId: unknown): boolean => typeof sessionId === 'string' && waitsToGoOn(sessionId))
+  ipcMain.handle('go-on:waits', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? waitsToGoOn(sessionId) : null))
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
-  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean => {
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown, cutOff: unknown): boolean | null => {
     if (typeof sessionId !== 'string') return false
+    // Turned off, even while some waited: it is left as it is, for the person to see to.
+    if (cutOff === true && !continuesAfterRestart(savedSettings())) {
+      noteGoOnTurn(sessionId, true)
+      setUnread(sessionId, true, true)
+      return null
+    }
     const given = goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined)
     noteGoOnTurn(sessionId, given)
     return given

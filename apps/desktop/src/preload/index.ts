@@ -119,7 +119,7 @@ const api: OyakataApi = {
   sessionUsage: (pids) => ipcRenderer.invoke('session:usage', pids),
   restartSessionHost: () => ipcRenderer.invoke('host:restart'),
   onHostRestarted: (listener) => {
-    const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[]) => listener(sessionIds, working)
+    const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[], background: string[]) => listener(sessionIds, working, background)
     ipcRenderer.on('host:restarted', handler)
     return () => ipcRenderer.removeListener('host:restarted', handler)
   },
@@ -192,7 +192,7 @@ const api: OyakataApi = {
   saveCopy: (path, cwd) => ipcRenderer.invoke('file:save-copy', path, cwd),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
   waitsToGoOn: (sessionId: string) => ipcRenderer.invoke('go-on:waits', sessionId),
-  goOnTurn: (sessionId: string, shown: boolean, since?: number) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since),
+  goOnTurn: (sessionId: string, shown: boolean, since?: number, cutOff?: boolean) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since, cutOff),
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   previousPageStorage: () => ipcRenderer.invoke('page-storage:previous'),
   pageStorageChanged: () => ipcRenderer.send('page-storage:changed'),
