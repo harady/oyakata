@@ -137,7 +137,12 @@ if (mac) {
 }
 /** The windows of Apple's installer that are up, and how often the stand-in for Git asked for it. */
 const offers = () => mac ? run('/bin/ps', ['-axo', 'pid,lstart,comm']).split('\n').filter((l) => /Command Line Developer Tools/i.test(l)).map((l) => l.trim()).join(' ; ') : ''
-const clear = () => { if (mac) run('/usr/bin/pkill', ['-f', 'Install Command Line Developer Tools']) }
+const clear = () => { if (mac) for (const line of offers().split(' ; ').filter(Boolean)) log('  closed', run('/usr/bin/sudo', ['/bin/kill', '-9', line.split(' ')[0]])) }
+// What the app itself ran, looked at five times a second.
+if (mac) {
+  writeFileSync(join(root, 'watch.sh'), 'while :; do ps -axo pid,ppid,args | grep -E "(^|/| )(git|xcrun|xcodebuild|make) " | grep -v grep; sleep 0.2; done | awk \'!seen[$0]++ { print; fflush() }\' > "$1"\n')
+  spawnHidden('/bin/sh', [join(root, 'watch.sh'), join(shots, 'ran.txt')], { stdio: 'ignore', detached: true }).unref()
+}
 let before = ''
 const step = async (t, name, seconds = 4) => {
   await wait(seconds * 1000)
@@ -149,15 +154,6 @@ const step = async (t, name, seconds = 4) => {
   log('  SAYS:', [...new Set(red)].join(' | ') || '(nothing)', '\n  GIT:', [...new Set(git)].join(' | ') || '(nothing)')
   await t.shot(name.replace(/\W+/g, '-'))
   clear()
-}
-if (mac) {
-  log('AS A CONTROL, git itself:', run('/usr/bin/git', ['--version'], { timeout: 20000 }))
-  await wait(4000)
-  log('  OFFER from git itself:', offers() || 'none')
-  await wait(1000)
-  spawnSyncHidden('/usr/sbin/screencapture', ['-x', join(shots, '00-control.png')], { timeout: 20000 })
-  clear()
-  await wait(2000)
 }
 await visit('nogit', async (t) => {
   await step(t, 'first screen', 6)
@@ -199,5 +195,14 @@ await visit('nogit', async (t) => {
   await t.page.keyboard.press('Escape')
 })
 await visit('again', async (t) => step(t, 'opened again', 10))
+if (mac) {
+  log('AS A CONTROL, git itself:', run('/usr/bin/git', ['--version'], { timeout: 20000 }))
+  await wait(4000)
+  log('  OFFER from git itself:', offers() || 'none')
+  await wait(1000)
+  spawnSyncHidden('/usr/sbin/screencapture', ['-x', join(shots, '00-control.png')], { timeout: 20000 })
+  clear()
+  await wait(2000)
+}
 log('SUMMARY | nogit |', process.platform, '|', failed ? failed + ' FAILED' : 'ALL PASSED')
 process.exit(failed ? 1 : 0)
