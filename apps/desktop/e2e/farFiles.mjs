@@ -1,7 +1,11 @@
 // Sees that the Files panel shows the folder of the session shown, which is on another machine, that
 // its files open and are saved, made, renamed and deleted there, and that nothing is offered that
-// opens a program here.
+// opens a program here; and that a file is downloaded from there.
 // Used by the checks of each kind of machine, after changedRepository made the folder's repository.
+
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tempFolder } from './testData.mjs'
 
 /** Says something of a file to the stand-in for an agent, which says it again: its reply names the file. */
 export async function nameFileInChat(page, check, until) {
@@ -13,6 +17,9 @@ export async function nameFileInChat(page, check, until) {
   check('one that is not there is none', (await page.locator('.pane .chat .file-link').filter({ hasText: 'none.txt' }).count()) === 0)
 }
 const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasText: 'a.txt' })
+
+/** Where the next download goes: no one is there to pick in the system's window. */
+export const downloadTo = (app, path) => app.evaluate((_electron, to) => { process.env.OYAKATA_SAVE_COPY_TO = to }, path)
 
 /** `write`: a file in the folder there, in a folder of it made when it is not there yet. `place`: the folder, as the app names it. */
 export async function checkFilesThere(page, check, until, { app, write, place, chat = false, shot = async () => {} }) {
@@ -65,7 +72,7 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   const menu = page.locator('.link-menu')
   await menu.waitFor()
   const items = (await menu.locator('.menu-item').allInnerTexts()).map((item) => item.split('\n')[0])
-  check('its menu opens it and copies its path', ['Open file', 'Copy path', 'Copy relative path', 'Copy file name'].every((item) => items.includes(item)), items.join())
+  check('its menu opens it, copies its path and downloads it', ['Open file', 'Copy path', 'Copy relative path', 'Copy file name', 'Download…'].every((item) => items.includes(item)), items.join())
   check('and offers nothing that opens it with a program here, nor a trash there', !items.some((item) => /^(Move|Open in|Reveal|Copy$|Attach|Save)/.test(item)), items.join())
   await shot('files-menu')
   await menu.locator('.menu-item').filter({ hasText: /^Copy path$/ }).click()
@@ -141,6 +148,31 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   check('one that is not text says so', await until(() => editor.getByText('This file is not text.').isVisible(), 30_000), await editor.innerText().catch(() => 'no editor'))
   await row('long.log').click()
   check('nor does a very large one open', await until(() => editor.getByText('This file is too large to open here.').isVisible(), 30_000), await editor.innerText().catch(() => 'no editor'))
+
+  // Downloaded from its tab, over one the person chose to have replaced, and from the menu of the list.
+  const saves = tempFolder('far-saves-')
+  const shelf = side.locator('.web-download')
+  const saved = (name) => (existsSync(join(saves, name)) ? readFileSync(join(saves, name), 'utf8') : null)
+  writeFileSync(join(saves, 'log here.txt'), 'what was there before')
+  await downloadTo(app, join(saves, 'log here.txt'))
+  await editor.getByRole('button', { name: 'Download…' }).click()
+  check('a file too large to open is downloaded from its tab', (await until(async () => /Completed/.test(await shelf.filter({ hasText: 'log here.txt' }).innerText()), 60_000)) && saved('log here.txt') === 'a line of a log\n'.repeat(350_000), `${await text()} ${saved('log here.txt')?.length}`)
+  await downloadTo(app, join(saves, 'binary.dat'))
+  await choose('binary.dat', 'Download')
+  check('and one from the list, as it is there', (await until(async () => /Completed/.test(await shelf.filter({ hasText: 'binary.dat' }).innerText()), 60_000)) && saved('binary.dat') === 'a\0b', `${await text()} ${JSON.stringify(saved('binary.dat'))}`)
+  check('it can be shown in its folder, and is not offered to be opened', (await shelf.first().getByRole('button', { name: 'Show in folder' }).isVisible()) && (await shelf.getByRole('button', { name: 'Open', exact: true }).count()) === 0, await text())
+  check('with nothing else left beside them', readdirSync(saves).sort().join() === 'binary.dat,log here.txt', readdirSync(saves).join())
+  await shot('files-downloaded')
+  for (let left = 2; left; left--) {
+    await shelf.first().getByRole('button', { name: 'Dismiss download' }).click()
+    await until(async () => (await shelf.count()) === left - 1)
+  }
+  check('their rows go when they are dismissed', (await shelf.count()) === 0, await text())
+  await row('docs').click({ button: 'right' })
+  await menu.waitFor()
+  check('a folder is not offered for it', !/Download/.test(await menu.innerText()), await menu.innerText())
+  await page.keyboard.press('Escape')
+  await until(async () => (await menu.count()) === 0)
 
   const refused = await page.evaluate(async (at) => {
     const above = at.slice(0, at.lastIndexOf('/'))

@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { isHere, parsePlace, type ImageFile, type TextFile } from '@oyakata/core'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
+import { downloadFar } from './farDownload'
 import { SHOW_IMAGE_EVENT, watchFolder, type ShownImage } from './files'
 import { t } from './i18n'
 import { askForPicture, pictureAsked } from './outsideFiles'
@@ -74,6 +75,7 @@ export function FileNotShown({ path, why: first, onShowText }: { path: string; w
         </button>
       )}
       {why !== 'unreadable' && isHere(path) && <OpenElsewhere path={path} />}
+      {machine && ['binary', 'encoding', 'large', 'picture'].includes(why) && <button className="mini" onClick={() => void downloadFar(path)}>{t('Download…')}</button>}
     </div>
   )
 }
