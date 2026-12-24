@@ -63,6 +63,7 @@ import { holdStreamApproval, releaseSession } from './approvals.ts'
 import { pictureData } from './attachedPicture.ts'
 import { acpImageAddresses } from './chatImages.ts'
 import { rememberAgentDefaults } from './agentOwnDefaults.ts'
+import type { OnceOpen } from './sentOnceOpen.ts'
 import type { Terminal } from './sessionHost.ts'
 
 interface AcpSession {
@@ -81,7 +82,7 @@ interface AcpSession {
   acpSessionId: string | null
   /** Prompts waiting for the session to open. */
   /** What waits to be sent; one to go on with a turn cut short is let go of if the conversation turns out new (see fresh). */
-  queued: { text: string; images: string[]; again?: () => { text: string; images: string[] }; restart?: true }[]
+  queued: { text: string; images: string[]; again?: () => { text: string; images: string[] }; restart?: true; onceOpen?: OnceOpen }[]
   /** A prompt is being answered (a turn is under way). */
   turn: boolean
   /** The request ID of the prompt being answered. */
@@ -273,7 +274,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
     if (!s.acpSessionId || s.turn || s.aside) return false
     if (!s.queued.length) return false
     let next = s.queued.shift()
-    while (next?.restart && s.fresh) next = s.queued.shift()
+    while (next && ((next.restart && s.fresh) || next.onceOpen?.goes() === false)) next = s.queued.shift()
     if (!s.queued.length) s.onQueued?.(false)
     if (!next) return false
     const m = next.again ? next.again() : next
@@ -502,7 +503,7 @@ export function acpEnded(sessionId: string, p: Terminal): void {
   // Not with what each was sent: that would keep every chat that ended for as long as its page is open.
   if (s.watchers.size) waitingWatchers.set(sessionId, new Map([...s.watchers].map(([key, w]) => [key, w.send])))
   const hadQueued = s.queued.length > 0
-  s.queued.length = 0
+  for (const kept of s.queued.splice(0)) kept.onceOpen?.lost()
   sessions.delete(sessionId)
   promptOf.delete(sessionId)
   releaseSession(sessionId)
@@ -531,8 +532,17 @@ function promptFrom(s: AcpSession, text: string, attachments: readonly ChatAttac
   return { text: chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? '', images: pictures.filter((x): x is string => x !== null) }
 }
 
-/** Sends a message from the chat, with its images; other files are named at its top. False when it does not run. */
-export function acpSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source?: unknown): boolean {
+/** Whether the session's agent runs and has not opened its conversation yet: a message waits until then, and goes with it if that fails. */
+export function acpOpening(sessionId: string): boolean {
+  const s = sessions.get(sessionId)
+  return !!s && !s.acpSessionId
+}
+
+/**
+ * Sends a message from the chat, with its images; other files are named at its top. False when it does
+ * not run. `onceOpen` hears what became of one that waits for the conversation to open (see acpOpening).
+ */
+export function acpSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source?: unknown, onceOpen?: OnceOpen): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
   // Asked to go on with a turn cut short, in a conversation that is not the one it was cut in.
@@ -544,8 +554,9 @@ export function acpSend(sessionId: string, text: string, attachments: readonly C
     return true
   }
   // Before the session opens the agent has not yet said whether it takes images: the message waits, and is built when it is sent.
-  if (!s.acpSessionId && attachments.some((a) => a.image)) {
-    s.queued.push({ text, images: [], again: () => promptFrom(s, text, attachments) })
+  if (!s.acpSessionId && (onceOpen || attachments.some((a) => a.image))) {
+    if (!text.trim() && !attachments.length) return false
+    s.queued.push({ text, images: [], again: () => promptFrom(s, text, attachments), ...(onceOpen ? { onceOpen } : {}) })
     if (s.queued.length === 1) s.onQueued?.(true)
     return true
   }

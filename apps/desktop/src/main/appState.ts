@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { mkdir, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, stateVerdict, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, machineKey, type AppSettings, type AppState, type Session, type SessionStatus } from '@oyakata/core'
@@ -10,7 +10,7 @@ import { nameCarriedFiles } from './carriedFiles'
 import { setSessionFolders } from './changes'
 import { setFarFolders } from './farFolder'
 import { noteTrustSettings } from './folderTrust'
-import { isDiskFull, isUnread, keepBackup, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
+import { isDiskFull, isUnread, keepBackup, readInTime, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
 import { noteFirstRun } from './firstRun'
 import { setWorkingForKeepAwake } from './keepAwake'
 import { noteAgentsWorking } from './telemetry'
@@ -294,7 +294,7 @@ function cutOffSessions(): Map<string, CutOff> {
   cutOff = new Map()
   try {
     // Any but one cut off mid-turn is an object: an earlier version reads the names alone.
-    const list: unknown = JSON.parse(readFileSync(workingFile(), 'utf8'))
+    const list: unknown = JSON.parse(readInTime(workingFile()))
     for (const one of Array.isArray(list) ? list : []) {
       if (typeof one === 'string') cutOff.set(one, { background: false, waits: false })
       else if (one && typeof one.waits === 'string') cutOff.set(one.waits, { background: false, waits: true })
@@ -350,6 +350,8 @@ export function noteWorking(sessionId: string, status: SessionStatus): void {
   if (started) for (const listener of workStartedListeners) listener(sessionId)
 }
 export function noteWorkingState(state: unknown): void {
+  // The saved state was not read in this run: the sessions it names are not gone (see stateNamingSessions).
+  if (isUnread(statePath())) return
   const sessions = (state as { sessions?: unknown } | null)?.sessions
   if (!Array.isArray(sessions)) return
   const listed = new Set(sessions.flatMap((s) => (s && typeof s.id === 'string' && s.archived !== true ? [s.id as string] : [])))

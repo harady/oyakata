@@ -1,10 +1,10 @@
 // What the phone's page is given and may ask for, put together from the app's parts, and its start.
 
 import { app, powerMonitor } from 'electron'
-import { mobilePort, PHONE_ACT_MS, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
+import { mobilePort, PHONE_ACT_MS, ptys, send, sendStatePatch, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { agentsFound, canHandOffNow, handOffOffers, handOffTargets, hasLaunchOptions, mobileLimit, type HandOffOffer, parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
+import { applyStatePatch, diffState, savedState, agentsFound, canHandOffNow, handOffOffers, handOffTargets, hasLaunchOptions, mobileLimit, type HandOffOffer, parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
 import type { TailscaleState } from '../shared/api'
 import { actInWindow, ANSWER_START_MS, phoneAct, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
@@ -36,10 +36,11 @@ import { phoneCommit } from './phoneCommit'
 import { phonePull, phonePullAct, phoneReview } from './phonePull'
 import { tiedPullRequests } from './pullRequests'
 import { changesElsewhere, fileElsewhere, folderElsewhere, isElsewhere } from './phoneElsewhere'
+import { phoneHistory, phonePastDetails, phoneResume } from './phoneHistory'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { writeFoundTerminal, type RecentOutput } from './sessionHost'
 import { chatsShownChanged, phoneChats } from './viewers'
-import { appState, savedSettings, sessionById } from './appState'
+import { appState, keepState, savedSettings, sessionById } from './appState'
 import { lastAnswer } from './sessionRead'
 import { discoveredCommands, folderFiles } from './composerSources'
 import { acpCommands } from './acpSessions'
@@ -224,6 +225,16 @@ function pushedFrom(sessionId: string): string | undefined {
   return session && !session.archived && !session.draft && !isElsewhere(session) ? session.cwd : undefined
 }
 
+/** Changes the state as it is now, and tells the windows. */
+function changeState(change: (state: AppState) => AppState): void {
+  const raw = appState()
+  const state = parseState(raw, { drafts: true })
+  const patch = state && diffState(savedState(state), savedState(change(state)))
+  if (!patch) return
+  keepState(applyStatePatch(raw, patch))
+  sendStatePatch(patch)
+}
+
 /** Starts the phone's page, and the way in through a relay, where they are on. */
 export function startPhone({ phoneTerminal, recentOutput }: {
   /** Whether a session is one whose terminal screen a phone may see, and type a line in. */
@@ -296,6 +307,22 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         if (!stillPaired()) return { ok: false, error: 'This phone is not paired any more.' }
         return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.launch ? { launch: start.launch } : {}), ...(start.worktree ? { worktree: true } : {}), ...(start.from ? { worktreeFrom: start.from } : {}) }, replacedSeen)
       },
+      history: (asked) => phoneHistory(asked, () => parseState(appState())),
+      pastDetails: async (vendor, id) => {
+        const state = parseState(appState())
+        return state && phonePastDetails(state, vendor, id)
+      },
+      resumePast: (vendor, id, stillPaired) => phoneResume(vendor, id, {
+        state: () => parseState(appState()),
+        listed: (sessionId) => phoneSnapshot().sessions.some((s) => s.id === sessionId),
+        there: async (state, cwd, agent) => {
+          const found = await farSessionFolder(cwd, agent, state, askedOfMachine)
+          if (!('error' in found)) return null
+          return found.why === 'trust' ? 'Its folder on {machine} is not trusted yet. Resume this conversation on your computer first.' : STOPPED_THERE[found.why === 'unknown' ? 'connect' : found.why]
+        },
+        change: changeState,
+        stillPaired,
+      }),
       pendingApprovals: () => pendingApprovals(),
       lastAnswer: async (sessionId) => {
         const session = sessionById(sessionId)

@@ -260,4 +260,13 @@ export const phone: Readonly<Record<string, string>> = {
   'The pull request could not be read from the computer.': 'コンピューターからプルリクエストを読み込めませんでした。',
   'The pull request is being updated. Try again in a moment.': 'プルリクエストを更新中です。少し待ってからもう一度どうぞ。',
   'Send or remove the waiting messages first.': '先に、送信待ちのメッセージを送信するか削除してください。',
+  'This conversation cannot be opened on the phone. Open it from History on your computer.': 'この会話は、スマートフォンでは開けません。コンピューターの「履歴」から開いてください。',
+  'This conversation is not there any more.': 'この会話はもうありません。',
+  'Its folder is not trusted yet. Resume this conversation on your computer first.': 'この会話のフォルダーは、まだ信頼されていません。先に、コンピューターで再開してください。',
+  'Its folder on {machine} is not trusted yet. Resume this conversation on your computer first.': '{machine} にあるこの会話のフォルダーは、まだ信頼されていません。先に、コンピューターで再開してください。',
+  'Another app or a terminal has this conversation open. Close it there first.': '別のアプリかターミナルで、この会話を開いています。先に、そちらを閉じてください。',
+  'The search of the text stopped before the end: other conversations may have it too.': '本文の検索が途中で止まりました。ほかの会話にもあるかもしれません。',
+  'Past conversations could not be read from the computer.': 'コンピューターから過去の会話を読み込めませんでした。',
+  'Not connected to the computer. The search goes on once it is back.': 'コンピューターにつながっていません。つながると、続きを読み込みます。',
+  'The computer did not answer. Press the button again.': 'コンピューターから返事がありません。もう一度ボタンを押してください。',
 }

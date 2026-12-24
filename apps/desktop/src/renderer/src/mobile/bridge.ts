@@ -2,7 +2,7 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobileNewPullAnswer, type MobileNewPullAsk, type MobileNewPullDone, mobileNewPullPath, type MobileNewPullWords, type MobilePullAsk, type MobilePullDone, type MobilePush, type MobilePushArrived, mobilePushArrivedPath, mobilePushPath, type MobilePushResult, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type ReviewVerdict, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type HistoryVendor, type MobileHistory, type MobileHistoryAsk, type MobilePastDetails, type MobileResume, type MobileItemDone, type MobileNewPullAnswer, type MobileNewPullAsk, type MobileNewPullDone, mobileNewPullPath, type MobileNewPullWords, type MobilePullAsk, type MobilePullDone, type MobilePush, type MobilePushArrived, mobilePushArrivedPath, mobilePushPath, type MobilePushResult, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type ReviewVerdict, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import { setReconnecting } from '../reconnecting'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
@@ -267,6 +267,29 @@ export async function readFromComputer(path: string, signal?: AbortSignal): Prom
   } catch {
     return undefined
   }
+}
+
+/** The same for what is asked in a body: a word looked for is in no address. */
+async function askComputer(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
+  try {
+    const res = await phoneFetch(path, { method: 'POST', headers: headers(true), body: JSON.stringify(body), signal })
+    return res.ok ? await res.json() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Past conversations (see phoneHistory.tsx); undefined when the computer did not answer. */
+export const pastConversationsOf = (asked: MobileHistoryAsk, signal: AbortSignal): Promise<MobileHistory | undefined> => askComputer('/api/history', asked, signal) as Promise<MobileHistory | undefined>
+
+/** What one is about: null when it is there no more, undefined when the computer did not answer. */
+export async function pastDetailsOf(vendor: HistoryVendor, id: string, signal: AbortSignal): Promise<MobilePastDetails | null | undefined> {
+  return ((await askComputer('/api/history-details', { vendor, id }, signal)) as { details?: MobilePastDetails | null } | undefined)?.details
+}
+
+/** Goes on with one, in the session that holds it or a new one; no words of why when the computer did not answer. */
+export async function resumePast(vendor: HistoryVendor, id: string): Promise<MobileResume> {
+  return ((await askComputer('/api/history-resume', { vendor, id })) as MobileResume | undefined) ?? { ok: false, error: '' }
 }
 
 /** What the app on the computer does for this page (see PHONE_FEATURES). */
