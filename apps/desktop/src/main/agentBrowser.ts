@@ -344,7 +344,7 @@ export async function browserCommand(sessionId: string, command: BrowserCommand)
  * then, so there is one question and not two. Null: the site the call is for was looked at just now and
  * is allowed. The call looks again for itself: this answer opens nothing by itself.
  */
-export function askForUse(sessionId: string, command: BrowserCommand): { answer: Promise<string | null>; drop: () => void } {
+export function askForUse(sessionId: string, command: BrowserCommand): { answer: Promise<string | null>; drop: () => void; shown: () => boolean } {
   const asker = {}
   let dropped = false
   const asked = Date.now()
@@ -366,6 +366,7 @@ export function askForUse(sessionId: string, command: BrowserCommand): { answer:
       dropped = true
       for (const p of [...pending.values()]) if (p.asker === asker) p.finish('gone')
     },
+    shown: () => [...pending.values()].some((p) => p.asker === asker),
   }
 }
 
