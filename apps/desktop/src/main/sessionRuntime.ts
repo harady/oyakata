@@ -19,7 +19,7 @@ import { streamEnded, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
-import { cancelCodexSideQuestion } from './codexSideQuestion'
+import { closeSideChat } from './sideChats'
 import { folderTrusted, personTrusted, previewTrusted, terminalTrusted, TRUST_FIRST } from './folderTrust'
 import { startsInMadeFolder } from './madeFolders'
 import { foldersRefused, giveFolders } from './givenFolders'
@@ -1002,7 +1002,7 @@ function forgetSession(sessionId: string, again = false): void {
 
 /** Stops a session's process and forgets what was kept for it; `again` when it is to start again (see forgetSession). */
 export function killSession(sessionId: string, again = false): void {
-  cancelCodexSideQuestion(sessionId)
+  closeSideChat(sessionId)
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
   ptys.get(sessionId)?.kill()
   // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
