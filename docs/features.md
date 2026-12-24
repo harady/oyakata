@@ -113,7 +113,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - In Antigravity, `/fork` copies the conversation into a new tab. Grok Build cannot copy a conversation.
 - In a Claude Code chat, **Undo** after `/clear` restores the conversation until you start the next one.
 - Under **Project tools** in the settings, a folder's instruction files (`AGENTS.md`, `CLAUDE.md` and the like), those for every project and Claude Code's memory for the folder open from one list. [Settings](settings.md#agents) has the details.
-- **Hand off** sends the conversation so far from Claude Code, Codex, Grok Build, or any chat run over the Agent Client Protocol (ACP) to another vendor's agent in the same folder. The new session gets the same permissions or fewer.
+- **Hand off** sends the conversation so far from Claude Code, Codex, Grok Build, an Antigravity chat, or any chat run over the Agent Client Protocol (ACP) to another vendor's agent in the same folder. The new session gets the same permissions or fewer.
 
 ## Terminal
 
@@ -186,8 +186,9 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
-- Search and resume past Claude Code and Codex conversations across accounts in **History**. The search looks in what was said inside the conversations too, shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
+- Search and resume past conversations of Claude Code and Codex (across accounts), Grok Build and Antigravity in **History**, by what was said in them too; those of OpenCode and Kimi Code can be found by title. The search shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
 - An agent can run `oyakata search "<words>"` to find how something was decided in an earlier conversation of the project. See the [command guide](cli.md#oyakata-search-words-options).
+- A conversation on another machine stays in **History** after you remove its session, and resuming it connects to that machine. See [Searching past conversations](history.md#conversations-on-another-machine).
 - You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 
 ### Browser tabs
@@ -233,6 +234,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Resolve a conflict yourself with **Compare and resolve** in Changes: choose a side, or both, at each place in the editor. See [Resolve a merge conflict](chat.md#resolve-a-merge-conflict).
 - When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message. A file that still has conflict markers is asked about before it is staged or committed.
 - Stage, unstage or discard edits, then commit, push and open a pull request from Changes. The main button suggests the next step.
+- **Commit** with nothing staged lists every change, new files marked, for you to look through before **Stage all and commit**. If a file changes meanwhile, nothing is committed and the list is shown again.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
 - On a non-default branch, **Amend last commit** updates an unpublished commit with staged changes or a new message. Leave the message blank to keep the original.
 - After a local history rewrite, **Force push with lease** appears in the push dialog only for a recognized rewrite on a non-default branch. Review the destination and commits before confirming.
@@ -251,7 +253,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
 - When a run of checks finishes, the chat shows one line with its result (passed, or failed with the checks that did); choosing it opens the pull request. It goes when you write your next message or a new run starts.
 - **Fix failing checks** puts the failures in your message box for review.
-- **Auto-fix** sends failing checks and new review comments to an idle agent, up to five messages per pull request. Oyakata does it itself, even with no window open, and keeps it on across a restart until the pull request ends or you turn it off.
+- **Auto-fix** sends failing checks, a conflict with the base branch (once per head commit, and not while you have stopped the agent) and new review comments to an idle agent, up to five messages per pull request. Oyakata does it itself, even with no window open, and keeps it on across a restart until the pull request ends or you turn it off.
 - Auto-fix accepts comments from owners, members, collaborators and bots, excluding your account.
 - An agent that opens a pull request in another repository, or from another branch than its session's, can run `oyakata pr link <URL>` to show it, and how its checks stand, in the session's row. Its menu opens the pull request or unlinks it; see the [command guide](cli.md#files-and-checkouts).
 - **Items** in the sidebar also lists the open pull requests of every repository your sessions work in, with your own and those that ask for your review: what needs work, what is ready to merge (and whether anyone reviewed it), what an agent is at work on, what waits, and drafts. Open one to go to its session, have its failing checks fixed or merge it.
@@ -363,6 +365,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - **Usage by session**, at the foot of the usage panel, shows what each session, project folder or model of Claude Code, Codex and Antigravity used over the last day, week or month, as what it would cost on the API (Antigravity in tokens only, as its prices are not published; Grok Build keeps no count to read). It is counted from the agents' records on this computer while it is open, so it can be lower than the vendors' own figures; see [Privacy](privacy.md#what-stays-on-your-computer).
 - If Claude Code or Codex hits a usage limit in chat, choose **Continue when it resets** to resume work automatically. The choice is kept if you close Oyakata; opened again more than a day after the reset, it asks instead of going on. Sending a message yourself takes the choice back. To have every chat do this, turn on **Continue chats when the usage limit resets** in **Settings > Agents**. If the 5-hour or weekly limit is lifted sooner, such as after using a reset, the session goes on once Oyakata next reads your usage; press refresh in the usage bar to have it read sooner. Several sessions go on one at a time. Resuming the queue yourself cancels that scheduled continuation.
 - **Hand off…**, beside it, passes the work of a chat a limit stopped to another vendor's agent that is installed, with how much of its limit is used where known. The chat then no longer continues by itself, unless you choose it again.
+- [On your phone](phone.md#read-answer-and-start), a chat a limit stopped says so with the same two ways on. The new session opens there.
 - Use the bottom bar to keep the computer awake while agents work.
 
 ### Preferences and help

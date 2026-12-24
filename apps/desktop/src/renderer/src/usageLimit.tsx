@@ -5,34 +5,20 @@
 // that looks after the session's terminal sends, so two windows do not both go on, and sessions
 // going on together do so one at a time (see goOnNow).
 
-import { useState, useSyncExternalStore, type ReactNode } from 'react'
-import { AFTER_RESET_MS, continuesLimitedChats, isHere, LIMIT_CONTINUES_MAX, limitHasRoom, limitWaitNow, vendorById, type ClaudeStreamEvent, type LimitWait, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
-import { dateLocale, t } from './i18n'
+import { useSyncExternalStore, type ReactNode } from 'react'
+import { AFTER_RESET_MS, continuesLimitedChats, isHere, LIMIT_CONTINUES_MAX, limitHasRoom, limitWaitNow, USAGE_LIMIT_CONTINUE, type ClaudeStreamEvent, type LimitWait, type Session, type SessionLimit, type VendorId, type VendorUsage } from '@oyakata/core'
+import { LimitBand } from './limitBand'
 import { createListeners } from './listeners'
 import { goOnNow, goOnSince } from './terminalGoOn'
 import { entries, looksAfter, sessionsSource, settingsSource } from './terminalState'
 
-interface Limit {
-  /** The window that is used up (`five_hour`, `seven_day`…), when the agent says. */
-  window?: string
-  /** When it resets (ms), when the agent says. */
-  resetsAt?: number
-  /** When the session was stopped (ms). */
-  stoppedAt: number
-  /** The app was to go on with it, and the time is long past: the person is asked. */
-  overdue?: true
-  /** The session that took over from it while this limit held. */
-  handedTo?: { id: string; vendor: VendorId }
-}
-
-export const USAGE_LIMIT_CONTINUE = 'Continue where you left off.'
 /** How often a session whose time has come looks whether it may go on, and one not running here yet whether it does. */
 const LOOK_MS = 1000
 const LOOK_NOT_RUNNING_MS = 10_000
 /** The longest sleep between two looks: a timer does not run while the computer sleeps. */
 const LOOK_MAX_MS = 10 * 60_000
 
-let all = new Map<string, Limit>()
+let all = new Map<string, SessionLimit>()
 /** Asked to go on by the app and not begun yet, and whether before the reset: refused then, it waits for the reset. */
 const asked = new Map<string, { early: boolean }>()
 /** In a turn the app asked for. */
@@ -50,7 +36,10 @@ const { subscribe, tell } = createListeners()
 
 const waitOf = (sessionId: string): LimitWait | undefined => sessionsSource().find((s) => s.id === sessionId)?.limitWait
 
-function set(sessionId: string, next: Limit | undefined): void {
+/** `here`: only this window is done with it (it draws the session no longer), so the phones are not told. */
+function set(sessionId: string, next: SessionLimit | undefined, here = false): void {
+  // Told also when this window, made since, has none: the main process may (see sessionLimits.ts).
+  if (!here) window.oyakata.limitSaid(sessionId, next ?? null)
   if (!next && !all.has(sessionId)) return
   const copy = new Map(all)
   if (next) copy.set(sessionId, next)
@@ -160,7 +149,7 @@ function noteLimit(sessionId: string, event: ClaudeStreamEvent): void {
     if (!again && !theirs && kept && kept.window === event.window && kept.resetsAt === event.resetsAt) return
     // Another session has its work until this limit resets: the setting does not have both go on.
     const handedTo = kept?.window === event.window && (kept?.resetsAt === undefined || Date.now() < kept.resetsAt) ? kept?.handedTo : undefined
-    const limit: Limit = { window: event.window, resetsAt: event.resetsAt, stoppedAt: Date.now(), ...(handedTo ? { handedTo } : {}) }
+    const limit: SessionLimit = { window: event.window, resetsAt: event.resetsAt, stoppedAt: Date.now(), ...(handedTo ? { handedTo } : {}) }
     set(sessionId, limit)
     dueSince.delete(sessionId)
     if (!looksAfter(sessionId)) return
@@ -187,9 +176,26 @@ export function forgetUsageLimit(sessionId: string, choiceToo = true): void {
   ours.delete(sessionId)
   inARow.delete(sessionId)
   if (choiceToo) return clear(sessionId)
-  set(sessionId, undefined)
+  set(sessionId, undefined, true)
   dueSince.delete(sessionId)
 }
+
+/** The limit a phone acts on, for a window made since it was reached. */
+export function knowLimit(sessionId: string, limit: SessionLimit | undefined): void {
+  if (limit && !all.has(sessionId)) set(sessionId, limit)
+}
+
+/** The person chose that it goes on by itself at the reset, or took that back; false when it is at no limit that says when it resets. */
+export function chooseLimitWait(sessionId: string, on: boolean): boolean {
+  const limit = all.get(sessionId) ?? waitOf(sessionId)
+  if (!limit || (on && limit.resetsAt === undefined)) return false
+  if (!all.has(sessionId)) set(sessionId, limit)
+  save(sessionId, on ? { resetsAt: limit.resetsAt!, stoppedAt: limit.stoppedAt, ...(limit.window ? { window: limit.window } : {}) } : undefined)
+  return true
+}
+
+/** Whether another agent is being given its work now, or which session has it. */
+export const handedOff = (sessionId: string): string | null => (handing.has(sessionId) ? 'now' : (all.get(sessionId)?.handedTo?.id ?? null))
 
 /** Resuming the queue by hand replaces a continuation scheduled for this limit. */
 export function cancelLimitContinuation(sessionId: string): void {
@@ -216,63 +222,23 @@ export async function handingOff(sessionId: string, handOff: () => Promise<{ id:
   }
 }
 
-export function limitWindowLabel(window: string | undefined): string {
-  if (window === 'five_hour') return t('5-hour')
-  if (window === 'seven_day') return t('weekly')
-  return t('usage')
-}
-
-/** A time as the person reads it: the clock alone today, with the day when it is another. */
-export function resetTimeText(at: number, now = Date.now()): string {
-  const d = new Date(at)
-  const today = new Date(now)
-  const sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate()
-  return sameDay
-    ? d.toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' })
-    : d.toLocaleString(dateLocale(), { weekday: 'short', hour: 'numeric', minute: '2-digit' })
-}
-
 /** `handOff` (see LimitHandOff) is shown until another session has taken over, and again once that one is gone. */
 export function UsageLimitBar(props: { session: Session; handOff?: ReactNode; hasSession: (id: string) => boolean; onOpenSession: (id: string) => void }) {
   const id = props.session.id
   const seen = useSyncExternalStore(subscribe, () => all.get(id))
-  const wait = props.session.limitWait
-  /** The last press of Continue sent nothing. */
-  const [refused, setRefused] = useState(false)
   // After the app starts again, only the saved choice tells of the limit.
-  const limit = seen ?? wait
+  const limit = seen ?? props.session.limitWait
   if (!limit) return null
-  const agent = vendorById(props.session.vendor).label
-  const kind = limitWindowLabel(limit.window)
-  const canSchedule = limit.resetsAt !== undefined
-  const handedTo = seen?.handedTo && props.hasSession(seen.handedTo.id) ? seen.handedTo : null
+  const handedTo = seen?.handedTo && props.hasSession(seen.handedTo.id) ? seen.handedTo : undefined
   return (
-    <div className="sign-in-bar usage-limit limit-bar" role="status">
-      <span>
-        {canSchedule
-          ? t('{agent} hit its {kind} limit. It resets at {time}.', { agent, kind, time: resetTimeText(limit.resetsAt!) })
-          : t('{agent} hit its {kind} limit.', { agent, kind })}
-        {wait && canSchedule ? ' ' + t('The app will continue then.') : ''}
-        {handedTo ? ' ' + t('Handed off to {agent}.', { agent: vendorById(handedTo.vendor).label }) : ''}
-        {seen?.overdue && refused ? ' ' + t('The message could not be sent. Try again in a moment.') : ''}
-      </span>
-      {seen?.overdue && (
-        <button className="mini" onClick={() => {
-          setRefused(false)
-          void window.oyakata.streamSend(id, USAGE_LIMIT_CONTINUE, [], 'composer', true).catch(() => false).then((sent) => setRefused(!sent))
-        }}>
-          {t('Continue')}
-        </button>
-      )}
-      {canSchedule && (
-        <button className="mini" onClick={() => {
-          if (!seen) set(id, limit)
-          save(id, wait ? undefined : { resetsAt: limit.resetsAt!, stoppedAt: limit.stoppedAt, ...(limit.window ? { window: limit.window } : {}) })
-        }}>
-          {wait ? t('Do not continue automatically') : t('Continue when it resets')}
-        </button>
-      )}
-      {handedTo ? <button className="mini" onClick={() => props.onOpenSession(handedTo.id)}>{t('Open the new session')}</button> : props.handOff}
-    </div>
+    <LimitBand
+      vendor={props.session.vendor}
+      limit={{ window: limit.window, resetsAt: limit.resetsAt, overdue: seen?.overdue, handedTo }}
+      goesOn={!!props.session.limitWait}
+      onContinue={() => window.oyakata.streamSend(id, USAGE_LIMIT_CONTINUE, [], 'composer', true).catch(() => false)}
+      onChoose={(on) => void chooseLimitWait(id, on)}
+      onOpenSession={props.onOpenSession}
+      handOff={props.handOff}
+    />
   )
 }

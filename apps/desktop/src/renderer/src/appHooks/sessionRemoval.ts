@@ -1,5 +1,5 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { archiveSession, folderName, parsePlace, removeSession, sessionBefore, withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
+import { archiveSession, folderName, isPlaceIn, parsePlace, removeSession, sessionBefore, withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
 import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
@@ -270,7 +270,8 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
       return was
     }
     // Its worktree's files went with it: that is not undone.
-    update((s) => removeSession(s, id))
+    const folderGone = gone.some((path) => isPlaceIn(session.cwd, path))
+    update((s) => removeSession(s, id, { folderGone }))
     sayLeft(found)
     sayStayed(id, notTold)
     return null
