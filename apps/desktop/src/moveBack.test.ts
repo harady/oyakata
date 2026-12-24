@@ -14,11 +14,13 @@ const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-back-')))
 after(() => rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
 process.env.OYAKATA_TRUST_ALL_FOLDERS = '1'
 process.env.CLAUDE_CONFIG_DIR = join(base, 'claude')
+process.env.CODEX_HOME = join(base, 'codex')
 loadAsBuilt()
 const { commitsHere, lookAtSource, packSource, treeNow } = await import('./main/moveSource.ts')
 const { keepMade, lookAtTarget, moveIn } = await import('./main/moveTarget.ts')
 const { forgetOut, OUT_PIECE, packOut, readOut, recordBytes, sendsOut } = await import('./main/moveOut.ts')
 const { fetchPacked } = await import('./main/moveBack.ts')
+const { linesHandedOver } = await import('./main/codexHandOver.ts')
 
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd, encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -85,6 +87,25 @@ test('commits, changes and the whole conversation come back, in pieces, and noth
 
   await forgetOut(id)
   await assert.rejects(readOut(id, 'record', 0), /Not something of a move/)
+})
+
+test('of a Codex conversation, what Codex here is given comes back, not its record', async () => {
+  const { there } = two()
+  const thread = '01a2a620-0d98-7002-bc07-d78b53378eea'
+  const day = join(base, 'codex', 'sessions', '2026', '01', '01')
+  mkdirSync(day, { recursive: true })
+  const said = (role: string, text: string) => ({ type: 'message', role, content: [{ type: role === 'user' ? 'input_text' : 'output_text', text }] })
+  const items = [said('user', `<environment_context>\n  <cwd>${there}</cwd>\n</environment_context>`), said('user', 'asked there'), { type: 'reasoning', summary: [], encrypted_content: 'sealed' }, said('assistant', 'answered there')]
+  writeFileSync(join(day, `rollout-2026-01-01T00-00-00-${thread}.jsonl`), items.map((payload) => `${JSON.stringify({ timestamp: '2026-01-01T00:00:00.000Z', type: 'response_item', payload })}\n`).join(''))
+  const { state } = await looked(there)
+  const known = [git(there, 'rev-parse', 'HEAD').trim()]
+  const packed = await packOut(there, { id: '66666666', conversation: thread, codex: true, state, known })
+  assert.equal(packed.bundle, null)
+  const got = readFileSync((await fetchPacked(packed, empty('got-'), (name, at) => readOut('66666666', name, at))).record, 'utf8')
+  assert.ok(!/sealed|environment_context/.test(got), got)
+  assert.deepEqual((await linesHandedOver(got)).map((item) => (item.content as { text: string }[])[0]!.text), ['asked there', 'answered there'])
+  await forgetOut('66666666')
+  await assert.rejects(packOut(there, { id: '77777777', conversation: thread.replace('01a2', '01a3'), codex: true, state, known }), /not found/)
 })
 
 test('which commits come, and whether a branch here is in them, is told by what is here', async () => {

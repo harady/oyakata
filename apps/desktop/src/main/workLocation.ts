@@ -48,7 +48,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     if (movingSessions.has(id)) return { ok: false, error: 'This conversation is already moving.' }
     const claude = sessionById(id)?.vendor === 'claude'
     // Of one that goes on on another machine too: nothing runs there until the page starts it.
-    const byPage = claude || onMachine(target)
+    const byPage = claude || onMachine(target) || onMachine(sessionById(id)?.cwd)
     // Looked at before the move begins, as no message is taken from then on: one kept for the end
     // of the turn would be given and refused, were the turn to end meanwhile.
     if (claude && claudeBusy(id)) return { ok: false, error: CLAUDE_BUSY }
@@ -99,11 +99,11 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
   /** How a chat that was moved to another machine would come back. One begun there stays there. */
   async function planBack(session: Session & { vendorSessionId: string }, target: string): Promise<PlanHere | null> {
     const isBots = botSessionTest(listBots(), process.platform)
-    if (!usesClaudeStream(session) || !(session.movedFrom || session.carried) || isBots(session) || isBots({ id: session.id, cwd: target })) return null
+    if (!(session.movedFrom || session.carried) || isBots(session) || isBots({ id: session.id, cwd: target })) return null
     const plan = await planHere(session, target)
     if (!plan || plan.blocked) return plan
     const settings = savedSettings()
-    return await folderTrusted(settings, 'claude', plan.root, vendorEnv(settings, 'claude')) ? plan : { ...plan, trust: plan.root }
+    return await folderTrusted(settings, session.vendor, plan.root, vendorEnv(settings, session.vendor)) ? plan : { ...plan, trust: plan.root }
   }
 
   /**
@@ -167,7 +167,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
    * Claude Code resumes a conversation from any folder and tells its model of the new one. So the
    * session is kept as moved between the two runs, and the page starts it again as it starts any
    * chat: with the question whether the folder is trusted, and what went wrong shown in its pane.
-   * Codex too, when it goes on on another machine: there it is another conversation, given this one.
+   * Codex too, when it goes to another machine or comes back: there it is another conversation, given this one.
    */
   async function moveStopped(id: string, target: string, revision: string, trusted?: string, takes?: NewWorktreeWith): Promise<WorkLocationResult> {
     const original = movableSession(id)

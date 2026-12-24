@@ -238,10 +238,10 @@ const settingTarget = (name: string) => ({ 'data-setting': name, tabIndex: -1 })
 const searchText = (text: string) => text.normalize('NFKC').toLowerCase().trim()
 
 /** `folder`: opened from a project's menu, at that project's repository preferences. */
-export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void; folder?: string }) {
-  const [group, setGroup] = useState<GroupId>(props.folder ? 'new-sessions' : 'general')
+export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void; folder?: string; agent?: VendorId }) {
+  const [group, setGroup] = useState<GroupId>(props.folder ? 'new-sessions' : props.agent ? 'agents' : 'general')
   const [query, setQuery] = useState('')
-  const [target, setTarget] = useState<string | null>(props.folder ? 'repository-preferences' : null)
+  const [target, setTarget] = useState<string | null>(props.folder ? 'repository-preferences' : props.agent ? `agent-${props.agent}` : null)
   const page = useRef<HTMLDivElement>(null)
   const words = searchText(query).split(/\s+/).filter(Boolean)
   const searching = words.length > 0

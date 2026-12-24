@@ -27,6 +27,7 @@ import {
   MOBILE_FILE_BYTES,
   MOBILE_MAX_PHOTOS,
   mobileFileProblem,
+  unansweredSinceHandOver,
 } from '@oyakata/core'
 import { useAddedFolders, withAddedFolders } from './addedFolders'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
@@ -101,6 +102,8 @@ export function ChatView(props: {
   overSsh?: boolean
   conversationGone?: boolean
   onContinueInCopy?: () => void
+  /** Opens the choice of where the chat works. */
+  onChangeLocation?: () => void
   workbenchId?: string
   paneId?: string
   status: SessionStatus
@@ -318,6 +321,7 @@ export function ChatView(props: {
     [shownItems, busy, sawWorking, view, addedFolders, session.clearedAt],
   )
   const todos = useMemo(() => latestTodos(items), [items])
+  const unansweredThere = useMemo(() => session.vendor === 'codex' && !!session.movedFrom && unansweredSinceHandOver(items), [items, session.vendor, session.movedFrom])
   const goal = useMemo(() => (session.vendor === 'claude' ? claudeGoal(items) : null), [items, session.vendor])
   const plan = useMemo(() => {
     if (session.vendor !== 'claude') return
@@ -514,6 +518,7 @@ export function ChatView(props: {
         agentMissing={props.agentMissing}
         conversationGone={props.conversationGone}
         onContinueInCopy={props.onContinueInCopy}
+        onMoveBack={unansweredThere ? props.onChangeLocation : undefined}
         session={session}
         status={status}
         sent={waiting.filter((m) => !m.begun)}

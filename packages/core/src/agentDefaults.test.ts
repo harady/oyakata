@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   defaultToAskFor,
   findRunningModel,
+  modelNameFromId,
   sameModel,
   claudeDefaultPermission,
   claudeDefaults,
@@ -276,6 +277,18 @@ test('a running model is matched to its row, whatever the size of its window', (
   assert.equal(sameModel(list, 'opus[1m]', 'claude-opus-5-6'), true)
   assert.equal(sameModel(list, 'opus', 'claude-sonnet-5-6'), false)
   assert.equal(sameModel(list, 'another', 'another[1m]'), true)
+})
+
+test('A model no list names goes by the name its ID spells', () => {
+  assert.equal(modelNameFromId('claude-opus-5-6'), 'Opus 5.6')
+  assert.equal(modelNameFromId('claude-opus-5-6[1m]'), 'Opus 5.6 (1M context)')
+  assert.equal(modelNameFromId('claude-haiku-4-5-20251001'), 'Haiku 4.5')
+  assert.equal(modelNameFromId('claude-sonnet-5'), 'Sonnet 5')
+  assert.equal(modelNameFromId('claude-sonnet-4-20250514'), 'Sonnet 4')
+  assert.equal(modelNameFromId('gpt-6.2-sol'), 'GPT-6.2-Sol')
+  assert.equal(modelNameFromId('gpt-6'), 'GPT-6')
+  // Of a form it does not know: as it is.
+  for (const id of ['opus', 'opus[1m]', 'claude-stand-in', 'us.anthropic.claude-opus-5-6-v1:0', 'openai/gpt-6', 'gpt-test-2', 'grok-5', 'claude-opus-5-6[long]']) assert.equal(modelNameFromId(id), id)
 })
 
 test('Default names the default model where a conversation would stay on another', () => {

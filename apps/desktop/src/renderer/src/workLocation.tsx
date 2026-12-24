@@ -15,7 +15,7 @@ const NEW_WORKTREE = '+'
 type Made = Extract<WorkLocationResult, { ok: true }>['made']
 
 /** Whether a chat is on another machine it was moved to, and so can come back: one begun there stays there. */
-const cameFromHere = (session: Session): boolean => !isHere(session.cwd) && usesClaudeStream(session) && !!(session.movedFrom || session.carried)
+const cameFromHere = (session: Session): boolean => !isHere(session.cwd) && (usesClaudeStream(session) || usesCodexAppServer(session)) && !!(session.movedFrom || session.carried)
 
 /** The projects a chat can move to: those of the sessions here, but its own and the bots' folders. For one that can come back from another machine, the one it left first. Null when it can go to no other: it began on another machine, or is a bot's. */
 export function projectsToMoveTo(session: Session, sessions: readonly Session[], bots: readonly Bot[], platform: string): string[] | null {

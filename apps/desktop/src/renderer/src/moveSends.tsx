@@ -127,6 +127,10 @@ const PROBLEMS_CODEX: Partial<Record<MoveProblem, string>> = {
   'no-agent': 'Codex is not installed there.',
   'signed-out': 'Codex is not signed in there.',
 }
+const PROBLEMS_CODEX_BACK: Partial<Record<MoveProblem, string>> = {
+  'no-agent': 'Codex did not start on this computer.',
+  'old-agent': 'Codex on this computer is too old to go on with this conversation. Update it, then try again.',
+}
 /** Those said another way of a new worktree on this computer, where the conversation can go without the changes. */
 const PROBLEMS_FRESH: Partial<Record<MoveProblem, string>> = {
   'under-way': 'A merge, rebase or similar is under way here, so the changes cannot be copied. Finish it first, or move only the conversation.',
@@ -135,4 +139,4 @@ const PROBLEMS_FRESH: Partial<Record<MoveProblem, string>> = {
 }
 export const freshProblem = (problem: MoveProblem): string => t(PROBLEMS_FRESH[problem] ?? PROBLEMS[problem])
 /** `back`: it would come back from another machine. */
-export const moveProblem = (problem: MoveProblem, vendor: VendorId, back = false): string => t((back && PROBLEMS_BACK[problem]) || (vendor === 'codex' && PROBLEMS_CODEX[problem]) || PROBLEMS[problem])
+export const moveProblem = (problem: MoveProblem, vendor: VendorId, back = false): string => t((back && ((vendor === 'codex' && PROBLEMS_CODEX_BACK[problem]) || PROBLEMS_BACK[problem])) || (vendor === 'codex' && PROBLEMS_CODEX[problem]) || PROBLEMS[problem])

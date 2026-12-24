@@ -127,6 +127,8 @@ type PaneProps = {
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
   onDraftSetup: (session: Session, step: SetupStep) => void
+  /** Opens the settings where that agent's command is set. */
+  onAgentSettings: (vendor: VendorId) => void
   /** Opens a terminal of that title with a command typed, not entered, beside a draft. */
   onDraftTerminal: (session: Session, title: string, line: string) => void
   /** Whether a session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
@@ -219,7 +221,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onAgentSettings' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
@@ -1138,6 +1140,7 @@ export function Pane(props: {
               onStartTogether={(others, message, attachments, choice, trusted) => props.draft.onDraftStartTogether(session, others, message, attachments, choice, trusted)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
               onSetup={(step) => props.draft.onDraftSetup(session, step)}
+              onAgentSettings={() => props.draft.onAgentSettings(session.vendor)}
               onTerminal={(title, line) => props.draft.onDraftTerminal(session, title, line)}
             />
           )}
@@ -1242,6 +1245,7 @@ export function Pane(props: {
                 agentMissing={agent.missing}
                 conversationGone={conversationGone}
                 onContinueInCopy={() => props.onContinueInCopy(session)}
+                onChangeLocation={() => props.onContinueIn(session, 'change-worktree')}
                 commandPreviews={props.commandPreviews}
                 searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}
