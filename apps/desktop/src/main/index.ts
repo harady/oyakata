@@ -32,6 +32,7 @@ import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
 import { machineSaidWho } from './machineReady'
+import { waitedFor } from './waitedForMachine'
 import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -451,6 +452,7 @@ app.whenReady().then(async () => {
       status: (id) => (runsHere(id) && !unconfirmedCodex.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
       agentEnded: agentEndedHere,
       exited: (id) => exitedSessions.has(id),
+      meantFor: waitedFor,
       type: (id, text) => actInWindow(id, { kind: 'mail', text }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
       startCodex: async (id, text, beforeSend, later) => {
         const ready = await actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS, (why) => mailNotTaken(id, why))

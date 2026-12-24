@@ -162,6 +162,12 @@ export async function machineSaidWho(name: string): Promise<boolean> {
   return !!r && r.asked.then(() => reached.get(name) === r && askedAtThis(r), () => false)
 }
 
+/** Whether it has by now. */
+export function machineHasSaidWho(name: string): boolean {
+  const r = reached.get(name)
+  return !!r?.env && askedAtThis(r)
+}
+
 /** What `machine`, reached (see readyMachine), is: how a program is started there goes by it. */
 export const machineSystem = (machine: Machine): FarReady['system'] | null => reached.get(machineName(machine))?.far.system ?? null
 

@@ -22,6 +22,8 @@ export async function wasInterrupted(sessionId: string): Promise<GoOnCause | nul
 /** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
 const goOnAsking = new Set<string>()
 const goOnGiven = new Map<string, number>()
+/** Those not to be asked at all: started on another machine than the one they were cut off on. */
+const goOnNever = new Set<string>()
 /** When each session's go-on began to wait (the app's start of it), for the longest wait for room. */
 export const goOnSince = new Map<string, number>()
 /**
@@ -45,9 +47,10 @@ export function noteShownSessions(ids: readonly string[]): void {
  * Whether a session waiting to be asked to go on may be asked now, ready for it: the main process
  * says whose turn it is, for every window together (one at a time, a while apart, with room on the
  * computer, one a window shows first: see goOnTurns.ts). Asked again and again while it waits; true
- * once it has been given its turn, lately (GO_ON_GIVEN_MS).
+ * once it has been given its turn, lately (GO_ON_GIVEN_MS); 'never' once it is not to be asked.
  */
-export function goOnNow(sessionId: string): boolean {
+export function goOnNow(sessionId: string): boolean | 'never' {
+  if (goOnNever.delete(sessionId)) return 'never'
   const givenAt = goOnGiven.get(sessionId)
   goOnGiven.delete(sessionId)
   if (givenAt !== undefined && Date.now() - givenAt <= GO_ON_GIVEN_MS) return true
@@ -58,7 +61,9 @@ export function goOnNow(sessionId: string): boolean {
   void window.oyakata
     .goOnTurn(sessionId, shownSessions.has(sessionId), goOnSince.get(sessionId))
     .then((given) => {
-      if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
+      if (!given || !entries.has(sessionId)) return
+      if (given === 'never') goOnNever.add(sessionId)
+      else goOnGiven.set(sessionId, askedAt)
     }, () => {})
     .finally(() => goOnAsking.delete(sessionId))
   return false
@@ -68,6 +73,7 @@ export function goOnNow(sessionId: string): boolean {
 export function forgetGoOn(sessionId: string): void {
   goOnAsking.delete(sessionId)
   goOnGiven.delete(sessionId)
+  goOnNever.delete(sessionId)
 }
 
 /** A start that ended before its agent read anything: the next one is asked to go on instead, for the same reason. */

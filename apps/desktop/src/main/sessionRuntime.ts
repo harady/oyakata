@@ -31,12 +31,12 @@ import { limitEvent } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
-import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, runsOnMachine, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
 import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIdentity'
-import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
+import { machineEnv, machineHelper, machineProgram, machineSaidWho, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
 import { mailSessionStopped, mailStatusChanged } from './sessionMail'
@@ -203,7 +203,8 @@ export function createSessionRuntime() {
 
   /**
    * Starts a session's terminal on another machine, in its session host there (see machineSessions.ts):
-   * the one its host runs for it still, if any; else a new one, in the user's login shell there.
+   * the one its host runs for it still, if any and it is that machine still; else a new one, in the
+   * user's login shell there.
    * Claude Code is given its hooks there, by a host that takes them (see farHooks); else, and for
    * other agents, its status is read from what it prints.
    */
@@ -253,9 +254,17 @@ export function createSessionRuntime() {
       const hooked = claudeHooked && hooks ? { env: hooks.env, statusSource: 'hooks' as const } : codex && codexHooked ? { env: codex.env, statusSource: codexHooked.statusSource } : null
       const spawn = hooked ? { ...made, env: { ...made.env, ...hooked.env }, statusSource: hooked.statusSource } : made
       const trusted = async (): Promise<boolean> => stillTrusted() && (req.folderTrusted || (await terminalTrusted(savedSettings(), req.vendor, req.cwd)))
-      // What another machine by the same name says it runs is taken up only on the person's word, as a start is.
-      if (onTrust && !run && !farSessionCurrent(req.sessionId, machineName(far.machine)) && !(await trusted())) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
+      // What its host runs still is taken up once that machine has said who it is: only then is this waited for.
+      const runs = runsOnMachine(far.machine, req.sessionId)
+      if (runs) {
+        await machineEnv(far.machine)
+        if (!(await machineSaidWho(machineName(far.machine)))) throw new Error(`${far.machine.name} is not reached`)
+      }
+      // What another machine by the same name says it runs is taken up only on the person's word, as a start is;
+      // where the app does not ask for it (a shell, an agent that asks by itself), it starts anew instead.
+      const current = farSessionCurrent(req.sessionId, machineName(far.machine))
+      if (onTrust && !run && !current && !(await trusted())) return { ok: false, error: FOLDER_NOT_TRUSTED }
+      const found = runs && (current || (onTrust && !run)) ? adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none') : null
       if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
       if (!found && isCustomAgentId(req.vendor) && apiKeysIn(req.command).length) return { ok: false, error: KEY_IN_COMMAND }
@@ -265,7 +274,7 @@ export function createSessionRuntime() {
       // Its hooks' permission questions are held as a Codex session's are, once it is known to start.
       if (codexHooked) codexSessions.add(req.sessionId)
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
-      if (!found) noteStartedThere(req.sessionId, replacedBefore)
+      if (!found) noteStartedThere(req.sessionId, replacedBefore, onTrust)
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }

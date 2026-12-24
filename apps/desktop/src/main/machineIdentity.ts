@@ -55,9 +55,28 @@ export const timesReplaced = (name: string): number => replaced.get(name) ?? 0
  */
 const startedWhenReplaced = new Map<string, number>()
 
-/** A session started on a machine, `times` being timesReplaced of its name as it was started. */
-export function noteStartedThere(sessionId: string, times: number): void {
+/** The sessions last started there without the person being asked: when, and what startedWhenReplaced had of the run before. */
+const startedUnasked = new Map<string, { at: number; before: number }>()
+
+/**
+ * A session started on a machine, `times` being timesReplaced of its name as it was started.
+ * `asked`: only on the person's word, which another machine by that name does not have.
+ */
+export function noteStartedThere(sessionId: string, times: number, asked = true): void {
+  if (asked) startedUnasked.delete(sessionId)
+  else startedUnasked.set(sessionId, { at: Date.now(), before: startedWhenReplaced.get(sessionId) ?? 0 })
   startedWhenReplaced.set(sessionId, times)
+}
+
+/**
+ * Which machine what has waited since `since` for a session on `machine` was meant for: the one it was
+ * started on now, or another that had the name then. 'unknown' till it has said who it is (`known`).
+ */
+export function meantFor(sessionId: string, machine: string, since: number, known: boolean): 'this' | 'another' | 'unknown' {
+  const started = startedUnasked.get(sessionId)
+  if (!started || since > started.at) return 'this'
+  if (!known) return 'unknown'
+  return started.before === timesReplaced(machine) ? 'this' : 'another'
 }
 
 /**

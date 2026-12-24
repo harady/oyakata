@@ -97,6 +97,8 @@ export interface MailParts {
   status(sessionId: string): SessionStatus | undefined
   /** Whether the session's agent has ended, its shell left open (see AGENT_ENDED_MARK). */
   agentEnded(sessionId: string): boolean
+  /** Which machine a message sent at `at` to a session on one was meant for (see meantFor in machineIdentity.ts). */
+  meantFor?(sessionId: string, at: number): 'this' | 'another' | 'unknown'
   /** Whether a session that is not running ended by itself or could not start, for the lists. */
   exited?(sessionId: string): boolean
   /**
@@ -177,6 +179,8 @@ const STILL_HELD_MS = 5 * 60_000
  * status changes; and once it has waited this long, the log says so (once).
  */
 const LOOK_AGAIN_MS = 60_000
+/** How soon it is looked at again while the session's machine has not said yet who it is: it does within seconds. */
+const MACHINE_LOOK_MS = 2000
 const LONG_HELD_MS = 30 * 60_000
 /** How long to wait before trying again to give one at work a message its input could not take just now (see MailParts.steer's 'later'). */
 const MID_TURN_AGAIN_MS = 10_000
@@ -636,6 +640,18 @@ async function deliver(sessionId: string): Promise<boolean> {
     lost(sessionId)
     return false
   }
+  // Sent for it while it ran on another machine, one that had its name before: not given to this one.
+  const another = queue.filter((m) => p.meantFor?.(sessionId, m.at) === 'another')
+  if (another.length) {
+    held.set(sessionId, queue.filter((m) => !another.includes(m)))
+    keep()
+    notDelivered(sessionId, another)
+    return deliver(sessionId)
+  }
+  if (queue.some((m) => p.meantFor?.(sessionId, m.at) === 'unknown')) {
+    later(sessionId, MACHINE_LOOK_MS)
+    return false
+  }
   // Mid-turn only while it works: never on a question it asks (needs-approval), as at rest.
   // Never into a compaction asked here: what goes in while it runs is lost.
   const midTurn = status === 'working' && !noSteer.has(sessionId) && !compactingStill(sessionId) && !!p.steer && !!p.midTurn?.(sessionId)
@@ -1090,12 +1106,17 @@ export function mailHostRestarted(): void {
 function lost(sessionId: string): void {
   if (going) return
   const queue = held.get(sessionId) ?? []
-  for (const m of queue) sendWaits.failed(m.id)
-  countUsage('message_delivery', queue.filter((m) => m.from).length)
   held.delete(sessionId)
   keep()
   clearTimeout(timers.get(sessionId))
   timers.delete(sessionId)
+  notDelivered(sessionId, queue)
+}
+
+/** Tells the sender of each of these, held for a session no more, that it was not delivered. */
+function notDelivered(sessionId: string, queue: readonly Held[]): void {
+  for (const m of queue) sendWaits.failed(m.id)
+  countUsage('message_delivery', queue.filter((m) => m.from).length)
   const state = parts?.state()
   const target: Pick<Session, 'title'> = state?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
   const told = new Set<string>()

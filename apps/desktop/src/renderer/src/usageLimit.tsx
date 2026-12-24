@@ -106,7 +106,7 @@ export function look(): void {
     if (handing.has(session.id) || asked.has(session.id) || e.status === 'working' || e.status === 'needs-approval') continue
     if (!dueSince.has(session.id)) dueSince.set(session.id, now)
     goOnSince.set(session.id, dueSince.get(session.id)!)
-    if (goOnNow(session.id)) goOn(session.id, due === 'early')
+    if (goOnNow(session.id) === true) goOn(session.id, due === 'early')
   }
   if (next !== Infinity) timer = setTimeout(look, Math.min(Math.max(next, 0), LOOK_MAX_MS))
 }

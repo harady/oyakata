@@ -16,6 +16,8 @@ const there = {
   answer: (): void => {},
   /** What was asked of the host there, in order. */
   did: [] as string[],
+  /** Whether the host there runs one for the session. */
+  runs: true,
 }
 ;(globalThis as unknown as { there: typeof there }).there = there
 
@@ -43,7 +45,8 @@ loadAsBuilt({
   './folderTrust': besides('./folderTrust', { terminalTrusted: 'async () => false' }),
   './machineReady': besides('./machineReady', {
     readyMachine: 'async () => ({ ok: true })',
-    machineEnv: 'async () => { await null; there.answer(); return {} }',
+    machineEnv: `async () => { await null; there.did.push('asked who'); there.answer(); return {} }`,
+    machineSaidWho: 'async () => true',
     machineProgram: `async (machine, words) => ({ file: words[0], args: [] })`,
     machineSystem: `() => 'linux'`,
   }),
@@ -51,23 +54,28 @@ loadAsBuilt({
   './sessionHost': `const terminal = ${terminal}
 ${besides('./sessionHost', {
   adoptOnMachine: `() => { there.did.push('taken up'); return terminal() }`,
+  runsOnMachine: '() => there.runs',
   spawnOnMachine: `async () => { there.did.push('started'); return terminal() }`,
 })}`,
 })
 const { createSessionRuntime } = await import('./main/sessionRuntime.ts')
-const { noteMachineIdentity, startMachineIdentities } = await import('./main/machineIdentity.ts')
+const { farSessionCurrent, meantFor, noteMachineIdentity, startMachineIdentities } = await import('./main/machineIdentity.ts')
 startMachineIdentities(join(dir, 'machines-known.json'), () => {})
 const { startStream, startTerminal } = createSessionRuntime()
 
 /** A session the person trusts the folder of, on a machine known as `one`, which says it is `word` once it is reached. */
-async function start(vendor: VendorId, chat: boolean, word: string) {
-  const name = `${vendor}-${chat ? 'chat' : 'terminal'}-${word}`
+async function start(vendor: VendorId, chat: boolean, word: string | Error, runs = true) {
+  const name = `${vendor}-${chat ? 'chat' : 'terminal'}-${word instanceof Error ? 'silent' : word}-${runs}`
   noteMachineIdentity(`ssh:${name}`, 'one')
-  there.answer = () => noteMachineIdentity(`ssh:${name}`, word)
+  there.answer = () => {
+    if (word instanceof Error) throw word
+    noteMachineIdentity(`ssh:${name}`, word)
+  }
   there.did = []
-  const req: SpawnRequest = { sessionId: name, vendor, cwd: placeText({ kind: 'ssh', name }, '/work'), command: vendor, cols: 80, rows: 24, folderTrusted: true, ...(chat ? { stream: {} } : {}) }
+  there.runs = runs
+  const req: SpawnRequest = { sessionId: name, vendor, cwd: placeText({ kind: 'ssh', name }, '/work'), command: vendor === 'shell' ? '' : vendor, cols: 80, rows: 24, folderTrusted: true, ...(chat ? { stream: {} } : {}) }
   const answer = await (chat ? startStream : startTerminal)(req)
-  return { answer, did: there.did }
+  return { name, answer, asked: there.did.includes('asked who'), did: there.did.filter((what) => what !== 'asked who') }
 }
 
 // Codex's terminal asks by itself: this one is of an agent whose folder the app asks about. A chat over ACP
@@ -89,5 +97,43 @@ for (const [vendor, chat, did] of CASES) {
     const got = await start(vendor, chat, 'two')
     assert.deepEqual(got.answer, { ok: false, error: FOLDER_NOT_TRUSTED })
     assert.deepEqual(got.did, [])
+  })
+}
+
+// A shell, and an agent that asks about the folder by itself: the app does not ask, so nothing said it may be taken up.
+for (const vendor of ['claude', 'codex', 'shell'] as const) {
+  test(`${vendor}, a terminal: on the same machine it goes on, and what waited for it is for it`, async () => {
+    const got = await start(vendor, false, 'one')
+    assert.equal(got.answer.ok, true, JSON.stringify(got.answer))
+    assert.deepEqual([got.asked, got.did], [true, ['taken up']])
+    assert.equal(meantFor(got.name, `ssh:${got.name}`, 0, true), 'this')
+  })
+  test(`${vendor}, a terminal: with another machine answering to its name, it starts anew, and what waited is not for it`, async () => {
+    const before = Date.now()
+    const got = await start(vendor, false, 'two')
+    assert.equal(got.answer.ok, true, JSON.stringify(got.answer))
+    assert.deepEqual(got.did, ['started'])
+    const on = `ssh:${got.name}`
+    assert.equal(farSessionCurrent(got.name, on), true)
+    assert.equal(meantFor(got.name, on, before, true), 'another')
+    // Said to it since is.
+    assert.equal(meantFor(got.name, on, Date.now() + 1, true), 'this')
+  })
+  test(`${vendor}, a terminal: a machine that does not say who it is is not taken for another`, async () => {
+    const got = await start(vendor, false, new Error('It did not answer'))
+    assert.deepEqual(got.answer, { ok: false, error: 'It did not answer' })
+    assert.deepEqual(got.did, [])
+  })
+  test(`${vendor}, a terminal: with none running there it starts without waiting for the machine`, async () => {
+    const before = Date.now()
+    const got = await start(vendor, false, 'two', false)
+    assert.equal(got.answer.ok, true, JSON.stringify(got.answer))
+    assert.deepEqual([got.asked, got.did], [false, ['started']])
+    // What waited goes only once it has said who it is.
+    const on = `ssh:${got.name}`
+    assert.equal(meantFor(got.name, on, before, false), 'unknown')
+    assert.equal(meantFor(got.name, on, before, true), 'this')
+    noteMachineIdentity(on, 'two')
+    assert.equal(meantFor(got.name, on, before, true), 'another')
   })
 }

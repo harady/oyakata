@@ -41,6 +41,7 @@ import { firstRunSeen, isFirstRun } from '../firstRun'
 import { firstSessionAgent } from '../agentPresence'
 import { freeMemory } from '../freeMemory'
 import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
+import { waitedFor } from '../waitedForMachine'
 import { watchGrokConversation } from '../grokWatch'
 import { restartHostFromApp } from '../hostRestart'
 import { registerHtmlPreview } from '../htmlPreview'
@@ -367,11 +368,14 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('working:atStart', () => cutOffNow())
   ipcMain.handle('go-on:waits', (_e, sessionId: unknown): boolean => typeof sessionId === 'string' && waitsToGoOn(sessionId))
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
-  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean => {
+  // Never for one that now runs on another machine than the one it was cut off on: it waits no longer.
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean | 'never' => {
     if (typeof sessionId !== 'string') return false
-    const given = goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined)
-    noteGoOnTurn(sessionId, given)
-    return given
+    const waiting = typeof since === 'number' ? since : undefined
+    const on = waitedFor(sessionId, waiting ?? Date.now())
+    const given = on === 'this' && goOnTurn(sessionId, shown === true, Date.now(), waiting)
+    noteGoOnTurn(sessionId, given || on === 'another')
+    return on === 'another' ? 'never' : given
   })
   // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
   ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>
