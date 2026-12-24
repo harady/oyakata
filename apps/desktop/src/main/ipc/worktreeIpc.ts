@@ -4,6 +4,7 @@ import { dirname, isAbsolute, normalize } from 'node:path'
 import { archivedWorktreesToRemove, cleanupDays, isFolderIn, machineKey, parsePlace, parseState, repositoryPreference, withWorktreesMadeWith, worktreeOptions, worktreesToDelete, worktreeToDelete, type OtherWorktree } from '@oyakata/core'
 import { appState, savedSettings } from '../appState'
 import type { ArchivedWorktreesApart } from '../../shared/api'
+import { placesTold } from '../../shared/placesTold'
 import { archiveCommandOf, runArchiveCommand, stopArchiveCommand } from '../archiveCommand'
 import { realChosenPlace } from '../drivePath'
 import { isFar } from '../farFiles'
@@ -113,8 +114,9 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     // the same folder under a different name (for instance the system temporary folder).
     const folders = new Set(state.sessions.flatMap((s) => s.worktree ? [s.cwd, s.worktree.path] : [s.cwd]))
     for (const tree of due) folders.add(tree.root)
-    const physical = new Map(await Promise.all([...folders].filter(isLocalPath).map(async (path) =>
-      [path, await realChosenPlace(path).catch(() => null)] as const)))
+    const asked = [...folders]
+    const placeOf = placesTold(asked, await tellPlaces(onlyLocal(asked)))
+    const physical = new Map(asked.map((folder) => [folder, placeOf(folder)]))
     const sessions = state.sessions.map((s) => ({
       ...s, cwd: physical.get(s.cwd) ?? s.cwd,
       worktree: s.worktree && { ...s.worktree, path: physical.get(s.worktree.path) ?? s.worktree.path },
@@ -130,7 +132,9 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
           ptys.has(sessionId) || starting.has(sessionId) || ending.has(sessionId) || foundTerminal(sessionId) || !worktreeToDelete(sessions, session)) return []
       if (!matchesCheckoutLocation(root, path, realRoot, realPath)) return []
       const others = worktreesToDelete(sessions, session).slice(0, -1).filter((other) => sessionWorktree(other.root, other.path, other.branch))
-      return [{ id: sessionId, title: session.title, root: realRoot, path: realPath, savedPath: path, branch, others, elsewhere: sessions.filter((s) => s.id !== sessionId).map((s) => s.cwd) }]
+      // Another session may work in it by another name of the folder: it stays, and the report says so.
+      const unsure = state.sessions.some((s) => s.id !== sessionId && [s.cwd, s.worktree?.path].some((folder) => folder && physical.get(folder) === null))
+      return [{ unsure, id: sessionId, title: session.title, root: realRoot, path: realPath, savedPath: path, branch, others, elsewhere: sessions.filter((s) => s.id !== sessionId).map((s) => s.cwd) }]
     })
   }
   /** The worktrees made with one, in its project's other repositories, as they are on the disk; null when one cannot be told. */
@@ -149,6 +153,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
   }
   /** Whether a worktree can go, with those made with it: what is in any of them keeps them all. */
   const checkWithOthers = async (tree: Awaited<ReturnType<typeof cleanupCandidates>>[number]) => {
+    if (tree.unsure) return { reason: 'other' as const }
     const found = await checkArchivedWorktree(tree)
     if (!('head' in found)) return found
     const others = await othersOnDisk(tree)
@@ -210,6 +215,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     if (typeof id !== 'string' || typeof head !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head)) return false
     const days = cleanupDays(daysAsked)
     const tree = (await cleanupCandidates(days)).find((candidate) => candidate.id === id)
+    if (tree?.unsure) return false
     if (!tree) {
       const found = () => farCleanupCandidates(days).find((candidate) => candidate.id === id)
       const far = found()?.tree
@@ -224,7 +230,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
       return done.removed
     }
     const stillEligible = async () => (await cleanupCandidates(days, true)).some((candidate) =>
-      candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.savedPath === tree.savedPath && candidate.branch === tree.branch,
+      !candidate.unsure && candidate.id === id && candidate.root === tree.root && candidate.path === tree.path && candidate.savedPath === tree.savedPath && candidate.branch === tree.branch,
     )
     // Those made with it first: while its own is there, the session is still offered.
     if (tree.others.length) {
