@@ -1,7 +1,8 @@
 // Sessions cut off mid-turn are asked to go on one at a time, a while apart, so some still wait when
 // the app goes away again soon after, as for an update installed just after the computer restarted.
 // They are asked once the app is back: those that ran on in the session host meanwhile, and those
-// that have to be resumed. The one asked before is not asked again.
+// that have to be resumed. The one asked before is not asked again. One with a message on its way as it
+// comes back gets that message, not the words to go on in its place; one at rest is never kept as waiting.
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -29,6 +30,8 @@ for (const runsOn of [true, false]) {
     session('shown', '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'),
     session('terminal', '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f'),
     session('chat', '5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a', { view: 'chat', chatOnly: true }),
+    // Given a message as the app comes back the second time.
+    session('told', '2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e'),
     // At rest when the app went away.
     session('resting', '7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918'),
   ]
@@ -72,13 +75,13 @@ if (kind === 'claude' && !args.includes('auth')) {
     version: 2, chosenPermissions: true, activeWorkbenchId: 'wb-front',
     workbenches: [
       { id: 'wb-front', name: 'Front', layout: pane('shown') },
-      { id: 'wb-behind', name: 'Behind', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1], children: [pane('terminal'), pane('chat'), pane('resting')] } },
+      { id: 'wb-behind', name: 'Behind', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1, 1], children: [pane('terminal'), pane('chat'), pane('told'), pane('resting')] } },
     ],
     sessions: sessions.map((s, i) => ({ ...s, createdAt: i + 1 })),
     settings: { shell: "node '" + script + "' shell", commands: { claude: `node "${script}" claude` } },
   }))
   const cutOff = join(userData, 'working-sessions.json')
-  writeFileSync(cutOff, JSON.stringify(['shown', 'terminal', 'chat']))
+  writeFileSync(cutOff, JSON.stringify(['shown', 'terminal', 'chat', 'told']))
   const lines = (id, file) => (existsSync(join(userData, id, file)) ? readFileSync(join(userData, id, file), 'utf8').trim().split('\n') : [])
   const asked = (id) => lines(id, 'submitted').filter((line) => line.includes('Please continue')).length
   const start = async (keep) => {
@@ -94,24 +97,37 @@ if (kind === 'claude' && !args.includes('auth')) {
   let app = await start(runsOn)
   try {
     assert(await until(() => asked('shown') === 1, 60_000), `the one shown should be asked first: ${sessions.map(({ id }) => `${id} ${lines(id, 'runs').length} ${lines(id, 'submitted').join('|')}`).join(', ')}; ${readFileSync(cutOff, 'utf8')}; ${(await app.windows()[0].locator('.pane').first().innerText()).slice(0, 400)}`)
-    assert(await until(() => ['terminal', 'chat', 'resting'].every((id) => lines(id, 'runs').length === 1)), 'the others should have started')
+    assert(await until(() => ['terminal', 'chat', 'told', 'resting'].every((id) => lines(id, 'runs').length === 1)), 'the others should have started')
     // Both wait for their turn, and are kept as waiting for it.
     const waits = () => JSON.parse(readFileSync(cutOff, 'utf8')).map((one) => one.waits).filter(Boolean).sort().join()
-    if (runsOn) assert(await until(() => waits() === 'chat,terminal'), `both should be kept as waiting: ${readFileSync(cutOff, 'utf8')}`)
-    assert.equal(asked('terminal') + asked('chat'), 0, 'neither should have been asked yet')
+    if (runsOn) assert(await until(() => waits() === 'chat,terminal,told'), `they should be kept as waiting: ${readFileSync(cutOff, 'utf8')}`)
+    assert.equal(asked('terminal') + asked('chat') + asked('told'), 0, 'none of them should have been asked yet')
+    // One that was not cut off asks for the same turns (a chat waiting for its usage limit does): it is not kept as cut off.
+    assert.equal(await app.windows()[0].evaluate(() => window.oyakata.goOnTurn('resting', false)), false)
+    assert(!readFileSync(cutOff, 'utf8').includes('resting'), 'one not cut off should not be kept as waiting')
   } finally {
     await closeApp(app, 'first', 30_000, { leaves: runsOn })
   }
 
+  // No room to start or ask any: the message is there before its session's turn comes.
+  writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 1 }))
   app = await start(false)
   try {
+    await app.evaluate(({ ipcMain, BrowserWindow }, task) => {
+      const starts = [{ n: 9001, task }]
+      ipcMain.removeHandler('scheduled:starts')
+      ipcMain.handle('scheduled:starts', () => starts.splice(0))
+      for (const win of BrowserWindow.getAllWindows()) win.webContents.send('scheduled:waiting')
+    }, { id: 'task', name: 'Task', vendor: 'claude', cwd: join(userData, 'told'), prompt: 'Water the plants', continueSessionId: 'told' })
+    assert(await until(() => lines('told', 'submitted').some((line) => line.includes('Water the plants')), 60_000), `the message on its way should have come (sessions ran on: ${runsOn}): ${lines('told', 'submitted').join('|')}`)
+    writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
     assert(await until(() => asked('terminal') + asked('chat') === 1), `one that waited should be asked once the app is back (sessions ran on: ${runsOn})`)
     await advanceMainTime(app, GAP_MS)
     assert(await until(() => asked('terminal') === 1 && asked('chat') === 1), `the other should be asked after it (${asked('terminal')} ${asked('chat')}, sessions ran on: ${runsOn})`)
     // Time enough for one asked wrongly to show.
     await advanceMainTime(app, GAP_MS)
     await new Promise((done) => setTimeout(done, 3000))
-    assert.deepEqual(sessions.map(({ id }) => asked(id)), [1, 1, 1, 0], 'each cut off is asked once, the one at rest never')
+    assert.deepEqual(sessions.map(({ id }) => asked(id)), [1, 1, 1, 0, 0], 'each cut off is asked once, but for the one with a message; the one at rest never')
     assert.equal(lines('terminal', 'runs').length, runsOn ? 1 : 2, 'one that ran on is not started again')
     assert(!/terminal|chat/.test(JSON.stringify(JSON.parse(readFileSync(cutOff, 'utf8')).filter((one) => one.waits))), 'none is kept as waiting any more')
     console.log(`PASS those still waiting are asked after another restart (${runsOn ? 'they ran on in the session host' : 'they were resumed'})`)

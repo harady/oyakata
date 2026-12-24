@@ -289,10 +289,16 @@ function cutOffSessions(): Map<string, boolean> {
 export const cutOffNow = (): string[] => [...cutOffSessions().keys()]
 /** Whether a session that runs already waits to be asked to go on. */
 export const waitsToGoOn = (sessionId: string): boolean => cutOffSessions().get(sessionId) === true
-/** A session asked for its turn to be asked to go on: it waits on, or was given it. */
+/**
+ * A session asked for its turn to be asked to go on: it waits on, or was given it. Only one cut off
+ * is kept: a chat waiting for its usage limit asks for the same turns (its choice is saved with the
+ * session), and one that got to work without it may still ask.
+ */
 export function noteGoOnTurn(sessionId: string, given: boolean): void {
-  if (given ? !cutOffSessions().delete(sessionId) : waitsToGoOn(sessionId)) return
-  if (!given) cutOffSessions().set(sessionId, true)
+  const waits = cutOffSessions().get(sessionId)
+  if (waits === undefined || (waits && !given)) return
+  if (given) cutOffSessions().delete(sessionId)
+  else cutOffSessions().set(sessionId, true)
   saveWorking()
 }
 /** A session found running in the session host as the app came back: it was not cut off. */
