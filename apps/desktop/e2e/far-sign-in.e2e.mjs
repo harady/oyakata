@@ -68,6 +68,8 @@ try {
   // The machine.
   run('sudo', '-n', 'ip', 'netns', 'add', NET)
   run('sudo', '-n', 'ip', 'link', 'add', 'oyakata0', 'type', 'veth', 'peer', 'name', 'oyakata1', 'netns', NET)
+  // It would get an address a moment later, and what the app fetches just then fails as the network changes.
+  run('sudo', '-n', 'sysctl', '-qw', 'net.ipv6.conf.oyakata0.disable_ipv6=1')
   run('sudo', '-n', 'ip', 'addr', 'add', `${HERE}/24`, 'dev', 'oyakata0')
   run('sudo', '-n', 'ip', 'link', 'set', 'oyakata0', 'up')
   const inside = (...args) => run('sudo', '-n', 'ip', 'netns', 'exec', NET, ...args)
@@ -87,6 +89,7 @@ try {
   writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nexec /usr/bin/ssh -F '${join(keys, 'config')}' "$@"\n`)
   chmodSync(join(bin, 'ssh'), 0o755)
   for (const name of ['.profile', '.bash_profile', '.zprofile', '.bashrc', '.zshrc']) writeFileSync(join(own, name), `PATH='${bin}':$PATH\n`)
+  await new Promise((r) => setTimeout(r, 3_000))
   check('the machine has ports of its own', run(join(bin, 'ssh'), 'dev-box', 'ip -o addr').includes(THERE))
 
   // The page to sign in at, which sends the browser back to where the link says.
@@ -131,7 +134,7 @@ const server = require('node:http').createServer((req, res) => {
   /** Runs the command there, and opens the page it names. */
   const signIn = async (name) => {
     await toTerminal()
-    await window.keyboard.type(`'${process.execPath}' ~/sign-in.js ${name}`)
+    await window.keyboard.type(`'${process.execPath}' '${join(home, 'sign-in.js')}' ${name}`)
     await window.keyboard.press('Enter')
     const line = window.locator('.pane .xterm-rows > div', { hasText: new RegExp(`OPEN http.*state=${name}`) }).last()
     if (!(await until(async () => (await line.count()) > 0))) throw new Error(`no link: ${await state()}`)
