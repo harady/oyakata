@@ -47,16 +47,21 @@
 .phone-checks > .phone-new { margin: 6px 16px; }
 .phone-unpushed { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .phone-push-next { margin: 0 16px; }
-.phone-push { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-.phone-files.phone-push .phone-note { padding: 0; font-size: 14px; }
-.phone-push dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14px; }
-.phone-push dt { color: var(--muted); }
-.phone-push dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-.phone-push ul { border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
-.phone-push li { display: flex; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
-.phone-push li:first-child { border-top: 0; }
-.phone-push li code { color: var(--muted); }
-.phone-push li span { min-width: 0; overflow-wrap: anywhere; }
+.phone-to-push { padding: 16px; display: flex; flex-direction: column; gap: 12px; color: var(--ink); font-size: 14px; }
+.phone-to-push > p { margin: 0; line-height: 1.5; overflow-wrap: anywhere; }
+.phone-files.phone-to-push > .phone-note { padding: 0; }
+.phone-to-push > .phone-push-stop { padding-left: 10px; border-left: 3px solid var(--ask); }
+.phone-push-stop b { display: block; }
+.phone-to-push dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; }
+.phone-to-push dt { color: var(--muted); }
+.phone-to-push dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.phone-to-push ul { border: 1px solid var(--line); border-radius: 8px; }
+.phone-to-push li { display: flex; align-items: baseline; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.phone-to-push li:first-child { border-top: 0; }
+.phone-to-push li code { color: var(--muted); }
+.phone-to-push li span { min-width: 0; overflow-wrap: anywhere; }
+.phone-to-push > .phone-new { padding: 11px 12px; border-radius: 10px; font-size: 14px; }
+.phone-to-push > .phone-push-go { border-color: var(--ink); background: var(--ink); color: var(--panel); font-weight: 600; }
 .phone-pr-words { padding: 4px 16px 8px; font-size: 14px; }
 .phone-pr-words ul { margin: 0; padding: 0; list-style: none; }
 .phone-pr-words li { display: block; min-height: 0; padding: 6px 0; border-top: 1px solid var(--line); }

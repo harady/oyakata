@@ -200,6 +200,34 @@ try {
   await shot('phone-push-5-default.png')
   await sheet.getByRole('button', { name: 'Cancel' }).click()
   check('cancelled, nothing went', (await until(async () => (await sheet.count()) === 0)) && there('main') !== head())
+
+  // The same in Japanese, whose words are longer on a narrow screen.
+  await page.evaluate(() => window.oyakata.setLanguage('ja'))
+  git('switch', '-q', 'feature/next-run')
+  commit('ja-1.txt', '次に動く時刻を一覧に出す')
+  commit('ja-2.txt', '時刻の並びを直す')
+  writeFileSync(join(repo, 'list.txt'), 'Not committed\n')
+  const inJapanese = async () => {
+    await phone.reload()
+    await phone.locator('.phone-session', { hasText: 'Repo work' }).click()
+    await phone.locator('.phone-changes').click()
+    await phone.getByRole('button', { name: 'プッシュ…' }).click()
+    return phone.getByRole('dialog', { name: 'プッシュ', exact: true })
+  }
+  let ja = await inJapanese()
+  const jaSays = (words) => until(async () => (await ja.innerText()).includes(words))
+  check('in Japanese it says what goes, and what is not committed and stays', (await jaSays('2 件のコミットをプッシュ')) && (await jaSays('コミットしていない変更 1 件は送りません。')), await ja.innerText().catch(() => 'none'))
+  await shot('phone-push-6-ja-look.png')
+  await phone.route('**/api/git-push', (route) => (route.request().method() === 'POST' ? route.abort() : route.continue()))
+  await ja.getByRole('button', { name: '2 件のコミットをプッシュ' }).click()
+  check('and that it does not know', await jaSays('プッシュできたか分かりません。'))
+  await shot('phone-push-7-ja-unknown.png')
+  await phone.unroute('**/api/git-push')
+  git('checkout', '-q', '--', 'list.txt')
+  git('switch', '-q', 'main')
+  ja = await inJapanese()
+  check('and that main is the default branch', await jaSays('main はデフォルトのブランチです。'), await ja.innerText().catch(() => 'none'))
+  await shot('phone-push-8-ja-default.png')
 } finally {
   await app.close().catch(() => {})
 }

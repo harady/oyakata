@@ -8,13 +8,15 @@ import { t } from '../i18n'
 import { phonePushArrived, phonePushOf, pushPhoneCommits } from './bridge'
 import { Over } from './phoneOver'
 
-const WHY: Record<MobilePushWhy, string> = {
-  changed: 'The branch or its commits changed after you looked. Nothing was sent.',
-  diverged: 'Origin has other commits. Nothing was sent. Bring them in on the computer, then push.',
-  secret: 'A file in these commits looks like a secret or a key. Push on the computer.',
-  many: 'There are more commits than a phone can look through. Push them on the computer.',
-  busy: 'A Git operation is already running here.',
-  git: 'Git could not push. See the computer for details.',
+/** What is the matter, and what to do about it. */
+const WHY: Record<MobilePushWhy | 'unknown', [string, string?]> = {
+  changed: ['The branch or its commits changed after you looked.', 'Nothing was sent.'],
+  diverged: ['Origin has other commits.', 'Nothing was sent. Bring them in on the computer, then push.'],
+  secret: ['A file in these commits looks like a secret or a key.', 'Push on the computer.'],
+  many: ['There are more commits than a phone can look through.', 'Push on the computer.'],
+  busy: ['A Git operation is already running here.'],
+  git: ['Git could not push.', 'See the computer for details.'],
+  unknown: ['It is not known whether the push arrived.', 'No answer came from the computer.'],
 }
 
 type Step = 'reading' | 'unread' | 'look' | 'sending' | 'unknown' | 'asking' | 'sent' | MobilePushWhy
@@ -62,11 +64,12 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
 
   const n = push?.commits.length ?? 0
   const looking = step === 'look' || step === 'sending'
-  const why = step in WHY ? WHY[step as MobilePushWhy] : undefined
+  const unsure = step === 'unknown' || step === 'asking'
+  const why = unsure ? WHY.unknown : step in WHY ? WHY[step as MobilePushWhy] : undefined
   const back = (words: string) => <button type="button" className="phone-new" onClick={() => history.back()}>{words}</button>
   return (
     <Over title={t('Push')} detail={props.title}>
-      <div className="phone-files phone-push">
+      <div className="phone-files phone-to-push">
         {push && (
           <dl>
             <dt>{t('Goes to')}</dt>
@@ -82,24 +85,21 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
         )}
         {missing && step === 'look' && <p className="phone-note" role="status">{t('The commits did not reach origin. You can push them again.')}</p>}
         {looking && props.uncommitted > 0 && <p className="phone-note">{t(props.uncommitted === 1 ? '1 file that is not committed is not sent.' : '{n} files that are not committed are not sent.', { n: props.uncommitted })}</p>}
-        {push?.isDefault && looking && <p className="phone-note">{t('{branch} is the default branch. This goes straight in, without a pull request.', { branch: push.branch })}</p>}
+        {push?.isDefault && looking && <p className="phone-push-stop">{t('{branch} is the default branch. This goes straight in, without a pull request.', { branch: push.branch })}</p>}
         {step === 'reading' && <p className="phone-note" role="status">{t('Loading…')}</p>}
         {step === 'unread' && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
-        {(step === 'unknown' || step === 'asking') && <p className="phone-note" role="status">{t('It is not known whether the push arrived.')}<br />{t('No answer came from the computer.')}</p>}
-        {step === 'sent' && <p className="phone-note" role="status">✓ {t(n === 1 ? 'Pushed 1 commit.' : 'Pushed {n} commits.', { n })}</p>}
-        {why && <p className="phone-note" role="status">{t(why)}</p>}
-        <div className="phone-commit-buttons">
-          {looking && (
-            <button type="button" className="phone-new" disabled={step === 'sending'} onClick={() => void send()}>
-              {step === 'sending' ? t('Pushing…') : push?.isDefault
-                ? t(n === 1 ? 'Push 1 commit to {branch}' : 'Push {n} commits to {branch}', { n, branch: push.branch })
-                : t(n === 1 ? 'Push 1 commit' : 'Push {n} commits', { n })}
-            </button>
-          )}
-          {(step === 'changed' || step === 'unread' || step === 'busy') && <button type="button" className="phone-new" onClick={() => void read()}>{t('Read it again')}</button>}
-          {(step === 'unknown' || step === 'asking') && <button type="button" className="phone-new" disabled={step === 'asking'} onClick={() => void askOrigin()}>{step === 'asking' ? t('Checking…') : t('Check whether it arrived')}</button>}
-          {looking || step === 'changed' ? back(t('Cancel')) : step !== 'reading' && back(t('Back to changes'))}
-        </div>
+        {step === 'sent' && <p role="status">✓ {t(n === 1 ? 'Pushed 1 commit.' : 'Pushed {n} commits.', { n })}</p>}
+        {why && <p className="phone-push-stop" role="status"><b>{t(why[0])}</b> {why[1] && t(why[1])}</p>}
+        {looking && (
+          <button type="button" className="phone-new phone-push-go" disabled={step === 'sending'} onClick={() => void send()}>
+            {step === 'sending' ? t('Pushing…') : push?.isDefault
+              ? t(n === 1 ? 'Push 1 commit to {branch}' : 'Push {n} commits to {branch}', { n, branch: push.branch })
+              : t(n === 1 ? 'Push 1 commit' : 'Push {n} commits', { n })}
+          </button>
+        )}
+        {(step === 'changed' || step === 'unread' || step === 'busy') && <button type="button" className="phone-new phone-push-go" onClick={() => void read()}>{t('Read it again')}</button>}
+        {unsure && <button type="button" className="phone-new phone-push-go" disabled={step === 'asking'} onClick={() => void askOrigin()}>{step === 'asking' ? t('Checking…') : t('Check whether it arrived')}</button>}
+        {looking || step === 'changed' ? back(t('Cancel')) : step !== 'reading' && back(t('Back to changes'))}
       </div>
     </Over>
   )
