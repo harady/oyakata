@@ -243,6 +243,17 @@ try {
   await whole('with one of two lines')
   await reach()
   check('with nothing said meanwhile, it goes by itself', await until(async () => typed('ほかの画面とそろえて') === 1))
+  // The conversation never shows this one.
+  const maybeLost = phone.locator('.chat-sent-card.lost')
+  check('one the conversation does not show is said not to have arrived, perhaps', await until(async () => (await maybeLost.count()) === 1, 30_000))
+  const fits = await maybeLost.evaluate((card) => {
+    const text = card.querySelector('.chat-sent-text')
+    return { cut: text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight + 1, buttons: [...card.querySelectorAll('button')].map((b) => Math.round(b.getBoundingClientRect().height)) }
+  })
+  check('all of it can be read, with buttons high enough to press', !fits.cut && fits.buttons.length === 2 && fits.buttons.every((h) => h >= 36), JSON.stringify(fits))
+  await shot('mobile-messages-wait-7-maybe-lost-ja.png')
+  await maybeLost.getByRole('button', { name: '閉じる' }).click()
+  check('and it can be closed', await until(async () => (await maybeLost.count()) === 0))
 
   language = 'en'
   await leave()
