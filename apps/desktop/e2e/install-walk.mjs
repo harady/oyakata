@@ -4,7 +4,7 @@
 //   APP_KIND=installed (CHECK_ROOT/setup.exe on Windows, else APP_EXE) or source (APP_DIR, built)
 //   WAY=found (the app finds it) or set-command (the program's place is set in Settings → Agents)
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, openSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -44,7 +44,8 @@ let count = 0
 async function visit(label, use) {
   log(`\n=== ${label}`)
   const port = 9300 + ++count
-  const app = spawnHidden(exe, [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1', '--lang=en-US', ...base], { env: { ...env, OYAKATA_USER_DATA: join(root, 'data') }, cwd: home, stdio: 'ignore' })
+  const app = spawnHidden(exe, [`--remote-debugging-port=${port}`, '--remote-debugging-address=127.0.0.1', '--lang=en-US', ...base], { env: { ...env, OYAKATA_USER_DATA: join(root, 'data') }, cwd: home, stdio: ['ignore', openSync(join(shots, `${label}-app.log`), 'a'), openSync(join(shots, `${label}-app.log`), 'a')] })
+  app.on('exit', (code, signal) => log(`(the app of ${label} ended: ${code ?? signal})`))
   let browser, page
   try {
     browser = await until(() => chromium.connectOverCDP(`http://127.0.0.1:${port}`), 60)
@@ -98,10 +99,13 @@ async function visit(label, use) {
     await page?.screenshot({ path: join(shots, `${label}-stopped.png`) }).catch(() => {})
   } finally {
     await page?.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
-    await until(() => app.exitCode !== null, 15)
+    const ended = () => app.exitCode !== null || app.signalCode !== null
+    await until(ended, 20)
     await browser?.close().catch(() => {})
-    if (app.exitCode === null) app.kill()
-    await wait(2000)
+    if (!ended()) { log(`NOTE ${label}: it did not end by itself in 20 seconds`); app.kill(); if (!await until(ended, 20)) app.kill('SIGKILL') }
+    await wait(3000)
+    if (!windows) log(spawnSyncHidden('/bin/ps', ['-axo', 'pid,ppid,etime,args'], { encoding: 'utf8' }).stdout.split('\n').filter((l) => /oyakata/i.test(l) && !/install-walk|runner\/work\/oyakata\/oyakata\/\.git/.test(l)).map((l) => 'LEFT ' + l.slice(0, 220)).join('\n'))
+    log(readFileSync(join(shots, `${label}-app.log`), 'utf8').slice(-2500))
   }
 }
 
