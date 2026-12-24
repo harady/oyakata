@@ -79,11 +79,6 @@ export function askAnswerKeys(questions: readonly AskQuestion[], selections: rea
   return steps
 }
 
-/** Whether every question has an answer, so the chat's Submit can be pressed. */
-export function askAnswered(questions: readonly AskQuestion[], selections: readonly AskSelection[]): boolean {
-  return questions.every((_, i) => (selections[i]?.indices.length ?? 0) > 0 || Boolean(selections[i]?.other?.trim()))
-}
-
 /**
  * The numbered choices a selector shows at the bottom of the terminal, such
  * as the plan approval's "1. Yes, and use auto mode". Read from the last

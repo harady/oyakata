@@ -14,10 +14,7 @@
 //   - the context used goes to the chips.
 
 import { randomBytes } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
-import { extname } from 'node:path'
 import {
-  CHAT_IMAGE_MAX_BYTES,
   JsonLineSplitter,
   NEW_ACP_CHAT,
   acpApproval,
@@ -63,6 +60,7 @@ import {
   type VendorId,
 } from '@oyakata/core'
 import { holdStreamApproval, releaseSession } from './approvals.ts'
+import { pictureData } from './attachedPicture.ts'
 import { acpImageAddresses } from './chatImages.ts'
 import { rememberAgentDefaults } from './agentOwnDefaults.ts'
 import type { Terminal } from './sessionHost.ts'
@@ -141,7 +139,6 @@ const OPEN_MS = Number(process.env.OYAKATA_ACP_OPEN_MS) > 0 ? Number(process.env
 
 /** Chunks come many a second; the page's chat is told at most this often. */
 const CHAT_FLUSH_MS = 150
-const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 
 /**
  * A tool's images as addresses of the app (see chatImages.ts), so the chat never holds their data:
@@ -527,20 +524,9 @@ export async function acpAskAside(command: string, among: (sessionId: string) =>
   return null
 }
 
-function imageData(path: string): string | null {
-  const type = IMAGE_TYPES[extname(path).toLowerCase()]
-  if (!type) return null
-  try {
-    if (statSync(path).size > CHAT_IMAGE_MAX_BYTES) return null
-    return `data:${type};base64,${readFileSync(path).toString('base64')}`
-  } catch {
-    return null
-  }
-}
-
 /** What a message from the chat is sent as: other files, and images an agent will not take, are named at its top. */
 function promptFrom(s: AcpSession, text: string, attachments: readonly ChatAttachment[]): { text: string; images: string[] } {
-  const pictures = attachments.map((a) => (a.image && s.images !== false ? imageData(a.path) : null))
+  const pictures = attachments.map((a) => (a.image && s.images !== false ? pictureData(a.path) : null))
   const named = attachments.filter((_, i) => pictures[i] === null).map((a) => a.path)
   return { text: chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? '', images: pictures.filter((x): x is string => x !== null) }
 }

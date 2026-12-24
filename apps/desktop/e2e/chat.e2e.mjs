@@ -521,12 +521,23 @@ const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'
 // Copying in a test run stays inside the app; this reads it (the computer's clipboard is never touched).
 const copiedText = () => app.evaluate(() => globalThis.oyakataTestClipboard ?? '')
 
-const launch = (extra = {}) =>
-  electron.launch({
+const launch = async (extra = {}) => {
+  const app = await electron.launch({
     executablePath: electronPath,
     args: [appDir],
     env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', CLAUDE_CONFIG_DIR: claudeConfig, OYAKATA_E2E_HISTORY: template, ...extra },
   })
+  // Once it is drawn: a page still loading would go back to its own size.
+  await (await app.firstWindow()).locator('.sidebar').waitFor({ timeout: 40_000 })
+  // Only the rows near the view are drawn, and a window is no higher than its screen: on a low one (a
+  // Mac test machine's) the page is drawn smaller, so what is looked for is near too.
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0]
+    const height = window.getContentSize()[1]
+    if (height < 800) window.webContents.setZoomFactor(height / 860)
+  })
+  return app
+}
 // The app is started again near the end, to check what happens to a turn cut off by a restart.
 let app = await launch()
 let page = await app.firstWindow()
@@ -871,7 +882,7 @@ try {
   const sendNow = chat.locator('.chat-sent-card').getByRole('button', { name: 'Steer', exact: true })
   check('a queued message offers to send it while the agent works', await sendNow.waitFor({ timeout: 5_000 }).then(() => true, () => false))
   check('the composer distinguishes queuing on Enter from adding to the turn with the shortcut',
-    /^Queue \(Enter\) · Steer \((Ctrl|Cmd)\+Enter\)$/.test(await box.getAttribute('title')))
+    /^Queue \(Enter\) · Steer \((Ctrl\+|⌘)Enter\)$/.test(await box.getAttribute('title')))
   // The same copy button as under a reply, which shows it was pressed.
   const copyQueued = chat.locator('.chat-sent-card').getByRole('button', { name: 'Copy message' })
   await copyQueued.click()
@@ -1512,12 +1523,13 @@ try {
   await chat.getByRole('button', { name: `Remove ${attachedName}` }).click()
   await scrollUpUntilDrawn('.code-block', 'docs/requirements.md')
   check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
-  // Links the agent writes: to a file by its drive path (opened), a program (only shown in its
-  // folder), a web page (a web link still), and another computer's share (never looked at).
+  // Links the agent writes: to a text file outside the folder by its drive path (read in a tab),
+  // a program (only shown in its folder), a web page (a web link still), and another computer's share (never looked at).
   const notes = join(userData, 'notes.md').replace(/\\/g, '/')
   const toolFile = join(userData, 'tool.cmd')
   writeFileSync(notes, '# Notes\n')
-  writeFileSync(toolFile, 'echo hi\r\n')
+  // Not text, so that it is none to read in a tab.
+  writeFileSync(toolFile, 'echo hi\r\n\0')
   // A loopback URL on a browser-blocked port lets the check open the tab without contacting a site.
   const previewUrl = 'http://127.0.0.1:1/guide.md'
   await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md), [the guide](${previewUrl}) and [a share](//host/share/a.md)`)
@@ -1529,8 +1541,11 @@ try {
   check('a link to a file by its drive path, and a program’s path, can be clicked', fileLinks.length === 2 && fileLinks[0] === 'the notes', fileLinks.join(' | '))
   check('a web link stays a web link', (await linksReply.locator('a[href="https://example.com/a.md"]').count()) === 1)
   check('another computer’s share is not offered', (await linksReply.locator('.file-link', { hasText: 'a share' }).count()) === 0)
-  const openedNotes = await openedBy(() => linksReply.locator('.file-link').first().click())
-  check('the notes open', openedNotes?.how === 'opened' && /notes\.md$/.test(openedNotes.path), JSON.stringify(openedNotes))
+  await linksReply.locator('.file-link').first().click()
+  const notesTab = page.locator('.pane .tab.file-tab', { hasText: 'notes.md' })
+  check('the notes open in a tab, to read only', await page.locator('.pane-head').getByText('Read-only', { exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  await notesTab.locator('.tab-x').click()
+  await linksReply.waitFor({ timeout: 10_000 })
   const openedTool = await openedBy(() => linksReply.locator('.file-link').nth(1).click())
   check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
 
@@ -2468,10 +2483,13 @@ try {
   const clearBubble = await page.locator('.chat .chat-list .chat-user', { hasText: '/clear' }).boundingBox()
   check('the line saying so is under the /clear', !!clearedBox && !!clearBubble && clearedBox.y >= clearBubble.y + clearBubble.height - 1, JSON.stringify({ clearedBox, clearBubble }))
   await shot('chat-cleared.png')
+  check('and it is saved as cleared', await soon(() => !!saved().sessions[0].clearedAt, 10_000))
   // /resume back to it: the conversation is shown again, not left empty.
   await clearBox.fill('resume the cleared one')
   await clearBox.press('Enter')
   check('/resume after /clear brings the conversation back', await page.waitForFunction(() => document.querySelectorAll('.chat .chat-list .md').length > 0 && ![...document.querySelectorAll('.chat .chat-list .chat-compaction')].some((e) => e.textContent.startsWith('Context cleared')), null, { timeout: 10_000 }).then(() => true, () => false), await clearedShown())
+  // Shown a moment before it is saved: closed in between, the app would start a new conversation next.
+  check('and it is saved as the conversation to resume', await soon(() => !saved().sessions[0].clearedAt, 10_000))
   await app.close()
   const unhookedFrom = renames().length
   app = await launch({ OYAKATA_STATUS_SOURCE: 'activity' })

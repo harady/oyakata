@@ -20,7 +20,46 @@ const QUOTE = 34
 const NEWLINE = 10
 const RETURN = 13
 
-/** The rows of a CSV (delimiter ",") or TSV ("\t") text, each cell with where it is. */
+/** What may separate the cells of a .csv file. Where a comma is the decimal mark, spreadsheets write ";". */
+const SEPARATORS = [',', ';', '\t']
+/** Lines with something in them looked at to tell which it is. */
+const LINES_LOOKED_AT = 10
+
+/**
+ * What separates the cells of a .csv file: the one that gives its first lines the same number of
+ * cells, more than one. `usual` when it does, or when none does. Those inside quotes are not counted.
+ */
+export function csvSeparator(text: string, usual = ','): string {
+  const lines: number[][] = []
+  let counts = SEPARATORS.map(() => 0)
+  let empty = true
+  let quoted = false
+  // Where a cell may start, and so a quote opens one.
+  let starts = true
+  for (let i = text.charCodeAt(0) === 0xfeff ? 1 : 0; i <= text.length && lines.length < LINES_LOOKED_AT; i++) {
+    const c = text[i]
+    if (quoted && c !== undefined) {
+      if (c === '"') quoted = false
+      continue
+    }
+    if (c === undefined || c === '\n' || c === '\r') {
+      if (!empty) lines.push(counts)
+      counts = SEPARATORS.map(() => 0)
+      empty = starts = true
+      continue
+    }
+    empty = false
+    const which = SEPARATORS.indexOf(c)
+    if (which >= 0) counts[which]!++
+    // A doubled quote inside quotes closes them and opens them again.
+    else if (c === '"' && (starts || text[i - 1] === '"')) quoted = true
+    starts = which >= 0
+  }
+  const even = SEPARATORS.filter((_, k) => lines.length > 0 && lines[0]![k]! > 0 && lines.every((line) => line[k] === lines[0]![k]))
+  return even.includes(usual) ? usual : even[0] ?? usual
+}
+
+/** The rows of a text whose cells `delimiter` separates ("," in most CSV files, "\t" in TSV), each cell with where it is. */
 export function tableCells(text: string, delimiter: string): TableCell[][] {
   const mark = delimiter.charCodeAt(0)
   const rows: TableCell[][] = []

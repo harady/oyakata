@@ -44,6 +44,9 @@ export function isHere(place: string): boolean {
   return !HEAD.test(place.trim())
 }
 
+/** Whether a place is on a machine reached over ssh, whose connection can be held up while it counts as open. */
+export const isOverSsh = (place: string): boolean => parsePlace(place)?.machine?.kind === 'ssh'
+
 /**
  * What a place's text says: this computer and the path as it is, or another machine and the path
  * there. Null for a head this version does not know, or a machine's name or path it would not use.
@@ -81,6 +84,18 @@ export function placeText(machine: Machine | null, path: string): string {
 }
 
 /**
+ * The folder in WSL that a path as Windows writes it names (`\\wsl.localhost\Ubuntu\home\me`, or
+ * `\\wsl$\…`): the distribution, as written there, and the path in it. Null for any other path. Only
+ * the text is read: looking at such a path would start the distribution.
+ */
+export function wslFolderOf(path: string): Place & { machine: Machine } | null {
+  const match = /^[\\/]{2}(?:\?[\\/]UNC[\\/])?wsl(?:\.localhost|\$)[\\/]([^\\/]+)(.*)$/i.exec(path.trim())
+  if (!match || !usableMachineName(match[1]!)) return null
+  const place = parsePlace(placeText({ kind: 'wsl', name: match[1]! }, match[2]!.replace(/[\\/]+$/, '') || '/'))
+  return place?.machine ? { machine: place.machine, path: place.path } : null
+}
+
+/**
  * The system a place's machine runs, as Node names it: `here` for this computer. Another machine's
  * is told by its paths: a drive letter, or a network folder's two slashes, is Windows.
  */
@@ -94,6 +109,12 @@ export function machineKey(place: string): string | null {
   const parsed = parsePlace(place)
   if (!parsed) return null
   return parsed.machine ? `${parsed.machine.kind}:${parsed.machine.name}` : 'local'
+}
+
+/** Whether a place, or its key in a list of folders (see projectKey), is on the machine of this machineKey. */
+export function isOnMachine(place: string, machine: string): boolean {
+  // The key of a folder on a machine with Windows is in small letters, and a name may be typed in any.
+  return machineKey(place)?.toLowerCase() === machine.toLowerCase()
 }
 
 /**

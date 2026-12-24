@@ -195,7 +195,7 @@ try {
   // A message sent while the network is gone, though nothing says so yet.
   await page.locator('.sidebar .session', { hasText: 'Build' }).click()
   await phone.locator('.phone-session', { hasText: 'Build' }).click()
-  const box = phone.locator('.phone-chat textarea')
+  const box = phone.locator('.phone-chat .composer-box textarea')
   check('a chat opens', (await until(async () => (await phone.locator('.phone-chat .chat').innerText()).includes('Hello from the agent'))) < Infinity)
   check('and can be written to', (await until(() => box.isEnabled(), 20_000)) < Infinity)
   relay.silence(true)
@@ -205,8 +205,8 @@ try {
   // jumps against the original limit, leaving the network on real time.
   await phone.clock.fastForward(4_000)
   await phone.clock.fastForward(4_000)
-  const back = 8_000 + await until(async () => (await box.inputValue()) === 'Are you there?', 12_000)
-  check('a message that did not reach the computer is given back', back < 15_000, took(back))
+  const back = 8_000 + await until(async () => (await phone.locator('.waiting-message').innerText()).includes('Are you there?'), 12_000)
+  check('a message that did not reach the computer waits in a card', back < 15_000 && (await box.inputValue()) === '', took(back))
   check('and the chat says the connection is gone', (await until(async () => (await lost.innerText()).includes('Reconnecting'))) < Infinity)
   await shot('mobile-link-lost-1-chat.png')
   relay.silence()

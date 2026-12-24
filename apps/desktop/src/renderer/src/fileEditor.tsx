@@ -1,16 +1,19 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
-import { keysForPlatform, isProtectedFile, parsePlace, pressesShortcut } from '@oyakata/core'
+import { isHere, keysForPlatform, isProtectedFile, mayHoldSecrets, parsePlace, pressesShortcut } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { refreshChanges } from './changes'
 import { showConflicts, type ConflictsLeft, type EditorConflicts } from './editorConflicts'
 import { inlineBlame, setInlineBlame, showBlame } from './editorBlame'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
+import { addLineKeys } from './editorLineKeys'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
 import { t } from './i18n'
+import { FileNotShown, isOutsidePicture, OpenElsewhere, SvgPreview, type WhyNotShown } from './imageFile'
+import { askForText, forgetText, onTextAsked, textAsked } from './outsideFiles'
 import { chosenShortcutKeys } from './shortcutChoices'
 import { DiffView } from './chatDiff'
 import type { ChangePatch } from '../../shared/api'
@@ -31,6 +34,8 @@ function loadMonaco(): Promise<MonacoApi> {
     await import('monaco-editor/basic-languages/monaco.contribution')
     await import('monaco-editor/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess')
     await import('monaco-editor/editor/contrib/contextmenu/browser/contextmenu')
+    // Ctrl+Left and Right, and the other keys that move and delete by word (Option on a Mac).
+    await import('monaco-editor/editor/contrib/wordOperations/browser/wordOperations')
     return api
   })()
   return monaco
@@ -186,6 +191,89 @@ function EditorChanges({ path, folder }: { path: string; folder: string | null }
   </section>
 }
 
+/**
+ * A text file outside the session's folder: shown once the person asks for it (here, or by pressing
+ * its name in a chat), and to read only. It is read again as its tab is come back to.
+ */
+function OutsideFile({ path, at, tools }: { path: string; at: FileLinkPosition | null; tools: HTMLElement | null }) {
+  const [shown, setShown] = useState<{ text: string } | { why: WhyNotShown } | null>(() =>
+    mayHoldSecrets(path) ? { why: 'hidden' } : textAsked(path) === undefined ? { why: 'outside' } : null)
+  const asked = useSyncExternalStore(onTextAsked, () => textAsked(path)) !== undefined
+  const live = useRef(true)
+  const read = async () => {
+    const got = await window.oyakata.readOutsideText(path, undefined, textAsked(path)).catch(() => ({ error: 'unreadable' as const }))
+    if (!live.current) return
+    if ('text' in got) {
+      askForText(path, got.real)
+      setShown({ text: got.text })
+    } else if (got.error === 'moved') {
+      // Another file now: it is asked for anew.
+      forgetText(path)
+      setShown({ why: 'outside' })
+    } else setShown({ why: got.error })
+  }
+  useEffect(() => {
+    live.current = true
+    if (asked && !(shown && 'text' in shown)) void read()
+    return () => { live.current = false }
+    // As the tab is shown, or once its file is asked for in a chat.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked])
+  if (!shown) return <p className="changes-none">{t('Loading…')}</p>
+  if ('why' in shown) return <FileNotShown path={path} why={shown.why} onShowText={shown.why === 'outside' ? () => void read() : undefined} />
+  return <>
+    {tools && createPortal(<><span className="image-file-size">{t('Read-only')}</span><OpenElsewhere path={path} /></>, tools)}
+    <ReadOnlyText path={path} text={shown.text} at={at} />
+  </>
+}
+
+let readOnlyTexts = 0
+
+function ReadOnlyText({ path, text, at }: { path: string; text: string; at: FileLinkPosition | null }) {
+  const box = useRef<HTMLDivElement>(null)
+  const editor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
+  const place = useRef(at)
+  place.current = at
+  const go = () => {
+    const to = place.current
+    const model = editor.current?.getModel()
+    if (!to || !editor.current || !model) return
+    const position = model.validatePosition({ lineNumber: to.line, column: to.column })
+    editor.current.setPosition(position)
+    editor.current.revealPositionInCenterIfOutsideViewport(position)
+    editor.current.focus()
+  }
+  useEffect(() => {
+    let stop = () => {}
+    let live = true
+    void loadMonaco().then((api) => {
+      if (!live) return
+      // Its own model, also when two panes show the file: the name is only for its colors.
+      const model = api.editor.createModel(text, undefined, api.Uri.file(path).with({ scheme: 'read-only', query: String(++readOnlyTexts) }))
+      const made = api.editor.create(box.current!, {
+        model, theme: themeOf(), autoDetectHighContrast: false, automaticLayout: true, scrollBeyondLastLine: false, fontSize: 13,
+        renderLineHighlight: 'line', readOnly: true, domReadOnly: true, ...optionsOf(look),
+      })
+      editor.current = made
+      open.add(made)
+      made.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
+      const themeWatch = new MutationObserver(() => api.editor.setTheme(themeOf()))
+      themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-editor-theme'] })
+      go()
+      stop = () => {
+        themeWatch.disconnect()
+        editor.current = null
+        open.delete(made)
+        made.dispose()
+        model.dispose()
+      }
+    })
+    return () => { live = false; stop() }
+  }, [path, text])
+  useEffect(go, [at])
+  return <div className="file-editor-box" ref={box} />
+}
+
 export function FileEditor(props: {
   path: string
   folder: string | null
@@ -198,25 +286,28 @@ export function FileEditor(props: {
   const { path, folder } = props
   // Settings that change how an agent runs are shown to read, not to change.
   const protectedFile = isProtectedFile(path)
-  // On another machine: only what reads is done there so far.
+  // On another machine: read and saved there; what git says of its lines is not asked for there so far.
   const far = parsePlace(path)?.machine ?? null
-  const readOnly = protectedFile || !!far
+  const readOnly = protectedFile
   const { request, complete } = useContext(EditorJumpContext)
   const jump = request?.path === path && request.workbenchId === props.workbenchId && request.paneId === props.paneId ? request : null
   const activeEditor = useRef<Monaco.editor.IStandaloneCodeEditor | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const moveFocus = useRef(false)
   const markdown = /\.(?:md|markdown|mdown|mkd)$/i.test(path)
-  const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb)$/i.test(path)
-  const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb|mmd|mermaid)$/i.test(path))
+  const canPreview = /\.(?:md|markdown|mdown|mkd|mmd|mermaid|csv|tsv|ipynb|svg)$/i.test(path)
+  const svg = /\.svg$/i.test(path)
+  const [preview, setPreview] = useState(() => /\.(?:[ct]sv|ipynb|mmd|mermaid|svg)$/i.test(path))
   const [outline, setOutline] = useState(true)
   const [findRequest, setFindRequest] = useState<number | null>(null)
   const [showChanges, setShowChanges] = useState(false)
   const [blame, setBlame] = useState(inlineBlame)
   const box = useRef<HTMLDivElement>(null)
-  const [state, setState] = useState<'loading' | 'ready' | 'binary' | 'encoding' | 'large' | 'unreadable' | 'apart'>('loading')
+  const [state, setState] = useState<'loading' | 'ready' | WhyNotShown>('loading')
   const [doc, setDoc] = useState<EditorDocument | null>(null)
   const [staleResult, setStaleResult] = useState(false)
+  // Where a link names a file outside the folder: gone to once it is shown.
+  const [outsideAt, setOutsideAt] = useState<FileLinkPosition | null>(null)
   const [imageFailed, setImageFailed] = useState(false)
   useLayoutEffect(() => {
     const element = root.current
@@ -242,6 +333,7 @@ export function FileEditor(props: {
       if (match) root.current?.focus()
       complete(jump)
     }
+    if (state === 'outside' && 'position' in jump) setOutsideAt(jump.position)
     if (!doc || !editor || !model) return cannotJump()
     setPreview(false)
     setFindRequest(null)
@@ -370,7 +462,7 @@ export function FileEditor(props: {
         open.delete(editor)
         editor.dispose()
       })
-      if (markdown && !readOnly) cleanups.push(takeImages(api, editor, box.current!, path, setImageFailed))
+      if (markdown && !readOnly && !far) cleanups.push(takeImages(api, editor, box.current!, path, setImageFailed))
       const referenceKey = editor.createContextKey<boolean>('canReferenceSavedSelection', false)
       const enabled = () => !!onReference.current && !file.dirty && !file.saving && !file.problem
       syncReference.current = () => referenceKey.set(enabled())
@@ -491,8 +583,16 @@ export function FileEditor(props: {
       sync()
       setDoc(file)
       setState('ready')
-      editor.addCommand(api.KeyMod.CtrlCmd | api.KeyCode.KeyS, () => file.saveByHand())
+      // An action, not a command: a command's key answers in every editor, for the one made last.
+      const saveAction = editor.addAction({
+        id: 'save-file',
+        label: t('Save'),
+        keybindings: [api.KeyMod.CtrlCmd | api.KeyCode.KeyS],
+        run: () => file.saveByHand(),
+      })
+      cleanups.push(() => saveAction.dispose())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
+      cleanups.push(addLineKeys(api, editor))
       // Go to line and Reference selection answer to the keys chosen in the shortcut sheet, so the
       // editor reads the key presses itself instead of binding fixed keys.
       // (Ctrl+L stays taken from the editor's own select-line, as before.)
@@ -525,9 +625,18 @@ export function FileEditor(props: {
     }
   }, [path, folder])
 
+  // Its machine may be reached again: looked at as the window comes back, as the list of files is.
+  useEffect(() => {
+    if (problem !== 'apart' || !doc) return
+    const again = () => doc.refresh()
+    window.addEventListener('focus', again)
+    return () => window.removeEventListener('focus', again)
+  }, [problem, doc])
+
   const conflict = problem === 'changed'
   const message = conflict ? t('This file was changed on disk. Your edits are kept here until you choose.')
     : problem === 'missing' ? t('This file was deleted on disk. Your edits are kept here.')
+    : problem === 'apart' ? t('Not connected to {machine}. Your edits are kept here.', { machine: far?.name ?? '' })
     : problem === 'failed' ? t('This file could not be saved.')
     : problem === 'unreadable' ? t('This file cannot be read.') : t('Unsaved changes')
 
@@ -557,8 +666,7 @@ export function FileEditor(props: {
               setPreview(!preview)
               setFindRequest(null)
             }}>{preview ? t('Show source') : t('Preview')}</button>}
-          {/* Nothing else is there to choose for a file only read. */}
-          {(!far || (preview && markdown)) && <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
+          <ChipMenu below className="icon" label="⋯" ariaLabel={t('File editor options')} title={t('File editor options')}>
           {(close) => (
             <>
               {preview && markdown && (
@@ -573,10 +681,10 @@ export function FileEditor(props: {
                   }} />
                 </>
               )}
-              {!far && <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
+              <MenuItem toggle label={t('Auto save')} checked={automatic} onPick={() => {
                 setAutoSave(!automatic)
                 close()
-              }} />}
+              }} />
               {!far && <MenuItem toggle label={t('Inline Git blame')} checked={blame} onPick={() => {
                 setInlineBlame(!blame)
                 setBlame(!blame)
@@ -590,7 +698,7 @@ export function FileEditor(props: {
               }} />}
             </>
           )}
-          </ChipMenu>}
+          </ChipMenu>
         </>,
         props.tools,
       )}
@@ -600,12 +708,7 @@ export function FileEditor(props: {
       {imageFailed && <div className="file-editor-bar" role="alert">
         <span>{t('Failed to insert image.')}</span>
       </div>}
-      {doc && far && (
-        <div className="file-editor-bar plain" role="status">
-          <span>{t('This file is on {machine} and is read-only here. To change it, ask the agent or use a terminal there.', { machine: far.name })}</span>
-        </div>
-      )}
-      {doc && protectedFile && !far && (
+      {doc && protectedFile && (
         <div className="file-editor-bar" role="status">
           <span>{t('This file changes how the agent runs, so it is shown to read only.')}</span>
         </div>
@@ -616,8 +719,8 @@ export function FileEditor(props: {
           <button className="mini" onClick={() => (problem === 'missing' ? doc.saveAgain() : doc.saveByHand(conflict))}>
             {conflict ? t('Keep my edits (overwrite)') : problem === 'missing' ? t('Save it again') : t('Save')}
           </button>
-          {/* A file gone from disk has nothing to go back to. */}
-          {problem !== 'missing' && (
+          {/* A file gone from disk has nothing to go back to, nor one that cannot be read now. */}
+          {problem !== 'missing' && problem !== 'apart' && (
             <button className="mini" onClick={() => doc.refresh(true)}>
               {conflict ? t('Use the file on disk') : t('Discard changes')}
             </button>
@@ -638,11 +741,13 @@ export function FileEditor(props: {
       )}
       {resolveError && <div className="file-editor-bar" role="alert"><span>{resolveError}</span></div>}
       {state !== 'ready' && state !== 'loading' && (
-        <p className="changes-none">{state === 'binary' ? t('This file is not text.') : state === 'encoding' ? t('This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.') : state === 'apart' ? t('Not connected to {machine}. Open or restart a session there to connect.', { machine: far?.name ?? '' }) : state === 'large' ? t('This file is too large to open here.') : t('This file cannot be read.')}</p>
+        state === 'outside' && isHere(path) && !isOutsidePicture(path)
+          ? <OutsideFile path={path} at={outsideAt} tools={props.tools} />
+          : <FileNotShown path={path} why={state} />
       )}
       {preview && doc && (
         <Suspense fallback={<p className="changes-none">{t('Loading…')}</p>}>
-          <DocumentPreview model={doc.model} path={path} editable={!readOnly} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />
+          {svg ? <SvgPreview model={doc.model} path={path} /> : <DocumentPreview model={doc.model} path={path} editable={!readOnly} showOutline={outline} findRequest={findRequest} onCloseFind={() => setFindRequest(null)} onQuote={props.onReference ? (text) => props.onReference?.(0, 0, text) : undefined} />}
         </Suspense>
       )}
       {showChanges && <EditorChanges path={path} folder={folder} />}

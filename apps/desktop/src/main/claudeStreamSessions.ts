@@ -14,10 +14,7 @@
 // What the user sends is written to it as lines: a message (with its images), an interrupt.
 
 import { randomBytes } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
-import { extname } from 'node:path'
 import {
-  CHAT_IMAGE_MAX_BYTES,
   JsonLineSplitter,
   chatInput,
   claudeContextUsageLine,
@@ -26,6 +23,7 @@ import {
   claudeMcpToggleLine,
   isLiveMcpName,
   claudeDenyLine,
+  claudeBackgroundTaskLine,
   claudeInitializeLine,
   claudeInterruptLine,
   claudePermissionFromHook,
@@ -46,6 +44,7 @@ import {
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
 import { dropApproval, holdStreamApproval, releaseApproval, releaseSession } from './approvals.ts'
+import { pictureData } from './attachedPicture.ts'
 import { ClaudeInput } from './claudeInput.ts'
 import { ClaudeTasks } from './claudeTasks.ts'
 import type { Terminal } from './sessionHost'
@@ -77,8 +76,6 @@ const sessions = new Map<string, StreamSession>()
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
 const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands'])
-
-const IMAGE_TYPES: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp' }
 
 export function isStreamSession(sessionId: string): boolean {
   return sessions.has(sessionId)
@@ -121,6 +118,7 @@ export function streamStarted(
           case 'task-ended':
           case 'task-agent-text':
           case 'task-shell-file':
+          case 'task-foreground':
             if (tasks.accept(event)) tasksChanged = true
             continue
           case 'control-response':
@@ -223,19 +221,15 @@ export function streamStopTask(sessionId: string, id: string) {
   return sessions.get(sessionId)?.tasks.stop(id) ?? false
 }
 
-/** Whether an image of this size goes in a message itself, rather than by its path. */
-export const sentAsPicture = (path: string, bytes: number): boolean => extname(path).toLowerCase() in IMAGE_TYPES && bytes <= CHAT_IMAGE_MAX_BYTES
-
-/** An image attached to a message, as a data URL; null when it cannot be read or is too large. */
-function imageData(path: string): string | null {
-  const type = IMAGE_TYPES[extname(path).toLowerCase()]
-  if (!type) return null
-  try {
-    if (statSync(path).size > CHAT_IMAGE_MAX_BYTES) return null
-    return `data:${type};base64,${readFileSync(path).toString('base64')}`
-  } catch {
-    return null
-  }
+/**
+ * Moves the command or subagent a running tool call started to the background, once it has started
+ * (asked before, Claude Code has none to move). Only the person does, with the chat's button.
+ */
+export async function streamBackgroundTask(sessionId: string, toolUseId: string): Promise<boolean> {
+  const s = sessions.get(sessionId)
+  if (!s || !(await s.tasks.foregroundTask(toolUseId, 10_000)) || sessions.get(sessionId) !== s) return false
+  const reply = await askStream(s, 'background', (id) => claudeBackgroundTaskLine(id, toolUseId), 10_000)
+  return reply?.ok === true && reply.backgrounded === true
 }
 
 /**
@@ -245,7 +239,7 @@ function imageData(path: string): string | null {
 export function streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[]): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
-  const images = attachments.map((a) => (a.image ? imageData(a.path) : null))
+  const images = attachments.map((a) => (a.image ? pictureData(a.path) : null))
   // An image that could not be read is named instead, so the agent can still try to open it.
   const named = attachments.filter((_, i) => images[i] === null).map((a) => a.path)
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
@@ -259,6 +253,11 @@ export function streamSend(sessionId: string, text: string, attachments: readonl
 /** Whether a message written to it is still to be worked through, its turn not begun yet included. */
 export function streamInputUnderWay(sessionId: string): boolean {
   return sessions.get(sessionId)?.input.underWay() ?? false
+}
+
+/** Whether it is in no turn and has none to begin: a message sent now begins one of its own. */
+export function streamAtRest(sessionId: string): boolean {
+  return sessions.get(sessionId)?.input.atRest() ?? false
 }
 
 /**

@@ -7,7 +7,7 @@ import { formatterFor, type TextChange } from './formatEdits.ts'
 import { loadItem, saveItem } from './storage.ts'
 
 type Contents = Extract<TextFile, { text: string }>
-type Problem = 'changed' | 'missing' | 'failed' | 'unreadable' | null
+type Problem = 'changed' | 'missing' | 'failed' | 'unreadable' | 'apart' | null
 const documents = new Map<string, EditorDocument>()
 const preference = 'oyakata.editor.autoSave'
 let automatic = loadItem(preference) !== 'off'
@@ -88,6 +88,8 @@ export class EditorDocument {
   /** Saves asked for by hand that are being formatted or written, and the text of the latest. */
   private byHand = 0
   private byHandVersion = 0
+  /** A save to another machine that was cut off before it answered: whether it is on the disk there is seen when that is read again. */
+  private unsure: { text: string; at: number } | null = null
   /** How often the text on disk has replaced what is here. */
   private taken = 0
   private listeners = new Set<() => void>()
@@ -298,12 +300,32 @@ export class EditorDocument {
     })
   }
 
+  /** What is on the disk is known again: a save that was cut off may have got there. */
+  private seen(text: string) {
+    const { unsure } = this
+    this.unsure = null
+    if (unsure?.text !== text) return
+    this.known = text
+    this.savedVersion = unsure.at
+    this.dirty = this.model.getAlternativeVersionId() !== unsure.at
+    // Taken back to what was there before, say: the disk has what was typed then.
+    this.schedule()
+  }
+
   private async write(text: string, at: number, overwrite: boolean, anew = false) {
     if (this.held() && !overwrite && !anew) return
+    if (this.unsure) {
+      const read = await window.oyakata.readTextFile(this.path)
+      if ('text' in read) this.seen(read.text)
+      else if (read.error === 'apart') return
+      else this.unsure = null
+      if (!this.dirty) this.problem = null
+    }
     // Nothing to write: a save by hand of a file that was saved and needed no formatting.
     if (!this.dirty && !overwrite && !anew && text === this.known) return
     const result = await window.oyakata.writeTextFile(this.path, text, overwrite ? null : this.known, this.bom, anew)
     if ('error' in result) {
+      if (result.error === 'apart') this.unsure = { text, at }
       this.problem = result.error
       return
     }
@@ -342,11 +364,25 @@ export class EditorDocument {
     this.queue = this.queue.then(async () => {
       const read = await window.oyakata.readTextFile(this.path)
       if ('error' in read) {
-        if (take) this.problem = 'unreadable'
+        if (take) this.problem = read.error === 'apart' ? 'apart' : 'unreadable'
+        // Its machine is reached again, and the file is not there or not text any more: a save says which.
+        else if (this.problem === 'apart' && read.error !== 'apart') {
+          this.unsure = null
+          this.problem = null
+          this.schedule()
+        }
         return
       }
       if (take && this.version !== version) return
-      if (!take && read.text === this.known && (read.bom === true) === this.bom) return
+      this.seen(read.text)
+      if (!take && read.text === this.known && (read.bom === true) === this.bom) {
+        // Its machine is reached again: what waited for that is saved as any edit is.
+        if (this.problem === 'apart') {
+          this.problem = null
+          this.schedule()
+        }
+        return
+      }
       if (!take && this.dirty) {
         this.problem = 'changed'
         return

@@ -2,8 +2,8 @@
 // whose folder is there (ssh://<host>/..., wsl://<name>/...) runs `agy acp` there, in that folder; what is sent
 // reaches it and its answer shows, a permission it asks for is answered, a turn is stopped, files
 // are sent there and named by their paths there, and nothing it is told holds a path of this
-// computer. Then the app closes and, opened again, goes on with the same conversation. Hidden like
-// layout.e2e.mjs.
+// computer. Then the app closes and, opened again, goes on with the same conversation. An agent added
+// in the settings runs there the same way, without what is set for it here. Hidden like layout.e2e.mjs.
 //
 // The machine is this one, so what the stand-in for the agent writes there is read here. On Linux it
 // has another home folder, behind a stand-in for `ssh` that runs what it is given in a shell here
@@ -43,7 +43,9 @@ const COPY = '0a0b0c0d-3333-7333-8333-944455566677'
 // Speaks ACP the way `agy acp` does. It keeps its history in the folder it runs in, and takes no pictures.
 const agent = `const { appendFileSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
 appendFileSync('started.log', JSON.stringify(process.argv.slice(2)) + '\\n')
+if (process.env.OWN_SECRET) appendFileSync('secret.log', process.env.OWN_SECRET)
 if (process.argv[2] !== 'acp') { console.log('1.5.25'); process.exit(0) }
+appendFileSync('variable.log', (process.env.SET_THERE ?? 'none') + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')
 let sessionId = '${SESSION}'
 const update = (u) => out({ method: 'session/update', params: { sessionId, update: u } })
@@ -77,6 +79,12 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       held = null
     } else if (m.method === 'session/prompt') {
       const text = m.params.prompt.filter((p) => p.type === 'text').map((p) => p.text).join('').split('\\n').pop()
+      // A copy made and asked in one run is that of a side question: the conversation is another.
+      if (m.params.sessionId !== sessionId) {
+        out({ method: 'session/update', params: { sessionId: m.params.sessionId, update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Beside it: ' + text + ' | ' + process.cwd() + ' | ' + process.platform } } } })
+        out({ id: m.id, result: { stopReason: 'end_turn' } })
+        continue
+      }
       remember('user', text)
       if (text === 'run') {
         asking = m.id
@@ -97,10 +105,15 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 `
 
 let folder
+/** The home folder there. */
+let homeThere
 let restore = () => {}
+/** Sets a variable in the startup files there; only on Linux. */
+let setThere = null
 let env = {}
 let readThere = (path) => readFileSync(path, 'utf8')
 let isThere = existsSync
+let writeThere = (path, text) => writeFileSync(path, text)
 if (distribution) {
   // --exec: not through the shell there, which would read a quote or $1 itself.
   const inWsl = (args, input) => execFileSync('wsl.exe', ['-d', distribution, '--exec', ...args], { encoding: 'utf8', input: input ?? '', env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -112,7 +125,9 @@ if (distribution) {
   inWsl(['mkdir', '-p', folder, `${home}/.local/bin`])
   write(`${home}/.local/bin/agy`, '#!/bin/sh\nfor node in "$HOME"/.oyakata/host/*/node; do\n  [ -x "$node" ] && exec "$node" "$HOME/.local/bin/stand-in-agy.cjs" "$@"\ndone\necho "no Node there" >&2\nexit 1\n')
   write(`${home}/.local/bin/stand-in-agy.cjs`, agent)
+  homeThere = home
   readThere = (path) => inWsl(['cat', path])
+  writeThere = (path, text) => void inWsl(['sh', '-c', 'cat > "$1"', 'sh', path], text)
   isThere = (path) => {
     try {
       inWsl(['test', '-e', path])
@@ -125,6 +140,7 @@ if (distribution) {
   // Packed in letters, as the app sends its scripts: the shell of that server may be cmd or PowerShell.
   const there = (script) => execFileSync('ssh', ['-o', 'BatchMode=yes', host, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const home = there('$env:USERPROFILE')
+  homeThere = home
   // A folder with a space and a quote in its name, in the home folder there; the stand-in in it.
   folder = join(home, `oyakata it's ${Date.now().toString(36)}`)
   const bin = join(folder, 'bin')
@@ -145,12 +161,14 @@ if (distribution) {
   const root = realpathSync(tempFolder('far-acp-'))
   const home = join(root, 'home')
   const there = join(root, 'there')
+  homeThere = there
   const bin = join(root, 'bin')
   folder = join(there, 'work', "it's an app")
   for (const path of [join(home, '.ssh'), folder, join(there, 'bin'), bin]) mkdirSync(path, { recursive: true })
   writeFileSync(join(home, '.ssh', 'config'), `Host ${host}\n  User me\n`)
   // Only the startup files there put the agent on the PATH.
-  writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
+  setThere = (value) => writeFileSync(join(there, '.bashrc'), `PATH=$HOME/bin:$PATH\nexport SET_THERE=${value}\n`)
+  setThere('first')
   writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
   writeFileSync(join(there, 'bin', 'agy'), `#!/usr/bin/env node\n${agent}`, { mode: 0o755 })
   writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
@@ -169,7 +187,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [{ id: 's_acp', vendor: 'antigravity', cwd: place, title: 'Antigravity there', createdAt: 1, view: 'chat', chatOnly: true }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_acp' } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { antigravity: 'a-command-of-this-computer' } },
+  settings: { commands: { antigravity: 'a-command-of-this-computer' }, trustedFolders: [place] },
 }))
 
 let failed = 0
@@ -195,7 +213,7 @@ const read = (name) => {
   }
 }
 const sent = () => read('sent.log').split('\n').filter(Boolean).map((l) => JSON.parse(l))
-const launch = () => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...process.env, ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const launch = (more = {}) => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...process.env, ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', ...more } })
 const answer = (said) => `Got it: ${said} | ${folder} | ${distribution ? 'linux' : process.platform}`.toLowerCase()
 
 let app = await launch()
@@ -243,7 +261,15 @@ try {
   await idle()
 
   await say('/btw what is this?')
-  check('a side chat, which is run on this computer, says that it is not to be had there', await until(async () => (await page.locator('.composer').innerText()).includes('Side chat is not available on another machine yet.')), await shown())
+  const side = page.locator('section.side-question')
+  const besides = answer('what is this?').replace('got it:', 'beside it:')
+  check('a side question is answered by a copy of the conversation there', await until(async () => (await side.innerText()).toLowerCase().includes(besides), 60_000), await shown())
+  const copied = sent().find((m) => m.method === 'session/fork')
+  check('made in the folder there', copied?.params.sessionId === SESSION && slashed(copied.params.cwd).toLowerCase() === slashed(folder).toLowerCase(), JSON.stringify(copied))
+  check('which changes nothing there', sent().some((m) => m.method === 'session/set_mode' && m.params.sessionId === COPY && m.params.modeId === 'plan'))
+  check('and the conversation goes on without it', !read('history.json').includes('what is this?') && !(await said()).includes('beside it:'), read('history.json').slice(-600))
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-side.png')).catch(() => {})
+  await side.getByRole('button', { name: 'Close side chat' }).click()
   await box.fill('')
 
   const all = read('sent.log')
@@ -266,16 +292,99 @@ try {
   check('in the same session', sent().filter((m) => m.method === 'session/prompt').at(-1)?.params.sessionId === SESSION)
   await idle()
 
+  // As docs/another-machine.md says: a chat has a change of the variables there once the app is opened again.
+  const variables = () => read('variable.log').split('\n').filter(Boolean)
+  const chatsBefore = variables().length
+  setThere?.('second')
+  const sentBefore = sent().length
   await say('/fork')
-  check('/fork copies the conversation there', await until(() => sent().some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
+  check('/fork copies the conversation there', await until(() => sent().slice(sentBefore).some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
   check('and opens the copy', await until(() => sent().some((m) => m.method === 'session/load' && m.params.sessionId === COPY), 60_000), read('sent.log').slice(-600))
 
   await page.locator('.tab', { hasText: 'Antigravity there' }).first().click({ button: 'right' })
   const menu = page.locator('.tab-menu')
   await menu.waitFor()
   check('the copy made on this computer for a terminal is not offered', (await menu.getByText('Fork conversation').count()) === 1 && (await menu.getByText('Continue in terminal').count()) === 0, await menu.innerText())
+
+  // Another machine that answers to the same name: it has another word of its own (see machineIdentity.ts).
+  // Folders are asked about in what follows, as for a person.
+  const asks = { OYAKATA_TRUST_ALL_FOLDERS: '' }
+  const trust = () => page.locator('.pane').getByRole('button', { name: 'Trust this folder' }).locator('visible=true')
+  const loads = () => sent().filter((m) => m.method === 'session/load' && m.params.sessionId === SESSION).length
+  const openAgain = async (which) => {
+    check('the app closes by itself', await closeApp(app, which))
+    const before = loads()
+    app = await launch(asks)
+    page = await app.firstWindow({ timeout: 40_000 })
+    await page.locator('.tab', { hasText: 'Antigravity there' }).first().click()
+    return before
+  }
+  if (setThere) check('a chat has the variables set there, as they were when the app connected', variables().length > chatsBefore && variables().every((v) => v === 'first'), variables().join())
+  let before = await openAgain('second')
+  check('on the same machine, a folder trusted is not asked about again', await until(() => loads() > before, 120_000) && (await trust().count()) === 0, await shown())
+  if (setThere) check('and with the app opened again, as they are now', await until(() => variables().at(-1) === 'second'), variables().join())
+  const word = `${homeThere}/.oyakata/data/${readFileSync(join(userData, 'far-id'), 'utf8').trim()}/machine-word`
+  writeThere(word, '00000000-0000-4000-8000-000000000000\n')
+  before = await openAgain('third')
+  check('on another by the same name it is, before anything runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && loads() === before, await shown())
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-trust.png')).catch(() => {})
+  await trust().click()
+  check('and a yes starts it', await until(() => loads() > before, 120_000), await shown())
+
+  // A terminal that is the first to reach another machine waits for its word too. Its agent is one whose folder the app asks about.
+  check('the app closes by itself', await closeApp(app, 'fourth'))
+  const state = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  state.sessions.push({ id: 's_term', vendor: 'goose', cwd: place, title: 'Terminal there', createdAt: 2, view: 'terminal' })
+  state.workbenches = [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_term' } }]
+  state.activeWorkbenchId = 'wb_main'
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(state))
+  check('the folder is trusted by now', state.settings.trustedFolders?.includes(place), JSON.stringify(state.settings.trustedFolders))
+  writeThere(word, '00000000-0000-4000-8000-000000000001\n')
+  app = await launch(asks)
+  page = await app.firstWindow({ timeout: 40_000 })
+  // Its agent is not installed there: that its command ran is seen by what the shell there says of it.
+  const ran = async () => /goose(?: ?:|' not found)/.test(await shown())
+  check('a terminal is asked about too on another machine, before its command runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && !(await ran()), await shown())
+  await trust().click()
+  check('and a yes runs it', await until(ran, 120_000), await shown())
+
+  // Agents added in the settings: one whose program is there, one whose is not, and one with a key in its command.
+  check('the app closes by itself', await closeApp(app, 'fifth'))
+  const own = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  const key = ['sk', 'ant', 'api03', 'Ab1cD2eF3gH4iJ5kL6mN7oP8qR9sT0uV1wX2yZ3aB4cD5eF6'].join('-')
+  own.settings.customAgents = [
+    { id: 'custom-mytool', label: 'My tool', command: 'a-tool-of-this-computer', acp: 'agy acp --own' },
+    { id: 'custom-gone', label: 'Gone', command: 'no-such-tool', acp: 'no-such-tool acp' },
+    { id: 'custom-keyed', label: 'Keyed', command: 'agy', acp: `agy acp --key ${key}` },
+  ]
+  own.settings.agentEnv = { 'custom-mytool': 'OWN_SECRET=kept-here' }
+  own.sessions.push(...['gone', 'keyed'].map((name, i) => ({ id: `s_${name}`, vendor: `custom-${name}`, cwd: place, title: name, createdAt: 3 + i, view: 'chat', chatOnly: true })))
+  own.workbenches = [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: ['gone', 'keyed'].map((name) => ({ kind: 'pane', id: `p_${name}`, sessionId: `s_${name}` })) } }]
+  own.activeWorkbenchId = 'wb_main'
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(own))
+  app = await launch()
+  page = await app.firstWindow({ timeout: 40_000 })
+  const errors = async () => (await page.locator('.composer-error').allInnerTexts()).join('\n')
+  check('one whose program is not there says so', await until(async () => (await errors()).includes(`no-such-tool was not found on ${distribution ?? host}`), 120_000), await errors())
+  check('one with an API key in its command is not started there, and says why', await until(async () => (await errors()).includes('has an API key in it'), 60_000) && !read('started.log').includes('--key'), await errors())
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-own-refused.png')).catch(() => {})
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const draft = page.locator('.new-page')
+  await draft.waitFor()
+  await draft.locator('[aria-label="Folder"] .pick-item', { hasText: distribution ?? host }).first().click()
+  await draft.locator('details.other-agents summary').click()
+  await draft.locator('details.other-agents').getByRole('button', { name: /My tool/ }).click()
+  const start = draft.getByRole('button', { name: /^Start chat/ })
+  check('one whose program is only there can be started as a chat', await until(() => start.isEnabled(), 30_000), await draft.innerText())
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-own-new.png')).catch(() => {})
+  await draft.locator('textarea').first().fill('hello from my tool')
+  await start.click()
+  const chats = async () => (await page.locator('.pane .chat-list').allInnerTexts()).join('\n').toLowerCase()
+  check('it runs there by its chat command, and answers', await until(async () => (await chats()).includes(answer('hello from my tool')), 120_000) && read('started.log').includes('["acp","--own"]'), `${await chats()} ${read('started.log')}`)
+  check('what is set for it here does not go there', read('secret.log') === '' && !read('sent.log').includes('kept-here'), read('secret.log'))
+  await captureWindow(app, join(shotsDir, 'far-acp-chat-own.png')).catch(() => {})
 } finally {
-  check('the app closes by itself', await closeApp(app, 'second'))
+  check('the app closes by itself', await closeApp(app, 'last'))
   restore()
 }
 console.log(failed ? `${failed} FAILED` : 'all passed')

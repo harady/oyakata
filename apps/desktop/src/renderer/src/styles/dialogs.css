@@ -124,6 +124,7 @@
 .pr-reviewer-choices { max-height: 30vh; overflow: auto; }
 .pr-reviewer-typed { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
 .pr-land-actions { display: flex; gap: 6px; margin-top: 12px; }
+.link-pr > input { display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
 .pr-activity-section h2 { font-size: 14px; margin: 12px 0 6px; }
 .pr-activity-section ul, .github-budget-rows { list-style: none; margin: 0; padding: 0; }
 .pr-activity-section li { padding: 8px 0; border-top: 1px solid var(--line); }
@@ -147,16 +148,17 @@
 .github-budget-rows { margin-top: 6px; }
 .github-budget-rows small { display: block; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; }
-.session-resources { width: min(680px, calc(100vw - 32px)); color: var(--ink); }
+.session-resources { width: min(820px, calc(100vw - 32px)); color: var(--ink); }
 .session-resources::backdrop { background: var(--backdrop); }
 .session-resource-actions { display: flex; gap: 6px; }
 .session-resource-totals { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 16px 0; }
 .session-resource-totals dt, .session-resource-folder { color: var(--muted); font-size: 12px; }
 .session-resource-totals dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
 .session-resources table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.session-resources table + .hint { margin-top: 12px; }
 .session-resources th, .session-resources td { padding: 6px 8px; text-align: left; border-bottom: 1px solid var(--line); }
-.session-resources th:first-child { width: 60%; }
-.session-resources td:last-child { font-variant-numeric: tabular-nums; }
+.session-resources th:first-child { width: 42%; }
+.session-resources .number { text-align: right; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-resources td button, .session-resource-folder { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .work-location { color: var(--ink); }
 .work-location::backdrop { background: var(--backdrop); }
@@ -165,6 +167,9 @@
 .work-location dl { display: grid; gap: 12px; }
 .work-location dt { font-weight: 600; }
 .work-location dd { margin: 3px 0 0; overflow-wrap: anywhere; }
+.move-sends ul { margin: 4px 0 0; padding-inline-start: 18px; overflow-wrap: anywhere; }
+.move-sends > ul { padding: 0; list-style: none; display: grid; gap: 4px; }
+.move-sends details ul { max-height: 24vh; overflow: auto; color: var(--muted); }
 .work-location footer { display: flex; justify-content: flex-end; gap: 8px; }
 .create-bot { color: var(--ink); }
 .create-bot::backdrop { background: var(--backdrop); }

@@ -3,15 +3,15 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
-import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, forgetPhoneMessages, settlePhoneMessages, startPhoneSession, takeApprovalEvent, watchPhoneLink } from './bridge'
+import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, forgetPhoneMessages, giveBackLeftWaiting, setPhoneConnected, setPhoneSeenAt, settlePhoneMessages, startPhoneSession, takeApprovalEvent, waitingMessages, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached, type LinkFailure, type RelayWay } from './relayLink'
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
@@ -26,6 +26,7 @@ import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { PhoneChanges, phoneChangesShown } from './phoneChanges'
 import { PhoneFiles } from './phoneFolder'
+import { PhoneLimit } from './phoneLimit'
 import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions } from './phoneStartOptions'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
 import '../styles.css'
@@ -139,6 +140,7 @@ function App() {
       let wait = RETRY_FIRST_MS
       while (!stopped) {
         let failure: LinkFailure | undefined
+        let live = true
         abort = new AbortController()
         try {
           const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
@@ -161,11 +163,12 @@ function App() {
             // Too far apart to understand the rest of it.
             const old = phoneMismatch(snapshot)
             if (old) return setPhase({ kind: 'mismatch', old })
-            setLanguage(snapshot.language)
-            // The tab of another computer's Oyakata is named after this one.
-            if (inAppTab && snapshot.computer?.name) document.title = snapshot.computer.name
+            lookAsComputer(snapshot)
             // Drawn again should the app turn out to do more than it says.
-            void setPhoneFeatures(snapshot, first).then((more) => more && setPhase((p) => ({ ...p })))
+            void setPhoneFeatures(snapshot, first).then((more) => {
+              if (more) setPhase((p) => ({ ...p }))
+              if (live) setPhoneConnected(true)
+            })
             first = false
             settlePhoneMessages()
             setPhoneStatuses(snapshot.sessions)
@@ -179,6 +182,8 @@ function App() {
           if (stopped) return
           if (e instanceof RelayUnreached) failure = e.stage
         }
+        live = false
+        setPhoneConnected(false)
         setPhase((p) => (p.kind === 'mismatch' ? p : { kind: 'live', snapshot: p.kind === 'live' ? p.snapshot : null, connected: false, failure }))
         await pause(wait)
         wait = Math.min(wait * 2, RETRY_MOST_MS)
@@ -207,9 +212,10 @@ function App() {
       // What was there last time, until the computer answers.
       const seen = lastSeen()
       if (seen) {
-        setLanguage(seen.snapshot.language)
+        lookAsComputer(seen.snapshot)
         void setPhoneFeatures(seen.snapshot, false)
         setPhoneStatuses(seen.snapshot.sessions)
+        setPhoneSeenAt(seen.at)
       }
       setPhase({ kind: 'live', snapshot: seen?.snapshot ?? null, connected: false })
       watchPhoneLink()
@@ -253,6 +259,12 @@ function App() {
     history.pushState({ chat: id }, '')
     setOpen(id)
   }
+
+  /** From one chat to another: back leads to the list, not to the first. */
+  const showInstead = useCallback((id: string) => {
+    history.replaceState({ chat: id }, '')
+    setOpen(id)
+  }, [])
 
   // Opened at a session or an item's question (`#session=…`, `#item=…`, from a tapped note), or told so by a note tapped while open.
   useEffect(() => {
@@ -360,6 +372,13 @@ function App() {
   // the live list directly. A saved offline list must not replace a newer badge from a push.
   const live = phase.kind === 'live' && phase.connected
   const showTurns = !starting && !settings && !opened && (turns.length > 0 || phoneHas('items'))
+  // The tab of another computer's Oyakata is named after this one, with how many wait for the person.
+  const computerName = phase.kind === 'live' ? phase.snapshot?.computer?.name : undefined
+  const needsApproval = live ? turns.filter((s) => s.status === 'needs-approval').length : 0
+  const waiting = live ? turns.length - needsApproval + asks.length + done.length + doneMore : 0
+  useEffect(() => {
+    if (inAppTab && computerName) document.title = otherComputerTitle(computerName, { needsApproval, waiting })
+  }, [computerName, needsApproval, waiting])
   useTurnBadge(phase.kind === 'unpaired' ? 0 : live && !showTurns ? turns.length + asks.length + done.length + doneMore : null)
   // Nothing that would be sent can be pressed, and what is shown is marked as old.
   const off = useStillLost(phase.kind === 'live' && !phase.connected)
@@ -372,7 +391,7 @@ function App() {
     return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
   }
   const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
-  if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} />
+  if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} onOpenSession={showInstead} />
 
   return (
     <div className={`phone ${off ? 'off' : ''}`}>
@@ -810,6 +829,7 @@ function SessionList(props: { sessions: readonly MobileSession[]; off: boolean; 
               <span className="ps-detail">
                 {s.agent} · {s.folder}
               </span>
+              <WaitingCount sessionId={s.id} />
               {s.trustFolder && <span className="ps-detail ps-waits">{t('Waiting for you to trust the folder')}</span>}
             </span>
             <StatusBadge status={s.status} />
@@ -864,7 +884,8 @@ async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boole
  * computer by default, unless chosen under Options: the app starts it as it starts a scheduled run.
  */
 function NewSession(props: { off: boolean; choices: MobileStartChoices; link: React.ReactNode; onBack: () => void; onStarted: (id: string) => void }) {
-  const { agents, folders } = props.choices
+  const { agents, elsewhere = [] } = props.choices
+  const folders = [...props.choices.folders, ...elsewhere.map((f) => ({ path: f.path, name: `${f.name} · ${f.machine}`, git: undefined }))]
   const [vendor, setVendor] = useState(agents[0]?.id ?? '')
   const [folder, setFolder] = useState(folders[0]?.path ?? '')
   const [prompt, setPrompt] = useState('')
@@ -874,7 +895,8 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const chosen = agents.find((a) => a.id === vendor)?.id
-  const agent = useMissingAgent(chosen, '', missingOnComputer)
+  // For a folder on another machine, the agent there is looked for as it starts.
+  const agent = useMissingAgent(elsewhere.some((f) => f.path === folder) ? undefined : chosen, '', missingOnComputer)
   const worktree = fresh && phoneHas('new-worktree') && folders.some((f) => f.path === folder && f.git)
   const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
   const start = async () => {
@@ -883,7 +905,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
     const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree) })
     setBusy(false)
     if (result.ok) props.onStarted(result.sessionId)
-    else setError(t(result.error || 'It could not be started.'))
+    else setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
   }
   return (
     <div className="phone">
@@ -900,7 +922,7 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
             </select>
           </label>
           <label>{t('Folder')}
-            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setOptions({ ...options, from: '' }) }}>
+            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setError(''); setOptions(elsewhere.some((f) => f.path === e.currentTarget.value) ? { ...NOTHING_CHOSEN, permission: options.permission } : { ...options, from: '' }) }}>
               {folders.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
             </select>
           </label>
@@ -1032,8 +1054,16 @@ function PhoneTerminal({ id, status, off }: { id: string; status: MobileSession[
   )
 }
 
+/** In the list, what waits in a session's chat to be sent (see waitingMessages.ts): one that is stopped needs the person. */
+function WaitingCount(props: { sessionId: string }) {
+  const list = useSyncExternalStore(waitingMessages.subscribe, () => waitingMessages.of(props.sessionId))
+  if (!list.length) return null
+  const stopped = list[0]?.state === 'stopped'
+  return <span className={`ps-detail ps-waiting${stopped ? ' ps-waits' : ''}`}>{t(stopped ? 'Messages not sent: {count}' : 'Messages waiting to be sent: {count}', { count: list.length })}</span>
+}
+
 /** A session's chat, or its last terminal screen when it has no chat. */
-function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void }) {
+function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void; onOpenSession: (id: string) => void }) {
   const s = props.session
   const agent = useMissingAgent(s.status === 'exited' || s.status === 'not-started' ? s.vendor : undefined, '', missingOnComputer)
   // What the chat view reads of a session: the conversation it follows is looked up by the app.
@@ -1051,9 +1081,10 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}
       {phoneHas('changes') && <PhoneChanges key={`changes-${s.id}`} session={s} />}
       {phoneHas('read-files') && <PhoneFiles key={`files-${s.id}`} session={s} />}
+      <PhoneLimit key={`limit-${s.id}`} session={s} off={props.off} onOpenSession={props.onOpenSession} />
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
-          <ChatView key={session.id} session={session} status={s.status} agentMissing={agent.missing} onShowTerminal={() => {}} />
+          <ChatView key={session.id} session={session} status={s.status} overSsh={s.overSsh} agentMissing={agent.missing} onShowTerminal={() => {}} />
         </div>
       ) : s.trustFolder ? (
         <div className="phone-note"><FolderTrustWait folder={s.trustFolder} /></div>
@@ -1064,6 +1095,15 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
       )}
     </div>
   )
+}
+
+giveBackLeftWaiting()
+
+/** The page speaks the computer's language, and colors changed lines as its settings say. */
+function lookAsComputer(snapshot: MobileSnapshot): void {
+  setLanguage(snapshot.language)
+  if (snapshot.diffColors === 'blue-orange') document.documentElement.dataset.diffColors = 'blue-orange'
+  else delete document.documentElement.dataset.diffColors
 }
 
 // The phone's language until the computer's is known.

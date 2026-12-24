@@ -4,20 +4,28 @@ import { app, powerMonitor } from 'electron'
 import { mobilePort, PHONE_ACT_MS, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, phonePermissions, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
+import { agentsFound, canHandOffNow, handOffOffers, handOffTargets, hasLaunchOptions, mobileLimit, type HandOffOffer, parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
 import type { TailscaleState } from '../shared/api'
 import { actInWindow, ANSWER_START_MS, phoneAct, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
 import { answerApproval, pendingApprovals } from './approvals'
 import { repositoryRoot, startingPoints, worktreeOf } from './worktrees'
-import { checkAgent, defaultPermission } from './agentCheck'
+import { checkAgent, defaultPermission, findCommands } from './agentCheck'
+import { agentOn } from './ipc/machinesIpc'
+import { forgetLimits, limitSeen } from './sessionLimits'
+import { readUsage } from './usage'
 import { agentEndedHere } from './sessionRuntime'
 import { notifyItemAsk, sendPhoneLine, setUnread, turnEndedAt } from './attention'
 import { shownLines } from './terminalRead'
 import { allItems, answerKeptItem, itemAnswerSent, itemAnswerStarting, seeKeptItem } from './items'
 import { listBots } from './bots'
 import { agentInstalled } from './agentPresence'
+import { farSessionFolder, type FarStop } from './farSessionFolder'
+import { askedOfMachine } from './farSessionParts'
+import { machineEnv, partsReady } from './machineReady'
 import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
+import { askPlaces, knownPlace } from './realPlaces'
+import { isLocalPath } from './pathChecks'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
 import { phoneCommit } from './phoneCommit'
@@ -85,6 +93,7 @@ async function phoneStartOptions(asked: string, folder: string): Promise<MobileS
   const cwd = state ? mobileStartFolder(state, { vendor, folder, prompt: '' }) : null
   if (!state || !cwd) return null
   const { settings } = state
+  if (!isHere(cwd)) return mobileStartOptionsElsewhere(settings, vendor, toldPermission(vendor, launchToStart(settings, vendor, unattendedDefaults(settings, vendor, cwd), await defaultPermission(vendor, cwd))))
   const [agent, own, worktree, branches] = await Promise.all([
     checkAgent(vendor, vendorCommand(settings, vendor), false, cwd),
     defaultPermission(vendor, cwd),
@@ -101,16 +110,69 @@ async function phoneStartOptions(asked: string, folder: string): Promise<MobileS
   }
 }
 
+/** Said on the phone, in its language, with the machine's name: it says which one to turn on or connect to. */
+const STOPPED_THERE: Record<FarStop, string> = {
+  unknown: 'That agent or folder is not available.',
+  connect: 'Connect to {machine} from the New session page of Oyakata on your computer first. Nothing was started.',
+  apart: 'Could not connect to {machine}. Nothing was started.',
+  folder: 'That folder could not be opened on {machine}. Nothing was started.',
+  agent: 'That agent was not found on {machine}. Nothing was started.',
+}
+
+/** Reaches the machine of `cwd` for a start a phone asks for: why nothing can start there, or null. It does not wait for one out of reach. */
+async function stoppedThere(state: AppState, cwd: string, start: MobileStart): Promise<string | null> {
+  // None of these is offered there (see mobileStartOptionsElsewhere).
+  if (start.worktree || start.launch?.model || start.launch?.effort) return 'That is not available for a folder on another computer.'
+  const found = await farSessionFolder(cwd, start.vendor, state, askedOfMachine)
+  if ('error' in found) return STOPPED_THERE[found.why]
+  // Whether it is still the machine whose folders were trusted is known only once its environment is.
+  return machineEnv(parsePlace(cwd)!.machine!).then(() => null, () => STOPPED_THERE.apart)
+}
+
+/**
+ * The agents that can take over a session's chat, found where it works, with the usage the bar has read:
+ * no agent is asked for it. As the computer's own list has them (see LimitHandOff).
+ */
+async function phoneHandOffs(sessionId: string): Promise<HandOffOffer[]> {
+  const session = sessionById(sessionId)
+  if (!session || session.archived || !canHandOffNow(session)) return []
+  const settings = savedSettings()
+  const vendors = handOffTargets(session.vendor).map((v) => v.id)
+  const here = isHere(session.cwd)
+  let there: VendorId[] = []
+  if (here) {
+    const asked = vendors.map((v) => [v, vendorCommand(settings, v)] as const)
+    there = agentsFound(asked, await findCommands(asked.map(([, command]) => command)).catch(() => []))
+  } else {
+    const machine = parsePlace(session.cwd)?.machine
+    // One not connected to is not reached for this.
+    if (!machine || !partsReady(machine)) return []
+    for (const vendor of vendors) {
+      if (hasLaunchOptions(vendor) && ['ready', 'needs-sign-in'].includes(await agentOn(machine, vendor, false))) there.push(vendor)
+    }
+  }
+  const usage = here && there.length ? await readUsage({}, false, () => false, false).catch(() => []) : []
+  return handOffOffers(there, usage, here, Date.now())
+}
+
 /** What a phone is shown: the sessions as the state has them, with their status here. */
 function phoneSnapshot(): MobileSnapshot {
   const state = parseState(appState())
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
-  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language, (id) => waitingForTrust.has(id))
+  // With no window open since the start, nobody else has asked for them.
+  askPlaces(state.sessions.filter((s) => !s.draft).map(projectFolder).filter(isLocalPath), mobileChanged)
+  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language, (id) => waitingForTrust.has(id), { of: knownPlace, platform: process.platform })
   markGitFolders(shown.start.folders)
   // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
   const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
   shown.sessions = shown.sessions.filter((s) => !botWork.has(s.id) || botWorkShown(s.status))
-  for (const s of shown.sessions) if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
+  const listed = new Map(state.sessions.filter((s) => !s.draft && !s.archived).map((s) => [s.id, s]))
+  forgetLimits((id) => listed.has(id))
+  for (const s of shown.sessions) {
+    if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
+    const limit = mobileLimit(listed.get(s.id)!, limitSeen(s.id), (id) => listed.has(id))
+    if (limit) s.limit = limit
+  }
   const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
   const { done, rest } = mobileItemsDone(allItems())
   return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}), ...(done.length ? { done } : {}), ...(rest.length ? { doneRest: rest } : {}) }
@@ -177,10 +239,18 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       },
       unwatchChat: (key) => unwatchChat(key),
       // A message to a session that is not running (ended, or not started since the app opened) starts it.
-      act: (sessionId, act) => {
+      act: async (sessionId, act) => {
+        if (act.kind === 'limit-wait' || act.kind === 'hand-off') {
+          const limit = limitSeen(sessionId) ?? sessionById(sessionId)?.limitWait
+          if (!limit || (act.kind === 'limit-wait' && act.on && !limit.resetsAt)) return false
+          // Only one the phone is offered, looked at again now: it may have reached its limit since.
+          if (act.kind === 'hand-off' && !(await phoneHandOffs(sessionId)).some((o) => o.vendor === act.vendor && !o.full)) return false
+          return actInWindow(sessionId, { ...act, limit }, PHONE_ACT_MS)
+        }
         const status = statuses.get(sessionId)?.status ?? 'not-started'
         return actInWindow(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act, PHONE_ACT_MS)
       },
+      asksPerson: (sessionId) => statuses.get(sessionId)?.status === 'needs-approval' || waitingForTrust.has(sessionId),
       itemSeen: (n, at) => seeKeptItem(n, at),
       itemDone: (n, at) => mobileItemDone(allItems(), n, at),
       markRead: (sessionId, since) => {
@@ -189,11 +259,19 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         return true
       },
       agentMissing: async (vendor) => (await agentInstalled(vendor, vendorCommand(savedSettings(), vendor))) === false,
+      handOffOffers: phoneHandOffs,
       // As a scheduled run starts: a window's page makes the session with the new-session defaults (see useScheduledStarts).
       startOptions: phoneStartOptions,
       startSession: async (start) => {
-        const state = parseState(appState())
+        let state = parseState(appState())
         const cwd = state ? mobileStartFolder(state, start) : null
+        if (state && cwd && !isHere(cwd)) {
+          const stopped = await stoppedThere(state, cwd, start)
+          if (stopped) return { ok: false, error: stopped, machine: parsePlace(cwd)!.machine!.name }
+          // Its folder may be trusted no longer: another machine answered, or the person took it back meanwhile.
+          state = parseState(appState())
+          if (!state || mobileStartFolder(state, start) !== cwd) return { ok: false, error: 'That folder is not trusted any more. Open it on your computer first. Nothing was started.' }
+        }
         if (!cwd) return { ok: false, error: 'That agent or folder is not available.' }
         // Only a mode the phone was offered, looked at again now: the settings may have forbidden it since.
         const permission = start.launch?.permission

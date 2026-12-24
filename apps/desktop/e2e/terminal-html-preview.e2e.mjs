@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { shownKeys } from './commandKey.mjs'
 import { tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -45,7 +46,7 @@ try {
   })
   assert.ok(at)
   await page.mouse.move(at.x, at.y)
-  await page.locator('.pane .term-host[title="Ctrl+click to open"]').waitFor()
+  await page.locator(`.pane .term-host[title="${shownKeys('Ctrl+click to open')}"]`).waitFor()
   await page.mouse.click(at.x, at.y, { button: 'right' })
   const link = page.getByRole('menu', { name: 'Link' })
   await link.getByText('Open in Oyakata', { exact: true }).waitFor()

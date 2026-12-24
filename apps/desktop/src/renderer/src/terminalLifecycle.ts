@@ -8,6 +8,7 @@ import {
   windowsShellPreset,
   folderToTrust,
   folderTrustedHere,
+  trustedWithoutLook,
   isNewSessionFolder,
   FOLDER_NOT_TRUSTED,
   otherProjectFolders,
@@ -22,6 +23,7 @@ import {
   planLaunch,
   isSessionConversationId,
   isHere,
+  isOnMachine,
   placePlatform,
   isValidVendorSessionId,
   runsChatOnly,
@@ -43,7 +45,8 @@ import {
   type ChatAttachment,
 } from '@oyakata/core'
 import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/api'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
+import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
@@ -257,7 +260,7 @@ async function restoreHistory(id: string, d: Drawing): Promise<void> {
   if (!history) return
   d.replaying = true
   if (history.size && (d.term.cols !== history.size.cols || d.term.rows !== history.size.rows)) d.term.resize(history.size.cols, history.size.rows)
-  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString() })
+  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString(dateLocale()) })
   await new Promise<void>((done) => d.term.write(history.text + terminalHistoryEnd(label), done))
   // Back at the size it starts at, before the screen is moved up.
   if (d.term.cols !== cols || d.term.rows !== rows) d.term.resize(cols, rows)
@@ -394,11 +397,13 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     fastMode: session.vendor === 'claude' ? session.launch?.fast : undefined,
     shell,
     projectPreview: preview?.preview,
-    ...(preview?.trusted ? { folderTrusted: true } : {}),
+    ...(preview?.trusted || (session.vendor !== 'shell' && saidTrusted(session.cwd)) ? { folderTrusted: true } : {}),
     worktreeSetup: setupShell?.worktree,
     setupCommand: setupShell?.command,
     env: { ...how.env, ...setupEnv.get(session.id) },
   })
+  if (!res.ok && session.vendor !== 'shell' && res.error === FOLDER_NOT_TRUSTED) return waitForTrust(session.id)
+  untrusted.delete(session.id)
   if (res.ok) {
     e.statusSource = res.statusSource
     refusedForFolder.delete(session.id)
@@ -410,7 +415,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     // Not started for the mode its command would start it in: its chip says so too.
     if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
-    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: res.error === SKIPPING_NOT_ALLOWED || res.error === AGENT_REMOVED ? t(res.error) : res.error })}\x1b[0m\r\n`)
+    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: whyNotStarted(res.error ?? '', t) })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
     // was stopped or replaced needs nothing.
     if (!refusedForFolder.has(session.id) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
@@ -479,7 +484,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     fastMode: session.launch?.fast,
     stream: plan.start,
     freshStart: !plan.resumed,
-    folderTrusted: folderTrustedHere(settingsSource(), session.cwd) || insideAny(trustedNow, session.cwd),
+    folderTrusted: saidTrusted(session.cwd),
     ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
   })
   if (res.ok) {
@@ -506,15 +511,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     return
   }
   if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
-  if (res.error === FOLDER_NOT_TRUSTED) {
-    // Not started yet, rather than ended: it starts once the person trusts the folder on the card
-    // the chat shows, so nothing reads as ended or offers a Restart that would be refused again.
-    // Still starting meanwhile, so nothing starts it on its own (see attach, startHidden and
-    // startInTurn).
-    untrusted.add(session.id)
-    setStatus(session.id, 'not-started')
-    return
-  }
+  if (res.error === FOLDER_NOT_TRUSTED) return waitForTrust(session.id)
   untrusted.delete(session.id)
   if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
   e.exitError = res.error
@@ -522,14 +519,19 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   if (res.replacing) askToReplaceHost(session.id, res.replacing)
 }
 
+/**
+ * Not started yet, rather than ended: it starts once the person trusts the folder on the card its
+ * pane shows, so nothing reads as ended or offers a Restart that would be refused again. Still
+ * starting meanwhile, so nothing starts it on its own (see attach, startHidden and startInTurn).
+ */
+function waitForTrust(sessionId: string): void {
+  untrusted.add(sessionId)
+  setStatus(sessionId, 'not-started')
+}
+
 /** Why a stream-mode session's process failed or did not start, when it said. */
 export function exitError(sessionId: string): string | undefined {
   return entries.get(sessionId)?.exitError
-}
-
-/** Whether a session runs in Claude Code's stream mode (a chat with no terminal). */
-export function isStreamSession(sessionId: string): boolean {
-  return entries.get(sessionId)?.stream === true
 }
 
 /** Sessions whose start was refused because their folder was not there. */
@@ -1117,7 +1119,7 @@ function forgetTerminal(sessionId: string): void {
   inputFreeAt.delete(sessionId)
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
-  forgetUsageLimit(sessionId)
+  forgetUsageLimit(sessionId, false)
   if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
@@ -1155,11 +1157,11 @@ function forgetWorking(id: string): void {
 }
 
 /** Folders trusted just now, before the saved settings show it. */
-const trustedNow = new Set<string>()
-let saveFolderTrust: (folder: string) => void = () => {}
+const trustedNow = new Map<string, string>()
+let saveFolderTrust: (folder: string) => Promise<void> = async () => {}
 
 /** Tells the pool how to keep a folder the user trusted. */
-export function setFolderTrustSaver(save: (folder: string) => void): void {
+export function setFolderTrustSaver(save: (folder: string) => Promise<void>): void {
   saveFolderTrust = save
 }
 
@@ -1170,16 +1172,30 @@ export function setAddedFolderSaver(save: (sessionId: string, folder: string, ad
   keepAddedFolder = save
 }
 
+/** Another machine answers to a name: folders trusted on the one before are asked about again. */
+export function forgetTrustedOn(machine: string): void {
+  for (const folder of trustedNow.keys()) if (isOnMachine(folder, machine)) trustedNow.delete(folder)
+}
+
+/** A trusted folder is in the saved settings now, with its place: where it leads is looked at from here on, at each start. */
+export function linkTrustSaved(folder: string): void {
+  for (const [cwd, answered] of trustedNow) if (answered === folder) trustedNow.delete(cwd)
+}
+
+/** Whether a start may say its folder is trusted: of one on this computer the main process looks where it is by now. */
+const saidTrusted = (cwd: string): boolean => (!isHere(cwd) && folderTrustedHere(settingsSource(), cwd)) || insideAny(trustedNow.keys(), cwd)
+
+/** Whether a folder may be added with no question: one known to be a link is asked about, as it may lead elsewhere by now. */
 export function folderTrusted(folder: string): boolean {
-  return folderTrustedHere(settingsSource(), folder)
+  return trustedWithoutLook(settingsSource(), folder)
 }
 
 /** Adds a folder the user picked to a session. Its agent gets it once that is saved (see giveChangedFolders). */
 export function addFolder(session: Session, folder: string): boolean {
   // One of the project's that was not trusted yet is not given so far: trusting it here changes that.
   if (folderTrusted(folder) && !isNewSessionFolder(settingsSource(), session, folder)) return false
-  saveFolderTrust(folder)
-  keepAddedFolder(session.id, folder, true)
+  // Added once the trust is kept with where it leads: the app gives the agent no other.
+  void saveFolderTrust(folder).then(() => keepAddedFolder(session.id, folder, true))
   return true
 }
 
@@ -1215,10 +1231,11 @@ export function trustFolderAndStart(session: Session): void {
 
 /** The user trusts a folder: it is kept, and `asked` (whose card said so) and the chats that wait for that folder start. */
 export function trustFolderHere(folder: string, asked?: Session): void {
-  saveFolderTrust(folder)
+  void saveFolderTrust(folder)
+  trustedNow.set(folder, folder)
   const waiting = sessionsSource().filter((s) => s.id !== asked?.id && untrusted.has(s.id) && insideAny([folder], folderToTrust(s)))
   for (const s of [...(asked ? [asked] : []), ...waiting]) {
-    trustedNow.add(s.cwd)
+    trustedNow.set(s.cwd, folder)
     untrusted.delete(s.id)
     // Told now: what it said while it waited reads as an approval once the card is gone.
     setStatus(s.id, 'not-started')

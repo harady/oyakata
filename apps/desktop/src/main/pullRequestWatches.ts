@@ -73,6 +73,8 @@ export interface WatchDeps {
     alive: (sessionId: string) => boolean | undefined
     /** Puts the ask to the session's agent when it waits; false when it did not go (asked again at the next look). */
     say: (sessionId: string, ask: AutoFixAsk, pr: { root: string; number: number; url: string; title?: string }) => Promise<boolean>
+    /** Whether a conflict is not to be asked about now (the person stopped the agent's work). */
+    holdsConflict?: (sessionId: string) => boolean
   }
 }
 
@@ -110,6 +112,7 @@ export function parseWatch(value: unknown): StoredWatch | null {
     commentWakes: Number.isSafeInteger(m.commentWakes) ? (m.commentWakes as number) : 0,
     readFailures: Number.isSafeInteger(m.readFailures) ? (m.readFailures as number) : 0,
     ...(m.ended === true ? { ended: true } : {}),
+    ...(Array.isArray(m.conflicts) ? { conflicts: strings(m.conflicts).slice(-50) } : {}),
   }
   const held = Array.isArray(value.held) ? value.held.flatMap(parseEvent) : []
   return {
@@ -262,7 +265,7 @@ export class PullRequestWatches {
     if (!auto || alive === undefined) return
     let ended = !alive
     if (!ended && read) {
-      const look = lookAtAutoFix(w.memory, read.snapshot)
+      const look = lookAtAutoFix(w.memory, read.snapshot, { holdConflict: auto.holdsConflict?.(sessionId) === true })
       if (look.end) ended = true
       else if (look.ask) {
         const sent = await Promise.resolve(auto.say(sessionId, look.ask, { root: w.root, number: w.number, url: read.url, ...(read.title ? { title: read.title } : {}) })).catch(() => false)

@@ -16,12 +16,21 @@ import {
   SESSION_SEND_FILE_MAX_BYTES,
   checkedMessage,
   cliLauncherFiles,
+  farCliArgs,
+  FAR_CLI_NAME_TAKEN,
+  sessionNameTakenRefusal,
+  machineKey,
+  type AppState,
+  isHere,
   isNetworkPath,
   parseCliArgs,
+  placeText,
+  wslFolderOf,
   type CliReply,
   type CliInventoryRequest,
   type ConversationSearchRequest,
   type ScheduleAddRequest,
+  type ScheduleEditRequest,
   type SessionListRequest,
   type SessionRenameOtherRequest,
   type WorkbenchWriteRequest,
@@ -37,6 +46,8 @@ import {
 import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { START_WAIT_MS } from '../shared/worktreeWaits'
 import { runAsk } from './ask'
+import { asSessionNames } from './changes'
+import { typedPath, whatIsAt } from './folderLaunch'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
 import { scheduleCommand } from './cliSchedule'
@@ -118,6 +129,8 @@ export function handleCli(
   listPullRequests: (json: boolean) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
   /** `oyakata search` (see cliSearch.ts). */
   searchConversations: (sessionId: string, request: ConversationSearchRequest, home: string | undefined) => Promise<CliReply> = async () => ({ ok: false, message: 'oyakata: not available' }),
+  /** The folder `oyakata session new --cwd` names on another machine, or why nothing starts in it (see farSessionFolder.ts). */
+  farFolder: (place: string, vendor: SessionNewRequest['agent']) => Promise<{ folder: string } | { error: string }> = async () => ({ error: 'oyakata: --cwd cannot be on another machine' }),
 ): Promise<CliReply> {
   const body = (payload ?? {}) as { session?: unknown; args?: unknown; cwd?: unknown }
   if (!sessionId || !isSession(sessionId)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
@@ -151,8 +164,8 @@ export function handleCli(
   if (read.kind === 'pr-link') return pullRequestLinkCheck(read).then((checked) => ('ok' in checked ? checked : askWindow(checked, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message }))))
   if (read.kind === 'pr-watch') return pullRequestWatchCommand(sessionId, read, folderOf(sessionId))
   if (read.kind === 'schedule') {
-    if (read.action !== 'add') return scheduleCommand(sessionId, read, agentEnded(sessionId))
-    return addedTask(read, folderOf(sessionId), isFullPath(body.cwd) ? body.cwd : undefined).then((ready) =>
+    if (read.action !== 'add' && read.action !== 'edit') return scheduleCommand(sessionId, read, agentEnded(sessionId))
+    return askedTask(read, folderOf(sessionId), isFullPath(body.cwd) ? body.cwd : undefined).then((ready) =>
       'ok' in ready ? ready : scheduleCommand(sessionId, read, agentEnded(sessionId), ready.folder, ready.prompt),
     )
   }
@@ -222,12 +235,20 @@ export function handleCli(
     })
   }
   if (parsed.kind === 'open') {
-    // A file named as it is typed in a shell: from where the command runs. It must be a file that is there.
-    const from = isFullPath(body.cwd) ? body.cwd : undefined
-    if (!isAbsolute(parsed.file) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give the file as a full path' })
-    const file = isAbsolute(parsed.file) ? resolve(parsed.file) : resolve(from!, parsed.file)
-    if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: the file cannot be on the network' })
-    return isFile(file).then((there) => (there ? fromWindow({ ...parsed, file }) : { ok: false, message: `oyakata: not a file that is there: ${file}` }))
+    // Named as it is typed in a shell: from where the command runs. It must be there.
+    const file = typedPath(parsed.file, isFullPath(body.cwd) ? body.cwd : undefined)
+    if (!file) return Promise.resolve({ ok: false, message: 'oyakata: give the file or folder as a full path' })
+    const wsl = wslFolderOf(file)
+    if (wsl) return Promise.resolve({ ok: false, message: 'oyakata: a file or folder in WSL cannot be opened from here' })
+    return whatIsAt(file).then(async (found) => {
+      if (found === 'network') return { ok: false, message: 'oyakata: the file or folder cannot be on the network' }
+      if (found === 'file') return fromWindow({ ...parsed, file: await asSessionNames(file) })
+      return found === 'folder' ? fromWindow({ ...parsed, file, folder: true }) : { ok: false, message: `oyakata: not a file or folder that is there: ${file}` }
+    })
+  }
+  if (parsed.kind === 'session-new' && parsed.cwd !== undefined && !isHere(parsed.cwd)) {
+    // Asked of that machine alone: such a text is no path of this computer.
+    return farFolder(parsed.cwd, parsed.agent).then((found) => ('error' in found ? { ok: false, message: found.error } : fromWindow({ ...parsed, cwd: found.folder })))
   }
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined) {
     // A folder given as it is typed in a shell: from where the command runs. It must be there.
@@ -235,6 +256,8 @@ export function handleCli(
     if (!isAbsolute(parsed.cwd) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give --cwd as a full path' })
     const folder = isAbsolute(parsed.cwd) ? resolve(parsed.cwd) : resolve(from!, parsed.cwd)
     // Never looked for across the network (a share that does not answer would hold the command).
+    const wsl = wslFolderOf(folder)
+    if (wsl) return Promise.resolve({ ok: false, message: `oyakata: give a folder in WSL as ${placeText(wsl.machine, wsl.path)}` })
     if (isNetworkPath(folder)) return Promise.resolve({ ok: false, message: 'oyakata: --cwd cannot be a folder on the network' })
     return isFolder(folder).then((there) => (there ? fromWindow({ ...parsed, cwd: folder }) : { ok: false, message: `oyakata: the folder is not there: ${folder}` }))
   }
@@ -242,17 +265,57 @@ export function handleCli(
 }
 
 /**
- * The folder and prompt of `oyakata schedule add`, as typed in a shell (from where the command runs),
- * both found to be there; or why not. `home`: the session's folder, the default.
+ * Answers the `oyakata` command in a session on another machine (`machine`, as machineKey names
+ * it), from the connection that runs it: only what farCliArgs lets through, about the sessions on
+ * that machine only. Nothing it names is looked for here: no folder, no file.
  */
-async function addedTask(request: ScheduleAddRequest, home: string | undefined, from: string | undefined): Promise<{ folder: string; prompt: string } | CliReply> {
+export function farCliCommand(
+  payload: unknown,
+  sessionId: string,
+  machine: string,
+  parts: {
+    runsHere: (sessionId: string) => boolean
+    ask: (id: string, sessionId: string, request: WindowCliRequest) => boolean
+    agentEnded: (sessionId: string) => boolean
+    sessions: (sessionId: string, request: Parameters<NonNullable<Parameters<typeof handleCli>[6]>>[1], onMachine: string) => Promise<CliReply>
+    state: () => AppState | null
+    /** Whether the machine that answers to its name now is the one the session was started on (see farSessionCurrent). */
+    current: (sessionId: string, machine: string) => boolean
+  },
+): Promise<CliReply> {
+  const body = (payload ?? {}) as { session?: unknown; args?: unknown }
+  // On that machine, as the app has it: else not one a session there may speak for.
+  const caller = parts.state()?.sessions.find((s) => s.id === sessionId)
+  if (!caller || machineKey(caller.cwd) !== machine || !parts.current(sessionId, machine)) return Promise.resolve({ ok: false, message: 'oyakata: this session is not running in the app' })
+  const read = farCliArgs(Array.isArray(body.args) ? body.args : [])
+  if ('ok' in read) return Promise.resolve(read)
+  // A name another session has, wherever it is, is refused, as here; without saying which, or where.
+  if (read.request.kind === 'session-rename') {
+    const state = parts.state()
+    if (state && sessionNameTakenRefusal(state, sessionId, read.request.name)) return Promise.resolve({ ok: false, message: FAR_CLI_NAME_TAKEN })
+  }
+  return handleCli({ session: body.session, args: read.args }, sessionId, parts.runsHere, parts.ask, parts.agentEnded, () => undefined, (id, request) => parts.sessions(id, request, machine)).then((reply) =>
+    // Taken meanwhile: the window says by whom, which is not for there.
+    !reply.ok && reply.message.startsWith('oyakata: another session is named') ? { ok: false, message: FAR_CLI_NAME_TAKEN } : reply,
+  )
+}
+
+/**
+ * The folder and prompt of `oyakata schedule add` or `edit`, as typed in a shell (from where the
+ * command runs), both found to be there; or why not. `home`: the session's folder, the default of a
+ * task being added. One not given of a task being changed is not given here either.
+ */
+async function askedTask(request: ScheduleAddRequest | ScheduleEditRequest, home: string | undefined, from: string | undefined): Promise<{ folder?: string; prompt?: string } | CliReply> {
   const full = (path: string) => (isAbsolute(path) ? resolve(path) : from ? resolve(from, path) : null)
-  const folder = request.cwd === undefined ? (home ? resolve(home) : null) : full(request.cwd)
-  if (!folder) return { ok: false, message: 'oyakata: give --cwd as a full path' }
-  if (isNetworkPath(folder)) return { ok: false, message: 'oyakata: --cwd cannot be a folder on the network' }
-  if (!(await isFolder(folder))) return { ok: false, message: `oyakata: the folder is not there: ${folder}` }
-  if (request.prompt !== undefined) return { folder, prompt: request.prompt }
-  const file = full(request.file!)
+  let folder: string | undefined
+  if (request.cwd !== undefined || request.action === 'add') {
+    folder = (request.cwd === undefined ? home && resolve(home) : full(request.cwd)) || undefined
+    if (!folder) return { ok: false, message: 'oyakata: give --cwd as a full path' }
+    if (isNetworkPath(folder)) return { ok: false, message: 'oyakata: --cwd cannot be a folder on the network' }
+    if (!(await isFolder(folder))) return { ok: false, message: `oyakata: the folder is not there: ${folder}` }
+  }
+  if (request.file === undefined) return { folder, prompt: request.prompt }
+  const file = full(request.file)
   if (!file) return { ok: false, message: 'oyakata: give --file as a full path' }
   if (isNetworkPath(file)) return { ok: false, message: 'oyakata: --file cannot be on the network' }
   const prompt = await readMessageFile(file)
@@ -283,15 +346,6 @@ async function readMessageFile(file: string): Promise<string | CliReply> {
     return checkedMessage(await readFile(file, 'utf8'))
   } catch {
     return { ok: false, message: `oyakata: the file cannot be read: ${file}` }
-  }
-}
-
-/** Whether a path is a file that is there. */
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile()
-  } catch {
-    return false
   }
 }
 

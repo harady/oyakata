@@ -84,7 +84,11 @@ try {
     const other = await opened
     await until(async () => (await text(other)).includes(`shell-ready ${id}`))
     await other.locator('.pane .xterm').click()
-    for (let i = 0; i < 3; i++) await other.keyboard.type(`line ${i}\r`)
+    // Each once the one before is answered: the terminal echoes what is typed on its own, between the letters of an answer still being printed.
+    for (let i = 0; i < 3; i++) {
+      await other.keyboard.type(`line ${i}\r`)
+      await until(async () => (await drawn(other)).at(-1) === `said: line ${i}`)
+    }
     const all = lines(id, 3).slice(-40).join()
     check(`another window shows ${title}`, await until(async () => (await drawn(other)).slice(-40).join() === all), (await drawn(other)).slice(-3).join(' | '))
     if (reload) {

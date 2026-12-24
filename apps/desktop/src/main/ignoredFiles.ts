@@ -4,6 +4,7 @@
 import { lstat, opendir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isFolderIn } from '@oyakata/core'
+import { checkLinks, diskOnce } from './drivePath.ts'
 
 /** Folders of packages, builds and caches: installing, building or running makes them again. */
 const MADE_AGAIN = new Set([
@@ -45,10 +46,13 @@ export async function ignoredOnlyHere(root: string, path: string, listed: readon
   const left = { entries: most.entries, bytes: most.bytes }
   const end = Date.now() + most.ms
   const real = await realpath(path).catch(() => path)
+  const top = await realpath(root).catch(() => root)
+  const disk = diskOnce()
   const known = new Set(told.map((folder) => folder.replace(/\/$/, '')))
 
   const fileOnlyHere = async (file: string, size: number): Promise<boolean> => {
     // A link in the repository's own folder to the file here is no copy of it.
+    await checkLinks(join(root, file), { given: root, real: top }, disk)
     const own = await realpath(join(root, file))
     if (isFolderIn(own, real)) return true
     const there = await stat(own)

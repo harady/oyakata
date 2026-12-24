@@ -15,15 +15,14 @@ export const SCHEDULE_AGENTS: readonly VendorId[] = VENDORS.filter((v) => !v.ext
 /** The longest a task's prompt is kept. */
 export const SCHEDULE_PROMPT_MAX = 20_000
 
-export interface ScheduleAddRequest {
-  kind: 'schedule'
-  action: 'add'
-  name: string
-  agent: VendorId
-  schedule: Schedule
-  /** Its folder (made absolute, and found to be there, by the app); unset is the caller's. */
+/** What the options say of a task: of a new one, or what changes of one there. */
+export interface ScheduleOptions {
+  name?: string
+  agent?: VendorId
+  schedule?: Schedule
+  /** Its folder (made absolute, and found to be there, by the app); unset is the caller's, or the one it has. */
   cwd?: string
-  /** One of the two is given. */
+  /** One of the two at most. */
   prompt?: string
   file?: string
   model?: string
@@ -34,8 +33,16 @@ export interface ScheduleAddRequest {
   pullRequest?: { number: number; signals?: PullRequestSignal[] }
 }
 
+/** What `schedule edit --clear` takes away from a task. */
+export const SCHEDULE_CLEARS = ['precheck', 'on-pr', 'model', 'effort'] as const
+export type ScheduleClear = (typeof SCHEDULE_CLEARS)[number]
+
+export type ScheduleAddRequest = ScheduleOptions & { kind: 'schedule'; action: 'add'; name: string; agent: VendorId; schedule: Schedule }
+export type ScheduleEditRequest = ScheduleOptions & { kind: 'schedule'; action: 'edit'; task: string; clear: ScheduleClear[] }
+
 export type ScheduleRequest =
   | ScheduleAddRequest
+  | ScheduleEditRequest
   | { kind: 'schedule'; action: 'list'; json: boolean }
   /** `task`: its name or ID. */
   | { kind: 'schedule'; action: 'pause' | 'resume' | 'remove' | 'run'; task: string }
@@ -55,6 +62,10 @@ export const SCHEDULE_HELP = [
   '                            it is merged or closed); with --manual, only then. What came is added',
   '                            to the prompt as written by others',
   '      --on <list>           With --on-pr: which changes, from checks,review,merged (default all)',
+  '  schedule edit <name or ID> [options]',
+  '                            Change a task that is there: only what is given, with the options of',
+  '                            schedule add; its history stays, and a run going on is left as it is',
+  `      --clear <list>        Take these away: ${SCHEDULE_CLEARS.join(',')}`,
   '  schedule pause|resume|remove|run <name or ID>',
   '                            Pause, resume or remove a task, or run it now',
 ]
@@ -96,12 +107,60 @@ export function parseScheduleCommand(action: string | undefined, rest: readonly 
     if (!task || task.startsWith('--')) return refuse(`give one task by its name or ID, as in: oyakata schedule ${action} "Morning check"`)
     return { kind: 'schedule', action, task }
   }
-  if (action !== 'add') return refuse('use schedule list, add, pause, resume, remove or run')
+  if (action === 'edit') return parseEdit(rest)
+  if (action !== 'add') return refuse('use schedule list, add, edit, pause, resume, remove or run')
   return parseAdd(rest)
 }
 
 function parseAdd(rest: readonly string[]): ScheduleAddRequest | CliReply {
   const usage = 'as in: oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --prompt "Check the open issues"'
+  const read = parseOptions('add', rest, usage)
+  if ('ok' in read) return read
+  const { name, agent, schedule, ...more } = read
+  if (!name) return refuse(`give the task a name with --name, ${usage}`)
+  if (!agent) return refuse(`give the agent with --agent (${SCHEDULE_AGENTS.join(', ')}), ${usage}`)
+  if (!schedule) return refuse(`say when it runs with one of --hourly, --daily, --weekdays, --weekly, --cron or --manual, ${usage}`)
+  if (more.prompt === undefined && more.file === undefined) return refuse(`give the prompt with --prompt or --file, ${usage}`)
+  const forShell = agent === 'shell' ? shellRefusal(more) : null
+  return forShell ? refuse(forShell) : { kind: 'schedule', action: 'add', name, agent, schedule, ...more }
+}
+
+function parseEdit(rest: readonly string[]): ScheduleEditRequest | CliReply {
+  const usage = 'as in: oyakata schedule edit "Morning check" --weekdays 10:00'
+  const task = rest[0]?.trim() ?? ''
+  if (!task || task.startsWith('--')) return refuse(`give one task by its name or ID first, ${usage}`)
+  const clear = new Set<ScheduleClear>()
+  const others: string[] = []
+  for (let i = 1; i < rest.length; i++) {
+    const word = rest[i]!
+    if (word !== '--clear' && !word.startsWith('--clear=')) {
+      others.push(word)
+      // Its value goes with it: "--prompt --clear" is a prompt.
+      if (word.startsWith('--') && !word.includes('=') && word !== '--manual' && i + 1 < rest.length) others.push(rest[++i]!)
+      continue
+    }
+    const words = (word === '--clear' ? rest[++i] ?? '' : word.slice('--clear='.length)).split(',').map((w) => w.trim())
+    const bad = words.find((w) => !(SCHEDULE_CLEARS as readonly string[]).includes(w))
+    if (bad !== undefined) return refuse(`--clear takes ${SCHEDULE_CLEARS.join(', ')}${bad ? `, not "${bad}"` : ''}`)
+    for (const w of words) clear.add(w as ScheduleClear)
+  }
+  const options = parseOptions('edit', others, usage)
+  if ('ok' in options) return options
+  if (!clear.size && !Object.keys(options).length) return refuse(`say what to change, ${usage}`)
+  const both = [...clear].find((w) => options[w === 'on-pr' ? 'pullRequest' : w] !== undefined)
+  if (both) return refuse(`--${both} is given and cleared at once`)
+  return { kind: 'schedule', action: 'edit', task, clear: [...clear], ...options }
+}
+
+/** Why a shell task cannot have what is asked, or null. */
+function shellRefusal(asked: ScheduleOptions): string | null {
+  const flag = (['model', 'effort', 'permission'] as const).find((f) => asked[f] !== undefined)
+  if (flag) return `a shell takes no --${flag}`
+  return asked.pullRequest ? 'a shell task cannot wait for a pull request: give an agent' : null
+}
+
+/** The options given, each as a task can have it; or what is wrong with one. */
+function parseOptions(action: 'add' | 'edit', rest: readonly string[], usage: string): ScheduleOptions | CliReply {
   const given: Partial<Record<ValueFlag, string>> = {}
   let manual = false
   for (let i = 0; i < rest.length; i++) {
@@ -114,22 +173,31 @@ function parseAdd(rest: readonly string[]): ScheduleAddRequest | CliReply {
     if (!word.startsWith('--')) return refuse(`unexpected "${word}"; give each option after its flag, ${usage}`)
     const eq = word.indexOf('=')
     const flag = (eq >= 0 ? word.slice(2, eq) : word.slice(2)) as ValueFlag
-    if (!VALUE_FLAGS.includes(flag)) return refuse(`unknown option "--${flag}" for schedule add; ${usage}`)
+    if (!VALUE_FLAGS.includes(flag)) return refuse(`unknown option "--${flag}" for schedule ${action}; ${usage}`)
     const value = eq >= 0 ? word.slice(eq + 1) : rest[++i]
     if (value === undefined) return refuse(`--${flag} needs a value, ${usage}`)
     if (given[flag] !== undefined) return refuse(`give --${flag} once`)
     given[flag] = value
   }
-  const name = cleanName(given.name ?? '')?.slice(0, 120)
-  if (!name) return refuse(`give the task a name with --name, ${usage}`)
-  const agent = given.agent as VendorId | undefined
-  if (!agent || !SCHEDULE_AGENTS.includes(agent)) return refuse(`give the agent with --agent (${SCHEDULE_AGENTS.join(', ')}), ${usage}`)
+  const request: ScheduleOptions = {}
+  if (given.name !== undefined) {
+    const name = cleanName(given.name)?.slice(0, 120)
+    if (!name) return refuse(`give the task a name with --name, ${usage}`)
+    request.name = name
+  }
+  if (given.agent !== undefined) {
+    const agent = given.agent as VendorId
+    if (!SCHEDULE_AGENTS.includes(agent)) return refuse(`give the agent with --agent (${SCHEDULE_AGENTS.join(', ')}), ${usage}`)
+    request.agent = agent
+  }
   const whens = WHEN_FLAGS.filter((flag) => given[flag] !== undefined)
-  if (whens.length + (manual ? 1 : 0) !== 1) return refuse(`say when it runs with one of --hourly, --daily, --weekdays, --weekly, --cron or --manual, ${usage}`)
-  const schedule: Schedule | null = manual ? { kind: 'manual' } : scheduleFrom(whens[0]!, given[whens[0]!]!)
-  if (!schedule) return refuse(`--${whens[0]} "${given[whens[0]!]}" is not a time it can take (see oyakata help)`)
-  if ((given.prompt === undefined) === (given.file === undefined)) return refuse(`give the prompt with --prompt or --file, ${usage}`)
-  const request: ScheduleAddRequest = { kind: 'schedule', action: 'add', name, agent, schedule }
+  if (whens.length + (manual ? 1 : 0) > 1) return refuse(`say when it runs with one of --hourly, --daily, --weekdays, --weekly, --cron or --manual, ${usage}`)
+  if (manual || whens.length) {
+    const schedule: Schedule | null = manual ? { kind: 'manual' } : scheduleFrom(whens[0]!, given[whens[0]!]!)
+    if (!schedule) return refuse(`--${whens[0]} "${given[whens[0]!]}" is not a time it can take (see oyakata help)`)
+    request.schedule = schedule
+  }
+  if (given.prompt !== undefined && given.file !== undefined) return refuse(`give the prompt with --prompt or --file, ${usage}`)
   if (given.prompt !== undefined) {
     if (!given.prompt.trim()) return refuse(`--prompt is empty, ${usage}`)
     if (given.prompt.length > SCHEDULE_PROMPT_MAX) return refuse(`--prompt is longer than ${SCHEDULE_PROMPT_MAX} characters`)
@@ -144,7 +212,6 @@ function parseAdd(rest: readonly string[]): ScheduleAddRequest | CliReply {
   for (const flag of ['model', 'effort', 'permission'] as const) {
     const value = given[flag]
     if (value === undefined) continue
-    if (agent === 'shell') return refuse(`a shell takes no --${flag}`)
     const clean = cleanLaunchOptions({ [flag]: value })?.[flag]
     if (!clean) return refuse(`--${flag} "${value}" is not a value it can take`)
     request[flag] = clean
@@ -157,7 +224,6 @@ function parseAdd(rest: readonly string[]): ScheduleAddRequest | CliReply {
   }
   if (given.on !== undefined && given['on-pr'] === undefined) return refuse('--on says which changes of a pull request to run for; give the pull request with --on-pr <number>')
   if (given['on-pr'] !== undefined) {
-    if (agent === 'shell') return refuse('a shell task cannot wait for a pull request: give an agent')
     if (!/^#?\d{1,7}$/.test(given['on-pr'].trim())) return refuse(`--on-pr "${given['on-pr']}" is not a pull request number`)
     const number = Number(given['on-pr'].trim().replace('#', ''))
     if (number <= 0) return refuse('--on-pr needs a pull request number')
@@ -171,6 +237,45 @@ function parseAdd(rest: readonly string[]): ScheduleAddRequest | CliReply {
     request.pullRequest = { number, ...(signals ? { signals } : {}) }
   }
   return request
+}
+
+/**
+ * A task as `schedule edit` leaves it, or why it cannot be so. `folder` and `prompt` are those
+ * asked for, read already. What it may do is looked at after this (see scheduleAccess.ts).
+ */
+export function editedTask(task: ScheduledTask, asked: ScheduleEditRequest, folder?: string, prompt?: string): ScheduledTask | { error: string } {
+  const vendor = asked.agent ?? task.vendor
+  const cleared = (what: ScheduleClear) => asked.clear.includes(what)
+  if (task.botId && (asked.agent ?? asked.cwd ?? asked.model ?? asked.effort ?? asked.permission) !== undefined) {
+    return { error: `oyakata: "${task.name}" is for a bot, which has its own agent, folder and options` }
+  }
+  const forShell = vendor === 'shell' ? shellRefusal({ ...asked, pullRequest: asked.pullRequest ?? (cleared('on-pr') ? undefined : task.pullRequest) }) : null
+  if (forShell) return { error: `oyakata: ${forShell}` }
+  // Its number is of the repository it was given in.
+  if (folder !== undefined && folder !== task.cwd && task.pullRequest && !asked.pullRequest && !cleared('on-pr')) {
+    return { error: `oyakata: "${task.name}" waits for #${task.pullRequest.number} of the repository of its folder; give --on-pr again with --cwd, or --clear on-pr` }
+  }
+  // Another agent's options are not this one's.
+  const kept = vendor === task.vendor ? task.launch : undefined
+  const { precheck, pullRequest, ...rest } = task
+  const check = asked.precheck ?? (cleared('precheck') ? undefined : precheck)
+  const waits = asked.pullRequest ?? (cleared('on-pr') ? undefined : pullRequest)
+  return {
+    ...rest,
+    name: asked.name ?? task.name,
+    schedule: asked.schedule ?? task.schedule,
+    vendor,
+    cwd: folder ?? task.cwd,
+    prompt: prompt ?? task.prompt,
+    launch: {
+      ...kept,
+      model: asked.model ?? (cleared('model') ? undefined : kept?.model),
+      effort: asked.effort ?? (cleared('effort') ? undefined : kept?.effort),
+      permission: asked.permission ?? kept?.permission,
+    },
+    ...(check ? { precheck: check } : {}),
+    ...(waits ? { pullRequest: waits } : {}),
+  }
 }
 
 /** A task by its ID, else by its name in any case; why not, when none or several have it. */

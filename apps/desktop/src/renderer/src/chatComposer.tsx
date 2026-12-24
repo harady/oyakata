@@ -3,7 +3,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
   acpForksChat,
-  isHere,
+  parsePlace,
   keysForPlatform,
   appendChatQuote,
   codexGoalCommand,
@@ -58,9 +58,10 @@ import { isCompacting, useCompacting } from './compacting'
 import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
 import { useHalfPane } from './halfPane'
-import { FolderTrustPath } from './folderTrustPath'
+import { FolderTrustPath, FolderTrustQuestion, trustWords } from './folderTrustPath'
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
+import { whyNotStarted } from './ownWords'
 import { noteAddedFolder } from './addedFolders'
 import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
@@ -70,6 +71,7 @@ import { SIDE_HISTORY_MAX, SIDE_QUESTION_EVENT, type SideQuestionRequest } from 
 import { changeHeld, heldOf, keepWhileChanging, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
 import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows } from './queuedMessageRows'
+import { WaitingMessageRows } from './waitingMessageRows'
 import { recordSteer } from './steers'
 import { useFollowUps } from './followUpsChoice'
 import { forgetUnsent, onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
@@ -243,8 +245,6 @@ export function Composer(props: {
   const claudeChatSide = session.vendor === 'claude' && runsChatOnly(session) && !!askCodexSideQuestion
   const acpSide = usesAcp(session) && acpForksChat(session.vendor) && !!askCodexSideQuestion && !!session.vendorSessionId
   const hasSide = (session.vendor === 'codex' && !!askCodexSideQuestion) || claudeChatSide || acpSide
-  // It is asked in a copy of the conversation run on this computer.
-  const localSide = hasSide && isHere(session.cwd)
   const codexSideDraft = hasSide && (claudeChatSide || acpSide ? /^\/btw(?:\s+([\s\S]*))?$/ : /^\/(?:side|btw)(?:\s+([\s\S]*))?$/).exec(text.trim())
   const claudeSideDraft = session.vendor === 'claude' && !claudeChatSide && /^\/btw(?:\s|$)/.test(text.trim())
   // /mcp in a Claude chat with no terminal shows how its MCP servers stand, over the box; with a terminal
@@ -279,7 +279,7 @@ export function Composer(props: {
   }, [session.vendorSessionId, cancelSide])
   // The shortcut and the offer beside a selected reply open the frame (see sideQuestion.ts), or say there is none.
   const sideAvailable = useRef(false)
-  sideAvailable.current = localSide
+  sideAvailable.current = hasSide
   useEffect(() => {
     const open = (e: Event) => {
       const { sessionId, quote } = (e as CustomEvent<SideQuestionRequest>).detail
@@ -355,7 +355,7 @@ export function Composer(props: {
   // Claude Code takes its /goal as it takes a message, while it works too: it reads it once the turn
   // under way ends, before its goal would have it go on. Not kept back by the app, then.
   const sendGoalCommand = async (command: string): Promise<boolean> => {
-    const ok = await Promise.resolve(chatTerminal().sendMessage(session.id, command, session.vendor, [])).catch(() => false)
+    const ok = (await Promise.resolve(chatTerminal().sendMessage(session.id, command, session.vendor, [])).catch(() => false)) !== false
     setGoalError(ok ? undefined : 'Could not change the goal.')
     if (ok) props.onSent(command, 0)
     return ok
@@ -557,6 +557,8 @@ export function Composer(props: {
       setDraftQueueing(session.id, false)
     }
   }
+  // On the phone: the box was sent with its computer away, and holds what cannot wait to go later.
+  const [cannotWait, setCannotWait] = useState(false)
   // When the last message went to the agent, so steering can wait for it to arrive.
   const lastSentAt = useRef(0)
   // When steering last started, so a quick second press does not steer twice.
@@ -598,10 +600,6 @@ export function Composer(props: {
     }
     if ((codexSideDraft || claudeSideDraft) && (attachments.length || props.attachmentsLoading)) {
       setSideError('Side chats take text only. Remove attachments, then send it again.')
-      return false
-    }
-    if (codexSideDraft && !localSide) {
-      setSideError('Side chat is not available on another machine yet.')
       return false
     }
     if (codexSideDraft) {
@@ -685,6 +683,11 @@ export function Composer(props: {
     // as typed, and the reply waits for the next message.
     const outgoing = withReply(reply, text)
     const replying = outgoing !== text
+    if (chatTerminal().waiting?.refuses(session.id, outgoing, attachments.length > 0)) {
+      setCannotWait(true)
+      return false
+    }
+    setCannotWait(false)
     const words = attachments.length ? '' : outgoing.trim()
     const last = lastWordsSent.get(session.id)
     if (words && last?.words === words && !last.typed && Date.now() - last.at < SAME_WORDS_AGAIN_MS) {
@@ -746,14 +749,23 @@ export function Composer(props: {
     setText('')
     if (replying) setReply('')
     let accepted = false
+    let waits = false
     try {
-      accepted = await sendWithAttachments(session.id, attachments, (prepared) =>
-        chatTerminal().sendMessage(session.id, outgoing, session.vendor, prepared))
+      accepted = await sendWithAttachments(session.id, attachments, async (prepared) => {
+        const sent = await chatTerminal().sendMessage(session.id, outgoing, session.vendor, prepared)
+        waits = sent === 'waits'
+        return sent !== false
+      })
     } catch {
       // A copy could not be opened or the session ended before the send arrived.
     } finally {
       sending.current = false
       setDraftSending(session.id, false)
+    }
+    // On the phone, with its computer away: a card over the box says when it goes.
+    if (accepted && waits) {
+      setFailed(false)
+      return false
     }
     if (accepted) {
       forgetUnsent(session.id)
@@ -1041,12 +1053,7 @@ export function Composer(props: {
         </div>
       )}
       {!running && chatTerminal().needsFolderTrust?.(session.id) && (
-        <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
-          <strong>{t('Do you trust the files in this folder?')}</strong>
-          <FolderTrustPath folder={folderToTrust(session)} />
-          <span>{t('{agent} can run commands and tools set up in this folder (hooks and MCP servers). Trust it only if you know where it came from.', { agent: label })}</span>
-          <button type="button" className="primary" onClick={() => chatTerminal().trustFolderAndStart?.(session)}>{t('Trust this folder')}</button>
-        </div>
+        <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(session.vendor)} onTrust={() => chatTerminal().trustFolderAndStart?.(session)} />
       )}
       {!props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">
@@ -1059,7 +1066,7 @@ export function Composer(props: {
                 : '{agent} is not running', { agent: label })}
           </span>
           {openElsewhere && props.onContinueInCopy && <button type="button" className="primary" onClick={props.onContinueInCopy}>{t('Continue in a copy')}</button>}
-          {stoppedError && !openElsewhere && <pre className="composer-error">{t(stoppedError)}</pre>}
+          {stoppedError && !openElsewhere && <pre className="composer-error">{whyNotStarted(stoppedError, t)}</pre>}
         </div>
       )}
       {startsIt && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
@@ -1099,7 +1106,7 @@ export function Composer(props: {
           {props.sent.map((m) => (
             <li key={m.id} className={`chat-sent-card${m.lost ? ' lost' : ''}`}>
               <span className="chat-sent-state" title={!m.lost && intoTurn && (status === 'working' || status === 'needs-approval') ? t('Handed to {agent}. It reads this when its current step ends.', { agent: vendorProgram(session.vendor) }) : undefined}>
-                {m.lost ? t('Not delivered?') : status === 'working' || status === 'needs-approval' ? t('Waiting to be read') : t('Sending…')}
+                {m.lost ? t('Not delivered?') : status === 'working' || status === 'needs-approval' ? t('Waiting to be read') : m.unsure ? t('Not known yet whether it arrived') : t('Sending…')}
               </span>
               <span className="chat-sent-text">{[m.files ? t('{count} attached', { count: m.files }) : '', m.text].filter(Boolean).join(' · ')}</span>
               {m.lost && (
@@ -1128,6 +1135,7 @@ export function Composer(props: {
           ))}
         </ul>
       )}
+      {chatTerminal().waiting && <WaitingMessageRows sessionId={session.id} cannotWait={cannotWait} text={text} files={attachments.length > 0} />}
       {codex && planMode && <div className="composer-note" role="status">{t('Plan mode')}</div>}
       {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
       {codex && <CodexFollowUpList sessionId={session.id} entries={followUps} working={working} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
@@ -1206,8 +1214,9 @@ export function Composer(props: {
             <p role="alert">{t(sideReply.error === 'not-ready'
               ? (session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
               : sideReply.error === 'untrusted' ? 'This folder is not trusted yet. Start a chat in it and trust it first.'
+              : sideReply.error === 'apart' ? 'Not connected to {machine}. Open or restart a session there to connect.'
               : sideReply.error === 'stopped' ? 'The side chat stopped.'
-                : 'Could not answer in side chat.')}</p>
+                : 'Could not answer in side chat.', { machine: parsePlace(session.cwd)?.machine?.name ?? '' })}</p>
           )}
         </section>
       )}

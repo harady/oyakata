@@ -4,7 +4,7 @@
 // added to the record after it is first named is read, a little at a time: work started before
 // that belonged to a process that has gone.
 
-import { closeSync, openSync, readSync, statSync } from 'node:fs'
+import { AddedLines } from './addedLines.ts'
 import type { AgentEvent } from './api'
 
 /** What a session's status asks of its background work (see statusTracker.ts). */
@@ -15,17 +15,11 @@ export interface BackgroundWork {
   pending(): boolean
 }
 
-/** At most this much of the record is read at once; what is not read yet is read next time. */
-const READ_AT_ONCE = 4 * 1024 * 1024
-/** A line longer than this (a pasted image, say) is skipped. */
-const LONGEST_LINE = 16 * 1024 * 1024
-
 const NOTIFIED = /<tool-use-id>([^<\s]+)<\/tool-use-id>/g
 
 export class TranscriptWork implements BackgroundWork {
-  private path = ''
-  private offset = 0
-  private rest = ''
+  /** What is added to the record of its conversation; null until a hook names one. */
+  private added: AddedLines | null = null
   private readonly running = new Set<string>()
   /** The name each background task was given when it started, with the tool call that started it. */
   private readonly tasks = new Map<string, string>()
@@ -34,47 +28,17 @@ export class TranscriptWork implements BackgroundWork {
 
   noted(event: AgentEvent): void {
     // A subagent's hooks name its own record; the session's is the one its own hooks name.
-    if (event.agentId || !event.transcriptPath || event.transcriptPath === this.path) return
+    if (event.agentId || !event.transcriptPath || event.transcriptPath === this.added?.path) return
     // Another conversation (/clear starts one): read from its end.
-    this.path = event.transcriptPath
+    this.added = new AddedLines(event.transcriptPath)
     this.running.clear()
     this.tasks.clear()
     this.stops.clear()
-    this.rest = ''
-    this.offset = sizeOf(this.path)
   }
 
   pending(): boolean {
-    this.read()
+    for (const line of this.added?.take() ?? []) this.line(line)
     return this.running.size > 0
-  }
-
-  private read(): void {
-    if (!this.path) return
-    const size = sizeOf(this.path)
-    // Written anew from the start: read from there.
-    if (size < this.offset) {
-      this.offset = 0
-      this.rest = ''
-    }
-    if (size === this.offset) return
-    const length = Math.min(size - this.offset, READ_AT_ONCE)
-    const buffer = Buffer.alloc(length)
-    let fd: number | null = null
-    try {
-      fd = openSync(this.path, 'r')
-      const got = readSync(fd, buffer, 0, length, this.offset)
-      this.offset += got
-      const text = this.rest + buffer.subarray(0, got).toString('utf8')
-      const lines = text.split('\n')
-      this.rest = lines.pop() ?? ''
-      if (this.rest.length > LONGEST_LINE) this.rest = ''
-      for (const line of lines) this.line(line)
-    } catch {
-      // Not readable now: read again next time.
-    } finally {
-      if (fd !== null) closeSync(fd)
-    }
   }
 
   private line(line: string): void {
@@ -145,13 +109,5 @@ export class TranscriptWork implements BackgroundWork {
     } catch {
       // Not a record of the conversation.
     }
-  }
-}
-
-function sizeOf(path: string): number {
-  try {
-    return statSync(path).size
-  } catch {
-    return 0
   }
 }

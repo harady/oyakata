@@ -6,15 +6,16 @@
 // runtime, which posts the arguments to the app; the app parses them here and
 // answers with the text to print.
 
-import { addWorkbenchApart, defaultTitle, renameSession, renameWorkbench, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
+import { addWorkbenchApart, defaultTitle, renameSession, renameWorkbench, openDraft, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { VENDORS } from './vendors.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
-import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
+import { activateTab, fileTabId, fileTabPath, isFileTab, paneHolding, panesOf, placeBeside, placeSession, sessionsInLayout, setPaneSession, splitPane, tabsOf } from './layout.ts'
 import { hasLaunchOptions, isValidOptionValue, PERMISSION_LEVELS, permissionChoices, VENDOR_DEFAULT_PERMISSION, type LaunchOptions } from './launch.ts'
 import { chatInput } from './chat.ts'
-import type { SessionWorktree } from './worktrees.ts'
+import { isHere } from './place.ts'
+import { cleanStartingPoint, worktreeNameFrom, type SessionWorktree } from './worktrees.ts'
 import type { BranchFile } from './branchChanges.ts'
-import { canStartAsChat, newSessionViewFields, withoutForbiddenPermission } from './settings.ts'
+import { canStartAsChat, newSessionViewFields, permissionFolderKey, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
 import { parseSecretCommand, type SecretCommand } from './secretRequest.ts'
 import { parseBrowserCommand, type BrowserCommand } from './browserCommand.ts'
@@ -120,11 +121,16 @@ export interface SessionNewRequest {
   message?: string
   /** `new`, or a worktree of the repository there already, by its folder's name or path. */
   worktree?: string
+  /** With a new worktree: its name, made plain as on the New session page (its branch is that name after the prefix set in the app), and the branch it starts from. */
+  worktreeName?: string
+  worktreeFrom?: string
   /** One of the agent's permission choices, never looser than the caller's (see sessionNewPermission). */
   permission?: string
   /** One of the agent's models, and an effort it takes, as the New session page lists them (see sessionNewLaunch). */
   model?: string
   effort?: string
+  /** Show it in a pane beside the caller's, not as a tab behind it (see addStartedSession). */
+  split?: true
   /** Tell the caller each time the new session finishes a turn or waits for a person (see sessionReportText). */
   report?: true
   /** An item (see items.ts) to link the new session to, as the caller; checked before it starts. */
@@ -136,11 +142,13 @@ export interface SessionNewRequest {
   callerEnded?: true
 }
 
-/** `oyakata open <file>`: a file shown in the app, beside the session that asked. */
+/** `oyakata open <file or folder>`: shown in the app, beside the session that asked. */
 export interface OpenFileRequest {
   kind: 'open'
-  /** As typed; the app makes it a full path, and finds it to be a file, before it reaches the window. */
+  /** As typed; the app makes it a full path, and finds what is there, before it reaches the window. */
   file: string
+  /** It is a folder: the New session page is opened for it. */
+  folder?: true
 }
 
 type FileListRequest = { kind: 'file-list'; json: boolean }
@@ -264,17 +272,21 @@ export const CLI_HELP = [
   '                            it may)',
   `  session new --agent <${SESSION_NEW_AGENTS.join('|')}> [options]`,
   '                            Start another session, as a tab beside this one',
-  '      --cwd <folder>        Its folder (default: this session\'s); it must be there',
+  '      --cwd <folder>        Its folder (default: this session\'s); it must be there.',
+  '                            On another machine: ssh://<name>/<full path>, wsl://<distribution>/<full path>',
   '      --name <name>         Its name',
   '      --message <text>      Its first message (for a shell, a command it runs).',
   '                            An agent with no permission mode takes one only from',
   '                            a session that never asks, as a shell does',
   '      --view <chat|terminal> How to start it (default: the app setting; a shell and terminal-only agents: terminal)',
   '      --worktree <new|name> A new worktree of the folder\'s repository, or one there already',
+  '      --worktree-name <name> The name of the new worktree and its branch (default: one is chosen)',
+  '      --from <branch>       The branch the new worktree starts from (default: as in the app)',
   '      --model <model>       Its model, and its effort level, as the new session page offers',
   '      --effort <level>      them for the agent (a name it does not have is refused, with the',
   '                            names it has)',
   '      --permission <mode>   Its permission mode; never looser than this session\'s',
+  '      --split               Show it in a pane beside this session, not as a tab behind it',
   '      --report              Tell this session each time it finishes a turn (with its',
   '                            answer) or waits for a person',
   '      --item <n>            Link it to item n, as oyakata item link does',
@@ -288,8 +300,9 @@ export const CLI_HELP = [
   '                            Measure where the app\'s time goes for a while (default',
   `                            ${DEBUG_PROFILE_SECONDS} s, at most ${DEBUG_PROFILE_MAX_SECONDS}): CPU by function, file reads and`,
   '                            messages, kept in its logs folder (no conversation text)',
-  '  open <file>             Open a file in the app, as a tab beside this session (what is shown',
-  '                            does not change, and the window is not brought forward)',
+  '  open <file or folder>   Open a file in the app, as a tab beside this session (what is shown',
+  '                            does not change, and the window is not brought forward). A folder',
+  '                            opens the New session page for it; nothing starts by itself',
   '  worktree list [--json]     List the checkouts of this session\'s repository',
   '  worktree ps [--json]       List the checkouts of this repository with running sessions',
   '  worktree current [--json]  Show the checkout containing the shell\'s current folder',
@@ -535,14 +548,14 @@ function parseDebugProfile(rest: readonly string[]): DebugProfileRequest | CliRe
   return { kind: 'debug-profile', seconds }
 }
 
-/** `oyakata open <file>`: one path (after `--`, a name that starts with dashes is a path too). */
+/** `oyakata open <file or folder>`: one path (after `--`, a name that starts with dashes is a path too). */
 function parseOpen(rest: readonly string[]): OpenFileRequest | CliReply {
   const usage = 'as in: oyakata open src/index.ts'
   const words = rest[0] === '--' ? rest.slice(1) : rest
   const flag = rest[0] === '--' ? undefined : words.find((w) => w.startsWith('--'))
   if (flag) return { ok: false, message: `oyakata: unknown option "${flag}" for open; ${usage}` }
-  if (words.length !== 1 || !words[0]) return { ok: false, message: `oyakata: give one file, ${usage}` }
-  if (words[0].includes('\0')) return { ok: false, message: 'oyakata: the file name is not valid' }
+  if (words.length !== 1 || !words[0]) return { ok: false, message: `oyakata: give one file or folder, ${usage}` }
+  if (words[0].includes('\0')) return { ok: false, message: 'oyakata: the name is not valid' }
   return { kind: 'open', file: words[0] }
 }
 
@@ -581,6 +594,26 @@ export function addFileTab(state: AppState, callerId: string, path: string): { s
   return { state: next, reply: { ok: true, message: `Opened ${path} beside "${state.sessions.find((s) => s.id === callerId)?.title ?? 'this session'}"` } }
 }
 
+/**
+ * `oyakata open <folder>`: a New session page for the folder as a tab beside the caller's session,
+ * without changing what is shown. One open for that folder in the workbench is left where it is; a
+ * page for another folder is never moved to this one. `input`: what a new page starts with.
+ */
+export function addFolderPage(state: AppState, callerId: string, folder: string, input: { vendor: VendorId; launch?: LaunchOptions }, id: string): { state: AppState; reply: CliReply } {
+  const wb = workbenchForSession(state, callerId)
+  const holder = wb ? paneHolding(wb.layout, callerId) : null
+  if (!wb || !holder) return { state, reply: { ok: false, message: 'oyakata: no workbench shows this session' } }
+  const shown = new Set(sessionsInLayout(wb.layout))
+  if (state.sessions.some((s) => s.draft && shown.has(s.id) && permissionFolderKey(s.cwd) === permissionFolderKey(folder))) {
+    return { state, reply: { ok: true, message: `Already open: a New session page for ${folder}` } }
+  }
+  const every = new Set(state.sessions.filter((s) => s.draft).map((s) => s.id))
+  const made = openDraft({ ...state, activeWorkbenchId: wb.id }, { ...input, cwd: folder, paneId: holder.id, preservedDrafts: every }, id).state
+  const next = updateLayout(made, wb.id, (l) => (holder.sessionId ? activateTab(l, holder.id, holder.sessionId) : l))
+  const title = state.sessions.find((s) => s.id === callerId)?.title ?? 'this session'
+  return { state: { ...next, activeWorkbenchId: state.activeWorkbenchId }, reply: { ok: true, message: `Opened a New session page for ${folder} beside "${title}". Nothing starts until it is sent there` } }
+}
+
 /** `oyakata session note <text>` (or `--clear`). */
 function parseSessionNote(rest: readonly string[]): CliRequest | CliReply {
   const usage = 'as in: oyakata session note "Reproduced the bug; trying a fix"'
@@ -594,19 +627,25 @@ function parseSessionNote(rest: readonly string[]): CliRequest | CliReply {
   return { kind: 'session-note', note }
 }
 
-const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'model', 'effort', 'permission', 'item'] as const
+const SESSION_NEW_FLAGS = ['agent', 'cwd', 'name', 'message', 'view', 'worktree', 'worktree-name', 'from', 'model', 'effort', 'permission', 'item'] as const
 
 /** Reads the options for starting a session from the command line. */
 function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply {
   const usage = 'as in: oyakata session new --agent claude --cwd ../docs --name "Docs"'
   const given: Partial<Record<(typeof SESSION_NEW_FLAGS)[number], string>> = {}
   let report = false
+  let split = false
   for (let i = 0; i < rest.length; i++) {
     const word = rest[i]!
-    // The one option without a value.
+    // The options without a value.
     if (word === '--report') {
       if (report) return { ok: false, message: 'oyakata: give --report once' }
       report = true
+      continue
+    }
+    if (word === '--split') {
+      if (split) return { ok: false, message: 'oyakata: give --split once' }
+      split = true
       continue
     }
     if (!word.startsWith('--')) return { ok: false, message: `oyakata: unexpected "${word}"; give each option after its flag, ${usage}` }
@@ -625,6 +664,7 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
     if (agent === 'shell') return { ok: false, message: 'oyakata: --report is for an agent; a shell has no turns to report' }
     request.report = true
   }
+  if (split) request.split = true
   if (given.cwd !== undefined) {
     if (!given.cwd.trim() || /[\0\r\n]/.test(given.cwd)) return { ok: false, message: 'oyakata: --cwd needs a folder' }
     request.cwd = given.cwd
@@ -646,6 +686,20 @@ function parseSessionNew(rest: readonly string[]): SessionNewRequest | CliReply 
   if (given.worktree !== undefined) {
     if (!given.worktree.trim() || /[\0\r\n]/.test(given.worktree)) return { ok: false, message: 'oyakata: --worktree needs "new" or the name of a worktree' }
     request.worktree = given.worktree.trim()
+  }
+  for (const flag of ['worktree-name', 'from'] as const) {
+    if (given[flag] !== undefined && request.worktree !== 'new') return { ok: false, message: `oyakata: --${flag} is for a new worktree: give --worktree new too` }
+  }
+  if (given['worktree-name'] !== undefined) {
+    // The page chooses a name when nothing usable is typed; asked for by name, that would be another than asked.
+    const name = worktreeNameFrom(given['worktree-name'])
+    if (!name) return { ok: false, message: 'oyakata: --worktree-name needs a name with letters (a to z) or digits' }
+    request.worktreeName = name
+  }
+  if (given.from !== undefined) {
+    const from = cleanStartingPoint(given.from)
+    if (!from) return { ok: false, message: 'oyakata: --from needs the name of a branch, as in --from main' }
+    request.worktreeFrom = from
   }
   for (const flag of ['model', 'effort'] as const) {
     const value = given[flag]?.trim()
@@ -808,18 +862,23 @@ export function sessionNewRefusal(recent: readonly { at: number; by: string }[],
   return null
 }
 
+/** The panes a workbench may have for `--split` to add one: with more, each is too small to read, and agents could go on splitting. */
+export const SPLIT_PANES_MAX = 6
+
 /**
  * Adds a session started from another one (`oyakata session new`): unread, so it stands out,
  * named after who started it, and placed as a tab beside the caller in the workbench showing
  * it, without changing what is shown there. Not shown anywhere when no workbench shows the caller.
  * `apart`: in another pane of that workbench than the caller's, one split off to its right where there is none
  * (a bot's work, beside its conversation).
+ * `split`: shown in an empty pane of that workbench, or one split off the caller's; a tab, as without it, where the
+ * workbench has its fill of panes. `shown` says which came of it: undefined when no workbench shows the caller.
  */
 export function addStartedSession(
   state: AppState,
   callerId: string,
-  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean },
-): { state: AppState; session: Session } {
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean; split?: boolean },
+): { state: AppState; session: Session; shown?: 'pane' | 'tab' } {
   const caller = state.sessions.find((s) => s.id === callerId)
   const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
   const session: Session = {
@@ -833,7 +892,8 @@ export function addStartedSession(
     ...newSessionViewFields(state.settings, input.vendor, input.view),
     ...(caller ? { startedBy: caller.title, startedById: caller.id } : {}),
     // One of the same agent stays with its caller's account: work kept on one is not moved to another.
-    ...(caller?.account && caller.vendor === input.vendor ? { account: caller.account } : {}),
+    // On another machine it runs on the account of that machine.
+    ...(caller?.account && caller.vendor === input.vendor && isHere(input.cwd) ? { account: caller.account } : {}),
     ...(input.worktree ? { worktree: input.worktree } : {}),
     ...(launch ? { launch } : {}),
     // As given here (never looser than its caller's), it is the most it may ever count as.
@@ -843,6 +903,13 @@ export function addStartedSession(
   const wb = workbenchForSession(state, callerId)
   const holder = wb ? paneHolding(wb.layout, callerId) : null
   const other = wb && holder && input.apart ? panesOf(wb.layout).find((p) => p.id !== holder.id) : undefined
+  const panes = wb ? panesOf(wb.layout) : []
+  const splits = input.split === true && (panes.length < SPLIT_PANES_MAX || panes.some((p) => tabsOf(p).length === 0))
+  if (wb && holder && splits) {
+    const empty = panes.find((p) => tabsOf(p).length === 0)
+    next = updateLayout(next, wb.id, (l) => (empty ? setPaneSession(l, empty.id, session.id) : placeBeside(l, callerId, session.id)))
+    return { state: next, session, shown: 'pane' }
+  }
   if (wb && other) {
     next = updateLayout(next, wb.id, (l) => {
       const placed = setPaneSession(l, other.id, session.id, tabsOf(other).length)
@@ -856,7 +923,7 @@ export function addStartedSession(
       return holder.sessionId ? activateTab(placed, holder.id, holder.sessionId) : placed
     })
   }
-  return { state: next, session }
+  return { state: next, session, ...(wb && holder ? { shown: 'tab' as const } : {}) }
 }
 
 /**

@@ -24,6 +24,8 @@ export type FarFolderRequest =
   | { n: number; call: string; args: unknown[] }
   /** The app has read one more part: another may follow. */
   | { taken: true }
+  /** Said by the helper there when the app is gone: the worker ends once it has finished what it was asked, such as saving a file. */
+  | { ended: true }
 
 export type FarFolderMessage =
   /** Said every few seconds while something is being read, so that a slow answer is told from a lost connection. */

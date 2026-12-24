@@ -49,6 +49,7 @@ import {
   type ApprovalAnswer,
   type ApprovalRequest,
   type ChatEntry,
+  type HandOffOffer,
   type MobileAct,
   type MobileFile,
   type MobileActivity,
@@ -64,6 +65,7 @@ import {
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
 import { isMessageId, PhoneMessagesOnce } from './phoneMessagesOnce.ts'
+import { messagesFrom } from './messagesFrom.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
 
 type Device = StoredMobileDevice
@@ -85,6 +87,8 @@ export interface MobileHooks {
   unwatchChat(key: string): void
   /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done, or 'unsure'. */
   act(sessionId: string, act: MobileAct): Promise<boolean | 'unsure'>
+  /** Whether the session waits for the person (a permission, a question, its folder's trust). */
+  asksPerson(sessionId: string): boolean
   /** Takes a finished turn off "Your turn", as Mark as read does on the computer; false when it is not the one the phone saw (`since`). */
   markRead(sessionId: string, since: number): boolean
   /** The person has seen that item n, done for them, is done: the ending done at `at`. */
@@ -92,10 +96,13 @@ export interface MobileHooks {
   /** Item n, done for the person and not yet seen (and, given `at`, still that ending), how it ended in full; null when it is not. */
   itemDone(n: number, at?: number): MobileItemDone | null
   agentMissing(vendor: MobileStart['vendor']): Promise<boolean>
+  /** The agents that can take over a chat its usage limit stopped, with how much of theirs is used; none when it cannot be handed off. */
+  handOffOffers(sessionId: string): Promise<HandOffOffer[]>
   /** What a phone may choose for a new session of an agent in one of the folders it is listed; null when it is not such a one. */
   startOptions(vendor: string, folder: string): Promise<MobileStartOptions | null>
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
-  startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>
+  /** `machine`: the one `error` speaks of, as {machine}. */
+  startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }>
   pendingApprovals(): ApprovalRequest[]
   answerApproval(id: string, answer: ApprovalAnswer): boolean
   /**
@@ -456,9 +463,20 @@ function readBody(req: IncomingMessage, limit = 16 * 1024): Promise<unknown> {
 /** The phone was removed while it was still sending what it asks. */
 class PhoneRemoved extends Error {}
 
+/** The page was closed while the request was still on its way; opened again since, it is another's. */
+class PageClosed extends Error {}
+
+/** The opening of the page each request came to. */
+const cameTo = new WeakMap<IncomingMessage, Server>()
+
+function stillOpen(req: IncomingMessage): void {
+  if (!server || cameTo.get(req) !== server) throw new PageClosed()
+}
+
 /** What a paired phone sends with its request, once it is all here; nothing of one removed meanwhile is acted on. */
 async function bodyFrom(device: Device, req: IncomingMessage, limit?: number): Promise<unknown> {
   const body = await readBody(req, limit)
+  stillOpen(req)
   if (!devices.includes(device)) throw new PhoneRemoved()
   return body
 }
@@ -476,6 +494,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (!tailscaleCallerAllowed(typeof caller === 'string' ? caller : undefined, caller === undefined ? null : (await ownerNow()).login)) {
     return send(res, 403, { error: 'Not the owner of this computer' })
   }
+  stillOpen(req)
   const url = (req.url ?? '/').split('?')[0]!
   if (req.method === 'GET' && !url.startsWith('/api/')) {
     const file = pageFile(url)
@@ -495,6 +514,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (req.method === 'POST' && url === '/api/pair') {
     const body = (await readBody(req)) as { code?: unknown; name?: unknown } | null
+    stillOpen(req)
     const code = typeof body?.code === 'string' ? body.code : ''
     const p = pairing
     if (!p || Date.now() > p.expiresAt || !code) return send(res, 403, { error: 'The pairing code has expired. Show a new one on the computer.' })
@@ -533,6 +553,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const asked = new URL(req.url ?? '/', 'http://phone').searchParams
     const options = await hooks.startOptions(asked.get('vendor') ?? '', asked.get('folder') ?? '')
     return options ? send(res, 200, options) : send(res, 400, { error: 'That agent or folder is not available.' })
+  }
+  if (req.method === 'GET' && url === '/api/hand-off' && hooks) {
+    const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
+    return send(res, 200, { offers: /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) ? await hooks.handOffOffers(sessionId) : [] })
   }
   if (req.method === 'GET' && url === '/api/last' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
@@ -712,6 +736,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         }
         act = { kind: 'message', text: asked.text, attachments }
       }
+      if (act.kind === 'message') messagesFrom.fromPhone(sessionId, device.id)
       const done = await doAct(sessionId, act)
       // Sent: the photos are the message's now. Not sent, they are kept, so sending again is the same message.
       if (done === true && asked.kind === 'message') for (const photo of asked.photos ?? []) photos.delete(photo)
@@ -727,6 +752,13 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const body = (await bodyFrom(device, req)) as { session?: unknown; id?: unknown; ago?: unknown } | null
     if (typeof body?.session !== 'string' || !isMessageId(body.id) || typeof body.ago !== 'number' || !(body.ago >= 0)) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, { outcome: await messagesOnce.settle(device.id, body.id, body.session, body.ago, device.createdAt) })
+  }
+  // Whether a message the phone kept while it was away may go by itself now, or why the person is to look first.
+  if (req.method === 'POST' && url === '/api/message-waited' && hooks) {
+    const body = (await bodyFrom(device, req)) as { session?: unknown; ago?: unknown; seen?: unknown } | null
+    if (typeof body?.session !== 'string' || typeof body.ago !== 'number' || !(body.ago >= 0) || typeof body.seen !== 'number' || !(body.seen >= 0)) return send(res, 400, { error: 'Not something a phone can ask.' })
+    const why = messagesFrom.mayGo(body.session, device.id, body.ago, body.seen, hooks.asksPerson(body.session))
+    return send(res, 200, why ? { go: false, why } : { go: true })
   }
   if (req.method === 'POST' && url === '/api/read' && hooks) {
     const body = (await bodyFrom(device, req)) as { session?: unknown; since?: unknown } | null
@@ -826,8 +858,10 @@ export function startMobile(port: number): Promise<MobileStatus> {
   const options = { port }
   return new Promise((done) => {
     const s = createServer((req, res) => {
+      cameTo.set(req, s)
       handle(req, res).catch((err) => {
-        if (err instanceof PhoneRemoved) send(res, 401, NOT_PAIRED)
+        if (err instanceof PageClosed) res.destroy()
+        else if (err instanceof PhoneRemoved) send(res, 401, NOT_PAIRED)
         else if (!res.headersSent) send(res, 500, { error: 'Something went wrong' })
         else res.end()
       })
@@ -846,13 +880,15 @@ export function startMobile(port: number): Promise<MobileStatus> {
   })
 }
 
-/** Closes the phone's page: open streams end, and pairing codes go. */
+/** Closes the phone's page: open streams and connections end, and pairing codes go. */
 export function stopMobile(): void {
   for (const { res } of streams) res.end()
   streams.clear()
   for (const reader of [...chatReaders]) reader.end()
   pairing = null
   server?.close()
+  // With the connections there are, whatever they are in the middle of.
+  server?.closeAllConnections()
   server = null
   listening = { port: 0, error: listening.error }
 }

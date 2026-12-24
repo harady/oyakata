@@ -104,7 +104,7 @@ writeFileSync(
     ],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_claude', tabs: ['s_claude', 's_grok', 's_opencode'] } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node '${fake}' claude`, codex: `node '${fake}' codex`, grok: `node '${fake}' grok`, opencode: `node '${fake}' opencode` } },
+    settings: { commands: { claude: `node '${fake}' claude`, codex: `node '${fake}' codex`, grok: `node '${fake}' grok`, opencode: `node '${fake}' opencode`, antigravity: 'no-such-agent' } },
   }),
 )
 
@@ -141,8 +141,9 @@ try {
   await handOff.hover()
   const sub = menu.getByRole('menu', { name: 'Hand off to', exact: true })
   await sub.waitFor()
-  const choices = await sub.getByRole('menuitemradio').allInnerTexts()
-  check('the hand-off submenu lists the other agents', choices.join(',') === 'Codex,Grok Build,Antigravity', choices.join(','))
+  let choices = []
+  for (const until = Date.now() + 10_000; choices.length !== 2 && Date.now() < until; await page.waitForTimeout(100)) choices = await sub.getByRole('menuitemradio').allInnerTexts()
+  check('the hand-off submenu lists the other agents that are here', choices.join(',') === 'Codex,Grok Build', choices.join(','))
   await shot('handoff-1-menu.png')
   await sub.getByRole('menuitemradio', { name: 'Codex', exact: true }).click()
 

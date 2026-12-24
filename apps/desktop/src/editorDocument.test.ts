@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 
 // The document's saves against a slow formatter, with a model and a disk of the test's own.
 const disk = new Map<string, string>()
+/** A file on another machine: not reached, or cut off once what was asked is done. */
+let away: 'apart' | 'cut' | null = null
 Object.assign(globalThis, {
   localStorage: { getItem: () => 'off', setItem: () => {}, removeItem: () => {} },
   window: {
@@ -10,12 +12,17 @@ Object.assign(globalThis, {
     oyakata: {
       setFileEdits: () => {},
       readTextFile: async (path: string) => {
+        if (away) return { error: 'apart' }
+        if (!disk.has(path)) return { error: 'unreadable' }
         const text = disk.get(path)!
         return { text: text.replace(/^\uFEFF/, ''), bom: text.startsWith('\uFEFF') }
       },
-      writeTextFile: async (path: string, text: string, _expected: string | null, bom: boolean) => {
+      writeTextFile: async (path: string, text: string, expected: string | null, bom: boolean) => {
+        if (away === 'apart') return { error: 'apart' }
+        if (!disk.has(path)) return { error: 'missing' }
+        if (away && disk.get(path) !== expected) return { error: 'changed' }
         disk.set(path, bom ? '\uFEFF' + text : text)
-        return {}
+        return away ? { error: 'apart' } : {}
       },
     },
   },
@@ -144,5 +151,101 @@ test('a byte order mark changed on disk leaves unsaved edits for a choice', asyn
   assert.equal(f.document.problem, 'changed')
   assert.equal(f.value(), 'a=2')
   assert.equal(disk.get(path), '\uFEFFa=1')
+  f.document.abandon()
+})
+
+const settled = async (f: ReturnType<typeof open>) => {
+  await f.document.saving
+  await new Promise((r) => setTimeout(r, 5))
+}
+
+test('edits of a file on a machine that is not reached are kept, and are no longer held back once it is', async () => {
+  const f = open('/w/far-one.txt')
+  f.type('a=2')
+  away = 'apart'
+  f.document.save()
+  await settled(f)
+  assert.equal(f.document.problem, 'apart')
+  assert.equal(needsFileChoice('/w/far-one.txt'), true)
+  away = null
+  f.document.refresh()
+  await settled(f)
+  assert.equal(f.document.problem, null)
+  assert.equal(f.document.dirty, true)
+  assert.equal(f.value(), 'a=2')
+  f.document.save()
+  await settled(f)
+  assert.equal(disk.get('/w/far-one.txt'), 'a=2')
+  assert.equal(f.document.dirty, false)
+})
+
+test('a save cut off after it was written is not taken for a change by someone else', async () => {
+  const f = open('/w/far-two.txt')
+  f.type('a=2')
+  away = 'cut'
+  f.document.save()
+  await settled(f)
+  assert.equal(disk.get('/w/far-two.txt'), 'a=2')
+  assert.equal(f.document.problem, 'apart')
+  away = null
+  f.document.refresh()
+  await settled(f)
+  assert.equal(f.document.problem, null)
+  assert.equal(f.document.dirty, false)
+})
+
+test('nor is it with more typed since, whether the folder is looked at first or the save is asked for', async () => {
+  for (const [path, look] of [['/w/far-three.txt', true], ['/w/far-four.txt', false]] as const) {
+    const f = open(path)
+    f.type('a=2')
+    away = 'cut'
+    f.document.save()
+    await settled(f)
+    f.type('a=3')
+    away = null
+    if (look) f.document.refresh()
+    f.document.save()
+    await settled(f)
+    f.document.save()
+    await settled(f)
+    assert.equal(disk.get(path), 'a=3')
+    assert.equal(f.document.problem, null)
+    assert.equal(f.document.dirty, false)
+  }
+})
+
+test('one changed there while it was not reached waits for the person', async () => {
+  const f = open('/w/far-five.txt')
+  f.type('a=2')
+  away = 'apart'
+  f.document.save()
+  await settled(f)
+  away = null
+  disk.set('/w/far-five.txt', 'a=9')
+  f.document.refresh()
+  await settled(f)
+  assert.equal(f.document.problem, 'changed')
+  assert.equal(disk.get('/w/far-five.txt'), 'a=9')
+  assert.equal(f.value(), 'a=2')
+  f.document.abandon()
+})
+
+test('one deleted there while it was not reached is said to be gone, once a save finds it so', async () => {
+  const f = open('/w/far-six.txt')
+  f.type('a=2')
+  away = 'apart'
+  f.document.save()
+  await settled(f)
+  away = null
+  disk.delete('/w/far-six.txt')
+  f.document.refresh()
+  await settled(f)
+  assert.equal(f.document.problem, null)
+  assert.equal(f.document.dirty, true)
+  f.document.save()
+  await settled(f)
+  assert.equal(f.document.problem, 'missing')
+  assert.equal(f.value(), 'a=2')
+  assert.equal(disk.has('/w/far-six.txt'), false)
   f.document.abandon()
 })

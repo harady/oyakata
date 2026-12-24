@@ -4,6 +4,7 @@ import { repositoriesInside } from '../repositoriesInside'
 import { changeActions, changeCalls } from '../farCalls/changes'
 import { askFar, farRepositoriesInside } from '../farFolder'
 import { showsElsewhere } from '../farPages'
+import { previewFarPullRequest, publishFarPullRequest } from '../farPullRequest'
 import { githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository } from '../changePublish'
 import { draftChangesText } from '../changesDraft'
 import { isLocalPath } from '../pathChecks'
@@ -60,10 +61,11 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   ipcMain.handle('changes:publish-repository', (_e, folder, revision, draft) => publishChangesRepository(folder, revision, draft))
   ipcMain.handle('changes:github-repository', (_e, folder) => githubRepositoryOf(folder))
   ipcMain.handle('changes:commit', act('changes:commit', CUT_OFF))
+  ipcMain.handle('changes:commit-all', act('changes:commit-all', CUT_OFF))
   ipcMain.handle('changes:push', act('changes:push', CUT_OFF))
   ipcMain.handle('changes:pull', act('changes:pull', CUT_OFF))
-  ipcMain.handle('changes:preview-pr', (_e, folder, revision) => previewChangesPullRequest(folder, revision))
-  ipcMain.handle('changes:create-pr', (_e, folder, revision, draft) => publishChangesPullRequest(folder, revision, draft))
+  ipcMain.handle('changes:preview-pr', (_e, folder: unknown, revision) => (elsewhere(folder) ? previewFarPullRequest(folder, revision) : previewChangesPullRequest(folder, revision)))
+  ipcMain.handle('changes:create-pr', (_e, folder: unknown, revision, draft) => (elsewhere(folder) ? publishFarPullRequest(folder, revision, draft) : publishChangesPullRequest(folder, revision, draft)))
   ipcMain.handle('changes:draft-text', (_e, folder, revision, kind, sessionId, base) => draftChangesText(folder, revision, kind, sessionId, base))
   ipcMain.handle('changes:discard', act('changes:discard', 'failed'))
   ipcMain.handle('changes:continue', act('changes:continue', 'failed'))

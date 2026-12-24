@@ -12,6 +12,7 @@ import {
   windowElapsedPercent,
   windowLengthMs,
   fullestWindow,
+  usageForTakingOver,
   parseAgyUsage,
   parseAgyUsageText,
   keepClaudeWindows,
@@ -352,6 +353,19 @@ test('claude reset times: no year means the next one that comes, in the zone nam
   assert.equal(parseClaudeResetTime('9am (Asia/Tokyo)', now), Date.UTC(2026, 11, 12, 0, 0))
   assert.equal(parseClaudeResetTime('soon', now), null)
   assert.equal(parseClaudeResetTime('Dec 12, 11am (Nowhere/Land)', now), null)
+})
+
+test('who takes over is chosen by the limit that holds for all an agent does', () => {
+  const win = (label: string, usedPercent: number, resetsAt = NOW + 86_400_000) => ({ label, usedPercent, resetsAt })
+  const usage = (vendor: 'claude' | 'antigravity', ...windows: ReturnType<typeof win>[]) => ({ vendor, state: 'ok' as const, windows, readAt: NOW })
+  assert.equal(usageForTakingOver(usage('claude', win('5h', 34), win('Week', 60)), NOW)?.label, 'Week')
+  // One model's own limit leaves the others.
+  assert.equal(usageForTakingOver(usage('claude', win('5h', 34), win('Fable · Week', 100)), NOW)?.usedPercent, 34)
+  assert.equal(usageForTakingOver(usage('antigravity', win('Gemini · 5h', 20), win('Claude/GPT · Week', 100)), NOW)?.usedPercent, 20)
+  // One that has reset since says nothing, nor does usage that could not be read.
+  assert.equal(usageForTakingOver(usage('claude', win('5h', 100, NOW - 1)), NOW), null)
+  assert.equal(usageForTakingOver({ ...usage('claude', win('5h', 34)), state: 'unavailable' }, NOW), null)
+  assert.equal(usageForTakingOver(undefined, NOW), null)
 })
 
 test('the bar shows the Gemini windows; the other group joins only when past normal', () => {

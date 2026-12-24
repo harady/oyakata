@@ -5,10 +5,11 @@ import { StringDecoder } from 'node:string_decoder'
 /** What the line with the helper's answer starts with. */
 export const FAR_ANSWER = 'oyakata answers: '
 
-/** `env`: the environment programs get there, and the person's shell's (null when it did not start or end, and on Windows, where they are the same). */
+/** `env`: the environment programs get there, and the person's shell's (null when it did not start or end, and on Windows, where they are the same). `word`: the machine's own (null when it can keep none). */
 export interface FarEnvironments {
   plain: Record<string, string>
   shell: Record<string, string> | null
+  word: string | null
 }
 
 /** A file of a session's. `run`: a program, started by its name. */
@@ -95,6 +96,17 @@ export interface FarChatJob {
   /** Those of FAR_CHAT_HOMES that are set for the person. */
   homes: Record<string, string>
 }
+
+/** `run`: the first line it is given: a program and what it is given, run in a folder there with the person's environment. */
+export interface FarRunJob {
+  words: string[]
+  cwd: string
+  env: Record<string, string>
+}
+/** Each line after it: what the program is to read, or that its input ends. */
+export type FarRunInput = { write: string } | { end: true }
+/** Each answer: what the program printed, that it ended, or why it did not start. */
+export type FarRunOutput = { out: string } | { ended: number | null } | { failed: string }
 
 /** A line longer than this is not a chat's: the largest holds one image (see chatImages.ts). */
 const MAX_LINE = 128 * 1024 * 1024

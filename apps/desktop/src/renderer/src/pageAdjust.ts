@@ -20,9 +20,6 @@ export const ADJUST_WEIGHTS = ['100', '200', '300', '400', '500', '600', '700', 
 
 type Op = 'read' | 'set' | 'reset'
 
-/** What a step gives back: the looks, `busy` when another note holds the part, or null (not found). */
-export type AdjustReply = AdjustValues | 'busy' | null
-
 function adjustInPage(op: Op, id: string, url: string, selector: string, tag: string, name: string, value: string): AdjustValues | 'busy' | null {
   type Held = { el: HTMLElement; first: Map<string, [string, string]> }
   const w = window as unknown as { __oyakataAdjust?: Map<string, Held> }

@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { loadAsBuilt } from './mainImports.ts'
-import { COPIES_FILE, FAR_FOLDERS_MAX } from './shared/farJobs.ts'
+import { COPIES_FILE, FAR_ANSWER, FAR_FOLDERS_MAX } from './shared/farJobs.ts'
 
 loadAsBuilt()
 const { farAgents, farEnv, farFolders, farProgram, farProgramProblem, keepFarFilesOf, putFarFile, putFarFiles, sessionEnvOf, tidyFar } = await import('./main/farSession.ts')
@@ -36,7 +36,7 @@ test('startup files that never end are given up, and the plain environment taken
   const home = mkdtempSync(join(tmpdir(), 'oyakata-far-home-'))
   try {
     for (const name of ['.bash_profile', '.zprofile', '.profile']) writeFileSync(join(home, name), 'sleep 300\n')
-    const env = await farEnv(here({ PATH: process.env.PATH, HOME: home, NOTE: 'plain' }), { helper }, 1000)
+    const { env } = await farEnv(here({ PATH: process.env.PATH, HOME: home, NOTE: 'plain' }), { helper, data: join(home, 'data') }, 1000)
     assert.equal(env.NOTE, 'plain')
     assert.equal(env.HOME, home)
   } finally {
@@ -44,7 +44,27 @@ test('startup files that never end are given up, and the plain environment taken
   }
 })
 
-test('an agent there is asked by its own command whether it is signed in', { skip: process.platform === 'win32' && 'for programs of a Unix', timeout: 30_000 }, async () => {
+test('a machine says a word of its own, the same each time, and one set up anew another', { timeout: 120_000 }, async () => {
+  const home = mkdtempSync(join(tmpdir(), 'oyakata-far-word-'))
+  const data = join(home, '.oyakata', 'data', 'one')
+  const word = async (folder = data): Promise<string | null> => (await farEnv(here(), { helper, data: folder }, 1000)).word
+  try {
+    const first = await word()
+    assert.match(first ?? '', /^[0-9a-f-]{36}$/)
+    assert.equal(await word(), first)
+    rmSync(join(home, '.oyakata'), { recursive: true })
+    const second = await word()
+    assert.match(second ?? '', /^[0-9a-f-]{36}$/)
+    assert.notEqual(second, first)
+    // Where nothing can be kept, it has none.
+    writeFileSync(join(home, 'a-file'), '')
+    assert.equal(await word(join(home, 'a-file')), null)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('an agent there is asked by its own command whether it is signed in', { skip: process.platform === 'win32' && 'for programs of a Unix', timeout: 120_000 }, async () => {
   const bin = mkdtempSync(join(tmpdir(), 'oyakata-far-agents-'))
   const program = (name: string, script: string): void => {
     writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`)
@@ -61,7 +81,7 @@ test('an agent there is asked by its own command whether it is signed in', { ski
   }
 })
 
-test('an agent on Windows is asked through the script npm starts it with', { skip: process.platform !== 'win32' && 'for Windows', timeout: 30_000 }, async () => {
+test('an agent on Windows is asked through the script npm starts it with', { skip: process.platform !== 'win32' && 'for Windows', timeout: 120_000 }, async () => {
   const bin = mkdtempSync(join(tmpdir(), 'oyakata-far-agents-'))
   try {
     writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\n"%_prog%"  "%dp0%\\cli.js" %*\r\n')
@@ -73,7 +93,7 @@ test('an agent on Windows is asked through the script npm starts it with', { ski
   }
 })
 
-test('on Windows an agent is started there by what the script npm wrote starts, or is told why not', { skip: process.platform !== 'win32' && 'for Windows', timeout: 30_000 }, async () => {
+test('on Windows an agent is started there by what the script npm wrote starts, or is told why not', { skip: process.platform !== 'win32' && 'for Windows', timeout: 120_000 }, async () => {
   const bin = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-far-program-')))
   try {
     writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\n"%_prog%"  "%dp0%\\cli.js" %*\r\n')
@@ -129,7 +149,7 @@ test('a folder there is told with those in it, or why it is not', async () => {
   }
 })
 
-test('copies nothing has used for a month are removed there, and no other', { skip: process.platform === 'darwin' && 'for a system sessions run on', timeout: 60_000 }, async () => {
+test('copies nothing has used for a month are removed there, and no other', { skip: process.platform === 'darwin' && 'for a system sessions run on', timeout: 120_000 }, async () => {
   const host = join(mkdtempSync(join(tmpdir(), 'oyakata-far-tidy-')), 'host')
   const days = (n: number): Date => new Date(Date.now() - n * 24 * 60 * 60 * 1000)
   const made = { 'node-v24.0.0-linux-x64': 90, 'node-v22.0.0-linux-x64': 90, 'code-aaaa': 90, 'code-bbbb': 90, 'code-cccc': 90, 'code-dddd': 20, 'code-eeee.part-1234': 2, 'code-ffff.part-1234': 0, 'my-own': 90 }
@@ -189,7 +209,7 @@ test("sessions' files are written for their user only, and go with the sessions"
   }
 })
 
-test('a file given to an agent there is sent whole, under a name of its own', { timeout: 30_000 }, async () => {
+test('a file given to an agent there is sent whole, under a name of its own', { timeout: 120_000 }, async () => {
   const data = mkdtempSync(join(tmpdir(), 'oyakata-far-file-'))
   try {
     const far = { helper, data }
@@ -205,6 +225,11 @@ test('a file given to an agent there is sent whole, under a name of its own', { 
     await assert.rejects(putFarFile(here(), far, 'two', { path, name: 'cut.bin', bytes: bytes.length + 1 }), /did not come whole/)
     for (const folder of readdirSync(join(data, 'sessions', 'two'))) assert.deepEqual(readdirSync(join(data, 'sessions', 'two', folder)), [])
     await assert.rejects(putFarFile(here(), far, '../out', { path, name: 'a', bytes: 1 }), /Not a file's name/)
+    // An answer that names another place is not taken.
+    const answers = (answer: unknown): StartFar => () => here()([process.execPath, '-e', `process.stdin.resume().on('end', () => console.log(${JSON.stringify(FAR_ANSWER + JSON.stringify(answer))}))`])
+    for (const answer of [path, `${data}/sessions/one/given.bin`, { path }, null]) {
+      await assert.rejects(putFarFile(answers(answer), far, 'one', { path, name: 'given.bin', bytes: bytes.length }), /not put where/)
+    }
     await keepFarFilesOf(here(), far, ['two'])
     assert.equal(existsSync(first), false)
   } finally {

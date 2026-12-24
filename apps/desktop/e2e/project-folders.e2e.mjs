@@ -11,7 +11,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -20,7 +20,8 @@ import { captureWindow } from './captureWindow.mjs'
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
-const userData = tempFolder()
+// As git gives it: the Mac's temporary folder is reached through a link.
+const userData = realpathSync(tempFolder())
 const [web, api, docs] = ['web', 'my api', 'docs'].map((name) => join(userData, name))
 for (const dir of [web, api, docs]) mkdirSync(dir)
 for (const cwd of [web, api]) {
@@ -210,6 +211,24 @@ try {
   await codex.locator('.pane-location .loc-kind', { hasText: '+2' }).click()
   await page.locator('.loc-menu').getByRole('menuitemradio', { name: 'Remove extra' }).click()
   check('and can be taken away again', await until(() => !ofCodex().addedFolders && same(roots(), ['/data', api])), JSON.stringify(roots()))
+  // One that is a link: asked about again once it leads elsewhere.
+  const link = join(userData, 'link')
+  const addLink = async (to) => {
+    mkdirSync(join(userData, to))
+    symlinkSync(join(userData, to), link, 'junction')
+    await app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [f] }) }, link)
+    await codex.locator('.plus-button').click()
+    await codex.getByRole('menuitem', { name: 'Add working folder…' }).click()
+    await codex.getByRole('alertdialog', { name: 'Trust this folder?' }).getByRole('button', { name: 'Trust and add' }).click()
+    return until(() => same(roots(), ['/data', api, link]) && saved().settings.trustedPlaces?.[link] === join(userData, to))
+  }
+  const kept = () => JSON.stringify([roots(), ofCodex(), saved().settings.trustedPlaces])
+  check('a link can be added, kept with where it leads', await addLink('one'), kept())
+  await codex.locator('.pane-location .loc-kind', { hasText: '+2' }).click()
+  await page.locator('.loc-menu').getByRole('menuitemradio', { name: 'Remove link' }).click()
+  await until(() => !ofCodex().addedFolders && same(roots(), ['/data', api]))
+  ;(process.platform === 'win32' ? rmdirSync : unlinkSync)(link)
+  check('led elsewhere, it is asked about again and given', await addLink('two'), kept())
 } finally {
   check('the app closes by itself again', await closeApp(app, 'second run'))
 }

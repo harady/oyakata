@@ -10,7 +10,7 @@ import {
   parseListView,
   parseState,
   projectKey,
-  touchSession,
+  sameProjects,
   type ListContext,
   type Session,
   type SessionStatus,
@@ -153,13 +153,35 @@ test('no grouping gives one list; no sessions give no groups', () => {
   assert.deepEqual(groupSessions([], { ...DEFAULT_LIST_VIEW, groupBy: 'none' }, ctx()), [])
 })
 
-test('activity is recorded on the session and kept through a save and load', () => {
-  const { state, session } = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
-  const touched = touchSession(state, session.id, NOW)
-  assert.equal(touched.sessions[0]!.lastActiveAt, NOW)
-  assert.equal(touchSession(touched, session.id, NOW), touched)
+test('when a session last did something is kept through a save and load', () => {
+  const { state } = addSession(createInitialState(), { vendor: 'claude', cwd: '/w' })
+  const touched = { ...state, sessions: state.sessions.map((s) => ({ ...s, lastActiveAt: NOW })) }
   assert.equal(parseState(JSON.parse(JSON.stringify(touched)))!.sessions[0]!.lastActiveAt, NOW)
   const broken = JSON.parse(JSON.stringify(touched))
   broken.sessions[0].lastActiveAt = 'yesterday'
   assert.equal('lastActiveAt' in parseState(broken)!.sessions[0]!, false)
+})
+
+test('a project opened through a link is one with its worktrees, and with the folder opened directly', () => {
+  const tree = { path: '/data/shop/.worktrees/try', root: '/data/shop', branch: 'try' }
+  const sessions = [
+    s('worktree', tree.path, NOW - HOUR, { worktree: tree }),
+    s('linked', '/home/me/shop', NOW - 3 * HOUR),
+    s('direct', '/data/shop', NOW - 2 * HOUR),
+    s('other', '/home/me/other/shop', NOW - 4 * HOUR),
+  ]
+  const places: Record<string, string> = { '/home/me/shop': '/data/shop', '/data/shop': '/data/shop', '/home/me/other/shop': '/home/me/other/shop' }
+  const same = sameProjects(sessions, (folder) => places[folder], 'linux')
+  const groups = groupSessions(sessions, DEFAULT_LIST_VIEW, { ...ctx(), sameProjects: same })
+  // Listed by the path of the oldest session; a folder of the same name elsewhere stays apart.
+  assert.deepEqual(groups.map((g) => [g.key, g.detail, g.sessions.map((x) => x.id)]), [
+    ['/home/me/shop', '/home/me/shop', ['worktree', 'direct', 'linked']],
+    ['/home/me/other/shop', '/home/me/other/shop', ['other']],
+  ])
+  // A filter saved with either path shows the whole project.
+  for (const projectFilter of ['/home/me/shop', '/data/shop']) {
+    assert.equal(groupSessions(sessions, { ...DEFAULT_LIST_VIEW, projectFilter }, { ...ctx(), sameProjects: same })[0]?.sessions.length, 3)
+  }
+  // Nothing is joined by a place that is not known.
+  assert.equal(sameProjects(sessions, () => undefined, 'linux').size, 0)
 })

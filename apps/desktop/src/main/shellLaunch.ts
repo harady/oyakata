@@ -18,8 +18,9 @@ function windowsPowerShell(): string {
 /**
  * Starts the vendor CLI inside the user's shell, so PATH and shims resolve as in a terminal.
  * A plain shell session starts the shell chosen in the settings, when there is one.
+ * `agentOnly`: a variable that is the agent's alone, taken from the shell left open after it.
  */
-export function shellFor(command: string, chosen?: { file: string; args: string[] }): { file: string; args: string[] } {
+export function shellFor(command: string, chosen?: { file: string; args: string[] }, agentOnly?: string): { file: string; args: string[] } {
   if (!command && chosen?.file) {
     const file = process.platform === 'win32' && chosen.file.toLowerCase() === 'powershell.exe' ? windowsPowerShell() : chosen.file
     return { file, args: chosen.args }
@@ -29,12 +30,14 @@ export function shellFor(command: string, chosen?: { file: string; args: string[
   const mark = AGENT_ENDED_MARK.slice(1, -1)
   if (process.platform === 'win32') {
     const args = ['-NoLogo']
-    if (command) args.push('-NoExit', '-Command', `try { ${powershellLine(command)} } finally { [Console]::Write([char]27 + '${mark}' + [char]7) }`)
+    if (command) args.push('-NoExit', '-Command', `try { ${powershellLine(command)} } finally { ${agentOnly ? `${withoutVariable(agentOnly)}; ` : ''}[Console]::Write([char]27 + '${mark}' + [char]7) }`)
     return { file: windowsPowerShell(), args }
   }
   const sh = process.env.SHELL || '/bin/bash'
-  return command ? { file: sh, args: ['-l', '-c', `${command}; printf '\\033${mark}\\007'; exec ${sh} -l`] } : { file: sh, args: ['-l'] }
+  return command ? { file: sh, args: ['-l', '-c', `${command}; printf '\\033${mark}\\007'; exec ${agentOnly ? `env -u ${agentOnly} ` : ''}${sh} -l`] } : { file: sh, args: ['-l'] }
 }
+
+const withoutVariable = (name: string): string => `Remove-Item Env:${name} -ErrorAction Ignore`
 
 /** Checks for an installed WSL distribution without starting a distribution. */
 export function hasWindowsWslShell(): Promise<boolean> {
@@ -57,9 +60,9 @@ export function hasWindowsWslShell(): Promise<boolean> {
  * PATH, with PATHEXT's endings; npm's .cmd files read for what they start), from the command's
  * words as PowerShell passes them. Null, for shellFor to run it in PowerShell as written: a
  * command beyond plain words (see powershellWords), a program not found there or not startable
- * so, and a session host of an earlier version, which starts no shell after.
+ * so, and a session host of an earlier version, which starts no shell after. `agentOnly`: as for shellFor.
  */
-export async function withoutShell(command: string, env: Record<string, string>): Promise<{ file: string; args: string[]; then: { file: string; args: string[] } } | null> {
+export async function withoutShell(command: string, env: Record<string, string>, agentOnly?: string): Promise<{ file: string; args: string[]; then: { file: string; args: string[] } } | null> {
   if (process.platform !== 'win32' || !command) return null
   const words = powershellWords(command)
   if (!words) return null
@@ -70,7 +73,7 @@ export async function withoutShell(command: string, env: Record<string, string>)
     return null
   }
   if (!(await startsShellAfter())) return null
-  return { ...started, then: { file: windowsPowerShell(), args: ['-NoLogo'] } }
+  return { ...started, then: { file: windowsPowerShell(), args: ['-NoLogo', ...(agentOnly ? ['-NoExit', '-Command', withoutVariable(agentOnly)] : [])] } }
 }
 
 /**
