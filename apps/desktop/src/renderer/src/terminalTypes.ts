@@ -68,8 +68,11 @@ export interface Entry {
   goingOn?: GoOnCause
 }
 
-/** What cut a session off in the middle of a turn: the app going away, or the session host restarted from the app. */
-export type GoOnCause = 'app' | 'host'
+/**
+ * What cut a session off in the middle of a turn: the app going away, or the session host restarted
+ * from the app. `-background`: its turn was over, and only the work it had left in the background was cut off.
+ */
+export type GoOnCause = 'app' | 'host' | 'app-background' | 'host-background'
 
 export type StatusListener = (sessionId: string, status: SessionStatus) => void
 
@@ -94,5 +97,7 @@ export interface FirstMessage {
   selectorClosedAt?: number
   /** Sent only when its turn has come (a go-on): it holds nothing else back while it waits (see blocksMail). */
   waitsForTurn?: boolean
+  /** For a terminal taken up as it ran, its screen drawn again before this began to wait (see drawnAt). */
+  takenUp?: boolean
   timer: ReturnType<typeof setInterval>
 }

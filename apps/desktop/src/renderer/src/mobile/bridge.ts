@@ -4,6 +4,7 @@
 
 import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
+import { setReconnecting } from '../reconnecting'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { addBeforeChatDraft, addToChatDraft, takeSentFromDraft } from '../chatDraft'
 import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
@@ -323,7 +324,8 @@ const trustFolders = new Map<string, string>()
 /** When a message each session was started with last did not go, as the computer says (see MobileSession). */
 const unsentAt = new Map<string, number>()
 
-export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; trustFolder?: string; unsentAt?: number }[]): void {
+export function setPhoneStatuses(list: readonly { id: string; status: SessionStatus; trustFolder?: string; unsentAt?: number; machine?: string; reconnecting?: true }[]): void {
+  setReconnecting(Object.fromEntries(list.flatMap((s) => (s.reconnecting ? [[s.id, { machine: s.machine ?? '' }]] : []))))
   statuses.clear()
   trustFolders.clear()
   for (const s of list) {

@@ -13,6 +13,7 @@ import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
 import { farFoldersReached, setStartFarFolder, startFarFolder } from './farFolder'
 import { machineName } from './farConversations'
+import { setStartFarUsage, startFarUsage } from './usageElsewhere'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
 import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar, type FarSaid } from './farSession'
 import type { FarFile } from '../shared/farJobs'
@@ -20,7 +21,7 @@ import { movingSessions } from './mainContext'
 import { noteMachineIdentity } from './machineIdentity'
 import { sideProgramThere } from './sideProgram'
 import type { StartPiped } from '../shared/pipedProgram'
-import { startOn, type Machine } from './machineStart'
+import { startOn, startQuietlyOn, type Machine } from './machineStart'
 import { terminalsOn } from './machineTerminals'
 import { connectToMachine, keepOnlyOnMachine, machineConnection, type MachineReached } from './sessionHost'
 
@@ -37,12 +38,12 @@ export const partsReady = (machine: Machine): boolean => have.has(machineName(ma
  * Its parts, sent once; asked again after it failed. `agreed` false: nothing is put on one that has
  * none yet (see prepareFar). `progress` tells of this sending only, not of one that runs already.
  */
-export function machineParts(machine: Machine, o: { agreed?: boolean; progress?: FarProgress } = {}): Promise<FarReady> {
+export function machineParts(machine: Machine, o: { agreed?: boolean; progress?: FarProgress; quiet?: boolean } = {}): Promise<FarReady> {
   const key = machineName(machine)
   const known = ready.get(key)
   if (known) return known
   const asked = prepareFar({
-    start: (command) => startOn(machine, command),
+    start: (command) => (o.quiet ? startQuietlyOn : startOn)(machine, command),
     scripts: __dirname,
     ptyDir: join(__dirname, 'far', 'node-pty'),
     cache: join(app.getPath('userData'), 'far-node'),
@@ -114,17 +115,30 @@ setStartFarFolder((machine) => {
   return r?.env && askedAtThis(r) ? startFarFolder(r.start, r.far, r.env) : null
 })
 
-let onReached: (machine: Machine) => void = () => {}
-/** Tells of each machine reached, whatever for, once its environment is known. */
-export function onMachineReached(listener: typeof onReached): void {
-  onReached = listener
+// And what counts what its conversations used, while the usage breakdown is open.
+setStartFarUsage((machine) => {
+  const r = reached.get(machineName(machine))
+  return r?.env && askedAtThis(r) ? startFarUsage(r.start, r.far, r.env) : null
+})
+
+let machineKnown: (machine: Machine) => void = () => {}
+/** Told each time a machine is reached, whatever for, once it has said which one it is. */
+export function onMachineKnown(listener: typeof machineKnown): void {
+  machineKnown = listener
 }
 
 /** What waited for `machine` to be reached goes on: its chats, and the panels that show folders there. */
 function readOn(machine: Machine): void {
   chatMachineReached(machine)
   farFoldersReached(machine)
-  onReached(machine)
+  machineKnown(machine)
+}
+
+let machineReached: (machine: Machine) => void = () => {}
+
+/** Told each time a machine is reached anew. */
+export function onMachineReached(listener: (machine: Machine) => void): void {
+  machineReached = listener
 }
 
 /**
@@ -150,6 +164,7 @@ function noteReached(machine: Machine, far: FarReady): void {
   })
   const r: Reached = { machine, start, far, connection, env: null, said: before, asked }
   reached.set(key, r)
+  machineReached(machine)
   r.asked.then(
     (env) => {
       if (reached.get(key) !== r) return
@@ -167,6 +182,12 @@ function noteReached(machine: Machine, far: FarReady): void {
 export async function machineSaidWho(name: string): Promise<boolean> {
   const r = reached.get(name)
   return !!r && r.asked.then(() => reached.get(name) === r && askedAtThis(r), () => false)
+}
+
+/** Whether it has by now. */
+export function machineHasSaidWho(name: string): boolean {
+  const r = reached.get(name)
+  return !!r?.env && askedAtThis(r)
 }
 
 /** What `machine`, reached (see readyMachine), is: how a program is started there goes by it. */
@@ -224,6 +245,12 @@ export async function reachForFolder(machine: Machine): Promise<boolean> {
   }
 }
 
+/**
+ * Reaches `machine` again without the person having asked: nothing is put on it that it has not, no
+ * window asks anything, and a host there that must be replaced is left as it is. It has `ms` to answer.
+ */
+export const reachQuietly = (machine: Machine, ms: number): Promise<MachineReached> => reachMachine(machine, false, ms)
+
 /** Writes a session's files on `machine`, reached (see readyMachine), and gives the folder they are in there. */
 export function putMachineFiles(machine: Machine, sessionId: string, files: Record<string, FarFile>): Promise<string> {
   const r = reached.get(machineName(machine))
@@ -234,9 +261,12 @@ export function putMachineFiles(machine: Machine, sessionId: string, files: Reco
  * The host on `machine`, made ready and reached. `replace`: a host there of an earlier version, with
  * sessions running, is replaced all the same (they end with it); else the answer says why and how many.
  */
-export async function readyMachine(machine: Machine, replace = false): Promise<MachineReached> {
+export const readyMachine = (machine: Machine, replace = false): Promise<MachineReached> => reachMachine(machine, replace)
+
+/** `quietMs`: see reachQuietly. */
+async function reachMachine(machine: Machine, replace: boolean, quietMs?: number): Promise<MachineReached> {
   let far: FarReady
-  const parts = machineParts(machine)
+  const parts = machineParts(machine, quietMs ? { agreed: false, quiet: true } : {})
   try {
     far = await parts
   } catch (e) {
@@ -246,12 +276,14 @@ export async function readyMachine(machine: Machine, replace = false): Promise<M
     fingerprint: far.fingerprint,
     replace,
     taken: (terminals) => terminalsOn(machineName(machine), terminals, stateNamingSessions()?.sessions ?? []),
+    ...(quietMs ? { start: startQuietlyOn, ms: quietMs } : {}),
   })
   if (answer.ok) {
     noteReached(machine, far)
     // Its state not read names no session: none is ended then.
     const state = stateNamingSessions()
     if (state) keepOnlyOnMachine(machine, state.sessions.map((s) => s.id))
-  } else if (!answer.replacing && ready.get(machineName(machine)) === parts) ready.delete(machineName(machine))
+    // Asked quietly, what is there is not looked at again: most often only the way there is gone.
+  } else if (!quietMs && !answer.replacing && ready.get(machineName(machine)) === parts) ready.delete(machineName(machine))
   return answer
 }

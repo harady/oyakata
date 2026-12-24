@@ -83,6 +83,8 @@ import { GITHUB_REACTIONS, type FixChecksReply, type GithubReferencesReply, type
 const RETRY_AFTER_MS = 10 * 60_000
 const GH_TIMEOUT_MS = 20_000
 const RATE_LIMIT_PAUSE_MS = 60_000
+/** Between the starts of one repository's lookup and the next's: starting a program holds the app for some ms, and there may be dozens. */
+const BETWEEN_LOOKUPS_MS = 10
 let rateLimitedUntil = 0
 
 const found = new Map<string, Record<string, PullRequest>>()
@@ -174,7 +176,12 @@ export async function pullRequestsOf(roots: readonly unknown[], links?: unknown)
     const changed = wanted.filter((r) => tiedSeen.has(r) && tiedSeen.get(r) !== tiedKey(r))
     await Promise.all(changed.map((r) => looking.get(r)))
     changed.forEach((r) => failedAt.delete(r))
-    await Promise.all(wanted.filter((r) => Date.now() - (failedAt.get(r) ?? 0) >= RETRY_AFTER_MS).map(look))
+    const looks: Promise<void>[] = []
+    for (const root of wanted.filter((r) => Date.now() - (failedAt.get(r) ?? 0) >= RETRY_AFTER_MS)) {
+      if (looks.length) await new Promise((next) => setTimeout(next, BETWEEN_LOOKUPS_MS))
+      looks.push(look(root))
+    }
+    await Promise.all(looks)
   }
   return Object.fromEntries(wanted.flatMap((r) => (found.has(r) ? [[r, found.get(r)!]] : [])))
 }

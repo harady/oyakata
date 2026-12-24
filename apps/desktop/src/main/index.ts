@@ -12,7 +12,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -22,20 +22,22 @@ import { DraftAttachments } from './draftAttachments'
 import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
 import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
-import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
+import { askForUse, browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
 import { startMadeFolders } from './madeFolders'
 import { forgetRepositoriesOn, startFarRepositories } from './farRepositories'
 import { startFarWorktrees } from './farWorktrees'
 import { startMachineIdentities } from './machineIdentity'
-import { onMachineReached } from './machineReady'
+import { onMachineKnown } from './machineReady'
 import { forgetCommandsOn } from './repoSetup'
+import { forgetUsageOn, startUsageElsewhere } from './usageElsewhere'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
 import { startFarDownloads } from './farDownload'
 import { machineSaidWho } from './machineReady'
+import { sessionsLeftOn, waitedFor } from './waitedForMachine'
 import { whenStarted } from './cliWhenStarted'
-import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
+import { cliTokensDir, contextOf, forgetEndedCliTokens, givenOwnTools, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
 import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
@@ -68,15 +70,16 @@ import { personStopped } from './personStopped'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
-import { mobileApproval, mobilePush } from './mobile'
+import { mobileApproval, mobileChanged, mobilePush } from './mobile'
 import { bringWindowsIntoReach, keepWindowsAway, keepWindowsReachable, windowsToOpen } from './windowPlace'
 import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
 import { pruneUpdateCache, updateCacheFolder } from './updateCache'
 import { startUpdater } from './updater'
+import { reconnecting, takenUpSoon } from './machineBack'
 import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, streamSend, streamStillAsks } from './claudeStreamSessions'
+import { isStreamSession, setBrowserAsk, streamPermission, streamSend, streamStillAsks } from './claudeStreamSessions'
 import { chatKind } from './sessionKind'
 import {
   codexServerStartMail,
@@ -89,10 +92,12 @@ import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { registerQuitCleanup } from './quit'
+import { folderForLink, LINK_PROBLEMS, openedLink } from './sessionLinks'
 import {
   appState,
   attentionChanged,
   keepState,
+  noteRanOn,
   noteWorking,
   onWorkStarted,
   savedSettings,
@@ -144,11 +149,14 @@ if (envProxy) {
 }
 lookForPageStorage()
 const draftAttachments = new DraftAttachments(app.getPath('userData'))
-const launchResume = claudeResumeArg(process.argv.slice(process.defaultApp ? 2 : 1))
+const launchArgs = argsBesideLink(process.argv)
+const launchResume = claudeResumeArg(launchArgs.slice(process.defaultApp ? 2 : 1))
+// A link opened outside the app: a New session page with its message. Read before a folder, which it is not.
+const launchLink = sessionLinkInArgs(process.argv)
 // A folder the program was started with (`Oyakata ~/work`): a New session page is opened for it.
-const launchFolder = folderLaunchArg(process.argv, process.cwd(), process.defaultApp === true)
-const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : launchFolder ? { folder: launchFolder } : {})
-const uninstalling = process.platform === 'win32' && app.isPackaged && process.argv.includes('--stop-session-host-for-uninstall')
+const launchFolder = folderLaunchArg(launchArgs, process.cwd(), process.defaultApp === true)
+const isFirstInstance = app.requestSingleInstanceLock(launchResume ? { claudeResume: launchResume.id ?? '' } : launchLink ? { link: launchLink } : launchFolder ? { folder: launchFolder } : {})
+const uninstalling = process.platform === 'win32' && app.isPackaged && launchArgs.includes('--stop-session-host-for-uninstall')
 // The person's shell's PATH (macOS and Linux: see loginShellEnv.ts), asked for at once, while
 // Electron starts.
 const loginShellEnv = isFirstInstance && !uninstalling ? takeLoginShellEnv() : Promise.resolve()
@@ -199,6 +207,14 @@ protocol.registerSchemesAsPrivileged([
 
 const resumeRequests: (string | null)[] = launchResume ? [launchResume.id] : []
 const folderRequests: string[] = launchFolder ? [launchFolder] : []
+const linkRequests: string[] = launchLink ? [launchLink] : []
+// macOS hands over a link this way, also before the app is ready.
+app.on('open-url', (event, url) => {
+  event.preventDefault()
+  if (uninstalling || !isFirstInstance) return
+  linkRequests.push(url)
+  void drainLinkRequests()
+})
 // macOS hands over a folder this way (`open -a Oyakata ~/work`), also before the app is ready.
 app.on('open-file', (event, path) => {
   event.preventDefault()
@@ -209,7 +225,7 @@ app.on('open-file', (event, path) => {
 let desktopStarted = false
 let resuming = false
 
-function resumeProblem(en: string, ja: string): void {
+function resumeProblem(en: string, ja: string): void | Promise<unknown> {
   const message = say(en, ja)
   console.warn(message)
   if (hiddenWindow) {
@@ -217,7 +233,7 @@ function resumeProblem(en: string, ja: string): void {
     tests.oyakataTestResumeProblems = [...(tests.oyakataTestResumeProblems ?? []), message]
     return
   }
-  void dialog.showMessageBox({ type: 'info', message })
+  return dialog.showMessageBox({ type: 'info', message })
 }
 
 // A file tab can be in front of the session, so the visible sessions alone are not enough.
@@ -300,12 +316,44 @@ async function drainFolderRequests(): Promise<void> {
   }
 }
 
+/** Links opened faster than this are not all shown: the last of them is. */
+let openingLink = false
+let linkProblemShown = false
+
+/** Shows the New session page with a link's message, in the window in front. Nothing starts there by itself. */
+async function drainLinkRequests(): Promise<void> {
+  if (!desktopStarted || openingLink) return
+  openingLink = true
+  try {
+    while (linkRequests.length) {
+      const read = readSessionLink(linkRequests.splice(0).at(-1))
+      if (!read.ok) {
+        // A page may open one after another: they do not stack up questions.
+        if (linkProblemShown) continue
+        linkProblemShown = true
+        void Promise.resolve(resumeProblem(...LINK_PROBLEMS[read.reason])).finally(() => { linkProblemShown = false })
+        continue
+      }
+      const state = parseState(appState(), { drafts: true })
+      const folder = state ? await folderForLink(read.link, state.sessions, state.settings) : null
+      showWindow()
+      const w = openWindows().find((o) => o.win === leadWindow()) ?? openWindows()[0]
+      if (w) showSessionWhenUp(w, `link:${JSON.stringify(openedLink(read.link, folder))}`)
+    }
+  } finally {
+    openingLink = false
+  }
+}
+
 app.on('second-instance', (_event, args, _cwd, data) => {
   // Opened at login while already running (signed out and in again quickly): it stays as it is.
   if (uninstalling || args.includes(OPENED_AT_LOGIN_ARG)) return
   if (data && typeof data === 'object' && 'claudeResume' in data) {
     resumeRequests.push(checkedClaudeResumeId(data.claudeResume))
     void drainClaudeResumeRequests()
+  } else if (data && typeof data === 'object' && 'link' in data && typeof data.link === 'string') {
+    linkRequests.push(data.link)
+    void drainLinkRequests()
   } else if (data && typeof data === 'object' && 'folder' in data && typeof data.folder === 'string') {
     folderRequests.push(data.folder)
     void drainFolderRequests()
@@ -328,9 +376,11 @@ app.whenReady().then(async () => {
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
   startFarRepositories(join(app.getPath('userData'), 'repositories-agreed.json'))
+  startUsageElsewhere(join(app.getPath('userData'), 'usage-elsewhere.json'))
   startMachineIdentities(join(app.getPath('userData'), 'machines-known.json'), (name) => {
     forgetRepositoriesOn(name)
     forgetCommandsOn(name)
+    forgetUsageOn(name)
     // Before the settings: what a page still holds of its own goes too, also when nothing was saved.
     send('machines:replaced', name)
     const before = appState() as AppState | null
@@ -339,7 +389,7 @@ app.whenReady().then(async () => {
     keepState(next)
     writeStateNow()
     sendStatePatch({ set: { settings: next.settings } })
-  })
+  }, sessionsLeftOn)
   startMadeFolders(join(app.getPath('userData'), 'folders-made.json'))
   startFarDownloads(join(app.getPath('userData'), 'downloads-unfinished.json'))
   protocol.registerSource(APP_SCHEME, {
@@ -381,6 +431,8 @@ app.whenReady().then(async () => {
     return true
   }
   // What comes to the endpoint for the agents' hooks, the session host's or the app's own.
+  /** How many of each session's next PermissionRequest events are about the browser tools. */
+  const browserToolHooks = new Map<string, number>()
   const hookHandlers: HookHandlers = {
     event: (event: AgentEvent, machine?: string) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
@@ -392,7 +444,9 @@ app.whenReady().then(async () => {
       // A chat's turns are told by its stream (see sessionRuntime.ts).
       if (event.sessionId && !event.agentId && !isStreamSession(event.sessionId) && !isCodexServerSession(event.sessionId)) botTurnHook(event.sessionId, event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
-      if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
+      const browserAsks = event.name === 'PermissionRequest' ? (browserToolHooks.get(event.sessionId) ?? 0) : 0
+      if (browserAsks) browserToolHooks.set(event.sessionId, browserAsks - 1)
+      else if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
       if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
       if (event.sessionId && event.agentId && (event.name === 'SubagentStart' || (event.name === 'PermissionRequest' && event.agentType))) {
@@ -419,6 +473,12 @@ app.whenReady().then(async () => {
       // Codex shows its own prompt only once the hook has answered, so it is held only while
       // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
       if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
+      // A chat's question about a browser tool may be answered by a site that is allowed already: whether
+      // the person is asked, its stream says (see claudeStreamSessions.ts). The event follows this at once.
+      if (isStreamSession(sessionId) && isBrowserToolName((body as { tool_name?: unknown } | null)?.tool_name)) {
+        browserToolHooks.set(sessionId, (browserToolHooks.get(sessionId) ?? 0) + 1)
+        return false
+      }
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone, { viaStream: isStreamSession(sessionId) })
     },
     statusLine: onStatusLine,
@@ -445,6 +505,10 @@ app.whenReady().then(async () => {
             (place, vendor) => farSessionFolder(place, vendor, parseState(appState()), askedOfMachine),
           )),
   }
+  const codexNotTakenUp = (id: string): boolean => {
+    const session = ptys.has(id) || !runsHere(id) ? null : sessionById(id)
+    return !!session && usesCodexAppServer(session)
+  }
   startSessionMail(
     {
       state: () => (appState() as AppState | null) ?? null,
@@ -453,8 +517,10 @@ app.whenReady().then(async () => {
       // it up to type in it.
       // A Codex chat its move has stopped does not run till that is over, whatever its process says.
       status: (id) => (runsHere(id) && !unconfirmedCodex.has(id) ? (statuses.get(id)?.status ?? 'running') : undefined),
+      turnEnd: (id) => statuses.get(id)?.end,
       agentEnded: agentEndedHere,
       exited: (id) => exitedSessions.has(id),
+      meantFor: waitedFor,
       type: (id, text, scheduled) => actInWindow(id, { kind: 'mail', text, ...(scheduled ? { scheduled: true as const } : {}) }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
       taskPromptsChanged: () => send('scheduled:waiting-changed'),
       taskPromptWaits: notifyTaskWaits,
@@ -473,17 +539,24 @@ app.whenReady().then(async () => {
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its
       // stream as a chat, typed into its input box (by the window) in a terminal.
-      midTurn: (id) => codexServerTurnUnderWay(id) || sessionById(id)?.vendor === 'claude',
+      // Of a Codex chat no window has taken up since the app opened, only that it works is known (see steer).
+      midTurn: (id) => codexServerTurnUnderWay(id) || sessionById(id)?.vendor === 'claude' || codexNotTakenUp(id),
       steer: (id, text, later) => {
         if (isCodexServerSession(id)) return codexServerSteer(id, text, later)
         if (isStreamSession(id)) return Promise.resolve(streamSend(id, text, []) ? 'taken' : 'refused')
+        // Taken up by a window for this; its turn is known a moment after, and the message given then.
+        if (codexNotTakenUp(id)) return actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS).then(() => (ptys.has(id) ? 'later' : 'refused'))
         // Taken once the window has seen it sent from the input box. Its input box not free just now
         // (someone's words in it, a screen of its own over it): tried again a while later, as it
         // works on. Its turn over, or its agent gone before Enter: as usual. Typed in, never seen
         // sent: never given again.
         let why: MailNotNow | undefined
+        // Running on in the session host, taken up by no window yet (not shown since the app opened):
+        // the window takes it up for this, and only then is it known how it takes a message. Not
+        // refused by it, so given again; one that cannot be taken up waits for its turn to end.
+        const takenUp = ptys.has(id)
         return actInWindow(id, { kind: 'mail', text, midTurn: true }, INTO_TURN_ACT_MS, (w) => (why = w)).then((ok) =>
-          ok === true ? 'taken' : ok === 'unsure' ? 'left' : why && why !== 'not-at-rest' ? 'later' : 'refused',
+          ok === true ? 'taken' : ok === 'unsure' ? 'left' : (why && why !== 'not-at-rest') || (!takenUp && ptys.has(id)) ? 'later' : 'refused',
         )
       },
       // Only windows that can be seen: one folded to the tray is open still, but shows nothing.
@@ -495,13 +568,17 @@ app.whenReady().then(async () => {
   // A session the host left running runs on before any window takes it up (a tab behind another,
   // a workbench not shown): its status is known as it is, and marks it as a running one's does.
   onFoundStatus((id, status) => {
-    if (ptys.has(id)) return
+    // Of another machine, cut off: it has not ended while it is reconnected, and is taken up when it is back.
+    if (ptys.has(id) || takenUpSoon(id) || (status.status === 'exited' && reconnecting(id))) return
     const before = statuses.get(id)?.status ?? 'not-started'
     statuses.set(id, status)
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
-    send('agent:status', id, status.status, status.source)
+    send('agent:status', id, status.status, status.source, false, status.end, status.resetsAt)
+    // Only more is known of the turn that ended: it is not over once more.
+    if (before === status.status && status.end) return mobileChanged()
     noteWorking(id, status.status)
-    noteStatus(id, before, status.status)
+    noteRanOn(id)
+    noteStatus(id, before, status.status, undefined, status.end)
     mailStatusChanged(id, status.status, status.turnFailed)
   })
   hookSetup.grokHook = hookHandlers.event
@@ -525,7 +602,7 @@ app.whenReady().then(async () => {
       send('secret:cleared', id, sessionId)
       const now = statuses.get(sessionId)
       if (!now) return
-      send('agent:status', sessionId, now.status, now.source)
+      send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
       noteStatus(sessionId, 'needs-approval', now.status)
     },
   })
@@ -538,7 +615,7 @@ app.whenReady().then(async () => {
         send('agent:status', sessionId, 'needs-approval', 'hooks')
         noteStatus(sessionId, now?.status ?? 'working', 'needs-approval')
       } else if (now) {
-        send('agent:status', sessionId, now.status, now.source)
+        send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
       }
     },
@@ -550,6 +627,7 @@ app.whenReady().then(async () => {
       const window = (openWindows().find((w) => w.shown.has(sessionId))?.win ?? leadWindow())?.webContents
       return window ? requestTab(window, sessionId, url) : Promise.resolve(null)
     },
+    fullAccess: (sessionId) => streamPermission(sessionId) === 'bypassPermissions',
     // The session is the person's turn while the card is open, as with a secret.
     card: {
       request: (request) => {
@@ -562,11 +640,12 @@ app.whenReady().then(async () => {
         send('browser-access:cleared', id, sessionId)
         const now = statuses.get(sessionId)
         if (!now) return
-        send('agent:status', sessionId, now.status, now.source)
+        send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
       },
     },
   })
+  setBrowserAsk(askForUse, givenOwnTools)
   onApprovals({
     request: (request) => {
       send('approval:request', request)
@@ -723,10 +802,10 @@ app.whenReady().then(async () => {
     const found = await farSessionFolder(task.cwd, task.vendor, parseState(appState()), askedOfMachine)
     return 'error' in found ? { why: found.error.replace(/^oyakata: /, ''), apart: found.why === 'apart' } : null
   })
-  onMachineReached((machine) => scheduledMachineReached(machineKey(placeText(machine, '/'))!))
+  onMachineKnown((machine) => scheduledMachineReached(machineKey(placeText(machine, '/'))!))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
-  if (closesToTray && openedAtLogin(process.argv)) {
+  if (closesToTray && openedAtLogin(launchArgs)) {
     console.log('Opened at login: by the icon, with no window until asked')
     keepWindowsAway(windowsToOpen())
   } else for (const k of windowsToOpen()) createWindow(k.workbenchId, { place: k })
@@ -743,6 +822,7 @@ app.whenReady().then(async () => {
   desktopStarted = true
   void drainClaudeResumeRequests()
   void drainFolderRequests()
+  void drainLinkRequests()
 })
 
 registerQuitCleanup(isFirstInstance, draftAttachments)

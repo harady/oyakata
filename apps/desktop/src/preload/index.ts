@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
-import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
+import type { StatePatch, AgentInfo, ApprovalRequest, SecretRequest, TurnEnd, AttentionMarks, ChatEntry, ClaudeNames, WindowCliRequest, SessionStatus, ClaudeStreamEvent, ClaudeTask } from '@oyakata/core'
 import type { AgentEvent, KeepAwakeStatus, OyakataApi, SessionAnnouncement, StatusSource, TerminalSize, UpdateStatus } from '../shared/api'
 import { botsApi } from './bots'
 import { phoneApi } from './phone'
@@ -38,6 +38,8 @@ const api: OyakataApi = {
   mcpLogin: (folder, name) => ipcRenderer.invoke('mcp:login', folder, name),
   mcpLogout: (folder, name) => ipcRenderer.invoke('mcp:logout', folder, name),
   mcpSwitch: (folder, name, enabled) => ipcRenderer.invoke('mcp:switch', folder, name, enabled),
+  codexMcpList: (folder) => ipcRenderer.invoke('codex-mcp:list', folder),
+  codexMcpChange: (folder, change) => ipcRenderer.invoke('codex-mcp:change', folder, change),
   streamContext: (sessionId) => ipcRenderer.invoke('stream:context', sessionId),
   streamAddDirectory: (sessionId, folder) => ipcRenderer.invoke('stream:add-directory', sessionId, folder),
   streamMcp: (sessionId, op) => ipcRenderer.invoke('stream:mcp', sessionId, op),
@@ -117,9 +119,22 @@ const api: OyakataApi = {
   sessionUsage: (pids) => ipcRenderer.invoke('session:usage', pids),
   restartSessionHost: () => ipcRenderer.invoke('host:restart'),
   onHostRestarted: (listener) => {
-    const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[]) => listener(sessionIds, working)
+    const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[], background: string[]) => listener(sessionIds, working, background)
     ipcRenderer.on('host:restarted', handler)
     return () => ipcRenderer.removeListener('host:restarted', handler)
+  },
+  reconnecting: () => ipcRenderer.invoke('machine:reconnecting'),
+  onReconnecting: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessions: Parameters<typeof listener>[0]) => listener(sessions)
+    ipcRenderer.on('machine:reconnecting', handler)
+    return () => ipcRenderer.removeListener('machine:reconnecting', handler)
+  },
+  reconnectNow: (sessionId) => ipcRenderer.invoke('machine:reconnect-now', sessionId),
+  networkBack: () => ipcRenderer.send('machine:network-back'),
+  onTakenUp: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
+    ipcRenderer.on('machine:taken-up', handler)
+    return () => ipcRenderer.removeListener('machine:taken-up', handler)
   },
   detachedTerminalIds: () => ipcRenderer.invoke('pty:detached-terminals'),
   onDetachedTerminalIds: (listener) => {
@@ -176,7 +191,8 @@ const api: OyakataApi = {
   copyFile: (path) => ipcRenderer.invoke('clipboard:file', path),
   saveCopy: (path, cwd) => ipcRenderer.invoke('file:save-copy', path, cwd),
   workingAtStart: () => ipcRenderer.invoke('working:atStart'),
-  goOnTurn: (sessionId: string, shown: boolean, since?: number) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since),
+  waitsToGoOn: (sessionId: string) => ipcRenderer.invoke('go-on:waits', sessionId),
+  goOnTurn: (sessionId: string, shown: boolean, since?: number, cutOff?: boolean) => ipcRenderer.invoke('go-on:turn', sessionId, shown, since, cutOff),
   startTurn: (sessionId: string, since: number) => ipcRenderer.invoke('start:turn', sessionId, since),
   previousPageStorage: () => ipcRenderer.invoke('page-storage:previous'),
   pageStorageChanged: () => ipcRenderer.send('page-storage:changed'),
@@ -354,7 +370,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('stream:event', handler)
   },
   onAgentStatus: (listener) => {
-    const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean) => listener(sessionId, status, source, awaitResult)
+    const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => listener(sessionId, status, source, awaitResult, end, resetsAt)
     ipcRenderer.on('agent:status', handler)
     return () => ipcRenderer.removeListener('agent:status', handler)
   },
@@ -369,6 +385,15 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('agent:child-described', handler)
   },
   notify: (note) => ipcRenderer.send('notify:show', note),
+  notificationHealth: () => ipcRenderer.invoke('notify:health'),
+  testNotification: () => ipcRenderer.invoke('notify:test'),
+  openNotificationSettings: () => ipcRenderer.send('notify:settings'),
+  requestMissed: () => ipcRenderer.invoke('notify:request-missed'),
+  onRequestMissed: (listener) => {
+    const handler = (_e: unknown, missed: boolean) => listener(missed)
+    ipcRenderer.on('notify:request-missed', handler)
+    return () => ipcRenderer.removeListener('notify:request-missed', handler)
+  },
   playNotificationSound: (sound, volume) => ipcRenderer.send('notify:sound', sound, volume),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
   onFoldAsked: (listener) => {

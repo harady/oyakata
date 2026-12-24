@@ -45,6 +45,8 @@ export async function checkWorktreesThere(page, check, until, { userData, reposi
   }, 60_000), JSON.stringify(inTree()))
   const location = page.locator('.pane .pane-location')
   check('its pane names the worktree and the branch', await until(async () => /Worktree the fix/.test(await location.innerText()) && (await location.locator('.loc-branch').innerText()).trim() === 'fix', 30_000), await location.innerText())
+  const machine = decodeURIComponent(/^\w+:\/\/([^/]+)/.exec(place(repository))[1])
+  check('and the machine they are on', (await location.locator('.loc-machine').innerText()) === machine, await location.innerText())
   await shot('in-worktree')
 
   // One made there for the session, after the person says that they trust the repository.

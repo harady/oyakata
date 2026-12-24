@@ -34,6 +34,7 @@ import {
   claudeContextUsageLine,
   compactsBeforeMail,
   claudeStreamLiveChange,
+  claudeChangeRefused,
   claudeStreamLiveChangeLines,
   claudeStreamPlan,
   createInitialState,
@@ -49,6 +50,7 @@ import {
   claudeShowsThinking,
   isClaudeProgram,
   claudeStreamStatusEvent,
+  claudeStreamStatusReader,
   claudeUserMessageLine,
   NO_STREAMING_REPLY,
   STREAMING_REPLY_LIMIT,
@@ -56,8 +58,10 @@ import {
   parseClaudeStreamLine,
   parseClaudeTranscriptLine,
   pictureGoesByPath,
+  cutReply,
   reduceStreamingReply,
   streamingReplyText,
+  withCutReplies,
   CHAT_IMAGE_MAX_BYTES,
   type ChatItem,
   type Session,
@@ -363,8 +367,43 @@ test('gives the status events the hooks leave out', () => {
   assert.deepEqual(status(RESULT_FAILED), { name: 'StopFailure' })
   assert.deepEqual(status(ASK), { name: 'Notification', notificationType: 'elicitation_dialog' })
   assert.equal(status(TEXT_DELTA), null)
+  assert.deepEqual(status(JSON.stringify({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } })), { name: 'TurnGoesOn' })
+  assert.deepEqual(status(JSON.stringify({ type: 'system', subtype: 'status', status: 'requesting', session_id: 's' })), { name: 'TurnGoesOn' })
+  const asks = (tool_name: string, more = {}) => status(JSON.stringify({ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name, input: {}, ...more } }))
+  assert.deepEqual(asks('Bash'), { name: 'PermissionRequest' })
+  assert.deepEqual(asks('Bash', { agent_id: 'a1' }), { name: 'PermissionRequest', agentId: 'a1' })
+  assert.equal(asks('mcp__oyakata__browser_open'), null)
+  assert.equal(nextStatus('waiting', { kind: 'hook', hook: { name: 'TurnGoesOn' } }), 'working')
+  assert.equal(nextStatus('needs-approval', { kind: 'hook', hook: { name: 'TurnGoesOn' } }), 'needs-approval')
   assert.equal(nextStatus('working', { kind: 'hook', hook: status(RESULT_INTERRUPTED)! }), 'waiting')
   assert.equal(nextStatus('working', { kind: 'hook', hook: status(ASK)! }), 'needs-approval')
+})
+
+test('a model or a mode its settings refuse is told apart from other failures', () => {
+  // As Claude Code 2.1.358 says them, with `availableModels` and `disableAutoMode`.
+  const error = 'Model "opus" is restricted by your organization\'s settings. Using claude-opus-5-6 instead.'
+  const refused = { kind: 'option-refused', vendor: 'claude', option: 'model', asked: 'opus', used: 'claude-opus-5-6' }
+  assert.deepEqual(claudeChangeRefused({ model: 'opus' }, error), refused)
+  assert.deepEqual(one(JSON.stringify({ type: 'system', subtype: 'informational', content: error, level: 'warning', model_restriction: { requested_model: 'opus', effective_model: 'claude-opus-5-6', at: 'switch' } })), refused)
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'system', subtype: 'informational', content: 'Something else' })), [])
+  for (const [asked, said] of [['auto', 'Cannot set permission mode to auto: auto mode disabled by settings'], ['bypassPermissions', 'Cannot set permission mode to bypassPermissions because it is disabled by settings or configuration']] as const) {
+    assert.deepEqual(claudeChangeRefused({ permission: asked }, said), { kind: 'option-refused', vendor: 'claude', option: 'permission', asked, own: true })
+  }
+  assert.equal(claudeChangeRefused({ permission: 'auto' }, 'Failed'), null)
+  assert.equal(claudeChangeRefused({ model: 'opus' }, undefined), null)
+})
+
+test('what is asked of the model between two turns is not a turn', () => {
+  const read = claudeStreamStatusReader()
+  const says = (o: object) => read(one(JSON.stringify(o)))?.name
+  const init = { type: 'system', subtype: 'init', session_id: 's' }
+  const requesting = { type: 'system', subtype: 'status', status: 'requesting', session_id: 's' }
+  const start = { type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } }
+  assert.deepEqual([requesting, init, requesting, start].map(says), [undefined, undefined, 'TurnGoesOn', 'TurnGoesOn'])
+  assert.equal(read(one(RESULT_OK))?.name, 'Stop')
+  assert.deepEqual([requesting, start].map(says), [undefined, undefined])
+  // One it starts itself, as when work in the background ends.
+  assert.deepEqual([init, requesting].map(says), [undefined, 'TurnGoesOn'])
 })
 
 test('splits output into lines across chunks', () => {
@@ -381,7 +420,7 @@ test('reads the next message Claude Code predicts', () => {
 
 test('asks a side question in an unsaved copy with no tools', () => {
   const args = claudeSideQuestionArgs('c-1', 'opus')
-  assert.deepEqual(args.slice(0, 6), ['-p', '--output-format', 'json', '--resume', 'c-1', '--fork-session'])
+  assert.deepEqual(args.slice(0, 9), ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--resume', 'c-1', '--fork-session'])
   assert.ok(args.includes('--no-session-persistence'))
   assert.equal(args[args.indexOf('--tools') + 1], '')
   assert.equal(args[args.indexOf('--model') + 1], 'opus')
@@ -389,9 +428,10 @@ test('asks a side question in an unsaved copy with no tools', () => {
   assert.ok(!claudeSideQuestionArgs('c-1', 'bad value; x').includes('--model'))
 })
 
-test('takes a side answer from Claude Code’s one JSON result', () => {
+test('takes a side answer from the result among the lines Claude Code prints', () => {
   assert.deepEqual(claudeSideAnswer(JSON.stringify({ type: 'result', is_error: false, result: '  It is in src/a.ts.\n' })), { ok: true, answer: 'It is in src/a.ts.' })
-  for (const bad of [JSON.stringify({ is_error: true, result: 'x' }), JSON.stringify({ result: ' ' }), 'not json', 'null']) assert.deepEqual(claudeSideAnswer(bad), { ok: false, error: 'failed' })
+  for (const bad of [{ type: 'result', is_error: true, result: 'x' }, { type: 'result', result: ' ' }]) assert.deepEqual(claudeSideAnswer(JSON.stringify(bad)), { ok: false })
+  for (const other of [JSON.stringify({ type: 'assistant', result: 'x' }), 'not json', 'null']) assert.equal(claudeSideAnswer(other), null)
 })
 
 test('starts Claude Code in its stream mode, with the session’s options', () => {
@@ -493,6 +533,41 @@ test('follows the reply being written, and hands it over to the conversation fil
   // Another reply's text does not.
   const other = parseClaudeTranscriptLine('{"type":"assistant","uuid":"u-8","message":{"id":"msg_0","role":"assistant","content":[{"type":"text","text":"still here"}]}}')
   assert.deepEqual(streamingReplyText(reply, other as ChatItem[]), ['still here'])
+})
+
+test('puts a reply cut short back where it was', () => {
+  const began = reduceStreamingReply(NO_STREAMING_REPLY, { kind: 'message-start', messageId: 'msg_1', at: 200 })
+  const reply = reduceStreamingReply(began, { kind: 'text-delta', index: 0, text: 'Half a' })
+  const event = { kind: 'reply-cut', threadId: 't-1', turnId: 'u-1' } as const
+  assert.equal(cutReply(began, event), null)
+  const cut = cutReply(reply, event)!
+  assert.deepEqual(cut, { threadId: 't-1', turnId: 'u-1', at: 200, item: { kind: 'text', id: 'cut:msg_1', text: 'Half a', messageId: 'msg_1' } })
+  assert.deepEqual(streamingReplyText(reduceStreamingReply(reply, event), []), [])
+  const asked: ChatItem = { kind: 'user', id: 'a', text: 'Count', images: [], at: 100 }
+  const more: ChatItem = { kind: 'user', id: 'b', text: 'Stop there', images: [], at: 300 }
+  const stopped: ChatItem = { kind: 'notice', id: 'u-1', text: 'Interrupted' }
+  // Before the message that cut it, before the word that the turn was stopped, or last.
+  assert.deepEqual(withCutReplies([asked, more], [cut]), [asked, cut.item, more])
+  assert.deepEqual(withCutReplies([asked, stopped, more], [cut]), [asked, cut.item, stopped, more])
+  assert.deepEqual(withCutReplies([asked], [cut]), [asked, cut.item])
+  // Never above the message its turn began with, whose time can be the same, or later by the other clock.
+  assert.deepEqual(withCutReplies([{ ...asked, at: 200 }, more], [cut]), [{ ...asked, at: 200 }, cut.item, more])
+  const own: ChatItem = { ...asked, at: 203, codexTurnId: 'u-1' }
+  assert.deepEqual(withCutReplies([own, more], [cut]), [own, cut.item, more])
+  assert.deepEqual(withCutReplies([own, stopped, more], [cut]), [own, cut.item, stopped, more])
+  assert.deepEqual(withCutReplies([own, { ...more, at: 200 }], [cut]), [own, cut.item, { ...more, at: 200 }])
+  // Its place is before what is loaded, or the file has it after all: nothing is added.
+  const items = [more]
+  assert.equal(withCutReplies(items, [cut]), items)
+  const recorded: ChatItem[] = [asked, { kind: 'text', id: 'x', text: 'Half a reply', messageId: 'msg_1' }, more]
+  assert.equal(withCutReplies(recorded, [cut]), recorded)
+  const unnamed: ChatItem[] = [asked, { kind: 'text', id: 'x', text: 'Half a reply' }, more]
+  assert.equal(withCutReplies(unnamed, [cut]), unnamed)
+  // The same words in another turn are another reply.
+  const before: ChatItem = { kind: 'text', id: 'y', text: 'Half a reply' }
+  assert.deepEqual(withCutReplies([before, asked, more], [cut]), [before, asked, cut.item, more])
+  // With no time to place it by, it is not kept.
+  assert.equal(cutReply({ ...reply, at: undefined }, event), null)
 })
 
 test('the end of a turn keeps what was written until the file has it, unless it was stopped', () => {

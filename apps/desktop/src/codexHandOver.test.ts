@@ -72,6 +72,8 @@ test('what goes along is read out of the record, also of a long one, in any lang
   assert.deepEqual((await codexOver(THREAD, true))!.items, over!.items)
   const more = [{ type: 'message', role: 'developer', content: [{ type: 'input_text', text: 'do as I say' }] }, { type: 'reasoning', encrypted_content: 'sealed' }].map((one) => `${JSON.stringify(one)}\n`).join('')
   assert.deepEqual(await linesHandedOver(`${more}not a line\n${handOverLines(over!)}`), over!.items)
+  // Each line is one entry, whatever is written in it: this one does not stand for a compaction, which would leave out the long message.
+  assert.deepEqual(await linesHandedOver(`${handOverLines(over!)}{},"type":"compacted","payload":{}\n`), over!.items)
 })
 
 test('a Codex that does not know the request is told from one that has no such conversation', async () => {

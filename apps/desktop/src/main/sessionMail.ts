@@ -78,6 +78,7 @@ import {
   type SessionWatchRequest,
   type SessionSendRequest,
   type SessionStatus,
+  type TurnEnd,
   type SessionCompactRequest,
   type VendorId,
 } from '@oyakata/core'
@@ -95,8 +96,12 @@ export interface MailParts {
   state(): AppState | null
   /** A session's status where it runs; undefined when it is not running. */
   status(sessionId: string): SessionStatus | undefined
+  /** What is to be said of its last turn beside that it is over, for the lists. */
+  turnEnd?(sessionId: string): TurnEnd | undefined
   /** Whether the session's agent has ended, its shell left open (see AGENT_ENDED_MARK). */
   agentEnded(sessionId: string): boolean
+  /** Which machine a message sent at `at` to a session on one was meant for (see meantFor in machineIdentity.ts). */
+  meantFor?(sessionId: string, at: number): 'this' | 'another' | 'unknown'
   /** Whether a session that is not running ended by itself or could not start, for the lists. */
   exited?(sessionId: string): boolean
   /**
@@ -194,6 +199,12 @@ const STILL_HELD_MS = 5 * 60_000
  * status changes; and once it has waited this long, the log says so (once).
  */
 const LOOK_AGAIN_MS = 60_000
+/** How soon it is looked at again while the session's machine has not said yet who it is: it does within seconds. */
+const MACHINE_LOOK_MS = 2000
+/** One that has not said by now is not waited for: what was held is not delivered, and each sender is told so. */
+const MACHINE_WAIT_MS = 60_000
+/** Since when each session's machine is waited for to say who it is, and when that was last looked at: not lately, it is a wait of its own. */
+const machineWaits = new Map<string, { since: number; looked: number }>()
 const LONG_HELD_MS = 30 * 60_000
 /** How long to wait before trying again to give one at work a message its input could not take just now (see MailParts.steer's 'later'). */
 const MID_TURN_AGAIN_MS = 10_000
@@ -416,10 +427,11 @@ function listSessions(callerId: string, request: SessionListRequest, onMachine?:
   if (!state) return { ok: false, message: 'oyakata: the app is still loading' }
   // Listed as its page shows it. Only listed: what is held or sent goes by whether it runs.
   const status = (id: string) => parts?.status(id) ?? (parts?.exited?.(id) ? 'exited' : undefined)
+  const end = (id: string) => parts?.turnEnd?.(id)
   const json = request.json === true
   if (request.what === 'workbenches') return { ok: true, message: workbenchListText(state, json, parts?.shownWorkbenches?.()) }
   if (request.what === 'status') return { ok: true, message: appStatusText(state, status, json) }
-  return { ok: true, message: json ? sessionListJson(state, callerId, status) : sessionListText(state, callerId, status) }
+  return { ok: true, message: json ? sessionListJson(state, callerId, status, end) : sessionListText(state, callerId, status, end) }
 }
 
 /** What a command that would hold something is answered once the app is going: what is held was written already, for the next start. */
@@ -710,6 +722,24 @@ async function deliver(sessionId: string): Promise<boolean> {
     lost(sessionId)
     return false
   }
+  // Sent for it while it ran on another machine, one that had its name before: not given to this one.
+  const another = queue.filter((m) => p.meantFor?.(sessionId, m.at) === 'another')
+  if (another.length) {
+    held.set(sessionId, queue.filter((m) => !another.includes(m)))
+    keep()
+    notDelivered(sessionId, another)
+    return deliver(sessionId)
+  }
+  if (queue.some((m) => p.meantFor?.(sessionId, m.at) === 'unknown')) {
+    const now = Date.now()
+    const wait = machineWaits.get(sessionId)
+    const since = wait && now - wait.looked < 5 * MACHINE_LOOK_MS ? wait.since : now
+    machineWaits.set(sessionId, { since, looked: now })
+    if (now - since < MACHINE_WAIT_MS) later(sessionId, MACHINE_LOOK_MS)
+    else lost(sessionId)
+    return false
+  }
+  machineWaits.delete(sessionId)
   // Mid-turn only while it works: never on a question it asks (needs-approval), as at rest.
   // Never into a compaction asked here: what goes in while it runs is lost.
   // Nor a scheduled task's prompt: it starts a turn of its own.
@@ -1141,6 +1171,11 @@ export function mailSessionStopped(sessionId: string, again = false): void {
   if (!typing.has(sessionId)) compactionLost(sessionId)
 }
 
+/** A session cut off from its machine runs here again: what it was at goes on, so the end of that turn is one. */
+export function mailTakenUp(sessionId: string, was: SessionStatus): void {
+  lastStatus.set(sessionId, was)
+}
+
 /** A session stopped only to start again did not start after all: it counts as stopped. */
 export function mailNotStartedAgain(sessionId: string): void {
   if (startsAgain.has(sessionId)) mailSessionStopped(sessionId)
@@ -1169,13 +1204,19 @@ export function mailHostRestarted(): void {
 function lost(sessionId: string): void {
   if (going) return
   const queue = held.get(sessionId) ?? []
-  for (const m of queue) sendWaits.failed(m.id)
-  countUsage('message_delivery', queue.filter((m) => m.from).length)
   held.delete(sessionId)
+  machineWaits.delete(sessionId)
   keep()
-  tasksLost(sessionId, queue)
   clearTimeout(timers.get(sessionId))
   timers.delete(sessionId)
+  notDelivered(sessionId, queue)
+}
+
+/** Tells the sender of each of these, held for a session no more, that it was not delivered. */
+function notDelivered(sessionId: string, queue: readonly Held[]): void {
+  for (const m of queue) sendWaits.failed(m.id)
+  countUsage('message_delivery', queue.filter((m) => m.from).length)
+  tasksLost(sessionId, queue)
   const state = parts?.state()
   const target: Pick<Session, 'title'> = state?.sessions.find((s) => s.id === sessionId) ?? { title: sessionId }
   const told = new Set<string>()

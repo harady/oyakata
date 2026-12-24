@@ -1,6 +1,6 @@
 # Features
 
-A session pairs an agent with a working folder. A workbench brings the sessions for one job together, even across projects.
+Oyakata is a desktop app that runs Claude Code, Codex and other coding agents side by side. A session pairs an agent with a working folder, and a workbench brings the sessions for one job together, even across projects.
 
 - [Starting sessions](#starting-sessions) — Choose an agent, an account and a folder.
 - [Chat](#chat) — Send files, answer questions and review what changed.
@@ -23,8 +23,9 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - On the **New session** page, choose an agent and a folder. To start another session, click **＋** on a pane's tab bar or press Ctrl+N.
 - Open that page for a folder from outside: [start Oyakata with the folder](how-agents-run.md#open-a-folder-from-outside), or run `oyakata open <folder>` in a session. Nothing starts until you send a message there.
+- A link on a web page or in a document can open that page with a message written in it: see [Links that open a new session](how-agents-run.md#links-that-open-a-new-session). Read the message before you start: anyone can make such a link.
 - A New session page with a task typed on it is there again after Oyakata restarts. Files attached to it are not kept.
-- **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. [Supported agents](agents.md) lists the options for each agent.
+- **Install** and **Sign in** open a terminal with the agent's own command ready for you to run. A line above it says what to press and brings you back to the New session page; once the step has worked, the terminal is archived. [Supported agents](agents.md) lists the options for each agent.
 - Choose an agent that is not installed yet, under **Other agents**, to get **Check again** and, where its maker's are known, a setup guide and an **Install** button.
 - If Oyakata finds just one of Claude Code, Codex, Grok Build and Antigravity on first launch, it selects that agent. Change the default in **Settings → New sessions**.
 - Choose whether sessions start as a chat or in a terminal, for all agents in **Settings → New sessions** or for each one in **Settings → Agents**.
@@ -38,12 +39,14 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Choose a project folder or a separate Git worktree to keep changes on different branches apart. See [Git and GitHub](#git-and-github) for setup options.
 - Choose **Folder over SSH or in WSL…** (beta) to work in a folder on another computer, or in a WSL distribution. The agent runs there; see [Working on another machine](another-machine.md).
+- When the connection to a machine over SSH is lost, Oyakata connects again by itself and takes up what still runs there. It starts no agent and sends no message again; see [When the connection is lost](another-machine.md#when-the-connection-is-lost).
 - Start a session on another machine in a worktree of the repository there, an existing one or a new one (beta). Removing the session deletes the one made for it, after the same questions as here; see [Work in a worktree there](another-machine.md#work-in-a-worktree-there).
 - See what changed in a session's folder on another machine in the **Changes** panel (beta), and stage, commit and push it there with that machine's git; see [See what changed there](another-machine.md#see-what-changed-there).
 - See the pull request of a session's branch on another machine, with its checks and comments (beta), read with the `gh` of this computer. Before any of it goes to the agent there, Oyakata asks whether it may; see [See its pull requests](another-machine.md#see-its-pull-requests).
 - Read the files of a session's folder on another machine in the **Files** panel and the editor (beta). A file that its chat or terminal names opens there too, and **Download…** saves one on this computer; see [See the files there](another-machine.md#see-the-files-there).
 - Use a few `oyakata` commands in a session on another machine (beta): rename it, say what it is doing, and list and send to the sessions on that machine only; see [The `oyakata` command there](another-machine.md#the-oyakata-command-there).
 - Open a `localhost` link of a session over SSH to see the page its server there shows, in your browser here. Oyakata leads a port of this computer to it only once you open the link; see [Open a page served there](another-machine.md#open-a-page-served-there).
+- Sign in from a command on a machine over SSH that waits for your browser, as `codex login` does. Open the link it prints, and the browser gets back to the command there; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session. Oyakata made it empty, so a chat there starts without asking whether you trust it. If you put files in it before the first message, or replace the folder, the chat asks as in any other folder.
 - To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder.
 - While cloning, Git never asks a question (its own message is shown instead), and a password in the address is hidden and not kept in the clone. **Cancel** removes only the folder it made.
@@ -68,7 +71,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - If the agent cannot accept an image, Oyakata tells you when it will send the file path instead.
 - A video an agent writes into its reply as an image of a local file plays in place, with its controls and never by itself. Pause it and choose **Annotate** to mark a frame for the agent ([videos in a reply](chat.md#videos-in-a-reply)).
 - Select part of a reply to quote it in your next message. Click a file path in the reply to open the file.
-- With Claude Code or Codex, press `Ctrl+;` or type `/btw` to ask a side question outside the main conversation. Antigravity also supports `/btw` in chat.
+- With Claude Code or Codex, press `Ctrl+;` or type `/btw` to ask in a side chat at the right, and go on asking there, outside the main conversation. Antigravity also supports `/btw` in chat.
 
 ### While the agent works
 
@@ -146,15 +149,17 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Press Ctrl+Shift+T to reopen the last closed tab. Repeat to go back through earlier tabs.
 - Press Ctrl+J to jump to a session by its title, branch or pull request (number or title), with those waiting for you first. Ctrl+/ lists [keyboard shortcuts](keyboard-shortcuts.md) and lets you change many of them.
 - Press F6 (Shift+F6 to go back) to move the keyboard between the sidebar, the conversation, its message box and the side panel, as in a browser. A dialog keeps the keyboard, and so does a full-screen program in a shell.
-- The lower left of the pane shows the folder, worktree and branch. Click the folder to copy its path, show it in the file manager or open a terminal there.
+- The lower left of the pane shows the folder, worktree and branch, and the name of the machine when it is [another one](another-machine.md). Click the folder to copy its path, show it in the file manager or open a terminal there.
 
 ## Status and notifications
 
-- Check the tab or sidebar to see who is working, needs approval or is waiting for you. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
+- Check the tab or sidebar to see who is working, needs approval or is waiting for you. A turn that did not finish says **Limit reached** (your plan's usage limit) or **Failed**, until the next one goes through. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
 - Expand a session's subagents to see what each one did.
 - If an agent needs you or finishes while you're elsewhere, or away from the computer, you get a notification and the session turns bold.
 - To quiet one project, right-click its heading and choose **Mute notifications**. Its sessions send no notification, sound or phone alert; they still turn bold and show in **Your turn**.
 - Under **Settings → General → Notifications**, choose the **Notification sound** and its volume, or keep your computer's own.
+- **Send a test notification** there shows whether notifications arrive. When the computer refused the last one, a line says so ([what to do](troubleshooting.md#notifications-do-not-arrive)).
+- The first time Windows or macOS refuses a notification that an agent needs you, a line at the top of the window says so, with **Open notification settings**. It is shown once and does not come back.
 
 ### Your turn
 
@@ -166,6 +171,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Organize the sidebar
 
 - Pin a project or session to the top of the list. Less active sessions appear under **Show more**.
+- Fold all projects at once with **⚙ → Collapse all projects** beside **Projects**, and open them again there. A folded project still shows on its heading that a session in it needs you.
 - Archive a session to stop it and keep its conversation.
 - Just after you remove a session, **Undo** brings it back to the list and its tab, where it goes on with its conversation. A removal that deleted the session's worktree is not undone.
 - Archive a project once all its sessions have stopped. It returns to the list when you restore it or start a session there.
@@ -199,6 +205,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - To run a dev server from `.claude/launch.json`, right-click a chat tab, choose **Terminal → Quick commands…** and select a preview. In a folder you have not trusted yet, it shows the command and asks first. Return to that chat to see each running preview and its address: the `url` of its configuration, or its port on localhost. A configuration with a `url` on this computer and no command opens the server you already run, and starts nothing. One that cannot be used is left out, with the reason; the others still work.
 - For a running preview, choose **Open in browser**, **Stop** or, with several, **Stop all previews**. Stopping one closes its terminal and leaves other programs on the requested port alone.
 - A page with unsaved changes asks before you leave it, close its tab or quit, as in other browsers. An agent working in the tab is told instead, and the page stays as it is.
+- A Claude Code chat can open a page in a tab of its own, read it, press and fill things. A card asks you for each site first; see [Privacy](privacy.md) for what it can and cannot do there.
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
 - Press **Adjust** on a note to try an element's text size, weight, colors and padding on the page. The values you tried go with the note, and the page is put back when it is sent or deleted.
 - Use **Draw on the page** to annotate a screenshot with a pen, arrows or rectangles.
@@ -229,7 +236,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ### Review and publish changes
 
-- Click the change count in a pane's header or press Ctrl+Shift+D. The Changes panel separates uncommitted edits from commits on the branch.
+- Press Ctrl+Shift+D, or choose **Changes** in the right sidebar. The Changes panel separates uncommitted edits from commits on the branch.
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
@@ -372,18 +379,18 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Subscription limits
 
 - The bottom bar shows usage and reset times for Claude Code, Codex, Grok Build and Antigravity when available, for each account. For Antigravity it leads with the Gemini limits, and adds the Claude/GPT ones once they run high. If you used GitHub Copilot CLI in a session on this computer in the last month, the bar also shows how much of this month's allowance is used: premium requests, or chat on a plan without them.
-- **Usage by session**, at the foot of the usage panel, shows what each session, project folder or model of Claude Code, Codex and Antigravity used over the last day, week or month, as what it would cost on the API (Antigravity in tokens only, as its prices are not published; Grok Build keeps no count to read). It is counted from the agents' records on this computer while it is open (not those in WSL or on another machine), so it can be lower than the vendors' own figures; see [Privacy](privacy.md#what-stays-on-your-computer).
+- **Usage by session**, at the foot of the usage panel, shows what each session, project folder or model of Claude Code, Codex and Antigravity used over the last day, week or month, as what it would cost on the API (Antigravity in tokens only, as its prices are not published; Grok Build keeps no count to read). It is counted, while it is open, from the agents' records on this computer and on the machines your sessions run on, over SSH or in WSL, so it can be lower than the vendors' own figures; see [Privacy](privacy.md#what-stays-on-your-computer).
 - If Claude Code or Codex hits a usage limit in chat, choose **Continue when it resets** to resume work automatically. The choice is kept if you close Oyakata; opened again more than a day after the reset, it asks instead of going on. Sending a message yourself takes the choice back. To have every chat do this, turn on **Continue chats when the usage limit resets** in **Settings → Agents**. If the 5-hour or weekly limit is lifted sooner, such as after using a reset, a session on this computer goes on once Oyakata next reads your usage; press refresh in the usage bar to have it read sooner. Several sessions go on one at a time. Resuming the queue yourself cancels that scheduled continuation.
 - **Hand off…**, beside it, passes the work of a chat a limit stopped to another vendor's agent that is installed, with how much of its limit is used where known. The chat then no longer continues by itself, unless you choose it again.
 - [On your phone](phone.md#read-answer-and-start), a chat a limit stopped says so with the same two ways on. The new session opens there.
-- Use the bottom bar to keep the computer awake while agents work.
+- Keep the computer awake while agents work with **Settings → General → Keep computer awake**. Once it is on, the ☕ in the bottom bar shows the choice and changes it.
 
 ### Preferences and help
 
 - Search [Settings](settings.md) to change the theme, accent color, fonts, notifications or defaults for new sessions. Choose English or Japanese under **General → Language**.
 - Export your settings and workbenches to a file, and import it on another computer or to go back. You see [what will change](settings.md#settings-file) first, and keys, commands and folders are never in it.
 - In **Terminal**, customize the cursor, colors, scrollback and clipboard access, and whether bold text is drawn in bright colors.
-- Under **Agents → Project tools**, check, add, remove or sign in to Claude Code's MCP servers for a folder. Checking starts the servers.
+- Under **Agents → Project tools**, check, add, remove, turn off or sign in to the MCP servers of Claude Code and Codex. [How each agent's servers are listed and changed](settings.md#agents).
 - Oyakata uses the system proxy for update checks, usage counts, the usage bar and the in-app browser.
 - On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass.
 - Turn off [usage counts](telemetry.md) under **General → Privacy**. To opt out before the first launch, set `DO_NOT_TRACK=1` before starting Oyakata.

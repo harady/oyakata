@@ -1,8 +1,8 @@
 # Working on another machine
 
-> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL), and on Windows and macOS (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, and once with a real OpenCode, on Linux over SSH and in WSL; not yet with a real Claude Code or Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
+An Oyakata session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
 
-A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
+> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL), and on Windows and macOS (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, and once with a real OpenCode, on Linux over SSH and in WSL; not yet with a real Claude Code or Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
 
 To see the sessions the Oyakata on another computer already has, open that computer in a tab instead: see [Open it on another computer](phone.md#open-it-on-another-computer).
 
@@ -148,6 +148,7 @@ When a session there starts a server and names its address, such as `http://loca
 - The port here has the same number when it is free, and another one when it is not. It answers to this computer only.
 - It stays open until you quit Oyakata, or remove the last session on that machine. After that, a page still open in a tab needs its link opened again.
 - When no server answers at that port there, Oyakata says so instead of opening the page.
+- A command there that signs you in may end at a page of its own: its link names `http://localhost` or `http://127.0.0.1` and a port as where the browser goes back to, as `codex login` does. Open that link in its terminal, and the browser gets back to the command there. The same port here leads there until you are signed in, for 10 minutes at most. When another program here uses that port, Oyakata says so and does not open the page.
 - That connection also makes the forwards your `~/.ssh/config` names for the machine, such as `LocalForward`. One that is already in use does not get in the way.
 - If the page does not open and Oyakata names `AllowTcpForwarding`, that machine's SSH server is set to let no port through. Only its administrator can change this.
 
@@ -201,7 +202,7 @@ On Linux, macOS and in WSL, the agent a terminal runs has the command, and the c
 - The Changes panel does not open a file there, so **Compare and resolve** is not offered for a merge conflict. **Ask agent to resolve conflicts** is there. To open a file, use the **Files** panel.
 - **Inline Git blame** in the editor.
 - A chat waiting for a usage limit goes on at the reset time. When the limit is lifted sooner, only chats on this computer go on early.
-- **Usage by session** counts the conversations on this computer only: what a session there used is not in it.
+- **Usage by session** counts what sessions there used only while that machine is connected: opening the breakdown does not connect to it. Until it is connected again, what was counted last is shown, with the time.
 - Files dragged from this computer cannot be dropped into the Files panel there.
 - On a Windows machine where you are not an administrator, sessions left running there by Oyakata 0.2.7 or earlier keep that version's way of ending: an agent can run on after you stop or remove its session. Once Oyakata connects while no session runs there, or that machine restarts, this no longer applies.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name.
@@ -213,7 +214,21 @@ The page shows what `ssh` answered. **Try it in a terminal** opens a terminal wi
 
 ## When the connection is lost
 
-The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation. A session you remove meanwhile ends there the next time Oyakata connects to that machine.
+Over SSH, Oyakata connects again by itself. Meanwhile the session says **Reconnecting…**, on your phone too, and does not count as ended. Once the machine is back, what still runs there goes on where it is: a terminal, or a chat with Claude Code or Codex in the middle of its turn.
+
+- It tries after 1, 2, 5, 10 and 30 seconds, then every minute, and stops after 10 minutes. **Restart** tries at once.
+- It also tries at once when the computer wakes or has a network again, even after it stopped at 10 minutes. After a sleep it can take a minute until ssh notices that a connection is gone.
+- It starts no agent and sends no message again. A session that ended there meanwhile shows **Restart**. So does a chat with any other agent.
+- It stops at once when the machine turns it away, such as for a key it does not take. The session then says what to put right before you press **Restart**. When the machine's host key has changed, neither Oyakata nor **Restart** connects until you have updated the old key in `known_hosts`.
+
+These are not connected again by themselves, as connecting could ask you something, or start what you stopped. **Restart** in one session connects, and the others there come back with it:
+
+- a machine whose SSH settings use `ProxyCommand` or a jump host (`ProxyJump`);
+- a machine you sign in to with a key on a device, such as a security key;
+- a machine whose SSH settings name an `IdentityAgent`, as password managers have you do: it may ask you before it lends a key;
+- a distribution of WSL.
+
+A session you remove meanwhile ends there the next time Oyakata connects to that machine.
 
 A connection can also be held up for a while before it counts as lost. A message sent then says that it is not known yet whether it arrived. It goes on its way when the connection does; if it does not show in the chat within a minute and a half, or the connection is lost first, you can put it back in the box and send it again. Sent again after a minute and a half with the connection still held up, it can arrive twice.
 

@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { parsePlace, STATUS_LABEL, type Session, type SessionStatus } from '@oyakata/core'
+import { continuesAfterRestart, parsePlace, STATUS_LABEL, type Session, type SessionStatus } from '@oyakata/core'
 import type { SessionResourcesSnapshot, SessionUsage } from '../../shared/api'
+import { shownStatusOf } from './terminalPool'
+import { settingsSource } from './terminalState'
 import { t } from './i18n'
 import { NotStoppedList, useNotStopped } from './notStopped'
 
@@ -86,7 +88,9 @@ export function SessionResources(props: {
   // not start.
   const restartHost = async () => {
     if (restarting || stopping) return
-    if (!confirm(t('Restart the session host? Every running session stops and starts again, continuing its conversation. One in the middle of a turn is asked to go on.'))) return
+    if (!confirm(continuesAfterRestart(settingsSource())
+      ? t('Restart the session host? Every running session stops and starts again, continuing its conversation. One in the middle of a turn is asked to go on.')
+      : t('Restart the session host? Every running session stops and starts again, continuing its conversation.'))) return
     setRestarting(true)
     setRestartError(undefined)
     const reply = await window.oyakata.restartSessionHost().catch(() => null)
@@ -140,7 +144,7 @@ export function SessionResources(props: {
                       <button type="button" className="mini" onClick={() => { close(); props.onShowSession(session.id) }}>{session.title}</button>
                       <span className="session-resource-folder" title={session.cwd}>{session.cwd}</span>
                     </td>
-                    <td>{t(STATUS_LABEL[props.statuses[session.id] ?? 'running'])}</td>
+                    <td>{t(STATUS_LABEL[shownStatusOf(session.id, props.statuses[session.id] ?? 'running')])}</td>
                     {pids.has(session.id) ? <>
                       <td className="number">{used(session, (u) => memoryText(u.bytes))}</td>
                       <td className="number">{used(session, (u) => cpuNumber.format(u.cpu))}</td>

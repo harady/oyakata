@@ -41,10 +41,13 @@ import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../sh
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { PlusIcon } from './badges'
 import { onPointerMoved } from './pointerMoved'
+import { reconnectingTo } from './reconnecting'
 import { matchAppShortcut } from './shortcutChoices'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
+import { HISTORY_MAX } from '../../shared/api'
 import { EditorDocument } from './editorDocument'
+import { shownStatusOf } from './terminalPool'
 import { t } from './i18n'
 import { knownPlace, placeAnswered, useSameProjects } from './sameProjects'
 
@@ -506,16 +509,17 @@ export function JumpPalette(props: {
       if (recentTrees.length === RECENT_JUMPS) break
     }
   }
-  const [conversations, setConversations] = useState<PastConversation[] | null>(null)
+  // The newest first, for an answer at once, then all there are: an old one is not less looked for.
+  const [conversations, setConversations] = useState<{ conversations: PastConversation[]; more: boolean } | null>(null)
   useEffect(() => {
-    if (!searchWorktrees || conversations) return
+    if (!searchWorktrees || (conversations && !conversations.more)) return
     let live = true
-    void window.oyakata.pastConversations(HISTORY_STEP).then((l) => live && setConversations(l.conversations))
+    void window.oyakata.pastConversations(conversations ? HISTORY_MAX : HISTORY_STEP).then((l) => live && setConversations(conversations ? { ...l, more: false } : l))
     return () => {
       live = false
     }
   }, [searchWorktrees, conversations])
-  const past = searchWorktrees ? withFarConversations(conversations ?? [], props.state.farConversations).filter((c) => {
+  const past = searchWorktrees ? withFarConversations(conversations?.conversations ?? [], props.state.farConversations).filter((c) => {
     const cwd = projectKey(c.cwd, platform)
     return matchesProject(projectByCwd.get(cwd) ?? cwd) && !props.inApp.has(conversationKey(c.vendor, c.id)) && pastConversationMatches(c, query)
   }).slice(0, PAST_IN_PALETTE) : []
@@ -694,13 +698,13 @@ export function JumpPalette(props: {
               jump(item)
             }}
           >
-            <span className={`palette-mark ts-${item.status}`} aria-hidden>
-              {STATUS_ICON[item.status]}
+            <span className={`palette-mark ts-${shownStatusOf(item.session.id, item.status)}`} aria-hidden>
+              {STATUS_ICON[shownStatusOf(item.session.id, item.status)]}
             </span>
             <span className="palette-title">{item.session.title}</span>
             <span className="palette-meta">
               {[
-                activity && t(STATUS_LABEL[item.status]),
+                activity && t(reconnectingTo(item.session.id) ? 'Reconnecting…' : STATUS_LABEL[shownStatusOf(item.session.id, item.status)]),
                 activity && item.session.unread && t('Unread'),
                 // Found by its pull request's title: the title says why the row is here.
                 item.pullRequestNumber && (typed && !item.session.title.toLowerCase().includes(needle) &&

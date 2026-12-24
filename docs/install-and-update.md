@@ -1,5 +1,7 @@
 # Install and update
 
+How to install Oyakata on Windows, macOS and Linux, how its updates arrive, and how to remove it.
+
 ## Windows
 
 Run `Oyakata-Setup-<version>.exe`, or on Windows on Arm `Oyakata-Setup-<version>-arm64.exe` (the x64 one runs there too, emulated and slower, and keeps updating as x64). It installs for your user only (no administrator rights) and adds Start menu and desktop shortcuts. The installer is not code-signed yet, so Windows SmartScreen asks the first time; choose **More info**, then **Run anyway**.
@@ -8,9 +10,24 @@ To remove it, uninstall **Oyakata** in Windows's list of installed apps. That en
 
 In **Settings → General → Updates → Automatic updates**, choose **Download automatically** (the default), **Notify only** to see a **Download** button in the top bar, or **Off** to stop automatic checks, including checks of a local update folder. **Check for updates** works in all three modes. In **Notify only** and **Off**, select **Download update** to start the download. Changing this setting leaves downloads already in progress and the **When you quit** setting alone.
 
-By default the installed app checks for a new version at launch, after the computer wakes, and every four hours (every hour on the Latest channel), and downloads it in the background. A check that fails is tried again after ten minutes. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button. Your sessions run on through the restart and are taken up by the new version (their terminals run in a process of their own, apart from the app's files). A chat that runs over ACP (see [agents](agents.md)) is the exception: its agent is started again and loads the conversation, so what it was asking for approval is dropped, and a turn it was in the middle of is asked to go on. Now and then a version cannot go on with them, which its release notes say: each session then starts again and continues its conversation, but what it had running in the background stops, and a plain terminal ends. After quitting completely, they resume when Oyakata starts again.
+By default the installed app checks for a new version at launch, after the computer wakes, and every four hours (every hour on the Latest channel), and downloads it in the background. A check that fails is tried again after ten minutes. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button.
 
-Settings → General → **Updates** shows your version and has **Check for updates**. **Update channel** chooses which versions you get: **Stable** (the default, recommended) each version a day after it is out, if no serious problem was found; **Latest** each new version as soon as it is out, when it may still have problems. Each version is published first as a pre-release, which only Latest takes. A day later, if no serious problem was found, it becomes the stable release with the same files. Switching back to Stable keeps the version you have until a stable one is newer. **Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. With automatic checks enabled the folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting. To install updates only from that button, turn off **When you quit: Install a downloaded update**.
+What becomes of your sessions when you press the button:
+
+- **Most run on** through the restart and are taken up by the new version (their terminals run in a process of their own, apart from the app's files).
+- **A chat that runs over ACP** (see [agents](agents.md)) has its agent started again, which loads the conversation. What it was asking for approval is dropped, and a turn it was in the middle of is asked to go on.
+- **Now and then a version cannot go on with them,** which its release notes say. Each session then starts again and continues its conversation, but what it had running in the background stops, and a plain terminal ends.
+
+After quitting completely, they resume when Oyakata starts again.
+
+**Settings → General → Updates** shows your version and has **Check for updates**. **Update channel** chooses which versions you get:
+
+- **Stable** (the default, recommended): each version a day after it is out, if no serious problem was found.
+- **Latest**: each new version as soon as it is out, when it may still have problems.
+
+Each version is published first as a pre-release, which only Latest takes. A day later, if no serious problem was found, it becomes the stable release with the same files. Switching back to Stable keeps the version you have until a stable one is newer. To install updates only from the button in the top bar, turn off **When you quit: Install a downloaded update**.
+
+**Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. With automatic checks enabled the folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting.
 
 ## macOS
 
@@ -50,7 +67,8 @@ Each updates itself from GitHub Releases: **Update x.y.z ready · Restart** appe
 
 - **Installing:** version 0.1.28 was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen.
 - **Updating:** 0.2.2 updated itself to 0.2.3 as a .deb and an AppImage on Ubuntu, and as an .rpm on Fedora and openSUSE Tumbleweed.
-- **On a desktop:** a build of 0.3.0 was used under GNOME Shell 50, and version 0.2.4 under KDE Plasma 6.6, both on Wayland and on a test machine with no screen of its own: resizing the window, typing Japanese with an input method, copying and pasting, opening links, and the notification when the last window closes.
+- **On a desktop:** a build of 0.3.0 was used under GNOME Shell 50, and version 0.2.4 under KDE Plasma 6.6, both on Wayland and on a test machine with no screen of its own: resizing the window, typing Japanese with an input method, copying and pasting, opening links, and the notification when the last window closes. On X11, Japanese was typed into 0.3.2 with IBus and with Fcitx 5 (both with Mozc) on Ubuntu 22.04 and 24.04, in a terminal, in a chat and in the box of a new session.
+- **An ordinary day:** 0.3.1 was used from its first start on a fresh Ubuntu 24.04, once on X11 and once on Wayland (the Sway desktop), on a test machine with no screen of its own: two projects, chats and terminals on two workbenches, Claude Code and Codex with a stand-in for their models, commits, a worktree and its merge, the built-in browser, and the update to 0.3.2, after which the same workbenches and chats went on.
 
 Not checked: a computer with a real screen and graphics card, display scaling, how notifications look, where the list of suggested words of an input method appears under KDE Plasma, the window that asks for the password when a package updates, and using it on an Arm computer. If something is wrong there, please [open an issue](https://github.com/harady/oyakata/issues). Other systems may work and have not been checked.
 
@@ -72,7 +90,12 @@ Install the earlier version over the newer one; your data folder stays. Through 
 
 ## Moving to a new computer
 
-Oyakata keeps what you set up on the computer it runs on, and does not sync it. Take your settings and workbenches along as a file:
+Oyakata keeps what you set up on the computer it runs on, and does not sync it. There are two ways to take it along:
+
+- **[The settings file](#with-the-settings-file)** has your settings and workbenches. Use it when you start afresh, or when you go on using both computers.
+- **[The data folder](#with-the-data-folder)** has the rest too: sessions, bots and scheduled tasks. Use it when the new computer takes the place of the old one.
+
+### With the settings file
 
 1. On the old computer, open **Settings → General → Settings file** and choose **Export…**.
 2. Copy the file to the new computer.
@@ -91,5 +114,30 @@ Oyakata keeps what you set up on the computer it runs on, and does not sync it. 
 | Agents and their sign-ins | Install each agent and sign in with it again: see [Getting started](getting-started.md#2-install-an-agent-and-sign-in). |
 | Conversations | Agents such as Claude Code and Codex keep them in their own folders on the old computer. Oyakata does not move them. |
 | Your projects | Clone or copy them yourself. Before you let the old computer go, push the commits you want to keep, those in worktrees too. |
+
+### With the data folder
+
+1. On both computers, choose **Quit completely**, and leave it closed on the old one. Install Oyakata on the new one first, if it is not there.
+2. Copy Oyakata's data folder to the same place on the new computer. If there is one already, rename it first, to keep what is in it. The folder is `%APPDATA%\Oyakata` on Windows, `~/Library/Application Support/Oyakata` on macOS, `~/.config/Oyakata` on Linux. It can hold secrets, such as the environment variables you set for agents, so copy it as you would a password.
+3. Copy your projects, with their worktrees, to the same paths as before. Copy the conversations too, from the folder your agent keeps them in (for Claude Code, `.claude/projects` in your home folder).
+4. Install each agent and sign in with it, then start Oyakata.
+
+Do not go on using Oyakata on the old computer with the same data. Scheduled tasks and bots would run on both. A session on another machine would be shown by the computer that connected last; the other says its connection was lost.
+
+| What | On the new computer |
+| --- | --- |
+| Settings, workbenches, the list of sessions, bots with their roles and memory, scheduled tasks | As they were. |
+| Conversations | They go on, where the agent finds them and the project is at the same path. |
+| A bot's folder | Its chat asks once whether you trust it. |
+| Sessions on [another machine](another-machine.md) | They go on once `ssh` reaches that machine by the same name: set up `~/.ssh/config` and your key first. |
+| Sign-ins in the app's browser, paired devices | Sign in and pair again. |
+
+If a project is at another path, for example because your user name is another:
+
+- Its sessions say that their folder is not there. Press **Choose the folder…** in each and choose where the project is now.
+- A scheduled task fails with the folder it did not find. Choose the folder in the task.
+- Git does not know the worktrees any more. Run `git worktree repair <path of the worktree>` in the project for each, before anything else: until then `git worktree prune` forgets them. A session in one offers only to make it again, so start a new session in the worktree.
+
+Between Windows, macOS and Linux, use the settings file.
 
 Reinstalling Oyakata on the same computer is different: its data folder stays, so all of this is still there.

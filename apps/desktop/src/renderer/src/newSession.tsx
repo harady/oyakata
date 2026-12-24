@@ -28,6 +28,8 @@ import {
   vendorById,
   vendorProgram,
   seenText,
+  askingPermission,
+  filesNamedIn,
   worktreeNameFrom,
   type AgentReadiness,
   type LaunchOptions,
@@ -53,6 +55,7 @@ import { machineOf } from './moveSends'
 import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { CloneFromUrl } from './cloneFromUrl'
 import { FarFolder, farFolderLabel, notInWslText, wslFolder, type WslFolder } from './farFolder'
+import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
@@ -64,7 +67,7 @@ import { macSignInText, useOnMac } from './onMac'
 
 /** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
 const noLookup = async (): Promise<boolean> => false
-import { keepNewSession, keptNewSession, newSessionItem, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { keepNewSession, keptNewSession, newSessionItem, newSessionLink, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
 import { useItems } from './items'
 import { TOGETHER_MAX } from './togetherLayout'
 import { untrustedNote } from './worktreeSetupBar'
@@ -118,6 +121,8 @@ export function NewSessionPage(props: {
   onStartTogether: (others: readonly VendorId[], message: string, attachments: readonly PendingAttachment[], choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
+  /** The agent was asked, and is installed (signed in too, when 'ready'). */
+  onAgentFound: (readiness: AgentReadiness) => void
   /** Opens the settings where the chosen agent's command is set. */
   onAgentSettings: () => void
   /** Opens a terminal beside the page with a command typed, which the person enters. */
@@ -196,6 +201,8 @@ export function NewSessionPage(props: {
   }
   // Opened from an item: the session is linked to it when it starts (see draftStart.ts).
   const [itemNumber, setItemNumber] = useState(() => newSessionItem(session.id))
+  // Opened from a link outside the app: its message is not the person's own.
+  const [link] = useState(() => newSessionLink(session.id))
   const item = useItems().find((i) => i.n === itemNumber)
   const ref = useRef<HTMLTextAreaElement>(null)
   const label = vendorById(session.vendor).label
@@ -307,7 +314,8 @@ export function NewSessionPage(props: {
   const onPullRequest = worktree && choice.mode === 'pullRequest' && choice.pullRequest === forPullRequest?.url ? forPullRequest : undefined
   // Several agents get one message only where each has a worktree of its own, made for it from one
   // starting point: they would undo each other's changes in one folder. On this computer, for now.
-  const canGoTogether = chat && !there && !missing && typeof repository === 'string' && !choice.mode && !forPullRequest
+  // Nor for a link's message: the others would start in the modes the person has them in.
+  const canGoTogether = !link && chat && !there && !missing && typeof repository === 'string' && !choice.mode && !forPullRequest
   const also = canGoTogether && worktree ? alsoChosen.filter((v) => v !== session.vendor) : []
   const toggleAlso = (vendor: VendorId) => {
     if (also.includes(vendor)) return setAlsoChosen(also.filter((v) => v !== vendor))
@@ -355,8 +363,9 @@ export function NewSessionPage(props: {
 
   useHalfPane(ref, !attempt?.creating)
   useEffect(() => {
-    if (!attempt?.creating) ref.current?.focus()
-  }, [attempt?.creating])
+    // An Enter meant for elsewhere must not start what a link brought.
+    if (!attempt?.creating && !link) ref.current?.focus()
+  }, [attempt?.creating, link])
 
   // A new worktree asked for, and whether the folder is in git still being found out: starting waits.
   const checking = Boolean(session.useWorktree) && repository === undefined
@@ -436,7 +445,7 @@ export function NewSessionPage(props: {
             <h3>{t('Agent')}</h3>
             <div className="pick-list" role="radiogroup" aria-label={t('Agent')}>
               {/* Those left out in the settings are not listed (unless chosen already). */}
-              {allVendors().filter((v) => ((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor).map((v) => (
+              {allVendors().filter((v) => !(link && v.id === 'shell') && (((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor)).map((v) => (
                 <AgentOption
                   key={`${v.id} ${checkedAgain[v.id] ?? 0}`}
                   vendor={v.id}
@@ -467,6 +476,7 @@ export function NewSessionPage(props: {
               checkedAgain={!!checkedAgain[session.vendor]}
               onCheckAgain={checkAgain}
               onSetup={props.onSetup}
+              onAgentFound={props.onAgentFound}
               onSettings={props.onAgentSettings}
             />}
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
@@ -587,7 +597,7 @@ export function NewSessionPage(props: {
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
             {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree && !there} ownBranch={!choice.mode} />}
-            {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} system={windowsThere ? 'win32' : 'linux'} vendor={session.vendor} onSetup={props.onSetup} />}
+            {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} system={windowsThere ? 'win32' : 'linux'} vendor={session.vendor} onSetup={props.onSetup} onAgentFound={props.onAgentFound} />}
             {!folderReady && !missing && !picksFar && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
@@ -651,6 +661,7 @@ export function NewSessionPage(props: {
             <span>{t('Sends the same message to {count} agents. Each starts in a new worktree of its own, and uses its own plan or credit.', { count: also.length + 1 })}</span>
           </div>
         )}
+        {link && <LinkNote link={link} text={text} vendor={session.vendor} folderChosen={!!session.cwd} />}
         <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
         <div className="composer-box">
           {/* Only pictures open here: a tab for a file would take this page's place, and what is typed with it. */}
@@ -807,7 +818,7 @@ export function NewSessionPage(props: {
             </ChipMenu>
             {!also.length && hasLaunchOptions(session.vendor) && (
               <SessionOptionsChips
-                onUpdate={() => props.onSetup('update')}
+                onUpdate={props.onSetup}
                 session={session}
                 status="not-started"
                 startsAsChat={primaryView === 'chat'}
@@ -818,6 +829,26 @@ export function NewSessionPage(props: {
           </span>
         </div>
       </div>
+    </div>
+  )
+}
+
+/** What the person is to know before starting a message that is not theirs. */
+function LinkNote(props: { link: OpenedSessionLink; text: string; vendor: VendorId; folderChosen: boolean }) {
+  const { link, vendor } = props
+  const agent = vendorById(vendor).label
+  const files = filesNamedIn(props.text)
+  return (
+    <div className="composer-note link-note" role="note">
+      <span>{t('This message came from a link outside Oyakata. Read all of it before you start.')}</span>
+      {link.cleaned && <span>{t('Characters that cannot be seen were taken out of it.')}</span>}
+      {files.length > 0 && (
+        <span>{t('Files it can make the agent read:')} {files.map((file) => <code key={file}>{file}</code>)}</span>
+      )}
+      {link.repo && !link.folder && !props.folderChosen && (
+        <span>{t('The link is for {repo}, which is none of the projects you trust here. Choose a folder.', { repo: link.repo })}</span>
+      )}
+      {!askingPermission(vendor) && <span>{t('{agent} has no permission mode to choose here: it asks as its own settings say.', { agent })}</span>}
     </div>
   )
 }
@@ -1160,12 +1191,12 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
  * own terminal. An agent whose check gave no answer can be checked again, and has the guide too.
  */
-function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; missing: boolean; checking: boolean; checkedAgain: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void; onSettings: () => void }) {
+function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; missing: boolean; checking: boolean; checkedAgain: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void; onAgentFound: (readiness: AgentReadiness) => void; onSettings: () => void }) {
   const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true, props.account)
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
   const readiness = props.missing ? 'not-installed' : check?.readiness === 'not-installed' ? 'unknown' : check?.readiness
-  const updateVersion = useAgentUpdate(props.vendor, props.command, check?.installed)
+  const newer = useAgentUpdate(props.vendor, props.command, check?.installed)
   // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
   const lastAsked = useRef(0)
   const { checking, onCheckAgain } = props
@@ -1183,6 +1214,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
     // Once for each answer read, not each time the page draws.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readiness])
+  useTellFound(props.missing || check?.notRun ? undefined : readiness, props.onAgentFound)
   const setUp = (step: SetupStep) => {
     setupAsked.set(props.vendor, Date.now())
     props.onSetup(step)
@@ -1208,10 +1240,10 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
   }
   // Only its program was looked at so far: nothing is said until it is asked (see the effect that does).
   if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
-  const update = updateVersion && check?.installed && (
+  const update = newer && check?.installed && (
     <>
-      {t('{agent} {version} is available.', { agent: vendorProgram(props.vendor), version: updateVersion })}{' '}
-      <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => props.onSetup('update')}>
+      {t('{agent} {version} is available.', { agent: vendorProgram(props.vendor), version: newer.version })}{' '}
+      <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => props.onSetup(newer.step)}>
         {t('Update')}
       </button>
     </>
@@ -1257,9 +1289,10 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
  * Under the folder, when it is on another machine: what the chosen agent needs there before it can
  * start. Asked again when the window is come back to, as after signing in.
  */
-function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vendor: VendorId; onSetup: (step: SetupStep) => void }) {
+function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vendor: VendorId; onSetup: (step: SetupStep) => void; onAgentFound: (readiness: AgentReadiness) => void }) {
   const { machine, vendor } = props
   const [readiness, setReadiness] = useState<AgentReadiness | null>(null)
+  useTellFound(readiness, props.onAgentFound)
   const needs = readiness === 'not-installed' ? 'install' : readiness === 'needs-sign-in' ? 'sign-in' : null
   useEffect(() => {
     let live = true
@@ -1293,6 +1326,15 @@ function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vend
       )}
     </p>
   )
+}
+
+/** Tells of an agent found to be installed: once for each answer, and again when the page is come back to. */
+function useTellFound(readiness: AgentReadiness | null | undefined, onFound: (readiness: AgentReadiness) => void): void {
+  useEffect(() => {
+    if (readiness === 'ready' || readiness === 'needs-sign-in') onFound(readiness)
+    // Not each time the page draws, though `onFound` is made anew then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readiness])
 }
 
 /** The agents whose setup was started, or which were checked again, from this page, and when each was last asked about. */

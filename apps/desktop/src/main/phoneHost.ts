@@ -22,6 +22,7 @@ import { listBots } from './bots'
 import { agentInstalled } from './agentPresence'
 import { farSessionFolder, type FarStop } from './farSessionFolder'
 import { askedOfMachine } from './farSessionParts'
+import { reconnecting } from './machineBack'
 import { machineEnv, partsReady } from './machineReady'
 import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { askPlaces, knownPlace } from './realPlaces'
@@ -162,7 +163,7 @@ function phoneSnapshot(): MobileSnapshot {
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
   // With no window open since the start, nobody else has asked for them.
   askPlaces(state.sessions.filter((s) => !s.draft).map(projectFolder).filter(isLocalPath), mobileChanged)
-  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language, (id) => waitingForTrust.has(id), { of: knownPlace, platform: process.platform })
+  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language, (id) => waitingForTrust.has(id), { of: knownPlace, platform: process.platform }, (id) => statuses.get(id)?.end)
   markGitFolders(shown.start.folders)
   // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
   const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
@@ -173,6 +174,7 @@ function phoneSnapshot(): MobileSnapshot {
     if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
     const limit = mobileLimit(listed.get(s.id)!, limitSeen(s.id), (id) => listed.has(id))
     if (limit) s.limit = limit
+    if (reconnecting(s.id)) s.reconnecting = true
   }
   const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
   const { done, rest } = mobileItemsDone(allItems())

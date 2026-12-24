@@ -1,9 +1,9 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
-import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
-import type { TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
+import type { CodexMcpAdd, CodexMcpServer, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, AgentUpdate, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
+import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
@@ -158,6 +158,18 @@ export interface ProjectPreviews {
 /** Why a session on another machine ended: the connection to the session host there went (the machine stopped, the network went). */
 export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
 
+/** Why a session's connection is not made again by itself: how ssh gets to its machine, that it is a distribution of WSL, or how the tries ended. */
+export type NotReconnected = 'jump' | 'proxy' | 'key' | 'agent' | 'wsl' | 'given-up' | 'sign-in' | 'host-key'
+
+/** A session whose connection to its machine went: being made again, or `left` to the person. */
+export interface CutSession {
+  machine: string
+  left?: NotReconnected
+}
+
+/** What became of a session being reconnected once the person asked for it: it runs here again, its machine is still away, or it has ended. */
+export type ReconnectNow = 'back' | 'away' | 'ended'
+
 export type SpawnReply =
   | { ok: true; statusSource: StatusSource; previewUrl?: string }
   /** `replacing`: the session host on another machine is of an earlier version, and replacing it ends the sessions it runs there. */
@@ -215,6 +227,9 @@ export interface SpawnRequest {
 export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 /** The largest file given to an agent on another machine: it is sent whole before the message goes. */
 export const FAR_FILE_MAX_BYTES = 100 * 1024 * 1024
+
+/** The longest list of past conversations there is: with more on the computer, the newest of them. */
+export const HISTORY_MAX = 5000
 
 /** How long a History search in the text of past conversations may read, and how many conversations it finds at most. */
 export const BODY_SEARCH_SECONDS = 15
@@ -299,12 +314,20 @@ export type UpdateStatus =
   | { kind: 'preparing'; version: string }
   | { kind: 'failed'; message: string }
 
+/** A question of a side chat and its answer, as asked and answered. */
+export interface SideExchange {
+  question: string
+  answer: string
+}
+
+/** `before`: what was said in the side chat so far; with nothing there it starts anew (see sideChats.ts). */
 export interface CodexSideQuestion {
   id: string
   sessionId: string
   threadId: string
   model: string
   question: string
+  before: SideExchange[]
 }
 
 /** A side question to an Antigravity chat (see acpSideQuestion.ts). */
@@ -313,6 +336,7 @@ export interface AcpSideQuestion {
   sessionId: string
   conversationId: string
   question: string
+  before: SideExchange[]
 }
 
 export interface ClaudeSideQuestion {
@@ -321,6 +345,7 @@ export interface ClaudeSideQuestion {
   conversationId: string
   model?: string
   question: string
+  before: SideExchange[]
 }
 
 export type CodexSideReply =
@@ -351,6 +376,12 @@ export type McpListResult = { ok: true; servers: McpServerInfo[] } | { ok: false
 export type StreamMcpOp = { kind: 'status' } | { kind: 'reconnect'; name: string } | { kind: 'toggle'; name: string; enabled: boolean }
 export type StreamMcpResult = { ok: true; servers: LiveMcpServer[] } | { ok: false; error: string }
 export type McpResult = { ok: true } | { ok: false; error: string }
+export type CodexMcpListResult = { ok: true; servers: CodexMcpServer[] } | { ok: false; error: string }
+/** A change to the Codex servers in the person's own settings, which every folder has. */
+export type CodexMcpChange =
+  | { kind: 'add'; server: CodexMcpAdd }
+  | { kind: 'remove' | 'login' | 'logout'; name: string }
+  | { kind: 'switch'; name: string; on: boolean }
 
 export interface MemorySnapshot {
   freeBytes: number
@@ -363,6 +394,10 @@ export interface SessionAnnouncement {
   title: string
   reason: import('@oyakata/core').Attention
 }
+
+/** `failed`: the computer refused the last one. `unsupported`: it has nothing that shows any. */
+export type NotificationHealth = 'ok' | 'failed' | 'unsupported'
+export type NotificationTest = 'sent' | 'failed' | 'unsupported'
 
 export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, SettingsFileApi, UsageApi, WorktreesApi {
   projectTools(folder: string): Promise<ProjectTools | null>
@@ -378,6 +413,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   mcpLogin(folder: string, name: string): Promise<McpResult>
   mcpLogout(folder: string, name: string): Promise<McpResult>
   mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
+  /** Codex's MCP servers in a folder, as Codex lists them. It starts none of them. */
+  codexMcpList(folder: string): Promise<CodexMcpListResult>
+  codexMcpChange(folder: string, change: CodexMcpChange): Promise<McpResult>
   /** Ask a running chat what fills its context without sending a message. */
   streamContext(sessionId: string): Promise<ClaudeContextBreakdown | null>
   /** Lets a running Claude chat work in one more folder. False when it did not take. */
@@ -465,7 +503,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** The workbenches other windows show (each window shows one, and no two the same). */
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
-  agentStatuses(): Promise<[string, SessionStatus][]>
+  agentStatuses(): Promise<[string, SessionStatus, TurnEnd?, number?][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
   /** The sessions asked to end that have not; told again each time that changes. */
   notStopped(): Promise<NotStopped[]>
@@ -481,9 +519,19 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   restartSessionHost(): Promise<HostRestartReply>
   /**
    * The session host was restarted: the sessions this window is to start again (those whose
-   * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on.
+   * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on,
+   * and those that waited for work they had left in the background, to tell that it stopped.
    */
-  onHostRestarted(listener: (sessionIds: string[], working: string[]) => void): () => void
+  onHostRestarted(listener: (sessionIds: string[], working: string[], background: string[]) => void): () => void
+  /** The sessions whose connection to their machine went, those being reconnected and those left to the person. */
+  reconnecting(): Promise<Record<string, CutSession>>
+  onReconnecting(listener: (sessions: Record<string, CutSession>) => void): () => void
+  /** Has a session being reconnected tried at once; answers when that try is over. */
+  reconnectNow(sessionId: string): Promise<ReconnectNow>
+  /** The computer has a network again: machines whose connection went are tried at once. */
+  networkBack(): void
+  /** Sessions that run here again after their connection went: each still ran on its machine. */
+  onTakenUp(listener: (sessionIds: string[]) => void): () => void
   detachedTerminalIds(): Promise<string[]>
   onDetachedTerminalIds(listener: (sessionIds: string[]) => void): () => void
   /** Another window set the size of a terminal this one draws too. */
@@ -565,7 +613,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    */
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean, account?: string): Promise<AgentCheck>
   /** The newer release of an agent's program than the installed one (its version), or null. */
-  agentUpdate(vendor: VendorId): Promise<string | null>
+  agentUpdate(vendor: VendorId): Promise<AgentUpdate | null>
   /** The person's home folder. */
   homeFolder(): Promise<string>
   /** The permission mode the agent starts in when none is passed to it, in that folder, as its settings set it. */
@@ -591,14 +639,17 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   copyFile(path: string): Promise<string>
   /** Asks where to save a copy of a file (a picture the chat names, say), then saves it; resolves to why it could not, or '' (also when the person cancels). */
   saveCopy(path: string, cwd?: string): Promise<string>
-  /** The sessions that were in the middle of a turn when the app last went away. */
-  workingAtStart(): Promise<string[]>
+  /** The sessions that were in the middle of a turn when the app last went away, or (`background`) waited for work they had left in the background. */
+  workingAtStart(): Promise<{ sessionId: string; background: boolean }[]>
   /**
    * Asked again and again for a session cut off mid-turn, ready to be asked to go on (`shown`: the
    * window shows it): true gives it its turn, decided for every window together (one at a time, a
-   * while apart, with room on the computer, one a window shows first).
+   * while apart, with room on the computer, one a window shows first). `cutOff`: a restart cut it
+   * off; null when the person has turned that off in the settings: it is marked unread, not asked.
    */
-  goOnTurn(sessionId: string, shown: boolean, since?: number): Promise<boolean>
+  goOnTurn(sessionId: string, shown: boolean, since?: number, cutOff?: boolean): Promise<boolean | 'never' | null>
+  /** What a session the session host ran on with was waiting for that turn for when the app went away, and waits for still: its own turn, or only its work in the background, was cut off. */
+  waitsToGoOn(sessionId: string): Promise<'turn' | 'background' | null>
   /**
    * Asked again and again before the next agent of those started in turn starts (`since`: when
    * the window began to wait): true lets it start, decided for every window together (one at a
@@ -769,7 +820,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
-  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean) => void): () => void
+  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** What a subagent that started is doing, read from its record (see core's subagents). */
   onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void
@@ -777,6 +828,15 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
   /** Shows the computer's notification for a session (it finished, or needs the user). */
   notify(note: { sessionId: string; title: string; body: string }): void
+  /** Whether the computer showed the last notification, as far as it says. */
+  notificationHealth(): Promise<NotificationHealth>
+  /** Sends one to try, and tells what the computer said of it. */
+  testNotification(): Promise<NotificationTest>
+  /** Opens the computer's own settings for notifications (Windows and macOS). */
+  openNotificationSettings(): void
+  /** Whether the computer refused a notification saying that an agent needs the person, with none shown since; and each change of that. */
+  requestMissed(): Promise<boolean>
+  onRequestMissed(listener: (missed: boolean) => void): () => void
   /** Plays one of the app's notification sounds at a volume in percent, to try it. */
   playNotificationSound(sound: string, volume: number): void
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */

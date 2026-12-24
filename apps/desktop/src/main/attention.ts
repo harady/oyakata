@@ -10,7 +10,7 @@
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type TurnSource, type VendorId } from '@oyakata/core'
+import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type TurnEnd, type TurnSource, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
 import { messagesFrom } from './messagesFrom.ts'
@@ -32,6 +32,8 @@ export interface AttentionNote {
   sessionId: string
   title: string
   body: string
+  /** An agent asks the person something and waits: worth a word in the window when the computer refuses to show it. */
+  request?: true
 }
 
 /** Statuses that count as activity, for "Last updated". */
@@ -203,7 +205,7 @@ function queueAnnouncement(id: string, reason: Attention): void {
 }
 
 /** `asks`: what it needs the person for, where the note says so: to trust its folder, before it starts. */
-export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust'): void {
+export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust', end?: TurnEnd): void {
   if (!hooks) return
   if (before !== after) pendingAnnouncements.delete(sessionId)
   let changed = false
@@ -231,13 +233,13 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     if (personal || reason === 'needs-you') {
       // A newly attached session can report a request that was already there.
       if (before !== 'not-started' && session.vendor !== 'shell') queueAnnouncement(sessionId, reason)
-      notifyOf(sessionId, session, reason, asks)
+      notifyOf(sessionId, session, reason, asks, end)
     }
   }
   if (changed) hooks.changed()
 }
 
-function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, asks?: 'trust'): void {
+function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, asks?: 'trust', end?: TurnEnd): void {
   const delivery = notificationDelivery(settings, reason)
   if (!hooks || delivery === 'unread' || projectMuted(settings, session, process.platform, knownPlace)) return
   const now = Date.now()
@@ -245,7 +247,9 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, a
   lastNotified.set(sessionId, now)
   const ja = hooks.language() === 'ja'
   const agent = vendorById(session.vendor).label
-  const what = reason === 'finished' ? (ja ? `${agent} が終わりました` : `${agent} finished`) : ja ? `${agent} が返事を待っています` : `${agent} needs you`
+  const what = reason === 'finished' && end === 'limit' ? (ja ? `${agent} が上限で停止しました` : `${agent} reached its limit`)
+    : reason === 'finished' && end === 'failed' ? (ja ? `${agent} が失敗しました` : `${agent} failed`)
+    : reason === 'finished' ? (ja ? `${agent} が終わりました` : `${agent} finished`) : ja ? `${agent} が返事を待っています` : `${agent} needs you`
   const folder = basename(session.cwd) || session.cwd
   const note = asks === 'trust' && reason === 'needs-you'
     // The whole path, as the question names it: which folder it is decides the answer.
@@ -254,7 +258,7 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, a
   // The phones that asked are told too, whichever way the computer says it.
   hooks.push?.(note)
   if (delivery === 'sound') hooks.sound()
-  else hooks.notify(note)
+  else hooks.notify(reason === 'needs-you' ? { ...note, request: true } : note)
 }
 
 /** The id a notification about an item's question carries in place of a session's: clicked, it opens Your turn. */
@@ -272,7 +276,7 @@ export function notifyItemAsk(note: { n: number; title: string; question: string
   if (asking && projectMuted(settings, asking, process.platform, knownPlace)) return
   const ja = hooks.language() === 'ja'
   if (delivery === 'sound') hooks.sound()
-  else hooks.notify({ sessionId: itemNoteId(note.n), title: `${note.title} - ${ja ? '質問があります' : 'asks you'}`, body: note.question })
+  else hooks.notify({ sessionId: itemNoteId(note.n), title: `${note.title} - ${ja ? '質問があります' : 'asks you'}`, body: note.question, request: true })
 }
 
 /** The id the notification about scheduled tasks that did not run carries: clicked, it opens the scheduled tasks. */

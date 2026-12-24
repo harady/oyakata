@@ -3,7 +3,8 @@
 // reaches it and its answer shows, a permission it asks for is answered, a turn is stopped, files
 // are sent there and named by their paths there, and nothing it is told holds a path of this
 // computer. Then the app closes and, opened again, goes on with the same conversation. An agent added
-// in the settings runs there the same way, without what is set for it here. Hidden like layout.e2e.mjs.
+// in the settings runs there the same way, without what is set for it here. What was used there is in
+// the usage breakdown (farUsage.mjs). Hidden like layout.e2e.mjs.
 //
 // The machine is this one, so what the stand-in for the agent writes there is read here. On Linux and macOS it
 // has another home folder, behind a stand-in for `ssh` that runs what it is given in a shell here
@@ -16,12 +17,12 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
-import { command } from './commandKey.mjs'
+import { checkUsageThere, usageFixture, writeUsageRecords } from './farUsage.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const windows = process.platform === 'win32'
@@ -115,6 +116,8 @@ let env = {}
 let readThere = (path) => readFileSync(path, 'utf8')
 let isThere = existsSync
 let writeThere = (path, text) => writeFileSync(path, text)
+let makeThere = (path) => void mkdirSync(path, { recursive: true })
+let modeThere = (path) => (statSync(path).mode & 0o777).toString(8)
 if (distribution) {
   // --exec: not through the shell there, which would read a quote or $1 itself.
   const inWsl = (args, input) => execFileSync('wsl.exe', ['-d', distribution, '--exec', ...args], { encoding: 'utf8', input: input ?? '', env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -129,6 +132,8 @@ if (distribution) {
   homeThere = home
   readThere = (path) => inWsl(['cat', path])
   writeThere = (path, text) => void inWsl(['sh', '-c', 'cat > "$1"', 'sh', path], text)
+  makeThere = (path) => void inWsl(['mkdir', '-p', path])
+  modeThere = (path) => inWsl(['stat', '-c', '%a', path]).trim()
   isThere = (path) => {
     try {
       inWsl(['test', '-e', path])
@@ -174,7 +179,7 @@ if (distribution) {
   setThere('first')
   writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
   writeFileSync(join(there, 'bin', 'agy'), `#!/usr/bin/env node\n${agent}`, { mode: 0o755 })
-  writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
+  writeFileSync(join(bin, 'ssh'), `#!/bin/sh\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR CODEX_HOME\nexport HOME='${there}'\ncd && exec /bin/sh -c "$last"\n`, { mode: 0o755 })
   env = { HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` }
 }
 const notes = join(userData, 'my notes.txt')
@@ -284,7 +289,7 @@ try {
   check('which changes nothing there', sent().some((m) => m.method === 'session/set_mode' && m.params.sessionId === COPY && m.params.modeId === 'plan'))
   check('and the conversation goes on without it', !read('history.json').includes('what is this?') && !(await said()).includes('beside it:'), read('history.json').slice(-600))
   await captureWindow(app, join(shotsDir, 'far-acp-chat-side.png')).catch(() => {})
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  await side.locator('textarea').press('Escape')
   await box.fill('')
   // Text selected in a reply is asked about in the same way, by a copy there.
   await page.locator('.chat-list .md[data-quotable] p').last().click({ clickCount: 3 })
@@ -292,12 +297,12 @@ try {
   check('selecting text in a reply offers Ask in side chat', await until(async () => (await aside.count()) === 1), await shown())
   await aside.click()
   const asked = side.locator('textarea')
-  check('which opens the side chat with the text quoted', await until(async () => (await asked.inputValue().catch(() => '')).startsWith('> ')), await shown())
-  await asked.press(command('Control+End'))
+  check('which opens the side chat with the text quoted', (await until(() => side.locator('.composer-reply').isVisible())) && (await asked.inputValue()) === '', await shown())
   await asked.pressSequentially('and this part?')
   await asked.press('Enter')
   check('and it is answered there too', await until(async () => (await side.innerText()).toLowerCase().includes(answer('and this part?').replace('got it:', 'beside it:')), 60_000), await shown())
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  await side.getByRole('button', { name: 'Start over' }).click()
+  await side.locator('textarea').press('Escape')
 
   const all = read('sent.log')
   // As WSL names it: /mnt/c/...
@@ -328,7 +333,9 @@ try {
       await say(`/btw ${text}`)
       const beside = page.locator('section.side-question')
       check(`a side question is answered (${text})`, await until(async () => (await beside.innerText()).toLowerCase().includes(answer(text).replace('got it:', 'beside it:')), 60_000), await shown())
-      await beside.getByRole('button', { name: 'Close side chat' }).click()
+      // The next question is asked of a copy of its own.
+      await beside.getByRole('button', { name: 'Start over' }).click()
+      await beside.locator('textarea').press('Escape')
       await box.fill('')
       return variables().slice(started).at(-1)
     }
@@ -418,10 +425,13 @@ try {
   ]
   own.settings.agentEnv = { 'custom-mytool': 'OWN_SECRET=kept-here' }
   own.sessions.push(...['gone', 'keyed'].map((name, i) => ({ id: `s_${name}`, vendor: `custom-${name}`, cwd: place, title: name, createdAt: 3 + i, view: 'chat', chatOnly: true })))
+  const claudeHere = join(userData, '.claude')
+  writeUsageRecords({ claudeHere, homeThere, makeThere, writeThere, slash: windows && !distribution ? '\\' : '/' })
+  const usage = { OYAKATA_USAGE_FIXTURE: usageFixture(userData), CLAUDE_CONFIG_DIR: claudeHere }
   own.workbenches = [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.5, 0.5], children: ['gone', 'keyed'].map((name) => ({ kind: 'pane', id: `p_${name}`, sessionId: `s_${name}` })) } }]
   own.activeWorkbenchId = 'wb_main'
   writeFileSync(join(userData, 'state.json'), JSON.stringify(own))
-  app = await launch()
+  app = await launch(usage)
   page = await app.firstWindow({ timeout: 40_000 })
   const errors = async () => (await page.locator('.composer-error').allInnerTexts()).join('\n')
   check('one whose program is not there says so', await until(async () => (await errors()).includes(`no-such-tool was not found on ${distribution ?? host}`), 120_000), await errors())
@@ -442,6 +452,17 @@ try {
   check('it runs there by its chat command, and answers', await until(async () => (await chats()).includes(answer('hello from my tool')), 120_000) && read('started.log').includes('["acp","--own"]'), `${await chats()} ${read('started.log')}`)
   check('what is set for it here does not go there', read('secret.log') === '' && !read('sent.log').includes('kept-here'), read('secret.log'))
   await captureWindow(app, join(shotsDir, 'far-acp-chat-own.png')).catch(() => {})
+
+  await checkUsageThere({
+    app, page, check, until, name: distribution ? `${distribution} (WSL)` : `${host} (SSH)`, windowsThere: windows && !distribution, userData, homeThere, modeThere, shotsDir,
+    restart: async (change) => {
+      check('the app closes by itself', await closeApp(app, 'usage'))
+      writeFileSync(join(userData, 'state.json'), JSON.stringify(change(JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')))))
+      app = await launch(usage)
+      page = await app.firstWindow({ timeout: 40_000 })
+      return page
+    },
+  })
 } finally {
   check('the app closes by itself', await closeApp(app, 'last'))
   restore()

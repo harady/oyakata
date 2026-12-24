@@ -7,7 +7,7 @@
 1. Press **Ctrl+Shift+L** to open the sidebar at the right, then choose **History**.
 2. Type in **Search conversations**. Each result shows the conversation's title, its folder and branch, and the words around the match.
 3. Above the results, choose **Workbench**, **Project** or **All** to widen or narrow where it looks.
-4. Choose a result to resume that conversation. The search says when it could not look in every conversation.
+4. Choose a result to resume that conversation. The search looks in the newest 5,000 conversations, however few are listed, and says when it stopped before it had read all of their text.
 
 An agent can search them too, with [`oyakata search`](cli.md#oyakata-search-words-options).
 

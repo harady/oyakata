@@ -109,6 +109,7 @@ let n = 0
 let turn = null
 let previousDiffTurn = null
 let held = null
+let cutBySteer = false
 let compactions = 0
 const asked = new Map()
 const waitForSignal = async (file) => {
@@ -225,6 +226,12 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       record({ type: 'message', role: 'user', id: 'steer-' + process.pid + '-' + m.id, content: [{ type: 'input_text', text }] })
       out({ id: m.id, result: { turnId: turn } })
+      if (cutBySteer) {
+        // Codex leaves the reply it was writing there, tells of no end of it, and answers the message.
+        cutBySteer = false
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'userMessage', id: 'taken-' + m.id, content: [] } } })
+        void reply('Changed course.')
+      }
     } else if (m.method === 'turn/start') {
       turn = randomUUID()
       n++
@@ -368,6 +375,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await waitForSignal(${JSON.stringify(finishRest)})
         out({ method: 'item/completed', params: { threadId, turnId: turn, item: rest } })
         await reply('Rested and went on.')
+      } else if (text === 'write at length') {
+        // Told by a clock a little behind the one its message was recorded by: it still stands below that message.
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'agentMessage', id: 'msg_cut', text: '', startedAtMs: Date.now() - 20 } } })
+        out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: 'msg_cut', delta: 'The first half of a long' } })
+        cutBySteer = true
       } else if (text === 'slow') {
         out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
         held = setTimeout(() => {}, 600_000)
@@ -688,16 +700,22 @@ try {
   check('the side question and answer never enter the original record or rendered conversation',
     originalBytes.equals(readFileSync(originalRollout)) && !(await page.locator('.chat-list').innerText()).includes('Side answer only') &&
     !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('Which sample was it?'))))
-  check('the fork is unsubscribed after its answer', await until(() => sent().some(m => m.method === 'thread/unsubscribe' && m.params.threadId === SIDE)))
+  await side.getByRole('textbox', { name: 'Ask a side question' }).fill('And the one after it?')
+  await side.getByRole('button', { name: 'Ask', exact: true }).click()
+  check('the next question is asked of the same fork', await until(async () => (await side.getByText('Side answer only', { exact: true }).count()) === 2) &&
+    sent().filter(m => m.method === 'thread/fork' && m.params.ephemeral).length === 1)
   await capture('codex-side-question.png')
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  await side.getByRole('button', { name: 'Start over' }).click()
+  await side.locator('textarea').press('Escape')
   writeFileSync(rejectEphemeral, '')
   await box.fill('/side another question')
   await box.press('Enter')
   check('an unsupported fork sends no side turn and never falls back to the main chat', await until(() => side.getByRole('alert').isVisible()) &&
-    sent().filter(m => m.method === 'turn/start' && m.params.threadId === SIDE).length === 1 &&
+    sent().filter(m => m.method === 'turn/start' && m.params.threadId === SIDE).length === 2 &&
     !sent().some(m => m.params?.threadId === THREAD && m.params.input?.some(input => input.text?.includes('another question'))))
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  check('the earlier fork is unsubscribed as another side chat starts', await until(() => sent().some(m => m.method === 'thread/unsubscribe' && m.params.threadId === SIDE)))
+  await side.locator('textarea').fill('')
+  await side.locator('textarea').press('Escape')
   rmSync(rejectEphemeral)
 
   const compactRequests = () => sent().filter((m) => m.method === 'thread/compact/start')
@@ -997,7 +1015,8 @@ try {
   check('the chip still shows the active mode and labels the selection for the next turn', await chip.innerText() === 'Workspace' && await page.getByText('Next turn: Full access', { exact: true }).isVisible())
   await page.locator('.composer .stop').click()
   check('Stop interrupts the turn', await until(() => sent().some((m) => m.method === 'turn/interrupt' && m.params.threadId === THREAD)))
-  check('and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
+  check('what it had written stays, though Codex keeps none of it', await until(async () => (await page.locator('.chat-streaming').count()) === 0 &&
+    (await page.locator('.chat-list').innerText()).includes('Thinking for a long while')))
   check('its status is done again', await until(async () => (await page.locator('.composer .stop').count()) === 0))
   await box.fill('after')
   await box.press('Enter')
@@ -1008,6 +1027,17 @@ try {
     JSON.stringify(afterTurn()?.params),
   )
   await settled(page)
+  check('and is where it was, before the next message', /slow[^]*Thinking for a long while[^]*after[^]*Got it: after/.test(await page.locator('.chat-list').innerText()),
+    (await page.locator('.chat-list').innerText()).slice(-400))
+  await box.fill('write at length')
+  await box.press('Enter')
+  check('a reply is being written', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('The first half of a long')))
+  await box.fill('go another way')
+  await box.press('Enter')
+  check('a message that cuts the reply short leaves what was written above it', await until(async () =>
+    /write at length[^]*The first half of a long[^]*go another way[^]*Changed course\./.test(await page.locator('.chat-list').innerText()) && (await page.locator('.chat-streaming').count()) === 0),
+    (await page.locator('.chat-list').innerText()).slice(-400))
+  await settled(page)
   check('the new mode becomes current once the server accepts the turn', await until(async () => await chip.innerText() === 'Full access' && !await page.getByText('Next turn: Full access', { exact: true }).count()))
   await box.fill('later')
   await box.press('Enter')
@@ -1015,6 +1045,10 @@ try {
   check('and only that one carries it (Codex keeps it for the turns after)', await until(() => laterTurn() && !('approvalPolicy' in laterTurn().params)), JSON.stringify(laterTurn()?.params))
   await settled(page)
   await page.screenshot({ path: join(shotsDir, 'codex-chat-only.png') })
+  await page.reload()
+  check('what was cut short is where it was once the page is opened again', await until(async () =>
+    /slow[^]*Thinking for a long while[^]*after[^]*write at length[^]*The first half of a long[^]*go another way[^]*Changed course\./.test(await page.locator('.chat-list').innerText())),
+    (await page.locator('.chat-list').innerText().catch(() => '')).slice(-600))
 
   const currentChat = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_codex')
   const menu = page.locator('.tab-menu')

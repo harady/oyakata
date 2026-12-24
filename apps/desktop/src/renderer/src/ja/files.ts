@@ -132,7 +132,6 @@ export const files: Readonly<Record<string, string>> = {
   'Searching the text of conversations…': '会話の本文を検索しています…',
   'Stopped searching the text after {seconds} seconds: older conversations may have it too.': '{seconds} 秒で本文の検索を止めました。もっと古い会話にもあるかもしれません。',
   'Many conversations have it in their text: showing the first {count} found.': '一致する会話が多いため、見つかった最初の {count} 件を表示しています。',
-  'Searched the text of the {count} conversations loaded so far.': '読み込み済みの {count} 件の会話の本文を検索しました。',
   'Select an agent in History options.': '履歴の表示設定でエージェントを選んでください。',
   'Copy resume command': '再開コマンドをコピー',
   'Copy transcript path': '会話ログのパスをコピー',

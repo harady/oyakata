@@ -191,6 +191,10 @@ try {
   await tab('Main work').click()
   await showing('s_main')
 
+  // The computer refuses every notification from here on.
+  await app.evaluate(() => { globalThis.oyakataTestNotifying = 'failed' })
+  const refusedLine = page.locator('.notifications-off')
+
   // A session the user is not looking at finishes: notified, unread, counted.
   const finishing = Date.now()
   await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
@@ -203,6 +207,7 @@ try {
   check('and counted on the taskbar', (await badge()) === 1, String(await badge()))
   check('kept across a restart', await until(page, async () => sessionOf('s_other').unread === true))
   await shot('attention-1-unread.png')
+  check('a refused notification that an agent finished is not spoken of', (await refusedLine.count()) === 0)
 
   // It asks for approval after the notification cooldown. Only the main process's wall clock
   // moves ahead; the stand-in still posts the permission request through its real hook.
@@ -212,6 +217,19 @@ try {
   check('saying so', (await notifications())[1]?.title === 'Other work - Claude needs you', JSON.stringify((await notifications())[1]))
   const rowHeights = () => page.locator('.sidebar button.workbench').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height))
   check('a workbench row asking for approval is as tall as one that is not', await until(page, async () => (await page.locator('.sidebar .wb-badge').count()) === 1 && new Set(await rowHeights()).size === 1), (await rowHeights()).join(' | '))
+  if (process.platform === 'linux') check('nothing is said of notifications on Linux, which does not tell of a refusal', (await refusedLine.count()) === 0)
+  else {
+    await refusedLine.waitFor({ timeout: 8000 })
+    check('a refused one that an agent needs the user is said in one line', /is not showing notifications from Oyakata/.test(await refusedLine.innerText()), await refusedLine.innerText())
+    await shot('attention-2-refused.png')
+    const seen = () => page.evaluate(() => localStorage.getItem('oyakata.notificationsOffSaid'))
+    check('nobody has seen it while nobody used the window', (await seen()) === null, String(await seen()))
+    await refusedLine.hover()
+    check('someone has once they do', await until(page, async () => (await seen()) === 'seen'), String(await seen()))
+    await refusedLine.getByRole('button', { name: 'Open notification settings' }).click()
+    check("which opens the computer's settings", await until(page, () => app.evaluate(() => /notifications/i.test(String(globalThis.oyakataTestOpened)))))
+    check('and goes', await until(page, async () => (await refusedLine.count()) === 0))
+  }
   await shot('attention-2-asking.png')
 
   const markElsewhere = () => page.evaluate(() => {
@@ -234,6 +252,15 @@ try {
   await page.getByRole('dialog', { name: 'Keyboard shortcuts' }).getByRole('button', { name: 'Mark all sessions as read', exact: true }).click()
   check('the shortcut sheet can mark all sessions read too', await until(page, allRead))
   await page.keyboard.press('Escape')
+  const foldAll = async (name) => {
+    await page.getByRole('button', { name: 'Filter and sort' }).click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+  }
+  await foldAll('Collapse all projects')
+  check('with every project folded, the heading shows that a session in it needs the user',
+    (await row('Other work').count()) === 0 && (await page.locator('.project-toggle .wb-badge').count()) === 1, await page.locator('.project-toggle').first().innerHTML())
+  await shot('attention-2-folded.png')
+  await foldAll('Expand all projects')
   await page.keyboard.press(command('Control+Slash'))
   const squeezed = await page.locator('.shortcut-row dt').evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().width < el.parentElement.getBoundingClientRect().width * 0.45).map((el) => el.textContent))
   check('no shortcut label is squeezed into a column of single words', squeezed.length === 0, JSON.stringify(squeezed))
@@ -613,6 +640,8 @@ try {
       BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`[...document.querySelectorAll('.sidebar .session')].some((e) => e.textContent.includes('Main work') && ${is})`), is,
     ).catch(() => false)
   check('the page loaded again shows it unread', await settle(() => mainRow("e.classList.contains('unread')"), 20_000))
+  check('a refused notification is not spoken of a second time, in a page loaded anew too', await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows()[0].webContents.executeJavaScript(`window.oyakata.requestMissed().then((missed) => new Promise((done) => setTimeout(() => done(missed === ${process.platform !== 'linux'} && !document.querySelector('.notifications-off')), 500)))`)))
   cue('s_main', 'turn')
   check('and that it has finished, once it has', await settle(() => mainRow("e.textContent.includes('Done')")))
 

@@ -10,9 +10,19 @@ To know whether a Claude Code session is working, needs approval or is waiting f
 
 Codex terminals get the same status through Codex's own hooks. Codex only runs command hooks, so Oyakata writes a small relay script for each session that posts the hook's JSON to the same local endpoint with `curl`. The hooks, and Codex's trust record for exactly these hooks, are passed as `-c` options on the command line. Nothing is written to `~/.codex`, and your own and your projects' hooks are still checked by Codex as usual. Codex prints a startup note that `-c` options make it run without its shared background server; the session itself works as usual.
 
+An administrator may let only the organization's own hooks run, or none, for Claude Code or Codex. Oyakata's hooks do not run then, and it does not work around that. A chat shows its status as usual, as the agent itself tells it. A terminal's status is estimated, as Antigravity's is (below): Oyakata cannot tell there that the agent is asking you something, and you answer in the terminal.
+
 Grok Build's status in a terminal is read from the record it keeps of the conversation, under `~/.grok/sessions` (or `$GROK_HOME/sessions`). Nothing is placed in Grok's own settings, and nothing runs inside Grok. Earlier versions of Oyakata installed `oyakata-*` hook files in `~/.grok/hooks`; the installed app removes them when it starts.
 
 Antigravity's status in a terminal is estimated from the terminal itself: **Working** after you press Enter, and **Done** once the output has stopped for a few seconds. An estimated **Done** only means the agent went quiet: it may have finished, or be asking you something. Grok Build sessions use the same estimate until their record says more.
+
+## Settings of your organization
+
+An administrator may decide settings of Claude Code for everyone (managed settings). Oyakata starts Claude Code with them in force and never works around them.
+
+Where they refuse plugins and tool servers given on the command line (`disableSideloadFlags`), Oyakata starts Claude Code again without its own: the guide to the `oyakata` command, and in a chat the card for a secret, figures shown in the chat and the browser tab. The rest works as usual.
+
+When a model or permission mode you chose is not allowed there, Claude Code and Codex use another one, and the chat says in one line which was refused. A terminal shows what the agent itself says.
 
 ## Resume
 
@@ -35,3 +45,19 @@ Give the Oyakata program a folder, and the **New session** page opens with that 
 - Oyakata adds nothing to the right-click menu of Explorer or Finder.
 
 Inside a session, `oyakata open <folder>` does the same: see [The `oyakata` command](cli.md#files-and-checkouts).
+
+## Links that open a new session
+
+A link on a web page, in a README or in a chat can open the **New session** page with a message already written. For example:
+
+    oyakata://new?repo=owner/name&prompt=Set%20this%20project%20up%20and%20run%20its%20tests
+
+**A message from a link was written by someone else. Read all of it before you start.** Nothing is sent until you choose **Start chat**, and the page says that the message came from a link.
+
+- `prompt` is the message, up to 5,000 characters, percent-encoded. One that starts with `/` or `!`, which would run a command, is refused.
+- `repo` is a repository on GitHub, as `owner/name`. Its folder is chosen when you have used it in Oyakata on this computer and trust it. Otherwise you choose a folder yourself; a link never downloads anything.
+- Nothing else in a link is read: it cannot choose the agent, the model, a folder or how much the agent may do.
+- The page starts in the agent's mode that asks each time, even if you usually let it work without asking. You can choose another mode on the page.
+- Files the message would have the agent read (`@path`) are listed above it, and characters that cannot be seen are taken out.
+
+Links work with the installed app: on Windows and macOS, and on Linux with the `.deb` and `.rpm` packages. The AppImage does not add itself to the system, so links do not open it. Your browser may ask first whether to open Oyakata. Uninstalling Oyakata removes this too.

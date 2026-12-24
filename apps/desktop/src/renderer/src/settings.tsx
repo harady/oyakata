@@ -13,6 +13,7 @@ import {
   hasLaunchOptions,
   allowsSkippingPermissions,
   compactsIdleClaude,
+  continuesAfterRestart,
   continuesLimitedChats,
   suggestsPrompts,
   followUpsOf,
@@ -120,7 +121,9 @@ import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from '.
 import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { dateLocale, t, tAt } from './i18n'
+import { CodexMcpServers } from './codexMcpServers'
 import { McpServers } from './mcpServers'
+import { NotificationTry } from './notificationTry'
 import { InstructionFiles } from './instructionFilesList'
 import { SettingRow, SwitchRow } from './settingRow'
 import { SettingsFileSettings } from './settingsFile'
@@ -214,6 +217,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'follow-ups': ['Messages sent while an agent works', 'Queue', 'Steer', 'After the turn', 'Into the turn', 'Ctrl+Enter'],
     'compact-idle-claude': ['Compact idle Claude conversations', 'Compact'],
     'continue-limited-chats': ['Continue chats when the usage limit resets', 'Usage limit'],
+    'continue-after-restart': ['Continue interrupted work after a restart', 'Resume'],
     'claude-prompt-suggestions': 'Suggest the next message in Claude Code chats',
     'other-agents': 'Other agents',
     'agent-add': 'Add your own',
@@ -513,7 +517,8 @@ function GeneralGroup(props: { state: AppState; settings: AppSettings | undefine
       <SettingRow {...settingTarget('notifications')} name={t('Notifications')}
         note={window.oyakata.platform === 'darwin'
           ? t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the Dock.')
-          : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}>
+          : t('Not sent for the session you are viewing while Oyakata is in the foreground. Unread sessions are shown in bold and counted on the taskbar.')}
+        below={<NotificationTry />}>
         <div className="checks">
           {NOTIFICATION_EVENTS.map(({ key, reason, label }) => (
             <label key={key} className="check">
@@ -1261,6 +1266,10 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         note={t('When a usage limit stops a Claude Code or Codex chat, its agent is asked to carry on once the limit is lifted, one chat at a time. Chats already stopped when you turn this on are not included.')}
         checked={continuesLimitedChats(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { continueLimitedChats: on }))} />
+      <SwitchRow {...settingTarget('continue-after-restart')} name={t('Continue interrupted work after a restart')}
+        note={t('After Oyakata or the computer restarts, agents that were working, also in the background, are asked to carry on, one at a time. This counts toward your plan. When off, their sessions are marked unread instead.')}
+        checked={continuesAfterRestart(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { continueAfterRestart: on }))} />
       <SwitchRow {...settingTarget('claude-prompt-suggestions')} name={t('Suggest the next message in Claude Code chats')}
         note={t('Claude Code predicts what you may send next and shows it faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts.')}
         checked={suggestsPrompts(props.settings)}
@@ -1307,8 +1316,10 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
         {tools === null && <p className="hint" role="status">{t('Project tools could not be read.')}</p>}
         {tools && <>
           <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
-          <h4>{t('MCP servers')}</h4>
+          <h4>{t('MCP servers: {agent}', { agent: 'Claude Code' })}</h4>
           <McpServers folder={folder} declared={tools.servers} />
+          <h4>{t('MCP servers: {agent}', { agent: 'Codex' })}</h4>
+          <CodexMcpServers state={state} folder={folder} />
           <h4>{t('Skills')}</h4>
           {tools.skills.length ? <ul>{tools.skills.map(({ name, source }) => <li key={`${source}/${name}`}>{name} · <code>{source}</code></li>)}</ul>
             : <p className="hint">{t('No project skills found.')}</p>}
@@ -1674,17 +1685,17 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   const command = vendorCommand(props.settings, vendor)
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
   const { check, recheck } = useAgentCheck(vendor, command, undefined, true)
-  const updateVersion = useAgentUpdate(vendor, command, check?.installed)
-  const updateLine = updateVersion ? setupLine(vendor, 'update', window.oyakata.platform, command) : null
+  const newer = useAgentUpdate(vendor, command, check?.installed)
+  const updateLine = newer ? setupLine(vendor, newer.step, window.oyakata.platform, command) : null
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
     <li className="agent-row" {...settingTarget(`agent-${vendor}`)}>
       <SettingRow name={vendorProgram(vendor)} htmlFor={`agent-command-${vendor}`}
         state={<SignInNote vendor={vendor} command={command} check={check} />}
         below={<>
-          {updateVersion && updateLine && (
+          {newer && updateLine && (
             <p className="hint agent-update" role="note">
-              {t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: updateVersion })} {t('Type this in a terminal:')} <code>{updateLine}</code>{' '}
+              {t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: newer.version })} {t('Type this in a terminal:')} <code>{updateLine}</code>{' '}
               <CopyTextButton label="Copy command" read={() => updateLine} />
             </p>
           )}

@@ -11,7 +11,7 @@ import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
@@ -21,10 +21,12 @@ import { FolderTrustWait } from '../folderTrustWait'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
-import { COMMENT_DRAFTS_KEY } from './phoneComments'
+import { forgetTheComputers, TOKEN_KEY, UNHEARD_KEY } from './phoneKeeps'
 import { TurnAnswer } from '../turnAnswer'
 import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
+import { reconnectingWords, useReconnecting } from '../reconnecting'
+import { ReconnectingBadge } from '../reconnectingBadge'
 import { PhoneChanges, phoneChangesShown } from './phoneChanges'
 import { PhoneFiles } from './phoneFolder'
 import { PhoneLimit } from './phoneLimit'
@@ -36,13 +38,10 @@ import './mobile.css'
 // Before anything asks the app for something.
 installPhoneBridge()
 
-const TOKEN_KEY = 'oyakata-phone-token'
 // Opened from a relay (the QR code for using the phone away from home): everything goes through it.
 const { way: fromRelay, other: otherComputer } = relayInviteFromPage(savedToken() !== null)
 if (fromRelay) setPhoneRelay(new RelayLink(fromRelay.invite))
 
-/** Set while the computer has not heard that this phone left: it still lists it. */
-const UNHEARD_KEY = 'oyakata-phone-unpair-unheard'
 /** The sessions as last seen, shown until the computer answers (and while it does not). */
 const SEEN_KEY = 'oyakata-phone-seen'
 
@@ -64,12 +63,17 @@ function saveToken(token: string | null): void {
   saveItem(TOKEN_KEY, token || null)
 }
 
+// Paired with another computer, or unpaired, in another tab of the browser: this one goes by that too,
+// rather than keep or forget here what is the other computer's now.
+window.addEventListener('storage', (e) => {
+  if (e.key === TOKEN_KEY || e.key === null) location.reload()
+})
+
 /** What this page kept of the computer it was paired with: nothing of it is left, nor shown for another. */
 function forgetComputer(): void {
-  saveItem(SEEN_KEY, null)
-  saveItem(COMMENT_DRAFTS_KEY, null)
   forgetPhoneMessages()
   forgetChatDrafts()
+  forgetTheComputers()
 }
 
 /** Trades the pairing code in the address for this phone's token, and takes the code out of the address. */
@@ -152,6 +156,9 @@ function App() {
         try {
           const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
           if (res.status === 401) {
+            // Paired with another computer in another tab meanwhile: what is kept here is that one's.
+            const now = savedToken()
+            if (now && now !== token) return location.reload()
             saveToken(null)
             forgetComputer()
             forgetRelay()
@@ -541,13 +548,14 @@ function InstallOffer() {
   )
 }
 
-function StatusBadge(props: { status: MobileSession['status'] }) {
+function StatusBadge(props: { of: MobileSession }) {
+  const status = shownStatus(props.of.status, props.of.turnEnd)
   return (
-    <span className={`status st-${props.status}`}>
+    <span className={`status st-${status}`}>
       <span className="st-icon" aria-hidden="true">
-        {STATUS_ICON[props.status]}
+        {STATUS_ICON[status]}
       </span>
-      {t(STATUS_SHORT_LABEL[props.status])}
+      {t(STATUS_SHORT_LABEL[status])}
     </span>
   )
 }
@@ -803,6 +811,8 @@ function SessionList(props: { sessions: readonly MobileSession[]; off: boolean; 
             data-vendor={s.vendor}
             aria-pressed={picked ? picked.has(s.id) : undefined}
             onPointerDown={() => {
+              // A long press that ended off its row sent no click, so the one still waited for would be this tap's.
+              justHeld.current = false
               if (!canPick || picked) return
               stopHold()
               hold.current = {
@@ -836,7 +846,7 @@ function SessionList(props: { sessions: readonly MobileSession[]; off: boolean; 
               <WaitingCount sessionId={s.id} />
               {s.trustFolder && <span className="ps-detail ps-waits">{t('Waiting for you to trust the folder')}</span>}
             </span>
-            <StatusBadge status={s.status} />
+            {s.reconnecting ? <ReconnectingBadge /> : <StatusBadge of={s} />}
           </button>
         </li>
       ))}
@@ -997,6 +1007,7 @@ function unavailableTerminal(status?: MobileSession['status']): string {
 function PhoneTerminal({ id, status, off }: { id: string; status: MobileSession['status']; off: boolean }) {
   // null: the computer has no terminal to show; false: it did not answer.
   const [text, setText] = useState<string | null | false>()
+  const reconnecting = useReconnecting(id)
   const output = useRef<HTMLPreElement>(null)
   const atEnd = useRef(true)
   useEffect(() => {
@@ -1051,7 +1062,7 @@ function PhoneTerminal({ id, status, off }: { id: string; status: MobileSession[
           atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 2
         }}>{text}</pre>
       ) : (
-        <p className="phone-note" role="status">{text === undefined ? t('Loading output…') : text === null || text === false ? unavailableTerminal(text === false ? undefined : status) : t('No output available.')}</p>
+        <p className="phone-note" role="status">{reconnecting ? reconnectingWords(reconnecting) : text === undefined ? t('Loading output…') : text === null || text === false ? unavailableTerminal(text === false ? undefined : status) : t('No output available.')}</p>
       )}
       {phoneHas('terminal-message') && <TerminalComposer id={id} disabled={off || typeof text !== 'string'} />}
     </section>
@@ -1079,7 +1090,7 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
           ‹
         </button>
         <span className="phone-chat-title">{s.title}</span>
-        <StatusBadge status={s.status} />
+        {s.reconnecting ? <ReconnectingBadge /> : <StatusBadge of={s} />}
         {props.lost}
       </header>
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}

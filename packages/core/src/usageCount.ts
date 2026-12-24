@@ -4,7 +4,8 @@
 //
 // - Claude Code writes a line for each part of a reply (its text, each tool call), each with the
 //   reply's whole usage: a reply is counted once, by its ID. A subagent's replies, in files of their
-//   own, count for the conversation that started it.
+//   own, count for the conversation that started it. A conversation copied from another (forked, or
+//   gone back in) starts with the other's replies: they are told apart, and count for the other where it is counted too.
 // - Codex writes, after each request, that request's tokens and its running total for the
 //   conversation, and at times the same count again (only the rate limits changed): a request is
 //   counted when the running total moves.
@@ -16,6 +17,8 @@
 //
 // Only counts are kept, never what was said. The cost is worked out from the counts when shown, so a
 // corrected price applies to what was counted before too.
+
+import type { Machine } from './place.ts'
 
 /** The tokens of one or more requests to a model. */
 export interface UsageTokens {
@@ -64,11 +67,12 @@ const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(
 /**
  * One line of a Claude Code conversation record, if it is a reply with its usage: the reply's ID
  * (the same on every line of the reply) and what it used. Replies Claude Code makes up itself
- * (model `<synthetic>`) used nothing.
+ * (model `<synthetic>`) used nothing. `session`: the conversation it was a reply in, which in a
+ * copy of that conversation is not the copy's own ID.
  */
-export function claudeUsageLine(line: string): { id: string; request: UsageRequest } | undefined {
+export function claudeUsageLine(line: string): { id: string; session?: string; request: UsageRequest } | undefined {
   if (!line.includes('"usage"') || !line.includes('"assistant"')) return undefined
-  let o: { type?: unknown; timestamp?: unknown; requestId?: unknown; uuid?: unknown; message?: { id?: unknown; model?: unknown; usage?: Record<string, unknown> } }
+  let o: { type?: unknown; timestamp?: unknown; requestId?: unknown; uuid?: unknown; sessionId?: unknown; requestSessionId?: unknown; message?: { id?: unknown; model?: unknown; usage?: Record<string, unknown> } }
   try {
     o = JSON.parse(line)
   } catch {
@@ -95,7 +99,9 @@ export function claudeUsageLine(line: string): { id: string; request: UsageReque
   }
   const prompt = tokens.input + tokens.cacheWrite5m + tokens.cacheWrite1h + tokens.cacheRead
   const variant = u.speed === 'fast' ? '@fast' : prompt > (CLAUDE_LONG_PROMPT[priceModel(model, CLAUDE_PRICES) ?? ''] ?? Infinity) ? '@long' : ''
-  return { id, request: { at: o.timestamp, model: model + variant, tokens } }
+  // A copy either keeps the first conversation's ID on the line, or takes its own and names the first beside it.
+  const session = [o.requestSessionId, o.sessionId].find((v): v is string => typeof v === 'string' && v.length > 0)
+  return { id, ...(session ? { session } : {}), request: { at: o.timestamp, model: model + variant, tokens } }
 }
 
 /**
@@ -112,14 +118,14 @@ export class ClaudeRecordCounter {
     this.recent = recent.slice(-CLAUDE_RECENT_REPLIES)
     this.known = new Set(this.recent)
   }
-  /** The request on this line, the first time its reply is seen. */
-  line(line: string): UsageRequest | undefined {
+  /** The request on this line, the first time its reply is seen, and the conversation it was made in. */
+  line(line: string): (UsageRequest & { session?: string }) | undefined {
     const reply = claudeUsageLine(line)
     if (!reply || this.known.has(reply.id)) return undefined
     this.known.add(reply.id)
     this.recent.push(reply.id)
     if (this.recent.length > CLAUDE_RECENT_REPLIES) this.known.delete(this.recent.shift()!)
-    return reply.request
+    return { ...reply.request, ...(reply.session ? { session: reply.session } : {}) }
   }
   /** The reply IDs to carry on with, at the next read of the same record. */
   remembered(): string[] {
@@ -327,7 +333,7 @@ export interface UsageConversation {
   /** The session here it belongs to, and that session's name. */
   sessionId?: string
   title?: string
-  /** The folder it worked in. */
+  /** The folder it worked in, as a place (see place.ts) when it is on another machine. */
   cwd?: string
   lastAt?: number
   /** Model (and how it was priced) → tokens. */
@@ -342,6 +348,8 @@ export interface UsageBreakdownRow {
   label: string
   /** Under a session's name: its folder. (A conversation with no session here is named after its folder.) */
   detail?: string
+  /** The folder it worked in last, for a session or a conversation. */
+  cwd?: string
   vendor?: UsageCountedVendor
   /** The session to open, for a row that is one. */
   sessionId?: string
@@ -396,7 +404,12 @@ export function usageBreakdown(conversations: readonly UsageConversation[], by: 
         r.priced = true
       }
       r.tokens += tokensInAll(t)
-      if (c.lastAt && (!r.lastAt || c.lastAt > r.lastAt)) r.lastAt = c.lastAt
+      const last = !r.lastAt || (!!c.lastAt && c.lastAt > r.lastAt)
+      if (last) r.lastAt = c.lastAt
+      if (last && by === 'session') {
+        r.cwd = c.cwd
+        if (c.title) r.detail = usageFolderLabel(c.cwd)
+      }
     }
   }
   const all = [...rows.values()].filter((r) => r.tokens > 0)
@@ -422,8 +435,17 @@ export interface UsageReadProgress {
   readAt: number
 }
 
+/** Another machine sessions here are on. `countedAt`: when what it used was counted last, which is what is shown; unset when it never was. */
+export interface UsageMachine {
+  machine: Machine
+  countedAt?: number
+  /** It is counting now. */
+  counting?: true
+}
+
 /** What the breakdown is given: each conversation's use as counted so far, and how far reading has got. */
 export interface UsageBreakdownAnswer {
   conversations: UsageConversation[]
   progress: UsageReadProgress
+  machines: UsageMachine[]
 }

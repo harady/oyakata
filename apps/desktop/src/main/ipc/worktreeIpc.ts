@@ -13,6 +13,7 @@ import { repositoryToAgree } from '../farRepositories'
 import { checkFarArchived, cleanFarArchived, createFarWorktree, farRepositoryRoot, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, makeFarWorktreeAgain, removeFarWorktree } from '../farWorktrees'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
+import { gitOnlyOffersTools } from '../macGit'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
 import { reachForFolder } from '../machineReady'
 import { realPlaces, tellPlaces } from '../realPlaces'
@@ -23,12 +24,12 @@ import { foundTerminal, runsOnMachine } from '../sessionHost'
 import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
 import { submodulesEnd } from '../worktreeSubmodules'
 import { othersForWorktrees, pullRequestNeedsTrust, worktreeNeedsTrust } from '../worktreeTrust'
-import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, inRepository, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreesTogether, worktreeState } from '../worktrees'
+import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, inRepository, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreesTogether, worktreeState, withLinks } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Only a definite miss can explain an empty result. No extra Git process.
   ipcMain.handle('git:missing', async () => (await takeLoginShellEnv()) &&
-    programOnPath('git', process.platform, process.env.PATH, '.EXE;.COM') === false)
+    (gitOnlyOffersTools() || programOnPath('git', process.platform, process.env.PATH, '.EXE;.COM') === false))
   /** Reads something of the worktrees of a folder's repository: on this computer, or on the machine the folder is on. */
   const read = <T>(here: (folder: string) => Promise<T>, there: (folder: string) => Promise<T>) => (e: IpcMainInvokeEvent, folder: unknown): Promise<T> | null => {
     if (!isFar(folder)) return isFullPath(folder) ? here(folder) : null
@@ -62,16 +63,16 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const untrusted = await worktreeNeedsTrust(folder, typeof trusted === 'string' ? trusted : undefined)
     if (untrusted) return untrusted
     const chosen = worktreeOptionsFrom(options)
+    const { others, untrusted: leftOut } = await othersForWorktrees(folder, (options as { others?: unknown } | undefined)?.others)
     if (chosen.pullRequest === undefined) {
-      const { others, untrusted: leftOut } = await othersForWorktrees(folder, (options as { others?: unknown } | undefined)?.others)
       const made = await createWorktrees(folder, others, chosen, preferredWorktreeBase)
-      return made.ok && leftOut.length ? { ...made, untrusted: leftOut } : made
+      return made.ok && leftOut.length && !chosen.ownOnly ? { ...made, untrusted: leftOut } : made
     }
     // On a pull request's branch: looked up here again, as GitHub has it now (the page's copy is not trusted).
     const found = await viewPullRequest(folder, chosen.pullRequest)
     if (!found.ok) return found
     const unknown = pullRequestNeedsTrust(found.pullRequest, (options as { trustedPullRequest?: unknown }).trustedPullRequest)
-    return unknown ?? createWorktreeForPullRequest(folder, found.pullRequest, chosen)
+    return unknown ?? withLinks(await createWorktreeForPullRequest(folder, found.pullRequest, chosen), folder, others)
   })
   ipcMain.handle('worktree:together', async (_e, folder: unknown, asked: unknown) => {
     if (!isFullPath(folder)) return { base: null, apart: [], noTree: [], untrusted: [] }

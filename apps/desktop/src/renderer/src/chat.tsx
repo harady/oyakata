@@ -23,13 +23,14 @@ import {
   type Session,
   type SessionStatus,
   streamingReplyText,
+  withCutReplies,
   runsChatOnly,
   MOBILE_FILE_BYTES,
   MOBILE_MAX_PHOTOS,
   mobileFileProblem,
   unansweredSinceHandOver,
 } from '@oyakata/core'
-import { useAddedFolders, withAddedFolders } from './addedFolders'
+import { useOwnNotices, withOwnNotices } from './ownNotices'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
@@ -57,6 +58,7 @@ import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
 import { blockKey, useChatWindow } from './chatWindow'
 import { keepSentCards, restoredSentCards } from './sentCards'
+import { useCutReplies } from './cutReplies'
 import { connectionEnded, markPassed, nextDue, settleDue } from './sentSettling'
 
 // App imports the type from here.
@@ -152,7 +154,11 @@ export function ChatView(props: {
   // are marked as sent now. The user's own Esc still shows as an interruption.
   const steerTimes = useSteerTimes(session.id)
   const steered = useMemo(() => steeredIn(items, steerTimes), [items, steerTimes])
-  const shownItems = useMemo(() => (steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items), [items, steered])
+  const cuts = useCutReplies(session.vendorSessionId)
+  const shownItems = useMemo(() => {
+    const said = steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items
+    return cuts.length ? withCutReplies(said, cuts) : said
+  }, [items, steered, cuts])
   const chatRef = useRef<HTMLDivElement>(null)
   const [found, setFound] = useState<ChatFindMatch | null>(null)
   const searchMatch = props.searchRequest ? found : null
@@ -315,10 +321,10 @@ export function ChatView(props: {
   }, [busy])
   // The turns before the last one are worked out once, not on every line added (see shownConversation).
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
-  const addedFolders = useAddedFolders(session.id)
+  const ownNotices = useOwnNotices(session.id)
   const blocks = useMemo(
-    () => withAddedFolders(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), addedFolders, session.clearedAt),
-    [shownItems, busy, sawWorking, view, addedFolders, session.clearedAt],
+    () => withOwnNotices(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), ownNotices, session.clearedAt),
+    [shownItems, busy, sawWorking, view, ownNotices, session.clearedAt],
   )
   const todos = useMemo(() => latestTodos(items), [items])
   const unansweredThere = useMemo(() => session.vendor === 'codex' && !!session.movedFrom && unansweredSinceHandOver(items), [items, session.vendor, session.movedFrom])
@@ -330,7 +336,7 @@ export function ChatView(props: {
       if (item?.kind === 'tool' && item.plan) return item.plan
     }
   }, [items, session.vendor])
-  const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
+  const showEmpty = ((items.length === 0 && blocks.length === 0) || !loaded) && !streamingText.length && !begun.length
   // Only the agent itself has a chat run over ACP: one that ended before giving it has nothing on its way.
   const willLoad = !(status === 'exited' && usesAcp(session))
   const showWorking = busy || compacting || streaming.compactingSince !== undefined

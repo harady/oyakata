@@ -57,7 +57,7 @@ Object.assign(globalThis, {
   standInUpdater: updater,
 })
 loadAsBuilt({
-  electron: 'export const app = globalThis.standInApp, net = globalThis.standInNet, powerMonitor = globalThis.standInPower',
+  electron: 'export const app = globalThis.standInApp, net = globalThis.standInNet, powerMonitor = globalThis.standInPower, autoUpdater = { on() {} }',
   'electron-updater': 'globalThis.standInUpdater.loads++; export default { autoUpdater: globalThis.standInUpdater }',
 })
 

@@ -1,19 +1,19 @@
 // The rest of what the pages ask the main process for, registered as the app gets ready: the state,
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { AGENT_REMOVED, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
-import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
+import { AGENT_REMOVED, continuesAfterRestart, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import type { AgentEvent, AppInfo, CodexMcpChange, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { folderTrusted, placeToKeep, previewTrusted, setPlaceKeeper, terminalAsksAbout, TRUST_FIRST } from '../folderTrust'
 import { makeFolder } from '../madeFolders'
-import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, stateNamingSessions, statePath } from '../appState'
+import { appState, cutOffNow, keepState, newPagesFromBefore, noteGoOnTurn, savedSettings, sessionById, stateNamingSessions, statePath, waitsToGoOn } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
@@ -40,7 +40,8 @@ import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl
 import { firstRunSeen, isFirstRun } from '../firstRun'
 import { firstSessionAgent } from '../agentPresence'
 import { freeMemory } from '../freeMemory'
-import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
+import { readSystemRoom, startTurn } from '../goOnTurns'
+import { turnToGoOn } from '../waitedForMachine'
 import { watchGrokConversation } from '../grokWatch'
 import { restartHostFromApp } from '../hostRestart'
 import { registerHtmlPreview } from '../htmlPreview'
@@ -58,6 +59,7 @@ import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pat
 import { imagePeek } from '../imagePeek'
 import { pipeCommand } from '../pipeCommand'
 import { projectPreviews } from '../projectPreviews'
+import { codexMcpChange, codexMcpList } from '../codexMcp'
 import { mcpAdd, mcpList, mcpLogin, mcpLogout, mcpRemove, mcpSwitch } from '../mcpManage'
 import { projectTools } from '../projectTools'
 import { createInstructionFile, instructionFiles } from '../instructionFiles'
@@ -65,11 +67,12 @@ import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, resta
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { readProcessUsage } from '../processUsage'
+import { networkIsBack, reconnectingNow, reconnectNow, stopReconnecting } from '../machineBack'
 import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
-import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
+import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, STARTED_AGAIN, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
@@ -78,7 +81,8 @@ import { readUsage } from '../usage'
 import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usageBreakdown'
 import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown, ownerOf } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
-import { playSound } from '../notificationSound'
+import { playChosenSound, playSound } from '../notificationSound'
+import { notificationHealth, onRequestMissed, openNotificationSettings, requestMissed, sendTestNotification } from '../notificationDelivery'
 import { madeFrom, missingFolders } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
@@ -171,6 +175,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const state = parseState(appState())
     return { command: vendorCommand(state?.settings, 'claude'), env: { ...process.env, ...vendorEnv(state?.settings, 'claude') }, settings: state?.settings }
   }
+  const codexAgent = () => {
+    const state = parseState(appState())
+    return { command: vendorCommand(state?.settings, 'codex'), env: { ...process.env, ...vendorEnv(state?.settings, 'codex') }, settings: state?.settings, version: app.getVersion() }
+  }
+  ipcMain.handle('codex-mcp:list', (_e, folder: unknown) => codexMcpList(folder, codexAgent()))
+  ipcMain.handle('codex-mcp:change', (_e, folder: unknown, change: CodexMcpChange) => codexMcpChange(folder, change, codexAgent()))
   const mcpName = (name: unknown) => typeof name === 'string' ? name : ''
   ipcMain.handle('mcp:list', (_e, folder: unknown) => mcpList(folder, claudeAgent()))
   ipcMain.handle('mcp:add', (_e, folder: unknown, request: unknown) =>
@@ -187,6 +197,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   registerUpdateIpc(ipcMain, { quitAfterFileSaves, restartOnceEnded, hostStays: () => { hostState.left = true }, farHostsStay: () => {
     hostState.farHostsStay = true
+    stopReconnecting()
     leaveMachineHosts()
   }, HOST_END_WAIT_MS })
   // The page asked first whether to stop working agents (see askToQuit).
@@ -341,7 +352,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   if (hiddenWindow) (globalThis as { oyakataLookAtScheduled?: (at: number) => Promise<void> }).oyakataLookAtScheduled = lookAtScheduledTasks
   registerMobileIpc(ipcMain, mobilePort)
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
-  ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status]))
+  ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status, s.end, s.resetsAt]))
   ipcMain.handle('session:resources', async () => {
     const room = await readSystemRoom()
     // Another machine's processes are not this computer's: their numbers name others here.
@@ -352,6 +363,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('session:stop-again', (_e, keys: unknown) => endThemAgain(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : []))
   ipcMain.handle('session:usage', (_e, pids: unknown) => readProcessUsage(Array.isArray(pids) ? pids.filter((pid) => Number.isInteger(pid)) : []))
   ipcMain.handle('host:restart', () => restartHostFromApp())
+  ipcMain.handle('machine:reconnecting', () => reconnectingNow())
+  ipcMain.handle('machine:reconnect-now', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? reconnectNow(sessionId) : 'ended'))
+  // Only a page is told that there is a network again; the system says when the computer wakes.
+  ipcMain.on('machine:network-back', networkIsBack)
+  powerMonitor.on('resume', networkIsBack)
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
   ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)
@@ -369,19 +385,20 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('browser:shortcut-keys', (_e, raw: unknown) => setMenuBar(validShortcutKeyChoices(raw) ?? {}))
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
   // the list outlives a quit or a crash. The list found at start is what the window asks for.
-  const workingFile = join(app.getPath('userData'), 'working-sessions.json')
-  const workingAtStart = ((): string[] => {
-    try {
-      const list: unknown = JSON.parse(readFileSync(workingFile, 'utf8'))
-      return Array.isArray(list) ? list.filter((s): s is string => typeof s === 'string') : []
-    } catch {
-      return []
-    }
-  })()
-  ipcMain.handle('working:atStart', () => workingAtStart)
+  ipcMain.handle('working:atStart', () => cutOffNow())
+  ipcMain.handle('go-on:waits', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? waitsToGoOn(sessionId) : null))
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
-  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean =>
-    typeof sessionId === 'string' && goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined))
+  // Never for one that now runs on another machine than the one it was cut off on.
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown, cutOff: unknown): boolean | 'never' | null => {
+    if (typeof sessionId !== 'string') return false
+    // Turned off, even while some waited: it is left as it is, for the person to see to.
+    if (cutOff === true && !continuesAfterRestart(savedSettings())) {
+      noteGoOnTurn(sessionId, true)
+      setUnread(sessionId, true, true)
+      return null
+    }
+    return turnToGoOn(sessionId, shown === true, typeof since === 'number' ? since : undefined)
+  })
   // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
   ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>
     typeof sessionId === 'string' && startTurn(sessionId, Date.now(), typeof since === 'number' ? since : undefined))
@@ -435,6 +452,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   // A notification sound chosen or tried in the settings.
   ipcMain.on('notify:sound', (_e, sound: unknown, volume: unknown) => playSound(sound, volume))
+  // Whether the computer shows them, and one to try.
+  ipcMain.handle('notify:health', () => notificationHealth())
+  ipcMain.handle('notify:test', () => sendTestNotification(playChosenSound()))
+  ipcMain.on('notify:settings', () => openNotificationSettings())
+  ipcMain.handle('notify:request-missed', () => requestMissed())
+  onRequestMissed((missed) => send('notify:request-missed', missed))
   // How many sessions are unread: a number on the taskbar button (Windows), the Dock (macOS) or the launcher.
   ipcMain.on('badge:set', (_e, count: unknown, overlay: unknown, description: unknown) => {
     const n = typeof count === 'number' && Number.isFinite(count) && count > 0 ? Math.min(Math.floor(count), 999) : 0
@@ -654,7 +677,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       // another window): what it printed lately comes again to that page alone, and its status.
       addViewer(req.sessionId, e.sender.id, running.replay())
       const status = statuses.get(req.sessionId)
-      if (status) send('agent:status', req.sessionId, status.status, status.source)
+      if (status) send('agent:status', req.sessionId, status.status, status.source, false, status.end, status.resetsAt)
       return { ok: true, statusSource: statusSources.get(req.sessionId) ?? 'none' }
     }
     // Asked again while it starts (by this page, or another): the same start.
@@ -714,7 +737,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
           mobileChanged()
         }
         // Shown in its pane only: kept for when it is asked about later.
-        console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''}) did not start: ${r.error ?? 'no reason given'}`)
+        const which = `${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''})`
+        // Its page starts it at once: nothing went wrong.
+        if (r.error === STARTED_AGAIN) console.info(`${which} is started again, to load its conversation`)
+        else console.warn(`${which} did not start: ${r.error ?? 'no reason given'}`)
       }
     })
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
@@ -756,7 +782,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('secret:pending', () => pendingSecrets())
   ipcMain.handle('secret:answer', (_e, id: unknown, value: unknown) => answerSecret(id, value))
   ipcMain.handle('browser-access:pending', () => pendingBrowserAccess())
-  ipcMain.handle('browser-access:answer', (_e, id: unknown, allow: unknown) => answerBrowserAccess(id, allow))
+  ipcMain.handle('browser-access:answer', (_e, id: unknown, answer: unknown) => answerBrowserAccess(id, answer))
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
   ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId, { hooksOnly: true }))

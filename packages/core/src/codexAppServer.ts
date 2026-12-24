@@ -46,6 +46,11 @@ export type CodexServerEvent =
   | { kind: 'text-delta'; threadId?: string; itemId: string; text: string }
   /** Any item began, in any conversation: one after a command shows the command left running (see codexTasks.ts). */
   | { kind: 'item-start'; threadId: string; itemId: string }
+  /** A reply began (`at`: when, by the clock of the machine Codex runs on), and was written to its end. One cut short has no end. */
+  | { kind: 'reply-start'; threadId: string; itemId: string; at: number }
+  | { kind: 'reply-end'; threadId: string; itemId: string }
+  /** Codex took a message of the person's: one given into a turn cuts the reply being written short. */
+  | { kind: 'message-taken'; threadId: string; turnId?: string }
   /**
    * A command Codex runs. `canRunOn`: one that may go on running once Codex stops waiting for it
    * (started through its unified exec, with a process to stop).
@@ -70,6 +75,8 @@ export type CodexServerEvent =
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
+  /** An administrator's requirements do not allow the permission it was told to run in: it runs in one they do. */
+  | { kind: 'permission-refused' }
   /** A request failed (the network, the service) and Codex tries again: which try, and how many at most when it says. */
   | { kind: 'retrying'; threadId?: string; attempt: number; max?: number }
   /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
@@ -207,6 +214,10 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       const goal = method === 'thread/goal/updated' ? (isRecord(p.goal) ? p.goal : undefined) : null
       return threadId && goal !== undefined ? [{ kind: 'goal', threadId, goal }] : []
     }
+    case 'configWarning':
+    case 'warning':
+      // As codex-cli 0.180.0 says it, once for each of the settings a permission is made of.
+      return /^Configured value for `(?:approval_policy|permission_profile|sandbox_mode)` is disallowed by requirements/.test(str(p.summary) ?? str(p.message) ?? '') ? [{ kind: 'permission-refused' }] : []
     case 'error': {
       const message = isRecord(p.error) ? str(p.error.message) : undefined
       if (p.willRetry === true) {
@@ -308,7 +319,16 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
     }
   } else if (type === 'agentMessage' && ended) {
     const text = str(item.text)
+    events.push({ kind: 'reply-end', threadId, itemId })
     if (text) events.push({ kind: 'agent-message', threadId, text: text.slice(-TASK_TEXT) })
+  } else if (type === 'plan' && ended) {
+    events.push({ kind: 'reply-end', threadId, itemId })
+  } else if (type === 'agentMessage' || type === 'plan') {
+    const at = num(item.startedAtMs)
+    if (at !== undefined) events.push({ kind: 'reply-start', threadId, itemId, at })
+  } else if (type === 'userMessage' && !ended) {
+    const turnId = str(p.turnId)
+    events.push({ kind: 'message-taken', threadId, ...(turnId ? { turnId } : {}) })
   } else if (type === 'sleep') {
     const durationMs = num(item.durationMs)
     events.push({ kind: 'resting', threadId, on: !ended, ...(durationMs !== undefined && durationMs >= 0 ? { durationMs } : {}) })
@@ -434,7 +454,7 @@ export function codexServerStatusEvent(event: CodexServerEvent): AgentHookEvent 
   // An agent it started ending its turn leaves the conversation's own turn going.
   if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) return null
   if (event.kind === 'turn-start') return { name: 'UserPromptSubmit' }
-  if (event.kind === 'turn-end') return { name: event.status === 'interrupted' ? 'Interrupt' : event.status === 'failed' ? 'StopFailure' : 'Stop' }
+  if (event.kind === 'turn-end') return { name: event.status === 'interrupted' ? 'Interrupt' : event.status === 'failed' ? 'StopFailure' : 'Stop', ...(event.usageLimit ? { usageLimit: true as const } : {}) }
   if (event.kind === 'approval' || event.kind === 'permissions') return { name: 'Notification', notificationType: 'permission_prompt' }
   if (event.kind === 'question') return { name: 'Notification', notificationType: 'elicitation_dialog' }
   return null
@@ -528,6 +548,23 @@ export function codexThreadAtRest(status: unknown): boolean {
   return type === 'idle' || type === 'systemError'
 }
 
+/** Whether a conversation, as `thread/read` gives its status, has a turn under way. */
+export function codexThreadActive(status: unknown): boolean {
+  return isRecord(status) && status.type === 'active'
+}
+
+/**
+ * The turn that a line of the app-server's tells of: what the agent does in it, begun or being written.
+ * Not a command's output, which can still come once the turn that started it is over.
+ */
+export function codexTurnNamed(line: string): { threadId: string; turnId: string } | null {
+  const said = /"method":\s*"item\/(?:started|(?:agentMessage|plan|reasoning)\/)/.test(line) ? recordOfLine(line) : null
+  if (!said || !isRecord(said.params)) return null
+  const threadId = str(said.params.threadId)
+  const turnId = str(said.params.turnId)
+  return threadId && turnId ? { threadId, turnId } : null
+}
+
 /** Whether a session runs Codex through its app-server: a Codex session started as a chat with no terminal. */
 export function usesCodexAppServer(session: { vendor: string; chatOnly?: true }): boolean {
   return session.vendor === 'codex' && session.chatOnly === true
@@ -586,10 +623,11 @@ const TURN_SANDBOX: Record<string, { type: string }> = {
 
 /**
  * What of a change to a session's options its next turn can take (`turn/start` takes a model, an
- * effort, an approval policy and a sandbox "for this turn and subsequent turns"), so the session
+ * effort, a speed tier, an approval policy and a sandbox "for this turn and subsequent turns"), so the session
  * is not started again: starting it again ends the turn under way with nothing to say so. Null
  * when the change goes back to Codex's own default (a turn cannot ask for that), which only a
- * new start gives. An empty object: nothing Codex takes changed.
+ * new start gives; a speed is the exception: a null tier is standard speed, as for a model with no
+ * Fast tier chosen in place of one with it. An empty object: nothing Codex takes changed.
  */
 export function codexTurnOverrides(before: LaunchOptions | undefined, after: LaunchOptions | undefined): Record<string, unknown> | null {
   const a = before ?? {}
@@ -602,6 +640,9 @@ export function codexTurnOverrides(before: LaunchOptions | undefined, after: Lau
   if ((a.effort ?? '') !== (b.effort ?? '')) {
     if (!b.effort) return null
     out.effort = b.effort
+  }
+  if ((a.speed ?? '') !== (b.speed ?? '')) {
+    out.serviceTier = b.speed || null
   }
   if ((a.permission ?? '') !== (b.permission ?? '')) {
     const preset = b.permission ? PRESETS[b.permission] : undefined
@@ -637,6 +678,7 @@ export function cleanCodexTurnOverrides(raw: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   if (typeof r.model === 'string' && r.model) out.model = r.model
   if (typeof r.effort === 'string' && /^[a-z]{1,20}$/.test(r.effort)) out.effort = r.effort
+  if (r.serviceTier === null || (typeof r.serviceTier === 'string' && /^[a-z]{1,20}$/.test(r.serviceTier))) out.serviceTier = r.serviceTier
   if (typeof r.approvalPolicy === 'string' && Object.values(PRESETS).some((p) => p.approvalPolicy === r.approvalPolicy)) out.approvalPolicy = r.approvalPolicy
   if (r.approvalsReviewer === 'user') out.approvalsReviewer = r.approvalsReviewer
   const sandbox = (r.sandboxPolicy as { type?: unknown } | undefined)?.type

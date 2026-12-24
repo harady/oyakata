@@ -14,7 +14,8 @@ import { stopAllCodexWatches } from './codexSessions'
 import type { DraftAttachments } from './draftAttachments'
 import { stopArchiveCommands } from './archiveCommand'
 import { endPseudoconsoles, stopHiddenRuns } from './hiddenRun'
-import { appState } from './appState'
+import { appState, savedSettings } from './appState'
+import { continuesAfterRestart } from '@oyakata/core'
 import { processHasChild, runningBeyondHooks } from './quitBusy'
 import { stopKeepAwake } from './keepAwake'
 import { allPagesWithDrafts } from './pageLeaving'
@@ -25,6 +26,7 @@ import { holdQuit, quitHeld } from './quitHold'
 import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
+import { stopReconnecting } from './machineBack'
 import { leaveSessionHost, sessionHostRunning, stopMachineHostsAndWait, stopSessionHostAndWait } from './sessionHost'
 import { keepMailForNextStart } from './sessionMail'
 import { stopBotWakes } from './botWakes'
@@ -35,6 +37,7 @@ import { saveTerminalHistoryNow } from './terminalHistory'
 import { stopTray } from './tray'
 import { stopUpdater } from './updater'
 import { showWindow } from './windowManager'
+import { closeSideChats } from './sideChats'
 
 /**
  * Quitting stops every agent. When one is working (as its hooks say), the page asks once
@@ -165,7 +168,7 @@ function askHere(): void {
   if (!n) return quitNow()
   if (quitState.asked) return
   quitState.asked = true
-  const message = running.length
+  const message = running.length || !continuesAfterRestart(savedSettings())
     ? say(
       n === 1 ? '1 session is working or running a command. Quit anyway? It stops now.' : `${n} sessions are working or running a command. Quit anyway? They stop now.`,
       `${n} 件のセッションで、作業かコマンドが動いています。それでも終了しますか？いったん止まります。`,
@@ -336,6 +339,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     stopPullRequestWatches()
     // A bot looking around stops, and what it would suggest is dropped.
     stopLookArounds()
+    closeSideChats()
     stopMemoryTidies()
     // A write of the state still on its way finishes first, so the one made as the app quits is
     // the last (an earlier one put in place after it would undo what came since). What is not
@@ -379,6 +383,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // Windows shutting down is not held up for them.
     if (!quitState.farHostsStopped && !hostState.farHostsStay) {
       quitState.farHostsStopped = true
+      stopReconnecting()
       return waitFor(stopMachineHostsAndWait(quitState.sessionEnds ? 0 : FAR_HOST_END_WAIT_MS))
     }
     // The session host ends first: an update installed on quitting must not find the app's

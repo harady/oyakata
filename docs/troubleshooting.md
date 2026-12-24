@@ -1,6 +1,6 @@
 # Troubleshooting
 
-What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux).
+What to do when Oyakata or an agent in it does not start, sign in, connect or update. What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux).
 
 ## Windows stops the installer
 
@@ -94,9 +94,29 @@ Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata 
 
 Oyakata stops fetching submodules a minute after it began making the worktree, checkout included, so in a very large repository some may be left empty. To fetch them yourself, run `git submodule update --init --recursive` in the worktree's folder. On somebody else's branch, look at `.gitmodules` first: the command also fetches submodules the branch adds, from the addresses it names.
 
+## Git says a worktree is "not a valid repository"
+
+Up to version 0.3.3, deleting one worktree in Oyakata also made git forget worktrees whose folder was not there at that moment: on a drive or a network folder that was not connected, or in a repository that had been moved. Git then says `gitfile does not point to a valid repository` in them, and `git worktree repair` does not help. The files, those not committed too, and the branch are still there. To have git know the folder again, with the files left as they are:
+
+1. In the repository, run `git worktree add --no-checkout ../back <branch>`, with the branch the worktree was on.
+2. Replace the file `.git` in the worktree's folder with the file `.git` in `../back` (on Windows, both are hidden files). Delete the folder `back`.
+3. In the repository, run `git worktree repair <path of the worktree>`.
+4. In the worktree, run `git reset`. `git status` then shows what you had changed.
+
+Two things do not come back this way:
+
+- What was staged is not staged any more. If a file was changed again after you staged it, only the later text is in the folder.
+- Commits made on no branch (a detached HEAD). `git fsck --lost-found` in the repository lists them as dangling commits, and `git branch <new name> <commit>` keeps one. Do this soon: git deletes such commits when it cleans up, usually after two weeks.
+
 ## On Windows, a folder on the network does not work fully
 
 A session can start in a folder whose path starts with `\\`, such as one on a network share, but this is not tested, and Oyakata does not read such paths itself: it shows neither the folder's changes nor its worktrees. For those, connect the share to a drive letter (**Map network drive** in File Explorer) and choose the folder there, such as `Y:\project`; it is slower than a local disk, and a drive that is disconnected shows as a missing folder until it is back. A folder inside WSL is another matter: see [Using Oyakata with WSL](wsl.md).
+
+## On a Mac, a window offers to install the command line developer tools
+
+macOS opens it when a program runs `git` and Git is not installed. Oyakata does not run `git` on such a Mac. Codex runs `git` itself, with or without Oyakata, so the window can still open when you use Codex in a Git repository.
+
+Install Git, with the button in that window or any other installer, and the window no longer opens. If **Changes** still says that Git was not found, quit Oyakata completely and open it again.
 
 ## On Linux, the app does not start or shows boxes for Japanese
 
@@ -115,11 +135,35 @@ Over a long use, the data folder holds mostly what the app keeps down by itself:
 
 Your conversations and drafts are never removed to make room.
 
+## Notifications do not arrive
+
+On Windows and macOS, a line at the top of the window tells you the first time the computer refuses to show that an agent needs you. It is shown only once, so later on, try it yourself.
+
+Open **Settings → General → Notifications** and select **Send a test notification**. If a line says that the computer did not show it, or nothing appears:
+
+- **Windows:** open **Settings → System → Notifications**. Turn on **Notifications**, and **Oyakata** in the list of apps. While **Do not disturb** is on, notifications wait in the notification center, and Oyakata is not told of it.
+- **macOS:** open **System Settings → Notifications → Oyakata** and turn on **Allow notifications**. A **Focus** holds them back without telling Oyakata; you can allow Oyakata in the settings of that Focus.
+- **Linux:** notifications need libnotify and a notification service, which most desktops have. Look at the notification settings of your desktop too: Oyakata is not told when it holds one back.
+- In Oyakata, check that **when an agent needs you** is set to **System notification**, and that the project is not muted (right-click its heading).
+
+Whether or not they arrive, a session that needs you turns bold, shows in **Your turn** and is counted on the taskbar button or the Dock. [Your phone](phone.md) can be told too.
+
 ## An update does not arrive
 
 1. Open **Settings → General → Updates** and select **Check for updates**. The line beside the version says what happened.
 2. **Could not reach the update server.** means the computer could not connect to GitHub: check the network, then try again.
 3. If it keeps failing, download the latest installer from [Releases](https://github.com/harady/oyakata/releases/latest) and run it over the installed app. Your sessions and settings are kept.
+
+## On a Mac, Restart opens the version from before, or nothing
+
+In 0.3.2 and earlier, this can happen when **Restart** is pressed within a few seconds of another check for updates. The update is not lost.
+
+- **The version from before opens:** wait until **Update … ready · Restart** is there again and press it once more.
+- **Nothing opens:** open Oyakata yourself. The update is in.
+
+Your sessions keep running either way.
+
+If the update still does not go in, let your agents finish what they are doing, quit Oyakata and open it again. Quitting ends the sessions that run.
 
 ## Prepare a problem report
 
