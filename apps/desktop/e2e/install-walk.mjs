@@ -144,7 +144,7 @@ await visit('install', async (t) => {
         log(`  with ${line}: NOTE`, await t.note())
       }
     }
-    await t.setCommand(file)
+    await t.setCommand(windows ? `"${file}"` : file)
     await t.open()
     log('NOTE with the command set:', await t.note())
     check('it is found with the command set', !/not installed/.test(await t.note()))
@@ -186,7 +186,7 @@ await visit('opened-again', async (t) => {
   await wait(10000)
   const said = await t.terminal()
   log('TERMINAL:\n' + said.slice(0, 900))
-  check('it starts in a terminal', /Claude Code|Codex/i.test(said) && !/not recognized|not found/i.test(said))
+  check('it starts in a terminal', /Claude Code|Codex|Trust this folder/i.test(said) && !/not recognized|not found/i.test(said))
   await t.shot('terminal')
 })
 models.close()
