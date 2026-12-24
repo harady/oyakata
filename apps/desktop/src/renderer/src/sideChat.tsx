@@ -22,6 +22,7 @@ function Asked({ quote, text }: SideAsked) {
 
 function problemWords(problem: SideProblem, session: Session): string {
   if (problem === 'not-ready') return t(session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
+  if (problem === 'too-long') return t('A side question can have up to 8,000 characters, with its quote. Shorten it, then ask again.')
   if (problem === 'untrusted') return t('This folder is not trusted yet. Start a chat in it and trust it first.')
   if (problem === 'apart') return t('Not connected to {machine}. Open or restart a session there to connect.', { machine: parsePlace(session.cwd)?.machine?.name ?? '' })
   return t(problem === 'stopped' ? 'The side chat stopped.' : 'Could not answer in side chat.')
@@ -37,12 +38,13 @@ export function SideChat({ session, frame, onClose }: { session: Session; frame?
   const opened = chat?.opened
   useEffect(() => box.current?.focus(), [opened, session.id])
   const { exchanges = [], asking, problem, text = '', quoted = '' } = chat ?? {}
-  // What was last asked or answered is in view, from its question on.
+  // What was last asked or answered is in view, from its question on; why nothing was asked, under them, when it is said.
   useLayoutEffect(() => {
     const el = list.current
     const last = el?.querySelector<HTMLElement>(':scope > .side-exchange:last-of-type')
-    if (el && last) el.scrollTop = last.offsetTop - el.offsetTop
-  }, [exchanges.length, !!asking, session.id])
+    if (el && problem) el.scrollTop = el.scrollHeight
+    else if (el && last) el.scrollTop = last.offsetTop - el.offsetTop
+  }, [exchanges.length, !!asking, problem, session.id])
   if (!chat) return null
   const type = (typed: { text?: string; quoted?: string }) => {
     typeInSideChat(session.id, typed)
