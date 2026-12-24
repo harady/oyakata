@@ -198,7 +198,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     // Bold in the sidebar, but starting a session for an agent is not a reply to the person.
     window.oyakata.setUnread(session.id, true, true)
     if (request.worktree === 'new' && worktree) setUpWorktree(stateRef, update, session.id, worktree, request.cwd ?? caller.cwd)
-    terminals.startHidden(session)
+    terminals.startHidden(session, request.replacedSeen)
     if (request.message) terminals.sendWhenReady(session.id, request.message, undefined, { vendor, attachments: [], source: 'session-new' })
     // Seen at once in the window (an unread tab and row); from elsewhere, said by the computer too.
     if (!document.hasFocus() && !projectMuted(latest.settings, session, window.oyakata.platform, knownPlace)) {

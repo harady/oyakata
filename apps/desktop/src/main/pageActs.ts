@@ -51,14 +51,15 @@ export function phoneAct(sessionId: string, act: MobileAct | SessionMailAct | Se
  * usual time: not done (it is taken back, never to be done later). Taken, not answered within
  * `ms`: 'unsure'. Its page gone first: the same, at once.
  */
-export function actInWindow(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, ms: number, notTyped?: (why: MailNotNow) => void): Promise<boolean | 'unsure'> {
+export function actInWindow(sessionId: string, act: MobileAct | SessionMailAct | SessionCommandAct, ms: number, notTyped?: (why: MailNotNow) => void, still?: () => boolean): Promise<boolean | 'unsure'> {
+  if (still && !still()) return Promise.resolve(false)
   const w = windowForPhone(sessionId)
   if (!w) return Promise.resolve(false)
   // A window not shown (closed to its icon, or made for this) is not folded while it does it, and
   // folds a while after.
   const unseen = !w.win.isVisible()
   if (unseen) stopFolding()
-  const asked = phoneActs.ask(w.pageId, sessionId, act, ms).then(({ ok, why }) => {
+  const asked = phoneActs.ask(w.pageId, sessionId, act, ms, still).then(({ ok, why }) => {
     if (ok === false && why) notTyped?.(why)
     if (unseen && !w.win.isDestroyed() && !w.win.isVisible() && !phoneActs.size) foldLater()
     return ok
@@ -69,13 +70,13 @@ export function actInWindow(sessionId: string, act: MobileAct | SessionMailAct |
 
 // Scheduled tasks' runs, started by a window's page (see scheduledTasks.ts): queued for it to take
 // (scheduled:starts), as a phone's acts are, with what to call once it has started the session.
-export const scheduledQueue = new Map<number, ({ n: number; task: ScheduledTask; item?: number } | { n: number; bot: BotWorkStart })[]>()
+export const scheduledQueue = new Map<number, ({ n: number; task: ScheduledTask; item?: number; replacedSeen?: number } | { n: number; bot: BotWorkStart })[]>()
 export const scheduledDone = new Map<number, (result: ScheduledStart) => void>()
 let scheduledStarts = 0
 
-/** Starts a scheduled task's run, through a window's page: one made again, unseen, if folded. `item`: the item its new session is linked to. */
-export function startScheduledRun(task: ScheduledTask, item?: number): Promise<ScheduledStart> {
-  return startInPage({ task, ...(item !== undefined ? { item } : {}) }, START_WAIT_MS)
+/** Starts a scheduled task's run, through a window's page: one made again, unseen, if folded. `item`: the item its new session is linked to; `replacedSeen`: see SpawnRequest. */
+export function startScheduledRun(task: ScheduledTask, also: { item?: number; replacedSeen?: number } = {}): Promise<ScheduledStart> {
+  return startInPage({ task, ...(also.item === undefined ? {} : { item: also.item }), ...(also.replacedSeen === undefined ? {} : { replacedSeen: also.replacedSeen }) }, START_WAIT_MS)
 }
 
 /** Gives a bot's work conversation what came in for it, through a window's page; answered once it went (or did not). */
@@ -83,7 +84,7 @@ export function startBotWork(bot: BotWorkStart): Promise<ScheduledStart> {
   return startInPage({ bot }, ANSWER_START_MS)
 }
 
-function startInPage(what: { task: ScheduledTask; item?: number } | { bot: BotWorkStart }, ms: number): Promise<ScheduledStart> {
+function startInPage(what: { task: ScheduledTask; item?: number; replacedSeen?: number } | { bot: BotWorkStart }, ms: number): Promise<ScheduledStart> {
   const w = windowForPhone('')
   if (!w) return Promise.resolve({ ok: false, error: 'The app has no window to start it from yet' })
   const unseen = !w.win.isVisible()

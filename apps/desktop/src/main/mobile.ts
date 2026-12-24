@@ -15,7 +15,7 @@ import type { PhoneCommitResult } from './phoneCommit'
 import type { PhonePullAnswer } from './phonePull'
 import type { PullRequestReviewSent } from '../shared/api'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, relative } from 'node:path'
 import {
@@ -108,7 +108,7 @@ export interface MobileHooks {
   chatDetail(sessionId: string, conversation: string, toolIds: string[]): Promise<ChatEntry[]>
   unwatchChat(key: string): void
   /** Does in a session's terminal what the phone asked (see MobileAct); whether it was done, or 'unsure'. */
-  act(sessionId: string, act: MobileAct): Promise<boolean | 'unsure'>
+  act(sessionId: string, act: MobileAct, stillPaired: () => boolean): Promise<boolean | 'unsure'>
   /** Whether the session waits for the person (a permission, a question, its folder's trust). */
   asksPerson(sessionId: string): boolean
   /** Takes a finished turn off "Your turn", as Mark as read does on the computer; false when it is not the one the phone saw (`since`). */
@@ -126,7 +126,7 @@ export interface MobileHooks {
   startOptions(vendor: string, folder: string): Promise<MobileStartOptions | null>
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
   /** `machine`: the one `error` speaks of, as {machine}. */
-  startSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }>
+  startSession(start: MobileStart, stillPaired: () => boolean): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }>
   pendingApprovals(): ApprovalRequest[]
   answerApproval(id: string, answer: ApprovalAnswer): boolean
   /**
@@ -348,7 +348,7 @@ function tailscale(args: string[], timeout = 8000): Promise<{ ok: boolean; out: 
  * A test run's Tailscale (see initMobile): what it says it has, and whether it serves the page.
  * The real one is then never asked, nor changed.
  */
-let testTailscale: { state: TailscaleState; serving: boolean } | null = null
+let testTailscale: { state: TailscaleState; serving: boolean; serveMs: number } | null = null
 
 /** The person this computer belongs to and its name, as Tailscale has them (looked up again now and then). */
 let owner: { login: string | null; host: string | null; at: number } = { login: null, host: null, at: 0 }
@@ -395,14 +395,21 @@ export async function tailscaleState(): Promise<TailscaleState> {
   }
 }
 
-/** The HTTPS port Tailscale serves this app's page on, or null. */
-async function servedPort(): Promise<number | null> {
+/** The HTTPS port Tailscale serves this app's page on (the page at `port`), or null. */
+async function servedPort(port = listening.port): Promise<number | null> {
   const r = await tailscale(['serve', 'status', '--json'])
-  if (!r.ok) return null
+  return r.ok ? servedPortIn(r.out, port) : null
+}
+
+/**
+ * In what `tailscale serve status --json` says, the HTTPS port that serves the page at `port`, or
+ * null: only a serve that goes to this app's page, never one the person set up for something else.
+ */
+export function servedPortIn(status: string, port: number): number | null {
   try {
-    const web = (JSON.parse(r.out) as { Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> }).Web ?? {}
+    const web = (JSON.parse(status) as { Web?: Record<string, { Handlers?: Record<string, { Proxy?: string }> }> }).Web ?? {}
     for (const [hostPort, config] of Object.entries(web)) {
-      if (Object.values(config.Handlers ?? {}).some((h) => h.Proxy === target())) return Number(hostPort.split(':').pop())
+      if (Object.values(config.Handlers ?? {}).some((h) => h.Proxy === `http://127.0.0.1:${port}`)) return Number(hostPort.split(':').pop())
     }
   } catch {
     // Not one Tailscale wrote: nothing served.
@@ -428,22 +435,100 @@ const target = () => `http://127.0.0.1:${listening.port}`
 /** Serves the page through Tailscale (in the user's tailnet only, never to the internet), or stops. */
 export async function tailscaleServe(on: boolean): Promise<{ ok: boolean; error?: string }> {
   if (!listening.port) return { ok: false, error: 'The phone page is not open.' }
+  const act = ++serveActs
+  if (!on) lastOff = act
   if (testTailscale) {
-    testTailscale.serving = on
-    return { ok: true }
+    if (!on) {
+      keepServing(false)
+      testTailscale.serving = false
+      return { ok: true }
+    }
+    if (testTailscale.serveMs) await new Promise((done) => setTimeout(done, testTailscale!.serveMs))
+    if (!testTailscale) return { ok: true }
+    testTailscale.serving = true
+    return servedThen(act, async () => void (testTailscale && (testTailscale.serving = false)))
   }
   const current = await servedPort()
   if (!on) {
+    keepServing(false)
     if (current === null) return { ok: true }
     const r = await tailscale(['serve', `--https=${current}`, 'off'], 15_000)
     return r.ok ? { ok: true } : { ok: false, error: r.err.trim() }
   }
-  if (current !== null) return { ok: true }
+  if (current !== null) {
+    keepServing(true)
+    return { ok: true }
+  }
   const taken = await takenPorts()
   const port = [443, 8443, 10443].find((p) => !taken.has(p))
   if (!port) return { ok: false, error: 'Tailscale already serves other things on its HTTPS ports.' }
   const r = await tailscale(['serve', '--bg', `--https=${port}`, target()], 30_000)
-  return r.ok ? { ok: true } : { ok: false, error: r.err.trim() || 'tailscale serve failed.' }
+  if (!r.ok) return { ok: false, error: r.err.trim() || 'tailscale serve failed.' }
+  return servedThen(act, async () => void (await tailscale(['serve', `--https=${port}`, 'off'], UNSERVE_WAIT_MS)))
+}
+
+/** Counts what is asked of the serve, so one that ends late knows what was asked meanwhile. */
+let serveActs = 0
+let lastOff = 0
+
+/**
+ * A serve just made: kept, unless the page is closed by now (it closed, or the app began to quit) or the
+ * person turned it off meanwhile. Those saw nothing served yet to undo, so it is undone now. A page
+ * opened again meanwhile is served on the same port, by this serve or by its own: neither is undone.
+ */
+async function servedThen(act: number, undo: () => Promise<void>): Promise<{ ok: boolean }> {
+  const turnedOff = lastOff > act
+  if (turnedOff || !server) await undo().catch(() => {})
+  if (!turnedOff) keepServing(true)
+  return { ok: true }
+}
+
+/**
+ * Whether the person had the page served through Tailscale, kept from one run to the next: Tailscale
+ * keeps a serve until it is undone, and the app undoes it whenever the page is not open (see
+ * unserveMobile), then serves it again as the page opens.
+ */
+let servedFile = ''
+const servingWanted = () => servedFile !== '' && existsSync(servedFile)
+function keepServing(on: boolean): void {
+  if (!servedFile) return
+  try {
+    if (on) writeFileSync(servedFile, '{}\n')
+    else rmSync(servedFile, { force: true })
+  } catch {
+    // Then it is not served again by itself.
+  }
+}
+
+/** The port the page was last asked to open on: what Tailscale serves of it goes there. */
+let askedPort = 0
+const UNSERVE_WAIT_MS = 6_000
+
+/**
+ * Undoes what Tailscale serves of the page at `port`, as the page closes, the app quits or another
+ * program holds the port. The serve stays wanted, for the page to be served again once it opens. Null when there is nothing to undo; never longer than a few seconds.
+ */
+export function unserveMobile(port = askedPort): Promise<void> | null {
+  if (!port) return null
+  if (testTailscale) {
+    testTailscale.serving = false
+    return null
+  }
+  const undo = (async () => {
+    const served = await servedPort(port)
+    if (served !== null) await tailscale(['serve', `--https=${served}`, 'off'], UNSERVE_WAIT_MS)
+  })().catch(() => {})
+  return Promise.race([undo, new Promise<void>((done) => setTimeout(done, UNSERVE_WAIT_MS).unref())])
+}
+
+/** As the page opens: served again if it was; a serve of it that is there already counts as wanted. */
+async function serveAgain(): Promise<void> {
+  if (testTailscale) {
+    if (servingWanted()) await tailscaleServe(true)
+    return
+  }
+  if ((await servedPort()) !== null) return keepServing(true)
+  if (servingWanted()) await tailscaleServe(true)
 }
 
 // --- The server ------------------------------------------------------------------------------
@@ -470,7 +555,15 @@ function pageFile(url: string): string | null {
   return !inside.startsWith('..') && existsSync(full) ? full : null
 }
 
+/** The phone each answer goes to: a phone removed while its answer was made gets none of it. */
+const answerTo = new WeakMap<ServerResponse, Device>()
+
 function send(res: ServerResponse, status: number, body: unknown): void {
+  const phone = answerTo.get(res)
+  if (phone && !devices.includes(phone)) {
+    status = 401
+    body = NOT_PAIRED
+  }
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
   res.end(JSON.stringify(body))
 }
@@ -576,6 +669,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   const device = deviceOf(req.headers.authorization)
   if (!device) return send(res, 401, NOT_PAIRED)
+  answerTo.set(res, device)
+  // Asked again just before what it asked is done, after any wait: a phone removed meanwhile does nothing.
+  const stillPaired = () => devices.includes(device)
   if (!device.lastSeenAt || Date.now() - device.lastSeenAt > 60_000) {
     device.lastSeenAt = Date.now()
     saveDevices()
@@ -827,7 +923,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
         act = { kind: 'message', text: asked.text, attachments }
       }
       if (act.kind === 'message') messagesFrom.fromPhone(sessionId, device.id)
-      const done = await doAct(sessionId, act)
+      const done = await doAct(sessionId, act, stillPaired)
       // Sent: the photos are the message's now. Not sent, they are kept, so sending again is the same message.
       if (done === true && asked.kind === 'message') for (const photo of asked.photos ?? []) photos.delete(photo)
       return done
@@ -874,7 +970,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (req.method === 'POST' && url === '/api/new' && hooks) {
     const start = parseMobileStart(await bodyFrom(device, req, 256 * 1024))
     if (!start) return send(res, 400, { error: 'Not something a phone can start.' })
-    return send(res, 200, await hooks.startSession(start))
+    return send(res, 200, await hooks.startSession(start, stillPaired))
   }
   if (req.method === 'POST' && url === '/api/answer' && hooks) {
     const body = (await bodyFrom(device, req, 64 * 1024)) as { id?: unknown; answer?: unknown } | null
@@ -930,9 +1026,12 @@ export function initMobile(options: {
   hooks?: MobileHooks
   /** A test run: the Tailscale it has, in place of the real one. */
   testTailscale?: TailscaleState
+  /** With testTailscale: how long its serve takes. */
+  testServeMs?: number
 }): void {
-  testTailscale = options.testTailscale ? { state: options.testTailscale, serving: false } : null
+  testTailscale = options.testTailscale ? { state: options.testTailscale, serving: false, serveMs: options.testServeMs ?? 0 } : null
   devicesFile = join(options.userData, 'mobile-devices.json')
+  servedFile = join(options.userData, 'mobile-served.json')
   messagesOnce = new PhoneMessagesOnce()
   pushKeysFile = join(options.userData, 'mobile-push.json')
   pushKeys = null
@@ -951,6 +1050,7 @@ export function initMobile(options: {
 export function startMobile(port: number): Promise<MobileStatus> {
   if (server) return Promise.resolve(mobileStatus())
   const options = { port }
+  if (port) askedPort = port
   return new Promise((done) => {
     const s = createServer((req, res) => {
       cameTo.set(req, s)
@@ -964,12 +1064,15 @@ export function startMobile(port: number): Promise<MobileStatus> {
     s.on('error', (err: NodeJS.ErrnoException) => {
       server = null
       listening = { port: 0, error: err.code === 'EADDRINUSE' ? `Port ${options.port} is in use (another Oyakata?)` : err.message }
+      // What holds the port is not this app.
+      void unserveMobile(options.port)
       done(mobileStatus())
     })
     s.listen(options.port, '127.0.0.1', () => {
       server = s
       const address = s.address()
       listening = { port: typeof address === 'object' && address ? address.port : options.port, error: '' }
+      void serveAgain()
       done(mobileStatus())
     })
   })

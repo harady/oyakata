@@ -229,6 +229,7 @@ export const bots: Readonly<Record<string, string>> = {
   'Given to the bot': 'ボットに渡しました',
   'Given to the bot: {what}': 'ボットに渡しました：{what}',
   'The bot is not there any more': 'ボットはもうありません',
+  'Paused: its session may do more now than this task starts with': '一時停止しました：続けるセッションが、このスケジュールで始めるより多くのことをできる権限になっています',
   'The bot is gone': 'ボットはもうありません',
   'The app is still loading': 'アプリがまだ読み込み中でした',
   'It was not started in time': '時間内に開始できませんでした',
