@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { isHere, isPlaceIn, machineKey, parsePlace, placePlatform, placeText, usableMachineName, wslFolderOf } from './place.ts'
+import { isHere, isOverSsh, isPlaceIn, machineKey, parsePlace, placePlatform, placeText, usableMachineName, wslFolderOf } from './place.ts'
 import { isFolderIn } from './worktrees.ts'
 import { folderTrustedHere } from './settings.ts'
 import { usableProjectFolder } from './repositoryPreferences.ts'
@@ -40,6 +40,7 @@ test('a place on another machine: its kind, name and path, and back to the same 
   assert.deepEqual(parsePlace('ssh://box'), { machine: { kind: 'ssh', name: 'box' }, path: '/' })
   assert.equal(machineKey('wsl://Ubuntu/home'), 'wsl:Ubuntu')
   assert.equal(isHere('ssh://box/home'), false)
+  assert.deepEqual(['ssh://box/home', 'wsl://Ubuntu/home', '/home/me'].map(isOverSsh), [true, false, false])
 })
 
 test('a head not known, or a name that ssh or wsl.exe would read as something else, is not a place', () => {

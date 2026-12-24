@@ -9,6 +9,7 @@ import { streamInputUnderWay, streamTasks } from './claudeStreamSessions'
 import { codexServerIdle } from './codexAppServerSessions'
 import { folderTrusted, TRUST_FIRST } from './folderTrust'
 import { movingSessions, ptys, sendStatePatch, sessionFolders, starting, statuses, stops, unconfirmedCodex } from './mainContext'
+import { moveHere, planHere, type PlanHere } from './moveHere'
 import { moveThere, planThere, type PlanThere } from './moveToMachine'
 import { isLocalPath } from './pathChecks'
 import { mailNotStartedAgain, mailSessionStopped, mailStatusChanged } from './sessionMail'
@@ -28,7 +29,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     const plan = await planFor(session, target)
     if (!plan) return null
     // What only the move itself needs stays here.
-    const { there: _there, ...shown } = plan
+    const { there: _there, here: _here, ...shown } = plan
     return shown
   })
 
@@ -61,7 +62,8 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
   }
 
   /** How the move would go, and whether the session's agent waits there for the person to trust the folder. */
-  async function planFor(session: Session & { vendorSessionId: string }, target: string): Promise<PlanThere | null> {
+  async function planFor(session: Session & { vendorSessionId: string }, target: string): Promise<(PlanThere & PlanHere) | null> {
+    if (onMachine(session.cwd)) return isLocalPath(target) ? planBack(session, target) : null
     if (!isLocalPath(session.cwd)) return null
     if (onMachine(target)) {
       // A bot's folder is its own, and is here; and only Claude Code goes on from a file of its conversation.
@@ -76,6 +78,16 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     if (plan.elsewhere && (isBots(session) || isBots({ id: session.id, cwd: plan.to.cwd }))) return null
     const settings = savedSettings()
     return await folderTrusted(settings, session.vendor, plan.to.cwd, vendorEnv(settings, session.vendor, session.account)) ? plan : { ...plan, trust: plan.to.cwd }
+  }
+
+  /** How a chat that was moved to another machine would come back. One begun there stays there. */
+  async function planBack(session: Session & { vendorSessionId: string }, target: string): Promise<PlanHere | null> {
+    const isBots = botSessionTest(listBots(), process.platform)
+    if (!usesClaudeStream(session) || !(session.movedFrom || session.carried) || isBots(session) || isBots({ id: session.id, cwd: target })) return null
+    const plan = await planHere(session, target)
+    if (!plan || plan.blocked) return plan
+    const settings = savedSettings()
+    return await folderTrusted(settings, 'claude', plan.root, vendorEnv(settings, 'claude')) ? plan : { ...plan, trust: plan.root }
   }
 
   /**
@@ -97,7 +109,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     const before = [...Object.keys(set), ...unset].map((name) => ({ name, value: saved?.[name] }))
     const patch: StatePatch = { sessions: { change: [{ id, set, unset }] } }
     keepState(applyStatePatch(appState(), patch))
-    if (!(await saveState())) {
+    if (!(await saveState().catch(() => false))) {
       keepState(applyStatePatch(appState(), { sessions: { change: [{
         id,
         set: Object.fromEntries(before.flatMap(({ name, value }) => (value === undefined ? [] : [[name, value]]))),
@@ -135,7 +147,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     const first = await changed()
     if (!first) return { ok: false, error: 'The worktrees changed. Review them again before moving.' }
     if (first.trust && first.trust !== trusted) return { ok: false, error: TRUST_FIRST }
-    if (await claudeInOwnWorktree(original.vendorSessionId)) return { ok: false, error: 'Claude is in a worktree it entered by itself. Ask it to leave that worktree, then try again.' }
+    if (first.here ? first.here.entered : await claudeInOwnWorktree(original.vendorSessionId)) return { ok: false, error: 'Claude is in a worktree it entered by itself. Ask it to leave that worktree, then try again.' }
     if (claudeBusy(id)) return { ok: false, error: CLAUDE_BUSY }
     const running = ptys.has(id)
     if (!(await stopSession(id, running))) {
@@ -145,8 +157,9 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     // Looked at again with nothing running there: a last change stays with the folder it was made in.
     const plan = await changed()
     const restart = running ? { restart: true as const } : {}
-    if (plan?.there) {
-      const moved = await moveThere(original, plan, plan.there, (set, unset) => keep(id, set, unset))
+    if (plan?.there || plan?.here) {
+      const kept = (set: Record<string, unknown>, unset: string[]) => keep(id, set, unset)
+      const moved = plan.there ? await moveThere(original, plan, plan.there, kept) : await moveHere(original, plan, plan.here!, kept)
       // It starts there at once: that it can is best seen now.
       return moved.ok ? { ...moved, restart: true } : { ...moved, ...restart }
     }

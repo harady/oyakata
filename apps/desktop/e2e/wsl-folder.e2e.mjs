@@ -53,7 +53,7 @@ if (distribution) {
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [],
+  sessions: [{ id: 's_gone', vendor: 'shell', cwd: join(userData, 'gone'), title: 'Gone', createdAt: 1 }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
   activeWorkbenchId: 'wb_main',
 }))
@@ -94,9 +94,10 @@ try {
   }
   const asWindows = (name, path, host = 'wsl.localhost') => `\\\\${host}\\${name}${path.replaceAll('/', '\\')}`
 
+  const first = await chosen()
   await choose(asWindows('No-Such-Linux', '/home/me'))
   check('a distribution that is not there is refused, with why', await until(async () => /no WSL 2 distribution named No-Such-Linux/.test(await card.getByRole('alert').innerText())), await card.innerText())
-  check('and nothing is chosen', (await chosen()) === '', await chosen())
+  check('and nothing else is chosen', (await chosen()) === first, await chosen())
 
   const idle = distribution && process.env.CI ? distribution : stopped()[0]
   if (idle) {
@@ -134,6 +135,26 @@ try {
     await panel.getByRole('button', { name: 'Connect', exact: true }).click()
     check('and where a machine is given', await until(async () => (await chosen()) === place, 60_000), await chosen())
   }
+
+  // Where only a folder of this computer can be, it is refused with why; its distribution is not even looked for.
+  const refused = async (what, pick, said) => {
+    await app.evaluate(({ dialog }, at) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [at] }) }, asWindows(idle ?? 'No-Such-Linux', folder))
+    await pick()
+    check(`${what} does not take one in WSL, and says so`, await until(async () => (await said.innerText()).includes('A folder in WSL cannot be used here.')), await said.innerText().catch(() => 'nothing said'))
+  }
+  const before = stopped().join()
+  await page.locator('.s-title', { hasText: 'Gone' }).first().click()
+  const gone = page.locator('.pane-gone')
+  await refused('a session whose folder is gone', () => gone.getByRole('button', { name: 'Choose the folder…' }).click(), gone.getByRole('alert'))
+  check('which keeps its folder', (await gone.innerText()).includes(join(userData, 'gone')))
+  await page.getByRole('button', { name: 'New bot' }).first().click()
+  const bot = page.locator('dialog[open]')
+  await refused('a bot', () => bot.getByRole('button', { name: 'Add folder…' }).click(), bot.getByRole('alert'))
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Scheduled', exact: true }).first().click()
+  await page.getByRole('button', { name: 'New task' }).first().click()
+  await refused('a scheduled task', () => page.getByRole('button', { name: 'Other folder…' }).click(), page.locator('.scheduled-problem'))
+  check('and nothing was started for them', stopped().join() === before, `${before} | ${stopped().join()}`)
 } finally {
   await closeApp(app)
   if (made) wsl('-d', distribution, '--exec', 'rm', '-r', made)

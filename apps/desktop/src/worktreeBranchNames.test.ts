@@ -55,3 +55,10 @@ test('one that is no branch is refused, and nothing is made from another', async
   }
   assert.equal(git(root, 'worktree', 'list'), before)
 })
+
+test('a name typed that is in use only as a branch is refused with another to be chosen: trying again would not help', async () => {
+  const made = await make({ name: 'typed-once' })
+  assert.ok(made.ok, JSON.stringify(made))
+  git(root, 'worktree', 'remove', '--force', made.path)
+  assert.deepEqual(await make({ name: 'typed-once' }), { ok: false, error: 'The name typed-once is taken. Please choose another.' })
+})

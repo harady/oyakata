@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import { isClosed, ITEM_LIMITS, sortItems, type Bot, type Item, type ItemOwner, type Session } from '@oyakata/core'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { useItems } from './items'
 import { itemLogLines } from './ownWords'
 import { ItemAnswer } from './itemAnswer'
@@ -37,7 +37,7 @@ function useBots(): Bot[] {
 /** A time: only the time of day when it is today. */
 function timeText(at: number): string {
   const when = new Date(at)
-  return when.toDateString() === new Date().toDateString() ? when.toLocaleTimeString() : when.toLocaleString()
+  return when.toDateString() === new Date().toDateString() ? when.toLocaleTimeString(dateLocale()) : when.toLocaleString(dateLocale())
 }
 
 /** Which of the two was last shown; kept for the page shown again. */

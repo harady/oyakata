@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, isFolderIn, isHere, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted, projectFolder } from '@oyakata/core'
+import { newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, SPLIT_PANES_MAX, isFolderIn, isHere, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted, projectFolder } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
 import { knownPlace } from '../sameProjects'
 import { startProblem } from '../missingAgent'
@@ -10,7 +10,7 @@ import { noteEmptySubmodules, noteOlderBase, noteUntrusted } from '../worktreeSe
 import { makeWorktree, whyNotMade, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 
-export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>) {
+export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>, openFolder: RefObject<(folder: string, callerId: string) => CliReply>) {
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>
@@ -28,6 +28,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
           const reply = listFileTabs(current, sessionId, request.json, (path) => EditorDocument.find(path)?.dirty ?? false)
           return window.oyakata.answerCli(id, reply)
         }
+        if (request.kind === 'open' && request.folder) return window.oyakata.answerCli(id, openFolder.current(request.file, sessionId))
         if (request.kind === 'open') {
           const { reply } = addFileTab(current, sessionId, request.file)
           if (reply.ok) update((s) => addFileTab(s, sessionId, request.file).state)
@@ -139,7 +140,10 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     let untrusted: string[] | undefined
     if (request.worktree === 'new') {
       const settings = stateRef.current?.settings
-      const made = await makeWorktree(settings, cwd, { vendor, view: newSessionView(settings, vendor, request.view) })
+      const made = await makeWorktree(settings, cwd, { vendor, view: newSessionView(settings, vendor, request.view) }, {
+        ...(request.worktreeName ? { name: request.worktreeName } : {}),
+        ...(request.worktreeFrom ? { from: request.worktreeFrom } : {}),
+      })
       if (!made.ok) return { ok: false, message: `oyakata: the worktree could not be made: ${whyNotMade(made)}` }
       worktree = worktreeMade(made)
       cwd = made.cwd
@@ -185,8 +189,8 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const launch = vendor === 'shell' ? undefined : { ...finalOptions.launch, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
     const view = newSessionView(latest.settings, vendor, request.view)
     // A bot's work goes beside its conversation, in its workbench's other pane.
-    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view, apart: botConversations.current?.has(callerId) === true }
-    const { session } = addStartedSession(stateRef.current ?? current, callerId, input)
+    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view, apart: botConversations.current?.has(callerId) === true, split: request.split }
+    const { session, shown } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
     noteEmptySubmodules(session.id, emptySubmodules)
@@ -206,9 +210,10 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const model = request.model && (findModel(list?.models ?? [], request.model)?.label ?? request.model)
     const how = [vendorById(vendor).label, model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
+    const place = !request.split || shown === 'pane' ? (request.split ? '; it is in a pane beside this session' : '') : shown === 'tab' ? `; it is a tab: the workbench has ${SPLIT_PANES_MAX} panes already` : '; it is in no pane: this session is on no workbench'
     const older = olderBase ? `; ${olderBase} could not be fetched, so the worktree starts from the copy fetched earlier` : ''
     const empty = emptySubmodules?.length ? `; submodules left empty: ${emptySubmodules.map((s) => `${s.path} (${s.reason})`).join(', ')}` : ''
     const without = untrusted ? `; no worktree in ${untrusted.join(', ')}, which the person has not trusted yet: what was added from there is worked on where it is` : ''
-    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${empty}${without}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
+    return { ok: true, message: `Started "${session.title}" (${how}) in ${cwd}${where}${older}${empty}${without}${place}${finalPermission.note ? `; ${finalPermission.note}` : ''}${reports}`, started: session.id }
   }
 }

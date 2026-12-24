@@ -46,10 +46,12 @@ export async function diagnosticFiles(from: DiagnosticSources): Promise<ZipEntry
   const state = parseState(from.state)
   const sessions = state?.sessions ?? []
   const workbenches = state?.workbenches ?? []
+  // Conversations kept for the history: nothing of them goes in, and a log may still name one.
+  const elsewhere = state?.farConversations ?? []
   const hide = makeRedactor({
-    sessions: sessions.map((s) => s.title),
+    sessions: [...sessions, ...elsewhere].map((s) => s.title),
     workbenches: workbenches.map((w) => w.name),
-    folders: sessions.map((s) => s.cwd),
+    folders: [...sessions, ...elsewhere].map((s) => s.cwd),
     user: userInfo().username,
     places: [app.getPath('userData'), homedir()],
   })

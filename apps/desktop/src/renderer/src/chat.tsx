@@ -10,6 +10,7 @@ import {
   usesCodexAppServer,
   shownConversation,
   type ShownCache,
+  isOverSsh,
   formatChatQuote,
   filesChangedSince,
   latestTodos,
@@ -41,7 +42,7 @@ import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolsStopped, UndoClear, type RewindRequest } from './chatContexts'
+import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolsStopped, UndoClear, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -55,6 +56,7 @@ import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
 import { blockKey, useChatWindow } from './chatWindow'
 import { keepSentCards, restoredSentCards } from './sentCards'
+import { connectionEnded, markPassed, nextDue, settleDue } from './sentSettling'
 
 // App imports the type from here.
 export type { RewindRequest }
@@ -95,6 +97,8 @@ function focusOnceEnabled(box: HTMLTextAreaElement): void {
 export function ChatView(props: {
   session: Session
   agentMissing?: boolean
+  /** On a phone, which is not told the folder: whether the session runs on a machine reached over ssh. */
+  overSsh?: boolean
   conversationGone?: boolean
   onContinueInCopy?: () => void
   workbenchId?: string
@@ -189,9 +193,10 @@ export function ChatView(props: {
     const last = items.findLast((item) => item.kind === 'user' && !item.text.startsWith('[Oyakata:'))
     return last?.kind === 'user' ? last.text : ''
   }
+  const overSsh = props.overSsh ?? isOverSsh(session.cwd)
   useEffect(() => {
-    if (waiting.length !== sent.length) setSent(waiting)
-  }, [waiting, sent])
+    if (waiting.length !== sent.length) setSent(overSsh ? markPassed(sent, waiting, items, performance.now()) : waiting)
+  }, [waiting, sent, items, overSsh])
   // A /compact that has begun shows as a message of the person's, not as one waiting to be
   // taken: the conversation gets it only once the compaction is done.
   const compactionSince = useCompactionAskedSince(session.id)
@@ -222,12 +227,28 @@ export function ChatView(props: {
   const waitingCount = sent.filter((m) => !m.lost).length
   // A conversation with nothing in it yet is the agent's first start, which can take a while.
   const settleMs = items.length === 0 ? FIRST_SENT_SETTLE_MS : SENT_SETTLE_MS
+  const mayBeOnItsWay = status !== 'exited' && overSsh
   const queuedByStream = useStreamMessagesQueued(session.id)
   useEffect(() => {
     if (busy || firstWaiting || queuedByStream || !loaded || !waitingCount) return
-    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [{ ...m, lost: true }] : []))), settleMs)
+    const settle = (m: SentMessage): SentMessage => (mayBeOnItsWay && !m.gone ? { ...m, unsure: m.unsure ?? performance.now() } : { ...m, lost: true })
+    const timer = setTimeout(() => setSent((list) => list.flatMap((m) => (m.lost ? [m] : undelivered(m, latestItems.current) ? [settle(m)] : []))), settleMs)
     return () => clearTimeout(timer)
-  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount, settleMs])
+  }, [busy, firstWaiting, loaded, queuedByStream, waitingCount, settleMs, mayBeOnItsWay])
+  // Over ssh, one that may still have been on its way is settled later, by its own clock
+  // (sentSettling.ts). The one sent while the session was closed is on its way over the next connection.
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (wasOpen.current && status === 'exited' && overSsh) setSent(connectionEnded)
+    wasOpen.current = status !== 'exited'
+  }, [status, overSsh])
+  const idle = !busy && !firstWaiting && !queuedByStream
+  const due = nextDue(sent, idle)
+  useEffect(() => {
+    if (!loaded || due === null) return
+    const timer = setTimeout(() => setSent((list) => settleDue(list, latestItems.current, idle, Math.max(due, performance.now()))), Math.max(due - performance.now(), settleMs))
+    return () => clearTimeout(timer)
+  }, [due, idle, loaded, settleMs])
 
   // Files and images waiting in the message box, added by dropping them anywhere on the chat
   // or pasting them into the box.
@@ -418,6 +439,7 @@ export function ChatView(props: {
     <UndoClear.Provider value={session.clearedAt && !rewindBusy && props.onUndoClear ? props.onUndoClear : null}>
     <FollowLatest.Provider value={followLatest}>
     <ToolsStopped.Provider value={toolsStopped}>
+    <BackgroundTools.Provider value={session.vendor === 'claude' && chatOnly && !chatTerminal().remote && !toolsStopped ? session.id : null}>
     <SenderOpener.Provider value={props.openSessionNamed ?? NO_SENDER}>
     <ReplyTo.Provider value={replyTo}>
     <ChatFindTarget.Provider value={searchMatch?.itemId}>
@@ -523,6 +545,7 @@ export function ChatView(props: {
     </ChatFindTarget.Provider>
     </ReplyTo.Provider>
     </SenderOpener.Provider>
+    </BackgroundTools.Provider>
     </ToolsStopped.Provider>
     </FollowLatest.Provider>
     </UndoClear.Provider>

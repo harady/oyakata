@@ -6,11 +6,11 @@
 import { opendir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
-import { insidePath, isNetworkPath, sortEntries, type FolderEntry, type FolderListing, type ImageFile, type TextFile } from '@oyakata/core'
+import { insidePath, isNetworkPath, mayHoldSecrets, sortEntries, type FolderEntry, type FolderListing, type ImageFile, type OutsideText, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { IMAGE_PREVIEW_MAX, imagePreview, isImageData } from './imagePreview'
 import { LeadsElsewhere, realInside, realPlace } from './drivePath'
-import { isLocalPath } from './pathChecks'
+import { isLocalPath, sessionPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import type { FolderTextSearch } from '../shared/api'
 
@@ -182,6 +182,17 @@ export async function documentImage(document: unknown, ref: unknown): Promise<st
   return data === null ? null : 'data:image/' + type + ';base64,' + data.toString('base64')
 }
 
+/** A file's bytes as text (a byte order mark is left on it), or why it is none that is shown. */
+function textIn(data: Buffer): { text: string } | { error: 'binary' | 'encoding' } {
+  if (data.includes(0)) return { error: 'binary' }
+  // Text in another encoding (Shift-JIS, say) would be opened with replacement characters and saved back damaged.
+  try {
+    return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data) }
+  } catch {
+    return { error: 'encoding' }
+  }
+}
+
 /**
  * A session's file as text to edit, with its time on disk (to tell, when it is saved, whether it
  * was changed meanwhile) and whether it starts with a byte order mark (kept on saving). Not a
@@ -193,15 +204,9 @@ export async function readTextFile(path: unknown, fromFolder?: string): Promise<
   try {
     const found = await stat(real)
     if (found.size > TEXT_MAX) return { error: 'large' }
-    const data = await readFile(real)
-    if (data.includes(0)) return { error: 'binary' }
-    // Text in another encoding (Shift-JIS, say) would be opened with replacement characters and saved back damaged.
-    let text: string
-    try {
-      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data)
-    } catch {
-      return { error: 'encoding' }
-    }
+    const read = textIn(await readFile(real))
+    if ('error' in read) return read
+    const { text } = read
     return text.startsWith(BOM) ? { text: text.slice(1), mtimeMs: found.mtimeMs, bom: true } : { text, mtimeMs: found.mtimeMs }
   } catch {
     return { error: 'unreadable' }
@@ -238,6 +243,36 @@ export async function readOutsideImage(path: unknown): Promise<ImageFile> {
     if (found.size > IMAGE_PREVIEW_MAX) return { error: 'large' }
     const url = await imagePreview(real)
     return url && isImageData(url) ? { url } : { error: 'unreadable' }
+  } catch {
+    return { error: 'unreadable' }
+  }
+}
+
+/**
+ * One text file outside the sessions' folders, to read only, asked for by a press on its name in a
+ * chat (`cwd`: the folder that name is taken from) or in its tab. `known`: where it led when it was
+ * asked for; leading elsewhere now, it is not read. A file of this computer only, as for an image.
+ */
+export async function readOutsideText(path: unknown, cwd?: unknown, known?: unknown): Promise<OutsideText> {
+  const named = sessionPath(path, cwd)
+  if (!isLocalPath(named)) return { error: 'unreadable' }
+  const full = resolve(named)
+  try {
+    // Where a link leads is looked at before the file: another computer's is never read.
+    const real = await realPlace(full)
+    // A colon past the drive names another stream of the file.
+    if (isNetworkPath(real) || (process.platform === 'win32' && real.indexOf(':', 2) >= 0)) return { error: 'unreadable' }
+    if (typeof known === 'string' && real !== known) return { error: 'moved' }
+    if (mayHoldSecrets(full) || mayHoldSecrets(real)) return { error: 'hidden' }
+    const found = await stat(real)
+    if (!found.isFile()) return { error: 'unreadable' }
+    if (found.size > TEXT_MAX) return { error: 'large' }
+    // A log may grow while it is read: tried once more.
+    const data = await readBoundedFile(real, TEXT_MAX) ?? await readBoundedFile(real, TEXT_MAX)
+    if (!data) return { error: 'unreadable' }
+    if (await realPlace(full) !== real) return { error: 'moved' }
+    const read = textIn(data)
+    return 'error' in read ? read : { path: full, real, text: read.text.startsWith(BOM) ? read.text.slice(1) : read.text }
   } catch {
     return { error: 'unreadable' }
   }

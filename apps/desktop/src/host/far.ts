@@ -259,14 +259,14 @@ async function tidy(at: string, own: string[]): Promise<string[]> {
   return unused
 }
 
-/** How long a worker may take to finish what it is at once the app is gone. */
-const FINISH_MS = 5_000
+/** A worker told that the app is gone ends by itself (see folderServe.ts): this is for one that does not. */
+const FINISH_MS = 10 * 60_000
 
 /**
  * Runs a worker sent with this program, and passes on each line it is given and each message it
  * says. `started` gets the first line. Ends with the connection: its input ends when that is cut,
- * and writing to it fails. `finish`: the worker is told of that end, and has a moment to finish what it
- * is at.
+ * and writing to it fails. `finish`: the worker is told of that end, and ends itself once it has
+ * finished what it is at.
  */
 function runWorker(started: (line: string) => Worker, finish = false): Promise<void> {
   return new Promise((done, failed) => {

@@ -2,13 +2,14 @@ import { createHash } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { gitFailureLines } from '@oyakata/core'
-import { folderOk, gitIn, repoOf, type Repo } from './changes'
+import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
+import { commitStamp } from './phoneStamp'
 import { git, repositoryRoot, sameFolder, type GitResult } from './worktrees'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
-import type { ChangesPublishState, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import type { ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -176,6 +177,18 @@ async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push')
   return { kind: 'lease', head: head.oid, expected, replaced, revision: hash('lease', revision, expected) }
 }
 
+/** Every path of the files, a moved one's old one too. */
+const pathsOf = (files: CommitEverything['files']): string[] => [...new Set(files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
+
+/** All the changes of a checkout with nothing staged, or why they are not offered as one commit: only what the person can look through is. */
+async function everythingIn(repo: Repo, folder: unknown, revision: string): Promise<CommitEverything | 'conflict' | 'unlisted'> {
+  const { uncommitted, more, unread, untrusted } = await branchChanges(folder)
+  if (unread || untrusted || more || !uncommitted.length) return 'unlisted'
+  const files = uncommitted.map((f) => ({ path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}), ...(f.untracked || f.created ? { isNew: true as const } : {}) }))
+  if (await marksInFolder(repo, pathsOf(files))) return 'conflict'
+  return { files, revision: hash('everything', revision, await commitStamp(repo.top, uncommitted, false)) }
+}
+
 // A missing or unreadable origin is not enough. Another remote may already be in use.
 async function noRemotes(repo: Repo): Promise<boolean> {
   const listed = await gitIn(repo, ['remote'])
@@ -190,13 +203,17 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   const where = await positionOf(repo, head)
   // Whether anything is uncommitted is not told: no next step is offered from a guess.
   if (!where) return null
+  // A file that clashes (a stash put back does that with no merge going on) is among the staged ones to Git, which then refuses every commit.
+  const clashes = dialog === 'commit' && !occupied && !!index && / U\0/.test(index.fingerprint)
+  const everything = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length && where.dirty ? await everythingIn(repo, folder, revision) : undefined
   return {
     branch: head.branch,
     revision,
     staged: index?.files ?? [],
     noRemotes: !origin && await noRemotes(repo),
-    commitRevision: !occupied && index?.files.length ? hash(revision, index.fingerprint) : undefined,
-    history: dialog === 'commit' || (dialog === 'push' && where.ahead && where.behind)
+    commitRevision: !occupied && !clashes && index?.files.length ? hash(revision, index.fingerprint) : undefined,
+    ...(typeof everything === 'string' ? { notEverything: everything } : everything ? { everything } : {}),
+    history: (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind)
       ? await historyOf(repo, state, dialog) : undefined,
     origin: head.oid ? origin?.display : undefined,
     github: head.oid ? origin?.github : undefined,
@@ -254,6 +271,16 @@ export function commitStagedChanges(folder: unknown, revision: unknown, message:
     if (!state || state.occupied || !state.index?.files.length || hash(state.revision, state.index.fingerprint) !== revision) return stale()
     return commitIndex(repo, message, false)
   })
+}
+
+/** Commits every change as the person was shown them, with nothing staged then or now. */
+export async function commitAllChanges(folder: unknown, revision: unknown, message: unknown): Promise<PublishResult> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  const state = repo && await snapshot(repo)
+  if (!repo || !state || state.occupied || !state.index || state.index.files.length) return stale()
+  const now = await everythingIn(repo, folder, state.revision)
+  if (typeof now === 'string' || now.revision !== revision) return stale()
+  return commitEverything(folder, message, pathsOf(now.files))
 }
 
 /** Stages the given changed files (every path of them, a moved file's old one too) and commits them as one (the hooks run as they do for any commit). */

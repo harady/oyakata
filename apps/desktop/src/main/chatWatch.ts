@@ -16,7 +16,7 @@ import { carriedOn, machineName, machineOfConversation, onCarried, type Machine 
 import type { FarProgram } from './farParts'
 import type { ChatFound, ChatPart } from '../shared/api'
 import type { ChatOutline } from '../shared/chatOutline'
-import { readCodexInfo, type ChatVendor, type FromEnd } from './chatRead'
+import { readCodexInfo, setCarriedRecords, type ChatVendor, type FromEnd } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import type { TurnLines } from './chatGlimpse'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
@@ -150,9 +150,9 @@ class ChatReader {
     if (this.machine) {
       const program = startFarWorker(this.machine)
       this.link = program && farChatLink(program, this.machine, on)
-      const records = carriedOn(this.machine)
-      if (Object.keys(records).length) this.note({ kind: 'carried', records })
     } else this.link = hereLink(on)
+    const records = carriedOn(this.machine)
+    if (Object.keys(records).length) this.note({ kind: 'carried', records })
     // Whatever it was started for, what was being followed goes on in it from where it got to.
     if (this.link) this.followAll()
     return this.link
@@ -259,7 +259,9 @@ export function chatMachineReached(machine: Machine): void {
 
 onAccountHomes(() => here.note({ kind: 'homes', homes: accountHomes() }))
 onCarried(() => {
-  for (const reader of far.values()) reader.note({ kind: 'carried', records: carriedOn(reader.machine!) })
+  // This process looks for conversations of this computer too.
+  setCarriedRecords(carriedOn(null))
+  for (const reader of [here, ...far.values()]) reader.note({ kind: 'carried', records: carriedOn(reader.machine) })
 })
 // Only of a machine whose chats were read since the app started: an address names no other.
 setFetchFarImage((machine, address) => far.get(machine)?.ask<string | null>((id) => ({ kind: 'image', id, address }), null) ?? Promise.resolve(null))

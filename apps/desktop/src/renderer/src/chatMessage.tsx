@@ -8,7 +8,7 @@ import { isReplyLocked, subscribeQueueing } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
 import { ChatImage, LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { standIn } from './ownWords'
 import { SessionMailCard } from './sessionMailCard'
 import { agoText } from './usage'
@@ -259,7 +259,7 @@ function SentTime(props: { at: number }) {
   }, [])
   const when = new Date(props.at)
   return (
-    <time ref={ref} className="chat-sent-at" dateTime={when.toISOString()} title={when.toLocaleString()}>
+    <time ref={ref} className="chat-sent-at" dateTime={when.toISOString()} title={when.toLocaleString(dateLocale())}>
       {agoText(props.at, now)}
     </time>
   )
