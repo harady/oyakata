@@ -489,6 +489,8 @@ try {
     await until(async () => (await card.innerText()).includes('Not known yet whether it arrived'), 20_000)
     cut()
     check('once the connection is lost, it is offered to be sent again', await until(async () => (await card.innerText()).includes('Not delivered?') && await back.isVisible(), 20_000), await pane())
+    // Closed before that, the app could not end the agent there, and would take it up again as it runs.
+    check('and the chat is reconnected by itself', await until(async () => (await page.locator('.sidebar .status', { hasText: 'Reconnecting…' }).count()) === 0 && (await page.locator('.composer textarea').first().isEnabled()), 60_000), await pane())
   }
 
   await reopen()
