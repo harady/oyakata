@@ -34,15 +34,35 @@ async function writeGit(repo: Repo, args: string[], input?: string, timeout = 12
 }
 
 /**
- * A push may wait this long. Its hooks (a repository's tests) can take minutes, so it is not cut
- * off at the two minutes of other writes; the person can stop it (stopChangesPush).
+ * A push or a commit may wait this long. Its hooks (a repository's tests) can take minutes, so it is
+ * not cut off at the two minutes of other writes; the person can stop it (stopChangesPush).
  */
-const PUSH_MS = 30 * 60_000
-/** The push under way in each repository, by its Git folder: how to stop it, when it began, and the last line it wrote. */
+const LONG_WRITE_MS = 30 * 60_000
+/** Where nothing shows how long it runs nor stops it (the phone, a repository being created): as other writes. */
+const SHORT_WRITE_MS = 120_000
+/** The push or commit under way in each repository, by its Git folder: how to stop it, when it began, and the last line it wrote. */
 const pushes = new Map<string, { stop: () => void; began: number; last: string }>()
 const pushKey = (repo: Repo) => (process.platform === 'win32' ? repo.gitDir.toLowerCase() : repo.gitDir)
 
-/** Stops the push under way in a session's folder, with its hooks. False when none runs there. */
+/** A push or commit, followed (changesPushProgress) and stoppable (stopChangesPush) while it runs. */
+async function followedWrite(repo: Repo, args: string[], input: string | undefined, timeout: number, env?: Record<string, string>): Promise<GitResult> {
+  const key = pushKey(repo)
+  const write = { stop: () => {}, began: Date.now(), last: '' }
+  try {
+    return await writeGit(repo, args, input, timeout, {
+      started: (stop) => pushes.set(key, Object.assign(write, { stop })),
+      output: (text) => {
+        const line = text.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean).pop()
+        if (line) write.last = line.slice(0, 300)
+      },
+      ...(env ? { env } : {}),
+    })
+  } finally {
+    pushes.delete(key)
+  }
+}
+
+/** Stops the push or commit under way in a session's folder, with its hooks. False when none runs there. */
 export async function stopChangesPush(folder: unknown): Promise<boolean> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   const push = repo && pushes.get(pushKey(repo))
@@ -51,7 +71,7 @@ export async function stopChangesPush(folder: unknown): Promise<boolean> {
   return true
 }
 
-/** How long the push under way in a session's folder has run, and the last line it (or a hook of it) wrote. */
+/** How long the push or commit under way in a session's folder has run, and the last line it (or a hook of it) wrote. */
 export async function changesPushProgress(folder: unknown): Promise<{ seconds: number; last: string } | null> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   const push = repo && pushes.get(pushKey(repo))
@@ -310,7 +330,7 @@ export async function commitAllChanges(folder: unknown, revision: unknown, messa
 }
 
 /** Stages the given changed files (every path of them, a moved file's old one too) and commits them as one (the hooks run as they do for any commit). */
-export function commitEverything(folder: unknown, message: unknown, paths: readonly string[]): Promise<PublishResult> {
+export function commitEverything(folder: unknown, message: unknown, paths: readonly string[], timeout = LONG_WRITE_MS): Promise<PublishResult> {
   if (typeof message !== 'string' || !message.trim() || message.includes('\0') || message.length > 16000) {
     return Promise.resolve(failed('Write a commit message.'))
   }
@@ -327,21 +347,32 @@ export function commitEverything(folder: unknown, message: unknown, paths: reado
     if (index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
       return failed('What is staged is not what was shown, so nothing was committed. Look at the changes on the computer.')
     }
-    return commitIndex(repo, message, false)
+    return commitIndex(repo, message, false, timeout)
   })
 }
 
-async function commitIndex(repo: Repo, message: string, amend: boolean): Promise<PublishResult> {
+async function commitIndex(repo: Repo, message: string, amend: boolean, timeout = LONG_WRITE_MS): Promise<PublishResult> {
   // Keep the configured hooks and pass no paths, so unstaged edits stay outside the commit.
   const args = ['commit', ...(amend ? ['--amend'] : [])]
+  const before = (await headOf(repo))?.oid
   const result = message.trim()
-    ? await writeGit(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n')
-    : await writeGit(repo, [...args, '--no-edit'])
+    ? await followedWrite(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n', timeout)
+    : await followedWrite(repo, [...args, '--no-edit'], undefined, timeout)
   if (result.ok) return { ok: true }
   if (result.err === TRUST_FIRST) return failed(TRUST_FIRST)
+  if (result.stopped) return afterStoppedCommit(repo, before)
   // A hook may write its reason to either stream, and a long one is read from its end.
   const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
   return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
+}
+
+/** A commit stopped part way may have been made already: the branch's tip says whether. */
+async function afterStoppedCommit(repo: Repo, before: string | undefined): Promise<PublishResult> {
+  const now = await headOf(repo)
+  if (!now || before === undefined) return failed('The commit was stopped. Whether it was made could not be read: look at the history before you commit again.')
+  return now.oid !== before
+    ? failed('The commit was stopped, but it had already been made.')
+    : failed('The commit was stopped. Nothing was committed.')
 }
 
 export function confirmHistoryChange(folder: unknown, change: unknown, message: unknown): Promise<PublishResult> {
@@ -375,29 +406,15 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
 }
 
 /** Push the confirmed commit to one explicit ref, without mirror pushes or extra tags. */
-async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = PUSH_MS): Promise<PublishResult> {
+async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = LONG_WRITE_MS): Promise<PublishResult> {
   const ref = `refs/heads/${head.branch}`
   const mode = expected ? `--force-with-lease=${ref}:${expected}` : '--no-force'
-  const key = pushKey(repo)
   // Never waits for an answer: with no time limit to end it, a question would hold it for good. A
   // password is not asked for (GIT_TERMINAL_PROMPT), and ssh asks nothing either.
   const configured = await gitIn(repo, ['config', '--get', 'core.sshCommand'])
   const ssh = sshWithoutQuestions(process.env, configured.ok ? configured.out : undefined)
-  const push = { stop: () => {}, began: Date.now(), last: '' }
-  let result: GitResult
-  try {
-    result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
-      'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, timeout, {
-      started: (stop) => pushes.set(key, Object.assign(push, { stop })),
-      output: (text) => {
-        const line = text.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean).pop()
-        if (line) push.last = line.slice(0, 300)
-      },
-      ...(ssh ? { env: { GIT_SSH_COMMAND: ssh } } : {}),
-    })
-  } finally {
-    pushes.delete(key)
-  }
+  const result = await followedWrite(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
+    'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, timeout, ssh ? { GIT_SSH_COMMAND: ssh } : undefined)
   if (result.ok) return { ok: true }
   if (result.stopped) return afterStoppedPush(repo, ref, head.oid)
   if (/\[rejected\].*\((non-fast-forward|fetch first|stale info)\)/i.test(result.err)) {
@@ -554,7 +571,7 @@ export function publishChangesRepository(folder: unknown, revision: unknown, dra
     }
     // Its dialog shows neither how long a push runs nor a way to stop it: two minutes, as other
     // writes. A push cut off there is done again from Push, which waits longer.
-    const pushed = await pushTip(repo, now.head, undefined, 120_000)
+    const pushed = await pushTip(repo, now.head, undefined, SHORT_WRITE_MS)
     if (!pushed.ok) return { ...failed('The repository was created and origin was set. Close this dialog and use Push to try again.'),
       detail: pushed.detail ?? pushed.error, repositoryCreated: true }
     return { ok: true, url: created.url }
