@@ -859,6 +859,12 @@ let machinesLeft: 'stop' | 'stay' | null = null
 /** Those being reached: one at a time for each machine, however many ask. */
 const reachingMachines = new Map<string, Promise<MachineReached>>()
 
+interface MachineOwn {
+  fingerprint: string
+  replace?: boolean
+  taken(terminals: HostTerminal[]): HostTerminal[]
+}
+
 /** Whether another machine's host was reached; or why not, and, when its sessions would end, why and how many. */
 export type MachineReached = { ok: true } | { ok: false; error: string; replacing?: Replacing }
 
@@ -868,8 +874,9 @@ export type MachineReached = { ok: true } | { ok: false; error: string; replacin
  * the same answer. What it says it runs is told as this computer's host's is. It is given no hooks'
  * address here (its sessions' hooks are its own), and no share of this computer's processors. One
  * there that must be replaced while sessions run in it is replaced only when `own.replace`.
+ * `own.taken`: of the terminals it says it runs, those taken up (see terminalsOn).
  */
-export function connectToMachine(machine: Machine, command: readonly string[], own: { fingerprint: string; replace?: boolean }): Promise<MachineReached> {
+export function connectToMachine(machine: Machine, command: readonly string[], own: MachineOwn): Promise<MachineReached> {
   if (machinesLeft) return Promise.resolve({ ok: false, error: 'Oyakata is quitting' })
   const key = `${machine.kind}:${machine.name}`
   const now = machineHosts.get(key)
@@ -881,7 +888,7 @@ export function connectToMachine(machine: Machine, command: readonly string[], o
   return asked
 }
 
-async function reachMachine(key: string, machine: Machine, command: readonly string[], own: { fingerprint: string; replace?: boolean }): Promise<MachineReached> {
+async function reachMachine(key: string, machine: Machine, command: readonly string[], own: MachineOwn): Promise<MachineReached> {
   const opened = await openMachineHost(machine, command, own)
   if ('error' in opened) return { ok: false, error: opened.error, ...(opened.replacing ? { replacing: opened.replacing } : {}) }
   const { stream, hello, run } = opened
@@ -897,7 +904,7 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
     run.stop()
     return { ok: false, error: 'Oyakata is quitting' }
   }
-  const c = new HostConnection(stream, hello.terminals ?? [], hooksOf(hello), hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
+  const c = new HostConnection(stream, own.taken(hello.terminals ?? []), hooksOf(hello), hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
     if (machineHosts.get(key) === c) machineHosts.delete(key)
     run.stop()
     console.warn(`The session host on ${key} went`)

@@ -21,6 +21,7 @@ import { noteMachineIdentity } from './machineIdentity'
 import { sideProgramThere } from './sideProgram'
 import type { StartPiped } from '../shared/pipedProgram'
 import { startOn, type Machine } from './machineStart'
+import { terminalsOn } from './machineTerminals'
 import { connectToMachine, keepOnlyOnMachine, machineConnection, type MachineReached } from './sessionHost'
 
 const ready = new Map<string, Promise<FarReady>>()
@@ -234,7 +235,11 @@ export async function readyMachine(machine: Machine, replace = false): Promise<M
   } catch (e) {
     return { ok: false, error: e instanceof FarError || e instanceof Error ? e.message : String(e) }
   }
-  const answer = await connectToMachine(machine, far.connect, { fingerprint: far.fingerprint, replace })
+  const answer = await connectToMachine(machine, far.connect, {
+    fingerprint: far.fingerprint,
+    replace,
+    taken: (terminals) => terminalsOn(machineName(machine), terminals, stateNamingSessions()?.sessions ?? []),
+  })
   if (answer.ok) {
     noteReached(machine, far)
     // Its state not read names no session: none is ended then.
