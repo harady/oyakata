@@ -371,8 +371,18 @@ try {
   const automatic = modal.getByRole('combobox', { name: 'Automatic updates' })
   check('automatic downloads are the default', await automatic.inputValue() === 'download')
   await automatic.selectOption('notify')
-  await page.waitForTimeout(600)
-  check('notify only is saved', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings?.updateMode === 'notify')
+  // What the state file holds once it is written (a moment after the change), or false after ten seconds.
+  const saved = async (holds) => {
+    for (const end = Date.now() + 10_000; Date.now() < end; await page.waitForTimeout(100)) {
+      try {
+        if (holds(JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings)) return true
+      } catch {
+        // Being written.
+      }
+    }
+    return false
+  }
+  check('notify only is saved', await saved((settings) => settings?.updateMode === 'notify'))
   const offer = async (kind) => app.evaluate(({ BrowserWindow }, kind) => {
     BrowserWindow.getAllWindows()[0].webContents.send('update:status', { kind, version: '1.2.3' })
   }, kind)
@@ -381,8 +391,7 @@ try {
   check('the top bar offers the download too', await page.getByRole('button', { name: 'Update 1.2.3 available · Download' }).isVisible())
   await offer('none')
   await automatic.selectOption('off')
-  await page.waitForTimeout(600)
-  check('off is saved', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings?.updateMode === 'off')
+  check('off is saved', await saved((settings) => settings?.updateMode === 'off'))
   await automatic.selectOption('download')
   const channelWords = async () => [...await channelSetting.locator('option').allTextContents(), await channelSetting.locator('.hint').innerText()].join(' | ')
   check('the update channels say which one to pick and what it gives', await channelWords() === 'Stable (recommended) | Latest | Each version a day after it is out, if no serious problem was found.', await channelWords())
@@ -393,8 +402,7 @@ try {
   check('updates are installed on quit at first', await onQuit.isChecked())
   await shot('settings-1-general.png')
   await onQuit.uncheck()
-  await page.waitForTimeout(600)
-  check('turning it off is saved', JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).settings?.installUpdatesOnQuit === false)
+  check('turning it off is saved', await saved((settings) => settings?.installUpdatesOnQuit === false))
   await onQuit.check()
 
   // Theme: the app, the terminals and the window frame turn dark at once.
