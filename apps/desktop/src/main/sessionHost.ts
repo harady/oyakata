@@ -617,20 +617,33 @@ class HostConnection {
     this.socket.destroy()
   }
 
-  /** Sends a last message and closes the pipe once it has gone out (or after `ms`). */
+  /**
+   * Sends a last message and closes the pipe once it has gone out (or after `ms`). Ended politely: closed
+   * at once, a host in the middle of passing on output finds the pipe gone and never reads the message.
+   */
   leave(message: ToHost, ms: number): Promise<void> {
     if (this.closed) return Promise.resolve()
     this.left = true
-    return endWith(this.socket, message, ms)
+    return new Promise((done) => {
+      const timer = setTimeout(() => {
+        this.socket.destroy()
+        done()
+      }, ms)
+      this.socket.end(messageLine(message), () => {
+        clearTimeout(timer)
+        done()
+      })
+    })
   }
 }
 
 /**
- * Sends a last message on a socket and closes it once it has gone out (or after `ms`): what the host has
- * not read yet stays for it. Not ended politely: on Windows that waits for the host to read it all, and an
- * app that goes would not be gone before a host held up is there again.
+ * Sends a last message to a host that has not answered yet, and closes the socket once it is written (or
+ * after `ms`): it stays there for the host, which passes nothing on before it has read it. Not ended
+ * politely, as in HostConnection.leave: on Windows that waits for the host to read it all, and an app that
+ * goes would not be gone before a host held up is there again.
  */
-function endWith(socket: Duplex, message: ToHost, ms: number): Promise<void> {
+function leaveUnanswered(socket: Duplex, message: ToHost, ms: number): Promise<void> {
   return new Promise((done) => {
     const close = () => {
       clearTimeout(timer)
@@ -1545,7 +1558,7 @@ export function leaveSessionHost(forMs: number | null): Promise<void> {
   notAnswering = null
   hostUnavailable = true
   if (c) return c.leave({ t: 'keep', forMs }, 2000)
-  return waited && !waited.destroyed ? endWith(waited, { t: 'keep', forMs }, 2000) : Promise.resolve()
+  return waited && !waited.destroyed ? leaveUnanswered(waited, { t: 'keep', forMs }, 2000) : Promise.resolve()
 }
 
 /**
