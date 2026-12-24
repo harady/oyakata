@@ -148,7 +148,9 @@ try {
   await page.waitForFunction(() => [...document.querySelectorAll('.md .chat-video video')].filter((v) => v.videoWidth === 160).length === 4, undefined, { timeout: 20_000 })
   const clips = await page.locator('.md .chat-video video').evaluateAll((vs) => vs.map((v) => ({ paused: v.paused, autoplay: v.autoplay, controls: v.controls, height: v.getBoundingClientRect().height, src: v.src.slice(0, 20), label: v.getAttribute('aria-label') })))
   assert.deepEqual(clips.map((c) => [c.paused, c.autoplay, c.controls, c.height <= 320, c.src, c.label]), [['Demo clip', 'Same clip', 'Written clip', 'Third clip'].map((label) => [true, false, true, true, 'oyakata-media://play', label])].flat(), JSON.stringify(clips))
-  assert.equal(await page.locator('.md .chat-video-failed', { hasText: 'Gone clip' }).count(), 1)
+  // Each is asked for only as it comes near the view, and this one is below the four.
+  await page.locator('.md .chat-video').last().scrollIntoViewIfNeeded()
+  await page.locator('.md .chat-video-failed', { hasText: 'Gone clip' }).waitFor({ timeout: 10_000 })
   assert.equal(await page.locator('.md a[href^="file:"]').count(), 0, 'a file address in a link is dropped as before, not kept as a raw address')
   await page.locator('.md .chat-video video').first().click({ button: 'right' })
   const clipMenu = page.locator('.link-menu')
