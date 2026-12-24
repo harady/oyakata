@@ -163,6 +163,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
   const [busy, setBusy] = useState(false)
   // A push runs as long as its hooks do: while it runs, its button stops it.
   const [stopping, setStopping] = useState(false)
+  const stopAsked = useRef(false)
   useEffect(() => {
     dialog.current?.showModal()
     let live = true
@@ -246,7 +247,11 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
   const pushing = action === 'push' || (confirming && history?.kind === 'lease')
   const stopPush = async () => {
     setStopping(true)
-    if (!await window.oyakata.stopChangesPush(folder).catch(() => false)) setStopping(false)
+    stopAsked.current = true
+    if (!await window.oyakata.stopChangesPush(folder).catch(() => false)) {
+      setStopping(false)
+      stopAsked.current = false
+    }
   }
   const submit = async () => {
     if (busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
@@ -254,6 +259,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     setDetail('')
     setBusy(true)
     setStopping(false)
+    stopAsked.current = false
     try {
       const result = confirming && history ? await window.oyakata.confirmHistoryChange(folder, history, message)
         : action === 'commit' && state.commitRevision ? await window.oyakata.commitStagedChanges(folder, state.commitRevision, message)
@@ -267,7 +273,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
         // Stopped part way, the branch is read again before it is pushed again.
-        if (pushing) {
+        if (stopAsked.current) {
           const now = await window.oyakata.changesPublishState(folder, 'push').catch(() => null)
           if (now) setState(now)
         }
