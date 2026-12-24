@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { CLOSED_TABS_MAX, closedTabs, rememberClosedTabs } from './closedTabs.ts'
+import { CLOSED_TABS_MAX, closedTabs, rememberClosedTabs, stillClosedTabs } from './closedTabs.ts'
 import { webTabId } from './browserPages.ts'
 
 const page = (id: string, url: string) => ({ id, url })
@@ -24,6 +24,12 @@ test('a closed page keeps the profile it was in, to open again in it', () => {
 
 test('a tab moved between panes is not a closed one (it is still in the layouts)', () => {
   assert.deepEqual(closedTabs(['s1', 's2'], ['s2', 's1'], []), [])
+})
+
+test('a tab that is open again, as with its workbench brought back, is no closed one', () => {
+  const list = [{ id: 's1' }, { id: webTabId('a'), url: 'https://a.example/' }, { id: 'file:/x/y.ts' }]
+  assert.deepEqual(stillClosedTabs(list, [webTabId('a'), 's2', 'file:/x/y.ts']), [{ id: 's1' }])
+  assert.deepEqual(stillClosedTabs(list, []), list)
 })
 
 test('the closed tabs are kept once each, the newest last, at most the limit', () => {
