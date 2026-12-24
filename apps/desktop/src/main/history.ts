@@ -80,9 +80,15 @@ function restWhenIdle(): void {
   restTimer.unref()
 }
 
+/**
+ * How much the worker sets aside for what it makes, in MB. A search makes short-lived text of all it
+ * reads: with V8's own, larger share, the worker held on to tens of MB of it after the search.
+ */
+const YOUNG_MB = 4
+
 function historyWorker(): Worker {
   if (worker) return worker
-  const current = new Worker(join(__dirname, 'history-worker.js'))
+  const current = new Worker(join(__dirname, 'history-worker.js'), { resourceLimits: { maxYoungGenerationSizeMb: YOUNG_MB } })
   const stopped = () => {
     if (worker !== current) return
     worker = null

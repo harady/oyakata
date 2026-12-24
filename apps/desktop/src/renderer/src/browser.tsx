@@ -23,6 +23,7 @@ import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
 import { loadJson, saveJson } from './storage'
 import { moveFocusArea } from './focusAreas'
+import { computerListStale, followComputerList, forgetComputerList } from './computerList'
 
 /** What the app needs of a <webview> element. */
 interface WebviewElement extends HTMLElement {
@@ -715,6 +716,8 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
         tries.current = 0
         answered = load
         onChange.current(id, { title: view.getTitle() })
+        // Its sessions, as its own page tells them, to list them in the sidebar; asked again with each load.
+        void followComputerList(id, (code) => view.executeJavaScript(code).catch(() => undefined), () => views.get(id) === view && load === loads)
         setFailed((f) => (f?.away ? null : f))
       }).catch(() => {})
     })
@@ -731,6 +734,8 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       const { isMainFrame, isInPlace } = e as Event & { isMainFrame?: boolean; isInPlace?: boolean }
       if (isMainFrame && !isInPlace) {
         loads++
+        // What it told is not known to be so any more, till its page tells it again.
+        if (page.computer) computerListStale(id)
         barActions.delete(id)
         // What is said of a computer that is away stays until it is there: it does not come and go with each try.
         setFailed((f) => (f?.away ? f : null))
@@ -751,6 +756,8 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     view.addEventListener('render-process-gone', (e) => {
       const reason = (e as Event & { details?: { reason?: string } }).details?.reason ?? ''
       if (reason === 'clean-exit') return
+      // What its sessions were said to be is not known now.
+      if (page.computer) computerListStale(id)
       setFailed({ url: view.getURL() || page.url, reason, gone: true })
       update()
     })
@@ -769,6 +776,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       attached.delete(id)
       views.delete(id)
       navs.delete(id)
+      forgetComputerList(id)
       fitFactors.delete(id)
       ready.delete(id)
       view.remove()

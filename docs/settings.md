@@ -69,6 +69,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 
 - **In the file:** how the app, chats, terminals and the editor look and work; the agent, model and effort for new sessions; the branch prefix (which may be your name); notifications, updates and keyboard shortcuts; and each workbench's name, color, group and place in the list.
 - **Never in the file:** environment variables, commands (those of agents, quick commands, setup and archive commands), the shell and agents you added; accounts, trusted folders and any other folder; permission modes, whether agents may run without asking, and whether programs in a terminal may copy to the clipboard; the phone's access; a model given by a server's address or a cloud account; sessions and conversations. Written into the file by hand, they are not imported either.
+- Archived workbenches are not in the file.
 - Importing only adds workbenches, with empty panes. One with the name of a workbench you have is not added.
 - Before it imports, Oyakata saves your settings to `settings-before-import.json` in its data folder, in place of the one from the import before, and shows where it is. Import that file to put the settings back. Workbenches and terminal themes that were added stay; remove them by hand if you do not want them.
 - Keyboard shortcuts are imported only on the same operating system. Settings this version does not know, or cannot use, are skipped and counted.

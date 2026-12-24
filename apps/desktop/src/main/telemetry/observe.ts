@@ -1,7 +1,7 @@
 // What the saved state and the app's own measures say, as values from closed lists. Nothing a person
 // typed (a name, a folder, a command, a model) is ever passed on from here.
 import {
-  defaultSessionView, defaultVendor, isFileTab, isScheduledTab, isWebTab, keepAwakeMode, languageSetting, newSessionDefaults,
+  defaultSessionView, defaultVendor, everyWorkbench, isFileTab, isScheduledTab, isWebTab, keepAwakeMode, languageSetting, newSessionDefaults,
   notificationDelivery, panesOf, tabsOf, themeSetting, type AppState,
 } from '@oyakata/core'
 import type { Fact, Metric } from './counts'
@@ -38,8 +38,14 @@ export interface Seen {
   workbench: string
 }
 
+/** How many workbenches a state as the disk had it holds, with those put away: taking one out again is not making one. */
+export function workbenchesHeld(raw: unknown): number {
+  const { workbenches, archivedWorkbenches } = (raw ?? {}) as { workbenches?: unknown; archivedWorkbenches?: unknown }
+  return [workbenches, archivedWorkbenches].reduce<number>((n, list) => n + (Array.isArray(list) ? list.length : 0), 0)
+}
+
 export function seen(state: AppState): Seen {
-  return { tabs: new Set(state.workbenches.flatMap((w) => panesOf(w.layout).flatMap(tabsOf))), workbench: state.activeWorkbenchId }
+  return { tabs: new Set(everyWorkbench(state).flatMap((w) => panesOf(w.layout).flatMap(tabsOf))), workbench: state.activeWorkbenchId }
 }
 
 /** The features a change of the state shows were used. */

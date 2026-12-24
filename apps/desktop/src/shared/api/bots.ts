@@ -81,6 +81,10 @@ export interface BotsApi {
   itemNotDoneBy(n: number, urls: string[]): Promise<{ ok: true } | { ok: false; error: string }>
   /** The person marks it done. While a session it links to is at work it is not, unless `anyway` (`busy`). */
   finishItem(n: number, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: true }>
+  /** The person cancels it, with the same `busy` first; those that came after it take its place. */
+  cancelItem(n: number, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: true }>
+  /** The person opens a closed one again. */
+  reopenItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
   /** Links a session the person starts from an item to it; the item is that session's to move when nobody else has it. */
   linkItemSession(n: number, sessionId: string): Promise<{ ok: true } | { ok: false; error: string }>
   /** Dismisses a bot's suggestion. */

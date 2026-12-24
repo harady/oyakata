@@ -68,7 +68,7 @@ export interface QueuedMessage {
   first?: true
 }
 
-/** Why a session's queued messages wait for the person (Resume), or for the next turn: the last one failed, the app was closed, or the session was stopped (archived or removed, and brought back since). */
+/** Why a session's queued messages wait for the person (Resume), or for the next turn: the last one failed, the app was closed, or the session was stopped (archived or removed, and brought back since, or its session host restarted). */
 export type QueuePause = 'failed' | 'closed' | 'stopped'
 
 /** The queued messages a window now gone kept for a session. */
@@ -329,6 +329,15 @@ export interface CodexFollowUp {
   /** It was queued before the app was closed, and waits for the person or the end of the next turn. */
   closed?: true
 }
+
+/**
+ * A message for a chat whose agent runs but has not opened its conversation yet (Codex, or an agent
+ * spoken to over ACP): kept until it has, and lost with it if that fails. For a sender with no words
+ * left on screen, who is told whether it went: `refuse` it, for the sender to try again; or answer only
+ * once it is given to the agent, false when that has not come within so many milliseconds (it is not
+ * given then).
+ */
+export type WhileOpening = 'refuse' | number
 
 export type CodexFollowUpEdit =
   | { kind: 'add'; text: string; attachments: readonly ChatAttachment[] }
@@ -858,9 +867,10 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onExit(listener: (sessionId: string, exitCode: number | null, error?: string, tail?: string) => void): () => void
   /**
    * A message from the chat to a stream-mode session. False when it is not running, or, with
-   * `onlyAtRest`, when it is at work or has a message it has not begun on.
+   * `onlyAtRest`, when it is at work or has a message it has not begun on. `whileOpening`: for a chat
+   * whose agent has not opened its conversation yet (see WhileOpening).
    */
-  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: TurnSource, onlyAtRest?: true): Promise<boolean>
+  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: TurnSource, onlyAtRest?: true, whileOpening?: WhileOpening): Promise<boolean>
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>

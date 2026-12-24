@@ -308,7 +308,11 @@ try {
   const claude = tools.locator('.mcp-servers:not(.codex-mcp)')
   await claude.getByRole('button', { name: 'Check servers' }).click()
   const row = (name) => tools.locator('.mcp-rows li', { has: page.getByText(name, { exact: true }) })
-  await row('bibliography').getByText('Sign-in needed').waitFor()
+  await row('bibliography').getByText('Sign-in needed').waitFor().catch(async (error) => {
+    // Whether it is still checking, or what it says went wrong.
+    console.log(`  the servers were not listed: ${await claude.innerText().catch(() => 'the section is gone')}`)
+    throw error
+  })
   check('each server shows how it stands', await row('notes-tool').getByText('Connected').isVisible())
   await row('bibliography').getByRole('button', { name: 'Sign in' }).click()
   await row('bibliography').getByText('Connected').waitFor()
@@ -690,8 +694,8 @@ try {
   check('a Japanese search opens the corresponding setting', (await modal.locator('[data-setting="session-view"]:focus').count()) === 1)
   await modal.getByRole('button', { name: '一般', exact: true }).click()
   await page.locator('.modal.settings').getByRole('radiogroup', { name: '言語' }).getByRole('radio', { name: 'システムに合わせる' }).click()
-  await page.waitForTimeout(500)
-  check('back to the system language stores nothing, and shows English here', !('language' in saved().settings) && (await page.locator('.side-new').innerText()).includes('New session'))
+  await page.locator('.side-new', { hasText: 'New session' }).waitFor().catch(() => {})
+  check('back to the system language stores nothing, and shows English here', await waitUntil(() => !('language' in saved().settings)) && (await page.locator('.side-new').innerText()).includes('New session'))
 
   // Started again with the dark theme saved: the window is made dark before the page has
   // read anything, so it does not show white first.
