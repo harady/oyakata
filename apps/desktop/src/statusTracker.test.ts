@@ -78,3 +78,34 @@ test('with only a monitor left, the turn is over; with other work too, it is in 
   assert.deepEqual(told(), ['working', 'waiting:failed'])
   tracker.dispose()
 })
+
+test('an agent whose hooks never come is estimated from activity, until one does', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  const { hook, told, tracker } = session()
+  const prints = (ms: number) => {
+    for (let at = 0; at < ms; at += 500) {
+      tracker.output('.')
+      t.mock.timers.tick(500)
+    }
+  }
+  // A prompt of its own (whether the folder is trusted), after which it stays still.
+  tracker.input('\r')
+  tracker.output('Welcome')
+  t.mock.timers.tick(10_000)
+  assert.deepEqual([told(), tracker.current().source], [[], 'hooks'])
+  // A turn.
+  tracker.input('\r')
+  prints(5000)
+  assert.deepEqual([told(), tracker.current().source], [['working'], 'activity'])
+  t.mock.timers.tick(5000)
+  assert.deepEqual(told(), ['quiet'])
+  tracker.input('\r')
+  assert.deepEqual(told(), ['working'])
+  // They come after all.
+  hook('Stop')
+  assert.deepEqual([told(), tracker.current().source], [['waiting'], 'hooks'])
+  tracker.input('\r')
+  prints(5000)
+  assert.deepEqual(told(), [], 'hooks that came once are waited for')
+  tracker.dispose()
+})

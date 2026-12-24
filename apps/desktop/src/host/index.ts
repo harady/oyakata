@@ -26,7 +26,7 @@ import * as pty from 'node-pty'
 import {
   JsonLineSplitter,
   parseCliArgs,
-  claudeStreamStatusEvent,
+  claudeStreamStatusReader,
   codexServerStatusEvent,
   parseClaudeStreamLine,
   parseCodexServerLine,
@@ -489,13 +489,14 @@ function spawnPipe(id: string, rid: number, spawn: HostSpawn): void {
     startsAnew(id)
     terminals.set(id, r)
     const lines = new JsonLineSplitter()
+    const claudeStatus = claudeStreamStatusReader()
     // What in its output tells its status, as its protocol says it.
     const statusOf: (line: string) => AgentHookEvent[] =
       spawn.protocol === 'acp'
         ? () => []
         : spawn.protocol === 'codex-app-server'
           ? (line) => parseCodexServerLine(line).flatMap((e) => codexServerStatusEvent(e) ?? [])
-          : (line) => parseClaudeStreamLine(line).flatMap((e) => claudeStreamStatusEvent(e) ?? [])
+          : (line) => parseClaudeStreamLine(line).flatMap((e) => claudeStatus(e) ?? [])
     let errors = ''
     child.stderr?.setEncoding('utf8')
     child.stderr?.on('data', (d: string) => {
