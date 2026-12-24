@@ -1,6 +1,6 @@
 # Features
 
-A session pairs an agent with a working folder. A workbench brings the sessions for one job together, even across projects.
+Oyakata is a desktop app that runs Claude Code, Codex and other coding agents side by side. A session pairs an agent with a working folder, and a workbench brings the sessions for one job together, even across projects.
 
 - [Starting sessions](#starting-sessions) — Choose an agent, an account and a folder.
 - [Chat](#chat) — Send files, answer questions and review what changed.
@@ -231,7 +231,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ### Review and publish changes
 
-- Click the change count in a pane's header or press Ctrl+Shift+D. The Changes panel separates uncommitted edits from commits on the branch.
+- Press Ctrl+Shift+D, or choose **Changes** in the right sidebar. The Changes panel separates uncommitted edits from commits on the branch.
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
@@ -378,7 +378,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - If Claude Code or Codex hits a usage limit in chat, choose **Continue when it resets** to resume work automatically. The choice is kept if you close Oyakata; opened again more than a day after the reset, it asks instead of going on. Sending a message yourself takes the choice back. To have every chat do this, turn on **Continue chats when the usage limit resets** in **Settings → Agents**. If the 5-hour or weekly limit is lifted sooner, such as after using a reset, a session on this computer goes on once Oyakata next reads your usage; press refresh in the usage bar to have it read sooner. Several sessions go on one at a time. Resuming the queue yourself cancels that scheduled continuation.
 - **Hand off…**, beside it, passes the work of a chat a limit stopped to another vendor's agent that is installed, with how much of its limit is used where known. The chat then no longer continues by itself, unless you choose it again.
 - [On your phone](phone.md#read-answer-and-start), a chat a limit stopped says so with the same two ways on. The new session opens there.
-- Use the bottom bar to keep the computer awake while agents work.
+- Keep the computer awake while agents work with **Settings → General → Keep computer awake**. Once it is on, the ☕ in the bottom bar shows the choice and changes it.
 
 ### Preferences and help
 

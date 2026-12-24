@@ -1,6 +1,6 @@
 # Workbenches
 
-A workbench is a named view for one piece of work: the sessions you want in front of you, and how their panes are laid out. Keep one for a release, one for bug triage, one for documentation, and move between them in a click.
+In Oyakata, a workbench is a named view for one piece of work: the sessions you want in front of you, and how their panes are laid out. Keep one for a release, one for bug triage, one for documentation, and move between them in a click.
 
 On macOS, use Cmd where this page says Ctrl, and Option where it says Alt.
 
@@ -18,7 +18,7 @@ Because of that, one session can be in several workbenches at once, and removing
 
 ## The workbenches list
 
-The **Workbenches** section at the top of the sidebar lists them. The one on screen is in bold. Each row shows:
+The **Workbenches** section of the sidebar lists them. The one on screen is in bold. Each row shows:
 
 - a colored dot (its color);
 - its name;
