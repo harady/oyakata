@@ -37,8 +37,7 @@ import {
   type SessionStatus,
   type VendorId,
   type VendorUsage,
-  claudeAutoCompactAt,
-  claudeContextPercent,
+  contextShown,
   claudeStreamLiveChange,
   usesAcp,
   acpCarriesPermission,
@@ -546,10 +545,11 @@ function ContextChip(props: { session: Session; status: SessionStatus; context?:
   const canCompact = session.vendor === 'claude' || session.vendor === 'codex'
   // While open, the menu's fresh count can differ from the last reply's input token count.
   const [menuPercent, setMenuPercent] = useState<number>()
-  const percent = menuPercent ?? (session.vendor === 'claude' && context ? claudeContextPercent(context) : context?.percent) ?? 0
+  const shown = context && contextShown(context)
+  const percent = menuPercent ?? shown?.percent ?? 0
   const level = percent >= 90 ? 'full' : percent >= 70 ? 'filling' : ''
   const codex = usesCodexAppServer(session)
-  const compactsAt = session.vendor === 'claude' && !stream && context ? claudeAutoCompactAt(context) : undefined
+  const size = shown && (shown.about ? t('about {size}', { size: tokenCount(shown.size) }) : tokenCount(shown.size))
   // Typed into a question or an approval, the command would answer it.
   const cannotReport = !RUNNING.includes(props.status)
     ? t('{agent} is not running', { agent: vendorProgram(session.vendor) })
@@ -557,8 +557,7 @@ function ContextChip(props: { session: Session; status: SessionStatus; context?:
   const answersInstead = props.status === 'needs-approval' && !stream && !codex
   const count = (
     <p className="menu-note">
-      {context ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
-      {compactsAt !== undefined && <span className="context-compacts-at">{t('Compacts on its own before about {size}', { size: tokenCount(compactsAt) })}</span>}
+      {context && size ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size }) : t('Context usage has not been reported yet')}
     </p>
   )
   return (

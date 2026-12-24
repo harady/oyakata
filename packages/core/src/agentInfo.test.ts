@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { claudeAutoCompactAt, claudePermissionFromHook, claudePermissionOnScreen, cleanLaunchOptions, codexRolloutInfo, followAgentChange, mergeAgentInfo, parseClaudeStatusLineInfo, sameLaunchOptions, claudeStatusLineUncounted, claudeTokensSinceCompaction, compactedContextUsage } from './index.ts'
+import { contextShown, withKnownLimit, claudePermissionFromHook, claudePermissionOnScreen, cleanLaunchOptions, codexRolloutInfo, followAgentChange, mergeAgentInfo, parseClaudeStatusLineInfo, sameLaunchOptions, claudeStatusLineUncounted, claudeTokensSinceCompaction, compactedContextUsage } from './index.ts'
 
 // Claude Code 2.1's status line input, trimmed.
 const statusLine = {
@@ -16,20 +16,34 @@ const statusLine = {
   fast_mode: false,
 }
 
-test('where Claude Code compacts on its own is worked out from the share it reports, when that tells', () => {
-  const at = (used: number, size: number, percent: number, more = {}) => claudeAutoCompactAt({ used, size, percent, ...more })
-  assert.equal(at(312_000, 1_000_000, 78), 400_000)
-  assert.equal(at(80_400, 1_000_000, 20), 400_000)
-  assert.equal(at(97_700, 1_000_000, 24), 400_000)
-  assert.equal(at(300_000, 1_000_000, 67), 450_000)
-  // The share is of the full window: nothing earlier to tell.
-  assert.equal(at(312_000, 1_000_000, 31), undefined)
-  assert.equal(at(100_000, 200_000, 50), undefined)
-  // Too low to work out, at its end, or counted by the app after a compaction.
-  assert.equal(at(40_000, 1_000_000, 10), undefined)
-  assert.equal(at(450_000, 1_000_000, 100), undefined)
-  assert.equal(at(312_000, 1_000_000, 78, { compacted: true }), undefined)
-  assert.equal(at(0, 1_000_000, 0), undefined)
+test('the size a status line’s share is of is worked out from it, and shown with that share', () => {
+  const read = (used: number, size: number, share: number) => parseClaudeStatusLineInfo({ context_window: { context_window_size: size, used_percentage: share, current_usage: { input_tokens: used } } })!.context!
+  const shown = (used: number, size: number, share: number) => contextShown(read(used, size, share))
+  // As Claude Code 2.1.358 reported it: its own screen and /context said 24%, of 400k.
+  assert.deepEqual(shown(97_700, 1_000_000, 24), { used: 97_700, size: 400_000, percent: 24, about: true })
+  assert.deepEqual(shown(312_000, 1_000_000, 78), { used: 312_000, size: 400_000, percent: 78, about: true })
+  // Any share from 5% up, rounded, tells a size in whole 100k.
+  for (let used = 20_000; used <= 420_000; used += 3_700) {
+    assert.equal(read(used, 1_000_000, Math.round(used / 4000)).limit, 400_000, String(used))
+  }
+  assert.equal(read(175_000, 1_000_000, 50).limit, 350_000)
+  // It does not compact on its own before the window is full: that window, exactly.
+  assert.deepEqual(shown(312_000, 1_000_000, 31), { used: 312_000, size: 1_000_000, percent: 31 })
+  assert.deepEqual(shown(100_000, 200_000, 50), { used: 100_000, size: 200_000, percent: 50 })
+  // Too low a share to tell: the full window, and its share.
+  assert.deepEqual(shown(8000, 1_000_000, 2), { used: 8000, size: 1_000_000, percent: 1 })
+})
+
+test('a reading that does not tell its size takes the one known from before', () => {
+  const before = { used: 312_000, size: 1_000_000, percent: 78, limit: 400_000, limitAbout: true as const }
+  const compacted = compactedContextUsage(20_000, 1_000_000)!
+  assert.deepEqual(withKnownLimit(compacted, before), { used: 20_000, size: 1_000_000, percent: 5, compacted: true, limit: 400_000, limitAbout: true })
+  assert.deepEqual(withKnownLimit(compacted, undefined), compacted)
+  // One that tells its own keeps it, and one of another size (another model) does not take it.
+  assert.equal(withKnownLimit({ used: 100_000, size: 1_000_000, percent: 20, limit: 500_000 }, before).limit, 500_000)
+  assert.equal(withKnownLimit({ used: 8000, size: 1_000_000, percent: 2 }, before).limit, 400_000)
+  assert.equal(withKnownLimit({ used: 40_000, size: 1_000_000, percent: 4 }, before).limit, undefined)
+  assert.equal(withKnownLimit({ used: 8000, size: 200_000, percent: 4 }, before).limit, undefined)
 })
 
 test('the status line names the model, effort, fast mode and how full the context is', () => {

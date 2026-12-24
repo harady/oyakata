@@ -151,8 +151,9 @@ export function streamStarted(
           for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId) releaseApproval(approvalId)
           streamStillAsks(sessionId)
         }
-        // Ask for the full window and compaction threshold once per model, even if the ring stays closed.
-        if (event.kind === 'turn-end' && s.status.repliedModel && s.contextAskedFor !== s.status.repliedModel) {
+        // Ask for the full window and compaction threshold once per model, even if the ring stays closed;
+        // again after the next turn while it has not answered, or the ring would keep the wrong size.
+        if (event.kind === 'turn-end' && s.status.repliedModel && (s.contextAskedFor !== s.status.repliedModel || !s.status.fullWindow)) {
           s.contextAskedFor = s.status.repliedModel
           p.write(claudeContextUsageLine(`context-${randomBytes(6).toString('hex')}`) + '\n')
         }

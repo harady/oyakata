@@ -1272,9 +1272,8 @@ try {
   await contextChip.click()
   const contextMenu = page.locator('.options-menu')
   const contextWords = await contextMenu.innerText()
-  // The agent says 60%, of the 80k where it compacts on its own; the ring is of the 200k it can hold.
-  check('the ring and the count in its menu are of the full window', (await contextChip.innerText()).trim() === '24%' && contextWords.includes('48k of 200k tokens of context used'), contextWords)
-  check('the menu says about where the agent compacts on its own', contextWords.includes('Compacts on its own before about 80k'), contextWords)
+  // The agent says 60%, of the 80k it compacts within, not of the 200k it can hold.
+  check('the ring and the count in its menu are of the size the agent compacts within', (await contextChip.innerText()).trim() === '60%' && contextWords.includes('48k of about 80k tokens of context used'), contextWords)
   const breakdown = contextMenu.locator('.menu-item', { hasText: 'See what fills it' })
   check('it offers the breakdown, saying what that takes', (await breakdown.innerText()).includes('takes up some of the context') && (await breakdown.getAttribute('aria-disabled')) === null)
   await shot('chat-22-context-menu.png')
