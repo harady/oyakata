@@ -3,7 +3,7 @@
 // there too: a folder of a session, a path that stays in the repository, no filters before it is
 // trusted, and nothing written unless the checkout is still as it was shown.
 
-import { changesPublishState, checkoutBranches, commitAllChanges, commitStagedChanges, confirmHistoryChange, pullRequestFrom, pullChangesBranch, pushChangesBranch, switchBranch } from '../changePublish'
+import { changesPublishState, checkoutBranches, commitAllChanges, commitStagedChanges, confirmHistoryChange, pullRequestFrom, pullChangesBranch, pushChangesBranch, changesPushProgress, stopChangesPush, switchBranch } from '../changePublish'
 import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, continueGitOperation, discardChangeFile, folderOk, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
 import { repositoriesInside } from '../repositoriesInside'
 import { gitHead } from '../worktrees'
@@ -23,6 +23,7 @@ export const changeCalls = {
   /** For a pull request the app makes itself (see farPullRequest.ts). */
   'changes:pull-request-from': pullRequestFrom,
   'changes:checkout-branches': checkoutBranches,
+  'changes:push-progress': changesPushProgress,
 }
 
 /** Those that change the checkout, its branches or its origin, each asked for by a press of the person's. */
@@ -36,6 +37,7 @@ export const changeActions = {
   'changes:commit-all': commitAllChanges,
   'changes:confirm-history': confirmHistoryChange,
   'changes:push': pushChangesBranch,
+  'changes:stop-push': stopChangesPush,
   'changes:pull': pullChangesBranch,
   'changes:switch': switchBranch,
 }

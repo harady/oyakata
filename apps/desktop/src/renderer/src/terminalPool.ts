@@ -122,6 +122,19 @@ const TYPE_WAIT_MS = 30_000
 /** How long a new shell's screen stays the same before it is taken to be at its prompt. */
 const PROMPT_STILL_MS = 600
 
+/** The prompt a command was typed at with typeWhenReady, by session. */
+const promptAt = new Map<string, string>()
+const lastLine = (sessionId: string): string => screenLines(sessionId).findLast((line) => line.trim())?.trim() ?? ''
+
+/**
+ * Whether the shell typed into with typeWhenReady shows the same prompt again with nothing after it,
+ * so nothing runs in it. A prompt that changes (one with the time in it) is not recognized: false.
+ */
+export function backAtPrompt(sessionId: string): boolean {
+  const prompt = promptAt.get(sessionId)
+  return !!prompt && entries.get(sessionId)?.status !== 'exited' && lastLine(sessionId) === prompt
+}
+
 /** Types a command at a new shell's prompt and leaves it there: the person presses Enter. */
 export function typeWhenReady(sessionId: string, command: string): void {
   const since = Date.now()
@@ -136,7 +149,11 @@ export function typeWhenReady(sessionId: string, command: string): void {
       seenSince = Date.now()
       return
     }
-    if (Date.now() - seenSince >= PROMPT_STILL_MS && pasteWithoutSending(sessionId, command)) clearInterval(timer)
+    if (Date.now() - seenSince < PROMPT_STILL_MS) return
+    const prompt = lastLine(sessionId)
+    if (!pasteWithoutSending(sessionId, command)) return
+    promptAt.set(sessionId, prompt)
+    clearInterval(timer)
   }, 100)
 }
 

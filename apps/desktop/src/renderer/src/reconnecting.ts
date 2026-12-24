@@ -36,10 +36,15 @@ const WHY_LEFT: Record<NotReconnected, string> = {
   key: 'Oyakata does not reconnect by itself with a security key.',
   wsl: 'Oyakata does not reconnect to WSL by itself.',
   'given-up': 'It could not be reached for 10 minutes, so Oyakata stopped trying.',
-  'sign-in': 'The machine did not accept the key or password, so Oyakata stopped trying.',
-  'host-key': 'The machine’s host key has changed, so Oyakata stopped trying.',
+  'sign-in': 'The machine did not accept the key or password, so Oyakata stopped trying. Check them, then press Restart.',
+  'host-key': 'The machine’s host key has changed, so Oyakata stopped trying. Make sure it is the right machine and update its old key in known_hosts, then press Restart.',
 }
+
+/** Until the person has put it right, Restart is turned away as well: these say what to do first. */
+const FIRST_PUT_RIGHT: readonly NotReconnected[] = ['sign-in', 'host-key']
 
 /** What a session says that is left to the person: Restart connects again. */
 export const connectionLostWords = (machine: string, why?: NotReconnected): string =>
-  why ? t('The connection to {machine} was lost. {why} Restart connects again.', { machine, why: t(WHY_LEFT[why]) }) : t('The connection to {machine} was lost. Restart connects again.', { machine })
+  why && FIRST_PUT_RIGHT.includes(why) ? t('The connection to {machine} was lost. {why}', { machine, why: t(WHY_LEFT[why]) })
+    : why ? t('The connection to {machine} was lost. {why} Restart connects again.', { machine, why: t(WHY_LEFT[why]) })
+    : t('The connection to {machine} was lost. Restart connects again.', { machine })

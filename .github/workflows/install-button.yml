@@ -1,0 +1,137 @@
+# The first thing a new user does: Install, for Claude Code and for Codex, right after installing Oyakata.
+# On fresh Windows, macOS and Linux machines, with the released files and each maker's real installer, up to
+# the maker's sign-in screen. No account and no key is used (apps/desktop/e2e/install-button.mjs).
+#
+# Before a release, on its draft, once every file is there; a red run is not released:
+#
+#   gh workflow run install-button.yml -f version=0.1.9
+#
+# Once a week it runs by itself on the published stable version, because the makers change their installers.
+# When a maker's installer does not work outside Oyakata either (its server is down, say), the step that
+# fails is "The maker's installer", not "Install, find, sign in".
+name: Install button
+run-name: Install button ${{ inputs.version && format('v{0}', inputs.version) || '(stable)' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version, a draft included, such as 0.1.9. Empty: the published stable one'
+        default: ''
+  schedule:
+    - cron: '20 21 * * 0'
+
+permissions:
+  contents: read
+
+jobs:
+  # A draft is seen only with the right to write. Only this job has it, and it runs nothing but gh.
+  files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.files.outputs.version }}
+      machines: ${{ steps.files.outputs.machines }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [ -n "$VERSION" ] || VERSION=$(gh release view --json tagName -q '.tagName | ltrimstr("v")')
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a version number"; exit 1; }
+          gh release view "v$VERSION" --json assets,isDraft > release.json
+          jq -r '"draft: \(.isDraft)"' release.json
+          mkdir files
+          machines='["windows-latest","ubuntu-latest","macos-latest"]'
+          for name in "Oyakata-Setup-$VERSION.exe" "Oyakata-$VERSION-amd64.deb" "Oyakata-$VERSION-arm64.dmg"; do
+            if ! jq -e --arg n "$name" 'any(.assets[]; .name == $n and .state == "uploaded")' release.json > /dev/null; then
+              [[ "$name" == *.dmg ]] || { echo "::error::$name is not there yet"; exit 1; }
+              echo "::warning::$name is not there: macOS is not checked"
+              machines='["windows-latest","ubuntu-latest"]'
+              continue
+            fi
+            gh release download "v$VERSION" --pattern "$name" --dir files
+            want=$(jq -r --arg n "$name" '.assets[] | select(.name == $n).digest' release.json)
+            got="sha256:$(sha256sum "files/$name" | cut -d' ' -f1)"
+            echo "$name $got"
+            [ "$got" = "$want" ]
+          done
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "machines=$machines" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: files
+          path: files
+          compression-level: 0
+          retention-days: 1
+  install:
+    needs: files
+    name: ${{ matrix.agent }} on ${{ matrix.machine }}
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(needs.files.outputs.machines) }}
+        agent: [claude, codex]
+    env:
+      AGENT: ${{ matrix.agent }}
+      VERSION: ${{ needs.files.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: files
+          path: files
+      - name: Install Oyakata
+        run: |
+          root="${RUNNER_TEMP//\\//}/install-button"; mkdir -p "$root"
+          echo "CHECK_ROOT=$root" >> "$GITHUB_ENV"
+          case "$RUNNER_OS" in
+            Windows)
+              MSYS_NO_PATHCONV=1 "./files/Oyakata-Setup-$VERSION.exe" /S
+              exe="${LOCALAPPDATA//\\//}/Programs/oyakata/Oyakata.exe" ;;
+            macOS)
+              hdiutil attach "files/Oyakata-$VERSION-arm64.dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/volume" | tail -1
+              ditto "$RUNNER_TEMP/volume/Oyakata.app" /Applications/Oyakata.app
+              hdiutil detach "$RUNNER_TEMP/volume" -force
+              exe=/Applications/Oyakata.app/Contents/MacOS/Oyakata ;;
+            Linux)
+              sudo apt-get update -q
+              sudo apt-get install -yq xvfb "./files/Oyakata-$VERSION-amd64.deb"
+              exe=$(readlink -f "$(command -v oyakata)") ;;
+          esac
+          [ -x "$exe" ] || { echo "::error::The app is not where its installer puts it: $exe"; exit 1; }
+          echo "APP_EXE=$exe" >> "$GITHUB_ENV"
+      - name: Install, find, sign in
+        id: walk
+        run: |
+          run=(node --experimental-strip-types --no-warnings apps/desktop/e2e/install-button.mjs)
+          [ "$RUNNER_OS" != Linux ] || run=(xvfb-run -a -s "-screen 0 1440x900x24" "${run[@]}")
+          code=0; "${run[@]}" || code=$?
+          echo "maker=$([ $code = 2 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          [ $code = 2 ] || exit $code
+      - name: The maker's installer
+        if: steps.walk.outputs.maker == 'true'
+        run: echo "It does not work outside Oyakata either. Run this check again later."; exit 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: shots-${{ matrix.machine }}-${{ matrix.agent }}
+          path: ${{ runner.temp }}/install-button/shots
+          if-no-files-found: ignore
+          retention-days: 7

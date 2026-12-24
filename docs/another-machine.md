@@ -1,8 +1,8 @@
 # Working on another machine
 
-> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL), and on Windows and macOS (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, and once with a real OpenCode, on Linux over SSH and in WSL; not yet with a real Claude Code or Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
+An Oyakata session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
 
-A session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
+> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL), and on Windows and macOS (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, and once with a real OpenCode, on Linux over SSH and in WSL; not yet with a real Claude Code or Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
 
 To see the sessions the Oyakata on another computer already has, open that computer in a tab instead: see [Open it on another computer](phone.md#open-it-on-another-computer).
 
@@ -201,7 +201,7 @@ On Linux, macOS and in WSL, the agent a terminal runs has the command, and the c
 - The Changes panel does not open a file there, so **Compare and resolve** is not offered for a merge conflict. **Ask agent to resolve conflicts** is there. To open a file, use the **Files** panel.
 - **Inline Git blame** in the editor.
 - A chat waiting for a usage limit goes on at the reset time. When the limit is lifted sooner, only chats on this computer go on early.
-- **Usage by session** does not count what sessions on a Windows machine used. On Linux, macOS and in WSL it counts while that machine is connected: opening the breakdown does not connect to it. Until it is connected again, what was counted last is shown, with the time.
+- **Usage by session** counts what sessions there used only while that machine is connected: opening the breakdown does not connect to it. Until it is connected again, what was counted last is shown, with the time.
 - Files dragged from this computer cannot be dropped into the Files panel there.
 - On a Windows machine where you are not an administrator, sessions left running there by Oyakata 0.2.7 or earlier keep that version's way of ending: an agent can run on after you stop or remove its session. Once Oyakata connects while no session runs there, or that machine restarts, this no longer applies.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name.
@@ -218,7 +218,7 @@ Over SSH, Oyakata connects again by itself. Meanwhile the session says **Reconne
 - It tries after 1, 2, 5, 10 and 30 seconds, then every minute, and stops after 10 minutes. **Restart** tries at once.
 - It also tries at once when the computer wakes or has a network again, even after it stopped at 10 minutes. After a sleep it can take a minute until ssh notices that a connection is gone.
 - It starts no agent and sends no message again. A session that ended there meanwhile shows **Restart**. So does a chat with any other agent.
-- It stops at once when the machine turns it away, such as for a key it does not take.
+- It stops at once when the machine turns it away, such as for a key it does not take. The session then says what to put right before you press **Restart**. When the machine's host key has changed, neither Oyakata nor **Restart** connects until you have updated the old key in `known_hosts`.
 
 These are not connected again by themselves, as connecting could ask you something, or start what you stopped. **Restart** in one session connects, and the others there come back with it:
 

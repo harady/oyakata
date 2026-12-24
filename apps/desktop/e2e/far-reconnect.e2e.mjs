@@ -268,13 +268,14 @@ try {
     check('its own tries could not have asked for a passphrase in a window', tried().length >= CUTS && tried().every((line) => line.includes('BatchMode=yes')), lines(tries).slice(-20).join('\n').slice(0, 2000))
     // Turned away: not tried again, but offered, with why. A changed host key is not passed over by Restart either.
     for (const [what, ssh, words] of [
-      ['its key is not taken', 'me@dev-box: Permission denied (publickey).\n', 'The machine did not accept the key or password, so Oyakata stopped trying.'],
-      ['its host key has changed', '@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.\n', 'The machine’s host key has changed, so Oyakata stopped trying.'],
+      ['its key is not taken', 'me@dev-box: Permission denied (publickey).\n', 'The machine did not accept the key or password, so Oyakata stopped trying. Check them, then press Restart.'],
+      ['its host key has changed', '@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\nHost key verification failed.\n', 'The machine’s host key has changed, so Oyakata stopped trying. Make sure it is the right machine and update its old key in known_hosts, then press Restart.'],
     ]) {
       writeFileSync(refuses, ssh)
       cut()
       check(`${what}: the sessions offer Restart, and say why`, await until(async () => (await restarts(chat)) === 1 && (await reconnecting()) === 0 && (await chat.innerText()).includes(words)), await said())
       check(`${what}: in a terminal too`, (await screen(shell)).replace(/\s+/g, '').includes(words.replace(/\s+/g, '')), await said())
+      check(`${what}: and does not say that Restart alone connects`, !(await chat.innerText()).includes('Restart connects again'), await said())
       const before = tried().length
       await wait(6000)
       check(`${what}: it is not tried again`, tried().length === before, tried().slice(before).join('\n').slice(0, 2000))

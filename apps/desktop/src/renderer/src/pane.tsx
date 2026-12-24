@@ -40,6 +40,7 @@ import {
   type Session,
   type SessionStatus,
   type VendorId,
+  type AgentReadiness,
   type SetupStep,
   type VendorAccount,
   isHere,
@@ -129,6 +130,8 @@ type PaneProps = {
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
   onDraftSetup: (session: Session, step: SetupStep) => void
+  /** The draft's agent was asked, and is installed (signed in too, when 'ready'). */
+  onDraftAgentFound: (session: Session, readiness: AgentReadiness) => void
   /** Opens the settings where that agent's command is set. */
   onAgentSettings: (vendor: VendorId) => void
   /** Opens a terminal of that title with a command typed, not entered, beside a draft. */
@@ -223,7 +226,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onAgentSettings' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftAgentFound' | 'onAgentSettings' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
@@ -1142,6 +1145,7 @@ export function Pane(props: {
               onStartTogether={(others, message, attachments, choice, trusted) => props.draft.onDraftStartTogether(session, others, message, attachments, choice, trusted)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
               onSetup={(step) => props.draft.onDraftSetup(session, step)}
+              onAgentFound={(readiness) => props.draft.onDraftAgentFound(session, readiness)}
               onAgentSettings={() => props.draft.onAgentSettings(session.vendor)}
               onTerminal={(title, line) => props.draft.onDraftTerminal(session, title, line)}
             />
