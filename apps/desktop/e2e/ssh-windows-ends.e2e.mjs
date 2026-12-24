@@ -59,6 +59,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     rest = rest.slice(i + 1)
     if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
     else if (m.type === 'user') {
+      appendFileSync('told.log', process.pid + ' ' + JSON.stringify(m.message.content) + '\\n')
       out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + Date.now(), model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Still here: ' + process.pid }] } })
       out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
     }
@@ -154,7 +155,9 @@ try {
   await until(() => box.isEnabled(), 30_000)
   await box.fill('are you there')
   await box.press('Enter')
-  check('and answers', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes(`Still here: ${stays[0]}`), 30_000), await shown())
+  // It keeps no record of the conversation, which the page would show: it says itself what reached it.
+  const told = () => (existsSync(join(folderOf('s_stays'), 'told.log')) ? readFileSync(join(folderOf('s_stays'), 'told.log'), 'utf8') : '')
+  check('and is told what is sent to it', await until(() => told().startsWith(`${stays[0]} `) && told().includes('are you there'), 30_000), `${told()} ${await shown()}`)
 } finally {
   check('the app closes by itself', await closeApp(app))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
