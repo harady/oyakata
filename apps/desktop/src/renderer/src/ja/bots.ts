@@ -122,6 +122,8 @@ export const bots: Readonly<Record<string, string>> = {
   Ran: '実行',
   'Skipped: the previous run was still going': 'スキップ済み：前の実行がまだ動いていました',
   'Skipped by its check before the run': '実行前の確認によりスキップ',
+  'Skipped: the chat was not free before the next time': 'スキップ：次の時刻までチャットの手が空きませんでした',
+  'Skipped: usage limit reached': 'スキップ：使用量の上限に達しています',
   'Check before each run': '実行前の確認',
   'A command: if it fails, the run is skipped (optional)': 'コマンド。失敗したらその回はスキップします（任意）',
   'Skipped: missed while Oyakata was not running or the computer slept': 'スキップ済み：Oyakata が止まっていたか、コンピューターがスリープしていました',
