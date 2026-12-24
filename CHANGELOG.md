@@ -4,6 +4,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.34] - 2026-12-24
+
+### Fixed
+- Claude Code and other agents installed with **Install**, or with their own installer, are found by **Check again**, and a session with them can be started. On Windows, and on some Macs and Linux systems, they were shown as **Not installed**.
+
 ## [0.1.33] - 2026-12-23
 
 ### Changed
