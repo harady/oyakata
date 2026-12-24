@@ -1,7 +1,8 @@
 // End-to-end check of the app started while another program holds the note of the session host left
 // running (session-host.json), as a virus scanner or a backup may: nothing is started till the note
 // can be read, and then the session goes on as the one it was. Only Windows refuses the reading of a
-// file held so: elsewhere there is nothing to check. Hidden like layout.e2e.mjs.
+// file held so: elsewhere there is nothing to check. A note there is no right to read is not waited for:
+// each session says why it does not start. Hidden like layout.e2e.mjs.
 //
 //   pnpm build && pnpm e2e host-note-held
 //
@@ -24,6 +25,8 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const data = tempFolder()
 const note = join(data, 'session-host.json')
+const shots = resolve(appDir, '..', '..', '.scratch', 'e2e')
+mkdirSync(shots, { recursive: true })
 /** Longer than any other file is waited for. */
 const HELD_MS = 10_000
 
@@ -105,7 +108,7 @@ try {
   let free = false
   held.once('exit', () => (free = true))
   await new Promise((done) => held.stdout.once('data', done))
-  app = await launch({ OYAKATA_KEEP_SESSIONS: '' })
+  app = await launch()
   check('the window is there while the note is held', !free && (await app.page.locator('.sidebar .session', { hasText: 'Agent' }).count()) === 1)
   await until(() => free)
   check('the session is taken up once it is free', await until(async () => (await app.page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')).includes('stand-in agent ready')))
@@ -116,8 +119,26 @@ try {
   check('the log says what it waited for', read(data, 'logs', 'main.log').includes("session-host.json is held by another program"))
   await quit(app)
   app = null
+
+  // The one everyone is refused, as another program's rules may have it.
+  const rights = (...args) => spawnSync('icacls', [note, ...args], { stdio: 'ignore', windowsHide: true })
+  const runs = alive(host)
+  rights('/deny', '*S-1-1-0:(RD)')
+  check('the host runs on, and its note cannot be read', runs && !read(note))
+  for (const language of ['en', 'ja']) {
+    app = await launch({ OYAKATA_LANGUAGE: language })
+    const shown = () => app.page.evaluate(() => document.querySelector('.pane')?.textContent ?? '')
+    check(`the session says why it does not start (${language})`, await until(async () => (await shown()).includes('session-host.json')), (await shown()).slice(0, 300))
+    await app.page.screenshot({ path: join(shots, `host-note-refused-${language}.png`), timeout: 10_000 }).catch((err) => console.log(`no picture: ${err.message}`))
+    check(`and no agent is started (${language})`, starts().length === 1, `starts ${starts()}`)
+    await quit(app)
+    app = null
+  }
+  rights('/remove:d', '*S-1-1-0')
+  check('the host is left as it was', hostPid() === host && alive(host), `${hostPid()}, was ${host}`)
 } finally {
   held?.kill()
+  spawnSync('icacls', [note, '/remove:d', '*S-1-1-0'], { stdio: 'ignore', windowsHide: true })
   endPid(app?.proc.pid)
   for (const pid of [host, hostPid(), ...starts()]) endPid(pid)
 }
