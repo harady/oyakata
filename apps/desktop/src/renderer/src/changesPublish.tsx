@@ -245,7 +245,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
   }
   const draftButton = draftSessionId && (action === 'commit' || action === 'pr')
     ? <button type="button" className="mini" disabled={busy || drafting} onClick={() => void writeDraft()}>
-      {t(drafting ? 'Writing a draft…' : 'Write a draft')}
+      {t(drafting ? 'Generating with AI…' : 'Generate with AI')}
     </button>
     : null
   const history = state?.history
@@ -385,6 +385,10 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
           <textarea rows={6} value={draft.body} disabled={busy || drafting} maxLength={65000}
             onChange={(event) => setDraft({ ...draft, body: event.currentTarget.value })} />
         </label>
+        <label className="changes-publish-draft">
+          <input type="checkbox" checked={!!draft.draft} disabled={busy} onChange={(event) => setDraft({ ...draft, draft: event.currentTarget.checked })} />
+          {t('Create as draft')}
+        </label>
       </>}
       {busy && followed && progress && progress.seconds >= PROGRESS_AFTER_S && <div role="status">
         <p>{t(pushing ? 'Pushing for {time}. Git and its hooks are still at work.' : 'Committing for {time}. Git and its hooks are still at work.', { time: elapsedText(progress.seconds) })}</p>
@@ -403,7 +407,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
           {t(stopping ? 'Stopping…' : pushing ? 'Stop push' : 'Stop commit')}
         </button> : confirming ? <button key="rewrite" type="button" className="mini" disabled={!canRewrite || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : action === 'commit' ? 'Amend last commit' : 'Force push with lease')}
-        </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : TEXT[action].submit)}</button>}
+        </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : draft?.draft ? 'Create draft pull request' : TEXT[action].submit)}</button>}
       </footer>
     </form>
   </dialog>
