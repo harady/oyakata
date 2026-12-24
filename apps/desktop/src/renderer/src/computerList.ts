@@ -2,7 +2,7 @@
 // mobile/pageList.ts), to list them in the sidebar. Kept only while the app runs: no name is written down.
 
 import { useSyncExternalStore } from 'react'
-import { computerListAsk, readComputerList, type ComputerList } from '@oyakata/core'
+import { computerListAsk, readComputerListText, type ComputerList } from '@oyakata/core'
 
 /** What a computer's page has told: its list, or that it tells none (an Oyakata older than this one). */
 export type ComputerTold = { list: ComputerList } | { old: true }
@@ -45,13 +45,17 @@ export async function followComputerList(pageId: string, run: (code: string) => 
       await sleep(OLD_AGAIN_MS)
       continue
     }
-    const list = readComputerList(answer)
+    const list = readComputerListText(answer)
     if (!list) {
       await sleep(WRONG_AGAIN_MS)
       continue
     }
     rev = list.rev
-    tell(pageId, { list })
+    // A page loaded again that does not reach its computer yet knows none of its sessions: those
+    // told before stay, as not reached, till it reaches it.
+    const before = told.get(pageId)
+    const kept = !list.live && !list.sessions.length && before && 'list' in before ? before.list.sessions : null
+    tell(pageId, { list: kept ? { ...list, sessions: kept } : list })
     await sleep(document.hidden ? HIDDEN_GAP_MS : GAP_MS)
   }
 }

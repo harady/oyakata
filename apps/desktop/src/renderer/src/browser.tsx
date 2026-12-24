@@ -756,6 +756,8 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     view.addEventListener('render-process-gone', (e) => {
       const reason = (e as Event & { details?: { reason?: string } }).details?.reason ?? ''
       if (reason === 'clean-exit') return
+      // What its sessions were said to be is not known now.
+      if (page.computer) computerListStale(id)
       setFailed({ url: view.getURL() || page.url, reason, gone: true })
       update()
     })

@@ -162,16 +162,6 @@ export function computerListAsk(rev: string | null): string {
   return `typeof window.oyakataList !== 'function' ? null : (async () => { try { const said = await window.oyakataList(${JSON.stringify(since)}); return typeof said === 'string' && said.length <= ${COMPUTER_LIST_TEXT_MAX} ? said : '' } catch { return '' } })()`
 }
 
-/** Waits for the person: asks, or has finished and is not seen yet. */
-const waitsForYou = (s: ComputerListSession) => s.status === 'needs-approval' || (s.unread && s.status !== 'working' && s.status !== 'background')
-
-/** A computer's sessions as its rows go: those waiting for the person first, the longest waiting at the top; then the rest, the latest first. */
-export function computerListRows(sessions: readonly ComputerListSession[]): ComputerListSession[] {
-  const waiting = sessions.filter(waitsForYou).sort((a, b) => a.since - b.since)
-  const rest = sessions.filter((s) => !waitsForYou(s)).sort((a, b) => b.since - a.since)
-  return [...waiting, ...rest]
-}
-
 /** What opens a listed session's chat in its computer's page (#chat= there), or null for an ID that is not one. */
 export const computerChatOpen = (id: string): string | null => (LIST_ID.test(id) ? `location.hash = ${JSON.stringify(`#chat=${id}`)}` : null)
 
