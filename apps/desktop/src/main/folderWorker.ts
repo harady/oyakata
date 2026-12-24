@@ -5,9 +5,10 @@
 import { parentPort } from 'node:worker_threads'
 import { changeActions, changeCalls } from './farCalls/changes'
 import { fileCalls } from './farCalls/files'
-import { worktreeCalls } from './farCalls/worktrees'
+import { MAKING, worktreeCalls } from './farCalls/worktrees'
 import { serveFolders, type FarCalls } from './folderServe'
+import { takeBackUnclaimed } from './unclaimedWorktrees'
 
 const others = Object.fromEntries(Object.entries({ ...changeCalls, ...changeActions, ...worktreeCalls }).map(([name, call]) => [name, (_tell: () => void, ...args: unknown[]) => (call as (...given: unknown[]) => unknown)(...args)])) satisfies FarCalls
 
-parentPort!.on('message', serveFolders({ ...others, ...fileCalls }, (message) => parentPort!.postMessage(message)))
+parentPort!.on('message', serveFolders({ ...others, ...fileCalls }, (message) => parentPort!.postMessage(message), () => void takeBackUnclaimed().finally(() => process.exit()), MAKING))

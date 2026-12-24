@@ -21,6 +21,8 @@ To make one from scratch, leave **Start from** on **No template** and write the 
 
 At each run the bot gets that text as if a message had come in for it. It wakes after thirty seconds, within its wake and usage limits, and no new session starts.
 
+What it does then is in its work conversation, not in the one you write in. To read it, choose **Open session** beside the last run under **Runs**, or right-click the bot and choose **Open its work conversation**. A run whose turn ended with an error, such as a sign-in that ran out, shows as **Failed** with the reason.
+
 ## What a bot keeps
 
 - Each bot works in `bots/<name>` under Oyakata's data folder, which Oyakata makes for it. Its chat does not ask whether you trust that folder, unless something else was put in it before the bot first started or another folder has taken its place. A bot made with an earlier version asks once.

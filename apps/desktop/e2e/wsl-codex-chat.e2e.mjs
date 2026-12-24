@@ -50,7 +50,8 @@ echo 'no Node there' >&2
 exit 1
 `)
 // What it is sent goes to sent.log in its folder, and how it was started to started.log.
-writeInWsl(`${home}/.local/bin/fake-codex.mjs`, `import { appendFileSync, existsSync, mkdirSync } from 'node:fs'
+writeInWsl(`${home}/.local/bin/fake-codex.mjs`, `import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -83,6 +84,13 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     } else if (m.method === 'turn/start') {
       turn = 'turn-' + process.pid + '-' + ++n
       const said = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      // Told to, it runs the \`oyakata\` command there as Codex runs a command: by a shell, a login one too.
+      if (said === 'run oyakata') {
+        const run = (shell, flags, line) => { const r = spawnSync(shell, [flags, line], { encoding: 'utf8' }); return (r.stdout || '') + (r.stderr || '') + ' [' + r.status + ']' }
+        writeFileSync('cli-plain.txt', run('sh', '-c', 'oyakata session list'))
+        writeFileSync('cli-login.txt', run('bash', '-lc', 'oyakata session list'))
+        writeFileSync('cli-login-var.txt', run('bash', '-lc', '"$OYAKATA_CLI_BIN/oyakata" session list'))
+      }
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       line('event_msg', { type: 'task_started', turn_id: turn })
@@ -167,7 +175,28 @@ try {
   const opened = sent().find((m) => m.method === 'thread/start')
   check('as a new one, not a resume of one nobody made', !sent().some((m) => m.method === 'thread/resume'))
   check('its conversation is opened in the folder there', opened?.params?.cwd === folder, JSON.stringify(opened))
+  // A small picture attached is sent there, and Codex is given the path it has there.
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+  await box.evaluate((el, data) => {
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], 'dot.png', { type: 'image/png' }))
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  }, png)
+  check('a picture is attached', await until(() => page.locator('.composer .attachment').count().then((n) => n === 1)))
+  await box.fill('with a picture')
+  await box.press('Enter')
+  check('a message with a picture is answered', await until(async () => (await said()).includes(answer('with a picture')), 60_000), (await said().catch(() => '')).slice(-600))
+  const given = sent().filter((m) => m.method === 'turn/start').at(-1)?.params?.input?.find((x) => x.type === 'localImage')?.path ?? ''
+  check('the picture is given by the path it has there', given.startsWith('/') && /\/sessions\/s_codex\/attached-[0-9a-f]{8}\//.test(given), given || readThere('sent.log').slice(-600))
+  check('and is there whole', given !== '' && inWsl('base64', '-w0', given) === png)
   const all = readThere('sent.log')
+  // The `oyakata` command there, as Codex runs a command.
+  await box.fill('run oyakata')
+  await box.press('Enter')
+  check('a command it runs there has the oyakata command', await until(() => readThere('cli-plain.txt') !== '', 60_000) && readThere('cli-plain.txt').includes('Codex in WSL') && readThere('cli-plain.txt').endsWith('[0]'), readThere('cli-plain.txt'))
+  check('a login shell there finds it by its variable', readThere('cli-login-var.txt').includes('Codex in WSL') && readThere('cli-login-var.txt').endsWith('[0]'), readThere('cli-login-var.txt'))
+  // Ubuntu's profile keeps what is first on PATH (some others set PATH anew, and only the variable's way finds it).
+  check('and by its name in a login shell there', readThere('cli-login.txt').includes('Codex in WSL') && readThere('cli-login.txt').endsWith('[0]'), readThere('cli-login.txt'))
   check('nothing it is told holds a path of this computer', !/(^|[^A-Za-z])[A-Z]:(\\\\|\/)/.test(all) && !all.includes('wsl://'), all.slice(0, 600))
 
   check('the app closes by itself', await closeApp(app, 'first'))
@@ -184,8 +213,27 @@ try {
   const later = sent().filter((m) => m.method === 'turn/start').at(-1)
   check('in the same thread', later?.params?.threadId === THREAD, JSON.stringify(later))
   check('nothing says Codex is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
-} finally {
   check('the app closes by itself', await closeApp(app, 'second'))
+
+  // Its files cannot be written there (a file is where their folder goes), as on a full disk.
+  const sessionsThere = inWsl('find', `${home}/.oyakata`, '-type', 'd', '-name', 's_codex').split('\n').map((path) => path.trim()).filter(Boolean)
+  check('its files there are found', sessionsThere.length > 0)
+  for (const at of sessionsThere) {
+    inWsl('rm', '-rf', '--', at)
+    writeInWsl(at, '')
+  }
+  inWsl('rm', '-f', '--', `${folder}/cli-plain.txt`)
+  app = await launch()
+  page = await app.firstWindow({ timeout: 30_000 })
+  const said3 = () => page.locator('.pane .chat').first().innerText()
+  const box3 = page.locator('.composer textarea')
+  check('where its files cannot be put there, it can be written to all the same', await until(() => box3.isEnabled(), 120_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-400))
+  await box3.fill('run oyakata')
+  await box3.press('Enter')
+  check('and it answers', await until(async () => (await said3()).split(answer('run oyakata')).length > 2, 120_000), (await said3().catch(() => '')).slice(-600))
+  check('without the oyakata command', await until(() => readThere('cli-plain.txt') !== '', 60_000) && !readThere('cli-plain.txt').includes('Codex in WSL') && !readThere('cli-plain.txt').endsWith('[0]'), readThere('cli-plain.txt'))
+} finally {
+  check('the app closes by itself', await closeApp(app, 'third'))
   try {
     inWsl('rm', '-rf', '--', folder)
   } catch {

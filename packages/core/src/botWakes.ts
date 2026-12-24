@@ -23,6 +23,8 @@ export interface BotInboxEntry {
   /** The item it is about, if one. */
   item?: number
   text: string
+  /** The scheduled task's run it is, to be recorded as failed when the turn it is given fails. */
+  run?: { taskId: string; at: number }
 }
 
 /** How long the first thing to come in waits for others, to be given together. */

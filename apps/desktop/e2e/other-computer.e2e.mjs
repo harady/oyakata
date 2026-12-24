@@ -198,7 +198,9 @@ try {
     const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
     if (!guest) throw new Error('no page of another computer')
     // A page still loading answers only once it has: said, rather than waited for without end.
-    return Promise.race([guest.executeJavaScript(js, true), new Promise((_, no) => setTimeout(() => no(new Error(`no answer from ${guest.getURL()} (loading: ${guest.isLoading()})`)), 5_000))])
+    let late
+    return Promise.race([guest.executeJavaScript(js, true), new Promise((_, no) => { late = setTimeout(() => no(new Error(guest.isDestroyed() ? 'the page is gone' : `no answer from ${guest.getURL()} (loading: ${guest.isLoading()})`)), 5_000) })])
+      .finally(() => clearTimeout(late))
   }, js)
   const text = () => inTab('document.body.innerText').catch((e) => `no text: ${e.message}`)
   const picture = async (name) => writeFileSync(join(shotsDir, name), Buffer.from(await book.evaluate(async ({ BrowserWindow }) => {
@@ -248,16 +250,86 @@ try {
   }
   await say('hello from the notebook')
   check('a message is sent and answered', await until(async () => (await text()).includes('Echo: hello from the notebook'), 30_000), (await text()).slice(-300))
+  // At home nobody looks at that session: what is done there is news.
+  await homePage.getByRole('button', { name: 'New workbench' }).click()
   await say('write notes.txt')
   check('a permission is asked for', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 30_000))
   await picture('other-computer-2-approval.png')
+
+  // ---- What waits there is told here ----
+  const tabCount = () => page.locator('.web-tab .wb-badge').allInnerTexts().then((all) => all.join())
+  const benchCount = () => page.locator('.workbench').first().locator('.wb-badge').allInnerTexts().then((all) => all.join())
+  await page.getByRole('tab', { name: /Own/ }).click()
+  check('its tab says that a permission waits there', await until(async () => (await tabCount()) === '! 1' && (await benchCount()) === '! 1'), `${await tabCount()} ${await benchCount()}`)
+  check('its name is kept without the count', bookState().settings.otherComputers?.[0]?.name === name && bookState().browserPages?.find((p) => p.computer)?.title === name)
+  await inTab('void (window.stillThere = true)')
+  await page.getByRole('button', { name: 'New workbench' }).click()
+  await until(async () => (await page.locator('.web-tab').count()) === 0)
+  await new Promise((r) => setTimeout(r, 1000))
+  check('so does its workbench while another is shown', (await benchCount()) === '! 1', await benchCount())
+  await picture('other-computer-5-waiting.png')
   await inTab("[...document.querySelectorAll('.phone-chat .approval button')].find((b) => /^(Allow|Yes)/.test(b.innerText.trim())).click()")
+  check('answered, the permission is no longer counted', await until(async () => !(await benchCount()).includes('!')), await benchCount())
+  check('what is done there is counted as waiting', await until(async () => (await benchCount()) === '✓ 1', 20_000), await benchCount())
+  await homePage.getByRole('button', { name: 'Settings' }).click()
+  await settings.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+  const onPhone = settings.getByRole('checkbox', { name: 'Open Oyakata on the phone' })
+  await onPhone.uncheck()
+  check('cut off, nothing old is counted', await until(async () => (await benchCount()) === '', 20_000), await benchCount())
+  await onPhone.check()
+  check('and it is counted again once it is back', await until(async () => (await benchCount()) === '✓ 1', 40_000), await benchCount())
+  await homePage.keyboard.press('Escape')
+  await page.locator('.workbench').first().click()
+  await page.locator('.web-tab', { hasText: name }).click()
+  check('its page was not loaded again', (await inTab('window.stillThere')) === true)
   check('answered in the tab, the agent goes on', await until(async () => (await text()).includes('Decision for notes.txt: allow'), 30_000), (await text()).slice(-300))
   check('its text can be copied', (await inTab("navigator.clipboard.writeText('copied').then(() => 'yes', (e) => e.message)")) === 'yes')
 
+  // ---- Loaded while that computer cannot be reached ----
+  const notice = page.locator('.web-failed')
+  const phoneOpen = async (on) => {
+    await homePage.getByRole('button', { name: 'Settings' }).click()
+    await settings.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
+    if (on) await onPhone.check()
+    else await onPhone.uncheck()
+    await homePage.keyboard.press('Escape')
+    return until(async () => (await fetch(origin).then((r) => r.status === 200, () => false)) === on)
+  }
+  const reload = () => page.evaluate(() => document.querySelector('webview').reload())
+  const isBack = () => inTab("document.querySelectorAll('.phone-session, .phone-chat').length").then((n) => n > 0, () => false)
+  await phoneOpen(false)
+  await reload()
+  check('loaded while that computer is away, the tab says so by its name', await until(async () => (await notice.innerText()).includes(`${name} cannot be reached`)), await page.locator('.web-layer').innerText())
+  await new Promise((r) => setTimeout(r, 5_000))
+  check('it goes on saying so while it tries', (await notice.count()) === 1 && (await notice.getByRole('button', { name: 'Try again' }).isVisible()))
+  check('its name stays', (await page.locator('.web-tab .tab-title').innerText()) === name && bookState().settings.otherComputers?.[0]?.name === name, await page.locator('.web-tab .tab-title').innerText())
+  await picture('other-computer-6-away.png')
+  // What stands before a computer whose app is closed answers in its place.
+  let answered = 0
+  const before = createServer((_req, res) => { answered++; res.writeHead(502, { 'content-type': 'text/html' }).end('<title>Bad gateway</title>') }).listen(port, '127.0.0.1')
+  await new Promise((r) => before.once('listening', r))
+  check('so it does when only what stands before it answers', await until(async () => answered > 1 && (await notice.innerText()).includes('502'), 60_000), `${answered} ${await notice.innerText().catch(() => 'nothing')}`)
+  check('and its name stays then too', (await page.locator('.web-tab .tab-title').innerText()) === name)
+  before.closeAllConnections()
+  await new Promise((r) => before.close(r))
+  await phoneOpen(true)
+  check('once it is there again, the tab loads by itself', await until(async () => (await notice.count()) === 0 && (await isBack()), 45_000), await page.locator('.web-layer').innerText())
+  await inTab('void (window.stillThere = true)')
+  await new Promise((r) => setTimeout(r, 4_000))
+  check('and is not loaded again after that', (await inTab('window.stillThere')) === true)
+  await phoneOpen(false)
+  await reload()
+  await notice.waitFor()
+  await page.getByRole('button', { name: 'New workbench' }).click()
+  await phoneOpen(true)
+  check('out of sight it comes back too', await until(isBack, 45_000))
+  await page.locator('.workbench').first().click()
+  await page.locator('.web-tab', { hasText: name }).click()
+  check('with nothing left over it', await until(async () => (await notice.count()) === 0))
+
   check('it leaves no worker of its page behind', (await inTab('navigator.serviceWorker.getRegistrations().then((r) => r.length)')) === 0)
 
-  await inTab("document.querySelector('.phone-back').click()")
+  // Loaded again, the page shows its list.
   await until(async () => (await inTab("document.querySelectorAll('.phone-gear').length")) === 1)
   await inTab("document.querySelector('.phone-gear').click()")
   check('its settings speak of a device, not a phone', await until(async () => (await text()).includes('Unpair this device')) && !/phone|home screen/i.test(await text()), (await text()).slice(0, 400))
@@ -351,6 +423,8 @@ try {
   await book.evaluate(({ ipcMain }) => void ipcMain._invokeHandlers.set('browser:forget-computer', globalThis.realForget))
   await again.getByRole('button', { name: `Forget ${name}` }).click()
   check('forgotten, its tab closes and it leaves the list', await until(async () => (await page.locator('.web-tab', { hasText: name }).count()) === 0 && (await again.locator('.other-computer-open').count()) === 0))
+  // Looked at from a file, not the page: outside its tab the page keeps a service worker, and the
+  // next to open the address may wait for that without end.
   const kept = await page.evaluate(async ({ partition, src }) => {
     const view = document.createElement('webview')
     view.setAttribute('partition', partition)
@@ -358,13 +432,49 @@ try {
     document.querySelector('dialog.other-computer').append(view)
     await new Promise((r) => view.addEventListener('dom-ready', r, { once: true }))
     return view.executeJavaScript("localStorage.getItem('oyakata-phone-token')")
-  }, { partition, src: `${origin}/` })
+  }, { partition, src: `${origin}/mobile.webmanifest` })
   check('and its key is gone from this computer', kept === null, String(kept))
   await page.keyboard.press('Escape')
   await page.locator('dialog.other-computer').waitFor({ state: 'detached' })
   await page.keyboard.press('Control+Shift+T')
   await new Promise((r) => setTimeout(r, 1000))
   check('opening the last closed tab does not bring it back', (await page.locator('.web-tab', { hasText: name }).count()) === 0 && !bookState().settings.otherComputers)
+  // ---- More computers than are kept ----
+  await page.locator('.pane .tab-new').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open another computer…' }).click()
+  await again.getByLabel('Link from the other computer').fill(await newLink())
+  await again.getByRole('button', { name: 'Connect' }).click()
+  await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2, 30_000)
+  await page.locator('.web-tab', { hasText: name }).getByRole('button', { name: /^Close tab/ }).click()
+  await until(() => !bookState().browserPages?.some((p) => p.computer))
+  check('its tab closed, no page of it is left', await until(() => book.evaluate(({ webContents, session }, partition) => !webContents.getAllWebContents().some((w) => w.session === session.fromPartition(partition)), partition)))
+  await closeApp(book, 'notebook')
+  // As after 19 others were opened since.
+  const full = bookState()
+  const others = Array.from({ length: 19 }, (_, i) => ({ id: `https_desk${i}.example_443`, name: `Desk ${i}` }))
+  full.settings.otherComputers = [...others, ...full.settings.otherComputers]
+  writeFileSync(join(bookData, 'state.json'), JSON.stringify(full))
+  book = await startBook()
+  page = await book.firstWindow()
+  await page.waitForSelector('.sidebar')
+  page.setDefaultTimeout(10_000)
+  const keyKept = () => book.evaluate(async ({ BrowserWindow, session }, { partition, src }) => {
+    const win = new BrowserWindow({ show: false, webPreferences: { session: session.fromPartition(partition) } })
+    await win.loadURL(src)
+    const key = await win.webContents.executeJavaScript("localStorage.getItem('oyakata-phone-token')")
+    win.destroy()
+    return key !== null
+  }, { partition, src: `${origin}/mobile.webmanifest` })
+  check('its key is here while it is the last in a full list', await keyKept())
+  await page.locator('.pane .tab-new').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Open another computer…' }).click()
+  const last = page.locator('dialog.other-computer')
+  await last.getByLabel('Link from the other computer').fill(`http://localhost:${port}/#pair=another`)
+  await last.getByRole('button', { name: 'Connect' }).click()
+  const listed = () => bookState().settings.otherComputers
+  check('one more is opened, and the one opened longest ago leaves the list', await until(() => listed().length === 20 && listed()[0].id.includes('localhost') && !listed().some((c) => c.id.includes('127.0.0.1'))), JSON.stringify(listed().map((c) => c.id)))
+  check('with its key', !(await keyKept()))
+
   check('nothing in it ever reached another address', reached.length === 0, String(reached))
 } finally {
   if (book) await closeApp(book, 'notebook')

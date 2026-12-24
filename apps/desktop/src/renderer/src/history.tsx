@@ -5,7 +5,7 @@
 
 import { type CSSProperties, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { folderName, HISTORY_VENDORS, nestPastConversations, pastConversationIn, pastConversationMatches, pastHasRecord, planLaunch, vendorById, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
+import { folderName, HISTORY_VENDORS, isFarConversation, nestPastConversations, pastConversationIn, pastConversationMatches, parsePlace, pastHasRecord, planLaunch, vendorById, withFarConversations, type FarConversation, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
@@ -43,6 +43,9 @@ export function HistoryView(props: {
   projectFolder: string | null
   /** The conversations sessions of the app hold (see conversationKey). */
   inApp: ReadonlySet<string>
+  /** Those kept of other machines (see core's farConversations.ts): listed without asking the machines. */
+  far?: readonly FarConversation[]
+  onForgetFar: (c: PastConversation) => void
   onResume: (c: PastConversation, view?: 'terminal') => void
   commandFor: (vendor: VendorId) => string
 }) {
@@ -105,11 +108,11 @@ export function HistoryView(props: {
   const folders = scope === 'all' ? null : scope === 'project' ? (props.projectFolder ? [props.projectFolder] : []) : props.workbenchFolders
   const foldersKey = folders === null ? '*' : folders.join('\n')
   const shown = useMemo(
-    () => (list?.conversations ?? [])
+    () => (list ? withFarConversations(list.conversations, props.far) : [])
       .filter((c) => vendors.includes(c.vendor) && pastConversationIn(c, folders) && (pastConversationMatches(c, query) || snippets?.has(c.file) === true))
       .sort((a, b) => b[sort] - a[sort]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, foldersKey, query, sort, vendors, snippets],
+    [list, props.far, foldersKey, query, sort, vendors, snippets],
   )
   const now = Date.now()
   // Runs of scheduled tasks are one group of rows (a row a task), unless a search is looking for them.
@@ -131,11 +134,12 @@ export function HistoryView(props: {
   const [taskOpen, setTaskOpen] = useState<string | null>(null)
   // What a row does, by the latest render: the rows get the same functions each time, so that one
   // that shows the same is not drawn again (see HistoryRow).
-  const latest = useRef({ load, onResume: props.onResume, commandFor: props.commandFor })
-  latest.current = { load, onResume: props.onResume, commandFor: props.commandFor }
+  const latest = useRef({ load, onResume: props.onResume, onForgetFar: props.onForgetFar, commandFor: props.commandFor })
+  latest.current = { load, onResume: props.onResume, onForgetFar: props.onForgetFar, commandFor: props.commandFor }
   const [acts] = useState<HistoryRowActs>(() => ({
     onToggle: (c) => setOpen((file) => file === c.file ? null : c.file),
     onResume: (c, view) => latest.current.onResume(c, view),
+    onForget: (c) => { setOpen(null); latest.current.onForgetFar(c) },
     onDeleted: () => { setOpen(null); latest.current.load(true) },
     commandFor: (vendor) => latest.current.commandFor(vendor),
   }))
@@ -273,6 +277,8 @@ export function HistoryView(props: {
 interface HistoryRowActs {
   onToggle: (c: PastConversation) => void
   onResume: (c: PastConversation, view?: 'terminal') => void
+  /** Takes one of another machine off the list. */
+  onForget: (c: PastConversation) => void
   onDeleted: () => void
   commandFor: (vendor: VendorId) => string
 }
@@ -301,7 +307,8 @@ const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
     setAt(null)
     if (restoreFocus) row.current?.focus()
   }, [])
-  const meta = [folderName(c.cwd), c.branch].filter(Boolean).join(' · ')
+  const far = isFarConversation(c)
+  const meta = [far && parsePlace(c.cwd)?.machine?.name, folderName(c.cwd), c.branch].filter(Boolean).join(' · ')
   return (
     <li className={`history-row${props.open ? ' open' : ''}${props.depth ? ' started-here' : ''}`} style={props.depth ? ({ '--depth': props.depth } as CSSProperties) : undefined}>
       <button
@@ -335,7 +342,8 @@ const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
       {props.open && <HistoryDetails c={c} inApp={props.inApp} onResume={() => acts.onResume(c)} />}
       {at && <HistoryMenu conversation={c} at={at} command={acts.commandFor(c.vendor)} close={close}
         openTranscript={() => setReadingTranscript(true)} resumeInTerminal={props.inApp ? undefined : () => acts.onResume(c, 'terminal')}
-        deleteConversation={props.inApp || (c.vendor !== 'claude' && c.vendor !== 'codex') ? undefined : () => setDeleting(true)} trashes={c.vendor !== 'codex'} />}
+        forget={far ? () => acts.onForget(c) : undefined}
+        deleteConversation={far || props.inApp || (c.vendor !== 'claude' && c.vendor !== 'codex') ? undefined : () => setDeleting(true)} trashes={c.vendor !== 'codex'} />}
       {deleting && <HistoryDeleteDialog conversation={c} onClose={(deleted) => {
         setDeleting(false)
         if (deleted) acts.onDeleted()
@@ -351,7 +359,7 @@ const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
 
 function HistoryMenu(props: {
   conversation: PastConversation; at: { x: number; y: number }; command: string; close: (restoreFocus: boolean) => void
-  openTranscript: () => void; resumeInTerminal?: () => void; deleteConversation?: () => void; trashes?: boolean
+  openTranscript: () => void; resumeInTerminal?: () => void; forget?: () => void; deleteConversation?: () => void; trashes?: boolean
 }) {
   const menu = useRef<HTMLDivElement>(null)
   const { close, conversation: c } = props
@@ -400,6 +408,9 @@ function HistoryMenu(props: {
           void window.oyakata.openFile(c.file, undefined, 'reveal').then((why) => { if (why) window.alert(t(why)) })
         }}>{t('Reveal transcript')}</button>
         </>}
+        {props.forget && (
+          <button type="button" className="menu-item" role="menuitem" onClick={() => { close(false); props.forget?.() }}>{t('Remove from history')}</button>
+        )}
         {props.deleteConversation && (
           <button type="button" className="menu-item" role="menuitem" onClick={() => { close(false); props.deleteConversation?.() }}>
             {t(props.trashes ? 'Move conversation to Trash…' : 'Delete conversation permanently…')}
@@ -494,7 +505,9 @@ function HistoryDetails(props: { c: PastConversation; inApp: boolean; onResume: 
         {c.cwd}
       </p>
       {!recorded ? (
-        <p className="history-note">{t('{agent} keeps this conversation. Resume it to read it.', { agent })}</p>
+        <p className="history-note">{isFarConversation(c)
+          ? t('This conversation is on {machine}. Resume it to connect and read it.', { machine: parsePlace(c.cwd)?.machine?.name ?? '' })
+          : t('{agent} keeps this conversation. Resume it to read it.', { agent })}</p>
       ) : details === undefined ? (
         <p className="history-note">{t('Reading…')}</p>
       ) : details === null ? (

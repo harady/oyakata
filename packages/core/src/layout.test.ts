@@ -20,7 +20,6 @@ import {
   evenLayout,
   fileTabId,
   fileTabPath,
-  hasSeveralPanes,
   isFileTab,
   gridLayout,
   MIN_FRACTION,
@@ -267,8 +266,6 @@ test('evening out gives every pane the same size, however the splits are nested'
   // The panes and what they show stay as they were.
   assert.equal(shape(grid), shape(evenLayout(grid)))
   assert.equal(evenLayout(pane('a')).kind, 'pane')
-  assert.equal(hasSeveralPanes(pane('a')), false)
-  assert.equal(hasSeveralPanes(nested), true)
 })
 
 test('pinned tabs keep their group, protection and order across moves and reloads', () => {

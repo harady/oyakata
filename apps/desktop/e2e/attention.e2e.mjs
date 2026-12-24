@@ -248,6 +248,24 @@ try {
   check('Ctrl+J ranks sessions needing attention first, with approval ahead of done', (await waiting.count()) === 2 &&
     (await palette.getByRole('option').first().innerText()).includes('Other work'))
   await shot('attention-2-palette.png')
+  // Opened again under a pointer left where a row further down will be.
+  const further = palette.getByRole('option').nth(3)
+  const spot = await further.boundingBox()
+  await page.keyboard.press('Escape')
+  await palette.waitFor({ state: 'detached' })
+  await page.mouse.move(spot.x + 60, spot.y + spot.height / 2)
+  await page.keyboard.press(command('Control+j'))
+  await waiting.first().waitFor()
+  await page.waitForTimeout(300)
+  const chosen = palette.locator('[role=option][aria-selected=true]')
+  const first = palette.getByRole('option').first()
+  check('a pointer at rest where the palette opens chooses no row', (await first.getAttribute('aria-selected')) === 'true', await chosen.innerText())
+  await page.mouse.move(spot.x + 64, spot.y + spot.height / 2)
+  check('and moved, it chooses the row under it', await until(page, async () => (await further.getAttribute('aria-selected')) === 'true'), await chosen.innerText())
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await page.keyboard.press('ArrowUp')
+  await until(page, async () => (await first.getAttribute('aria-selected')) === 'true')
   await page.keyboard.press('Enter')
   check('Enter jumps to the session waiting for approval', await until(page, async () => saved().workbenches[0].layout.sessionId === 's_other'))
 
@@ -276,6 +294,23 @@ try {
   await page.waitForTimeout(noticeTook)
   check('the session in view is not notified', (await notifications()).length === 2, `looked at ${noticeTook} ms after it finished`)
   check('nor made unread', !sessionOf('s_other').unread)
+
+  // Away from the computer, with the window left in front: nobody looks at it.
+  await advanceMainTime(app, 5_200)
+  await app.evaluate(() => { globalThis.oyakataTestAway = true })
+  await page.evaluate(() => window.oyakata.notePrompt('s_other', 'composer'))
+  cue('s_other', 'turn')
+  check('finished while the person is away, the session in view notifies', await until(page, async () => (await notifications()).length === 3), JSON.stringify((await notifications()).slice(2)))
+  check('and is unread', await until(page, () => sessionOf('s_other').unread === true))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].emit('focus'))
+  await page.waitForTimeout(500)
+  check('the window coming to the front by itself does not read it', sessionOf('s_other').unread === true)
+  await app.evaluate(() => { globalThis.oyakataTestAway = false; globalThis.oyakataTestNotifications.length = 2 })
+  await page.waitForTimeout(500)
+  check('still unread until they touch something', sessionOf('s_other').unread === true)
+  const middle = await page.locator('.pane .xterm:visible').boundingBox()
+  await page.mouse.move(middle.x + middle.width / 2, middle.y + middle.height / 2)
+  check('back at the window, it is read', await until(page, () => !sessionOf('s_other').unread) && (await badge()) === 0)
 
   // Turned off in the settings, finishing only makes it unread.
   await tab('Main work').click()

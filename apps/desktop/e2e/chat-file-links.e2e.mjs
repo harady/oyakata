@@ -1,6 +1,6 @@
 // A chat link opens the requested editor location only in the tab that received it.
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +20,11 @@ const file = join(cwd, 'target.md')
 const contents = Array.from({ length: 90 }, (_v, i) => i === 39 ? 'Here is the target' : `Line ${i + 1}: other content`).join('\n')
 mkdirSync(logs, { recursive: true })
 mkdirSync(cwd, { recursive: true })
+// The same folder, opened through a link.
+const linked = join(userData, 'linked')
+symlinkSync(cwd, linked, 'junction')
 writeFileSync(file, contents)
+writeFileSync(join(userData, 'plan.md'), contents)
 // Four seconds of silent 8-bit PCM. The small VP8 fixture contains generated test bars.
 writeFileSync(join(cwd, 'voice.wav'), Buffer.concat([
   Buffer.from('UklGRiR9AABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQB9AAA=', 'base64'),
@@ -47,7 +51,7 @@ writeFileSync(join(cwd, 'white.png'), Buffer.concat([
 ]))
 const messages = [
   { role: 'user', text: 'Show a section' },
-  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm)' },
+  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' },
   { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
@@ -60,6 +64,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [
     { id: 's_link', vendor: 'claude', cwd, title: 'Link fixture', createdAt: 1, view: 'chat', vendorSessionId: id },
     { id: 's_shell', vendor: 'shell', cwd, title: 'Shell fixture', createdAt: 2 },
+    { id: 's_linked', vendor: 'shell', cwd: linked, title: 'Linked fixture', createdAt: 3 },
   ],
   workbenches: [
     { id: 'wb_link', name: 'Link desk', layout: { kind: 'pane', id: 'p_link', sessionId: 's_link' } },
@@ -75,6 +80,13 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
+  await page.waitForSelector('.pane')
+  // An agent there may name a file by where the folder really is.
+  assert.deepEqual(await page.evaluate(async ([real, folder]) => {
+    const named = await window.oyakata.chatEditorPath(real, folder)
+    return [named, 'text' in await window.oyakata.readTextFile(named)]
+  }, [file, linked]), [join(linked, 'target.md'), true])
+  console.log('PASS a file named by where a linked folder really is opens in the editor')
   const link = page.locator('.md .file-link', { hasText: 'Cursor target' })
   const tab = page.locator('.pane .tab.file-tab', { hasText: 'target.md' })
   const closeTab = () => tab.locator('.tab-x').click()
@@ -278,6 +290,15 @@ try {
   await video.waitFor({ state: 'detached' })
   await page.locator('.topbar .side-toggle').click()
   console.log('PASS Files opens a video with playback controls in the app')
+
+  await page.locator('.md .file-link', { hasText: 'Plan elsewhere' }).click({ timeout: 15_000 })
+  await page.waitForFunction(position, { prefix: 'Here', column: 4 }, { timeout: 10_000 })
+  await page.locator('.pane-head').getByText('Read-only', { exact: true }).waitFor({ timeout: 5_000 })
+  await page.keyboard.type('typed')
+  assert.equal(readFileSync(join(userData, 'plan.md'), 'utf8'), contents)
+  await captureWindow(app, join(shots, 'outside-text.png'))
+  console.log('PASS a link to a text file outside the folder opens it at its line, to read only')
+  await page.locator('.pane .tab.file-tab', { hasText: 'plan.md' }).locator('.tab-x').click()
 
   await link.click({ timeout: 15_000 })
   await page.waitForFunction(position, { prefix: 'Here', column: 4 }, { timeout: 10_000 })

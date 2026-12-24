@@ -83,6 +83,7 @@ If it speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP),
 - The models, modes and options it names are offered in the chat, and its slash commands in the `/` list. Nothing else is.
 - It keeps its own approval policy; Oyakata's permission modes are not offered.
 - Sign in to it in a terminal first. If it is not signed in, the chat shows what the agent answered.
+- On [another machine](another-machine.md), it starts as a chat too, when its program is there.
 - Its conversation is loaded again when the app restarts only if the agent says it can load one; otherwise the chat starts a new conversation.
 
 A plain shell is always available as **Shell**.

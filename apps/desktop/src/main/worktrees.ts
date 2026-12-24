@@ -21,7 +21,7 @@ import { access, copyFile, lstat, mkdir, opendir, readdir, rm, rmdir } from 'nod
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
 import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, EmptySubmodule, MakeWorktreeAgainResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
-import { onItsDrive, realPlace } from './drivePath'
+import { onItsDrive, realChosenPlace, realPlace } from './drivePath'
 import { TRUST_FIRST } from './folderTrust'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { ignoredOnlyHere } from './ignoredFiles'
@@ -180,12 +180,12 @@ export async function repositoryWithCheckout(folder: string): Promise<string | n
   const root = await repositoryRoot(folder)
   if (!root) return null
   // The checkout's own folder on disk, to compare with those on the list.
-  let top = await realPlace(folder).catch(() => null)
+  let top = await realChosenPlace(folder).catch(() => null)
   while (top && !(await lstat(join(top, '.git')).catch(() => null))) top = dirname(top) === top ? null : dirname(top)
   if (!top) return null
   const checkout = top
   const has = async (path: string) => {
-    const place = await realPlace(path).catch(() => null)
+    const place = await realChosenPlace(path).catch(() => null)
     return place !== null && sameFolder(place, checkout)
   }
   if (await has(root)) return root
@@ -277,7 +277,7 @@ async function handoffLocation(path: string, cwd: string): Promise<WorkLocation 
 }
 
 /** Where a folder is, with what it has checked out when it is in a repository. */
-async function placeNow(cwd: string): Promise<WorkLocation> {
+export async function placeNow(cwd: string): Promise<WorkLocation> {
   const top = await git(cwd, ['rev-parse', '--show-toplevel'], 5000)
   const found = top.ok ? await handoffLocation(await onItsDrive(cwd, normalize(top.out.trim())), cwd) : null
   return { ...(found ?? { branch: null, commit: null, dirty: false }), path: cwd, cwd }
@@ -300,7 +300,7 @@ async function otherProjectPlan(cwd: string, target: string): Promise<WorkLocati
  */
 export async function workLocationPlan(cwd: string, target: string): Promise<WorkLocationPlan | null> {
   try {
-    const sourceCwd = await realPlace(cwd)
+    const sourceCwd = await realChosenPlace(cwd)
     const listed = await listWorktrees(sourceCwd)
     if (!listed) return await otherProjectPlan(cwd, target)
     const top = await git(sourceCwd, ['rev-parse', '--show-toplevel'], 5000)
@@ -319,7 +319,7 @@ export async function workLocationPlan(cwd: string, target: string): Promise<Wor
       }
       return await otherProjectPlan(cwd, target)
     }
-    const targetCwd = await realPlace(join(targetPath, relative(sourcePath, sourceCwd)))
+    const targetCwd = await realChosenPlace(join(targetPath, relative(sourcePath, sourceCwd)))
     const [from, to] = await Promise.all([handoffLocation(sourcePath, sourceCwd), handoffLocation(targetPath, targetCwd)])
     if (!from || !to) return null
     const blocked = from.dirty || to.dirty ? 'changes' : from.commit !== to.commit ? 'different-commit' : null
@@ -396,7 +396,7 @@ async function registered(root: string, path: string): Promise<boolean | null> {
   const paths = await Promise.all(listed.out.split(/\r?\n/).filter((line) => line.startsWith('worktree ')).map((line) => onItsDrive(root, normalize(line.slice('worktree '.length)))))
   if (paths.some((entry) => sameFolder(entry, path))) return true
   if (isNetworkPath(root) || isNetworkPath(path)) return false
-  const [realRoot, realPath] = await Promise.all([realPlace(root).catch(() => null), realPlace(path).catch(() => null)])
+  const [realRoot, realPath] = await Promise.all([realChosenPlace(root).catch(() => null), realChosenPlace(path).catch(() => null)])
   if (!realRoot || !realPath || !paths.some((entry) => sameFolder(entry, realPath))) return false
   return matchesCheckoutLocation(root, path, realRoot, realPath)
 }
@@ -558,6 +558,8 @@ export interface WorktreeOptions {
   branchPrefix?: string
   /** Its name, as the user chose it (made plain); unset, one is chosen. */
   name?: string
+  /** `name` was chosen by the app, for every repository of a session (never from the page). */
+  nameFromApp?: true
   /** The branch it starts from, as the user chose it. */
   from?: string
   /** A commit ID to start from, in place of a branch. */
@@ -865,13 +867,14 @@ export async function createWorktrees(folder: string, others: readonly string[],
   const name = options.name ?? worktreeName(taken.flatMap((p) => p.taken))
   const held = planned.find((_, i) => taken[i + 1]!.taken.includes(name))
   if (held) return { ok: false, error: `The name ${name} is taken in ${basename(held.root)}. Please choose another.` }
-  const own = await createWorktree(folder, { ...options, name }, preferredBase, undefined, end)
+  const named = { name, ...(options.name ? {} : { nameFromApp: true as const }) }
+  const own = await createWorktree(folder, { ...options, ...named }, preferredBase, undefined, end)
   if (!own.ok) return own
   const made: { root: string; path: string; branch: string }[] = []
   let olderBase = own.olderBase
   const empty = [...(own.emptySubmodules ?? [])]
   for (const other of planned) {
-    const next = await createWorktree(other.root, { ...other.options, name }, preferredBase, undefined, end)
+    const next = await createWorktree(other.root, { ...other.options, ...named }, preferredBase, undefined, end)
     if (!next.ok) {
       for (const tree of [...made, own]) await removeWorktree(tree.root, tree.path, tree.branch, { discardChanges: true, dropBranch: true })
       return { ok: false, error: `${basename(other.root)}: ${next.error}` }
@@ -928,7 +931,8 @@ async function createTogether(
     }
   }
   const at = (r: string): Together => ({ path: join(container, relative(place.parent, r)), name, container })
-  const own = await createWorktree(folder, { ...options, name }, preferredBase, at(root), end)
+  const named = { name, ...(options.name ? {} : { nameFromApp: true as const }) }
+  const own = await createWorktree(folder, { ...options, ...named }, preferredBase, at(root), end)
   if (!own.ok) {
     await dropEmptyFolders(dirname(at(root).path), container)
     return own
@@ -937,7 +941,7 @@ async function createTogether(
   let olderBase = own.olderBase
   const empty = [...(own.emptySubmodules ?? [])]
   for (const other of roots) {
-    const next = await createWorktree(other, { ...prefix, name }, preferredBase, at(other), end)
+    const next = await createWorktree(other, { ...prefix, ...named }, preferredBase, at(other), end)
     if (!next.ok) {
       // Nothing is left: those made go, then the folders made for them, each only when empty.
       await dropEmptyFolders(dirname(at(other).path), container)
@@ -970,6 +974,8 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   const path = at ? at.path : join(dir, name)
   const branch = worktreeBranch(name, prefix)
   if (existsSync(path) || (await git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], 10_000)).ok) {
+    // A name typed can get here too (a folder of other case, a branch): trying it again would say the same.
+    if (options.name && !options.nameFromApp) return { ok: false, error: `The name ${name} is taken. Please choose another.` }
     return { ok: false, error: `The name ${name} is taken. Please try again.` }
   }
   const preferred = !options.from && options.commit === undefined ? preferredBase?.(root) : undefined
@@ -1086,7 +1092,7 @@ async function createWorktreeOnBranch(root: string, folder: string, ref: string,
 }
 
 /** The worktree on a branch that is there (or on a local one made from a remote's, `from`). */
-async function makeOnBranch(root: string, folder: string, chosen: { branch: string; from?: string }, options: WorktreeOptions, end = submodulesEnd()): Promise<CreateWorktreeResult> {
+export async function makeOnBranch(root: string, folder: string, chosen: { branch: string; from?: string }, options: WorktreeOptions, end = submodulesEnd()): Promise<CreateWorktreeResult> {
   const outside = typeof options.folder === 'string' && isAbsolute(options.folder) ? normalize(options.folder) : null
   if (outside && !existsSync(outside)) return { ok: false, error: `The folder for worktrees is not there: ${outside}` }
   const dir = outside ? join(outside, basename(root)) : join(root, ...WORKTREES_DIR.split('/'))
@@ -1208,7 +1214,7 @@ async function unseenWork(root: string, path: string): Promise<{ changes: string
     return out.out
   }
   const changes: string[] = []
-  const real = isNetworkPath(path) ? path : await realPlace(path).catch(() => path)
+  const real = isNetworkPath(path) ? path : await realChosenPlace(path).catch(() => path)
   const listed = await registeredWorktrees(root)
   // Nothing is listed when git could not say: this one is on the list, so without it the others are not known.
   if (!listed.some((o) => sameFolder(o.path, path) || sameFolder(o.path, real))) throw new Error('Git could not list the worktrees.')
@@ -1261,7 +1267,7 @@ export type CleanupKeptReason = 'moved' | 'unpushed' | 'changes' | 'other'
 export async function checkArchivedWorktree(tree: Pick<SessionWorktree, 'root' | 'path' | 'branch'>): Promise<{ head: string; submodules?: true } | { reason: CleanupKeptReason }> {
   const { root, path, branch } = tree
   if (isNetworkPath(root) || isNetworkPath(path) || sameFolder(root, path) ||
-      !sameFolder(await realPlace(path).catch(() => ''), path) || !(await registered(root, path))) return { reason: 'other' }
+      !sameFolder(await realChosenPlace(path).catch(() => ''), path) || !(await registered(root, path))) return { reason: 'other' }
   const ref = await git(path, ['symbolic-ref', '-q', 'HEAD'], 5_000)
   if (!ref.ok || ref.out.trim() !== `refs/heads/${branch}`) return { reason: 'moved' }
   const head = await git(path, ['rev-parse', '--verify', 'HEAD'], 5_000)

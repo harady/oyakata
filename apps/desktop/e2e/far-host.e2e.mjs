@@ -211,8 +211,9 @@ async function checkWay(way, home, start) {
   check(`${way}: a copy an earlier version left is removed`, removed.join() === 'code-0123456789abcdef' && readdirSync(copies).length === 2, `${removed} of ${readdirSync(copies)}`)
   check(`${way}: only its user can look into it`, (statSync(join(home, '.oyakata')).mode & 0o077) === 0)
 
-  const env = await farEnv(start, ready)
+  const { env, word } = await farEnv(start, ready)
   check(`${way}: the environment is that of a shell the person types in`, env.PATH?.startsWith(`${home}/only-typed:`) && env.HOME === home && !env.SSH_CONNECTION && !env.TERM, JSON.stringify(env).slice(0, 500))
+  check(`${way}: and the machine has a word of its own`, /^[0-9a-f-]{36}$/.test(word ?? '') && readFileSync(join(ready.data, 'machine-word'), 'utf8').trim() === word, word)
   const folder = await putFarFiles(start, ready, 's1', { 'relay.sh': { text: '#!/bin/sh\necho relayed\n', run: true } })
   check(`${way}: a session's own program is put there`, spawnSync(join(folder, 'relay.sh'), { encoding: 'utf8' }).stdout === 'relayed\n', folder)
   await keepFarFilesOf(start, ready, [])

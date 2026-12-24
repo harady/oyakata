@@ -56,6 +56,7 @@ mkdirSync(app)
 mkdirSync(other)
 const gone = join(userData, 'gone')
 
+const farId = '5a1e0000-4444-4222-8333-444455556666'
 const ids = {
   readme: '11111111-1111-4111-8111-111111111111',
   slow: '22222222-2222-4222-8222-222222222222',
@@ -638,6 +639,47 @@ try {
   check('a shell launch also resumes the conversation when the app is closed', await until(started, async () =>
     (await started.locator('.pane .tab.on').innerText()).includes('Resume as the app opens') &&
     launchesOf(coldId).length === 1))
+
+  // One had on another machine, whose session was removed: kept with the state, and listed
+  // (without reaching that machine: see far-removed-sessions.e2e.mjs).
+  await runningApp.close()
+  runningApp = null
+  const FAR = 'Tidy the boat list'
+  const withFar = saved()
+  withFar.farConversations = [{ id: `far:claude:${farId}`, vendor: 'claude', conversation: farId, cwd: 'ssh://dev-box/work/boats', title: FAR, createdAt: 1, updatedAt: Date.now() }]
+  writeFileSync(join(userData, 'state.json'), JSON.stringify(withFar))
+  runningApp = await launch()
+  const page3 = await runningApp.firstWindow()
+  await page3.waitForSelector('.pane')
+  if (!(await page3.locator('.right-side').isVisible())) await page3.locator('.side-toggle').click()
+  const side3 = page3.locator('.right-side')
+  await side3.getByRole('tab', { name: 'History' }).click()
+  await side3.getByRole('radio', { name: 'All' }).click()
+  const farRow = side3.locator('.history-row').filter({ hasText: FAR })
+  check('one on another machine is listed, with the machine', await until(page3, async () => (await farRow.count()) === 1 && (await farRow.locator('.history-meta').innerText()).startsWith('dev-box · boats')), await side3.innerText())
+  await farRow.locator('.history-head').click()
+  check('opened, it says where it is', await until(page3, async () => (await farRow.innerText()).includes('This conversation is on dev-box.')), await farRow.innerText())
+  await side3.getByRole('searchbox').fill('boat list')
+  check('a search finds it by its title', await until(page3, async () => (await side3.locator('.history-row').count()) === 1 && (await farRow.count()) === 1))
+
+  // The diagnostic bundle says nothing of it, not even where the log does.
+  await runningApp.evaluate((_, title) => console.error('Failed on', title, 'in ssh://dev-box/work/boats'), FAR)
+  await page3.locator('.app-menu-button').click()
+  await page3.getByRole('menuitem', { name: 'Help' }).click()
+  await page3.locator('.app-menu-sub').getByRole('menuitem', { name: 'Save diagnostic bundle…' }).click()
+  let bundle = ''
+  await until(page3, async () => (bundle = JSON.stringify(await runningApp.evaluate(() => globalThis.oyakataTestDiagnostics ?? ''))).includes('Version:'), 30_000)
+  check('its title and folder are not in the diagnostic bundle', bundle.includes('Failed on') && !bundle.includes(FAR) && !bundle.includes('boats'), bundle.split('Failed on')[1]?.slice(0, 200))
+
+  await farRow.locator('.history-head').click({ button: 'right' })
+  const farMenu = page3.getByRole('menu', { name: 'Conversation actions' })
+  check('its menu has nothing that needs its record here', !/transcript|Trash|permanently/.test(await farMenu.innerText()), await farMenu.innerText())
+  await farMenu.getByRole('menuitem', { name: 'Remove from history' }).click()
+  check('removed from the history, it is gone from the list', await until(page3, async () => (await farRow.count()) === 0))
+  check('and its title from the saved state', await until(page3, async () => !readFileSync(join(userData, 'state.json'), 'utf8').includes(FAR) && !('farConversations' in saved())))
+  // The copy of the state before the last change goes on with the next one.
+  await page3.getByRole('button', { name: 'New session', exact: true }).click()
+  check('and from the copy kept beside it', await until(page3, async () => !existsSync(join(userData, 'state.json.bak')) || !readFileSync(join(userData, 'state.json.bak'), 'utf8').includes(FAR)))
 } finally {
   await runningApp?.close().catch(() => {})
 }

@@ -6,7 +6,7 @@ The Windows app can run a session in a folder inside a WSL distribution. There a
 
 ### A session in a folder inside WSL (beta)
 
-On the **New session** page, choose **Folder over SSH or in WSL…** in the folder list, then your distribution and a folder in it. The agent installed in the distribution runs there, with its own sign-in. The agents that run as a chat on Windows run there as a chat too, or in a terminal; the others run in a terminal. Its sessions can go on while Oyakata restarts to update.
+On the **New session** page, choose **Folder over SSH or in WSL…** in the folder list, then your distribution and a folder in it. Or choose the folder with **Choose a folder…**, under **Linux** in File Explorer's list (`\\wsl.localhost\...`): Oyakata opens it in the distribution. The agent installed in the distribution runs there, with its own sign-in. The agents that run as a chat on Windows run there as a chat too, or in a terminal; the others run in a terminal. Its sessions can go on while Oyakata restarts to update.
 
 It needs a WSL 2 distribution whose first setup is done. [Working on another machine](another-machine.md) says how to choose the folder, what Oyakata puts there and what does not work yet.
 
@@ -19,7 +19,7 @@ This is a plain terminal. Oyakata does not see inside the distribution, so:
 - The session's status (working, waiting, needs approval) is not read from the agent. Hooks cannot reach Oyakata from inside a WSL 2 distribution that uses the default NAT networking, because the app listens on `127.0.0.1` on Windows only.
 - The `oyakata` command is not available inside the distribution, so that agent cannot list, message or read the other sessions.
 - The chat view, conversation history, usage and sign-in checks read files under your Windows home folder. An agent in WSL keeps its own sign-in, settings and conversations inside the distribution, so none of these show up.
-- Folders reached as `\\wsl.localhost\...` are not opened by Oyakata (network paths are refused on purpose), so use a folder on a Windows drive as the session's folder. Inside WSL it is available as `/mnt/c/...`, which is slower than the distribution's own disk for large repositories.
+- The session's own folder is one on a Windows drive. Inside WSL it is available as `/mnt/c/...`, which is slower than the distribution's own disk for large repositories.
 
 ### The Linux build, inside WSL
 
@@ -48,4 +48,4 @@ The Linux build is in beta; [What differs from Windows](install-and-update.md#wh
 
 ## Not supported yet
 
-For a session in a folder inside WSL, [What does not work there yet](another-machine.md#what-does-not-work-there-yet) lists what is missing, such as the `oyakata` command, side chats and pull requests. If you need one, open an issue and say which distribution and agent you use.
+For a session in a folder inside WSL, [What does not work there yet](another-machine.md#what-does-not-work-there-yet) lists what is missing, such as schedules. If you need one, open an issue and say which distribution and agent you use.

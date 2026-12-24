@@ -1,19 +1,46 @@
 import { app, type IpcMain, type WebContents } from 'electron'
-import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, isHere, isValidOptionValue, parseState, vendorCommand, vendorEnv } from '@oyakata/core'
+import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, folderTrustedHere, isHere, isValidOptionValue, parsePlace, parseState, type Session, vendorCommand, vendorEnv, vendorStart } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
-import { appState } from '../appState'
+import { appState, savedSettings } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
-import { streamAddDirectory, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { streamAddDirectory, streamAtRest, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
 import { askAcpSideQuestion, cancelAcpSideQuestion } from '../acpSideQuestion'
 import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
+import { machineSide } from '../machineReady'
+import { sideProgramHere } from '../sideProgram'
+import type { StartPiped } from '../../shared/pipedProgram'
 import { movingSessions, ptys, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
 import { chatKind } from '../sessionKind'
+import { notePersonStopped, notePersonWrote } from '../personStopped'
+
+/**
+ * Where the copy of a session's conversation that answers a side question runs: beside it, on this
+ * computer or on the machine it is on, in a folder trusted as the session's own start asks.
+ */
+async function sideOf(session: Session): Promise<{ cwd: string; start: StartPiped } | { error: 'untrusted' | 'apart' }> {
+  const settings = savedSettings()
+  const { command, env } = vendorStart(settings, session)
+  const there = parsePlace(session.cwd)
+  if (there?.machine) {
+    const start = await machineSide(there.machine, command, there.path)
+    if (!start) return { error: 'apart' }
+    // After its environment is known: a machine found to be another one is trusted anew.
+    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !folderTrustedHere(savedSettings(), session.cwd)) return { error: 'untrusted' }
+    return { cwd: there.path, start }
+  }
+  const all = { ...process.env, ...env }
+  if (!(await folderTrusted(settings, session.vendor, session.cwd, all))) return { error: 'untrusted' }
+  return { cwd: session.cwd, start: sideProgramHere(command, session.cwd, all) }
+}
+
+/** What a person sends, as against what the app sends for others (mail, a schedule, a bot, Auto-fix). */
+const PERSON_SOURCES: ReadonlySet<string> = new Set(['composer', 'terminal', 'phone', 'answer'])
 
 export function registerStreamIpc(ipcMain: IpcMain): void {
   const cleanChatAttachments = (attachments: unknown): ChatAttachment[] => {
@@ -22,7 +49,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       : []
     return files.map((a) => ({ path: a.path, image: a.image === true }))
   }
-  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown) => {
+  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown, onlyAtRest: unknown) => {
     if (typeof sessionId !== 'string' || typeof text !== 'string' || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     // Told to stop, it may still take what is written to it for as long as it takes to end, and never read it.
     if (!ptys.has(sessionId)) return false
@@ -30,6 +57,9 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const kind = chatKind(sessionId)
     const acp = kind === 'acp'
     const codex = kind === 'codex'
+    // Asked here, as it is sent: a message from another window or the phone may have come just before.
+    if (onlyAtRest === true && (acp || !(codex ? codexServerAtRest(sessionId) : streamAtRest(sessionId)))) return false
+    if (PERSON_SOURCES.has(source as string)) notePersonWrote(sessionId)
     if (codex) return codexServerSend(sessionId, text, clean, source)
     const sent = acp ? acpSend(sessionId, text, clean, source) : streamSend(sessionId, text, clean)
     if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
@@ -37,6 +67,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => {
     if (typeof sessionId !== 'string') return false
+    notePersonStopped(sessionId)
     const kind = chatKind(sessionId)
     return kind === 'acp' ? acpCancel(sessionId) : kind === 'codex' ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)
   })
@@ -48,6 +79,9 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   ipcMain.handle('stream:stop-task', (_e, sessionId: unknown, taskId: unknown) =>
     typeof sessionId === 'string' && typeof taskId === 'string' &&
     (chatKind(sessionId) === 'codex' ? codexStopTask(sessionId, taskId) : streamStopTask(sessionId, taskId)))
+  // Claude Code's only: Codex has no such request.
+  ipcMain.handle('stream:background-task', (_e, sessionId: unknown, toolUseId: unknown) =>
+    typeof sessionId === 'string' && typeof toolUseId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(toolUseId) && chatKind(sessionId) === 'stream' && streamBackgroundTask(sessionId, toolUseId))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
     if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return { ok: false }
     const c = change as { model?: unknown; permission?: unknown }
@@ -82,13 +116,12 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const session = state?.sessions.find(s => s.id === req.sessionId)
     if (!session || session.vendor !== 'codex' || session.draft || session.archived || !session.cwd ||
         session.vendorSessionId !== req.threadId) return { ok: false, error: 'not-ready' }
-    const command = vendorCommand(state?.settings, 'codex')
-    const env = { ...process.env, ...vendorEnv(state?.settings, 'codex', session.account) }
-    if (!(await folderTrusted(state?.settings, 'codex', session.cwd, env))) return { ok: false, error: 'untrusted' }
+    const side = await sideOf(session)
+    if ('error' in side) return { ok: false, error: side.error }
     const cancel = () => cancelCodexSideQuestion(req.sessionId, req.id)
     event.sender.once('destroyed', cancel)
     try {
-      return await askCodexSideQuestion(req, { cwd: session.cwd, command, env, version: app.getVersion() })
+      return await askCodexSideQuestion(req, { ...side, version: app.getVersion() })
     } finally {
       event.sender.removeListener('destroyed', cancel)
     }
@@ -113,13 +146,12 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const session = state?.sessions.find(s => s.id === req.sessionId)
     if (!session || session.vendor !== 'claude' || session.draft || session.archived || !session.cwd ||
         session.vendorSessionId !== req.conversationId || chatKind(session.id) !== 'stream') return { ok: false, error: 'not-ready' }
-    const command = vendorCommand(state?.settings, 'claude')
-    const env = { ...process.env, ...vendorEnv(state?.settings, 'claude', session.account) }
-    if (!(await folderTrusted(state?.settings, 'claude', session.cwd, env))) return { ok: false, error: 'untrusted' }
+    const side = await sideOf(session)
+    if ('error' in side) return { ok: false, error: side.error }
     const cancel = () => cancelClaudeSideQuestion(req.sessionId, req.id)
     event.sender.once('destroyed', cancel)
     try {
-      return await askClaudeSideQuestion(req, { cwd: session.cwd, command, env })
+      return await askClaudeSideQuestion(req, side.start)
     } finally {
       event.sender.removeListener('destroyed', cancel)
     }
@@ -129,14 +161,13 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const state = parseState(appState())
     const session = state?.sessions.find(s => s.id === req.sessionId)
     const args = session && acpForksChat(session.vendor) ? acpAgentArgs(session.vendor) : null
-    if (!session || !args || session.draft || session.archived || !session.cwd || !isHere(session.cwd) || session.vendorSessionId !== req.conversationId) return { ok: false, error: 'not-ready' }
-    const command = vendorCommand(state?.settings, session.vendor)
-    const env = { ...process.env, ...vendorEnv(state?.settings, session.vendor, session.account) }
-    if (!(await folderTrusted(state?.settings, session.vendor, session.cwd, env))) return { ok: false, error: 'untrusted' }
+    if (!session || !args || session.draft || session.archived || !session.cwd || session.vendorSessionId !== req.conversationId) return { ok: false, error: 'not-ready' }
+    const side = await sideOf(session)
+    if ('error' in side) return { ok: false, error: side.error }
     const cancel = () => cancelAcpSideQuestion(req.sessionId, req.id)
     event.sender.once('destroyed', cancel)
     try {
-      return await askAcpSideQuestion(req, { cwd: session.cwd, command, args, env, version: app.getVersion() })
+      return await askAcpSideQuestion(req, { ...side, args, version: app.getVersion() })
     } finally {
       event.sender.removeListener('destroyed', cancel)
     }

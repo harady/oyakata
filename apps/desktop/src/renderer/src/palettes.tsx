@@ -17,6 +17,7 @@ import {
   pastConversationMatches,
   pressedKeys,
   projectFolder,
+  listedProjectKey,
   projectKey,
   quickOpenFiles,
   RECENT_JUMPS,
@@ -34,15 +35,18 @@ import {
   type ShortcutGroup,
   type ShortcutId,
   type ShortcutKeyChoices,
+  withFarConversations,
 } from '@oyakata/core'
 import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../shared/api'
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { PlusIcon } from './badges'
+import { onPointerMoved } from './pointerMoved'
 import { matchAppShortcut } from './shortcutChoices'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
 import { EditorDocument } from './editorDocument'
 import { t } from './i18n'
+import { knownPlace, placeAnswered, useSameProjects } from './sameProjects'
 
 /**
  * A window over the app. It takes the keyboard while open, so keys never reach the
@@ -163,7 +167,7 @@ export function QuickOpen(props: { folder: string; initialQuery?: string; onOpen
               role="option"
               aria-selected={i === at}
               className={i === at ? 'on' : ''}
-              onMouseEnter={() => setIndex(i)}
+              onMouseMove={onPointerMoved(() => setIndex(i))}
               onMouseDown={(e) => {
                 e.preventDefault()
                 open(rel)
@@ -244,7 +248,7 @@ export function FileContentPalette(props: {
       <ul className="palette-list" role="listbox" ref={list}>
         {matches.map((match, i) => (
           <li key={match.path + ':' + match.line} role="option" aria-selected={i === index} className={i === index ? 'on' : ''}
-            onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); choose(match) }}>
+            onMouseMove={onPointerMoved(() => setIndex(i))} onMouseDown={(e) => { e.preventDefault(); choose(match) }}>
             <span className="palette-title">{match.excerpt}</span>
             <span className="palette-meta">{match.path}:{match.line}</span>
           </li>
@@ -448,24 +452,31 @@ export function JumpPalette(props: {
   const filterTrigger = useRef<HTMLButtonElement>(null)
   const projectMenu = useRef<HTMLDivElement>(null)
   const platform = window.oyakata.platform
+  const [trees, setTrees] = useState<{ folder: string; result: WorktreeList | null }>()
+  // A session may have opened a worktree by another path than git names it by (a link): they are compared by their real places.
+  const workFolders = useMemo(() => [
+    ...props.state.sessions.filter((s) => !s.draft && !s.archived).flatMap((s) => (s.worktree ? [s.cwd, s.worktree.path] : [s.cwd])).filter(Boolean),
+    ...(trees?.result?.worktrees.map((tree) => tree.path) ?? []),
+  ], [props.state.sessions, trees])
+  const { same } = useSameProjects(props.state.sessions, workFolders)
+  const placed = (folder: string) => knownPlace(folder) ?? folder
   const { projects, projectByCwd } = useMemo(() => {
     const projects = new Map<string, string>()
     const projectByCwd = new Map<string, string>()
     for (const session of props.state.sessions) {
       const folder = projectFolder(session)
       if (!folder) continue
-      const key = projectKey(folder, platform)
+      const key = listedProjectKey(folder, platform, same)
       projectByCwd.set(projectKey(session.cwd, platform), key)
-      if (!session.draft && !session.archived) projects.set(key, folder)
+      if (!session.draft && !session.archived) projects.set(key, same.get(projectKey(folder, platform))?.folder ?? folder)
     }
     return { projects, projectByCwd }
-  }, [platform, props.state.sessions])
+  }, [platform, props.state.sessions, same])
   // The list of recent sessions is fixed while the palette is open, so rows do not move under the cursor.
   const recent = useMemo(() => jumpItems(props.state, props.statusOf, '', props.currentSessionId, props.pullRequestOf), [])
   const typed = query.trim() !== ''
   const activity = !!props.activityOnly
   const searchWorktrees = typed && !activity && !/^#\d+$/.test(query.trim())
-  const [trees, setTrees] = useState<{ folder: string; result: WorktreeList | null }>()
   useEffect(() => {
     const folder = props.currentFolder
     if (!searchWorktrees || !folder || trees?.folder === folder) return
@@ -477,7 +488,7 @@ export function JumpPalette(props: {
     return () => { live = false }
   }, [searchWorktrees, props.currentFolder, trees?.folder])
   const matchesProject = (key: string) => selected.length === 0 || selected.includes(key)
-  const matchesSession = (item: JumpItem) => matchesProject(projectKey(projectFolder(item.session), platform)) &&
+  const matchesSession = (item: JumpItem) => matchesProject(listedProjectKey(projectFolder(item.session), platform, same)) &&
     (!activity || (item.session.vendor !== 'shell' && (item.session.unread || item.status === 'needs-approval' || item.status === 'waiting' || item.status === 'working' || item.status === 'background')))
   const recentMatches = (activity ? jumpItems(props.state, props.statusOf, '', null, props.pullRequestOf) : recent).filter(matchesSession)
   const items = typed
@@ -504,26 +515,27 @@ export function JumpPalette(props: {
       live = false
     }
   }, [searchWorktrees, conversations])
-  const past = searchWorktrees ? (conversations ?? []).filter((c) => {
+  const past = searchWorktrees ? withFarConversations(conversations ?? [], props.state.farConversations).filter((c) => {
     const cwd = projectKey(c.cwd, platform)
     return matchesProject(projectByCwd.get(cwd) ?? cwd) && !props.inApp.has(conversationKey(c.vendor, c.id)) && pastConversationMatches(c, query)
   }).slice(0, PAST_IN_PALETTE) : []
   const worktrees = trees?.folder === props.currentFolder ? trees?.result : undefined
   const name = worktreeNameFrom(query)
-  const projectTrees = worktrees && matchesProject(projectKey(worktrees.root, platform)) ? worktrees : null
+  const projectTrees = worktrees && matchesProject(listedProjectKey(worktrees.root, platform, same)) ? worktrees : null
   const represented = new Set<string>()
   const unknown = new Map<string, string>()
   if (typed && projectTrees) {
-    const paths = new Set(projectTrees.worktrees.map((tree) => projectKey(tree.path, platform)))
+    const paths = new Set(projectTrees.worktrees.map((tree) => projectKey(placed(tree.path), platform)))
     for (const session of props.state.sessions) {
       if (session.draft || session.archived) continue
       if (session.worktree) {
-        represented.add(projectKey(session.worktree.path, platform))
+        represented.add(projectKey(placed(session.worktree.path), platform))
         continue
       }
-      const cwd = projectKey(session.cwd, platform)
+      const folder = placed(session.cwd)
+      const cwd = projectKey(folder, platform)
       if (paths.has(cwd)) represented.add(cwd)
-      else if (projectTrees.worktrees.some((tree) => isFolderIn(session.cwd, tree.path))) unknown.set(cwd, session.cwd)
+      else if (projectTrees.worktrees.some((tree) => isFolderIn(folder, placed(tree.path)))) unknown.set(cwd, folder)
     }
   }
   // A saved session without worktree metadata may be in a nested repository. Use Git to
@@ -539,7 +551,7 @@ export function JumpPalette(props: {
       for (const folder of JSON.parse(folders) as string[]) {
         const found = await window.oyakata.worktreeOf(folder).catch(() => null)
         if (!live) return
-        if (found && projectKey(found.root, platform) === projectKey(repo, platform)) paths.add(projectKey(found.path, platform))
+        if (found && projectKey(found.root, platform) === projectKey(repo, platform)) paths.add(projectKey(knownPlace(found.path) ?? found.path, platform))
       }
       setLookup({ repo, folders, paths })
     }
@@ -547,12 +559,12 @@ export function JumpPalette(props: {
     return () => { live = false }
   }, [repo, folders, platform])
   const resolved = lookup && lookup.repo === repo && lookup.folders === folders ? lookup.paths : undefined
-  const worktreeResultsReady = folders === '[]' || resolved !== undefined
+  const worktreeResultsReady = (folders === '[]' || resolved !== undefined) && workFolders.every(placeAnswered)
   const needle = query.trim().normalize('NFC').toLowerCase()
   const openTabs = searchWorktrees && !selected.length ? (props.openTabs ?? []).filter((tab) =>
     [tab.title, tab.detail].some((value) => value.normalize('NFC').toLowerCase().includes(needle))).slice(0, RECENT_JUMPS) : []
   const existing = searchWorktrees && projectTrees && worktreeResultsReady ? projectTrees.worktrees.filter((tree) => {
-    const path = projectKey(tree.path, platform)
+    const path = projectKey(placed(tree.path), platform)
     return !represented.has(path) && !resolved?.has(path) &&
       [worktreeLabel(tree), tree.branch].some((part) => part.normalize('NFC').toLowerCase().includes(needle))
   }).slice(0, RECENT_JUMPS) : []
@@ -676,7 +688,7 @@ export function JumpPalette(props: {
             role="option"
             aria-selected={i === at}
             className={i === at ? 'on' : ''}
-            onMouseEnter={() => setIndex(i)}
+            onMouseMove={onPointerMoved(() => setIndex(i))}
             onMouseDown={(e) => {
               e.preventDefault()
               jump(item)
@@ -708,7 +720,7 @@ export function JumpPalette(props: {
           const i = items.length + j
           return (
             <li key={`tree:${item.session.id}`} role="option" aria-selected={i === at} className={i === at ? 'on' : ''}
-              onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); jump(item) }}>
+              onMouseMove={onPointerMoved(() => setIndex(i))} onMouseDown={(e) => { e.preventDefault(); jump(item) }}>
               <span className="palette-title">{item.session.worktree?.branch ?? folderName(item.session.cwd)}</span>
               <span className="palette-meta">{folderName(projectFolder(item.session))} · {item.session.title}</span>
             </li>
@@ -727,7 +739,7 @@ export function JumpPalette(props: {
               role="option"
               aria-selected={i === at}
               className={i === at ? 'on' : ''}
-              onMouseEnter={() => setIndex(i)}
+              onMouseMove={onPointerMoved(() => setIndex(i))}
               onMouseDown={(e) => {
                 e.preventDefault()
                 choose(i)
@@ -746,7 +758,7 @@ export function JumpPalette(props: {
           const i = firstTab + j
           return (
             <li key={tab.paneId + ':' + tab.id} role="option" aria-selected={i === at} className={i === at ? 'on' : ''}
-              onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
+              onMouseMove={onPointerMoved(() => setIndex(i))} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
               <span className="palette-title">{tab.title}</span>
               <span className="palette-meta">{tab.detail}</span>
             </li>
@@ -757,7 +769,7 @@ export function JumpPalette(props: {
           const i = firstExisting + j
           return (
             <li key={tree.path} role="option" aria-selected={i === at} className={i === at ? 'on' : ''} title={tree.path}
-              onMouseEnter={() => setIndex(i)} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
+              onMouseMove={onPointerMoved(() => setIndex(i))} onMouseDown={(e) => { e.preventDefault(); choose(i) }}>
               <span className="palette-title">{worktreeLabel(tree)}</span>
               <span className="palette-meta">{tree.branch || t('Detached HEAD')} · {tree.path}</span>
             </li>
@@ -768,7 +780,7 @@ export function JumpPalette(props: {
             role="option"
             aria-selected={at === count - 1}
             className={at === count - 1 ? 'on' : ''}
-            onMouseEnter={() => setIndex(count - 1)}
+            onMouseMove={onPointerMoved(() => setIndex(count - 1))}
             onMouseDown={(e) => { e.preventDefault(); choose(count - 1) }}
           >
             <span className="palette-mark" aria-hidden><PlusIcon /></span>
@@ -787,7 +799,7 @@ export function JumpPalette(props: {
           {t(showMore ? 'Show less' : 'Show more')}
         </button>
       )}
-      {/* Under the rows: above them it would move them under a resting pointer, which picks one. */}
+      {/* Under the rows: above them it would move them as it comes and goes. */}
       {!!props.turns && !typed && !activity && (
         <button type="button" className="mini palette-turn" onClick={() => props.onYourTurn?.()}>
           {t('Your turn')} <span className="turn-count">{props.turns}</span> <kbd>{keysForPlatform('Ctrl+Enter')}</kbd>

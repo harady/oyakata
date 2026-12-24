@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { relayInviteUrl, updateSettings, type AppSettings, type AppState } from '@oyakata/core'
 import qrcode from 'qrcode-generator'
 import type { MobileDevice, MobilePairing, MobileStatus, RelayStatus, TailscaleState } from '../../shared/api'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { useForAWhile } from './forAWhile'
 import { phonePageProblem } from './ownWords'
 import { SettingRow, SwitchRow } from './settingRow'
@@ -136,8 +136,8 @@ export function PhoneGroup(props: { settings: AppSettings | undefined; update: U
                       <button type="button" className="md-name" title={t('Rename')} onClick={() => setRenaming({ id: d.id, name: d.name })}>{d.name}</button>
                     )}
                     <span className="hint md-when">
-                      {t('Paired {date}', { date: new Date(d.createdAt).toLocaleDateString() })}
-                      {d.connected ? ` · ${t('Connected')}` : d.lastSeenAt ? ` · ${t('last seen {date}', { date: new Date(d.lastSeenAt).toLocaleString() })}` : ''}
+                      {t('Paired {date}', { date: new Date(d.createdAt).toLocaleDateString(dateLocale()) })}
+                      {d.connected ? ` · ${t('Connected')}` : d.lastSeenAt ? ` · ${t('last seen {date}', { date: new Date(d.lastSeenAt).toLocaleString(dateLocale()) })}` : ''}
                     </span>
                     <button className="link" onClick={() => void window.oyakata.removeMobileDevice(d.id)}>
                       {t('Remove')}

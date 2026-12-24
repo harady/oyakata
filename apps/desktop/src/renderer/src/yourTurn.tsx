@@ -13,6 +13,7 @@ import { AgentMark } from './agentMark'
 import { BotFace, type BotPausedByFailures } from './bots'
 import { t } from './i18n'
 import { finishItem, type ItemMerged } from './items'
+import { botProblem } from './ownWords'
 import { Overlay } from './palettes'
 import { takeUp } from './takeUp'
 import * as terminals from './terminalPool'
@@ -106,7 +107,7 @@ export function YourTurn(props: {
                       </>
                     )}
                   </div>
-                  {expanded && <p className="turn-done">{row.paused.look ? t('Its looks failed ten times in a row, so it stopped looking around: {reason} Turn it on again in its settings.', { reason: failed }) : t('It could not wake by itself three times in a row: {reason}', { reason: failed })}</p>}
+                  {expanded && <p className="turn-done">{row.paused.look ? t('Its looks failed ten times in a row, so it stopped looking around: {reason} Turn it on again in its settings.', { reason: botProblem(failed, t) }) : t('It could not wake by itself three times in a row: {reason}', { reason: botProblem(failed, t) })}</p>}
                 </li>
               )
             }

@@ -22,7 +22,6 @@ import {
   newSessionView,
   hasLaunchOptions,
   isFolderIn,
-  isHere,
   pullRequestAsked,
   allVendors,
   setupUrlIn,
@@ -33,9 +32,9 @@ import {
   type AgentReadiness,
   type LaunchOptions,
   type Machine,
-  isCustomAgentId,
   parsePlace,
   placePlatform,
+  placeText,
   type PullRequestToWorkOn,
   githubWorkItem,
   type Session,
@@ -52,11 +51,11 @@ import { AgentMark, BranchIcon } from './agentMark'
 import { openFile } from './files'
 import { AttachmentList, namedImage, useAttachments, useFileDrop, type PendingAttachment } from './attachments'
 import { CloneFromUrl } from './cloneFromUrl'
-import { FarFolder, farFolderLabel } from './farFolder'
+import { FarFolder, farFolderLabel, notInWslText, wslFolder, type WslFolder } from './farFolder'
 import { useHalfPane } from './halfPane'
 import { useMissingGitHint } from './gitHead'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
-import { FolderTrustPath } from './folderTrustPath'
+import { FolderTrustQuestion, trustWords } from './folderTrustPath'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
@@ -72,8 +71,8 @@ import type { StartingPoints, WorktreeList } from '../../shared/api'
 export interface DraftWorktreeAttempt {
   creating: boolean
   error?: string
-  /** The repository to be trusted before the worktree is made, for a session in `folder`. */
-  trust?: { root: string; folder: string }
+  /** What is to be trusted before the worktree is made, or before the terminal of `terminal` starts, for a session in `folder`. */
+  trust?: { root: string; folder: string; terminal?: VendorId }
   /** The pull request from a fork to be trusted before that, for a session in `folder`; `root`: the repository just trusted. */
   trustPullRequest?: { number: number; title: string; url: string; author?: string; head?: string; changed?: true; folder: string; root?: string }
   message: string
@@ -151,8 +150,7 @@ export function NewSessionPage(props: {
   const place = session.cwd ? parsePlace(session.cwd) : null
   const there = place?.machine ?? null
   const windowsThere = !!there && placePlatform(session.cwd, '') === 'win32'
-  // An agent added in the settings is a command of this computer: on another machine it starts in a terminal only.
-  const chat = canStartAsChat(session.vendor) && (!there || !isCustomAgentId(session.vendor))
+  const chat = canStartAsChat(session.vendor)
   const primaryView = chat ? newSessionView(undefined, session.vendor, props.defaultView(session.vendor)) : 'terminal'
   const alternateView = primaryView === 'chat' ? 'terminal' : 'chat'
   // A chat may start another program than the terminal (an agent of one's own with a chat command):
@@ -204,7 +202,10 @@ export function NewSessionPage(props: {
   const ready = folderReady && !missing
   const [folderQuery, setFolderQuery] = useState('')
   const [cloning, setCloning] = useState(false)
-  const [picksFar, setPicksFar] = useState(false)
+  const [picksFar, setPicksFar] = useState<boolean | WslFolder>(false)
+  // A folder chosen in the system's dialog that no session can run in, and why.
+  const [notTaken, setNotTaken] = useState<string | null>(null)
+  useEffect(() => setNotTaken(null), [session.cwd, picksFar])
   const asSearchText = (path: string) => path.replace(/\\/g, '/').toLowerCase()
   const folderNeedle = asSearchText(folderQuery.trim())
   // Files for the agent to start with. A plain shell takes none (a pasted path would run as a
@@ -378,8 +379,15 @@ export function NewSessionPage(props: {
       pickListedFolder(p)
     }).catch(() => undefined).finally(() => setMakingScratch(false))
   }
-  const chooseFolder = () => void window.oyakata.pickFolder().then((p) => {
+  const chooseFolder = () => void window.oyakata.pickFolder().then(async (p) => {
     if (!p) return
+    const wsl = await wslFolder(p)
+    setNotTaken(typeof wsl === 'string' ? notInWslText(wsl) : null)
+    if (typeof wsl === 'string') return
+    if (wsl) {
+      setCloning(false)
+      return setPicksFar(wsl)
+    }
     props.onPickFolder(p)
     setFolderQuery('')
   })
@@ -436,7 +444,7 @@ export function NewSessionPage(props: {
                         <span className="pi-text">
                           <span className="pi-label">{v.label}</span>
                         </span>
-                        <span className="pi-hint">{t('Not installed')}</span>
+                        {!there && <span className="pi-hint">{t('Not installed')}</span>}
                       </button>
                     </li>
                   ))}
@@ -503,6 +511,7 @@ export function NewSessionPage(props: {
                   <span className="pi-label">{t('Choose a folder…')}</span>
                 </span>
               </button>
+              {notTaken && <p className="hint clone-error" role="alert">{notTaken}</p>}
               <button className="pick-item more" aria-expanded={cloning} onClick={() => { setCloning((open) => !open); setPicksFar(false) }}>
                 <span className="pi-text">
                   <span className="pi-label">{t('Clone from URL…')}</span>
@@ -519,7 +528,7 @@ export function NewSessionPage(props: {
                   }}
                 />
               )}
-              <button className="pick-item more" aria-expanded={picksFar} onClick={() => { setPicksFar((open) => !open); setCloning(false) }}>
+              <button className="pick-item more" aria-expanded={!!picksFar} onClick={() => { setPicksFar((open) => !open); setCloning(false) }}>
                 <span className="pi-text">
                   <span className="pi-label">{farFolderLabel()}</span>
                 </span>
@@ -527,6 +536,8 @@ export function NewSessionPage(props: {
               </button>
               {picksFar && (
                 <FarFolder
+                  key={picksFar === true ? '' : placeText(picksFar.machine, picksFar.path)}
+                  start={picksFar === true ? undefined : picksFar}
                   onClose={() => setPicksFar(false)}
                   onDone={(folder) => {
                     setPicksFar(false)
@@ -555,13 +566,9 @@ export function NewSessionPage(props: {
             {t('Files cannot be attached to a shell.')}
           </div>
         )}
-        {attempt?.trust && attempt.trust.folder === session.cwd && worktree && (
-          <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
-            <strong>{t('Do you trust the files in this folder?')}</strong>
-            <FolderTrustPath folder={attempt.trust.root} />
-            <span>{t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')}</span>
-            <button type="button" className="primary" disabled={starting} onClick={() => start(attempt.view, { root: attempt.trust?.root })}>{t('Trust this folder')}</button>
-          </div>
+        {attempt?.trust && attempt.trust.folder === session.cwd && (attempt.trust.terminal ? attempt.trust.terminal === session.vendor : worktree) && (
+          <FolderTrustQuestion folder={attempt.trust.root} disabled={starting} onTrust={() => start(attempt.view, { root: attempt.trust?.root })}
+            words={attempt.trust.terminal ? trustWords(session.vendor) : t('Agents read the instructions in this folder and can run what is in it. Trust it only if you know where it came from.')} />
         )}
         {attempt?.trustPullRequest && attempt.trustPullRequest.folder === session.cwd && worktree && choice.mode === 'pullRequest' && (
           <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this pull request?')}>
@@ -866,8 +873,7 @@ function WorktreeChoice(props: { value: WorktreeChoiceValue; points: StartingPoi
   return (
     <div className="worktree-choice" onMouseDown={(e) => e.stopPropagation()}>
       <div className="wc-mode" role="radiogroup" aria-label={t('Branch for this worktree')}>
-        {/* A pull request is looked up by the gh of this computer, for a folder on it. */}
-        {([undefined, 'branch', ...(props.folder && !isHere(props.folder) ? [] : ['pullRequest' as const])] as const).map((mode) => (
+        {([undefined, 'branch', 'pullRequest'] as const).map((mode) => (
           <button key={mode ?? 'new'} type="button" role="radio" aria-checked={props.value.mode === mode} className={props.value.mode === mode ? 'on' : ''} onClick={() => props.onChange({ ...props.value, mode })}>
             {mode === 'branch' ? t('Existing branch') : mode === 'pullRequest' ? t('Pull request') : t('New branch')}
           </button>

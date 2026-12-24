@@ -4,7 +4,7 @@
 // in its folder.
 
 import type { Session, SessionStatus } from './index.ts'
-import type { SessionGroup } from './projects.ts'
+import type { SameProjects, SessionGroup } from './projects.ts'
 
 export interface ProjectShelf {
   /** Keys of the pinned projects. */
@@ -14,10 +14,6 @@ export interface ProjectShelf {
 }
 
 export const EMPTY_SHELF: ProjectShelf = { pinned: [], archived: {} }
-
-export function isEmptyShelf(shelf: ProjectShelf): boolean {
-  return shelf.pinned.length === 0 && Object.keys(shelf.archived).length === 0
-}
 
 /** The shelf as it was saved, whatever shape that is. */
 export function parseShelf(raw: unknown): ProjectShelf {
@@ -31,6 +27,28 @@ export function parseShelf(raw: unknown): ProjectShelf {
     }
   }
   return { pinned: keys, archived: gone }
+}
+
+/**
+ * The shelf by the keys the list has, for a project saved under more than one path: pinned when one of
+ * them is, archived with the sessions of all that are. What is saved stays under its own path.
+ */
+export function shelfAsListed(shelf: ProjectShelf, same: SameProjects): ProjectShelf {
+  if (!same.size) return shelf
+  const listed = (key: string) => same.get(key)?.key ?? key
+  const archived: Record<string, readonly string[]> = {}
+  for (const [key, ids] of Object.entries(shelf.archived)) archived[listed(key)] = [...(archived[listed(key)] ?? []), ...ids]
+  return { pinned: [...new Set(shelf.pinned.map(listed))], archived }
+}
+
+/**
+ * What is taken off the shelf when projects come back because of a session: every path the project is
+ * archived under, or it would go away again once that session has ended.
+ */
+export function shelfKeysOf(back: ReadonlySet<string>, shelf: ProjectShelf, same: SameProjects): string[] {
+  const listed = (key: string) => same.get(key)?.key ?? key
+  const came = new Set([...back].map(listed))
+  return Object.keys(shelf.archived).filter((key) => came.has(listed(key)))
 }
 
 export function setProjectPinned(shelf: ProjectShelf, key: string, pinned: boolean): ProjectShelf {

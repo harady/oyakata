@@ -154,15 +154,6 @@ export function claudePermissionOnScreen(lines: readonly string[]): string | nul
 const LOOSENESS: Readonly<Record<string, number>> = { plan: 0, manual: 1, default: 1, acceptEdits: 2, auto: 3, bypassPermissions: 4 }
 
 /**
- * Whether going from one permission mode to another asks less of the user (Plan → Manual →
- * Accept edits → Auto → Bypass). What is read off the screen may only tighten a mode; a
- * looser one waits for the agent's own word (its hooks name the mode with each prompt).
- */
-export function loosensPermission(from: string, to: string): boolean {
-  return (LOOSENESS[to] ?? 0) > (LOOSENESS[from] ?? 0)
-}
-
-/**
  * A permission mode as Claude Code names it (its hooks, its stream mode), as one of its permission
  * choices (`default` is Manual).
  */

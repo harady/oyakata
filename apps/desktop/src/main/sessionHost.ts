@@ -31,7 +31,7 @@ import { MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type Termi
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { whyReplaced } from '../shared/hostRenewal'
-import { CLI_FROM_MACHINE, openMachineHost, type Replacing } from './machineHost'
+import { openMachineHost, type Replacing } from './machineHost'
 import type { Machine } from './machineStart'
 import { holdOpen } from './wslHold'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
@@ -111,10 +111,12 @@ interface TerminalExit {
 
 /** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
 export interface HookHandlers {
-  event: (event: AgentEvent) => void
+  /** `machine`: the one it came from, when not this computer (see HostConnection.machine). */
+  event: (event: AgentEvent, machine?: string) => void
   permission: PermissionHolder
-  statusLine: (payload: unknown, sessionId: string) => void
-  cli: (payload: unknown, sessionId: string) => Promise<CliReply>
+  statusLine: (payload: unknown, sessionId: string, machine?: string) => void
+  /** `machine`: the one (as machineKey in @oyakata/core names it) the session runs on, when not this computer. */
+  cli: (payload: unknown, sessionId: string, machine?: string) => Promise<CliReply>
 }
 
 let hookHandlers: HookHandlers | null = null
@@ -324,7 +326,7 @@ class HostConnection {
   private readonly reader = new MessageReader()
   private nextRid = 1
   private readonly asked = new Map<number, { id: string; source: StatusSource; done: (t: HostedTerminal | Error) => void; stopWaiting: () => void }>()
-  /** Starts given up on (see SPAWN_MS): which session each was for, and when, for the log if the host answers after all. */
+  /** Starts given up on (see SPAWN_MS): which session each was for, and when, to end it if the host answers after all. */
   private readonly givenUp = new Map<number, { id: string; at: number }>()
   /** Each terminal by its session and process. */
   private readonly running = new Map<string, HostedTerminal>()
@@ -390,6 +392,10 @@ class HostConnection {
     return !this.machine || (typeof sessionId === 'string' && this.sessions().includes(sessionId))
   }
 
+  private askedOrRunning(id: string): boolean {
+    return [...this.asked.values()].some((asked) => asked.id === id) || this.sessions().includes(id)
+  }
+
   /** The sessions whose terminals it runs, taken up or not. */
   sessions(): string[] {
     return [...new Set([...[...this.running.values()].filter((t) => !t.ended).map((t) => t.id), ...this.found.keys()])]
@@ -453,6 +459,9 @@ class HostConnection {
           const late = this.givenUp.get(m.rid)
           this.givenUp.delete(m.rid)
           if (late) console.warn(`The session host answered about ${late.id} ${Math.round((Date.now() - late.at) / 1000)} s after the app stopped waiting: ${m.ok ? `started, process ${m.pid}` : 'not started'}`)
+          // Its session was told it did not start: it does not run on unseen. One asked for again since
+          // has ended it in the host already, and is not ended in its place.
+          if (late && m.ok && !this.askedOrRunning(late.id)) this.send({ t: 'kill', id: late.id })
           return
         }
         this.asked.delete(m.rid)
@@ -497,10 +506,10 @@ class HostConnection {
         return
       }
       case 'hook-event':
-        if (m.event && typeof m.event === 'object' && this.runs(m.event.sessionId)) hookHandlers?.event(m.event)
+        if (m.event && typeof m.event === 'object' && this.runs(m.event.sessionId)) hookHandlers?.event(m.event, this.machine ?? undefined)
         return
       case 'status-line':
-        if (this.runs(m.sessionId)) hookHandlers?.statusLine(m.payload, typeof m.sessionId === 'string' ? m.sessionId : '')
+        if (this.runs(m.sessionId)) hookHandlers?.statusLine(m.payload, typeof m.sessionId === 'string' ? m.sessionId : '', this.machine ?? undefined)
         return
       case 'hook-permission': {
         const rid = m.rid
@@ -525,12 +534,12 @@ class HostConnection {
       }
       case 'cli': {
         const rid = m.rid
-        // Not from another machine yet: what a session there may ask for is not decided.
-        if (this.machine) {
-          this.send({ t: 'cli-answer', rid, reply: { ok: false, message: CLI_FROM_MACHINE } })
+        // From another machine, only for a session this connection runs: answered as from there (see farCli.ts in @oyakata/core).
+        if (this.machine && !(typeof m.sessionId === 'string' && this.runs(m.sessionId))) {
+          this.send({ t: 'cli-answer', rid, reply: { ok: false, message: 'oyakata: this session is not running in the app' } })
           return
         }
-        const asked = hookHandlers && typeof m.sessionId === 'string' ? hookHandlers.cli(m.payload, m.sessionId) : Promise.resolve<CliReply>({ ok: false, message: 'oyakata: the app cannot take this request' })
+        const asked = hookHandlers && typeof m.sessionId === 'string' ? hookHandlers.cli(m.payload, m.sessionId, this.machine ?? undefined) : Promise.resolve<CliReply>({ ok: false, message: 'oyakata: the app cannot take this request' })
         void asked
           .catch((err: unknown): CliReply => ({ ok: false, message: `oyakata: ${err instanceof Error ? err.message : String(err)}` }))
           .then((reply) => this.send({ t: 'cli-answer', rid, reply }))
@@ -1185,6 +1194,12 @@ export function adoptOnMachine(machine: Machine, id: string, source: StatusSourc
   const terminal = c && !c.closed ? (c.adopt(id, source)?.terminal ?? null) : null
   if (terminal) sessionsThere.set(id, 'running')
   return terminal
+}
+
+/** Whether the host on `machine`, reached, runs a terminal for session `id` that this app has not taken up. */
+export function runsOnMachine(machine: Machine, id: string): boolean {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  return !!c && !c.closed && c.found.has(id)
 }
 
 /**
