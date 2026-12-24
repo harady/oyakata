@@ -1,6 +1,6 @@
 # Troubleshooting
 
-What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux).
+What to do when Oyakata or an agent in it does not start, sign in, connect or update. What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux).
 
 ## Windows stops the installer
 
