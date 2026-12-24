@@ -49,6 +49,8 @@ export interface MobileSession {
   status: SessionStatus
   /** The connection to its machine went, and the computer is making it again: it has not ended. Missing from an older app. */
   reconnecting?: true
+  /** Its agent is at rest or not started, and its last answer still waits for the person: listed as finished. A message starts it as its `status` says. Missing from an older app. */
+  replyWaits?: true
   /** What is to be said of its last turn beside that it is over. */
   turnEnd?: TurnEnd
   /** It has not started: it waits for the person to trust this folder (its whole path), which is answered on the computer. */
@@ -490,7 +492,8 @@ function machineNamed(cwd: string): { machine?: string } {
  * by more than one path, listed as one as in the sidebar.
  */
 export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }, endOf: (sessionId: string) => TurnEnd | undefined = () => undefined): MobileSnapshot {
-  const statusOf = (s: Session): SessionStatus => (waitsForTrust(s.id) ? 'needs-approval' : statusWithReply(s, statusSaid(s.id), state.workbenches))
+  const statusOf = (id: string): SessionStatus => (waitsForTrust(id) ? 'needs-approval' : statusSaid(id))
+  const shownOf = (s: Session): SessionStatus => statusWithReply(s, statusOf(s.id), state.workbenches)
   const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
     .sort((a, b) => (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
@@ -511,12 +514,13 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         ...(isOverSsh(s.cwd) ? { overSsh: true as const } : {}),
         ...machineNamed(s.cwd),
         ...projects.get(listedFolder(s)),
-        status: statusOf(s),
-        ...(statusOf(s) === 'waiting' && endOf(s.id) ? { turnEnd: endOf(s.id) } : {}),
+        status: statusOf(s.id),
+        ...(shownOf(s) !== statusOf(s.id) ? { replyWaits: true as const } : {}),
+        ...(statusOf(s.id) === 'waiting' && endOf(s.id) ? { turnEnd: endOf(s.id) } : {}),
         ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
         unread: Boolean(s.unread),
         ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),
-        since: turnSince(s, statusOf(s)),
+        since: turnSince(s, shownOf(s)),
         hasChat: hasChatView(s.vendor),
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),

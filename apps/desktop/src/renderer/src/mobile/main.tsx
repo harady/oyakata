@@ -11,7 +11,7 @@ import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
@@ -544,7 +544,7 @@ function InstallOffer() {
 }
 
 function StatusBadge(props: { of: MobileSession }) {
-  const status = shownStatus(props.of.status, props.of.turnEnd)
+  const status = shownStatus(phoneStatus(props.of), props.of.turnEnd)
   return (
     <span className={`status st-${status}`}>
       <span className="st-icon" aria-hidden="true">

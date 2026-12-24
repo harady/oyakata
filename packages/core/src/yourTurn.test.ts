@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { AppState, Session } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { mobileSnapshot, type MobileSession } from './mobile.ts'
-import { isPersonsTurn, phoneMayMarkRead, phoneTurns, statusWithReply, yourTurnItems } from './yourTurn.ts'
+import { isPersonsTurn, phoneMayMarkRead, phoneStatus, phoneTurns, statusWithReply, yourTurnItems } from './yourTurn.ts'
 
 const session = (id: string, more: Partial<Session> = {}): Session => ({ id, vendor: 'claude', title: id, cwd: '/work/api', createdAt: 1, ...more }) as Session
 
@@ -69,6 +69,8 @@ test('an unread answer still waits once its agent was started again, here and on
   const state = stateOf(sessions)
   assert.deepEqual(yourTurnItems(state, (id) => shown(id, 'running')).map((i) => [i.session.id, i.since]), [['answered', 10]])
   assert.deepEqual(phoneTurns(mobileSnapshot(state, () => 'running', 'en').sessions).map((s) => [s.id, s.since]), [['answered', 10]])
+  // A phone is told what the agent does all the same: it starts one that is not started before it sends to it.
+  assert.deepEqual(mobileSnapshot(state, () => 'not-started', 'en').sessions.map((s) => [s.id, s.status, phoneStatus(s)]).find(([id]) => id === 'answered'), ['answered', 'not-started', 'waiting'])
   // Put to sleep, it stays out of the way until its workbench wakes, unless another that is awake shows it.
   const bench = (asleep: boolean) => ({ layout: { kind: 'pane' as const, id: 'p', sessionId: 'answered', tabs: ['answered'] }, asleep })
   assert.equal(statusWithReply(sessions[0]!, 'not-started', [bench(true)]), 'not-started')

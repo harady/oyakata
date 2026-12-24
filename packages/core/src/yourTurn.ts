@@ -57,9 +57,14 @@ export function phoneNotesDone(noted: Iterable<string>, sessions: readonly Pick<
   return [...noted].filter((id) => id !== next && !phoneNoteStands(byId.get(id)))
 }
 
+/** The status a phone shows of a session, as the computer's lists do (`statusWithReply`). */
+export function phoneStatus(session: Pick<MobileSession, 'status' | 'replyWaits'>): SessionStatus {
+  return session.replyWaits ? 'waiting' : session.status
+}
+
 /** Of the sessions a phone is shown, those waiting for the person, the longest waiting first. */
 export function phoneTurns(sessions: readonly MobileSession[]): MobileSession[] {
-  return sessions.filter((s) => s.vendor !== 'shell' && isPersonsTurn(s.status, s.unread, s.forAgent === true)).sort((a, b) => a.since - b.since)
+  return sessions.filter((s) => s.vendor !== 'shell' && isPersonsTurn(phoneStatus(s), s.unread, s.forAgent === true)).sort((a, b) => a.since - b.since)
 }
 
 /**
