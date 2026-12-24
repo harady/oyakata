@@ -100,13 +100,13 @@ await shell(first.page, "kept=before; echo $$ $kept > before.txt; echo set''-$ke
 const typedBefore = await typeAsPerson(running()[0], 'control')
 // wait: ready by itself, pressed 25 s later. recheck: a check in between, then pressed at once. atonce: pressed as soon as it is offered.
 const kind = process.env.AGENT
-assert(['wait', 'recheck', 'atonce'].includes(kind))
+assert(['wait', 'recheck', 'atonce', 'fiveminutes', 'later'].includes(kind))
 let status
 await until(async () => (status = await first.page.evaluate(() => window.oyakata.updateStatus())).kind === 'ready', 'not ready', 300).catch(() => { throw Error('No update became ready: ' + JSON.stringify(status)) })
 assert.equal(status.version, to)
 console.log('PASS the newest version is found and downloaded')
-if (kind !== 'atonce') await wait(25000)
-if (kind === 'recheck') await first.page.evaluate(() => { void window.oyakata.checkForUpdates() }).then(() => wait(2000))
+if (kind !== 'atonce') await wait(kind === 'fiveminutes' ? 310000 : 25000)
+if (kind === 'recheck' || kind === 'later') await first.page.evaluate(() => { void window.oyakata.checkForUpdates() }).then(() => wait(kind === 'later' ? 60000 : 2000))
 console.log(kind, 'pressed at', new Date().toISOString())
 const was = running(), hostWas = hosts(), keeps = await first.page.evaluate(() => window.oyakata.updateKeepsSessions())
 console.log('running', was, 'host', hostWas, 'keeps sessions:', keeps)
