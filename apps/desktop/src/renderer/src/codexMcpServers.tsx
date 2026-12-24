@@ -68,7 +68,7 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
           {busy === 'list' ? t('Checking…') : servers ? t('Refresh the list') : t('Show servers')}
         </button>
       </p>
-      {message && !adding && <p className="hint" role="status">{message}</p>}
+      {message && !adding && <p className="hint mcp-problem" role="alert">{message}</p>}
       {servers && (servers.length === 0 ? <p className="hint">{t('No MCP servers are set up.')}</p> : (
         <ul className="mcp-rows">
           {servers.map((server) => {
@@ -95,7 +95,9 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
                     <button type="button" className="mini" disabled={busy !== null} onClick={() => void change(`${name} on`, { kind: 'switch', name, on: !server.on })}>
                       {server.on ? t('Turn off') : t('Turn on')}
                     </button>
-                    <button type="button" className="mini" disabled={busy !== null} onClick={() => void change(`${name} gone`, { kind: 'remove', name })}>{t('Remove')}</button>
+                    <button type="button" className="mini" disabled={busy !== null} onClick={() => {
+                      if (confirm(t('Remove the MCP server "{name}" from Codex, in every folder? This cannot be undone. To keep it for later, turn it off instead.', { name }))) void change(`${name} gone`, { kind: 'remove', name })
+                    }}>{t('Remove')}</button>
                   </>}
                   {file && <button type="button" className="mini" onClick={() => { setAdding(false); void openFile(file, folder, originIn(state, folder)).then(setMessage) }}>{t('Open file')}</button>}
                 </span>
@@ -129,7 +131,7 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
           <input id="codex-mcp-variables" value={form.variables} placeholder="API_KEY" onChange={(e) => setForm({ ...form, variables: e.currentTarget.value })} />
         </SettingRow>
         <p className="hint">{t('Codex gets this server in every folder.')}</p>
-        {message && adding && <p className="hint" role="status">{message}</p>}
+        {message && adding && <p className="hint mcp-problem" role="alert">{message}</p>}
         <p><button type="button" className="mini" disabled={busy !== null || !form.name.trim() || !form.target.trim()} onClick={() => void add()}>{t('Add server')}</button></p>
       </details>
     </div>

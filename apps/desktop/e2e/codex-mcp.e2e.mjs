@@ -123,7 +123,7 @@ try {
   await panel.getByText('Add a server', { exact: true }).click()
   const fill = (label, text) => panel.getByLabel(label, { exact: true }).fill(text)
   const add = () => panel.getByRole('button', { name: 'Add server', exact: true }).click()
-  const said = (text) => until(async () => (await panel.getByRole('status').innerText().catch(() => '')).includes(text))
+  const said = (text) => until(async () => (await panel.getByRole('alert').innerText().catch(() => '')).includes(text))
   await fill('Name', 'docs')
   await fill('Command', 'node')
   await fill('Arguments', 'server.js "two words"')
@@ -148,6 +148,14 @@ try {
   await row('search').waitFor()
   check('and one with an address', JSON.stringify(now().user.search) === JSON.stringify({ url: 'https://mcp.example.com/search', bearer_token_env_var: 'SEARCH_TOKEN' }))
 
+  const asked = []
+  let answer = false
+  one.page.on('dialog', (dialog) => { asked.push(dialog.message()); void (answer ? dialog.accept() : dialog.dismiss()) })
+  await press('my.notes', 'Remove')
+  check('removing one asks first, and says it is for every folder', await until(() => asked.length === 1) && asked[0].includes('"my.notes"') && asked[0].includes('every folder'), asked.join())
+  await one.page.waitForTimeout(500)
+  check('and does nothing when the answer is no', 'my.notes' in now().user && await row('my.notes').count() === 1)
+  answer = true
   await press('my.notes', 'Remove')
   check('one is removed, and the others stay', await until(async () => await row('my.notes').count() === 0) && Object.keys(now().user).join() === 'docs,tickets,search')
 
@@ -180,7 +188,7 @@ try {
   await one.panel.getByLabel('名前', { exact: true }).fill('docs')
   await one.panel.getByLabel('コマンド', { exact: true }).fill('npx')
   await one.panel.getByRole('button', { name: 'サーバーを追加', exact: true }).click()
-  await one.panel.getByRole('status').waitFor()
+  await one.panel.getByRole('alert').waitFor()
   await one.shot('add', one.panel.locator('.mcp-add'))
 } finally {
   await one.app.close()

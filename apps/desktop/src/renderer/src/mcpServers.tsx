@@ -75,7 +75,7 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
           {busy === 'check' ? t('Checking…') : t('Check servers')}
         </button>
       </p>
-      {message && <p className="hint" role="status">{message}</p>}
+      {message && <p className="hint mcp-problem" role="alert">{message}</p>}
       {servers === null
         ? declared.length ? <ul>{declared.map((name) => <li key={name}>{name}</li>)}</ul> : <p className="hint">{t('No servers found in .mcp.json.')}</p>
         : servers.length === 0 ? <p className="hint">{t('No MCP servers are set up.')}</p>
@@ -102,7 +102,9 @@ export function McpServers({ folder, declared }: { folder: string; declared: str
                     </button>
                   )}
                   {!server.name.includes(':') && (
-                    <button type="button" className="mini" disabled={busy !== null} onClick={() => void run(server.name, () => window.oyakata.mcpRemove(folder, server.name))}>{t('Remove')}</button>
+                    <button type="button" className="mini" disabled={busy !== null} onClick={() => {
+                      if (confirm(t('Remove the MCP server "{name}" from Claude Code? This cannot be undone.', { name: server.name }))) void run(server.name, () => window.oyakata.mcpRemove(folder, server.name))
+                    }}>{t('Remove')}</button>
                   )}
                 </span>
               </li>
