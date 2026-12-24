@@ -117,7 +117,7 @@ const file = join(home, '.local', 'bin', windows ? 'claude.exe' : 'claude')
 await visit('install', async (t) => {
   await t.open()
   log('NOTE before:', await t.note())
-  check('it says the agent is not installed', /not installed/.test(await t.note()))
+  check('it says the agent is not installed', /not installed|not found/.test(await t.note()))
   await t.form.locator('.agent-next button', { hasText: /^Install$/ }).first().click()
   await wait(5000)
   await t.page.locator('.xterm:visible').last().click()
@@ -136,9 +136,9 @@ await visit('install', async (t) => {
   if (await again.count()) { await again.first().click(); await wait(9000) }
   log('NOTE after installing and Check again:', await t.note())
   await t.shot('after-check-again')
-  if (way === 'found') check('it is found', !/not installed/.test(await t.note()))
+  if (way === 'found') check('it is found', !/not installed|not found/.test(await t.note()))
   else {
-    log(/not installed/.test(await t.note()) ? 'It is not found, as reported' : 'It is found with nothing done')
+    log(/not installed|not found/.test(await t.note()) ? 'It is not found, as reported' : 'It is found with nothing done')
     // Someone whose folder has a space in its name writes the path in quotes.
     if (windows) {
       const spaced = 'C:\\Users\\Public\\Ada Example\\claude.exe'
@@ -153,7 +153,7 @@ await visit('install', async (t) => {
     await t.setCommand(windows ? `"${file}"` : file)
     await t.open()
     log('NOTE with the command set:', await t.note())
-    check('it is found with the command set', !/not installed/.test(await t.note()))
+    check('it is found with the command set', !/not installed|not found/.test(await t.note()))
   }
   await t.shot('found')
   const signIn = t.form.locator('.agent-next button', { hasText: /^Sign in$/ })
@@ -183,7 +183,7 @@ await visit('opened-again', async (t) => {
   const again = t.form.locator('.agent-next button', { hasText: /^Check again$/ })
   if (await again.count()) { await again.first().click(); await wait(9000) }
   log('NOTE:', await t.note() || '(none)')
-  check('it is found after opening the app again', !/not installed/.test(await t.note()))
+  check('it is found after opening the app again', !/not installed|not found/.test(await t.note()))
   await t.start('Say hello')
   check('a chat answers', !!await until(() => t.heard('Say hello'), 60))
   await t.shot('chat')

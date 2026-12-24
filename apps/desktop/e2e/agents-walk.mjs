@@ -19,7 +19,7 @@ const shots = join(root, 'shots')
 mkdirSync(shots, { recursive: true })
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ci$|term$|shell$|oyakata_|git_|node_|github_|gh_|actions_|runner_|npm_|pnpm_|claude|codex|anthropic|openai|node$|twice$|script$|path$|psmodulepath$)/i.test(name)))
 Object.assign(env, { DO_NOT_TRACK: '1', OYAKATA_LANGUAGE: 'en' })
-env.PATH = windows ? [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';') : '/usr/bin:/bin:/usr/sbin:/sbin'
+env.PATH = windows ? [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';') : process.platform === 'darwin' ? '/usr/bin:/bin:/usr/sbin:/sbin' : '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 if (!windows) {
   env.SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash'
   // A new user's home: none of the startup files the runner's image comes with.
@@ -111,7 +111,7 @@ async function visit(label, use) {
     if (!ended()) { log(`NOTE ${label}: it did not end by itself in 20 seconds`); app.kill(); if (!await until(ended, 20)) app.kill('SIGKILL') }
     await wait(3000)
     if (!windows) log(spawnSyncHidden('/bin/ps', ['-axo', 'pid,ppid,etime,args'], { encoding: 'utf8' }).stdout.split('\n').filter((l) => /oyakata/i.test(l) && !/install-walk|runner\/work\/oyakata\/oyakata\/\.git/.test(l)).map((l) => 'LEFT ' + l.slice(0, 220)).join('\n'))
-    log(printed.slice(-2500))
+    log(printed.split('\n').filter((l) => !/dbus|DevTools|^$/.test(l)).join('\n').slice(-1200))
   }
 }
 
@@ -123,7 +123,9 @@ if (windows) {
   // As the installer of Node.js leaves it: global programs go in %APPDATA%\npm, which is on the PATH.
   ps("[Environment]::SetEnvironmentVariable('NPM_CONFIG_PREFIX',$null,'Machine'); [Environment]::SetEnvironmentVariable('NPM_CONFIG_PREFIX',$null,'User'); [Environment]::SetEnvironmentVariable('Path',[Environment]::GetEnvironmentVariable('Path','User') + ';' + $env:APPDATA + '\\npm','User')")
   if (process.env.NODE === 'none') for (const who of ['Machine', 'User']) ps("[Environment]::SetEnvironmentVariable('Path',(([Environment]::GetEnvironmentVariable('Path','" + who + "') -split ';' | Where-Object { $_ -and -not (Test-Path (Join-Path $_ 'node.exe')) -and $_ -notmatch 'npm' }) -join ';'),'" + who + "')")
-  log('PATH KEPT:', kept())
+  // An app opened from the Start menu has the PATH Windows keeps.
+  env.PATH = kept() + ';' + join(LOCALAPPDATA, 'Microsoft', 'WindowsApps')
+  log('PATH KEPT:', ps('foreach ($c in "node","npm","winget","git") { (Get-Command $c -ErrorAction SilentlyContinue).Source }').replace(/\s+/g, ' '))
 } else log('LOGIN SHELL:', spawnSyncHidden(env.SHELL, ['-lc', 'echo "$PATH"; command -v node npm; npm prefix -g'], { env, encoding: 'utf8', cwd: home }).stdout.trim().replace(/\n/g, ' | '))
 const vendor = VENDORS.find((v) => v.id === agent)
 const line = setupLine(agent, 'install', process.platform, vendor.command)
@@ -152,7 +154,7 @@ const found = async (t) => {
   await t.open()
   const again = t.form.locator('.agent-next button', { hasText: /^Check again$/ })
   if (await again.count()) { await again.first().click(); await wait(9000) }
-  return !/not installed/.test(await t.note())
+  return !/not installed|not found/.test(await t.note())
 }
 await visit('install', async (t) => {
   await t.open()
