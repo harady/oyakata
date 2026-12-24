@@ -90,6 +90,18 @@ Agents connect to their vendors themselves. Oyakata has no proxy setting of its 
 
 Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata shows a bar above a Claude session once a day with the date it ends. Choose **Sign in** and finish the sign-in in the terminal before then; when it ends, every Claude session stops until you sign in again. The bar needs a Claude Code that names the date; with an older one, nothing is shown.
 
+## A preview does not start because its port is not free
+
+A preview from `.claude/launch.json` starts at its `port`. When something else holds that port, Oyakata gives the server another in `PORT`, and changes a `--port` or `-p` in `runtimeArgs` or `args` to match. It does not start the server, and says why, when:
+
+- `autoPort` is `false`. Close the program that uses the port, or change `port`.
+- `autoPort` is not set, and the package.json script it runs has the port written in. Close that program, or change the port in both the script and `.claude/launch.json`.
+- `autoPort` is not set, and Oyakata cannot tell which script runs, as with `pnpm --filter web dev`. Close that program or, if the server reads `PORT`, set `autoPort` to `true`.
+
+Then press **Restart** in the preview's tab. If you changed `.claude/launch.json`, choose the preview again in **Quick commands**.
+
+On Windows, a port can be taken with no program using it: `netsh int ipv4 show excludedportrange protocol=tcp` lists those Windows keeps for itself. Choose a port outside them.
+
 ## A new worktree has empty submodules
 
 Oyakata stops fetching submodules a minute after it began making the worktree, checkout included, so in a very large repository some may be left empty. To fetch them yourself, run `git submodule update --init --recursive` in the worktree's folder. On somebody else's branch, look at `.gitmodules` first: the command also fetches submodules the branch adds, from the addresses it names.

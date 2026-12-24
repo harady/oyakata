@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, protocol, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, dialog, net, protocol, session, shell, webContents } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
 import { APP_HOST, APP_SCHEME } from './ipcSender'
@@ -66,6 +66,7 @@ import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBot
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { personStopped, startPersonStopped } from './personStopped'
+import { startWorktreeSetups } from './worktreeSetups'
 import { queuedFile, startQueuedMessages } from './queuedMessages'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
@@ -742,6 +743,7 @@ app.whenReady().then(async () => {
   // Bots wake by themselves for what comes in for them (see botWakes.ts).
   startBotWakes(app.getPath('userData'), {
     bots: listBots,
+    online: () => net.isOnline(),
     status: (id) => statuses.get(id)?.status,
     session: (id) => {
       const s = (appState() as AppState | null)?.sessions.find((x) => x.id === id)
@@ -771,9 +773,11 @@ app.whenReady().then(async () => {
   })
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
+  const stateNaming = stateNamingSessions()?.sessions
+  const sessionsNamed = stateNaming ? new Set(stateNaming.map((s) => s.id)) : null
+  startWorktreeSetups(join(app.getPath('userData'), 'worktree-setups.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed(), sessionsNamed)
   onBotRemoved(botWatchesRemoved)
-  const namedSessions = stateNamingSessions()?.sessions
-  startPersonStopped(join(app.getPath('userData'), 'stopped-sessions.json'), namedSessions ? new Set(namedSessions.map((s) => s.id)) : null)
+  startPersonStopped(join(app.getPath('userData'), 'stopped-sessions.json'), sessionsNamed)
   // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
   startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
     (botId, text) => tellBot(botId, { kind: 'pull-request', fromTitle: 'Pull request', text }),
@@ -785,7 +789,7 @@ app.whenReady().then(async () => {
       changed: () => send('auto-fix:changed'),
       asks: () => send('auto-fix:asks'),
       personStopped,
-    })
+    }, () => net.isOnline())
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)

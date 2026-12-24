@@ -45,7 +45,7 @@ A phone can also ask to be told when an agent needs you while its page is closed
 
 ## What stays on your computer
 
-Your sessions, workbenches, settings and logs stay in Oyakata's data folder (`%APPDATA%\Oyakata` on Windows). Uninstalling the app keeps the folder; delete it to remove them. Messages you queued in a chat are kept there too, in `queued-messages.json`, until they are sent or cancelled or their session is removed; copies of the files attached to them are removed after a week, or, if that is later, once the message no longer waits.
+Your sessions, workbenches, settings and logs stay in Oyakata's data folder (`%APPDATA%\Oyakata` on Windows). Uninstalling the app keeps the folder; delete it to remove them. Messages you queued in a chat, or a first message still waiting for its agent, are kept there too, in `queued-messages.json`, until they are sent or cancelled or their session is removed; copies of the files attached to them are removed after a week, or, if that is later, once the message no longer waits.
 
 The browser pane's cookies (your sign-ins to sites) are kept there too, encrypted with a key your system keeps for you: Windows's data protection for your account, the keychain on macOS, and the desktop's store of secrets on Linux when it has one. Versions from before this encryption cannot read them, so going back to one signs you out of those sites.
 

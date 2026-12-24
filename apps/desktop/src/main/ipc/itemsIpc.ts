@@ -1,4 +1,6 @@
 import type { IpcMain } from 'electron'
+import { parseState } from '@oyakata/core'
+import { appState } from '../appState'
 import { suggestionTakenUp, tellBot } from '../botWakes'
 import { listBots } from '../bots'
 import { allItems, answerKeptItem, changeSavedItem, itemAnswerSent, itemSessionsWorking, seeKeptItem } from '../items'
@@ -9,7 +11,10 @@ import { allItems, answerKeptItem, changeSavedItem, itemAnswerSent, itemSessions
  * says whether that went (`items:answer-sent`), which goes in the item's log. An item done for the
  * person is shown until they have seen it (`items:seen`). A suggestion from a bot looking around
  * is taken up (`items:take`: its bot is given it, as what comes in for it) or dismissed. A session
- * the person starts from an item is linked to it (`items:link-session`).
+ * the person starts from an item is linked to it, and has it when nobody else does
+ * (`items:link-session`). The person also adds items (`items:add`), says which one an item comes
+ * after (`items:after`), leaves one whose turn came for later (`items:later`), marks one done
+ * (`items:done`) or says that its merged pull requests do not make it so (`items:not-done-by`).
  */
 export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('items:list', () => allItems())
@@ -22,15 +27,67 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('items:assign', (_e, n: unknown, to: unknown, anyway: unknown) => assignItem(n, to, anyway === true))
   ipcMain.handle('items:link-session', (_e, n: unknown, sessionId: unknown) => {
     if (typeof n !== 'number' || typeof sessionId !== 'string' || !sessionId) return { ok: false, error: 'There is no such item.' }
-    const result = changeSavedItem(n, { kind: 'link', sessions: [sessionId], urls: [] }, 'person')
+    const result = changeSavedItem(n, { kind: 'start', session: sessionId, ownerGone: ownerGone(n) }, 'person')
     return result.ok ? { ok: true } : { ok: false, error: result.error }
   })
+  ipcMain.handle('items:add', (_e, title: unknown, goal: unknown, after: unknown) => {
+    if (typeof title !== 'string' || typeof goal !== 'string' || (after !== null && typeof after !== 'number')) return { ok: false, error: NOT_SAVED }
+    const result = changeSavedItem(0, { kind: 'add', title, goal, ...(after !== null ? { after } : {}) }, 'person')
+    return result.ok ? { ok: true, n: result.item.n } : refused(result.error)
+  })
+  ipcMain.handle('items:after', (_e, n: unknown, after: unknown) => {
+    if (typeof n !== 'number' || (after !== null && typeof after !== 'number')) return { ok: false, error: NOT_SAVED }
+    const result = changeSavedItem(n, { kind: 'after', after }, 'person')
+    return result.ok ? { ok: true } : refused(result.error)
+  })
+  ipcMain.handle('items:later', (_e, n: unknown) => {
+    if (typeof n !== 'number') return { ok: false, error: NOT_SAVED }
+    const result = changeSavedItem(n, { kind: 'later' }, 'person')
+    return result.ok ? { ok: true } : refused(result.error)
+  })
+  ipcMain.handle('items:not-done-by', (_e, n: unknown, urls: unknown) => {
+    if (typeof n !== 'number' || !Array.isArray(urls) || !urls.every((u) => typeof u === 'string' && u.length <= 2000)) return { ok: false, error: NOT_SAVED }
+    const result = changeSavedItem(n, { kind: 'not-done-by', urls }, 'person')
+    return result.ok ? { ok: true } : refused(result.error)
+  })
+  ipcMain.handle('items:done', (_e, n: unknown, anyway: unknown) => finishItem(n, anyway === true))
   ipcMain.handle('items:dismiss', (_e, n: unknown) => {
     const item = allItems().find((i) => i.n === n)
     if (!item?.suggested) return { ok: false, error: 'It is no longer a suggestion.' }
     const result = changeSavedItem(item.n, { kind: 'cancel', reason: 'Dismissed' }, 'person')
     return result.ok ? { ok: true } : { ok: false, error: result.error }
   })
+}
+
+const NOT_SAVED = 'It could not be saved.'
+
+/** Why the person's change was not made: the window offers only what can be, so the items changed since it was drawn. */
+function refused(error: string): { ok: false; error: string } {
+  if (error === NOT_SAVED) return { ok: false, error }
+  console.warn('Oyakata did not change an item:', error)
+  return { ok: false, error: 'The items changed meanwhile. Look again and retry.' }
+}
+
+/** Whether item n is a session's that is not there any more. */
+function ownerGone(n: number): boolean {
+  const owner = allItems().find((i) => i.n === n)?.owner
+  if (!owner || owner === 'person' || !('session' in owner)) return false
+  const state = parseState(appState())
+  return !!state && !state.sessions.some((s) => s.id === owner.session)
+}
+
+/**
+ * The person marks an item done. While a session it links to is at work, that is said first (`busy`)
+ * and nothing changes until asked for `anyway`. The bot that had it is told, to work on it no more.
+ */
+function finishItem(n: unknown, anyway: boolean): { ok: true } | { ok: false; error: string; busy?: true } {
+  const item = allItems().find((i) => i.n === n)
+  if (!item) return { ok: false, error: 'There is no such item.' }
+  if (!anyway && itemSessionsWorking(item.links.sessions)) return { ok: false, error: 'It is at work.', busy: true }
+  const result = changeSavedItem(item.n, { kind: 'done', anyway }, 'person')
+  if (!result.ok) return refused(result.error)
+  if (item.owner !== 'person' && 'bot' in item.owner) tellBot(item.owner.bot, { kind: 'item', item: item.n, text: `The person marked item ${item.n} "${item.title}" done. Stop working on it.` })
+  return { ok: true }
 }
 
 /** The person takes up a suggestion: it is its bot's to do, and the bot is given it. */

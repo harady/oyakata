@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ClaudeStreamEvent } from '@oyakata/core'
 import { ClaudeInput } from './main/claudeInput.ts'
-import { streamEnded, streamInputUnderWay, streamSend, streamStarted } from './main/claudeStreamSessions.ts'
+import { streamEnded, streamGiveAgain, streamInputUnderWay, streamSend, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
 const LONG = 10 * 60_000
@@ -34,6 +34,37 @@ test('a message written to Claude is under way before its turn begins, until the
   streamSend('s', 'again', [])
   streamEnded('s', terminal)
   assert.equal(streamInputUnderWay('s'), false, 'ended with it')
+})
+
+test('started again, it is given first what the one before it never read, in order and once', () => {
+  const written: string[] = []
+  const terminal = (pid: number) => ({ pid, write: (line: string) => written.push(...(line.match(/one|two|three/) ?? [])), statusHook: () => {} }) as unknown as Terminal
+  const first = terminal(1)
+  streamStarted('again', first, () => {}, () => {})
+  streamSend('again', 'one', [])
+  streamSend('again', 'two', [])
+  const unread = streamEnded('again', first)
+  assert.equal(unread.length, 2)
+  written.length = 0
+  streamGiveAgain('again', unread)
+  const second = terminal(2)
+  const feed = streamStarted('again', second, () => {}, () => {})
+  streamSend('again', 'three', [])
+  assert.deepEqual(written, ['one', 'two', 'three'])
+  assert.equal(streamInputUnderWay('again'), true)
+  // It has said something: what it was given is read, and no longer given to another.
+  feed('{"type":"system","subtype":"init","session_id":"c"}\n')
+  assert.deepEqual(streamEnded('again', second), [])
+  written.length = 0
+  const third = terminal(3)
+  streamStarted('again', third, () => {}, () => {})
+  assert.deepEqual(written, [])
+  // Taken back, as when it could not be started.
+  streamGiveAgain('again', unread)
+  streamGiveAgain('again', [])
+  streamEnded('again', third)
+  streamStarted('again', terminal(4), () => {}, () => {})
+  assert.deepEqual(written, [])
 })
 
 test('a message given after the last reply of a turn began waits for its own turn, however long that takes', () => {
