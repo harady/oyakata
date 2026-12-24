@@ -51,12 +51,14 @@ writeFileSync(stateFile, JSON.stringify({
   activeWorkbenchId: 'wb_main',
   settings: {
     commands: { claude: `node "${stand}"` },
-    trustedFolders: [web, join(link, 'api')],
+    // As the person was asked: a folder by the path it was opened at, a repository by its own place.
+    trustedFolders: [web, join(link, 'api'), join(real, 'web'), join(real, 'api')],
     repositoryPreferences: [{ folder: web, folders: [added] }],
   },
 }))
 const agents = () => JSON.parse(readFileSync(stateFile, 'utf8')).sessions.filter((s) => s.vendor === 'claude' && !s.draft)
-const started = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+// The sessions' own starts, not those that ask who is signed in or what was used.
+const started = () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((l) => l.args.includes('--settings')) : [])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -74,7 +76,7 @@ const until = async (fn, ms = 20000) => {
   return false
 }
 
-const app = await electron.launch({ executablePath: createRequire(join(appDir, 'package.json'))('electron'), args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+const app = await electron.launch({ executablePath: createRequire(join(appDir, 'package.json'))('electron'), args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '0' } })
 try {
   const page = await app.firstWindow()
   await page.waitForSelector('.pane', { timeout: 40000 })
