@@ -42,7 +42,12 @@ test('a command is shown without the values of what is named as a secret', () =>
   assert.equal(shown('tool', '--header=X-Api-Key: made-up'), 'npx tool --header=X-Api-Key: …')
   assert.equal(shown('-c', 'API_KEY="made up" tool'), 'npx -c API_KEY=…')
   assert.equal(shown('tool', 'ghp_' + 'a1B2c3D4e5F6'.repeat(3)), 'npx tool …')
+  assert.equal(shown('-c', 'tool --token made-up --port 80'), 'npx -c tool --token … --port 80')
+  assert.equal(shown('/c', 'tool --api-key "made up" --db-pass \'made up\''), 'npx /c tool --api-key … --db-pass …')
+  assert.equal(shown('-c', '"tool" --token "made-up"'), 'npx -c "tool" --token …')
+  assert.equal(shown('tool', '--pass', 'made-up'), 'npx tool --pass …')
   // Nothing secret in these.
+  assert.equal(shown('-c', 'tool --no-auth 80 --bypass on'), 'npx -c tool --no-auth 80 --bypass on')
   assert.equal(shown('-y', '@scope/keyboard', '--no-auth', '80', 'C:\\tools\\monkey'), 'npx -y @scope/keyboard --no-auth 80 C:\\tools\\monkey')
   assert.equal(shown('tool', '--token-limit', '500', 'https://example.com/key'), 'npx tool --token-limit 500 https://example.com/key')
 })

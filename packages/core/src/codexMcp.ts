@@ -66,8 +66,10 @@ function plainAddress(address: string): string {
 }
 
 /** What a secret is called: `--api-key`, `GITHUB_TOKEN`, `Authorization`. */
-const SECRET = String.raw`[\w-]*(?:token|secret|password|passwd|passphrase|key|auth|authorization|credentials?|cookie)`
+const SECRET = String.raw`[\w-]*(?:token|secret|password|passwd|passphrase|(?<![a-z])pass|key|auth|authorization|credentials?|cookie)`
 const SECRET_FLAG = new RegExp(`^--?(?!-?no-)${SECRET}$`, 'i')
+/** The same in a line of its own inside one argument, as after `bash -c`. */
+const SECRET_FLAG_WITHIN = new RegExp(`((?:^|[\\s"'])--?(?!-?no-)${SECRET}\\s+)(?!--)(?:"[^"]*"|'[^']*'|[^\\s"']+)`, 'gi')
 /** Its value in the same argument, after `=` or, as a header's, after a colon. */
 const SECRET_VALUE = new RegExp(`((?:^|[\\s"'=])${SECRET}["']?(?:=|:(?!//)\\s*)).+$`, 'is')
 
@@ -76,7 +78,7 @@ function plainCommand(command: string, args: readonly string[]): string {
   const shown = args.map((arg, i) => {
     // `--api-key value`: the value is an argument of its own.
     if (SECRET_FLAG.test(args[i - 1] ?? '') && !arg.startsWith('--')) return '…'
-    const named = arg.replace(SECRET_VALUE, '$1…')
+    const named = arg.replace(SECRET_FLAG_WITHIN, '$1…').replace(SECRET_VALUE, '$1…')
     return withoutApiKeys(named) === named ? named : '…'
   })
   return [command, ...shown].join(' ').replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"']+/gi, plainAddress)
