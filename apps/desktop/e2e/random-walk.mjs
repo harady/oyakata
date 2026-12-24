@@ -518,14 +518,19 @@ async function walk({ steps: given, seed, until }) {
       if (given) counter = Math.max(counter, step.n ?? 0)
       steps.push(step)
       let said
+      const began = Date.now()
       try {
         said = await act(step)
       } catch (error) {
         said = `could not: ${String(error.message ?? error).split('\n')[0].slice(0, 160)}`
       }
       step.said = said
+      // How long it took, and the look after it: a walk that makes few steps says where it waited.
+      step.took = Date.now() - began
       // A message is given eight seconds to reach its agent (a turn of the stand-in takes about two).
+      const looked = Date.now()
       await look(8000)
+      step.looked = Date.now() - looked
       if (problems.length) break
     }
     if (!problems.length) {
@@ -574,7 +579,8 @@ async function shrink(found) {
 /** How much a walk did: a walk that sent nothing found nothing either. */
 const did = (r) => `Sent ${r.sent} messages, ${r.reached} reached their agent; ${r.couldNot} of ${r.steps.length} steps could not be done.`
 
-const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${s.said ?? ''}`).join('\n')
+const seconds = (ms) => (ms === undefined ? '' : `${(ms / 1000).toFixed(1)}s`)
+const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${seconds(s.took).padStart(6)} ${seconds(s.looked).padStart(6)} ${s.said ?? ''}`).join('\n')
 
 if (replayFile) {
   const { steps, seed } = JSON.parse(readFileSync(resolve(replayFile), 'utf8'))
