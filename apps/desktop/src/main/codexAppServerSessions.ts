@@ -57,7 +57,7 @@ interface StartingTurn {
   endedTurnId?: string
 }
 
-type ServerPermissions = Pick<AgentInfo, 'codexActivePermission' | 'codexNextPermission'>
+type ServerPermissions = Pick<AgentInfo, 'codexActivePermission' | 'codexNextPermission' | 'codexTurnOptions'>
 
 interface CodexSession {
   p: Terminal
@@ -106,6 +106,8 @@ interface CodexSession {
   reportPermissions: (info: ServerPermissions) => void
   model?: string
   effort: string | null
+  /** The speed tier its turns run with (Codex's own when unset). */
+  speed?: string
   /** Unset until the user chooses a collaboration mode. */
   mode?: 'plan' | 'default'
   report: (event: ClaudeStreamEvent) => void
@@ -215,6 +217,7 @@ export function codexServerStarted(
     },
     model: start?.options?.model,
     effort: start?.options?.effort ?? null,
+    speed: start?.options?.speed,
     report,
     followUps: [],
     nextFollowUp: 1,
@@ -316,16 +319,18 @@ export function codexServerStarted(
     const [hello, ready] = codexInitializeLines(initializeId, start.version, true)
     const threadOptions = () => ({ ...codexThreadOptions(start.cwd, start.options, start.writableRoots?.length ? [...new Set([...s.ownRoots, ...start.writableRoots])] : []), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) })
     const then = (result: unknown, error?: string) => {
-      const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown; approvalPolicy?: unknown; approvalsReviewer?: unknown; sandbox?: { type?: unknown } } | undefined
+      const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown; serviceTier?: unknown; approvalPolicy?: unknown; approvalsReviewer?: unknown; sandbox?: { type?: unknown } } | undefined
       const resumedThread = openedThread?.thread
       const id = resumedThread?.id
       const verified = !start.verifyResume || (id === start.resume && typeof resumedThread?.cwd === 'string' && sameFolder(resumedThread.cwd, start.cwd))
       if (typeof openedThread?.model === 'string') s.model = openedThread.model
       if (typeof openedThread?.reasoningEffort === 'string' || openedThread?.reasoningEffort === null) s.effort = openedThread.reasoningEffort
+      if (typeof openedThread?.serviceTier === 'string') s.speed = openedThread.serviceTier
       if (typeof id === 'string' && id !== start.fork && verified) {
         if (openedThread?.sandbox && openedThread.approvalPolicy) {
           s.reportPermissions({ codexActivePermission: codexThreadPreset(openedThread.approvalPolicy, openedThread.sandbox.type, openedThread.approvalsReviewer) ?? 'custom' })
         }
+        reportTurnOptions(s)
         opened(id)
       } else onFailed(error ?? 'Codex did not open the conversation')
     }
@@ -873,12 +878,15 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
     if (result === 'started') {
       s.model = model ?? s.model
       s.effort = effort
+      if (typeof overrides.serviceTier === 'string') s.speed = overrides.serviceTier
       const applied = overridePermission(overrides)
       if (applied) s.reportPermissions({ codexActivePermission: applied, codexNextPermission: overridePermission(s.nextTurn) ?? null })
+      reportTurnOptions(s)
       onStarted?.()
     } else {
       // A rejected start never applied these settings. Preserve choices made while it was pending.
       s.nextTurn = { ...overrides, ...s.nextTurn }
+      reportTurnOptions(s)
       onRejected?.()
       if (collaborationMode && error) s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
     }
@@ -958,6 +966,7 @@ export function codexServerSetTurnOptions(sessionId: string, overrides: Record<s
   if (!s) return false
   const folders = foldersGiven(sessionId)
   s.nextTurn = { ...s.nextTurn, ...withCodexWritableRoots(overrides, folders.length ? [...new Set([...s.ownRoots, ...folders])] : []) }
+  reportTurnOptions(s)
   const next = overridePermission(overrides)
   if (next) {
     s.reportPermissions({ codexNextPermission: next })
@@ -970,6 +979,16 @@ export function codexServerSetTurnOptions(sessionId: string, overrides: Record<s
 
 /** The turn full access was chosen in, before Codex said its ID. */
 const STARTING = 'starting'
+
+/** Tells the page the model, effort and speed its turns run with, and what the next turn takes of them. */
+function reportTurnOptions(s: CodexSession): void {
+  const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
+  const next = { model: str(s.nextTurn.model), effort: str(s.nextTurn.effort), speed: str(s.nextTurn.serviceTier) }
+  s.reportPermissions({ codexTurnOptions: {
+    now: { model: s.model, effort: s.effort ?? undefined, speed: s.speed },
+    next: next.model || next.effort || next.speed ? next : null,
+  } })
+}
 
 function overridePermission(overrides: Record<string, unknown>): string | undefined {
   return codexPreset(overrides.approvalPolicy, (overrides.sandboxPolicy as { type?: unknown } | undefined)?.type)

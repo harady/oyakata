@@ -586,7 +586,7 @@ const TURN_SANDBOX: Record<string, { type: string }> = {
 
 /**
  * What of a change to a session's options its next turn can take (`turn/start` takes a model, an
- * effort, an approval policy and a sandbox "for this turn and subsequent turns"), so the session
+ * effort, a speed tier, an approval policy and a sandbox "for this turn and subsequent turns"), so the session
  * is not started again: starting it again ends the turn under way with nothing to say so. Null
  * when the change goes back to Codex's own default (a turn cannot ask for that), which only a
  * new start gives. An empty object: nothing Codex takes changed.
@@ -602,6 +602,10 @@ export function codexTurnOverrides(before: LaunchOptions | undefined, after: Lau
   if ((a.effort ?? '') !== (b.effort ?? '')) {
     if (!b.effort) return null
     out.effort = b.effort
+  }
+  if ((a.speed ?? '') !== (b.speed ?? '')) {
+    if (!b.speed) return null
+    out.serviceTier = b.speed
   }
   if ((a.permission ?? '') !== (b.permission ?? '')) {
     const preset = b.permission ? PRESETS[b.permission] : undefined
@@ -637,6 +641,7 @@ export function cleanCodexTurnOverrides(raw: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   if (typeof r.model === 'string' && r.model) out.model = r.model
   if (typeof r.effort === 'string' && /^[a-z]{1,20}$/.test(r.effort)) out.effort = r.effort
+  if (typeof r.serviceTier === 'string' && /^[a-z]{1,20}$/.test(r.serviceTier)) out.serviceTier = r.serviceTier
   if (typeof r.approvalPolicy === 'string' && Object.values(PRESETS).some((p) => p.approvalPolicy === r.approvalPolicy)) out.approvalPolicy = r.approvalPolicy
   if (r.approvalsReviewer === 'user') out.approvalsReviewer = r.approvalsReviewer
   const sandbox = (r.sandboxPolicy as { type?: unknown } | undefined)?.type
