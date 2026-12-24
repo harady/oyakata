@@ -126,6 +126,7 @@ const queueTwo = async (page, data, slow) => {
   check('two messages wait in the queue', await until(async () => (await queued(page)).join() === 'then this,and this'), (await queued(page)).join())
 }
 const PAUSED = 'Queue paused because Oyakata was closed.'
+const ARCHIVED = 'Queue paused because the session was archived.'
 
 // ---- The session runs on while the app restarts ------------------------------------------------
 // Started here and driven over its debugging port: the driver that starts an app ends what the app
@@ -245,6 +246,32 @@ const startWith = (data) => async (extra = {}) => {
     } finally {
       await closeApp(app)
     }
+  }
+}
+
+// ---- The session is archived as it works, and brought back --------------------------------------
+{
+  const data = makeData()
+  const { app, page } = await startWith(data)()
+  try {
+    await queueTwo(page, data, 'slow four')
+    await page.locator('.sidebar .session', { hasText: 'Docs' }).click({ button: 'right' })
+    await page.locator('.session-menu .menu-item', { hasText: 'Archive' }).click()
+    const archived = () => JSON.parse(read(data, 'state.json')).sessions[0].archived === true
+    check('archived, it leaves the workbench', await until(async () => archived() && (await page.locator('.chat').count()) === 0))
+    await page.locator('.project.archived .project-toggle').click()
+    await page.locator('.project.archived .session', { hasText: 'Docs' }).click()
+    await page.locator('dialog.archived-view').getByRole('button', { name: 'Unarchive', exact: true }).click()
+    check('brought back, its agent starts again', await until(async () => !archived() && (await page.locator('.composer textarea').isEnabled())))
+    await sleep(5000)
+    check('and is sent nothing unasked', received(data).length === 1, received(data).join(' | '))
+    check('what was queued waits, and says why', (await queued(page)).join() === 'then this,and this' && (await page.locator('.composer').innerText()).includes(ARCHIVED), await page.locator('.composer').innerText())
+    await page.getByRole('button', { name: 'Resume' }).click({ timeout: 5000 })
+    check('Resume sends it, in order', await until(() => received(data).length === 3) && received(data).slice(1).join() === 'then this,and this', received(data).join(' | '))
+  } catch (err) {
+    check('the archive was gone through', false, String(err).slice(0, 300))
+  } finally {
+    await closeApp(app)
   }
 }
 
