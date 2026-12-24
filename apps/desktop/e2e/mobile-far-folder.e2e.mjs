@@ -11,7 +11,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
@@ -51,6 +51,10 @@ cd && exec /bin/sh -c "$last"
 // With a file changed there that is not committed.
 execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: api })
 writeFileSync(join(api, 'notes.md'), 'a note\n')
+// Kept from a phone: a secret, and what a link leads to outside the folder.
+writeFileSync(join(api, '.env'), 'TOKEN=secret\n')
+writeFileSync(join(there, 'outside.txt'), 'outside\n')
+symlinkSync(join(there, 'outside.txt'), join(api, 'link.txt'))
 const place = (path) => `ssh://dev-box${path}`
 const port = 20000 + Math.floor(Math.random() * 20000)
 const stateFile = join(userData, 'state.json')
@@ -156,8 +160,47 @@ try {
   check('then it starts there', await until(() => startedThere().length > 0, 60_000), await phone.locator('body').innerText())
   check('in its folder, told its permission mode', startedThere()[0]?.startsWith(`${api} `) && / --permission-mode manual\b/.test(startedThere()[0]), startedThere()[0])
   check('and the phone opens it', await until(async () => (await phone.locator('.phone-new-form').count()) === 0), await phone.locator('body').innerText())
-  const apart = phone.locator('.phone-elsewhere')
-  check('with a file changed there, it says that the changes are not shown here', await until(async () => (await apart.innerText()) === 'This session runs on dev-box. Its changes, files and pull request are not shown here. See them on the computer.'), await phone.locator('body').innerText())
+  const read = []
+  phone.on('request', (r) => {
+    const { pathname } = new URL(r.url())
+    if (['/api/changes', '/api/read-folder', '/api/read-file'].includes(pathname)) read.push(pathname)
+  })
+  const changes = phone.locator('.phone-changes')
+  check('its changes there can be opened', await until(async () => (await changes.innerText()).startsWith('Changes on dev-box')), await phone.locator('body').innerText())
+  await page.waitForTimeout(1_000)
+  check('that machine is asked nothing before', read.length === 0, read.join())
+  await shot(app, 'lines')
+  await changes.click()
+  const over = phone.locator('.phone-over').last()
+  check('opened, they list the file changed there', await until(async () => (await over.innerText()).includes('notes.md') && !/No changes|could not/.test(await over.innerText()), 60_000), await over.innerText())
+  check('with no way to commit', (await over.locator('.phone-commit').count()) === 0)
+  await shot(app, 'changes')
+  await over.locator('.phone-file', { hasText: '.env' }).click()
+  check('the lines of a secret are not shown', await until(async () => (await phone.locator('.phone-over').count()) === 2 && !/Loading/.test(await over.innerText())) && !(await over.innerText()).includes('TOKEN'), await over.innerText())
+  await phone.goBack()
+  await until(async () => (await phone.locator('.phone-over').count()) === 1)
+  await over.locator('.phone-file', { hasText: 'notes.md' }).click()
+  check('and those of the file are', await until(async () => (await over.locator('.diff-line.add').innerText()).includes('a note')), await over.innerText())
+  await phone.goBack()
+  await until(async () => (await phone.locator('.phone-over').count()) === 1)
+  await phone.goBack()
+  await until(async () => (await phone.locator('.phone-over').count()) === 0)
+  await phone.locator('.phone-files-line').click()
+  const names = () => over.locator('.phone-file').allInnerTexts().then((all) => all.map((text) => text.replace(/\s*›\s*$/, '').trim()).join())
+  check('its files there are listed, without the secret, the link and the git folder', await until(async () => (await names()) === 'notes.md', 60_000), await over.innerText())
+  await shot(app, 'files')
+  await over.locator('.phone-file').click()
+  check('and one can be read', await until(async () => (await over.locator('.phone-text').innerText()).trim() === 'a note'), await over.innerText())
+  await phone.goBack()
+  await phone.goBack()
+  await until(async () => (await phone.locator('.phone-over').count()) === 0)
+  const token = await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))
+  const started = saved().sessions.find((s) => s.vendor === 'claude')
+  const asks = async (path, init = {}) => (await fetch(`http://127.0.0.1:${port}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' } })).json()
+  const linked = await asks(`/api/read-file?session=${started.id}&path=link.txt`)
+  check('nor is what the link leads to, asked for all the same', linked.file?.kind === 'none', JSON.stringify(linked))
+  const committed = await asks('/api/commit', { method: 'POST', body: JSON.stringify({ session: started.id, message: 'x', stamp: 'a' }) })
+  check('and nothing is committed there', committed.ok === false && execFileSync('git', ['status', '--porcelain'], { cwd: api, encoding: 'utf8' }).includes('?? notes.md'), JSON.stringify(committed))
   await shot(app, 'started')
   await page.waitForTimeout(2_000)
   check('once', startedThere().length === 1 && saved().sessions.length === 4, JSON.stringify(startedThere()))
@@ -170,6 +213,17 @@ try {
   // Out of reach until the phone asks, so that the app does not find it out before.
   writeFileSync(down, '')
   ;({ app, page, phone, form, folder } = await open())
+  await phone.goBack()
+  await phone.locator('.phone-session', { hasText: 'Claude' }).click()
+  await phone.locator('.phone-changes').click()
+  const cut = phone.locator('.phone-over')
+  check('while that machine is not connected, its changes say so, and not that there are none', await until(async () => (await cut.innerText()).includes('That machine is not connected.')) && !(await cut.innerText()).includes('No changes'), await cut.innerText())
+  await shot(app, 'not-connected')
+  await phone.goBack()
+  await until(async () => (await cut.count()) === 0)
+  await phone.goBack()
+  await phone.getByRole('button', { name: 'New session' }).click()
+  await form.waitFor()
   await fill(form, folder)
   rmSync(down)
   await form.locator('.phone-start').click()
