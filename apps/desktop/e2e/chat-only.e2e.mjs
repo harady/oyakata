@@ -94,7 +94,7 @@ if (args.includes('--no-session-persistence')) {
   process.stdin.setEncoding('utf8')
   process.stdin.on('data', (d) => { question += d })
   process.stdin.on('end', () => {
-    console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() + (question.startsWith('> ') ? ' (lines quoted: ' + question.split('\\n').filter((l) => l.startsWith('>')).length + ')' : '') }))
+    console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() + (question.includes('\\n> ') ? ' (lines quoted: ' + question.split('\\n').filter((l) => l.startsWith('>')).length + ')' : '') }))
     process.exit(0)
   })
 } else if (!args.includes('-p')) {
