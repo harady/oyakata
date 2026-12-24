@@ -31,7 +31,8 @@ import { mobileChanged } from './mobile'
 import { limitEvent, limitSeen } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
-import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
+import { previewStart } from './previewStart'
+import { previewAddress, projectPreviewLaunch } from './projectPreviews'
 import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
 import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostHookKeys, machineHookKeys, runsOnMachine, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
@@ -576,7 +577,7 @@ export function createSessionRuntime() {
         env.OYAKATA_WORKTREE_NAME = worktreeLabel(made)
       }
     }
-    let reservation: Awaited<ReturnType<typeof reservePreviewPort>> | undefined
+    let reservation: Awaited<ReturnType<typeof previewStart>> | undefined
     let previewUrl: string | undefined
     try {
       let launchCwd = cwd
@@ -589,9 +590,9 @@ export function createSessionRuntime() {
         launchCwd = preview.cwd
         Object.assign(env, preview.env)
         const executable = /[\\/]/.test(preview.executable) ? resolve(launchCwd, preview.executable) : preview.executable
-        launch = wordsCommand([executable, ...preview.args], { ...process.env, ...env })
-        reservation = await reservePreviewPort(preview.port, preview.autoPort)
+        reservation = await previewStart(preview)
         env.PORT = String(reservation.port)
+        launch = wordsCommand([executable, ...reservation.args], { ...process.env, ...env })
         previewUrl = previewAddress(preview, reservation.port)
         if ((stops.get(req.sessionId) ?? 0) !== stopped) {
           reservation.release()
