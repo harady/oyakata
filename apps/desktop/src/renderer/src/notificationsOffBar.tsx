@@ -19,6 +19,8 @@ export function NotificationsOffBar() {
     const stop = window.oyakata.onRequestMissed((now) => {
       told = true
       setMissed(now)
+      // It went by itself, a notification being shown. Seen by then, it does not come back.
+      if (!now && loadItem(KEY) !== null) setDone(true)
     })
     void window.oyakata.requestMissed().then((now) => { if (!told) setMissed(now) }, () => {})
     const closedElsewhere = (e: StorageEvent) => { if (e.key === KEY && e.newValue === 'closed') setDone(true) }
