@@ -1317,6 +1317,14 @@ export function cleanCommand(value: unknown): string | undefined {
   return trimmed
 }
 
+/**
+ * The full path of a Windows program, and nothing after it, put in quotes when it has spaces (as the
+ * folder of a person named with two words has): without them the command would end at the first.
+ */
+function quotedProgram(command: string | undefined): string | undefined {
+  return command && /^[a-z]:\\[^"$`]*\.(?:exe|cmd|bat)$/i.test(command) && /\s/.test(command) && !/\.(?:exe|cmd|bat)\s/i.test(command) ? `"${command}"` : command
+}
+
 /** The command a vendor's sessions start with: the user's own, or the default. */
 export function vendorCommand(settings: AppSettings | undefined, vendor: VendorId): string {
   if (vendor === 'shell') return ''
@@ -1469,7 +1477,7 @@ export function setVendorEnv(state: AppState, vendor: VendorId, text: string): A
 export function setVendorCommand(state: AppState, vendor: VendorId, command: string): AppState {
   if (vendor === 'shell') return state
   const commands = { ...state.settings?.commands }
-  const clean = cleanCommand(command)
+  const clean = quotedProgram(cleanCommand(command))
   if (clean && clean !== vendorById(vendor).command) commands[vendor] = clean
   else delete commands[vendor]
   return { ...state, settings: { ...state.settings, commands } }

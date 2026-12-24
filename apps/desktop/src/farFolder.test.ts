@@ -19,7 +19,7 @@ const { askFar, askMachine, farFoldersReached, farRepositoriesInside, onFarFolde
 const { serveFolders } = await import('./main/folderServe.ts')
 const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')
 const { worktreeCalls } = await import('./main/farCalls/worktrees.ts')
-const { checkFarArchived, cleanFarArchived, createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, farRepoFile, madeFarWorktree, makeFarWorktreeAgain, missingFarFolders, removeFarWorktree, runFarArchive, startFarWorktrees } = await import('./main/farWorktrees.ts')
+const { checkFarArchived, cleanFarArchived, createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, farRepoFile, madeFarWorktree, makeFarWorktreeAgain, missingFarFolders, removeFarWorktree, runFarArchive, startFarWorktrees, moveInFar, takeBackFar } = await import('./main/farWorktrees.ts')
 const { awaitClaim, takeBackUnclaimed } = await import('./main/unclaimedWorktrees.ts')
 const { registerChangesIpc } = await import('./main/ipc/changesIpc.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
@@ -145,6 +145,31 @@ test('a worktree made there that the app never heard of is taken back, and one i
   assert.equal(removed, 1)
   assert.equal(worktreeCalls['worktrees:claim'](root, 'late'), false)
   assert.equal(worktreeCalls['worktrees:claim'](root, 'no such mark'), false)
+})
+
+test('a worktree made there for a conversation that did not come to be in it is taken back, and only that one', async () => {
+  const root = repository('taken back')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8' })
+  const all = () => [git('worktree', 'list'), git('for-each-ref')].join()
+  there = real
+  const before = all()
+  const commit = git('rev-parse', 'HEAD').trim()
+  const branch = { name: 'fix-login', was: null }
+  const move = () => moveInFar(place(root), { id: '55555555', bundle: null, commit, changes: null, branch, inside: '' })
+  const made = await move()
+  assert.ok(made.ok, JSON.stringify(made))
+  assert.notEqual(all(), before)
+  assert.equal(await takeBackFar(made.path, { branch, commit }), true)
+  assert.equal(all(), before)
+  assert.equal(await takeBackFar(made.path, { branch, commit }), false, 'it is not known any more')
+  // Another is at its place by now.
+  const again = await move()
+  assert.ok(again.ok)
+  const path = join(root, '.claude', 'worktrees', 'fix-login')
+  git('worktree', 'remove', '--force', path)
+  git('worktree', 'add', '-q', path, 'fix-login')
+  assert.equal(await takeBackFar(again.path, { branch, commit }), false)
+  assert.ok(existsSync(join(path, '.git')))
 })
 
 test('the worktrees of a repository there are read before a session is there', async () => {

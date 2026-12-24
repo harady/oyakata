@@ -41,6 +41,8 @@ export const usage: Readonly<Record<string, string>> = {
   Period: '期間',
   "From the conversation records on this computer. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.":
     'このコンピューターの会話の記録から数えています。ほかのコンピューターや Web で使った分は入らず、エージェントの表示より少なくなることがあります。',
+  "From the conversation records on this computer. Use in WSL, on other computers or on the web is not in it, and it can be lower than the agents' own figures.":
+    'このコンピューターの会話の記録から数えています。WSL の中、ほかのコンピューター、Web で使った分は入らず、エージェントの表示より少なくなることがあります。',
   'Updated {ago}.': '{ago}に更新。',
   'Reading the records… {done} of {total}': '記録を読み込み中… {done} / {total}',
   'Reading the records…': '記録を読み込み中…',

@@ -253,8 +253,8 @@ export interface ClaudeContextBreakdown {
   categories: { name: string; tokens: number; deferred: boolean }[]
 }
 
-/** The ring and menu show the same share of the full window, even when compaction comes earlier. */
-export function claudeContextPercent({ used, size }: { used: number; size: number }): number {
+/** The share of the size Claude Code compacts within, as its own screen and /context count it. */
+function claudeContextPercent({ used, size }: { used: number; size: number }): number {
   return Math.min(100, Math.round((used / size) * 100))
 }
 
@@ -287,7 +287,8 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
     const fullWindow = raw && raw > 0 ? raw : undefined
     const size = fullWindow ?? max
     const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
-    const breakdown = size && size > 0 ? contextBreakdown(r.response, size) : undefined
+    const within = max && max > 0 ? max : size
+    const breakdown = within && within > 0 ? contextBreakdown(r.response, within) : undefined
     const permissionMode = isRecord(r.response) ? streamPermissionMode(r.response.current_permission_mode) : undefined
     const flagDirectories = isRecord(r.response) && Array.isArray(r.response.sources) ? flagSettingsDirectories(r.response.sources) : undefined
     // The model a set_model request now runs: an alias is read by the version that runs, so it can be an older one.
@@ -930,7 +931,7 @@ export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: Claude
     // or the model window. Until either is known, the display alone must not trigger compaction.
     const sendWindow = next.autoCompactWindow ?? next.contextWindow
     const share = next.fullWindow ? { used_percentage: sendWindow ? (next.usedTokens / sendWindow) * 100 : 0 } : {}
-    payload.context_window = { context_window_size: size, current_usage: { input_tokens: next.usedTokens }, ...share, ...(next.compacted ? { compacted: true } : {}) }
+    payload.context_window = { context_window_size: size, auto_compact_window: next.autoCompactWindow ?? size, current_usage: { input_tokens: next.usedTokens }, ...share, ...(next.compacted ? { compacted: true } : {}) }
   }
   return { status: next, payload: Object.keys(payload).length ? payload : null }
 }

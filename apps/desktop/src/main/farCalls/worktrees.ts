@@ -104,6 +104,12 @@ export const worktreeCalls = {
   /** What a repository there has of the one a conversation comes from, and the worktree it goes on in (see moveTarget.ts). */
   'worktrees:move-look': (folder: unknown, from: Parameters<typeof lookAtTarget>[1]) => (isLocalPath(folder) ? lookAtTarget(folder, from) : null),
   'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? untilHeard(moveIn(folder, given, marked), (made) => takeBackMove(made, given)) : { ok: false, error: 'No folder' }),
+  /** Takes back one the conversation does not go on in after all, when it is still that one. Whether it is gone. */
+  'worktrees:move-take-back': async (tree: MarkedTree, given: Pick<MoveIn, 'branch' | 'commit'>): Promise<boolean> => {
+    if (!onItsDisks(tree) || (await markedWorktree(tree.root, tree.path, tree.mark)) !== 'there') return false
+    await takeBackMove(tree, given)
+    return !existsSync(tree.path)
+  },
   /** The app has heard of one that was just made for it. */
   'worktrees:claim': (_folder: unknown, mark: unknown) => claimWorktree(mark),
   /** Takes back what was sent for a move that failed. */

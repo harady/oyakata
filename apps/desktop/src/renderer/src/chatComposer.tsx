@@ -978,7 +978,7 @@ export function Composer(props: {
     <div className="composer" onFocusCapture={(e) => { keyboardInCard.current = !!(e.target as HTMLElement).closest('.approval, .question-card') }}>
       {secretRequest && <SecretCard key={secretRequest.id} request={secretRequest} label={label} />}
       {browserAccess && <BrowserAccessCard key={browserAccess.id} request={browserAccess} label={label} />}
-      {scheduleAsk && <ScheduleHereCard key={scheduleAsk.id} ask={scheduleAsk} stream={usesClaudeStream(session)} />}
+      {scheduleAsk && <ScheduleHereCard key={scheduleAsk.id} ask={scheduleAsk} />}
       {approval?.questions?.length ? (
         <QuestionCard
           key={approval.id}
