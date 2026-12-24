@@ -57,6 +57,9 @@ const finishHelper = join(userData, 'finish-helper')
 const finishRest = join(userData, 'finish-rest')
 const sendThirdApproval = join(userData, 'send-third-approval')
 const sendFourthApproval = join(userData, 'send-fourth-approval')
+const sendHeldApproval = join(userData, 'send-held-approval')
+// An administrator's requirements, while the file is there; without it, a Codex that does not know the request.
+const requirements = join(userData, 'requirements.json')
 const ordinaryCompactPrompt = '/compact is a command I want to learn about'
 const usageReset = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566677'
@@ -140,6 +143,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
     rest = rest.slice(i + 1)
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify({ ...m, processCwd: process.cwd() }) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.172.0 (fixtures)' } })
+    else if (m.method === 'configRequirements/read') out(existsSync(${JSON.stringify(requirements)}) ? { id: m.id, result: { requirements: JSON.parse(readFileSync(${JSON.stringify(requirements)}, 'utf8')) } } : { id: m.id, error: { code: -32600, message: 'Invalid request: unknown variant' } })
     else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt' } } })
     else if (m.method === 'account/rateLimits/read') out({ id: m.id, result: { rateLimits: rateLimits(10) } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
@@ -330,8 +334,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'item/commandExecution/requestApproval', id: 'first-command', params: { threadId, turnId: turn, itemId: 'cmd', command: 'echo first', reason: 'Check the first command' } })
         out({ method: 'item/fileChange/requestApproval', id: 'second-change', params: { threadId: 'edit-thread', turnId: turn, itemId: 'patch', reason: 'Check the second change' } })
         await waitForSignal(${JSON.stringify(sendThirdApproval)})
-        asked.set('later-command', 'last')
+        asked.set('later-command', 'later')
         out({ method: 'item/commandExecution/requestApproval', id: 'later-command', params: { threadId, turnId: turn, itemId: 'later', command: 'echo later', reason: 'Check the later command' } })
+        await waitForSignal(${JSON.stringify(sendHeldApproval)})
+        asked.set('held-change', 'last')
+        out({ method: 'item/fileChange/requestApproval', id: 'held-change', params: { threadId, turnId: turn, itemId: 'patch-h', reason: 'Check the held change' } })
         await waitForSignal(${JSON.stringify(sendFourthApproval)})
         asked.set('fourth-change', 'fourth')
         out({ method: 'item/fileChange/requestApproval', id: 'fourth-change', params: { threadId, turnId: turn, itemId: 'patch-2', reason: 'Check the fourth change' } })
@@ -503,6 +510,17 @@ async function checkBackgroundApprovals(app, page) {
   // Full access chosen as the turn runs: the request shown still waits for the person, who saw it
   // under Workspace; what the turn asks after that is allowed as it comes.
   const serverCount = appServers()
+  // Where an administrator allows no full access, it is not taken, and the person is still asked.
+  writeFileSync(requirements, JSON.stringify({ allowedApprovalPolicies: ['on-request'], allowedSandboxModes: ['read-only', 'workspace-write'], allowedPermissionProfiles: null }))
+  await chip.click()
+  await page.locator('.options-menu').getByRole('menuitemradio', { name: /Full access/ }).click()
+  await until(() => sent().some((m) => m.method === 'configRequirements/read'))
+  writeFileSync(sendHeldApproval, '')
+  const heldAsk = () => page.evaluate(() => window.oyakata.pendingApprovals().then((open) => open.flatMap((r) => [r, ...(r.followingApprovals ?? [])]).find((r) => r.detail.includes('Check the held change'))?.id))
+  check('full access an administrator refuses allows nothing', await until(async () => !!(await heldAsk())) && !hasDecision('held-change'))
+  check('and is not said to come with the next turn', await until(async () => !(await page.getByText('Next turn: Full access', { exact: true }).count())))
+  check('and the chat says that it is not allowed', await until(() => page.locator('.chat-notice', { hasText: 'Your organization’s settings do not allow Full access.' }).isVisible()))
+  rmSync(requirements)
   await chip.click()
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Full access/ }).click()
   await page.getByText('Next turn: Full access', { exact: true }).waitFor()
@@ -519,6 +537,8 @@ async function checkBackgroundApprovals(app, page) {
   check('a decision without a message field offers no denial reason', !(await approvalCard.getByRole('button', { name: 'Decline with reason' }).count()))
   await approvalCard.getByRole('button', { name: 'No', exact: true }).click()
   check('the remaining request receives its own decision', await until(() => hasDecision('later-command')?.result.decision === 'decline'))
+  await approvalCard.filter({ hasText: 'Check the held change' }).getByRole('button', { name: 'No', exact: true }).click()
+  check('and so does the one kept for the person', await until(() => hasDecision('held-change')?.result.decision === 'decline'))
 }
 
 async function checkAdoptedHandoff() {

@@ -139,6 +139,7 @@ import {
   permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
+  takeBackPermission,
   rememberPickedPermission,
   setSessionView,
   type SessionView,
@@ -1719,10 +1720,12 @@ export function App() {
     botNameOf: (session: Session) => bots.find((b) => b.homeSessionId === session.id ||
       projectKey(b.folder, window.oyakata.platform) === projectKey(session.cwd, window.oyakata.platform))?.name,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
+      // A Codex chat takes them with its next turn: starting it again would end the turn under way.
+      const nextTurn = restart && usesCodexAppServer(session) ? codexTurnOverrides(session.launch, launch) : null
       update((s) => {
         const applied = setLaunchOptions(s, session.id, launch, permissionChosen)
         // Picked by a person here: the next new session in this folder offers it again.
-        return permissionChosen ? rememberPickedPermission(applied, session.id) : applied
+        return permissionChosen && !nextTurn ? rememberPickedPermission(applied, session.id) : applied
       })
       const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)
       // Deleted while its options were open.
@@ -1742,10 +1745,12 @@ export function App() {
         })
         return
       }
-      // A Codex chat takes them with its next turn: starting it again would end the turn under way.
-      const nextTurn = restart && usesCodexAppServer(session) ? codexTurnOverrides(session.launch, launch) : null
       if (nextTurn) {
-        void window.oyakata.codexSetTurnOptions(session.id, nextTurn).then((ok) => !ok && terminals.restart(next))
+        void window.oyakata.codexSetTurnOptions(session.id, nextTurn).then((reply) => {
+          if (reply === 'refused') return update((s) => takeBackPermission(s, session, launch.permission))
+          if (permissionChosen) update((s) => rememberPickedPermission(s, session.id))
+          if (!reply) terminals.restart(next)
+        })
         return
       }
       // A chat over ACP takes what its agent can as it runs (Antigravity's model, effort and modes);

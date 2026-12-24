@@ -2,7 +2,7 @@
 // permission) is what that turn runs with when the app restarts in between and the chat runs on in
 // the session host (an update, or OYAKATA_KEEP_SESSIONS=1): the app that takes the chat up says so
 // beside the chips and gives it with the next message, once; also when Codex refused to start a turn
-// with it before the restart. Hidden like layout.e2e.mjs; no real
+// with it before the restart. A permission an administrator does not allow does not come back with it. Hidden like layout.e2e.mjs; no real
 // agent is started: the Codex command is a stand-in.
 //
 //   pnpm build && node e2e/codex-next-turn-restart.e2e.mjs
@@ -118,7 +118,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
           finish()
         }, 50)
       }
-    } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
+    } else if (m.method === 'configRequirements/read') out({ id: m.id, result: { requirements: existsSync(join(data, 'requirements.json')) ? { allowedSandboxModes: ['read-only', 'workspace-write'] } : null } })
+    else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
   }
 })
 `)
@@ -160,6 +161,19 @@ try {
     const [session] = JSON.parse(read(data, 'state.json')).sessions
     return session.launch.permission === 'read-only' && session.codexNextTurn?.turn.model === 'quick-model'
   }))
+  // One an administrator does not allow is taken back, also from what is kept: the restart below does not bring it back.
+  writeFileSync(join(data, 'requirements.json'), '')
+  const asked = () => sent().filter((m) => m.method === 'configRequirements/read').length
+  const askedBefore = asked()
+  await pick(before.page, 'permission-chip', 'Full access')
+  await until(() => asked() > askedBefore)
+  const keptWith = () => {
+    const [session] = JSON.parse(read(data, 'state.json')).sessions
+    return [session.launch.permission, session.codexNextTurn?.turn.sandboxPolicy?.type, session.codexNextTurn?.turn.model].join()
+  }
+  await sleep(1500)
+  check('a permission that is refused leaves the one before it kept', await until(() => keptWith() === 'read-only,readOnly,quick-model'), keptWith())
+  check('and shown', JSON.stringify(await notes(before.page)) === JSON.stringify(said), JSON.stringify(await notes(before.page)))
   await quit(before)
 
   after = await launch(data, { OYAKATA_KEEP_SESSIONS: '1' })
