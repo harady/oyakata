@@ -1094,7 +1094,9 @@ function SidebarLists(props: {
                     defaultValue={w.name}
                     aria-label={t('Workbench name')}
                     onBlur={(e) => {
-                      props.update((s) => renameWorkbench(s, w.id, e.currentTarget.value))
+                      // Read now: when another change waits to be drawn, the function runs once the event is over, with no element.
+                      const name = e.currentTarget.value
+                      props.update((s) => renameWorkbench(s, w.id, name))
                       setEditingWb(null)
                     }}
                     onKeyDown={(e) => {

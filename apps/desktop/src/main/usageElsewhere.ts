@@ -15,7 +15,7 @@ import { eachLine, FAR_ANSWER, FAR_CHAT_HOMES, type FarUsageJob } from '../share
 import { machineName } from './farConversations'
 import type { FarProgram, FarReady, StartFar } from './farParts'
 import type { UsageWorkerReply, UsageWorkerRequest } from './usageBreakdown'
-import { conversationsUsed, type ConversationUse } from './usageReader'
+import { conversationsUsed, withoutOldUse, type ConversationUse } from './usageReader'
 
 /** What a machine counted, and when. */
 interface Counted {
@@ -62,7 +62,16 @@ function counted(): Map<string, Counted> {
   try {
     const raw = JSON.parse(readFileSync(file, 'utf8')) as { version?: unknown; machines?: Record<string, { at?: unknown; used?: unknown }> }
     const known = raw?.version === 1 && raw.machines && typeof raw.machines === 'object' ? Object.entries(raw.machines) : []
-    kept = new Map(known.flatMap(([name, c]) => (typeof c?.at === 'number' ? [[name, { at: c.at, used: conversationsUsed(c.used) }] as const] : [])))
+    let old = false
+    kept = new Map(known.flatMap(([name, c]) => {
+      if (typeof c?.at !== 'number') return []
+      const all = conversationsUsed(c.used)
+      const used = withoutOldUse(all, Date.now())
+      old ||= used !== all
+      return [[name, { at: c.at, used }] as const]
+    }))
+    // A machine not connected for long does not count again: what is too old by now goes here.
+    if (old) write()
   } catch {
     // None yet, or not readable: counted again.
     kept = new Map()
