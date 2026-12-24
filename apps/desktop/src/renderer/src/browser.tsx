@@ -249,7 +249,9 @@ function followZoom(pageId: string, zoom: number): void {
   for (const [id, view] of views) {
     if (id === pageId || !ready.has(id) || zoomHost(id) !== host || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
     keepZoom(id, zoom)
-    fitFactors.delete(id)
+    // A shrink is measured at a zoom of 1, so it stays while the shrink is on for the page.
+    const origin = browserOrigin(navs.get(id)?.url ?? '')
+    if (origin === null || !shrinkSites.has(origin)) fitFactors.delete(id)
   }
   zoomListeners.tell()
 }
@@ -277,12 +279,33 @@ export function stepPageZoom(pageId: string, step: 1 | -1 | null): void {
 const MIN_SHRINK = 0.25
 
 const fitRuns = new WeakMap<WebviewElement, number>()
+// Pages that share the engine's zoom (one host and profile) are measured one at a time: measuring sets that zoom
+// to 1, and a page measured meanwhile would take its zoomed width for its own. One that does not answer holds the
+// next only so long.
+const fitTurns = new Map<string, Promise<void>>()
+const FIT_TURN_WAIT_MS = 3000
 
 /** Shrinks the page in `view` to the width of its pane when it is wider (1 when it fits or `on` is off). */
 async function fitPageWidth(view: WebviewElement, on: boolean, pageId: string): Promise<void> {
   const run = (fitRuns.get(view) ?? 0) + 1
   fitRuns.set(view, run)
   const stale = () => fitRuns.get(view) !== run
+  const host = zoomHost(pageId)
+  if (host === null) return fitPageWidthNow(view, on, pageId, stale)
+  const key = `${view.getAttribute('partition') ?? ''} ${host}`
+  const before = fitTurns.get(key) ?? Promise.resolve()
+  const mine = Promise.race([before, new Promise<void>((resolve) => setTimeout(resolve, FIT_TURN_WAIT_MS))])
+    .then(() => (stale() ? undefined : fitPageWidthNow(view, on, pageId, stale)))
+  const turn = mine.catch(() => undefined)
+  fitTurns.set(key, turn)
+  try {
+    await mine
+  } finally {
+    if (fitTurns.get(key) === turn) fitTurns.delete(key)
+  }
+}
+
+async function fitPageWidthNow(view: WebviewElement, on: boolean, pageId: string, stale: () => boolean): Promise<void> {
   try {
     // A page that is not shown has no width to fit to, and its zoom may be shared with another page of the
     // same site that is shown: it is fitted again when it is shown.

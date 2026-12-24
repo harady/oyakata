@@ -449,6 +449,17 @@ try {
     const width = await inPage(cached, 'window.innerWidth')
     return width >= 1700 && width <= 1900
   }), String(await inPage(cached, 'window.innerWidth')))
+  // A step in the page beside it (which needs no shrink) zooms both, and the wide page stays shrunk, at the new step.
+  await keyInPage(home, '=')
+  check('a zoom step in the page beside it leaves the wide page shrunk', await until(win, async () => {
+    const width = await inPage(cached, 'window.innerWidth')
+    return width >= 1450 && width <= 1750
+  }), String(await inPage(cached, 'window.innerWidth')))
+  await keyInPage(home, '-')
+  await until(win, async () => {
+    const width = await inPage(cached, 'window.innerWidth')
+    return width >= 1700 && width <= 1900
+  })
   await widthButton.click()
   await shrinkItem().click()
   await inPage(cached, "document.getElementById('wide-probe')?.remove(), true")
