@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  cleanCodexNextTurn,
   cleanCodexTurnOverrides,
+  codexNextTurnStill,
   codexTurnOverrides,
   codexInitializeLines,
   codexServerAnswerLine,
@@ -462,4 +464,15 @@ test("an administrator's requirements refuse what is not among what they allow",
   }
   assert.equal(codexRequirementsRefuse(answer({ allowedSandboxModes: ['read-only'] }), asks), true)
   assert.equal(codexRequirementsRefuse(answer({ allowedApprovalPolicies: ['on-request', 'never'], allowedSandboxModes: ['danger-full-access'] }), full), false)
+})
+
+test('what waits for the next turn is read as it was saved, and holds only while the session says the same', () => {
+  const change = codexTurnOverrides({ model: 'a', speed: 'priority', permission: 'full-access' }, { model: 'b', permission: 'read-only' })
+  const kept = cleanCodexNextTurn(JSON.parse(JSON.stringify({ now: { model: 'a', effort: undefined, speed: 'priority', other: 1 }, turn: { ...change, cwd: '/x' } })))!
+  assert.deepEqual(kept, { now: { model: 'a', speed: 'priority' }, turn: change })
+  assert.deepEqual(codexNextTurnStill(kept, { model: 'b', permission: 'read-only' }).turn, change)
+  // The options were changed meanwhile: only what they still say.
+  assert.deepEqual(codexNextTurnStill(kept, { model: 'c', permission: 'read-only' }).turn, Object.fromEntries(Object.entries(change!).filter(([name]) => name !== 'model')))
+  assert.deepEqual(codexNextTurnStill(kept, undefined).turn, { serviceTier: null })
+  for (const raw of [undefined, null, 'x', {}, { now: { model: 'a' } }, { turn: { cwd: '/x' } }]) assert.equal(cleanCodexNextTurn(raw), undefined)
 })

@@ -29,6 +29,56 @@ export type * from './api/machines'
 export type * from './api/phone'
 export type * from './api/bots'
 
+/** What the shell made for a new worktree's setup command starts with, in place of a shell. */
+export interface SetupShell {
+  file: string
+  args: string[]
+  worktree: SessionWorktree
+  command?: string
+}
+
+/** How the setup command of a session's new worktree goes, kept beyond the page the session waits in. */
+export interface KeptSetup {
+  /**
+   * 'looking': whether its repository asks for one; 'asking': the person, whether to run that one;
+   * 'closed': Oyakata was closed as it ran, and how it ended is not known.
+   */
+  state: 'looking' | 'asking' | 'running' | 'failed' | 'closed'
+  /** The shell session running the command; '' before there is one. */
+  shellId: string
+  /** The session's agent waits for it. */
+  waiting: boolean
+  /** With `shellId`: what the shell runs. */
+  launch?: SetupShell
+  /** Before that: the worktree, and the folder the session was asked to work in, to look and ask again. */
+  tree?: SessionWorktree
+  from?: string
+}
+
+/** A message a chat keeps until its agent's turn ends. */
+export interface QueuedMessage {
+  text: string
+  vendor: string
+  /**
+   * Files sent with it, as copies the agent can still read when it is handed over. Kept with the
+   * message, so one with files waits its turn too: going at once, it went before those typed first.
+   */
+  attachments?: readonly ChatAttachment[]
+  /** The first message of a session, waiting for its agent to be ready: not one of the queue. */
+  first?: true
+}
+
+/** Why a session's queued messages wait for the person (Resume), or for the next turn: the last one failed, or the app was closed. */
+export type QueuePause = 'failed' | 'closed'
+
+/** The queued messages a window now gone kept for a session. */
+export interface LeftQueue {
+  messages: readonly QueuedMessage[]
+  pause?: QueuePause
+  /** Files attached to them that are there no more. */
+  missing?: readonly string[]
+}
+
 /** Part of a conversation, from where a line starts to the end of its last whole line. */
 export interface ChatPart {
   entries: ChatEntry[]
@@ -545,6 +595,14 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * terminal unasked is done by one window only. Told when it changes.
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
+  /** Keeps how the setup of a session's new worktree goes beyond this page; null: nothing to keep. */
+  keepSetup(sessionId: string, setup: KeptSetup | null): void
+  /** What a window now gone kept so, this one's from now on; 'elsewhere' while the session waits for it in another window. */
+  takeSetup(sessionId: string): Promise<KeptSetup | 'elsewhere' | null>
+  /** The messages this window keeps for a session until its agent's turn ends (see main/queuedMessages.ts). */
+  keepQueued(sessionId: string, messages: readonly QueuedMessage[], pause?: QueuePause): void
+  /** What windows now gone kept for these sessions, this one's from now on. `anew`: this page has just loaded. */
+  takeQueued(sessionIds: string[], anew: boolean): Promise<Record<string, LeftQueue>>
   pickFolder(): Promise<string | null>
   /** Where a folder of this computer really is, its links followed; null when that cannot be said, or is on another. */
   realFolder(folder: string): Promise<string | null>
