@@ -251,9 +251,11 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
   const history = state?.history
   const canRewrite = history && (history.kind === 'lease' || !!state?.staged.length || !!message.trim())
   const pushing = action === 'push' || (confirming && history?.kind === 'lease')
+  // A push or a commit runs as long as its hooks: it says for how long, and can be stopped.
+  const followed = pushing || action === 'commit'
   useEffect(() => {
     setProgress(null)
-    if (!busy || !pushing) return
+    if (!busy || !followed) return
     let live = true
     const read = () => void window.oyakata.changesPushProgress(folder).then((now) => live && setProgress(now), () => {})
     const timer = setInterval(read, 2000)
@@ -261,7 +263,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
       live = false
       clearInterval(timer)
     }
-  }, [busy, pushing, folder])
+  }, [busy, followed, folder])
   const stopPush = async () => {
     setStopping(true)
     stopAsked.current = true
@@ -289,13 +291,13 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         setError(result?.error ?? 'The Git operation failed.')
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
-        // Stopped part way, the branch is read again before it is pushed again.
+        // Stopped part way, the branch is read again before it is pushed or committed again.
         if (stopAsked.current) {
-          const now = await window.oyakata.changesPublishState(folder, 'push').catch(() => null)
+          const now = await window.oyakata.changesPublishState(folder, pushing ? 'push' : 'commit').catch(() => null)
           if (now) setState(now)
         }
         // The list may be another by now, or all of it staged (a hook refused the commit): shown as it is before it is pressed again.
-        if (everything && !confirming) {
+        else if (everything && !confirming) {
           const now = await window.oyakata.changesPublishState(folder, 'commit').catch(() => null)
           if (now) setState(now)
         }
@@ -384,8 +386,8 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
             onChange={(event) => setDraft({ ...draft, body: event.currentTarget.value })} />
         </label>
       </>}
-      {busy && pushing && progress && progress.seconds >= PROGRESS_AFTER_S && <div role="status">
-        <p>{t('Pushing for {time}. Git and its hooks are still at work.', { time: elapsedText(progress.seconds) })}</p>
+      {busy && followed && progress && progress.seconds >= PROGRESS_AFTER_S && <div role="status">
+        <p>{t(pushing ? 'Pushing for {time}. Git and its hooks are still at work.' : 'Committing for {time}. Git and its hooks are still at work.', { time: elapsedText(progress.seconds) })}</p>
         {progress.last && <p><bdi>{progress.last}</bdi></p>}
       </div>}
       {error && <div className="changes-publish-error" role="alert">
@@ -397,8 +399,8 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         <button ref={cancel} type="button" className="mini" disabled={busy} onClick={onClose}>{t(action === 'repository' && error && !repository ? 'Close' : 'Cancel')}</button>
         {action === 'repository' ? repository && <button type="button" className="primary" disabled={!canSubmit || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : TEXT.repository.submit)}
-        </button> : busy && pushing ? <button key="stop" type="button" className="primary" disabled={stopping} onClick={() => void stopPush()}>
-          {t(stopping ? 'Stopping…' : 'Stop push')}
+        </button> : busy && followed ? <button key="stop" type="button" className="primary" disabled={stopping} onClick={() => void stopPush()}>
+          {t(stopping ? 'Stopping…' : pushing ? 'Stop push' : 'Stop commit')}
         </button> : confirming ? <button key="rewrite" type="button" className="mini" disabled={!canRewrite || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : action === 'commit' ? 'Amend last commit' : 'Force push with lease')}
         </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : TEXT[action].submit)}</button>}
