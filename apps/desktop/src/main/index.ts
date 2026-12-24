@@ -94,7 +94,7 @@ import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessio
 import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
-import { registerQuitCleanup } from './quit'
+import { quitState, registerQuitCleanup } from './quit'
 import { folderForLink, LINK_PROBLEMS, openedLink } from './sessionLinks'
 import {
   appState,
@@ -720,6 +720,7 @@ app.whenReady().then(async () => {
     },
     changed: attentionChanged,
     language: () => ui.language,
+    leaving: () => quitState.agreed,
   })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))

@@ -9,12 +9,12 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { worktreeOptions, type Session, type SessionWorktree } from '@oyakata/core'
+import { projectFolder, projectPreference, worktreeOptions, type Session, type SessionWorktree } from '@oyakata/core'
 import type { EmptySubmodule, MoveProblem, NewWorktreeWith, WorkLocationPlan } from '../shared/api'
 import { savedSettings } from './appState'
 import { changedOnly, contentsOf, lookAtSource, packSource, treeOf, type Contents, type MoveSource } from './moveSource'
 import { moveIn } from './moveTarget'
-import { git, includedFiles, placeNow, removeWorktree, repositoryRoot, sameFolder } from './worktrees'
+import { git, includedFiles, placeNow, removeWorktree, repositoryRoot, sameFolder, withLinks } from './worktrees'
 
 /** What a plan was made from, for the move itself. */
 interface Fresh {
@@ -72,7 +72,7 @@ export interface MadeFresh {
 const same = (a: Contents, b: Contents): boolean => a.commit === b.commit && a.files === b.files && a.staged === b.staged
 
 /** Makes the worktree, with what the plan says goes; made in whole, and as the folder it leaves is, or not at all. */
-export async function makeFresh(session: Pick<Session, 'cwd'>, plan: PlanFresh, { commit, inside, source }: Fresh): Promise<MadeFresh | { ok: false; error: string; left?: string }> {
+export async function makeFresh(session: Pick<Session, 'cwd' | 'worktree'>, plan: PlanFresh, { commit, inside, source }: Fresh): Promise<MadeFresh | { ok: false; error: string; left?: string }> {
   let folder: string | undefined
   try {
     folder = await mkdtemp(join(tmpdir(), 'oyakata-move-'))
@@ -96,7 +96,11 @@ export async function makeFresh(session: Pick<Session, 'cwd'>, plan: PlanFresh, 
       const again = await lookAtSource(session.cwd)
       if (!again.ok || again.source.state !== source.state) return { ok: false, error: 'Files changed while they were copied. Review them again before moving.', ...(await takeBack()) }
     }
-    return { ok: true, cwd: made.cwd, tree: { root: made.root, path: made.path, branch: made.branch }, ...(made.emptySubmodules ? { emptySubmodules: made.emptySubmodules } : {}), takeBack }
+    // What was set for its project is kept by the folder that was opened, and found by it as before.
+    const opened = session.worktree?.openedAt ?? projectFolder(session)
+    const linked = await withLinks({ ok: true, root: made.root, path: made.path, branch: made.branch, cwd: made.cwd, copied: [] }, opened, projectPreference(savedSettings(), opened)?.folders ?? [])
+    const { openedAt, links } = linked.ok ? linked : {}
+    return { ok: true, cwd: made.cwd, tree: { root: made.root, path: made.path, branch: made.branch, ...(openedAt ? { openedAt } : {}), ...(links ? { links } : {}) }, ...(made.emptySubmodules ? { emptySubmodules: made.emptySubmodules } : {}), takeBack }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {

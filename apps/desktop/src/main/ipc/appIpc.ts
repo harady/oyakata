@@ -32,7 +32,7 @@ import { missingFarFolders } from '../farWorktrees'
 import { imagePreview } from '../imagePreview'
 import { localImage } from '../readFiles'
 import { acpCommandNames, acpCommands } from '../acpSessions'
-import { streamCommands } from '../claudeStreamSessions'
+import { streamCommands, streamStillAsks } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
@@ -48,7 +48,7 @@ import { registerHtmlPreview } from '../htmlPreview'
 import { registerMediaPreview } from '../mediaPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
-import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
+import { agentInfoSaid, type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
 import { limitSaid } from '../sessionLimits'
 import { keepQueued, parseQueuedMessages, takeQueuedWithFiles } from '../queuedMessages'
@@ -291,6 +291,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
 
   registerChatIpc(ipcMain)
   // A whole conversation, once, for handing it to another vendor.
+  ipcMain.handle('agent:info-now', (_e, sessionId: unknown) => (typeof sessionId === 'string' && ptys.has(sessionId) ? agentInfoSaid.get(sessionId) ?? null : null))
   ipcMain.handle('agent:codex-info', (_e, threadId: unknown, sessionId: unknown) => {
     if (typeof threadId !== 'string') return null
     const live = typeof sessionId === 'string' ? codexServerPermissions(sessionId, threadId) : undefined
@@ -767,7 +768,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     ptys.get(sessionId)?.statusHook({ ...(e as AgentEvent), sessionId: '' })
   })
   ipcMain.on('agent:approval-answered', (_e, sessionId: unknown) => {
-    if (typeof sessionId === 'string' && !pendingApprovals().some((r) => r.sessionId === sessionId)) ptys.get(sessionId)?.approvalAnswered()
+    if (typeof sessionId !== 'string' || pendingApprovals().some((r) => r.sessionId === sessionId)) return
+    ptys.get(sessionId)?.approvalAnswered()
+    streamStillAsks(sessionId)
   })
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
     if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return

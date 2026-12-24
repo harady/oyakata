@@ -105,6 +105,7 @@ export function pullChangedSince(asked: Pick<MobilePullAsk, 'act' | 'head' | 'ba
   if (now.head !== asked.head) return 'The pull request has new commits. Look at them before merging.'
   if (asked.act !== 'merge') return null
   // GitHub lets some people merge past what holds others back: not without having been told.
+  if (now.blocker === 'checking') return 'GitHub is still working out whether it can merge. Try again in a moment.'
   if (now.blocker) return 'GitHub does not let it merge now. Look at why before merging.'
   if (now.failing && !asked.failing) return 'A check has not passed since. Look at it again before merging.'
   return null

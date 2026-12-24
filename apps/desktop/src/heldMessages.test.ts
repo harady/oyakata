@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { setChatTerminal, type ChatTerminal } from './renderer/src/chatTerminal.ts'
-import { heldOf, holdMessage, keepWhileMoving, releaseHeld } from './renderer/src/heldMessages.ts'
+import { heldOf, holdMessage, keepWhileMoving, noteQueueState, noteWorking, pauseStopped, queuePause, releaseHeld, sendHeld } from './renderer/src/heldMessages.ts'
 
 const settled = () => new Promise((done) => setTimeout(done, 0))
 
@@ -46,4 +46,37 @@ test('nothing kept is handed over while the session moves to another folder', as
   releaseHeld('b', 'running')
   await settled()
   assert.deepEqual(taken, ['after the move'])
+})
+
+test('a session stopped with messages kept is not sent them as it starts again, until the person says so', async () => {
+  const taken = hidden(() => true)
+  holdMessage('s', 'for the turn cut off', 'claude')
+  pauseStopped('s')
+  // What is still heard of that turn.
+  noteQueueState('s', 'pending')
+  noteQueueState('s', 'failed')
+  releaseHeld('s', 'running')
+  releaseHeld('s', 'waiting')
+  await settled()
+  assert.deepEqual([queuePause('s'), taken.length], ['stopped', 0])
+  await sendHeld('s')
+  assert.deepEqual(taken, ['for the turn cut off'])
+})
+
+test('or once a turn they start has ended', async () => {
+  const taken = hidden(() => true)
+  holdMessage('t', 'kept', 'claude')
+  pauseStopped('t')
+  noteWorking('t', true)
+  assert.equal(queuePause('t'), null)
+  noteWorking('t', false)
+  releaseHeld('t', 'waiting')
+  await settled()
+  assert.deepEqual(taken, ['kept'])
+})
+
+test('a session stopped with nothing kept is not paused', () => {
+  noteQueueState('u', 'failed')
+  pauseStopped('u')
+  assert.equal(queuePause('u'), null)
 })

@@ -110,7 +110,7 @@ const PHONE_PAGE_FORMS: readonly Form[] = [[/^Port (?<port>\d+) is in use \(anot
 /** Why the phone's page is not open (see main/mobile.ts), else as the system said it. */
 export const phonePageProblem = (error: string, t: Translate): string => formOf(PHONE_PAGE_FORMS, error, t) ?? error
 
-/** Why a worktree was not made, where that names something (see main/worktrees.ts, moveTarget.ts and sessionRuntime.ts). */
+/** Why a worktree was not made, where that names something (see main/worktrees.ts, moveTarget.ts and startOnMachine.ts). */
 export const WORKTREE_FORMS: readonly Form[] = [
   [/^The name (?<name>[^]+) is taken in (?<repo>[^]+)\. Please choose another\.$/, 'The name {name} is taken in {repo}. Please choose another.'],
   [/^The name (?<name>[^]+) is taken\. Please choose another\.$/, 'The name {name} is taken. Please choose another.'],
@@ -150,7 +150,7 @@ const START_FORMS: readonly Form[] = [
   [/^(?<command>[^]+) was not found on (?<machine>[^]+)\. Install it there, then restart this session\.$/, '{command} was not found on {machine}. Install it there, then restart this session.'],
 ]
 
-/** Why a session did not start (see main/sessionRuntime.ts and machineReady.ts), else as the system said it. On another machine, that one is named first. */
+/** Why a session did not start (see main/sessionRuntime.ts, startOnMachine.ts and machineReady.ts), else as the system said it. On another machine, that one is named first. */
 export function whyNotStarted(error: string, t: Translate): string {
   const whole = formOf(START_FORMS, error, t)
   if (whole !== null) return whole
