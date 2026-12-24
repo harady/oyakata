@@ -379,6 +379,8 @@ export function createSessionRuntime() {
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
     try {
+      const env = await machineEnv(far.machine)
+      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       // The one its host there runs for it still (the app was closed meanwhile) is taken up, as a
       // terminal there is: its thread goes on (see retainedCodexThread), with what it asked asked again.
       const found = adoptOnMachine(far.machine, req.sessionId, 'hooks')
@@ -390,8 +392,6 @@ export function createSessionRuntime() {
         runTerminal({ ...req, adopt: true }, found, 'hooks')
         return { ok: true, statusSource: 'hooks' }
       }
-      const env = await machineEnv(far.machine)
-      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const gone = await worktreeGoneThere(req, far.machine)
       if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
