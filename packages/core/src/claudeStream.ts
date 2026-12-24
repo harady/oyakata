@@ -118,7 +118,7 @@ export type ClaudeStreamEvent =
    */
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. The context request distinguishes the full window from the compaction threshold. */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[]; model?: string
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; backgrounded?: boolean; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[]; model?: string
       /** The permission mode it runs in, as its answer to the hello names it (checked with 2.1.353), as one of its permission choices. */
       permissionMode?: string }
   /**
@@ -253,8 +253,8 @@ export interface ClaudeContextBreakdown {
   categories: { name: string; tokens: number; deferred: boolean }[]
 }
 
-/** The ring and menu show the same share of the full window, even when compaction comes earlier. */
-export function claudeContextPercent({ used, size }: { used: number; size: number }): number {
+/** The share of the size Claude Code compacts within, as its own screen and /context count it. */
+function claudeContextPercent({ used, size }: { used: number; size: number }): number {
   return Math.min(100, Math.round((used / size) * 100))
 }
 
@@ -287,11 +287,14 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
     const fullWindow = raw && raw > 0 ? raw : undefined
     const size = fullWindow ?? max
     const mcpServers = isRecord(r.response) && Array.isArray(r.response.mcpServers) ? claudeMcpServers(r.response.mcpServers) : undefined
-    const breakdown = size && size > 0 ? contextBreakdown(r.response, size) : undefined
+    const within = max && max > 0 ? max : size
+    const breakdown = within && within > 0 ? contextBreakdown(r.response, within) : undefined
     const permissionMode = isRecord(r.response) ? streamPermissionMode(r.response.current_permission_mode) : undefined
     const flagDirectories = isRecord(r.response) && Array.isArray(r.response.sources) ? flagSettingsDirectories(r.response.sources) : undefined
     // The model a set_model request now runs: an alias is read by the version that runs, so it can be an older one.
     const model = isRecord(r.response) ? str(r.response.model) : undefined
+    // Whether a task was moved to the background (see claudeBackgroundTaskLine).
+    const backgrounded = isRecord(r.response) && typeof r.response.backgrounded === 'boolean' ? r.response.backgrounded : undefined
     const answered: ClaudeStreamEvent[] = [{
       kind: 'control-response', requestId, ok: true,
       ...(fullWindow || breakdown ? { fullWindow: size } : {}),
@@ -301,6 +304,7 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
       ...(permissionMode ? { permissionMode } : {}),
       ...(flagDirectories ? { flagDirectories } : {}),
       ...(model ? { model } : {}),
+      ...(backgrounded !== undefined ? { backgrounded } : {}),
     }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
     return [...answered, ...open]
@@ -605,7 +609,8 @@ const controlLine = (requestId: string, request: Record<string, unknown>): strin
   JSON.stringify({ type: 'control_request', request_id: requestId, request })
 
 /** Says hello; Claude Code answers with the commands, models and account it has. */
-export const claudeInitializeLine = (requestId: string): string => controlLine(requestId, { subtype: 'initialize' })
+// It says it shows a Stop for each background task (see ChatTasks): a Stop of the turn then leaves them running.
+export const claudeInitializeLine = (requestId: string): string => controlLine(requestId, { subtype: 'initialize', perTaskStopAffordance: true })
 /** Stops the turn, as Esc does in the terminal. */
 export const claudeInterruptLine = (requestId: string): string => controlLine(requestId, { subtype: 'interrupt' })
 /** Asks how full the context is, as /context does. */
@@ -926,7 +931,7 @@ export function claudeStreamStatusLine(status: ClaudeStreamStatus, event: Claude
     // or the model window. Until either is known, the display alone must not trigger compaction.
     const sendWindow = next.autoCompactWindow ?? next.contextWindow
     const share = next.fullWindow ? { used_percentage: sendWindow ? (next.usedTokens / sendWindow) * 100 : 0 } : {}
-    payload.context_window = { context_window_size: size, current_usage: { input_tokens: next.usedTokens }, ...share, ...(next.compacted ? { compacted: true } : {}) }
+    payload.context_window = { context_window_size: size, auto_compact_window: next.autoCompactWindow ?? size, current_usage: { input_tokens: next.usedTokens }, ...share, ...(next.compacted ? { compacted: true } : {}) }
   }
   return { status: next, payload: Object.keys(payload).length ? payload : null }
 }

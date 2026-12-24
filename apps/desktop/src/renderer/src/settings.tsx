@@ -2,7 +2,7 @@
 // groups on the left and shows one at a time; every change is saved at once,
 // so there is no Save button and nothing to hand-edit.
 
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type ClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 import {
   BROWSER_IDLE_HOURS,
   BROWSER_ZOOM_STEPS,
@@ -47,7 +47,9 @@ import {
   setAgentShown,
   setVendorSessionView,
   canStartAsChat,
+  envFromDotenv,
   setVendorEnv,
+  unusedEnvLines,
   CHAT_TEXT_CHOICES,
   chatTextSize,
   CHAT_WIDTH_CHOICES,
@@ -117,7 +119,7 @@ import {
 import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from './agents'
 import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
-import { t, tAt } from './i18n'
+import { dateLocale, t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
 import { InstructionFiles } from './instructionFilesList'
 import { SettingRow, SwitchRow } from './settingRow'
@@ -236,10 +238,10 @@ const settingTarget = (name: string) => ({ 'data-setting': name, tabIndex: -1 })
 const searchText = (text: string) => text.normalize('NFKC').toLowerCase().trim()
 
 /** `folder`: opened from a project's menu, at that project's repository preferences. */
-export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void; folder?: string }) {
-  const [group, setGroup] = useState<GroupId>(props.folder ? 'new-sessions' : 'general')
+export function SettingsDialog(props: { state: AppState; update: Update; onClose: () => void; folder?: string; agent?: VendorId }) {
+  const [group, setGroup] = useState<GroupId>(props.folder ? 'new-sessions' : props.agent ? 'agents' : 'general')
   const [query, setQuery] = useState('')
-  const [target, setTarget] = useState<string | null>(props.folder ? 'repository-preferences' : null)
+  const [target, setTarget] = useState<string | null>(props.folder ? 'repository-preferences' : props.agent ? `agent-${props.agent}` : null)
   const page = useRef<HTMLDivElement>(null)
   const words = searchText(query).split(/\s+/).filter(Boolean)
   const searching = words.length > 0
@@ -643,7 +645,7 @@ function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Updat
 function MemorySettings() {
   const [sample, setSample] = useState<MemorySnapshot | null>()
   const [busy, setBusy] = useState(false)
-  const gib = (bytes: number) => (bytes / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 })
+  const gib = (bytes: number) => (bytes / 1024 ** 3).toLocaleString(dateLocale(), { maximumFractionDigits: 1 })
   const measure = async () => {
     setBusy(true)
     setSample(await window.oyakata.memorySnapshot().catch(() => null))
@@ -937,7 +939,7 @@ function GitHubBudgetSetting() {
   return <SettingRow {...settingTarget('github-budget')} name={t('GitHub API budget')}
     below={result?.ok ? <ul className="github-budget-rows">
       {result.rows.map((row) => <li key={row.kind}>{t('{kind}: {remaining} of {limit} remaining', { kind: names[row.kind], remaining: row.remaining, limit: row.limit })}
-        {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString() })}</small>}
+        {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString(dateLocale()) })}</small>}
       </li>)}
     </ul> : result && <p className="hint" role="status">{t(result.error)}</p>}>
     <button type="button" className="mini" disabled={loading} onClick={() => void load()}>{t(loading ? 'Loading…' : 'Check budget')}</button>
@@ -1358,6 +1360,31 @@ function OtherAgentRows(props: { settings: AppSettings | undefined; update: Upda
 function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
   const saved = props.settings?.agentEnv?.[props.vendor] ?? ''
   const [draft, setDraft] = useState(saved)
+  // Said once a text is done with, not at each key: half a line is not a wrong one.
+  const [checked, setChecked] = useState<string | null>(saved)
+  const [leftOut, setLeftOut] = useState<string[]>([])
+  const unused = checked === null ? null : unusedEnvLines(checked)
+  const numbers = (lines: number[]) => lines.join(', ')
+  const notes = [
+    leftOut.length > 0 && t('Left out, as a value must be on one line with no spaces at its ends: {names}', { names: leftOut.join(', ') }),
+    !!unused?.notPairs.length && t('Not used, as not a usable NAME=value: line {lines}', { lines: numbers(unused.notPairs) }),
+    !!unused?.ownNames.length && t('Not used, as names that start with OYAKATA_ are for the app: line {lines}', { lines: numbers(unused.ownNames) }),
+    !!unused?.longValues.length && t('Not used, as the value is longer than 4,096 characters: line {lines}', { lines: numbers(unused.longValues) }),
+    unused?.pastEnd !== undefined && t('Not used from line {line} on: at most 64 lines and 8,192 characters are kept.', { line: unused.pastEnd }),
+  ].filter((note) => typeof note === 'string')
+  /** Lines of a .env file, pasted where a line starts, go in as the lines this box takes. */
+  const paste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const box = e.currentTarget
+    const before = box.value.slice(0, box.selectionStart)
+    const pasted = e.clipboardData.getData('text/plain')
+    if (!pasted || (before && !before.endsWith('\n'))) return
+    const read = envFromDotenv(pasted)
+    if (read.text === pasted && !read.leftOut.length) return
+    e.preventDefault()
+    // As typed, so that undo takes it back.
+    if (read.text) document.execCommand('insertText', false, read.text)
+    setLeftOut(read.leftOut)
+  }
   return (
     <details className="agent-env" open={saved !== '' || undefined}>
       <summary>{t('Environment variables')}</summary>
@@ -1367,10 +1394,12 @@ function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; 
         placeholder="NAME=value"
         spellCheck={false}
         aria-label={t('Environment variables for {agent}', { agent: vendorProgram(props.vendor) })}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => props.update((s) => setVendorEnv(s, props.vendor, draft))}
+        onChange={(e) => { setDraft(e.target.value); setChecked(null); setLeftOut([]) }}
+        onPaste={paste}
+        onBlur={() => { setChecked(draft); props.update((s) => setVendorEnv(s, props.vendor, draft)) }}
       />
-      <p className="hint">{t('One NAME=value a line. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.')}</p>
+      <div role="status">{notes.map((note) => <p key={note} className="hint warn">{note}</p>)}</div>
+      <p className="hint">{t('One NAME=value a line, or paste a .env file. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.')}</p>
     </details>
   )
 }

@@ -1,6 +1,6 @@
 # Troubleshooting
 
-What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux (beta) has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux-beta).
+What follows holds on every system unless a heading or a line names Windows, macOS or Linux. Linux has a section of its own, [below](#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese); how to install and update it, and where it runs [without the sandbox](install-and-update.md#the-sandbox), is in [Install and update](install-and-update.md#linux).
 
 ## Windows stops the installer
 
@@ -40,9 +40,11 @@ An agent that cannot be found is marked **Not installed**. The line under the li
 1. If **Install** is available, it opens a terminal with the command filled in. Review it and press **Enter** to run it. Otherwise, follow the vendor's installation instructions. See [Agents](agents.md) for setup links.
 2. Open a terminal and run the command by name, such as `claude --version`. If the terminal does not find it either, the program is not on your `PATH`: fix that first. A terminal that was already open before the install may need to be reopened.
 3. If Oyakata was open during the install, select **Check again** in **Settings → Agents**. If the program is still not found, choose **Quit completely** (closing the window is not enough) and start Oyakata again.
-4. If the program lives somewhere else, or has a different name on your computer, set its command in **Settings → Agents**. Use the full path or the name your terminal finds.
+4. If the program lives somewhere else, or has a different name on your computer, set its command in **Settings → Agents**. Use the full path or the name your terminal finds. Once you pressed **Install** or **Check again** and it is still not found, **Open settings** in the line under the list takes you there.
 
 On macOS and Linux, an app opened from the Finder, the Dock, Spotlight or a desktop's menu may be given a shorter `PATH` than a terminal has. Oyakata asks your login shell for its `PATH` when it starts (it waits up to 10 seconds), and looks in `~/.local/bin` too, where most agents' own installers put the program, and in the folders Kilo Code's and MiMo Code's use. So a program added only where that shell does not look, or that the shell takes longer than that to find, can be missed: set the program's full path in **Settings → Agents**.
+
+On Windows, Oyakata uses the `PATH` Windows keeps, and looks in those same folders in your user folder too: Claude Code's installer puts the program in `.local\bin` and leaves the `PATH` as it was.
 
 Some agents' install command starts with `npm`, which comes with [Node.js](https://nodejs.org/en/download):
 
@@ -98,7 +100,7 @@ A session can start in a folder whose path starts with `\\`, such as one on a ne
 
 ## On Linux, the app does not start or shows boxes for Japanese
 
-- **The AppImage says that AppImages require FUSE** or prints `dlopen(): error loading libfuse.so.2`. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64` and launch the AppImage again. For other systems, see [Install and update](install-and-update.md#linux-beta).
+- **The AppImage says that AppImages require FUSE** or prints `dlopen(): error loading libfuse.so.2`. On Ubuntu 24.04 and 26.04, run `sudo apt install libfuse2t64` and launch the AppImage again. For other systems, see [Install and update](install-and-update.md#linux).
 - **Starting from a terminal prints `error while loading shared libraries: lib…`.** A library the system lacks is named: install it with your package manager. The .deb and .rpm name what they need, so a package installed with `apt` or `dnf` brings them in; a bare system or container may lack more than a desktop does.
 - **The terminal stays empty on a bare system.** On a system with no fonts at all (a bare container, for one), a test of the terminal never saw its text. Install any font, such as `fonts-dejavu-core`, `dejavu-sans-fonts` or `ttf-dejavu`, and restart Oyakata.
 - **Japanese text appears as empty boxes.** Install a font with Japanese characters, then restart Oyakata. On Debian and Ubuntu, run `sudo apt install fonts-noto-cjk`. On Fedora, install `google-noto-sans-cjk-fonts`.

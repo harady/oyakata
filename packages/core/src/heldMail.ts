@@ -15,6 +15,8 @@ export interface KeptMail {
   to: string
   /** The session it came from; unset for the app's own word (one telling a sender of a message not delivered, say). */
   from?: { id: string; title: string }
+  /** The scheduled task whose prompt this is, for the session it goes on in. */
+  task?: { id: string; name: string }
   /** What is typed in: the message with the line saying where it came from. */
   text: string
   /** When it was sent (milliseconds since 1970). */
@@ -103,13 +105,15 @@ export function readKeptFiles(files: readonly unknown[], now: number, startedAt 
 
 function keptMailOf(m: unknown): KeptMail | null {
   if (!m || typeof m !== 'object') return null
-  const { to, from, text, at, id, unsure } = m as Record<string, unknown>
+  const { to, from, text, at, id, unsure, task } = m as Record<string, unknown>
   if (typeof to !== 'string' || !to || typeof text !== 'string' || !text || text.length > KEPT_TEXT_MAX) return null
   if (typeof at !== 'number' || !Number.isFinite(at)) return null
   const sender = from && typeof from === 'object' ? (from as Record<string, unknown>) : null
   if (from !== undefined && (typeof sender?.id !== 'string' || typeof sender.title !== 'string')) return null
   const name = typeof id === 'string' && id && id.length <= 64 ? id : undefined
-  return { to, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}), ...(unsure === true ? { unsure: true as const } : {}) }
+  const of = task && typeof task === 'object' ? (task as Record<string, unknown>) : null
+  const ofTask = typeof of?.id === 'string' && typeof of.name === 'string' ? { task: { id: of.id, name: of.name } } : {}
+  return { to, ...ofTask, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}), ...(unsure === true ? { unsure: true as const } : {}) }
 }
 
 /** The most typed in at once (two messages at their longest): what waits beyond it goes next. */

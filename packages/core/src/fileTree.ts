@@ -19,6 +19,13 @@ export interface FolderEntry {
  */
 export type TextFile = { text: string; mtimeMs: number; bom?: true } | { error: 'binary' | 'encoding' | 'large' | 'outside' | 'unreadable' | 'apart' }
 
+/**
+ * A text file outside the sessions' folders, once the person asked to read it: its whole path and
+ * where that really leads, or why not (`hidden`: it may hold passwords or keys; `moved`: it leads
+ * to another file than the one asked for).
+ */
+export type OutsideText = { path: string; real: string; text: string } | { error: 'binary' | 'encoding' | 'large' | 'hidden' | 'moved' | 'unreadable' }
+
 /** An image file to show, as a data URL with its time on disk (no `url`: it is still the one known), or why not. */
 export type ImageFile = { url?: string; mtimeMs?: number } | { error: 'large' | 'outside' | 'unreadable' | 'apart' }
 

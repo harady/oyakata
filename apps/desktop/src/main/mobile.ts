@@ -49,6 +49,7 @@ import {
   type ApprovalAnswer,
   type ApprovalRequest,
   type ChatEntry,
+  type HandOffOffer,
   type MobileAct,
   type MobileFile,
   type MobileActivity,
@@ -95,6 +96,8 @@ export interface MobileHooks {
   /** Item n, done for the person and not yet seen (and, given `at`, still that ending), how it ended in full; null when it is not. */
   itemDone(n: number, at?: number): MobileItemDone | null
   agentMissing(vendor: MobileStart['vendor']): Promise<boolean>
+  /** The agents that can take over a chat its usage limit stopped, with how much of theirs is used; none when it cannot be handed off. */
+  handOffOffers(sessionId: string): Promise<HandOffOffer[]>
   /** What a phone may choose for a new session of an agent in one of the folders it is listed; null when it is not such a one. */
   startOptions(vendor: string, folder: string): Promise<MobileStartOptions | null>
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
@@ -120,17 +123,17 @@ export interface MobileHooks {
    */
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
-  changes(sessionId: string, file?: MobileFileAsk): Promise<PhoneChangesAnswer>
+  changes(sessionId: string, file: MobileFileAsk | undefined, phone: string): Promise<PhoneChangesAnswer>
   /** The description, comments and reviews of the pull request of a session's branch, to read (see phoneChanges.ts). */
   prActivity(sessionId: string): Promise<MobileActivity | null>
   /** Words the person wrote on that pull request, posted to GitHub as the account they were shown. */
   prComment(sessionId: string, asked: MobileComment): Promise<PhoneCommentResult>
   /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
   commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
-  /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). */
-  readFolder(sessionId: string, path: string): Promise<MobileFolder | null>
+  /** One folder of a session's folder (`path` from its top), or null when it cannot be read; to read only (see phoneFiles.ts). `apart`: its machine is not connected. `phone`: the ID of the one that asks. */
+  readFolder(sessionId: string, path: string, phone: string): Promise<MobileFolder | 'apart' | null>
   /** One file of a session's folder, as text or a picture. */
-  readFile(sessionId: string, path: string): Promise<MobileFile>
+  readFile(sessionId: string, path: string, phone: string): Promise<MobileFile>
 }
 /** The most a phone is sent of one list: about 1 MB of paths, a few seconds on a mobile network. */
 const COMPOSER_FILES_MOST = 20_000
@@ -460,9 +463,20 @@ function readBody(req: IncomingMessage, limit = 16 * 1024): Promise<unknown> {
 /** The phone was removed while it was still sending what it asks. */
 class PhoneRemoved extends Error {}
 
+/** The page was closed while the request was still on its way; opened again since, it is another's. */
+class PageClosed extends Error {}
+
+/** The opening of the page each request came to. */
+const cameTo = new WeakMap<IncomingMessage, Server>()
+
+function stillOpen(req: IncomingMessage): void {
+  if (!server || cameTo.get(req) !== server) throw new PageClosed()
+}
+
 /** What a paired phone sends with its request, once it is all here; nothing of one removed meanwhile is acted on. */
 async function bodyFrom(device: Device, req: IncomingMessage, limit?: number): Promise<unknown> {
   const body = await readBody(req, limit)
+  stillOpen(req)
   if (!devices.includes(device)) throw new PhoneRemoved()
   return body
 }
@@ -480,6 +494,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   if (!tailscaleCallerAllowed(typeof caller === 'string' ? caller : undefined, caller === undefined ? null : (await ownerNow()).login)) {
     return send(res, 403, { error: 'Not the owner of this computer' })
   }
+  stillOpen(req)
   const url = (req.url ?? '/').split('?')[0]!
   if (req.method === 'GET' && !url.startsWith('/api/')) {
     const file = pageFile(url)
@@ -499,6 +514,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (req.method === 'POST' && url === '/api/pair') {
     const body = (await readBody(req)) as { code?: unknown; name?: unknown } | null
+    stillOpen(req)
     const code = typeof body?.code === 'string' ? body.code : ''
     const p = pairing
     if (!p || Date.now() > p.expiresAt || !code) return send(res, 403, { error: 'The pairing code has expired. Show a new one on the computer.' })
@@ -538,6 +554,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const options = await hooks.startOptions(asked.get('vendor') ?? '', asked.get('folder') ?? '')
     return options ? send(res, 200, options) : send(res, 400, { error: 'That agent or folder is not available.' })
   }
+  if (req.method === 'GET' && url === '/api/hand-off' && hooks) {
+    const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
+    return send(res, 200, { offers: /^[A-Za-z0-9_-]{1,80}$/.test(sessionId) ? await hooks.handOffOffers(sessionId) : [] })
+  }
   if (req.method === 'GET' && url === '/api/last' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
     // Only its end is shown (see turnAnswer.tsx), so only its end is sent.
@@ -567,7 +587,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const asksFile = url === '/api/read-file'
     const path = parseMobilePathAsk(query, asksFile)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || path === null) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, asksFile ? { file: await hooks.readFile(sessionId, path) } : { folder: await hooks.readFolder(sessionId, path) })
+    if (asksFile) return send(res, 200, { file: await hooks.readFile(sessionId, path, device.id) })
+    const folder = await hooks.readFolder(sessionId, path, device.id)
+    return send(res, 200, folder === 'apart' ? { folder: null, apart: true } : { folder })
   }
   if (req.method === 'POST' && url === '/api/commit' && hooks) {
     const body = (await bodyFrom(device, req, 64 * 1024)) as { session?: unknown } | null
@@ -581,7 +603,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = query.get('session') ?? ''
     const file = parseMobileFileAsk(query)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, await hooks.changes(sessionId, file))
+    return send(res, 200, await hooks.changes(sessionId, file, device.id))
   }
   if (req.method === 'GET' && url === '/api/pr-activity' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
@@ -838,8 +860,10 @@ export function startMobile(port: number): Promise<MobileStatus> {
   const options = { port }
   return new Promise((done) => {
     const s = createServer((req, res) => {
+      cameTo.set(req, s)
       handle(req, res).catch((err) => {
-        if (err instanceof PhoneRemoved) send(res, 401, NOT_PAIRED)
+        if (err instanceof PageClosed) res.destroy()
+        else if (err instanceof PhoneRemoved) send(res, 401, NOT_PAIRED)
         else if (!res.headersSent) send(res, 500, { error: 'Something went wrong' })
         else res.end()
       })
@@ -858,13 +882,15 @@ export function startMobile(port: number): Promise<MobileStatus> {
   })
 }
 
-/** Closes the phone's page: open streams end, and pairing codes go. */
+/** Closes the phone's page: open streams and connections end, and pairing codes go. */
 export function stopMobile(): void {
   for (const { res } of streams) res.end()
   streams.clear()
   for (const reader of [...chatReaders]) reader.end()
   pairing = null
   server?.close()
+  // With the connections there are, whatever they are in the middle of.
+  server?.closeAllConnections()
   server = null
   listening = { port: 0, error: listening.error }
 }

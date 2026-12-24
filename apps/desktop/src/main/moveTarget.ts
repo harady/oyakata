@@ -6,7 +6,9 @@
 import { existsSync } from 'node:fs'
 import { rm, rmdir } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
+import { isFolderIn } from '@oyakata/core'
 import type { CreateWorktreeResult } from '../shared/api'
+import { realPlace } from './drivePath'
 import { moveRef } from './moveSource'
 import { createWorktree, git, makeOnBranch, removeWorktree, repositoryRoot } from './worktrees'
 
@@ -33,10 +35,14 @@ export interface MoveIn {
   bundle: string | null
   commit: string
   changes: string | null
+  /** What of the changes was staged, as a commit; not told, or null: nothing is. */
+  staged?: string | null
   /** The branch to go on on; `was`: the commit it is at here, when it is here. Null: one of the worktree's own. */
   branch: { name: string; was: string | null } | null
   inside: string
   branchPrefix?: string
+  /** Where worktrees go, when not in the repository (see WorktreeOptions). */
+  folder?: string
 }
 
 const lines = (out: string): string[] => out.split(/\r?\n/).filter(Boolean)
@@ -98,15 +104,39 @@ export async function forgetSent(paths: readonly string[]): Promise<void> {
   }
 }
 
+/** Puts a branch that was moved to `commit`, or made there, back to where it was; one that has moved on since stays. */
+const branchBack = (root: string, { name, was }: NonNullable<MoveIn['branch']>, commit: string) =>
+  git(root, was ? ['update-ref', '--end-of-options', `refs/heads/${name}`, was, commit] : ['update-ref', '-d', '--end-of-options', `refs/heads/${name}`, commit], 10_000)
+
+/** Takes away a worktree moveIn made, and what it did to the branch. */
+export async function takeBackMove(made: { root: string; path: string; branch: string }, { branch, commit }: Pick<MoveIn, 'branch' | 'commit'>): Promise<void> {
+  const gone = await removeWorktree(made.root, made.path, made.branch, { discardChanges: true, dropBranch: !branch, keepBranch: !!branch })
+  if (gone.ok && branch) await branchBack(made.root, branch, commit)
+}
+
+/** Has the session kept as being in one just made (`keep`, which says whether that was saved); else takes it back. `left`: it could not be taken away. */
+export async function keepMade(made: { root: string; path: string; branch: string }, given: Pick<MoveIn, 'branch' | 'commit'>, keep: () => Promise<boolean>): Promise<{ ok: true } | { ok: false; left?: string }> {
+  if (await keep().catch(() => false)) return { ok: true }
+  await takeBackMove(made, given).catch(() => {})
+  return { ok: false, ...(existsSync(made.path) ? { left: made.path } : {}) }
+}
+
+/** The folder `inside` a checkout, when it is there and no link on the way leads out of the checkout; else the checkout itself. */
+async function folderInside(checkout: string, inside: string): Promise<string> {
+  const folder = join(checkout, inside)
+  const [root, real] = await Promise.all([realPlace(checkout), realPlace(folder)]).catch(() => [])
+  return root && real && isFolderIn(real, root) ? folder : checkout
+}
+
 /**
  * Makes the worktree in the repository of `folder`, with what was sent. `finish`: the last of it, which
  * takes the worktree away itself when it fails. The branch goes back to where it was in any failure.
  */
 export async function moveIn<T extends CreateWorktreeResult = CreateWorktreeResult>(folder: string, given: MoveIn, finish = async (made: CreateWorktreeResult): Promise<T> => made as T): Promise<T | Extract<CreateWorktreeResult, { ok: false }>> {
-  const { id, bundle, commit, changes, branch } = given
+  const { id, bundle, commit, changes, staged = null, branch } = given
   const root = await repositoryRoot(folder)
   if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
-  if (!/^[a-f0-9-]{8,64}$/.test(id) || !COMMIT.test(commit) || (changes !== null && !COMMIT.test(changes))) return { ok: false, error: 'Not a commit.' }
+  if (!/^[a-f0-9-]{8,64}$/.test(id) || !COMMIT.test(commit) || [changes, staged].some((one) => one !== null && !COMMIT.test(one))) return { ok: false, error: 'Not a commit.' }
   let undo = async (): Promise<unknown> => undefined
   let made: CreateWorktreeResult | undefined
   const takeAway = async (): Promise<unknown> => made?.ok && removeWorktree(root, made.path, made.branch, { discardChanges: true, dropBranch: !branch, keepBranch: !!branch })
@@ -122,22 +152,26 @@ export async function moveIn<T extends CreateWorktreeResult = CreateWorktreeResu
       // It must be at the commit that was looked at: one that moved since has something of its own.
       const moved = await git(root, ['update-ref', '--end-of-options', `refs/heads/${name}`, commit, was ?? '0'.repeat(commit.length)], 10_000)
       if (!moved.ok) return { ok: false, error: `The branch ${name} there changed. Look at it again before moving.` }
-      undo = () => git(root, was ? ['update-ref', '--end-of-options', `refs/heads/${name}`, was, commit] : ['update-ref', '-d', '--end-of-options', `refs/heads/${name}`, commit], 10_000)
+      undo = () => branchBack(root, branch, commit)
     }
-    const prefix = given.branchPrefix !== undefined ? { branchPrefix: given.branchPrefix } : {}
-    made = branch ? await makeOnBranch(root, folder, { branch: branch.name }, prefix) : await createWorktree(folder, { commit, ...prefix })
+    const options = { ...(given.branchPrefix !== undefined ? { branchPrefix: given.branchPrefix } : {}), ...(given.folder ? { folder: given.folder } : {}) }
+    made = branch ? await makeOnBranch(root, folder, { branch: branch.name }, options) : await createWorktree(folder, { commit, ...options })
     if (!made.ok) return await undo(), made
     if (changes) {
       // Its files first, then the index back to the commit: the changes are not committed there either.
       const put = await git(made.path, ['-c', 'submodule.recurse=false', 'read-tree', '--reset', '-u', changes], 120_000)
-      const back = put.ok ? await git(made.path, ['reset', '--quiet', commit], 60_000) : put
+      const reset = put.ok ? await git(made.path, ['reset', '--quiet', commit], 60_000) : put
+      // Only the index: what is staged may be neither what is committed nor what is in the files.
+      const back = reset.ok && staged ? await git(made.path, ['read-tree', staged], 60_000) : reset
       if (!back.ok) {
         await takeAway()
         await undo()
         return { ok: false, error: back.err.trim() || 'The changes could not be put there.' }
       }
     }
-    const cwd = given.inside && existsSync(join(made.path, given.inside)) ? join(made.path, given.inside) : made.path
+    // The files are as the index says, which it learns only by looking: its own answer, that some differ, is no failure.
+    if (staged) await git(made.path, ['update-index', '-q', '--refresh'], 60_000)
+    const cwd = given.inside ? await folderInside(made.path, given.inside) : made.path
     const finished = await finish({ ...made, cwd })
     if (!finished.ok) await undo()
     return finished
@@ -146,7 +180,7 @@ export async function moveIn<T extends CreateWorktreeResult = CreateWorktreeResu
     await undo()
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   } finally {
-    for (const what of ['head', 'changes'] as const) await git(root, ['update-ref', '-d', moveRef(id, what)], 10_000)
+    for (const what of ['head', 'changes', 'staged'] as const) await git(root, ['update-ref', '-d', moveRef(id, what)], 10_000)
     if (bundle) {
       await rm(bundle, { force: true }).catch(() => {})
       // The folder it came in, when nothing else is in it.

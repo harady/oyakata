@@ -211,6 +211,7 @@ export const common: Readonly<Record<string, string>> = {
   'Folder over SSH or in WSL…': 'SSH・WSL のフォルダー…',
   'Folder over SSH…': 'SSH のフォルダー…',
   'WSL has no WSL 2 distribution named {name}.': 'WSL に {name} という WSL 2 のディストリビューションがありません。',
+  'A folder in WSL cannot be used here. To start a session in one, choose it on the New session page.': 'ここでは WSL のフォルダーは使えません。WSL でセッションを始めるには、「新しいセッション」のページで選んでください。',
   '{name} is stopped. Connect starts it and opens {folder}.': '{name} は停止しています。「接続」を押すと起動して {folder} を開きます。',
   'Connect opens {folder} on {name}.': '「接続」を押すと {name} の {folder} を開きます。',
   'No project': 'プロジェクト無し',

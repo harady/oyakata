@@ -147,6 +147,15 @@ test('a configured command replaces the vendor’s default', () => {
   assert.equal(planLaunch(session('shell'), NEW, { command: '' }).command, '')
 })
 
+test('the full path of a Windows program with spaces is kept as one', () => {
+  const kept = (command: string) => setVendorCommand(createInitialState(), 'claude', command).settings?.commands?.claude
+  assert.equal(kept(' C:\\Users\\Ann Lee\\.local\\bin\\claude.exe '), '"C:\\Users\\Ann Lee\\.local\\bin\\claude.exe"')
+  assert.deepEqual(commandWords(kept('D:\\R & D\\claude.cmd')!), ['D:\\R & D\\claude.cmd'])
+  // Quoted already, with nothing to quote, or with more than a path: as it was entered.
+  for (const command of ['"C:\\Ann Lee\\claude.exe" --x', 'C:\\bin\\claude.exe', 'C:\\bin\\claude.exe --x', 'C:\\bin\\claude.exe C:\\a\\b.exe', 'claude --model a.exe', '/Users/Ann Lee/claude'])
+    assert.equal(kept(command), command)
+})
+
 test('vendor commands are kept per vendor and reset when cleared', () => {
   let state = createInitialState()
   assert.equal(vendorCommand(state.settings, 'antigravity'), 'agy')

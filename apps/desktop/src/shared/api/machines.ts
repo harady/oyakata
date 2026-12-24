@@ -48,6 +48,8 @@ export interface MachinesApi {
   sendFilesThere(sessionId: string, attachments: readonly ChatAttachment[], chat: boolean): Promise<FilesThere>
   /** Whether an agent is there and signed in; null for a machine not connected to since the app started, which this does not do. */
   machineAgent(machine: Machine, vendor: VendorId, force?: boolean): Promise<AgentReadiness | null>
+  /** What a machine is, as Node names it (`darwin` for a Mac); null for one not reached since the app started. */
+  machineSystem(machine: Machine): Promise<'linux' | 'darwin' | 'win32' | null>
   /** Leads a port of this computer to the one a link of a session names on its machine. For a link the person opens. */
   machinePort(sessionId: string, address: string): Promise<PortHere>
   /** Another machine answers to this name (see machineKey): what the person trusted there no longer holds. */

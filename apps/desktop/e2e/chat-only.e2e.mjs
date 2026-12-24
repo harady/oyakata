@@ -163,6 +163,7 @@ if (args.includes('--no-session-persistence')) {
   const shellFile = join(taskDir, 'shell-proof.output')
   const foreignFile = join(${JSON.stringify(appTemp)}, 'outside-proof.output')
   let stops = 0
+  let backgrounds = 0
   const waitForSignal = async (file) => {
     while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
   }
@@ -211,15 +212,17 @@ if (args.includes('--no-session-persistence')) {
           { name: 'System prompt', tokens: 3500 },
           { name: 'MCP tools (deferred)', tokens: 18600, isDeferred: true },
           { name: 'Messages', tokens: used - 3500 },
-          { name: 'Free space', tokens: 200000 - used },
+          { name: 'Free space', tokens: 180000 - used },
         ]
         // The agent reports progress toward compaction, which happens before the window is full.
         const response = { totalTokens: used, rawMaxTokens: 200000, maxTokens: 180000, percentage: Math.round(used / 180000 * 100), categories }
-        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } })
+        // It takes a moment, as the real one does: the first count waits for it.
+        setTimeout(() => out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } }), 400)
         continue
       }
       // Its hello is answered with what it takes: its built-in commands, and a plugin's skill.
       if (m.type === 'control_request' && m.request.subtype === 'initialize') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
         const commands = [
           { name: 'compact', description: 'Free up context', argumentHint: '', builtin: true },
           { name: 'model', description: 'Set the AI model', argumentHint: '<model>', builtin: true },
@@ -246,6 +249,18 @@ if (args.includes('--no-session-persistence')) {
         if (m.request.subtype === 'mcp_toggle' && named) named.status = m.request.enabled ? 'connected' : 'disabled'
         if (m.request.subtype === 'mcp_reconnect' && named && named.status === 'failed') named.status = 'connected'
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'mcp_status' ? { mcpServers } : {} } })
+        continue
+      }
+      // A command the turn waits for, moved to the background by the tool call that started it, as Ctrl+B does.
+      if (m.type === 'control_request' && m.request.subtype === 'background_tasks') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        // The first is refused, as one sent before the command runs is.
+        const moved = m.request.tool_use_id === 'toolu_build' && ++backgrounds > 1
+        if (moved) {
+          out({ type: 'system', subtype: 'task_started', task_id: 'build-proof', task_type: 'local_bash', description: 'Long build', tool_use_id: 'toolu_build', is_backgrounded: true })
+          record({ type: 'user', uuid: 'lbr' + ++n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_build', content: 'Command running in background with ID: build-proof.' }] } })
+        }
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { backgrounded: moved } } })
         continue
       }
       if (m.type === 'control_request' && m.request.subtype === 'stop_task') {
@@ -313,6 +328,12 @@ if (args.includes('--no-session-persistence')) {
       if (text.endsWith('Read the moved file')) appendFileSync(${JSON.stringify(movedPrompt)}, text)
       record({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: m.message.content } })
       await hook('UserPromptSubmit', { prompt: text })
+      if (text === 'long build') {
+        record({ type: 'assistant', uuid: 'lb' + ++n, message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_build', name: 'Bash', input: { command: 'npm run build', description: 'Long build of every package, then the app, its installer and the checks that run after it' } }] } })
+        out({ type: 'system', subtype: 'task_started', task_id: 'build-proof', task_type: 'local_bash', description: 'Long build', tool_use_id: 'toolu_build', is_backgrounded: false })
+        held = setTimeout(() => {}, 600_000)
+        continue
+      }
       if (text === 'background work') {
         mkdirSync(taskDir, { recursive: true })
         appendFileSync(shellFile, 'Shell output, still running')
@@ -532,6 +553,14 @@ let previewServer
 let app = await launch()
 try {
   const page = await app.firstWindow()
+// Every share the context ring shows, in order.
+await page.evaluate(() => {
+  window.e2eRings = []
+  new MutationObserver(() => {
+    const share = document.querySelector('.context-chip')?.textContent.trim()
+    if (share && share !== window.e2eRings.at(-1)) window.e2eRings.push(share)
+  }).observe(document.body, { subtree: true, childList: true, characterData: true })
+})
   await page.waitForSelector('.chat', { timeout: 40000 })
 
   check('it starts Claude Code in its stream mode, with no shell', await until(() => launches().some((a) => a.includes('-p') && a.includes('stream-json'))), JSON.stringify(launches()))
@@ -649,15 +678,16 @@ try {
     (await page.locator('.chat-list .chat-tool-run').count()) === 1 && (await thoughtRow.count()) === 0))
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
-  check('the ring measures the full window even when compaction comes earlier', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
+  check('the ring counts against the size the agent compacts within, not the full window', await until(async () => (await contextChip.innerText()).includes('28%')), await contextChip.innerText().catch(() => 'none'))
+  check('and never shows a share of another size first', (await page.evaluate(() => window.e2eRings.join(','))) === '28%', await page.evaluate(() => window.e2eRings.join(',')))
   await contextChip.click()
   const breakdown = page.locator('.options-menu .context-breakdown')
   await breakdown.waitFor()
   const contextRows = await breakdown.locator('.context-row').allTextContents()
   check('the menu shows the count and shares in descending order, with deferred tools counted separately',
-    (await contextChip.innerText()).trim() === '25%' && (await breakdown.locator('.context-heading').textContent()).includes('50k/200k (25%)') &&
-    (await breakdown.locator('.context-track > div').evaluate((bar) => bar.style.width)) === '25%' &&
-    contextRows.join('|') === 'Free space75%|Messages23.3%|System prompt1.8%|MCP tools (deferred)18.6k' &&
+    (await contextChip.innerText()).trim() === '28%' && (await breakdown.locator('.context-heading').textContent()).includes('50k/180k (28%)') &&
+    (await breakdown.locator('.context-track > div').evaluate((bar) => bar.style.width)) === '28%' &&
+    contextRows.join('|') === 'Free space72.2%|Messages25.8%|System prompt1.9%|MCP tools (deferred)18.6k' &&
     (await breakdown.locator('.context-deferred').innerText()).includes('Loaded on demand. Not included in usage.'), contextRows.join('|'))
   const compactAction = page.locator('.options-menu .menu-item', { hasText: 'Compact conversation' })
   check('only compaction is offered, on one line below the breakdown', await compactAction.evaluate((item) =>
@@ -881,6 +911,61 @@ try {
   check('and with nothing running, the chip goes', await until(async () => (await tasks.count()) === 0))
   await turnEnded()
 
+  // A command the turn waits for can be moved to the background from its row, as Ctrl+B does in the terminal.
+  check('the chat asks Claude Code to leave tasks moved to the background running when it is stopped',
+    controls().some((c) => c.subtype === 'initialize' && c.perTaskStopAffordance === true), JSON.stringify(controls().filter((c) => c.subtype === 'initialize')))
+  await box.fill('long build')
+  await box.press('Enter')
+  const buildRow = page.locator('.chat-tool', { hasText: 'Long build' }).first()
+  const toBackground = buildRow.getByRole('button', { name: 'Run in background', exact: true })
+  check('the command the turn waits for shows as running', await until(async () => (await buildRow.count()) === 1 && (await buildRow.getAttribute('class')).includes('running')))
+  const rowPlace = () => buildRow.evaluate((el) => {
+    const row = el.querySelector('summary').getBoundingClientRect()
+    const name = el.querySelector('summary').firstElementChild.getBoundingClientRect()
+    return { top: Math.round(row.top), height: Math.round(row.height), nameLeft: Math.round(name.left), nameTop: Math.round(name.top) }
+  })
+  const placeBefore = await rowPlace()
+  check('a command that has just started shows no button yet', (await toBackground.count()) === 0)
+  check('after a moment it shows one, at the end of its row', await until(async () => (await toBackground.count()) === 1))
+  const placeAfter = await rowPlace()
+  check('and nothing on the row or above it moves as it shows', JSON.stringify(placeBefore) === JSON.stringify(placeAfter), JSON.stringify({ placeBefore, placeAfter }))
+  // In a narrow pane, a long command is cut short before the button, which covers none of its words.
+  const paneStyle = await buildRow.evaluate((el) => {
+    const pane = el.closest('.pane')
+    const was = pane.style.cssText
+    pane.style.cssText += ';width:380px;max-width:380px;flex:0 0 380px'
+    return was
+  })
+  const clear = () => buildRow.evaluate((el) => {
+    const words = el.querySelector('summary .tool-summary').getBoundingClientRect()
+    const button = el.querySelector('summary .tool-background').getBoundingClientRect()
+    return words.right <= button.left + 0.5 && button.right <= el.querySelector('summary').getBoundingClientRect().right + 0.5
+  })
+  check('in a pane 380 wide, the button covers none of a long command', await until(async () => (await buildRow.evaluate((el) => Math.round(el.closest('.pane').getBoundingClientRect().width))) === 380 && await clear()),
+    String(await buildRow.evaluate((el) => el.closest('.pane').getBoundingClientRect().width)))
+  for (const scheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await until(async () => (await page.evaluate(() => document.documentElement.dataset.theme)) === scheme)
+    await captureWindow(app, join(shotsDir, 'chat-run-in-background-' + scheme + '.png'))
+  }
+  await page.emulateMedia({ colorScheme: null })
+  await buildRow.evaluate((el, was) => { el.closest('.pane').style.cssText = was }, paneStyle)
+  await toBackground.click()
+  check('pressed, it asks Claude Code to move the very call that runs', await until(() => controls().some((c) => c.subtype === 'background_tasks' && c.tool_use_id === 'toolu_build')))
+  const refused = buildRow.getByRole('alert')
+  check('refused, it says so, and the button stays to be pressed again', await until(async () => (await refused.count()) === 1 && await toBackground.isEnabled()))
+  await toBackground.click()
+  check('pressed again, it asks again, and what was said goes', await until(async () => controls().filter((c) => c.subtype === 'background_tasks').length === 2 && (await refused.count()) === 0))
+  const movedChip = tasks.getByRole('button', { name: 'Background tasks (1 running)', exact: true })
+  check('the command is listed under the background tasks, and its button goes', await until(async () => (await movedChip.count()) === 1 && (await toBackground.count()) === 0))
+  check('the turn goes on meanwhile', (await page.locator('.composer .stop').count()) === 1)
+  await page.locator('.composer .stop').click()
+  await turnEnded()
+  check('stopping the turn leaves the command running in the background, where it can be stopped', await until(async () => (await movedChip.count()) === 1))
+  if ((await movedChip.getAttribute('aria-expanded')) !== 'true') await movedChip.click()
+  await tasks.getByRole('button', { name: 'Stop task Long build', exact: true }).click()
+  check('and stopped there, it goes', await until(async () => (await tasks.count()) === 0))
+
   // A figure the agent showed is drawn in the chat, in a frame that runs nothing; messages after it still show.
   // The same call with nothing to draw: a plain row, and the next message still goes.
   await box.fill('show no figure')
@@ -910,9 +995,40 @@ try {
   check('its page is a file in the app data', figureFiles.length === 1 && /^Sizes-[0-9a-f]{12}\.html$/.test(figureFiles[0]), figureFiles.join(','))
   await visual.getByRole('button', { name: 'Open in a new tab' }).click()
   check('asking again shows the same tab, not another', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1))
+  // When a pane is left over: each pane with its tabs and what it shows, to tell an empty pane from a tab come back.
+  const panesSaid = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll('.pane')].map((pane) => ({
+    tabs: [...pane.querySelectorAll('.tab')].map((tab) => tab.textContent.trim()),
+    shows: [...pane.children].map((el) => el.className).join(' '),
+    hidden: pane.closest('[hidden], .away') !== null,
+  }))))
   // Closing its tab closes the pane it was in, leaving the chat alone as the rest of the run expects.
   await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).click({ button: 'middle' })
-  check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), String(await page.locator('.pane').count()))
+  check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), await panesSaid())
+  // Asked for once more and closed before its page is written, it stays closed. Asked for after that, it opens.
+  const figureTab = page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' })
+  await openFigure.click()
+  check('asked for after it was closed, the figure opens again', await until(async () => (await figureTab.count()) === 1))
+  await app.evaluate(({ ipcMain }) => {
+    const save = ipcMain._invokeHandlers.get('html-preview:save-figure')
+    ipcMain.removeHandler('html-preview:save-figure')
+    ipcMain.handle('html-preview:save-figure', async (...args) => {
+      globalThis.figureAsked = true
+      await new Promise((go) => { globalThis.writeFigure = go })
+      const path = await save(...args)
+      globalThis.figureWritten = true
+      return path
+    })
+    globalThis.figureSaveBack = () => { ipcMain.removeHandler('html-preview:save-figure'); ipcMain.handle('html-preview:save-figure', save) }
+  })
+  await openFigure.click()
+  await until(() => app.evaluate(() => globalThis.figureAsked === true))
+  await figureTab.click({ button: 'middle' })
+  await until(async () => (await figureTab.count()) === 0)
+  await app.evaluate(() => globalThis.writeFigure())
+  await until(() => app.evaluate(() => globalThis.figureWritten === true))
+  await new Promise((r) => setTimeout(r, 500))
+  check('closed while its page is being written, its tab does not come back', (await figureTab.count()) === 0 && (await page.locator('.pane').count()) === 1, await panesSaid())
+  await app.evaluate(() => globalThis.figureSaveBack())
   await turnEnded()
   // The reply being written must not go away and come back as its turn ends: the chat jumped.
   await page.evaluate(() => {
@@ -984,7 +1100,7 @@ try {
   check('the context chip shows what the compaction left, before any reply', await until(async () => (await contextChip.innerText()).trim() === '3%'), await contextChip.innerText().catch(() => 'none'))
   await contextChip.click()
   check('the ring follows the fresh count in the open menu', await until(async () =>
-    (await breakdown.textContent()).includes('8k/200k (4%)') && (await contextChip.innerText()).trim() === '4%'))
+    (await breakdown.textContent()).includes('8k/180k (4%)') && (await contextChip.innerText()).trim() === '4%'))
   await page.keyboard.press('Escape')
   check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacted.png') })
@@ -1589,11 +1705,11 @@ try {
       cwd: 'sample app', port: previewServer.address().port, autoPort: true, env: { PREVIEW_LABEL: 'example' },
     }, {
       name: 'Sample API', program: 'serve.mjs', args: ['api'],
-      cwd: 'sample app', port: previewServer.address().port, autoPort: true,
+      cwd: 'sample app', port: previewServer.address().port, autoPort: true, url: 'http://api.localhost:' + previewServer.address().port,
     }],
   })
   writeFileSync(launchFile, launchContents)
-  const startProjectPreview = async (name, file) => {
+  const startProjectPreview = async (name, file, host = 'localhost') => {
     await chatTab.click({ button: 'right' })
     await page.locator('.tab-menu').getByRole('menuitem', { name: 'Terminal', exact: true }).hover()
     await page.locator('.tab-menu').getByText('Quick commands…', { exact: true }).click()
@@ -1608,7 +1724,7 @@ try {
     check(name + ' uses an available port instead of the occupied one', port !== previewServer.address().port, port)
     await chatTab.click()
     const row = localPreviews.locator('.chat-command-preview').filter({ hasText: name })
-    await row.getByText('http://localhost:' + port, { exact: true }).waitFor()
+    await row.getByText('http://' + host + ':' + port, { exact: true }).waitFor()
     return { port, pid, row }
   }
   const site = await startProjectPreview('Sample app', 'app.json')
@@ -1617,7 +1733,7 @@ try {
   check('the browser opens the assigned port and the launch uses the project folder, arguments and environment', await until(() =>
     existsSync(visited) && readFileSync(visited, 'utf8') === 'example:two words'))
   await chatTab.click()
-  const api = await startProjectPreview('Sample API', 'api.json')
+  const api = await startProjectPreview('Sample API', 'api.json', 'api.localhost')
   const readPreview = async (url) => (await fetch(url, { signal: AbortSignal.timeout(2000) })).text()
   check('both project previews are listed on distinct ports', site.port !== api.port && await site.row.isVisible() && await api.row.isVisible())
   await captureWindow(app, join(shotsDir, 'chat-project-previews.png'))
@@ -1676,7 +1792,12 @@ try {
   await until(async () => (await repeatedAnswered()) === 1)
   // Twice the time the first took to be answered: a second one would be in by then.
   await page.waitForTimeout(Math.max(500, 2 * (Date.now() - repeatedAt)))
-  check('they reach the agent once', (await repeatedAsked()) === 1 && (await repeatedAnswered()) === 1, (await page.locator('.chat-list').innerText()).slice(-300))
+  // When it fails, what tells "sent twice" from "not sent yet": the counts, what waits in the app's queue, and how long it has been.
+  const onceDetail = async () => JSON.stringify({
+    asked: await repeatedAsked(), answered: await repeatedAnswered(), ms: Date.now() - repeatedAt,
+    queued: await page.locator('.queued-message-row').allInnerTexts(), working: await page.locator('.composer .stop').count(),
+  }) + ' ' + (await page.locator('.chat-list').innerText()).slice(-300)
+  check('they reach the agent once', (await repeatedAsked()) === 1 && (await repeatedAnswered()) === 1, await onceDetail())
   // Sent again on purpose later, they go.
   await page.clock.fastForward(2_500)
   await box.fill(repeated)

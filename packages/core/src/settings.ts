@@ -7,6 +7,7 @@
 //                 model, effort and permission mode
 //   Agents        the command each agent starts with
 
+import { cleanEnvText, ENV_LINES_MAX, ENV_NAME, ENV_OWN_NAME, ENV_VALUE_MAX } from './envText.ts'
 import { unknownKeys } from './unknownKeys.ts'
 import type { AppState, Session, SessionView, VendorId } from './index.ts'
 import { VENDORS, hasChatView, isCustomAgentId, isRemovedAgent, validCustomAgents, vendorById, type CustomAgent } from './index.ts'
@@ -1316,6 +1317,14 @@ export function cleanCommand(value: unknown): string | undefined {
   return trimmed
 }
 
+/**
+ * The full path of a Windows program, and nothing after it, put in quotes when it has spaces (as the
+ * folder of a person named with two words has): without them the command would end at the first.
+ */
+function quotedProgram(command: string | undefined): string | undefined {
+  return command && /^[a-z]:\\[^"$`]*\.(?:exe|cmd|bat)$/i.test(command) && /\s/.test(command) && !/\.(?:exe|cmd|bat)\s/i.test(command) ? `"${command}"` : command
+}
+
 /** The command a vendor's sessions start with: the user's own, or the default. */
 export function vendorCommand(settings: AppSettings | undefined, vendor: VendorId): string {
   if (vendor === 'shell') return ''
@@ -1404,23 +1413,20 @@ export function setShellCommand(state: AppState, command: string): AppState {
   return { ...state, settings }
 }
 
-/** A name an environment variable may have. The app's own (OYAKATA_…) are not the user's to set. */
-const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/
-
 /**
  * `NAME=value` lines, one variable each, as written in settings: blank lines and `#` comments
- * are skipped, and so are lines that are not a usable name and a value.
+ * are skipped, and so are lines that are not a usable name and a value (see envText.ts for what is said of those).
  */
 export function parseEnvLines(text: unknown): Record<string, string> {
   const out: Record<string, string> = {}
   if (typeof text !== 'string') return out
-  for (const raw of text.split(/\r?\n/).slice(0, 64)) {
+  for (const raw of text.split(/\r?\n/).slice(0, ENV_LINES_MAX)) {
     const line = raw.trim()
     if (!line || line.startsWith('#')) continue
     const at = line.indexOf('=')
     const name = at > 0 ? line.slice(0, at).trim() : ''
     const value = at > 0 ? line.slice(at + 1).trim() : ''
-    if (ENV_NAME.test(name) && !/^OYAKATA_/i.test(name) && value.length <= 4096 && !/\0/.test(value)) out[name] = value
+    if (ENV_NAME.test(name) && !ENV_OWN_NAME.test(name) && value.length <= ENV_VALUE_MAX && !/\0/.test(value)) out[name] = value
   }
   return out
 }
@@ -1459,7 +1465,7 @@ export function setAgentShown(state: AppState, vendor: VendorId, shown: boolean)
 export function setVendorEnv(state: AppState, vendor: VendorId, text: string): AppState {
   if (vendor === 'shell') return state
   const agentEnv = { ...state.settings?.agentEnv }
-  const clean = text.replace(/\r\n/g, '\n').trim().slice(0, 8192)
+  const clean = cleanEnvText(text)
   if (clean && Object.keys(parseEnvLines(clean)).length) agentEnv[vendor] = clean
   else delete agentEnv[vendor]
   const settings: AppSettings = { ...state.settings, agentEnv }
@@ -1471,7 +1477,7 @@ export function setVendorEnv(state: AppState, vendor: VendorId, text: string): A
 export function setVendorCommand(state: AppState, vendor: VendorId, command: string): AppState {
   if (vendor === 'shell') return state
   const commands = { ...state.settings?.commands }
-  const clean = cleanCommand(command)
+  const clean = quotedProgram(cleanCommand(command))
   if (clean && clean !== vendorById(vendor).command) commands[vendor] = clean
   else delete commands[vendor]
   return { ...state, settings: { ...state.settings, commands } }

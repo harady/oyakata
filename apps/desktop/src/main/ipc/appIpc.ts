@@ -5,7 +5,7 @@ import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { AGENT_REMOVED, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { AGENT_REMOVED, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -49,6 +49,7 @@ import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
 import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
+import { limitSaid } from '../sessionLimits'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { registerPageStorage } from '../pageStorage'
@@ -63,17 +64,19 @@ import { createInstructionFile, instructionFiles } from '../instructionFiles'
 import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, restartOnceEnded } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
+import { readProcessUsage } from '../processUsage'
 import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
+import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
-import { agentEndedHere, createSessionRuntime, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
+import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
 import { builtInUpdateFolder } from '../updater'
 import { readUsage } from '../usage'
 import { startUsageReading, stopUsageReading, usageBreakdownNow } from '../usageBreakdown'
-import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown } from '../viewers'
+import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown, ownerOf } from '../viewers'
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playSound } from '../notificationSound'
 import { madeFrom, missingFolders } from '../worktrees'
@@ -96,6 +99,7 @@ import { registerWorktreeIpc } from './worktreeIpc'
 import { registerCloneIpc } from './cloneIpc'
 import { registerSettingsFileIpc } from './settingsFileIpc'
 import { registerMachinesIpc } from './machinesIpc'
+import { registerFarDownloadIpc } from './farDownloadIpc'
 import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
@@ -307,6 +311,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     phoneUnsentAt.set(sessionId, Date.now())
     mobileChanged()
   })
+  ipcMain.on('limit:said', (e, sessionId: unknown, limit: unknown) => {
+    // Another window drawing it too may have missed what this one did (a hand-off).
+    if (typeof sessionId === 'string' && (ownerOf(sessionId) ?? e.sender.id) === e.sender.id) limitSaid(sessionId, parseSessionLimit(limit))
+  })
   ipcMain.on('phone:act-done', (_e, n: unknown, ok: unknown, why: unknown) => {
     if (typeof n === 'number') phoneActs.answer(n, ok === true || ok === 'unsure' ? ok : false, isMailNotNow(why) ? why : undefined)
   })
@@ -337,8 +345,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('session:resources', async () => {
     const room = await readSystemRoom()
     // Another machine's processes are not this computer's: their numbers name others here.
-    return { room, processes: [...foundTerminalPids(), ...[...ptys].filter(([, terminal]) => !terminal.machine).map(([id, terminal]) => ({ id, pid: terminal.pid }))] }
+    return { room, processes: [...foundTerminalPids(), ...[...ptys].filter(([, terminal]) => !terminal.machine).map(([id, terminal]) => ({ id, pid: terminal.pid }))], elsewhere: [...ptys].flatMap(([id, terminal]) => (terminal.machine ? [id] : [])) }
   })
+  onNotStopped((list) => send('session:not-stopped-changed', list), (id) => sessionById(id)?.title)
+  ipcMain.handle('session:not-stopped', () => notStopped())
+  ipcMain.handle('session:stop-again', (_e, keys: unknown) => endThemAgain(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : []))
+  ipcMain.handle('session:usage', (_e, pids: unknown) => readProcessUsage(Array.isArray(pids) ? pids.filter((pid) => Number.isInteger(pid)) : []))
   ipcMain.handle('host:restart', () => restartHostFromApp())
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
   ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
@@ -488,6 +500,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       return false
     }
   })
+  ipcMain.handle('file:is-folder', async (_e, path: unknown) => isFullPath(path) && stat(path).then((found) => found.isDirectory(), () => false))
   // An image the chat names, to show in the app: a data URL, or null when it is not there,
   // not an image the app shows, or too large (it is then opened as any other file).
   ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {
@@ -503,12 +516,14 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerCloneIpc(ipcMain)
   registerSettingsFileIpc(ipcMain)
   registerMachinesIpc(ipcMain)
+  registerFarDownloadIpc(ipcMain)
   ipcMain.handle('preview:configurations', async (_event, folder: unknown) => {
     if (typeof folder !== 'string') return { entries: [] }
     try {
       const root = await previewProjectRoot(folder)
-      const entries = await projectPreviews(root)
-      return { entries, ...(entries.length && !(await previewTrusted(root)) ? { trust: madeFrom(root) ?? root } : {}) }
+      const { entries, problems } = await projectPreviews(root)
+      // Only what runs something of the folder asks for trust in it: an address is opened as it is shown.
+      return { entries, problems, ...(entries.some((entry) => 'command' in entry) && !(await previewTrusted(root)) ? { trust: madeFrom(root) ?? root } : {}) }
     } catch {
       return { entries: [], invalid: true }
     }
@@ -566,7 +581,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
         () => `${editor.label} could not be opened`,
       )
     }
-    const onlyShow = found.isFile() && localFileRunsWhenOpened(full, found.mode)
+    // A program on macOS is a folder, which starts when opened.
+    const onlyShow = found.isFile() ? localFileRunsWhenOpened(full, found.mode) : process.platform === 'darwin' && /\.app$/i.test(full)
     if (onlyShow) {
       revealPath(full)
       return ''
@@ -704,7 +720,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
     return started
   })
-  registerPtyIpc(ipcMain, { hiddenWindow, killSession, stopSession, sleepHiddenWorktree })
+  registerPtyIpc(ipcMain, { hiddenWindow, killSession, stopSession, endSession, sleepHiddenWorktree })
   // Running already (in the session host since the app last ran, or started by another window):
   // taken up as it runs.
   ipcMain.handle('host:adoptable', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? ptys.has(sessionId) || starting.has(sessionId) || adoptable(sessionId) : false))

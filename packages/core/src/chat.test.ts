@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   addSession,
   chatInput,
+  contextReportStart,
   latestTodos,
   parseTodos,
   chatPastes,
@@ -616,6 +617,15 @@ test('what /context reports is shown in the chat, as its tables, in place of wha
   assert.deepEqual(parseClaudeTranscriptLine(JSON.stringify(streamed)), [
     { kind: 'command-output', id: 's', text: '## Context Usage\n\n| Category | Tokens |\n|---|---|\n| Messages | 9k |', isError: false, command: 'context', markdown: true },
   ])
+})
+
+test('of a long /context report, what comes first ends with the table of what fills it', () => {
+  const start = '## Context Usage\n\n**Tokens:** 98k / 400k (24%)\n\n### Estimated usage by category\n\n| Category | Tokens |\n|---|---|\n| Messages | 9k |'
+  assert.equal(contextReportStart(start + '\n\n### MCP Tools\n\n| Tool | Tokens |\n|---|---|\n| a | 1k |'), start)
+  // Nothing after it, or no such table (another version's): all of it.
+  assert.equal(contextReportStart(start + '\n\n'), start + '\n\n')
+  const other = '## Context Usage\n\n| Tool | Tokens |\n|---|---|\n| a | 1k |\n\nMore'
+  assert.equal(contextReportStart(other), other)
 })
 
 test('an old call is kept short: a long result and its edit lines go, what its row shows stays', () => {

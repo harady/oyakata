@@ -14,6 +14,7 @@ import {
   folderName,
   listedSessions,
   setSessionPinned,
+  setSessionGithubLink,
   setSessionPullRequest,
   unlinkPullRequest,
   setSessionFolded,
@@ -93,7 +94,7 @@ import { useDetachedWorktreePaths } from './gitHead'
 import { knownPlace, useSameProjects } from './sameProjects'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
-import { resetTimeText } from './usageLimit'
+import { resetTimeText } from './limitBand'
 import { SubagentDialog } from './subagentDialog'
 import type { RepositoryPullRequest } from './appHooks/usePullRequests'
 import { RowPullRequests } from './rowPullRequests'
@@ -1143,7 +1144,7 @@ function SidebarLists(props: {
         <ul className="sessions" aria-label={t('New worktrees')}>
           {worktreeDrafts.map((s) => {
             const attempt = props.worktreeAttempts.get(s.id)!
-            const label = attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
+            const label = attempt.waits ? t('Waiting its turn') : attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
             return (
               <li key={s.id}>
                 <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>
@@ -1405,7 +1406,7 @@ function SidebarLists(props: {
                                 <RowPullRequests of={[
                                   ...(s.worktree?.others?.length
                                     ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
-                                    : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), onFix: () => props.onFixChecks(s) }] : []))),
+                                    : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
                                   ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
                                 ]} />
                               ) : s.worktree?.others?.length ? (
@@ -1415,7 +1416,7 @@ function SidebarLists(props: {
                                 </>
                               ) : (
                                 <>
-                                  <PullRequestBadge pr={props.pullRequestOf(s)} />
+                                  <PullRequestBadge pr={props.pullRequestOf(s)} autoFix={props.autoFixOn(s)} />
                                   {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
                                 </>
                               )}
@@ -1685,6 +1686,8 @@ function SidebarLists(props: {
           autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          workItem={menuSession.worktree?.githubLink}
+          onUnlinkWorkItem={() => props.update((st) => setSessionGithubLink(st, menuSession.id, null))}
           // Only a session that knows its branch has a pull request to tie.
           onLinkPullRequest={!menuSession.archived && menuSession.worktree?.branch ? () => setLinkPull({ sessionId: menuSession.id, root: menuSession.worktree!.root, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
           onUnlinkPullRequest={menuSession.worktree?.pullRequest ? () => props.update((st) => setSessionPullRequest(st, menuSession.id, null)) : undefined}
@@ -1723,8 +1726,8 @@ function SidebarLists(props: {
           projectPulls.from?.focus()
         }} />}
       {linkPull && <LinkPullRequestDialog root={linkPull.root}
-        onLinked={(pr) => {
-          props.update((st) => setSessionPullRequest(st, linkPull.sessionId, pr.number))
+        onLinked={(found) => {
+          props.update((st) => ('issue' in found ? setSessionGithubLink(st, linkPull.sessionId, found.issue) : setSessionPullRequest(st, linkPull.sessionId, found.pullRequest.number)))
           setLinkPull(null)
           linkPull.from?.focus()
         }}

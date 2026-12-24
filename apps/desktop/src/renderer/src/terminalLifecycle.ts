@@ -45,8 +45,8 @@ import {
   type ChatAttachment,
 } from '@oyakata/core'
 import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/api'
-import { t } from './i18n'
-import { startProblem } from './ownWords'
+import { dateLocale, t } from './i18n'
+import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
@@ -260,7 +260,7 @@ async function restoreHistory(id: string, d: Drawing): Promise<void> {
   if (!history) return
   d.replaying = true
   if (history.size && (d.term.cols !== history.size.cols || d.term.rows !== history.size.rows)) d.term.resize(history.size.cols, history.size.rows)
-  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString() })
+  const label = t('Restored output, saved {time}', { time: new Date(history.savedAt).toLocaleString(dateLocale()) })
   await new Promise<void>((done) => d.term.write(history.text + terminalHistoryEnd(label), done))
   // Back at the size it starts at, before the screen is moved up.
   if (d.term.cols !== cols || d.term.rows !== rows) d.term.resize(cols, rows)
@@ -415,7 +415,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.error?.startsWith('The folder is not there')) refusedForFolder.add(session.id)
     // Not started for the mode its command would start it in: its chip says so too.
     if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
-    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: startProblem(res.error ?? '', t) })}\x1b[0m\r\n`)
+    d.term.write(`\x1b[31m${t('Could not start: {error}', { error: whyNotStarted(res.error ?? '', t) })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
     // was stopped or replaced needs nothing.
     if (!refusedForFolder.has(session.id) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again)/.test(res.error ?? '')) {
@@ -874,7 +874,7 @@ export function runSetup(sessionId: string, shellId: string, launch: SetupShell,
   }, 50)
 }
 
-function setupEnded(shellId: string, code: number): void {
+function setupEnded(shellId: string, code: number | null): void {
   const sessionId = setupShells.has(shellId) ? setupSessionOf(shellId) : undefined
   if (!sessionId) return
   if (code !== 0) return noteSetup(sessionId, { ...setupRunOf(sessionId)!, state: 'failed' })
@@ -1062,6 +1062,7 @@ const turnEndLooks = new Map<string, ReturnType<typeof setTimeout>>()
 /**
  * Continues a terminal session's conversation as a chat with no terminal (Claude Code's stream
  * mode): its agent is stopped and waited for first, so only one process writes the conversation.
+ * One held for its new worktree's setup starts once that is done.
  */
 export async function continueInChat(session: Session): Promise<void> {
   const e = ensure(session)
@@ -1069,6 +1070,12 @@ export async function continueInChat(session: Session): Promise<void> {
   const d = openHiddenDrawing(session, e)
   d.term.reset()
   screenChanged(session.id)
+  if (held.has(session.id)) {
+    e.exit = undefined
+    setStatus(session.id, 'not-started')
+    heldStarts.set(session.id, session)
+    return
+  }
   await start(session, e, d)
 }
 

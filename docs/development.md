@@ -12,7 +12,7 @@ pnpm typecheck
 pnpm build
 pnpm dist         # build the Windows installer into apps/desktop/dist (publishes nothing)
 pnpm dist:mac     # on a Mac: a dmg and zip (Apple silicon and Intel); the signed ones are built on the Mac that signs the app and added to the Release by hand (see Releases below)
-pnpm dist:linux   # on Linux: an AppImage, .deb and .rpm (beta; the .rpm needs rpmbuild); build node-pty first (see release.yml)
+pnpm dist:linux   # on Linux: an AppImage, .deb and .rpm (the .rpm needs rpmbuild); build node-pty first (see release.yml)
 pnpm e2e          # drive a build through every end-to-end check with Playwright (run pnpm build first)
 pnpm e2e chat     # only some checks, by name
 ```
@@ -21,7 +21,7 @@ pnpm e2e chat     # only some checks, by name
 
 To see which to run for a change, use `node apps/desktop/e2e/which-checks.mjs`. It names the checks your branch changed, `mobile` when the phone's page loads what you changed, and those most often changed with the same files before. It is a start: add what else your change is about.
 
-All of them take over an hour one after another. GitHub's machines run them in groups at the same time, in about ten minutes: a maintainer starts them with `gh workflow run screen-checks.yml --ref <branch>` (`-f checks="chat files"` for only some, `-f pr=123` for a pull request merged into main, `-f host=0.1.11` with the session host of an earlier version: see `apps/desktop/e2e/hosts`), or puts the label `screen-checks` on a pull request from a fork. A full run also runs the smallest set (`launch`, `chat-only`, `terminal`) and `far-host` and `far-folder`, which need Linux, on Linux under a virtual screen; `-f linux=true` adds it to a run of some checks. `-f expect=fail` is for a run that breaks something on purpose: it is green when the named checks fail and red when they pass. See the top of `.github/workflows/screen-checks.yml`.
+All of them take over an hour one after another. GitHub's machines run them in groups at the same time, in about ten minutes: a maintainer starts them with `gh workflow run screen-checks.yml --ref <branch>` (`-f checks="chat files"` for only some, `-f pr=123` for a pull request merged into main, `-f host=0.1.11` with the session host of an earlier version: see `apps/desktop/e2e/hosts`), or puts the label `screen-checks` on a pull request from a fork. A full run also runs the smallest set (`launch`, `chat-only`, `terminal`) and `far-host` and `far-folder`, which need Linux, on Linux under a virtual screen; `-f linux=true` adds it to a run of some checks. `-f expect=fail` is for a run that breaks something on purpose: it is green when the named checks fail and red when they pass or are skipped (with `-f wsl=true` or `-f ssh=true`, they run there and only there). See the top of `.github/workflows/screen-checks.yml`.
 
 Every pull request runs the type check, the unit tests and a build, and opens the built phone page once in Chrome. To do that here: `pnpm build`, then `node e2e/phone-page-opens.mjs` in `apps/desktop`.
 

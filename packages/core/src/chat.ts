@@ -284,6 +284,20 @@ function contextReport(id: string, content: unknown): ChatCommandOutput | null {
 }
 
 /**
+ * What to show first of the /context report: down to the table of what fills the context, by kind.
+ * The tables after it (each tool, memory file and skill) can run to many screens. The whole report
+ * when it has no such table, or nothing after it.
+ */
+export function contextReportStart(report: string): string {
+  const lines = report.split('\n')
+  const table = lines.findIndex((line) => /^\s*\|\s*Category\s*\|/.test(line))
+  if (table < 0) return report
+  const after = lines.findIndex((line, i) => i > table && !line.trimStart().startsWith('|'))
+  if (after < 0 || !lines.slice(after).some((line) => line.trim())) return report
+  return lines.slice(0, after).join('\n')
+}
+
+/**
  * A command's printed result, which Claude Code records wrapped in local-command tags.
  * Undefined when the text is not one; null when the command printed nothing.
  */
@@ -893,6 +907,12 @@ export interface SentMessage {
   before: readonly string[]
   /** The agent stopped working and it never showed: it seems not to have arrived. */
   lost?: boolean
+  /** Since when (performance.now()) it has not shown for as long, but may still be on its way to another machine. */
+  unsure?: number
+  /** The connection it was sent over has ended. */
+  gone?: boolean
+  /** One sent after it shows, and it does not. */
+  passed?: boolean
   /** The agent has begun on it (a compaction asked for): no longer waiting to be taken. */
   begun?: boolean
   /**

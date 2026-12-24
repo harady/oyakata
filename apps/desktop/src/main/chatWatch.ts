@@ -16,10 +16,11 @@ import { carriedOn, machineName, machineOfConversation, onCarried, type Machine 
 import type { FarProgram } from './farParts'
 import type { ChatFound, ChatPart } from '../shared/api'
 import type { ChatOutline } from '../shared/chatOutline'
-import { readCodexInfo, type ChatVendor, type FromEnd } from './chatRead'
+import { readCodexInfo, setCarriedRecords, type ChatVendor, type FromEnd } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import type { TurnLines } from './chatGlimpse'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
+import type { CodexOver } from './codexHandOver'
 import { StartsOverAndOver } from './startsOverAndOver'
 import { accountHomes, onAccountHomes } from './vendorHome'
 
@@ -150,9 +151,9 @@ class ChatReader {
     if (this.machine) {
       const program = startFarWorker(this.machine)
       this.link = program && farChatLink(program, this.machine, on)
-      const records = carriedOn(this.machine)
-      if (Object.keys(records).length) this.note({ kind: 'carried', records })
     } else this.link = hereLink(on)
+    const records = carriedOn(this.machine)
+    if (Object.keys(records).length) this.note({ kind: 'carried', records })
     // Whatever it was started for, what was being followed goes on in it from where it got to.
     if (this.link) this.followAll()
     return this.link
@@ -259,7 +260,9 @@ export function chatMachineReached(machine: Machine): void {
 
 onAccountHomes(() => here.note({ kind: 'homes', homes: accountHomes() }))
 onCarried(() => {
-  for (const reader of far.values()) reader.note({ kind: 'carried', records: carriedOn(reader.machine!) })
+  // This process looks for conversations of this computer too.
+  setCarriedRecords(carriedOn(null))
+  for (const reader of [here, ...far.values()]) reader.note({ kind: 'carried', records: carriedOn(reader.machine) })
 })
 // Only of a machine whose chats were read since the app started: an address names no other.
 setFetchFarImage((machine, address) => far.get(machine)?.ask<string | null>((id) => ({ kind: 'image', id, address }), null) ?? Promise.resolve(null))
@@ -386,6 +389,11 @@ export function glimpseChat(vendor: ChatVendor, vendorSessionId: string, turns: 
 /** Whether Claude Code on `machine` has a record of its own of a conversation carried there (see Session.carried); null when that machine does not say. */
 export function claudeWroteOn(machine: Machine, vendorSessionId: string): Promise<boolean | null> {
   return readerOn(machine).ask<boolean | null>((id) => ({ kind: 'wrote', id, vendorSessionId }), null)
+}
+
+/** What a Codex conversation on `machine` (null: here) holds of what can be handed over; null when there is none, or that machine does not say. Read by the worker: it can be long. */
+export function codexOverOn(machine: Machine | null, vendorSessionId: string, items = false): Promise<CodexOver | null> {
+  return readerOn(machine).ask<CodexOver | null>((id) => ({ kind: 'codex-over', id, vendorSessionId, items }), null)
 }
 
 /**

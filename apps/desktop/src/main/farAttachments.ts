@@ -24,9 +24,11 @@ export function farFileName(path: string): string {
 
 /**
  * The same attachments with the paths they have there. `asPicture`: an image that goes in the message
- * itself, whole, and so needs no file there. Nothing is sent when one of them cannot be.
+ * itself, whole, and so needs no file there. `pictureAtPath`: the agent opens a picture there from
+ * its path; otherwise one sent there is named as any file is, and not looked for at that path here.
+ * Nothing is sent when one of them cannot be.
  */
-export async function filesThere(attachments: readonly ChatAttachment[], asPicture: (path: string, bytes: number) => boolean, put: (path: string, name: string, bytes: number) => Promise<string>): Promise<FilesThere> {
+export async function filesThere(attachments: readonly ChatAttachment[], asPicture: (path: string, bytes: number) => boolean, put: (path: string, name: string, bytes: number) => Promise<string>, pictureAtPath: boolean): Promise<FilesThere> {
   const looked: { a: ChatAttachment; bytes: number; stays: boolean }[] = []
   for (const a of attachments) {
     const name = basename(a.path)
@@ -44,7 +46,7 @@ export async function filesThere(attachments: readonly ChatAttachment[], asPictu
   const there: ChatAttachment[] = []
   for (const { a, bytes, stays } of looked) {
     try {
-      there.push(stays ? a : { path: await put(a.path, farFileName(a.path), bytes), image: a.image })
+      there.push(stays ? a : { path: await put(a.path, farFileName(a.path), bytes), image: a.image && pictureAtPath })
     } catch (err) {
       console.warn(`A file could not be sent to another machine: ${err instanceof Error ? err.message : String(err)}`)
       return { ok: false, problem: 'send', name: basename(a.path) }

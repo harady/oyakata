@@ -150,6 +150,53 @@ export const alive = (pid) => {
 }
 
 /**
+ * The processes with these numbers: when each began, its parent and its command line. Once one has
+ * ended, Windows soon gives its number to another program: they are told apart by when they began.
+ * Null when that could not be asked.
+ */
+export function programs(pids) {
+  if (!pids.length) return []
+  if (process.platform === 'linux') {
+    return pids.flatMap((pid) => {
+      try {
+        // After the name, in brackets, which may hold anything: the state, the parent, ..., the start (the 22nd of all).
+        const rest = readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^.*\) /s, '').split(' ')
+        return [{ pid, ppid: Number(rest[1]), began: rest[19], cmd: readFileSync(`/proc/${pid}/cmdline`, 'utf8').replaceAll('\0', ' ').trim() }]
+      } catch {
+        return []
+      }
+    })
+  }
+  if (process.platform === 'win32') {
+    const query =
+      '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); ' +
+      `ConvertTo-Json -Compress @(Get-CimInstance Win32_Process -Filter '${pids.map((pid) => `ProcessId=${Number(pid)}`).join(' or ')}' | ` +
+      'ForEach-Object { @{ pid = $_.ProcessId; ppid = $_.ParentProcessId; began = $_.CreationDate.ToUniversalTime().ToString("o"); cmd = "$($_.CommandLine)" } })'
+    const out = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], { encoding: 'utf8', windowsHide: true, timeout: 60_000 })
+    try {
+      return JSON.parse(out.stdout)
+    } catch {
+      return null
+    }
+  }
+  // It fails when none of them runs, which is an answer.
+  const out = spawnSync('ps', ['-o', 'pid=,ppid=,lstart=,args=', '-p', pids.join(',')], { encoding: 'utf8', timeout: 30_000 })
+  if (out.error) return null
+  return out.stdout.split('\n').flatMap((line) => {
+    const said = /^\s*(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\S+\s+\S+\s+\d{4})\s+(.*)$/.exec(line)
+    return said ? [{ pid: Number(said[1]), ppid: Number(said[2]), began: said[3], cmd: said[4] }] : []
+  })
+}
+
+/** Those of `before` (see programs) that run still. One that cannot be told from another is taken as running. */
+export function runningStill(before) {
+  const there = before.filter(({ pid }) => alive(pid))
+  if (!there.length) return []
+  const now = programs(there.map(({ pid }) => pid))
+  return now ? there.filter((was) => now.some((p) => p.pid === was.pid && p.began === was.began)) : there
+}
+
+/**
  * Every process with its parent and command line (those it may not read, without one); null when
  * the list could not be had (timed out, failed), so nothing is taken as no longer running.
  */

@@ -12,6 +12,15 @@ export interface BrowserDownload {
   mayOpen?: boolean
 }
 
+/** Why the download of a file on another machine did not start or stopped. */
+export type FarDownloadProblem = 'apart' | 'outside' | 'unreadable' | 'changed' | 'session' | 'busy' | 'space' | 'taken' | 'write' | 'cancelled'
+
+/** A file on another machine being saved here, or saved. */
+export interface FarDownload extends BrowserDownload {
+  machine: string
+  why?: FarDownloadProblem
+}
+
 export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
 
 export type BrowserStorageType = 'cookies' | 'cache' | 'siteData'
@@ -34,6 +43,8 @@ export interface BrowserApi {
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
   onBrowserReopen(cb: () => void): () => void
   idleBrowserPosition(guestId: number, url: string): Promise<import('../browserMemory').BrowserPosition | null>
+  /** Whether a page holds something the person would lose with it (what they wrote, audio or video partway, a download, an agent). */
+  browserPageInUse(guestId: number): Promise<boolean>
   /** Where the PDF in a page of the browser is being read (page, zoom, offset), or null when it cannot say. */
   pdfReadingPlace(guestId: number): Promise<import('@oyakata/core').PdfView | null>
   browserDownloads(guestId: number): Promise<BrowserDownload[]>

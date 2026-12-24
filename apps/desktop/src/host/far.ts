@@ -44,7 +44,7 @@ import { pipeline } from 'node:stream/promises'
 import { Worker } from 'node:worker_threads'
 import { readShellEnv } from '../main/loginShellEnv'
 import { killTree } from '../shared/childEnd'
-import { spawnHidden } from '../shared/hiddenChild'
+import { spawnHidden, spawnSyncHidden } from '../shared/hiddenChild'
 import { wordsCommand } from '../main/pipeCommand'
 import type { FarFolderJob } from '../shared/farFolderJobs'
 import { runProgram } from './farRun'
@@ -211,6 +211,12 @@ const PART_MS = 24 * 60 * 60 * 1000
 
 /** What the programs running there were started with, to see which copies they use. Only the person's own can be read. */
 function running(): string {
+  if (process.platform === 'darwin') {
+    const said = spawnSyncHidden('ps', ['-xwwo', 'args='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    // Not told, none is taken for unused.
+    if (said.error || said.status !== 0) throw said.error ?? new Error(`ps ended with ${said.status}`)
+    return String(said.stdout)
+  }
   let all = ''
   for (const pid of readdirSync('/proc')) {
     if (!/^\d+$/.test(pid)) continue
@@ -259,14 +265,14 @@ async function tidy(at: string, own: string[]): Promise<string[]> {
   return unused
 }
 
-/** How long a worker may take to finish what it is at once the app is gone. */
-const FINISH_MS = 5_000
+/** A worker told that the app is gone ends by itself (see folderServe.ts): this is for one that does not. */
+const FINISH_MS = 10 * 60_000
 
 /**
  * Runs a worker sent with this program, and passes on each line it is given and each message it
  * says. `started` gets the first line. Ends with the connection: its input ends when that is cut,
- * and writing to it fails. `finish`: the worker is told of that end, and has a moment to finish what it
- * is at.
+ * and writing to it fails. `finish`: the worker is told of that end, and ends itself once it has
+ * finished what it is at.
  */
 function runWorker(started: (line: string) => Worker, finish = false): Promise<void> {
   return new Promise((done, failed) => {

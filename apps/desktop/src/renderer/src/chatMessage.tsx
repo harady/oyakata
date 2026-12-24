@@ -1,16 +1,16 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { chatInput, parseHandoff, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
+import { chatInput, contextReportStart, parseHandoff, parsePullRequestAsk, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
 import { ChatFindTarget, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { compactNumber } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
 import { ChatImage, LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { standIn } from './ownWords'
-import { SessionMailCard } from './sessionMailCard'
+import { PullRequestAskCard, SessionMailCard } from './sessionMailCard'
 import { agoText } from './usage'
 
 /** Text pasted into a message beside typed words: a card marked Pasted, its first lines until opened. */
@@ -259,7 +259,7 @@ function SentTime(props: { at: number }) {
   }, [])
   const when = new Date(props.at)
   return (
-    <time ref={ref} className="chat-sent-at" dateTime={when.toISOString()} title={when.toLocaleString()}>
+    <time ref={ref} className="chat-sent-at" dateTime={when.toISOString()} title={when.toLocaleString(dateLocale())}>
       {agoText(props.at, now)}
     </time>
   )
@@ -277,6 +277,21 @@ function ClearedLine() {
       {t('Context cleared')}
       {undo && <button className="link-button chat-undo-clear" title={t('Go back to the conversation before /clear')} onClick={undo}>{t('Undo')}</button>}
     </p>
+  )
+}
+
+/** A command's report, in Markdown. Of a long one its `start` is shown until it is opened. */
+function ReportRow(props: { text: string; start: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="chat-command-output report">
+      <MessageText text={open ? props.text : props.start} />
+      {props.start !== props.text && (
+        <button className="mini chat-plan-more" onClick={() => setOpen(!open)}>
+          {open ? t('Show less') : t('Show more')}
+        </button>
+      )}
+    </div>
   )
 }
 
@@ -301,6 +316,14 @@ export function ChatMessage(props: { item: ChatItem }) {
         return (
           <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
             <SessionMailCard mail={handoff} handoff />
+          </div>
+        )
+      }
+      const ask = item.images.length === 0 ? parsePullRequestAsk(item.text) : null
+      if (ask) {
+        return (
+          <div className="chat-mail-row" data-chat-find-current={findCurrent ? '' : undefined}>
+            <PullRequestAskCard ask={ask} text={item.text} />
           </div>
         )
       }
@@ -345,11 +368,7 @@ export function ChatMessage(props: { item: ChatItem }) {
     case 'command-output':
       // A report written in Markdown (what /context reports, with tables) is drawn as such.
       if (item.markdown) {
-        return (
-          <div className="chat-command-output report">
-            <MessageText text={item.text} />
-          </div>
-        )
+        return <ReportRow text={item.text} start={item.command === 'context' ? contextReportStart(item.text) : item.text} />
       }
       // Printed by a command such as /rename, in columns at times, so kept in a fixed-width face.
       return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.isError ? standIn(item.text, t) : item.text}</pre>

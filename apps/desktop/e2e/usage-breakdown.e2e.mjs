@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -144,6 +144,7 @@ try {
   check('a share is as long as its part of the total', Math.abs(parseFloat(share) - 77.8) < 0.1, share)
   check('it says Antigravity is in tokens only and Grok Build is not counted', (await dialog.locator('.usage-breakdown-foot').first().textContent()).startsWith("Antigravity's prices are not published") && (await dialog.locator('.usage-breakdown-foot').first().textContent()).includes('Grok Build is not counted'))
   check('it says where the numbers come from, and that they are not a bill', (await dialog.locator('.usage-breakdown-note').textContent()).includes(`conversation records on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}`) && (await dialog.locator('.usage-breakdown-foot').last().textContent()).startsWith('Not a subscription bill'))
+  check('and what is not in them', (await dialog.locator('.usage-breakdown-note').textContent()).includes(process.platform === 'win32' ? 'Use in WSL, on other computers' : 'Use on other computers'))
   await shot('usage-breakdown-1.png')
 
   await dialog.getByRole('button', { name: 'Past 24 hours' }).click()
@@ -173,10 +174,24 @@ try {
   // Again in a new run: read from what was kept, with one more reply since.
   await closeApp(app)
   writeFileSync(join(project, CLAUDE_ID + '.jsonl'), twice(reply('m1', ago(2 * HOUR), 'claude-opus-5-5', 2_000_000, work('frontend'))) + reply('m4', ago(60_000), 'claude-opus-5-5', 1_000_000, work('frontend')), { flag: 'w' })
+  // And one of twenty days ago, big enough to take a few seconds at the pace records are read.
+  const old = new Date(Date.now() - 20 * 24 * HOUR)
+  const long = join(project, '55555555-2222-4333-8444-555555555555.jsonl')
+  writeFileSync(long, reply('m5', old.toISOString(), 'claude-opus-5-5', 1_000_000, work('frontend')) + ('x'.repeat(1023) + '\n').repeat(200 * 1024))
+  utimesSync(long, old, old)
   app = await launch()
   page = await app.firstWindow()
   await page.waitForSelector('.pane .xterm-rows')
   dialog = await openBreakdown()
+  check('the period is counted, and says so', (await dialog.locator('.usage-breakdown-counted').textContent()) === 'All of this period is counted' && (await dialog.locator('.usage-breakdown-total').textContent()).startsWith('Total $110 '), await dialog.locator('.usage-breakdown-bar').innerText())
+  await dialog.getByRole('button', { name: 'Past 30 days' }).click()
+  await page.waitForTimeout(300)
+  check('while a longer one is not yet, and its total is so far', (await dialog.locator('.usage-breakdown-reading').textContent()) === 'Reading the records… 1 of 2' && (await dialog.locator('.usage-breakdown-total').textContent()).startsWith('Total so far $110 '), await dialog.locator('.usage-breakdown-bar').innerText())
+  await shot('usage-breakdown-reading.png')
+  await dialog.locator('.usage-breakdown-counted').waitFor({ timeout: 60_000 })
+  check('then it is', (await dialog.locator('.usage-breakdown-total').textContent()).startsWith('Total $130 '), await dialog.locator('.usage-breakdown-bar').innerText())
+  await dialog.getByRole('button', { name: 'Past 7 days' }).click()
+  await dialog.locator('.usage-breakdown-counted').waitFor()
   rows = await rowsOf(dialog)
   check('the next time, what is new is added to what was kept', rows[0]?.startsWith('Search rebuild frontend |  | $90 |') === true, rows[0])
   await page.keyboard.press('Escape')

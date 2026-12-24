@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -96,13 +96,16 @@ try {
   check('and the other levels carry no such line', (await efforts.getByRole('menuitemradio', { name: 'low' }).locator('.mi-detail').count()) === 0)
   // Escape closes the submenu first, then the menu.
   for (let i = 0; i < 3 && (await page.locator('.options-menu').count()) > 0; i++) await page.keyboard.press('Escape')
-  // Opening the menu again within the quarter hour does not ask the CLI again.
+  // Opening the menu again within the quarter hour does not ask the CLI again. The window may have asked by itself
+  // before the check above had it asked anew, so the times until here are not told: only that no more come.
+  const timesAsked = () => readFileSync(calls, 'utf8').trim().split('\n').length
+  const before = timesAsked()
   await draft.locator('.model-chip').click()
   await page.locator('.options-menu').first().locator('.menu-item', { hasText: 'Older Model' }).waitFor({ timeout: 15_000 })
   await page.keyboard.press('Escape')
-  const { readFileSync } = await import('node:fs')
-  const asked = readFileSync(calls, 'utf8').trim().split('\n').length
-  check('and the CLI is asked once for the list, not each time a menu opens', asked === 1, `asked ${asked}`)
+  // Long enough for the CLI to have started, if it is to be asked.
+  await page.waitForTimeout(1500)
+  check('and the CLI is not asked for the list each time a menu opens', timesAsked() === before, `asked ${before} times, then ${timesAsked()}`)
 } finally {
   await app.close()
 }

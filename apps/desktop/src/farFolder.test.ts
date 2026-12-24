@@ -19,7 +19,8 @@ const { askFar, askMachine, farFoldersReached, farRepositoriesInside, onFarFolde
 const { serveFolders } = await import('./main/folderServe.ts')
 const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')
 const { worktreeCalls } = await import('./main/farCalls/worktrees.ts')
-const { checkFarArchived, cleanFarArchived, createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, farRepoFile, madeFarWorktree, makeFarWorktreeAgain, missingFarFolders, removeFarWorktree, runFarArchive, startFarWorktrees } = await import('./main/farWorktrees.ts')
+const { checkFarArchived, cleanFarArchived, createFarWorktree, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, farRepoFile, madeFarWorktree, makeFarWorktreeAgain, missingFarFolders, removeFarWorktree, runFarArchive, startFarWorktrees, moveInFar, takeBackFar } = await import('./main/farWorktrees.ts')
+const { awaitClaim, takeBackUnclaimed } = await import('./main/unclaimedWorktrees.ts')
 const { registerChangesIpc } = await import('./main/ipc/changesIpc.ts')
 const { eachLine, FAR_ANSWER } = await import('./shared/farJobs.ts')
 type FarProgram = import('./main/farParts.ts').FarProgram
@@ -105,6 +106,72 @@ test('changes are read there once the machine is reached, and nothing connects b
   assert.equal(made.length, 1)
 })
 
+test('a worktree made there that the app never heard of is taken back, and one it heard of stays', async () => {
+  const root = repository('unheard')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8' })
+  const trees = () => git('worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('branch ')).map((line) => line.slice(18)).sort()
+  there = real
+  assert.ok((await createFarWorktree(place(root), { name: 'heard' }, undefined)).ok)
+  // Its connection is cut as the answer is on its way.
+  there = (say) => {
+    const serve = real((message) => ('part' in message ? made.at(-1)!.cut() : say(message)))
+    return serve
+  }
+  made.at(-1)!.cut()
+  await wait()
+  const unheard = async (name: string) => {
+    const answer = await createFarWorktree(place(root), { name }, undefined)
+    assert.ok(!answer.ok && /cut off/.test(answer.error))
+  }
+  await unheard('lost')
+  assert.deepEqual(trees(), ['main', 'worktree-heard', 'worktree-lost'])
+  await takeBackUnclaimed()
+  assert.deepEqual(trees(), ['main', 'worktree-heard'])
+  assert.ok(!existsSync(join(root, '.claude', 'worktrees', 'lost')))
+  assert.ok(!git('branch', '--list', 'worktree-lost').trim())
+  // Not once something was put in it since, nor when it was heard of; and one heard of too late is not said to be there.
+  const heard = join(root, '.claude', 'worktrees', 'heard')
+  let removed = 0
+  const remove = async () => void removed++
+  await awaitClaim('claimed', heard, remove)
+  assert.equal(worktreeCalls['worktrees:claim'](root, 'claimed'), true)
+  await takeBackUnclaimed()
+  await awaitClaim('used', heard, remove)
+  writeFileSync(join(heard, 'mine.txt'), 'mine\n')
+  await takeBackUnclaimed()
+  assert.equal(removed, 0)
+  await awaitClaim('late', heard, remove, 1)
+  for (let n = 0; !removed && n < 500; n++) await wait()
+  assert.equal(removed, 1)
+  assert.equal(worktreeCalls['worktrees:claim'](root, 'late'), false)
+  assert.equal(worktreeCalls['worktrees:claim'](root, 'no such mark'), false)
+})
+
+test('a worktree made there for a conversation that did not come to be in it is taken back, and only that one', async () => {
+  const root = repository('taken back')
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: root, windowsHide: true, encoding: 'utf8' })
+  const all = () => [git('worktree', 'list'), git('for-each-ref')].join()
+  there = real
+  const before = all()
+  const commit = git('rev-parse', 'HEAD').trim()
+  const branch = { name: 'fix-login', was: null }
+  const move = () => moveInFar(place(root), { id: '55555555', bundle: null, commit, changes: null, branch, inside: '' })
+  const made = await move()
+  assert.ok(made.ok, JSON.stringify(made))
+  assert.notEqual(all(), before)
+  assert.equal(await takeBackFar(made.path, { branch, commit }), true)
+  assert.equal(all(), before)
+  assert.equal(await takeBackFar(made.path, { branch, commit }), false, 'it is not known any more')
+  // Another is at its place by now.
+  const again = await move()
+  assert.ok(again.ok)
+  const path = join(root, '.claude', 'worktrees', 'fix-login')
+  git('worktree', 'remove', '--force', path)
+  git('worktree', 'add', '-q', path, 'fix-login')
+  assert.equal(await takeBackFar(again.path, { branch, commit }), false)
+  assert.ok(existsSync(join(path, '.git')))
+})
+
 test('the worktrees of a repository there are read before a session is there', async () => {
   const root = repository('treed')
   const tree = join(dir, 'treed-fix')
@@ -167,22 +234,22 @@ test('a worktree is made there, and only that one is deleted', async () => {
   assert.ok(tree)
 
   writeFileSync(join(at, 'note.txt'), 'mine\n')
-  assert.deepEqual(await farWorktreeState(tree), { changes: ['note.txt'], ignored: [], unmerged: false })
+  assert.deepEqual(await farWorktreeState(tree, []), { changes: ['note.txt'], ignored: [], unmerged: false })
   assert.deepEqual(await farWorktreeLinks(tree), [])
-  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: false, dropBranch: true }), { ok: false, reason: 'changes' })
+  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: false, dropBranch: true }, []), { ok: false, reason: 'changes' })
   assert.ok(existsSync(join(at, 'note.txt')))
 
   // Another one put in its place since is neither looked into nor deleted.
   renameSync(at, join(dir, 'aside'))
   git('worktree', 'prune')
   git('worktree', 'add', '-q', '-f', at, 'my-try')
-  assert.deepEqual(await farWorktreeState(tree), { changes: [], ignored: [], unmerged: null, kept: 'other' })
-  assert.equal((await removeFarWorktree(tree, { discardChanges: true, dropBranch: true })).ok, false)
+  assert.deepEqual(await farWorktreeState(tree, []), { changes: [], ignored: [], unmerged: null, kept: 'other' })
+  assert.equal((await removeFarWorktree(tree, { discardChanges: true, dropBranch: true }, [])).ok, false)
   assert.ok(existsSync(join(at, 'a.txt')))
   // Nor is a branch of that name, once nothing is there.
   git('worktree', 'remove', at)
-  assert.deepEqual(await farWorktreeState(tree), { changes: [], ignored: [], unmerged: null })
-  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: true, dropBranch: true }), { ok: true, branch: 'kept' })
+  assert.deepEqual(await farWorktreeState(tree, []), { changes: [], ignored: [], unmerged: null })
+  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: true, dropBranch: true }, []), { ok: true, branch: 'kept' })
   assert.equal(branches(), 'main,my-try')
   assert.equal(madeFarWorktree(place(root), place(at), 'my-try'), null)
   assert.equal(readFileSync(file, 'utf8'), '[]')
@@ -191,14 +258,44 @@ test('a worktree is made there, and only that one is deleted', async () => {
   const on = await createFarWorktree(place(root), { branch: 'my-try' }, undefined)
   assert.ok(on.ok && on.keepsBranch)
   writeFileSync(join(dir, 'making', '.claude', 'worktrees', 'my-try', 'note.txt'), 'mine\n')
-  assert.deepEqual(await removeFarWorktree(madeFarWorktree(on.root, on.path, on.branch)!, { discardChanges: true, dropBranch: true }), { ok: true, branch: 'kept' })
+  assert.deepEqual(await removeFarWorktree(madeFarWorktree(on.root, on.path, on.branch)!, { discardChanges: true, dropBranch: true }, []), { ok: true, branch: 'kept' })
   assert.equal(existsSync(join(root, '.claude', 'worktrees', 'my-try')), false)
   assert.equal(branches(), 'main,my-try')
   // And one made for the session goes with its branch.
   const own = await createFarWorktree(place(root), { name: 'own' }, undefined)
   assert.ok(own.ok)
-  assert.deepEqual(await removeFarWorktree(madeFarWorktree(own.root, own.path, own.branch)!, { discardChanges: false, dropBranch: true }), { ok: true, branch: 'deleted' })
+  assert.deepEqual(await removeFarWorktree(madeFarWorktree(own.root, own.path, own.branch)!, { discardChanges: false, dropBranch: true }, []), { ok: true, branch: 'deleted' })
   assert.equal(branches(), 'main,my-try')
+})
+
+test('one that another session there works in is kept, by any path, and when that cannot be told', async () => {
+  there = real
+  const root = repository('shared')
+  startFarWorktrees(join(dir, 'shared.json'))
+  const own = await createFarWorktree(place(root), { name: 'both' }, undefined)
+  assert.ok(own.ok)
+  const at = join(root, '.claude', 'worktrees', 'both')
+  const tree = madeFarWorktree(own.root, own.path, own.branch)!
+  const link = join(dir, 'to-shared')
+  symlinkSync(root, link, 'junction')
+  const round = join(dir, 'round')
+  symlinkSync(join(dir, 'round-too'), round, 'junction')
+  symlinkSync(round, join(dir, 'round-too'), 'junction')
+  const beside = place(join(link, '.claude', 'worktrees', 'both', 'src'))
+  mkdirSync(join(at, 'src'))
+  const none = { changes: [], ignored: [], unmerged: null }
+  const all = { discardChanges: true, dropBranch: true }
+  for (const [folder, kept] of [[beside, 'used'], [place(at), 'used'], [place(round), 'unsure']] as const) {
+    assert.deepEqual(await farWorktreeState(tree, [folder]), { ...none, kept }, folder)
+    assert.deepEqual(await removeFarWorktree(tree, all, [folder]), { ok: false, reason: 'used' }, folder)
+    assert.deepEqual(await checkFarArchived(tree, [folder]), { reason: 'other' }, folder)
+    assert.ok(existsSync(join(at, 'a.txt')))
+  }
+  // Not one elsewhere in the repository, one that is gone, or one of another machine or this one.
+  const elsewhere = [place(root), place(link), place(join(dir, 'nowhere')), beside.replace('box', 'other'), at]
+  assert.equal((await farWorktreeState(tree, elsewhere)).kept, undefined)
+  assert.deepEqual(await removeFarWorktree(tree, all, elsewhere), { ok: true, branch: 'deleted' })
+  assert.equal(existsSync(at), false)
 })
 
 test('one taken away there is found gone and made again where it was, known by a new mark', async () => {
@@ -228,7 +325,7 @@ test('one taken away there is found gone and made again where it was, known by a
   assert.equal((await missingFarFolders([own.path])).length, 0)
   const after = madeFarWorktree(own.root, own.path, own.branch)!
   assert.notEqual(after.mark, before.mark)
-  assert.equal((await farWorktreeState(after)).kept, undefined)
+  assert.equal((await farWorktreeState(after, [])).kept, undefined)
   // One that was there before its session is not taken for one the app made.
   git('worktree', 'add', '-q', '-b', 'theirs', join(dir, 'theirs'))
   git('worktree', 'remove', join(dir, 'theirs'))
@@ -320,7 +417,7 @@ test('one is made on a pull request there, at the commit it was seen at, and its
   assert.equal(execFileSync('git', ['rev-parse', 'HEAD'], { cwd: at, encoding: 'utf8', windowsHide: true }).trim(), head)
   const tree = madeFarWorktree(made.root, made.path, made.branch)
   assert.ok(tree)
-  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: false, dropBranch: true }), { ok: true, branch: 'kept' })
+  assert.deepEqual(await removeFarWorktree(tree, { discardChanges: false, dropBranch: true }, []), { ok: true, branch: 'kept' })
   assert.ok(git('branch', '--list', 'pr-8').includes('pr-8'))
 })
 
@@ -456,6 +553,16 @@ test('a long answer comes whole, and a short one asked for after it goes between
   assert.ok(a.ok && a.value === long)
   assert.deepEqual(b, { ok: true, value: 'short' })
   assert.deepEqual(order, ['short', 'long'])
+})
+
+test('a piece of a file is no longer than a piece, however it is cut up', async () => {
+  const root = repository('pieces')
+  setFarFolders([place(root)], [])
+  there = (say) => (request) => {
+    if ('n' in request) for (let i = 0; i < 4; i++) say({ n: request.n, part: 'x'.repeat(100_000) })
+  }
+  farFoldersReached(box)
+  assert.deepEqual(await askFar(place(root), 'files:piece'), { ok: false, why: 'apart' })
 })
 
 test('a folder that is watched tells of its changes, by its place', async () => {

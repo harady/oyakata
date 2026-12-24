@@ -22,7 +22,7 @@ async function setup(answers: Record<string, No>, over: Record<string, Record<st
   writeFileSync(join(dir, 'scheduled-tasks.json'), JSON.stringify({ tasks: ids.map(task), runs: {}, checkedAt: Object.fromEntries(ids.map((id) => [id, due - 1000])), waiting: {}, ...more }))
   const asked: string[] = []
   const started: string[] = []
-  startScheduledTasks(dir, async (t) => (started.push(t.id), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, async (t) => (asked.push(t.id), answers[t.id]!))
+  startScheduledTasks(dir, async (t) => (started.push(t.id), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, async (t) => (asked.push(t.id), answers[t.id]!))
   await settled()
   return { asked, started, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
 }

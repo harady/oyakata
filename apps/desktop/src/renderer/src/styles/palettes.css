@@ -94,6 +94,7 @@
 .s-pr .pr-review-approved { color: var(--done); }
 .s-pr .pr-review-changes { color: var(--ask); }
 .s-pr .pr-auto-merge { width: 10px; height: 10px; }
+.s-pr .pr-auto-fix { width: 11px; height: 11px; }
 /* Renaming a session in place, as a workbench is renamed. */
 .session-edit { width: 100%; }
 /* Archived sessions, folded at the end of the list. */

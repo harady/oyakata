@@ -531,7 +531,7 @@ try {
   check('what is shown stays', ((await page.locator('.pane .tab.on').first().textContent().catch(() => '')) ?? '') === consoleTabBefore)
   check('opening it again says it is open already', (await command('open', 'opened-by-command.txt')).message.startsWith('Already open'))
   const missing = await command('open', 'nothing-here.txt')
-  check('a file that is not there is refused', missing.ok === false && /not a file that is there/.test(missing.message), JSON.stringify(missing))
+  check('a file that is not there is refused', missing.ok === false && /not a file or folder that is there/.test(missing.message), JSON.stringify(missing))
 
   // What a session is doing now, as it says: a mark on its row, the words in the row's tooltip and the list.
   // The file's tab above changed the pane, so the shell's screen may still be redrawn at its new size;

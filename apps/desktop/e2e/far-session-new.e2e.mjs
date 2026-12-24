@@ -3,7 +3,7 @@
 // not trusted is asked about before anything runs in it; and the agent there is always told its
 // permission mode. Hidden like layout.e2e.mjs.
 //
-// On Linux the other machine is this one, with another home folder, behind a stand-in for `ssh` (as
+// On Linux and macOS the other machine is this one, with another home folder, behind a stand-in for `ssh` (as
 // for far-folder.e2e.mjs). On Windows it needs the name of a Windows machine with an SSH server:
 //
 //   pnpm build && pnpm e2e far-session-new
@@ -18,10 +18,11 @@ import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
-const linux = process.platform === 'linux'
+/** Linux or macOS: the other machine is this one. */
+const linux = process.platform !== 'win32'
 const windowsHost = process.platform === 'win32' ? process.argv[2] : undefined
 if (!linux && !windowsHost) {
-  console.log('skipped: it needs Linux, or a Windows machine that has an SSH server')
+  console.log('skipped: it needs Linux, macOS, or a Windows machine that has an SSH server')
   process.exit(0)
 }
 
@@ -64,7 +65,9 @@ if (linux) {
   homeThere = join(root, 'there')
   for (const folder of [join(homeThere, 'bin'), join(homeThere, 'api')]) mkdirSync(folder, { recursive: true })
   writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box other-box\n  User me\n')
-  writeFileSync(join(homeThere, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
+  // The app's own, on a Mac (see far-folder.e2e.mjs).
+  for (const file of ['.bash_profile', '.zprofile']) writeFileSync(join(home, file), `PATH='${bin}':$PATH\n`)
+  for (const file of ['.bashrc', '.zshrc']) writeFileSync(join(homeThere, file), 'PATH=$HOME/bin:$PATH\n')
   writeFileSync(join(homeThere, '.bash_profile'), '. ~/.bashrc\n')
   writeFileSync(join(homeThere, 'cli.js'), agent)
   writeFileSync(join(homeThere, 'bin', 'claude'), `#!/bin/sh\nexec '${process.execPath}' '${homeThere}/cli.js' "$@"\n`, { mode: 0o755 })
@@ -143,10 +146,12 @@ try {
   await page.locator('.pane .xterm').first().waitFor({ timeout: 40_000 })
   const screen = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
   let url = ''
-  // A shell that is still starting may lose what is typed: it is typed again.
+  // A shell that is still starting may lose what is typed: it is typed again, from an empty line.
+  // With only the start of it lost, a quote is left open and the shell waits for the rest.
   for (let round = 0; round < 6 && !url; round++) {
     await page.waitForTimeout(1500)
     await page.locator('.pane .xterm').first().click()
+    if (round) await page.keyboard.press('Control+c')
     await page.keyboard.type(linux ? 'echo "URL=$OYAKATA_CLI_URL=END"' : 'Write-Output ("URL=" + $env:OYAKATA_CLI_URL + "=END")')
     await page.keyboard.press('Enter')
     await until(async () => (url = /URL=(http\S+?)=END/.exec(await screen())?.[1] ?? ''), 10_000)

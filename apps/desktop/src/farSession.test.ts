@@ -6,10 +6,11 @@ import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { PassThrough, Readable } from 'node:stream'
 import { test } from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { loadAsBuilt } from './mainImports.ts'
-import { COPIES_FILE, FAR_FOLDERS_MAX } from './shared/farJobs.ts'
+import { COPIES_FILE, FAR_ANSWER, FAR_FOLDERS_MAX, type FarEnvironments } from './shared/farJobs.ts'
 
 loadAsBuilt()
 const { farAgents, farEnv, farFolders, farProgram, farProgramProblem, keepFarFilesOf, putFarFile, putFarFiles, sessionEnvOf, tidyFar } = await import('./main/farSession.ts')
@@ -36,7 +37,7 @@ test('startup files that never end are given up, and the plain environment taken
   const home = mkdtempSync(join(tmpdir(), 'oyakata-far-home-'))
   try {
     for (const name of ['.bash_profile', '.zprofile', '.profile']) writeFileSync(join(home, name), 'sleep 300\n')
-    const { env } = await farEnv(here({ PATH: process.env.PATH, HOME: home, NOTE: 'plain' }), { helper, data: join(home, 'data') }, 1000)
+    const { env } = await farEnv(here({ PATH: process.env.PATH, HOME: home, NOTE: 'plain' }), { helper, data: join(home, 'data') }, null, 1000)
     assert.equal(env.NOTE, 'plain')
     assert.equal(env.HOME, home)
   } finally {
@@ -44,10 +45,29 @@ test('startup files that never end are given up, and the plain environment taken
   }
 })
 
+test('asked again, a shell that does not say in time leaves what it said before, on the same machine only', async () => {
+  const says = (said: FarEnvironments): StartFar => () => ({
+    input: new PassThrough().resume(),
+    output: Readable.from([`${FAR_ANSWER}${JSON.stringify(said)}\n`]),
+    errors: Readable.from([]),
+    ended: new Promise((done) => setTimeout(() => done({ code: 0 }), 20)),
+    stop: () => {},
+  })
+  const far = { helper: ['.oyakata/host/node', 'far.js'], data: 'data' }
+  const plain = { PATH: '/usr/bin' }
+  const before = { env: { PATH: '/usr/bin', NOTE: 'before' }, word: 'one' }
+  assert.equal((await farEnv(says({ plain, shell: { ...plain, NOTE: 'now' }, word: 'one' }), far, before)).env.NOTE, 'now')
+  assert.equal((await farEnv(says({ plain, shell: null, word: 'one' }), far, before)).env.NOTE, 'before')
+  for (const word of ['two', null]) assert.equal((await farEnv(says({ plain, shell: null, word }), far, before)).env.NOTE, undefined)
+  // Windows has no such shell: what it says is all there is.
+  const windows = { helper: ['.oyakata\\host\\node.exe', 'far.js'], data: 'data' }
+  assert.equal((await farEnv(says({ plain: { ...plain, NOTE: 'now' }, shell: null, word: 'one' }), windows, before)).env.NOTE, 'now')
+})
+
 test('a machine says a word of its own, the same each time, and one set up anew another', { timeout: 120_000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'oyakata-far-word-'))
   const data = join(home, '.oyakata', 'data', 'one')
-  const word = async (folder = data): Promise<string | null> => (await farEnv(here(), { helper, data: folder }, 1000)).word
+  const word = async (folder = data): Promise<string | null> => (await farEnv(here(), { helper, data: folder }, null, 1000)).word
   try {
     const first = await word()
     assert.match(first ?? '', /^[0-9a-f-]{36}$/)
@@ -225,6 +245,11 @@ test('a file given to an agent there is sent whole, under a name of its own', { 
     await assert.rejects(putFarFile(here(), far, 'two', { path, name: 'cut.bin', bytes: bytes.length + 1 }), /did not come whole/)
     for (const folder of readdirSync(join(data, 'sessions', 'two'))) assert.deepEqual(readdirSync(join(data, 'sessions', 'two', folder)), [])
     await assert.rejects(putFarFile(here(), far, '../out', { path, name: 'a', bytes: 1 }), /Not a file's name/)
+    // An answer that names another place is not taken.
+    const answers = (answer: unknown): StartFar => () => here()([process.execPath, '-e', `process.stdin.resume().on('end', () => console.log(${JSON.stringify(FAR_ANSWER + JSON.stringify(answer))}))`])
+    for (const answer of [path, `${data}/sessions/one/given.bin`, { path }, null]) {
+      await assert.rejects(putFarFile(answers(answer), far, 'one', { path, name: 'given.bin', bytes: bytes.length }), /not put where/)
+    }
     await keepFarFilesOf(here(), far, ['two'])
     assert.equal(existsSync(first), false)
   } finally {

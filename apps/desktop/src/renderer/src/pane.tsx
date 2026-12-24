@@ -43,6 +43,7 @@ import {
   type SetupStep,
   type VendorAccount,
   isHere,
+  handOffTargets,
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import { FolderTrustQuestion, trustWords } from './folderTrustPath'
@@ -63,17 +64,20 @@ import { worktreeProblem } from './ownWords'
 import { ConversationGoneBar, useConversationGone } from './conversationGone'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
-import { handOffTargets } from './handoff'
+import { LimitHandOff, useHandOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
 import { ImageFileTab, isPictureFile } from './imageFile'
 import { FileEditor, type FileReference } from './fileEditor'
+import type { DocumentNotes } from './documentNotes'
 import { ScheduledPage } from './scheduled'
+import { statusWithCard, useScheduleHereAsks } from './scheduleHereCard'
 import { ItemsPage } from './itemsPage'
 import type { PullRequestsPageProps } from './itemsPullRequests'
 import { matchAppShortcut } from './shortcutChoices'
 import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
+import { WaitingTaskBar } from './waitingTaskBar'
 import { AttentionBadge, ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt, JustTrusted } from './newSession'
 import { showsChat } from './appHelpers'
@@ -117,10 +121,14 @@ type PaneProps = {
   accountsFor: (vendor: VendorId) => readonly VendorAccount[]
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
   onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
+  /** Starts it as a chat, and one for each of `others` with the same message, each in a new worktree. */
+  onDraftStartTogether: (session: Session, others: readonly VendorId[], message: string, attachments: DraftWorktreeAttempt['attachments'], choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
   onDraftSetup: (session: Session, step: SetupStep) => void
+  /** Opens the settings where that agent's command is set. */
+  onAgentSettings: (vendor: VendorId) => void
   /** Opens a terminal of that title with a command typed, not entered, beside a draft. */
   onDraftTerminal: (session: Session, title: string, line: string) => void
   /** Whether a session's folder is not there (its worktree taken away, a folder moved, a drive not connected). */
@@ -130,7 +138,7 @@ type PaneProps = {
   /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
   onMakeWorktreeAgain: (session: Session) => Promise<string | null>
   /** Asks for the folder a session's folder became, moves the session there and starts it. */
-  onMoveFolder: (session: Session) => void
+  onMoveFolder: (session: Session) => Promise<string | null>
   statusOf: (sessionId: string) => SessionStatus
   focusedId: string
   drag: DragSource | null
@@ -162,7 +170,7 @@ type PaneProps = {
   onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
-  onHandOff: (session: Session, vendor: VendorId) => void
+  onHandOff: (session: Session, vendor: VendorId) => Promise<void>
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
@@ -197,6 +205,7 @@ type PaneProps = {
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => FileReference | undefined
+  notesOnFile: (path: string) => DocumentNotes | undefined
   /** Quotes text selected in a terminal in the chat last used here; none where there is no chat. */
   quoteTerminal?: (text: string) => void
   /** The pages of the app's browser, by ID (see browser.tsx). */
@@ -212,7 +221,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onAgentSettings' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
@@ -252,6 +261,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           jumpArrival={props.jumpArrival}
           folderOfFile={props.folderOfFile}
           referenceFile={props.referenceFile}
+          notesOnFile={props.notesOnFile}
           quoteTerminal={props.quoteTerminal}
           tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
           statusOf={props.statusOf}
@@ -374,7 +384,9 @@ function dropSideAt(e: ReactDragEvent<HTMLElement>, allowEdges: boolean): DropSi
  * what happened, choosing the folder it became, and removing it. It starts again by itself
  * when the folder comes back.
  */
-function FolderGone(props: { session: Session; onChoose: () => void; onRemove: () => void }) {
+/** `onChoose` says why the folder chosen was not taken, or null. */
+function FolderGone(props: { session: Session; onChoose: () => Promise<string | null>; onRemove: () => void }) {
+  const [problem, setProblem] = useState<string | null>(null)
   const resumes = Boolean(props.session.vendorSessionId) && !props.session.clearedAt
   return (
     <div className="pane-gone" role="status">
@@ -383,13 +395,14 @@ function FolderGone(props: { session: Session; onChoose: () => void; onRemove: (
       <p>{t('It starts by itself when the folder is back. If it moved, choose where it is now.')}</p>
       {resumes && <p>{t("Its conversation then goes on from where it was. If the agent cannot find it there, it stops; New conversation in this session, in the tab’s right-click menu, starts a new one.")}</p>}
       <div className="pane-gone-actions">
-        <button className="mini" onClick={props.onChoose}>
+        <button className="mini" onClick={() => void props.onChoose().then(setProblem)}>
           {t('Choose the folder…')}
         </button>
         <button className="mini" onClick={props.onRemove}>
           {t('Remove the session')}
         </button>
       </div>
+      {problem && <p role="alert">{problem}</p>}
     </div>
   )
 }
@@ -503,7 +516,7 @@ export function Pane(props: {
   onSetupAllow: (sessionId: string) => void
   onQuickCommands: (sessionId: string, at: { x: number; y: number }) => void
   onContinueIn: (session: Session, form: ContinueIn) => void
-  onHandOff: (session: Session, vendor: VendorId) => void
+  onHandOff: (session: Session, vendor: VendorId) => Promise<void>
   commandFor: (vendor: VendorId) => string
   /** Whether an agent is in the new session list (see the settings). */
   shownFor: (vendor: VendorId) => boolean
@@ -519,7 +532,7 @@ export function Pane(props: {
   onRemove: (session: Session) => void
   /** A session's worktree taken away outside the app, made again where it was: why it could not be, or null. */
   onMakeWorktreeAgain: (session: Session) => Promise<string | null>
-  onMoveFolder: (session: Session) => void
+  onMoveFolder: (session: Session) => Promise<string | null>
   /** Every tab's ID in order: sessions and files (see isFileTab). */
   tabIds: string[]
   pinnedTabs: string[]
@@ -549,6 +562,7 @@ export function Pane(props: {
   jumpArrival: { id: string; count: number } | null
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => FileReference | undefined
+  notesOnFile: (path: string) => DocumentNotes | undefined
   quoteTerminal?: (text: string) => void
 }) {
   // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
@@ -570,12 +584,15 @@ export function Pane(props: {
   const [fileTools, setFileTools] = useState<HTMLDivElement | null>(null)
   const closeTabMenu = useCallback(() => setTabMenu(null), [])
   const menuSession = tabMenu ? props.tabs.find((tab) => tab.id === tabMenu.sessionId) : undefined
+  // Another machine is not asked for a menu: what the limit's band found there is used.
+  const handOffTo = useHandOffTargets(menuSession ?? null, props.commandFor, false)
   const menuIndex = menuSession ? props.tabIds.indexOf(menuSession.id) : -1
   const auxiliaryTab = paneMenu?.tab
   const auxiliaryIndex = auxiliaryTab ? props.tabIds.indexOf(auxiliaryTab) : -1
   const auxiliaryPage = auxiliaryTab && isWebTab(auxiliaryTab) ? props.pagesById.get(webTabPage(auxiliaryTab)) : undefined
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
+  const scheduleAsks = useScheduleHereAsks()
   const titlePrefixes = sharedTitlePrefixes(props.tabs.filter(tab => !tab.draft).map(tab => tab.title))
   // The tab shown: a session's, a file's, or a page's.
   const shownFile = props.shownFile
@@ -851,7 +868,7 @@ export function Pane(props: {
     if (isWebTab(id)) return webTab(id, i)
     const tab = tabById.get(id)
     if (!tab) return null
-    const st = props.statusOf(tab.id)
+    const st = statusWithCard(scheduleAsks, tab.id, props.statusOf(tab.id))
     const on = tab.id === shownTab
     const renameFromTitle = on && !tab.draft && tab.vendor === 'claude' && showsChat(tab)
     const prefix = !tab.draft && titlePrefixes.get(tab.title)
@@ -1022,8 +1039,8 @@ export function Pane(props: {
           onNewConversation={!menuSession.draft && menuSession.vendorSessionId && canResume(menuSession.vendor) && ['running', 'waiting', 'exited'].includes(props.statusOf(menuSession.id)) ? () => {
             if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: menuSession.title }))) props.onStartFresh(menuSession)
           } : undefined}
-          handOffTargets={canHandOffNow(menuSession) ? handOffTargets(menuSession.vendor) : undefined}
-          onHandOff={(vendor) => props.onHandOff(menuSession, vendor)}
+          handOffTargets={canHandOffNow(menuSession) ? handOffTargets(menuSession.vendor).filter((v) => !handOffTo || handOffTo.includes(v.id)) : undefined}
+          onHandOff={(vendor) => void props.onHandOff(menuSession, vendor)}
           onClose={closeTabMenu}
         />
       )}
@@ -1047,6 +1064,7 @@ export function Pane(props: {
               path={fileTabPath(shownFile)}
               folder={props.folderOfFile(fileTabPath(shownFile))}
               onReference={props.referenceFile(fileTabPath(shownFile))}
+              notes={props.notesOnFile(fileTabPath(shownFile))}
               onEdited={() => props.onKeepFile(shownFile)}
             />
           ) : shownPage && props.pagesById.get(webTabPage(shownPage))?.computer ? (
@@ -1119,8 +1137,10 @@ export function Pane(props: {
               accounts={props.draft.accountsFor(session.vendor)}
               onPickAccount={(account) => props.draft.onDraftAccount(session, account)}
               onStart={(message, view, attachments, useWorktree, choice, trusted) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice, trusted)}
+              onStartTogether={(others, message, attachments, choice, trusted) => props.draft.onDraftStartTogether(session, others, message, attachments, choice, trusted)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
               onSetup={(step) => props.draft.onDraftSetup(session, step)}
+              onAgentSettings={() => props.draft.onAgentSettings(session.vendor)}
               onTerminal={(title, line) => props.draft.onDraftTerminal(session, title, line)}
             />
           )}
@@ -1149,13 +1169,22 @@ export function Pane(props: {
               onDismiss={() => props.onSetupSkip(session.id)}
             />
           )}
+          {!isDraft && !gone && <WaitingTaskBar key={`task:${session.id}`} sessionId={session.id} />}
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}
           {!isDraft && !gone && session.vendor === 'claude' && (
             <LoginEndingBar key={`login-ending:${session.id}`} session={session} command={props.commandFor('claude')} onSignIn={() => props.onSignIn(session)} />
           )}
-          {!isDraft && !gone && <UsageLimitBar key={`limit:${session.id}`} session={session} />}
+          {!isDraft && !gone && (
+            <UsageLimitBar
+              key={`limit:${session.id}`}
+              session={session}
+              hasSession={props.scheduled.hasSession}
+              onOpenSession={props.scheduled.onOpenSession}
+              handOff={canHandOffNow(session) && <LimitHandOff session={session} commandFor={props.commandFor} onHandOff={(vendor) => props.onHandOff(session, vendor)} />}
+            />
+          )}
           {/* The terminal stays attached while the chat is shown: it is the same running agent. */}
           {!gone && (!isDraft || chat) && (
             <div
@@ -1216,6 +1245,7 @@ export function Pane(props: {
                 agentMissing={agent.missing}
                 conversationGone={conversationGone}
                 onContinueInCopy={() => props.onContinueInCopy(session)}
+                onChangeLocation={() => props.onContinueIn(session, 'change-worktree')}
                 commandPreviews={props.commandPreviews}
                 searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}

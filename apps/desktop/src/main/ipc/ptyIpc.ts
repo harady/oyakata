@@ -1,16 +1,18 @@
 import type { IpcMain } from 'electron'
 import { chatKind } from '../sessionKind'
 import { appWindows, ptys, terminalSizes, terminalWindows, viewers, windowOf } from '../mainContext'
+import { notePersonKeys } from '../personStopped'
 
 /** What the terminals' ipc needs of index.ts: stopping a session, and letting a hidden worktree's terminals sleep. */
 export interface PtyIpcDeps {
   hiddenWindow: boolean
   killSession: (sessionId: string, again: boolean) => void
   stopSession: (sessionId: string, again: boolean) => Promise<boolean>
+  endSession: (sessionId: string) => Promise<boolean>
   sleepHiddenWorktree: (sessionId: string, path: string) => string[]
 }
 
-export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, stopSession, sleepHiddenWorktree }: PtyIpcDeps): void {
+export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, stopSession, endSession, sleepHiddenWorktree }: PtyIpcDeps): void {
   ipcMain.on('pty:release-view', (e, sessionId: unknown) => {
     if (typeof sessionId !== 'string') return
     const pages = viewers.get(sessionId)
@@ -29,7 +31,9 @@ export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, st
   })
   ipcMain.on('pty:write', (_e, sessionId: string, data: string) => {
     // A stream-mode session takes lines only from the app itself, never keys from the page.
-    if (chatKind(sessionId) === null) ptys.get(sessionId)?.write(data)
+    if (chatKind(sessionId) !== null) return
+    if (typeof data === 'string') notePersonKeys(sessionId, data)
+    ptys.get(sessionId)?.write(data)
   })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).
@@ -62,4 +66,5 @@ export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, st
   ipcMain.on('pty:kill', (_e, sessionId: string, again?: unknown) => killSession(sessionId, again === true))
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
   ipcMain.handle('pty:stop', (_e, sessionId: string, again?: unknown) => stopSession(sessionId, again === true))
+  ipcMain.handle('pty:end', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? endSession(sessionId) : false))
 }

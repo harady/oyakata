@@ -37,9 +37,10 @@ import {
   type Session,
   type SessionStatus,
 } from '@oyakata/core'
-import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type CodexSideReply } from '../../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type CodexSideReply, type RefusedFolder } from '../../shared/api'
 import * as approvals from './approvals'
 import { ApiKeyNote } from './apiKeyNote'
+import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
 import { BrowserAccessCard } from './browserAccessCard'
@@ -61,7 +62,7 @@ import { useHalfPane } from './halfPane'
 import { FolderTrustPath, FolderTrustQuestion, trustWords } from './folderTrustPath'
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
-import { startProblem } from './ownWords'
+import { whyNotStarted } from './ownWords'
 import { noteAddedFolder } from './addedFolders'
 import { ADD_FOLDER_EVENT, type AddFolderRequest } from './paneLocation'
 import { dropPromptSuggestion, usePromptSuggestion } from './promptSuggestions'
@@ -134,6 +135,8 @@ export function Composer(props: {
   conversationGone?: boolean
   /** Goes on in a copy of the conversation, which another program has open. */
   onContinueInCopy?: () => void
+  /** Set when the agent of the machine it was moved to gave no answer yet: opens the choice of where the chat works. */
+  onMoveBack?: () => void
   session: Session
   status: SessionStatus
   sent: readonly SentMessage[]
@@ -158,6 +161,8 @@ export function Composer(props: {
   onRemoveAttachment: (id: number) => void
   onDiscardAttachments: (files: readonly PendingAttachment[]) => void
   attachmentsError: boolean
+  /** A folder was left out, as the session is on another machine. */
+  refusedFolder?: RefusedFolder
   /** On a phone: why a photo was left out (see chat.tsx), when one was. */
   photoNote?: string
   /** On a phone: a photo or file could not be sent to the computer. */
@@ -212,6 +217,7 @@ export function Composer(props: {
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
   const justAnswered = approvals.useJustAnswered(session.id)
   const secretRequest = useSecretRequest(session.id)
+  const scheduleAsk = useScheduleHereAsk(session.id)
   const browserAccess = useBrowserAccess(session.id)
   const plan = approval?.plan === undefined ? props.plan : undefined
   const checklist = props.todos ?? []
@@ -567,7 +573,7 @@ export function Composer(props: {
     if (!sendQueued || props.attachmentsLoading || queueing) return
     setSendQueued(false)
     // One of its files is not there after all, as the note over the box says: the person sends it without, or not.
-    if (props.attachmentsError || props.attachmentsTooLarge || props.photoLost) return
+    if (props.attachmentsError || props.attachmentsTooLarge || props.refusedFolder || props.photoLost) return
     void submit(submittedChord.current)
   })
   // Whether the message waiting for its files was sent with Ctrl+Enter.
@@ -974,6 +980,7 @@ export function Composer(props: {
     <div className="composer" onFocusCapture={(e) => { keyboardInCard.current = !!(e.target as HTMLElement).closest('.approval, .question-card') }}>
       {secretRequest && <SecretCard key={secretRequest.id} request={secretRequest} label={label} />}
       {browserAccess && <BrowserAccessCard key={browserAccess.id} request={browserAccess} label={label} />}
+      {scheduleAsk && <ScheduleHereCard key={scheduleAsk.id} ask={scheduleAsk} />}
       {approval?.questions?.length ? (
         <QuestionCard
           key={approval.id}
@@ -1016,6 +1023,12 @@ export function Composer(props: {
             )}
           </div>
         )
+      )}
+      {props.onMoveBack && !working && (
+        <div className="composer-note ask" role="status">
+          <span>{t('{agent} there has not answered yet. Choose another model, or move the chat back to this computer.', { agent: label })}</span>
+          <button type="button" className="mini" onClick={props.onMoveBack}>{t('Change working location…')}</button>
+        </div>
       )}
       {typeof selector === 'object' ? (
         <TerminalModelChoice
@@ -1066,7 +1079,7 @@ export function Composer(props: {
                 : '{agent} is not running', { agent: label })}
           </span>
           {openElsewhere && props.onContinueInCopy && <button type="button" className="primary" onClick={props.onContinueInCopy}>{t('Continue in a copy')}</button>}
-          {stoppedError && !openElsewhere && <pre className="composer-error">{startProblem(stoppedError, t)}</pre>}
+          {stoppedError && !openElsewhere && <pre className="composer-error">{whyNotStarted(stoppedError, t)}</pre>}
         </div>
       )}
       {startsIt && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
@@ -1106,7 +1119,7 @@ export function Composer(props: {
           {props.sent.map((m) => (
             <li key={m.id} className={`chat-sent-card${m.lost ? ' lost' : ''}`}>
               <span className="chat-sent-state" title={!m.lost && intoTurn && (status === 'working' || status === 'needs-approval') ? t('Handed to {agent}. It reads this when its current step ends.', { agent: vendorProgram(session.vendor) }) : undefined}>
-                {m.lost ? t('Not delivered?') : status === 'working' || status === 'needs-approval' ? t('Waiting to be read') : t('Sending…')}
+                {m.lost ? t('Not delivered?') : status === 'working' || status === 'needs-approval' ? t('Waiting to be read') : m.unsure ? t('Not known yet whether it arrived') : t('Sending…')}
               </span>
               <span className="chat-sent-text">{[m.files ? t('{count} attached', { count: m.files }) : '', m.text].filter(Boolean).join(' · ')}</span>
               {m.lost && (
@@ -1141,6 +1154,7 @@ export function Composer(props: {
       {codex && <CodexFollowUpList sessionId={session.id} entries={followUps} working={working} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       {props.attachmentsTooLarge && <div className="composer-note ask" role="status">{t('A pasted file over {size} MB cannot be attached. Save it as a file and attach that.', { size: DRAFT_ATTACHMENT_MAX_BYTES / 1024 / 1024 })}</div>}
+      {props.refusedFolder && <div className="composer-note ask" role="status">{t('{file} is a folder. Only files can be sent to {machine}.', { file: props.refusedFolder.name, machine: props.refusedFolder.machine })}</div>}
       {props.photoNote && <div className="composer-note ask" role="status">{t(props.photoNote)}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
@@ -1232,7 +1246,7 @@ export function Composer(props: {
           </div>
         )}
         <AttachmentList attachments={attachments} onRemove={props.onRemoveAttachment} warning={pictureWarning}
-          onOpen={chatTerminal().remote ? undefined : (a) => openFile(a.path, chatAt.folder, chatAt.origin)} />
+          onOpen={chatTerminal().remote ? undefined : (a) => (a.folder ? window.oyakata.openFile(a.path) : openFile(a.path, chatAt.folder, chatAt.origin))} />
         {noImages && attachments.some((a) => a.image) && (
           <div className="composer-note ask" role="status">{t('{agent} does not take images. It gets their file paths instead.', { agent: label })}</div>
         )}

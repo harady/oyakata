@@ -14,9 +14,13 @@ import { psString } from './farWindows'
  * machine's list of users), goes to the folder, and starts that shell as a login one: its profile
  * sets the rest (PATH, the version managers' setups). `$1` is the folder; `$2`, when not empty, a
  * command for that shell to run (an agent), in place of a shell to type in.
+ *
+ * macOS has no `getent`: its `id -P` gives the same line, with three more parts before the home. Its
+ * Terminal starts a shell with a language of the kind it always has, which `C.UTF-8` is not.
  */
 export const LOGIN_SHELL = [
-  'entry=$(getent passwd "$(id -u)" 2>/dev/null)',
+  'if [ "$(uname)" = Darwin ]; then entry=$(id -P | cut -d: -f1-5,9-10); export LANG=en_US.UTF-8',
+  'else entry=$(getent passwd "$(id -u)" 2>/dev/null); fi',
   'HOME=$(printf %s "$entry" | cut -d: -f6)',
   'SHELL=$(printf %s "$entry" | cut -d: -f7)',
   '[ -d "$HOME" ] || HOME=/',
@@ -35,7 +39,7 @@ export interface MachineSetup {
   env: Record<string, string>
 }
 
-/** Where the programs it needs before the profile has run are, on any Linux. */
+/** Where the programs it needs before the profile has run are, on any Linux and on macOS. */
 const PLAIN_PATH = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 
 /** A place's machine and its path there; null for a folder of this computer, or one not named well. */

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   JsonLineSplitter,
+  claudeBackgroundTaskLine,
   claudeDenyLine,
   claudeInitializeLine,
   claudeInterruptLine,
@@ -29,7 +30,7 @@ import {
   permissionReply,
   planLaunch,
   type AppState,
-  claudeContextPercent,
+  contextShown,
   claudeContextUsageLine,
   compactsBeforeMail,
   claudeStreamLiveChange,
@@ -272,11 +273,11 @@ test('what a terminal’s status line would say comes from the stream: the model
   assert.deepEqual(payloads, [
     { model: { id: 'claude-haiku-5-5' } },
     { model: { id: 'claude-haiku-5-5' } },
-    { model: { id: 'claude-haiku-5-5' }, context_window: { context_window_size: 1000000, current_usage: { input_tokens: 39033 } } },
+    { model: { id: 'claude-haiku-5-5' }, context_window: { context_window_size: 1000000, auto_compact_window: 1000000, current_usage: { input_tokens: 39033 } } },
     { rate_limits: { seven_day: { used_percentage: 38, resets_at: 1796436000 } } },
   ])
   // Read as the status line's would be.
-  assert.deepEqual(parseClaudeStatusLineInfo(payloads[2])?.context, { used: 39033, size: 1000000, percent: 4 })
+  assert.deepEqual(parseClaudeStatusLineInfo(payloads[2])?.context, { used: 39033, size: 1000000, percent: 4, limit: 1000000 })
   assert.deepEqual(parseClaudeStatusLineUsage(payloads[3], 0)?.windows, [{ label: 'Week', usedPercent: 38, resetsAt: 1796436000000 }])
 })
 
@@ -284,7 +285,7 @@ test('the ring uses the reported full window even when the model names a larger 
   const answer = one('{"type":"control_response","response":{"subtype":"success","request_id":"context-1","response":{"totalTokens":24261,"maxTokens":400000,"rawMaxTokens":400000,"percentage":6}}}')
   assert.deepEqual(answer, { kind: 'control-response', requestId: 'context-1', ok: true, fullWindow: 400000, autoCompactWindow: 400000 })
   const told = claudeStreamStatusLine({ model: 'm', usedTokens: 100000, contextWindow: 1000000 }, answer)
-  assert.deepEqual(parseClaudeStatusLineInfo(told.payload)?.context, { used: 100000, size: 400000, percent: 25 })
+  assert.deepEqual(parseClaudeStatusLineInfo(told.payload)?.context, { used: 100000, size: 400000, percent: 25, limit: 400000 })
   const later = claudeStreamStatusLine(told.status, { kind: 'turn-end', contextWindow: 1000000, subtype: 'success', isError: false, interrupted: false })
   assert.equal(parseClaudeStatusLineInfo(later.payload)?.context?.size, 400000)
   const changed = claudeStreamStatusLine(later.status, { kind: 'context', model: 'other', usedTokens: 100000 })
@@ -302,7 +303,7 @@ for (const limit of ['maxTokens', 'rawMaxTokens']) {
     const { payload, status } = claudeStreamStatusLine({ usedTokens: 50000, contextWindow: 1000000 }, answer)
     const context = parseClaudeStatusLineInfo(payload)?.context
     assert.ok(context)
-    assert.equal(claudeContextPercent(context), 25)
+    assert.equal(contextShown(context).percent, 25)
     assert.equal(answer.kind === 'control-response' && answer.breakdown?.percent, 25)
     assert.equal(context.percent, 5)
     assert.equal(compactsBeforeMail('claude', context), false)
@@ -315,7 +316,18 @@ for (const limit of ['maxTokens', 'rawMaxTokens']) {
   })
 }
 
-test('context categories use the full window, keep deferred counts separate and ignore empty rows', () => {
+test('a chat with a terminal and one without show the same context, menu included', () => {
+  const answer = one(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'ctx', response: { totalTokens: 97700, rawMaxTokens: 1000000, maxTokens: 400000, categories: [{ name: 'Messages', tokens: 97700 }] } } }))
+  const without = parseClaudeStatusLineInfo(claudeStreamStatusLine({ usedTokens: 97700, contextWindow: 1000000 }, answer).payload)?.context
+  const withOne = parseClaudeStatusLineInfo({ context_window: { context_window_size: 1000000, used_percentage: 24, current_usage: { input_tokens: 97700 } } })?.context
+  assert.ok(without && withOne)
+  assert.deepEqual(contextShown(without), { used: 97700, size: 400000, percent: 24 })
+  assert.deepEqual(contextShown(withOne), { ...contextShown(without), about: true })
+  const menu = answer.kind === 'control-response' ? answer.breakdown : undefined
+  assert.deepEqual([menu?.used, menu?.size, menu?.percent], [97700, 400000, 24])
+})
+
+test('context categories use the size it compacts within, keep deferred counts separate and ignore empty rows', () => {
   const reply = (response: unknown) => one(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'ctx', response } }))
   const categories = [
     { name: ' Messages ', tokens: 4000, details: 'private' },
@@ -325,7 +337,7 @@ test('context categories use the full window, keep deferred counts separate and 
   const answer = reply({ totalTokens: 4000, rawMaxTokens: 20000, maxTokens: 18000, percentage: 22, categories })
   assert.deepEqual(answer, {
     kind: 'control-response', requestId: 'ctx', ok: true, fullWindow: 20000, autoCompactWindow: 18000,
-    breakdown: { used: 4000, size: 20000, percent: 20, categories: [
+    breakdown: { used: 4000, size: 18000, percent: 22, categories: [
       { name: 'Free space', tokens: 16000, deferred: false },
       { name: 'Tools', tokens: 5000, deferred: true },
       { name: 'Messages', tokens: 4000, deferred: false },
@@ -334,10 +346,9 @@ test('context categories use the full window, keep deferred counts separate and 
   const status = claudeStreamStatusLine({ usedTokens: 4000, contextWindow: 1000000 }, answer)
   const context = parseClaudeStatusLineInfo(status.payload)?.context
   assert.ok(context)
-  assert.equal(claudeContextPercent(context), 20)
+  assert.deepEqual(contextShown(context), { used: 4000, size: 18000, percent: 22 })
   assert.equal(context.percent, 22) // The compaction decision for session send --compact is unchanged.
   assert.equal(compactsBeforeMail('claude', context), true)
-  assert.equal(claudeContextPercent({ used: 129000, size: 400000 }), 32)
   const fallback = reply({ totalTokens: 4000, maxTokens: 20000, categories })
   assert.equal(fallback.kind === 'control-response' && fallback.breakdown?.percent, 20)
   for (const response of [{ categories }, { totalTokens: 0, maxTokens: 0, categories }, { totalTokens: 1, maxTokens: 4, categories: [] }]) {
@@ -811,9 +822,9 @@ test('a compaction says what is left of the context, until a reply counts it all
   const [left] = parseClaudeStreamLine('{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":41408,"post_tokens":9033}}')
   assert.deepEqual(left, { kind: 'context', usedTokens: 9033, compacted: true })
   const after = claudeStreamStatusLine({ model: 'claude-haiku-5-5', usedTokens: 41000, contextWindow: 1000000 }, left!)
-  assert.deepEqual(after.payload?.context_window, { context_window_size: 1000000, current_usage: { input_tokens: 9033 }, compacted: true })
+  assert.deepEqual(after.payload?.context_window, { context_window_size: 1000000, auto_compact_window: 1000000, current_usage: { input_tokens: 9033 }, compacted: true })
   const replied = claudeStreamStatusLine(after.status, { kind: 'context', usedTokens: 30000 })
-  assert.deepEqual(replied.payload?.context_window, { context_window_size: 1000000, current_usage: { input_tokens: 30000 } })
+  assert.deepEqual(replied.payload?.context_window, { context_window_size: 1000000, auto_compact_window: 1000000, current_usage: { input_tokens: 30000 } })
 })
 
 test('a resume Claude Code could not check is run again, a few times, and nothing else is', () => {
@@ -912,4 +923,24 @@ test('reads the model a set_model request now runs, which an older Claude Code r
     { kind: 'control-response', requestId: 'options-1', ok: true, model: 'claude-opus-5-5' },
   )
   assert.deepEqual(one(INTERRUPT_OK), { kind: 'control-response', requestId: 'int-1', ok: true })
+})
+
+test('a task the turn waits for can be moved to the background by the tool call that started it', () => {
+  const line = (extra: Record<string, unknown>) => parseClaudeStreamLine(JSON.stringify({
+    type: 'system', subtype: 'task_started', task_id: 'b1', task_type: 'local_bash', description: 'Build', tool_use_id: 'toolu_1', ...extra,
+  }))
+  assert.deepEqual(line({ is_backgrounded: false }), [{ kind: 'task-foreground', id: 'b1', runId: undefined, toolUseId: 'toolu_1' }])
+  // One a subagent started is the subagent's, and one already in the background is listed as before.
+  assert.deepEqual(line({ is_backgrounded: false, parent_task_id: 'a1' }), [])
+  assert.equal((line({ is_backgrounded: true })[0] as { kind: string }).kind, 'task-started')
+  assert.deepEqual(line({ is_backgrounded: false, tool_use_id: 'no spaces allowed' }), [])
+  assert.deepEqual(JSON.parse(claudeBackgroundTaskLine('bg-1', 'toolu_1')),
+    { type: 'control_request', request_id: 'bg-1', request: { subtype: 'background_tasks', tool_use_id: 'toolu_1' } })
+  const answer = (backgrounded: unknown) => parseClaudeStreamLine(JSON.stringify({ type: 'control_response',
+    response: { subtype: 'success', request_id: 'bg-1', response: { backgrounded } } }))[0] as { backgrounded?: boolean }
+  assert.equal(answer(true).backgrounded, true)
+  assert.equal(answer(false).backgrounded, false)
+  assert.equal(answer('yes').backgrounded, undefined)
+  // Asked so, a stop ends the turn and leaves the tasks moved to the background running.
+  assert.equal(JSON.parse(claudeInitializeLine('hello-4')).request.perTaskStopAffordance, true)
 })

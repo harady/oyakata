@@ -1,7 +1,7 @@
 // End-to-end check of an agent working a web page in one browser tab: nothing works before the person
 // allows it with a card in the chat; after that the agent opens a page, reads it as text with numbers,
-// fills a field and presses a button by number (the page sees it), is refused a password field, and
-// takes a picture whose path it is given. Hidden like layout.e2e.mjs; no real agent is started: a
+// fills a field and presses a button by number (the page sees it), is refused the fields that are the
+// person's to fill (a password, a payment card, a one-time code), and takes a picture whose path it is given. Hidden like layout.e2e.mjs; no real agent is started: a
 // Claude Code stand-in writes down the address it was given for `oyakata`, and the check makes the
 // calls the agent's tools would make.
 //
@@ -93,6 +93,9 @@ const site = createServer((req, res) => {
   if (url.pathname === '/pressed') {
     heard.push(url.searchParams.get('name'))
     return res.end(`<title>Done</title><p>Thanks, ${url.searchParams.get('name')}</p>`)
+  }
+  if (url.pathname === '/pay') {
+    return res.end('<title>Pay</title><input name="street" placeholder="Street" autocomplete="shipping street-address"><input id="card" placeholder="Card number" value="4000 0000" autocomplete="section-a billing CC-Number"><input id="csc" placeholder="Security code" autocomplete="cc-csc"><select id="month" aria-label="Month" autocomplete="cc-exp-month"><option>01</option><option>02</option></select><input id="code" placeholder="Code" autocomplete="one-time-code"><input id="shown" placeholder="Shown password" autocomplete="current-password">')
   }
   // Never answered: a load of it does not end.
   if (url.pathname === '/never') return
@@ -214,6 +217,19 @@ try {
   check('a call behind one that never ends still has its turn', behind.ok === true, JSON.stringify(behind))
   const hung = await never
   check('and the one that never ends is answered', hung.ok === false && /in time/.test(hung.message), JSON.stringify(hung))
+
+  // Those the page marks as the person's to fill.
+  await call('open', `${address}pay`)
+  const pay = await call('snapshot')
+  const at = (label) => Number(pay.message.match(new RegExp(`\\[(\\d+)\\] [^\\n]*"${label}"`))?.[1])
+  check('the fields for the person are named, without what is in them', /"Card number" \(of a payment card: for the person to fill\)/.test(pay.message) && /"Code" \(a one-time code: for the person to fill\)/.test(pay.message) && !pay.message.includes('4000 0000'), pay.message)
+  for (const [label, why] of [['Card number', /payment card/], ['Security code', /payment card/], ['Month', /payment card/], ['Code', /one-time code/], ['Shown password', /request_secret/]]) {
+    const no = await call('type', String(at(label)), '02')
+    check(`the field "${label}" is not filled`, no.ok === false && why.test(no.message), JSON.stringify(no))
+  }
+  check('and the person is to go on from there', /pay, send, confirm/.test((await call('type', String(at('Card number')), '1')).message))
+  const street = await call('type', String(at('Street')), 'Main street 1')
+  check('the one beside them is', street.ok === true && (await call('snapshot')).message.includes('value="Main street 1"'), JSON.stringify(street))
 
   const stale = await call('click', '99')
   check('a number that is not there is refused', stale.ok === false && /snapshot/.test(stale.message), JSON.stringify(stale))

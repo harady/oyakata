@@ -4,8 +4,8 @@
 // said, a shell starts in that folder there, and its files and what changed in it are shown. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` that runs
-// what it is given in a shell here, on Linux. On Windows it is one with an SSH server, whose name is
-// given. Without either it sees that the panel opens and refuses what is no address. Node is
+// what it is given in a shell here, on Linux and macOS. On Windows it is one with an SSH server, whose name is
+// given, or a distribution of WSL (OYAKATA_E2E_WSL), where only its worktrees are looked at. Without either it sees that the panel opens and refuses what is no address. Node is
 // downloaded from nodejs.org.
 //
 //   pnpm build && pnpm e2e far-folder
@@ -14,12 +14,14 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
-import { checkFilesThere } from './farFiles.mjs'
+import { checkFilesThere, downloadTo } from './farFiles.mjs'
+import { farMachine, LINK } from './farMachine.mjs'
 import { checkPullRequestMadeFromThere, checkPullRequestsThere, checkPullRequestStartsThere, ghStandIn } from './farPullRequests.mjs'
 import { checkWorktreesThere } from './farWorktrees.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
@@ -29,7 +31,8 @@ const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
-const linux = process.platform === 'linux'
+/** Linux or macOS: the other machine is this one. */
+const linux = process.platform !== 'win32'
 const windowsHost = process.platform === 'win32' ? process.argv[2] : undefined
 if (windowsHost) {
   // A stand-in for Claude Code, as npm installs one, and a folder to work in, both the person's there.
@@ -49,14 +52,21 @@ if (windowsHost) {
 function onWindows(script) {
   return execFileSync('ssh', ['-o', 'BatchMode=yes', windowsHost, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, 'utf16le').toString('base64')], { encoding: 'utf8', windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] }).trim()
 }
-const root = tempFolder('far-folder-')
+const wsl = process.platform === 'win32' && !windowsHost ? farMachine() : null
+const root = realpathSync(tempFolder('far-folder-'))
+const saves = join(root, 'saved here')
+/** Starts a download too long to end before the app closes, where one can. */
+let startVast
 const home = join(root, 'home')
 const there = join(root, 'there')
 const bin = join(root, 'bin')
-for (const folder of [join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+for (const folder of [saves, join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'kept'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+if (linux) chmodSync(join(there, 'kept'), 0)
 if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', 'my app', name), text), gitIn(join(there, 'work', 'my app')), join(there, 'pushed.git'))
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
-writeFileSync(join(there, '.bashrc'), 'PATH=$HOME/bin:$PATH\n')
+// Opened on a Mac, the app takes its PATH from the person's shell, whose startup files there put the system's own first.
+for (const file of ['.bash_profile', '.zprofile']) writeFileSync(join(home, file), `PATH='${bin}':$PATH\n`)
+for (const file of ['.bashrc', '.zshrc']) writeFileSync(join(there, file), 'PATH=$HOME/bin:$PATH\n')
 writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
 writeFileSync(join(there, 'bin', 'claude'), '#!/bin/sh\nif [ "$1" = auth ]; then echo "{\\"loggedIn\\": false}"; else exec cat; fi\n', { mode: 0o755 })
 if (linux) ghStandIn(bin)
@@ -148,12 +158,19 @@ try {
     check('a path typed is not taken before it is opened', await use.isDisabled())
     await path.press('Enter')
     check('one that is not there says so', await until(async () => /no such folder/.test(await panel.locator('.clone-error').innerText())))
+    const wrong = panel.locator('.clone-error')
+    await path.fill(join(there, 'kept'))
+    await path.press('Enter')
+    check('one that may not be opened says so, and on a Mac how to allow it', await until(async () => /cannot be opened/.test(await wrong.innerText()) && /Allow full disk access/.test(await wrong.innerText()) === (process.platform === 'darwin')), await wrong.innerText())
+    chmodSync(join(there, 'kept'), 0o700)
+    await shot('kept')
     await panel.getByRole('button', { name: /^my app/ }).click()
     await until(async () => (await path.inputValue()) === join(there, 'work', 'my app'))
     await use.click()
     const chosen = draft.getByRole('radio', { name: /^my app/ })
     check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && /dev-box/.test(await chosen.innerText()), await draft.innerText())
     check('what the agent needs there is said', await until(async () => /Claude is not signed in on dev-box/.test(await draft.innerText()), 40_000), await draft.innerText())
+    if (process.platform === 'darwin') check('and, of a Mac, that a sign-in on its own screen may not count', await until(async () => /may not work over SSH/.test(await draft.innerText())), await draft.innerText())
     await shot('chosen')
 
     await draft.getByRole('radio', { name: /^Shell/ }).click()
@@ -165,6 +182,11 @@ try {
     await page.keyboard.type('echo "AT=$(basename "$PWD")=$((6*7))=END"')
     await page.keyboard.press('Enter')
     check('a shell runs in that folder there', await until(async () => /AT=my app=42=END/.test(await text()), 60_000), (await text()).slice(-400))
+    // Found in the machine's own list of users, not in what the stand-in for ssh was given.
+    await page.keyboard.type('echo "HOME=$HOME=$SHELL=END"')
+    await page.keyboard.press('Enter')
+    const own = userInfo()
+    check('it is the person’s own shell, with their home', await until(async () => (await text()).includes(`HOME=${own.homedir}=${own.shell}=END`), 30_000), (await text()).slice(-400))
     await shot('running')
     await checkChangesThere(page, check, until, gitIn(join(there, 'work', 'my app')), { shot, pushes: true })
     // Its connection is cut, and none can be made for a while.
@@ -224,6 +246,41 @@ try {
     writeFileSync(join(work, 'after-the-cut.txt'), '')
     check('and a file made after that shows', await until(() => files.locator('[data-path="after-the-cut.txt"]').isVisible(), 30_000), (await files.innerText()).slice(0, 600))
 
+    // Cut off partway through a download. The file takes no room there, and long enough to come.
+    const vast = join(work, 'vast.bin')
+    const makeVast = () => {
+      writeFileSync(vast, '')
+      truncateSync(vast, 4 * 1024 ** 3)
+    }
+    makeVast()
+    await until(() => files.locator('[data-path="vast.bin"]').isVisible(), 30_000)
+    await downloadTo(app, join(saves, 'cut.bin'))
+    await files.locator('[data-path="vast.bin"]').click({ button: 'right' })
+    await page.locator('.menu-item').filter({ hasText: /^Download…/ }).click()
+    const download = files.locator('.web-download')
+    check('a large file says how much of it has come', await until(async () => /[\d.]+ MB of 4\.3 GB/.test(await download.innerText()), 30_000), await files.innerText())
+    check('and is not there under its name before it is whole', readdirSync(saves).length === 1 && /^oyakata-.+\.part$/.test(readdirSync(saves)[0]), readdirSync(saves).join())
+    await shot('files-downloading')
+    writeFileSync(join(root, 'down'), '')
+    execFileSync('pkill', ['-f', 'far\\.js.{1,3}folder'])
+    check('cut off, its row says why it stopped', await until(async () => (await download.innerText()).includes('The connection to dev-box was lost. Download the file again once it is back.'), 30_000), await files.innerText())
+    check('and nothing of it is left', readdirSync(saves).length === 0, readdirSync(saves).join())
+    await shot('files-download-cut-off')
+    rmSync(join(root, 'down'))
+    rmSync(vast)
+    await download.getByRole('button', { name: 'Dismiss download' }).click()
+    check('files can be read once it can be reached', await until(async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      return !(await apart.isVisible())
+    }, 30_000), (await files.innerText()).slice(0, 600))
+    // Asked for at the very end, so that the app closes partway through it.
+    startVast = async () => {
+      makeVast()
+      await downloadTo(app, join(saves, 'closed.bin'))
+      const why = await page.evaluate((at) => window.oyakata.downloadFar(at), `${place}/vast.bin`)
+      check('a download is under way as the app closes', why === null && (await until(() => readdirSync(saves).length === 1, 30_000)), `${why} ${readdirSync(saves).join()}`)
+    }
+
     // The one that deletes there is ended partway through a large folder.
     const leftIn = (name) => (existsSync(join(work, name)) ? readdirSync(join(work, name)).length : 0)
     const askToDelete = async () => {
@@ -263,6 +320,7 @@ try {
       pick: (page) => page.getByRole('radio', { name: /^my app/ }).click(),
       exists: existsSync,
       write: (path, text = 'mine') => appendFileSync(path, `${text}\n`),
+      link: symlinkSync,
       takeAway: (path) => void gitIn(work)('worktree', 'remove', '--force', path),
       branches: () => gitIn(work)('branch', '--format=%(refname:short)').trim().split('\n'),
       cut: () => {
@@ -350,8 +408,51 @@ try {
       },
       exists: (path) => onWindows(`Test-Path '${path}'`) === 'True',
       write: (path, text = 'mine') => onWindows(`Add-Content -Encoding ascii '${path}' '${text}'`),
+      link: (to, path) => onWindows(`$null = New-Item -ItemType Junction -Path '${path}' -Target '${to}'`),
       takeAway: (path) => void onWindows(`git -C '${work}' worktree remove --force '${path}'`),
       branches: () => onWindows(`git -C '${work}' branch '--format=%(refname:short)'`).split(/\r?\n/),
+    })
+  } else if (wsl) {
+    const { name } = wsl.machine
+    const base = wsl.bash('mktemp -d "$HOME/oyakata-folder-XXXXXX"')
+    const work = `${base}/my app`
+    const tree = `${base}/the fix`
+    wsl.bash(`set -e
+      mkdir -p "$1" ~/.local/bin
+      printf %s "$3" > ~/.local/bin/claude
+      chmod +x ~/.local/bin/claude
+      cd "$1"
+      git init -q -b main
+      echo one > a.txt
+      git add a.txt
+      git -c user.name=t -c user.email=t@example.com commit -qm first
+      git worktree add -q -b fix "$2"`, work, tree, readFileSync(join(there, 'bin', 'claude'), 'utf8'))
+    const path = panel.getByLabel(`Folder on ${name}`)
+    const agree = panel.getByRole('button', { name: 'Put them there and connect' })
+    const use = panel.getByRole('button', { name: 'Use this folder' })
+    await panel.getByRole('button', { name: 'Cancel' }).click()
+    await checkWorktreesThere(page, check, until, {
+      userData, repository: work, tree, place: wsl.place, shot,
+      pick: async (page) => {
+        const known = page.getByRole('radio', { name: /^my app/ })
+        if (await known.isVisible()) return known.click()
+        await entry.click()
+        await panel.getByRole('radio', { name: new RegExp(`^${name}`) }).click()
+        await connect.click()
+        // Another check may have put the app's parts there before.
+        await until(async () => (await agree.isVisible()) || (await path.isVisible()), 60_000)
+        if (await agree.isVisible()) await agree.click()
+        check('the folders of the home there are shown', await until(async () => /^\/home\//.test(await path.inputValue()), 180_000), await panel.innerText())
+        await path.fill(work)
+        await path.press('Enter')
+        await until(() => use.isEnabled())
+        await use.click()
+      },
+      exists: (path) => wsl.bash('[ -e "$1" ] && echo yes || echo no', path) === 'yes',
+      write: (path, text = 'mine') => wsl.bash('echo "$2" >> "$1"', path, text),
+      link: (to, path) => wsl.bash(`${LINK}link "$1" "$2"`, to, path),
+      takeAway: (path) => void wsl.bash('git -C "$1" worktree remove --force "$2"', work, path),
+      branches: () => wsl.bash(`git -C "$1" branch '--format=%(refname:short)'`, work).split('\n'),
     })
   } else {
     console.log('The rest is checked on Linux, or with a Windows machine that has an SSH server.')
@@ -368,8 +469,10 @@ try {
   const rows = async () => (await panel.getByRole('radio').allInnerTexts()).map((row) => row.split(/\s*\n\s*/).join(' '))
   check('a distribution of WSL says whether it runs, and nothing when that is not known', await until(async () => (await rows()).join() === 'Ubuntu WSL Running,Debian WSL Stopped,Fedora WSL,build-box SSH'), (await rows()).join())
   await shot('wsl')
+  await startVast?.()
 } finally {
   check('the app closes by itself', await closeApp(app))
 }
+if (startVast) check('nothing of the download is left', readdirSync(saves).length === 0, readdirSync(saves).join())
 console.log(failed ? `${failed} FAILED` : 'all passed')
 process.exit(failed ? 1 : 0)

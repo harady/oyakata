@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { killTree, killTreesSync, withDeadline } from './shared/childEnd.ts'
+import { endTreesWithoutTaskkill, killTree, killTreesSync, withDeadline } from './shared/childEnd.ts'
 import { spawnHidden } from './shared/hiddenChild.ts'
 
 const alive = (pid: number) => {
@@ -41,6 +41,24 @@ test('ending a program ends what it started too', async () => {
     assert.equal(leftKid, false, 'the program it started is left running')
   } finally {
     if (leftKid && alive(kid)) process.kill(kid, 'SIGKILL')
+  }
+})
+
+test('so does ending it on Windows where taskkill is refused, and no other program', { skip: process.platform !== 'win32' && 'for Windows', timeout: 60_000 }, async () => {
+  const start = async () => {
+    const child = spawnHidden(process.execPath, ['-e', parent], { stdio: ['ignore', 'pipe', 'ignore'] })
+    const kid = await new Promise<number>((resolve) => child.stdout!.once('data', (d: Buffer) => resolve(Number(String(d).trim()))))
+    return { pid: child.pid!, kid }
+  }
+  const [one, other] = [await start(), await start()]
+  try {
+    assert.equal(endTreesWithoutTaskkill([other.kid]), true)
+    assert.ok(alive(other.pid) && alive(other.kid), 'a program this one did not start was ended')
+    assert.equal(endTreesWithoutTaskkill([one.pid]), true)
+    assert.equal(await until(() => !alive(one.pid) && !alive(one.kid), 5_000), true, 'one of them is left running')
+    assert.ok(alive(other.pid) && alive(other.kid), 'another program was ended')
+  } finally {
+    for (const pid of [one.pid, one.kid, other.pid, other.kid]) if (alive(pid)) process.kill(pid, 'SIGKILL')
   }
 })
 

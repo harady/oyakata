@@ -31,6 +31,8 @@ test('a host that says no number is replaced, but for those of the version befor
 test('a host that runs nothing is replaced by the new one: no session is started again for it', () => {
   assert.equal(whyReplaced({ fingerprint: other, renewal: HOST_RENEWAL, terminals: [] }, own), 'it runs nothing')
   assert.equal(whyReplaced({ fingerprint: own.fingerprint, terminals: [] }, own), null)
+  // Not while something it was asked to end runs on: no other host could end that.
+  assert.equal(whyReplaced({ fingerprint: other, renewal: HOST_RENEWAL, terminals: [], ending: [{ id: 's_1', pid: 7 }] }, own), null)
 })
 
 test('a development build runs the host it was built with', () => {

@@ -94,7 +94,7 @@ const hookUrl = (name) => hooks[name]?.[0]?.hooks?.[0]?.url
 const statusScript = settingsAt >= 0 ? /'([^']+)'/.exec(JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).statusLine?.command ?? '')?.[1] : undefined
 const statusUrl = statusScript ? /'(http:[^']+)'/.exec(readFileSync(statusScript, 'utf8'))?.[1] : undefined
 if (statusUrl) {
-  const context_window = { context_window_size: 200000, current_usage: { input_tokens: 12000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, used_percentage: 6 }
+  const context_window = { context_window_size: 200000, current_usage: { input_tokens: 48000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, used_percentage: 60 }
   fetch(statusUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: id, model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, context_window }) }).catch(() => {})
 }
 const post = (name, body) =>
@@ -340,7 +340,7 @@ process.stdin.on('data', (d) => {
       const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
       line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/context</command-name>\\n            <command-message>context</command-message>\\n            <command-args></command-args>' })
       line({ type: 'system', subtype: 'local_command', uuid: 'o' + ++n, commandRun: { command: 'context', args: '' }, content: '<local-command-stdout> \\x1b[1mContext usage\\x1b[22m\\n⛁ ⛁ ⛀  12k/200k tokens (6%)</local-command-stdout>' })
-      const report = '## Context Usage\\n\\n**Tokens:** 12k / 200k (6%)\\n\\n### Estimated usage by category\\n\\n| Category | Tokens | Percentage |\\n|----------|--------|------------|\\n| Messages | 9k | 4.5% |\\n| Free space | 188k | 94% |\\n'
+      const report = '## Context Usage\\n\\n**Tokens:** 12k / 200k (6%)\\n\\n### Estimated usage by category\\n\\n| Category | Tokens | Percentage |\\n|----------|--------|------------|\\n| Messages | 9k | 4.5% |\\n| Free space | 188k | 94% |\\n\\n### Skills\\n\\n| Skill | Tokens |\\n|-------|--------|\\n' + Array.from({ length: 30 }, (_, i) => '| skill-' + i + ' | 100 |\\n').join('')
       line({ type: 'user', uuid: 'r' + ++n, isMeta: true, message: { role: 'user', content: report } })
       continue
     }
@@ -615,7 +615,8 @@ const showAs = async (name) => {
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in agent ready'), null, { timeout: 30_000 })
   const menuItems = await tabMenuItems()
-  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy message name\|Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,Hand off to\[Codex\|Grok Build\|Antigravity\],Move to new window,Pin tab,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
+  // Hand off to is there once an agent it can go to is found on the computer, or while that is asked: see handoff.e2e.mjs for what it lists.
+  check('the tab of a Claude Code session offers the session and folder actions on right-click', /^Chat,Terminal,Continue in chat,Rename…,Copy\[Copy message name\|Copy session ID(\|Copy branch name)?\],(File Explorer|Finder|File manager),Open in\[VS Code[^\]]*\],Terminal\[Open terminal in new window\|Open terminal here\|Split terminal right\|Split terminal down\|Quick commands…(\|Reset terminal)?\],New conversation in this session,(Hand off to\[(Codex|Grok Build|Antigravity)(\|(Grok Build|Antigravity))*\],)?Move to new window,Pin tab,Close tab$/.test(menuItems.join(',')), menuItems.join(','))
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').getByRole('menuitem', { name: 'Copy', exact: true }).hover()
   const nameItem = page.locator('.tab-menu .menu-item', { hasText: 'Copy message name' })
@@ -813,6 +814,12 @@ try {
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await chat.locator('.chat-user-text', { hasText: /^busy$/ }).waitFor({ timeout: 10_000 })
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
+  // The breakdown is asked of the agent: not in the middle of its turn, and the menu says so.
+  await page.locator('.pane .context-chip').click()
+  const busyBreakdown = page.locator('.options-menu .menu-item', { hasText: 'See what fills it' })
+  check('while the agent works, the breakdown waits for the turn, saying so', (await busyBreakdown.getAttribute('aria-disabled')) === 'true' && (await busyBreakdown.innerText()).includes('Available when this turn ends'), await busyBreakdown.innerText())
+  await shot('chat-3-context-busy.png')
+  await page.keyboard.press('Escape')
   await box.fill('Check the tests')
   await box.press('Enter')
   const queuedAt = Date.now()
@@ -1259,20 +1266,26 @@ try {
   check('what /rename printed is not', (await chat.locator('.chat-command-output', { hasText: 'Session renamed' }).count()) === 0)
   await shot('chat-21-command-output.png')
 
-  // A terminal-backed chat has no structured breakdown. A typed /context still works.
+  // With a terminal behind the chat, the breakdown comes from the agent's own /context.
   const contextChip = page.locator('.pane .context-chip')
   check('the context chip shows under the chat', await contextChip.waitFor({ timeout: 10_000 }).then(() => true, () => false))
   await contextChip.click()
   const contextMenu = page.locator('.options-menu')
-  check('the menu keeps the count and only offers compaction', (await contextMenu.locator('.menu-note').count()) === 1 &&
-    (await contextMenu.locator('.menu-item').count()) === 1 && (await contextMenu.innerText()).includes('/compact'))
-  check('the terminal context action stays out of chat view', !(await contextMenu.innerText()).includes('/context'))
-  await page.keyboard.press('Escape')
-  await box.fill('/context ')
-  await box.press('Enter')
+  const contextWords = await contextMenu.innerText()
+  // The agent says 60%, of the 80k it compacts within, not of the 200k it can hold.
+  check('the ring and the count in its menu are of the size the agent compacts within', (await contextChip.innerText()).trim() === '60%' && contextWords.includes('48k of about 80k tokens of context used'), contextWords)
+  const breakdown = contextMenu.locator('.menu-item', { hasText: 'See what fills it' })
+  check('it offers the breakdown, saying what that takes', (await breakdown.innerText()).includes('takes up some of the context') && (await breakdown.getAttribute('aria-disabled')) === null)
+  await shot('chat-22-context-menu.png')
+  await breakdown.click()
   const report = chat.locator('.chat-command-output.report')
   check('what /context reports is shown in the chat, with its table', await report.locator('table').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('in place of what it printed for a terminal', (await chat.locator('.chat-command-output:not(.report)', { hasText: '12k/200k tokens' }).count()) === 0)
+  check('the rest of a long report waits behind Show more', (await report.locator('table').count()) === 1 && !(await report.innerText()).includes('skill-0'))
+  await report.getByRole('button', { name: 'Show more' }).click()
+  check('which shows it, and puts it away again', (await report.locator('table').count()) === 2 && (await report.innerText()).includes('skill-29'))
+  await report.getByRole('button', { name: 'Show less' }).click()
+  check('as before', (await report.locator('table').count()) === 1)
   check('and the chat is still shown, not the terminal', (await chat.isVisible()) && (await page.locator('.pane .pane-body.hidden').count()) === 1)
   await shot('chat-22-context.png')
 
@@ -1523,12 +1536,13 @@ try {
   await chat.getByRole('button', { name: `Remove ${attachedName}` }).click()
   await scrollUpUntilDrawn('.code-block', 'docs/requirements.md')
   check('a path inside a code block is left as code', (await chat.locator('.chat-list .code-block .file-link').count()) === 0 && (await chat.locator('.chat-list .code-block', { hasText: 'docs/requirements.md' }).count()) === 1)
-  // Links the agent writes: to a file by its drive path (opened), a program (only shown in its
-  // folder), a web page (a web link still), and another computer's share (never looked at).
+  // Links the agent writes: to a text file outside the folder by its drive path (read in a tab),
+  // a program (only shown in its folder), a web page (a web link still), and another computer's share (never looked at).
   const notes = join(userData, 'notes.md').replace(/\\/g, '/')
   const toolFile = join(userData, 'tool.cmd')
   writeFileSync(notes, '# Notes\n')
-  writeFileSync(toolFile, 'echo hi\r\n')
+  // Not text, so that it is none to read in a tab.
+  writeFileSync(toolFile, 'echo hi\r\n\0')
   // A loopback URL on a browser-blocked port lets the check open the tab without contacting a site.
   const previewUrl = 'http://127.0.0.1:1/guide.md'
   await box.fill(`Links: [the notes](${notes}), ${toolFile}, [the site](https://example.com/a.md), [the guide](${previewUrl}) and [a share](//host/share/a.md)`)
@@ -1540,8 +1554,11 @@ try {
   check('a link to a file by its drive path, and a program’s path, can be clicked', fileLinks.length === 2 && fileLinks[0] === 'the notes', fileLinks.join(' | '))
   check('a web link stays a web link', (await linksReply.locator('a[href="https://example.com/a.md"]').count()) === 1)
   check('another computer’s share is not offered', (await linksReply.locator('.file-link', { hasText: 'a share' }).count()) === 0)
-  const openedNotes = await openedBy(() => linksReply.locator('.file-link').first().click())
-  check('the notes open', openedNotes?.how === 'opened' && /notes\.md$/.test(openedNotes.path), JSON.stringify(openedNotes))
+  await linksReply.locator('.file-link').first().click()
+  const notesTab = page.locator('.pane .tab.file-tab', { hasText: 'notes.md' })
+  check('the notes open in a tab, to read only', await page.locator('.pane-head').getByText('Read-only', { exact: true }).waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  await notesTab.locator('.tab-x').click()
+  await linksReply.waitFor({ timeout: 10_000 })
   const openedTool = await openedBy(() => linksReply.locator('.file-link').nth(1).click())
   check('a program is only shown in its folder', openedTool?.how === 'shown in its folder' && /tool\.cmd$/.test(openedTool.path), JSON.stringify(openedTool))
 
@@ -1848,6 +1865,12 @@ try {
   check('a permission prompt shows in the chat with the tool, the file and what goes in it', (await card.innerText()).includes('Write — notes.md') && (await card.locator('.approval-detail').innerText()) === 'hello')
   check('Claude Code’s own suggestion is offered alongside both ways to decline', (await card.getByRole('button').allInnerTexts()).join('|') === 'Yes|Yes, and auto-accept edits|No|▾|Show terminal')
   await shot('chat-4-approval.png')
+  // Typed now, either command would go in as the answer.
+  await page.locator('.pane .context-chip').click()
+  const askingItems = page.locator('.options-menu .menu-item')
+  check('while an approval is asked for, neither command of the context menu can be sent', (await askingItems.count()) === 2 &&
+    (await askingItems.evaluateAll((items) => items.every((e) => e.getAttribute('aria-disabled') === 'true' && e.textContent.includes('Available when this turn ends')))))
+  await page.keyboard.press('Escape')
   const approvalLook = await forcedLook('chat-4-approval-forced.png', ['.approval', '.approval-actions button', '.approval-detail', '.approval-mark'])
   // Under High Contrast the card is told apart by its border, and its text reads against its ground.
   check('in High Contrast the permission card keeps a visible border and readable text', approvalLook[0].border.startsWith('solid') && approvalLook[0].color !== approvalLook[0].background, JSON.stringify(approvalLook[0]))
@@ -1983,7 +2006,7 @@ try {
   await page.reload()
   await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })
   const kept = await page.evaluate(() => localStorage.getItem('oyakata.diffView'))
-  check('the choices are kept for this viewer', kept === JSON.stringify({ numbers: true, wrap: false }), String(kept))
+  check('the choices are kept for this viewer', kept === JSON.stringify({ numbers: true, wrap: false, split: false }), String(kept))
   await page.evaluate(() => localStorage.removeItem('oyakata.diffView'))
   await page.reload()
   await page.locator('.chat .turn-changes').last().waitFor({ timeout: 15_000 })

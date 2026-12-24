@@ -2,15 +2,19 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   botSendPermission,
+  chatPromptRefusal,
   createInitialState,
+  editedTask,
   findScheduledTask,
   newBot,
   parseCliArgs,
+  parseScheduleCommand,
   scheduleAddPermission,
   scheduleListText,
   scheduleStartRefusal,
   scheduleStopRefusal,
   type ScheduleCaller,
+  type ScheduleEditRequest,
   type ScheduledTask,
 } from './index.ts'
 
@@ -64,6 +68,51 @@ const task = (patch: Partial<ScheduledTask> = {}): ScheduledTask => ({
   prompt: 'Look',
   createdAt: 0,
   ...patch,
+})
+
+const edit = (...args: string[]) => parseCliArgs(['schedule', 'edit', ...args]) as ScheduleEditRequest
+
+test('schedule edit reads one task and only what is to change', () => {
+  assert.deepEqual(edit('Check', '--weekdays', '10:00'), { kind: 'schedule', action: 'edit', task: 'Check', clear: [], schedule: { kind: 'weekdays', hour: 10, minute: 0 } })
+  assert.deepEqual(edit('t1', '--name', 'New', '--clear', 'precheck,on-pr', '--manual'), { kind: 'schedule', action: 'edit', task: 't1', clear: ['precheck', 'on-pr'], name: 'New', schedule: { kind: 'manual' } })
+  assert.deepEqual(edit('t1', '--prompt', '--clear'), { kind: 'schedule', action: 'edit', task: 't1', clear: [], prompt: '--clear' })
+  for (const args of [
+    [],
+    ['--name', 'New'],
+    ['Check'],
+    ['Check', '--name', ' '],
+    ['Check', '--daily', '25:00'],
+    ['Check', '--daily', '09:00', '--manual'],
+    ['Check', '--prompt', 'a', '--file', 'b.md'],
+    ['Check', '--clear'],
+    ['Check', '--clear', 'prompt'],
+    ['Check', '--clear', 'model', '--model', 'sonnet'],
+    ['Check', '--clear', 'on-pr', '--on-pr', '4'],
+    ['Check', '--on', 'checks'],
+  ]) {
+    const read: object = edit(...args)
+    assert.equal('ok' in read && read.ok, false, args.join(' '))
+  }
+})
+
+test('an edited task keeps all that was not given', () => {
+  const kept = task({ launch: { model: 'sonnet', effort: 'low', permission: 'manual' }, precheck: 'git fetch', worktree: true, pullRequest: { number: 4 }, enabled: false })
+  const changed = (args: string[], folder?: string, prompt?: string) => editedTask(kept, edit('t1', ...args), folder, prompt) as ScheduledTask
+  assert.deepEqual(changed(['--daily', '10:00']), { ...kept, schedule: { kind: 'daily', hour: 10, minute: 0 } })
+  assert.deepEqual(changed(['--effort', 'high']).launch, { model: 'sonnet', effort: 'high', permission: 'manual' })
+  const cleared = changed(['--clear', 'precheck,on-pr,model'])
+  assert.ok(!('precheck' in cleared) && !('pullRequest' in cleared) && cleared.launch?.model === undefined && cleared.launch?.effort === 'low')
+  // Another agent starts with none of the options of the one before.
+  assert.deepEqual(changed(['--agent', 'codex']).launch, { model: undefined, effort: undefined, permission: undefined })
+  assert.ok('error' in changed(['--agent', 'shell']))
+  assert.equal(changed(['--agent', 'shell', '--clear', 'on-pr']).vendor, 'shell')
+  // The number is of the repository of the folder.
+  assert.ok('error' in changed(['--cwd', '/other'], '/other'))
+  assert.equal(changed(['--cwd', '/other', '--on-pr', '9'], '/other').pullRequest?.number, 9)
+  assert.ok('error' in editedTask(task({ vendor: 'shell' }), edit('t1', '--model', 'sonnet')))
+  const forBot = task({ botId: 'bot_a1' })
+  assert.ok('error' in editedTask(forBot, edit('t1', '--agent', 'codex')))
+  assert.equal((editedTask(forBot, edit('t1', '--prompt', 'New'), undefined, 'New') as ScheduledTask).prompt, 'New')
 })
 
 test('a task is found by ID or by name, and not when two share the name', () => {
@@ -171,4 +220,28 @@ test('the list says which pull request a task also runs for', () => {
   const task: ScheduledTask = { id: 't1', name: 'Fix', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: '/r', prompt: 'p', pullRequest: { number: 7, signals: ['checks'] }, createdAt: 1 }
   assert.match(scheduleListText([task], {}, 2, false), /also when #7 changes \(checks\)/)
   assert.match(scheduleListText([{ ...task, pullRequest: { number: 7 } }], {}, 2, false), /\(checks, review, merged\)/)
+})
+
+test('--here: a chat goes on at set times, with no agent, folder or options of its own', () => {
+  const add = (...more: string[]) => parseScheduleCommand('add', more)
+  assert.deepEqual(add('--here', '--name', 'Morning', '--daily', '9:00', '--prompt', 'Look'), { kind: 'schedule', action: 'add-here', name: 'Morning', schedule: { kind: 'daily', hour: 9, minute: 0 }, prompt: 'Look' })
+  // As the value of an option it is only text.
+  assert.equal((add('--name', 'M', '--agent', 'claude', '--daily', '9:00', '--prompt', '--here') as { action?: string }).action, 'add')
+  for (const more of [['--agent', 'claude'], ['--cwd', 'C:/x'], ['--permission', 'default'], ['--precheck', 'x'], ['--on-pr', '3']]) {
+    assert.match((add('--here', '--name', 'M', '--daily', '9:00', '--prompt', 'x', ...more) as { message: string }).message, new RegExp(`does not take ${more[0]}`))
+  }
+  assert.match((add('--here', '--name', 'M', '--manual', '--prompt', 'x') as { message: string }).message, /say when it runs/)
+  assert.match(chatPromptRefusal('!rm x') ?? '', /shell command/)
+  assert.equal(chatPromptRefusal('Look at !important'), null)
+})
+
+test('one of a chat: the chat alone may pause, remove or run it, and none may change or resume it', () => {
+  const task = { id: 't', name: 'M', enabled: true, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: 'C:/x', prompt: 'x', chat: { sessionId: 's_1' }, createdAt: 1 } as const
+  const by = (id: string) => ({ session: { id, vendor: 'claude' as const }, ended: false, defaults: {}, agentDefaults: {}, allowSkipping: false })
+  assert.equal(scheduleStopRefusal(by('s_1'), task, 'pause'), null)
+  assert.equal(scheduleStartRefusal(by('s_1'), task, false), null)
+  assert.match(scheduleStopRefusal(by('s_2'), task, 'remove') ?? '', /another chat/)
+  assert.match(scheduleStartRefusal(by('s_2'), task, false) ?? '', /person can start/)
+  assert.match(scheduleStartRefusal(by('s_1'), task, true) ?? '', /person can resume/)
+  assert.match((editedTask(task, { kind: 'schedule', action: 'edit', task: 't', clear: [], prompt: 'y' }) as { error: string }).error, /confirmed it/)
 })

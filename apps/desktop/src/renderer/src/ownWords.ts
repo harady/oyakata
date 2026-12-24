@@ -45,6 +45,7 @@ export const RUN_FORMS: readonly Form[] = [
   [/^Given to the bot: (?<what>[^]+)$/, 'Given to the bot: {what}'],
   [/^The bot is not there any more$/, 'The bot is not there any more'],
   [/^The bot is gone$/, 'The bot is gone'],
+  [/^The session stopped before the prompt could be sent$/, 'The session stopped before the prompt could be sent'],
   [/^The app is still loading$/, 'The app is still loading'],
   [/^It was not started in time$/, 'It was not started in time'],
   [/^Its last work conversation is in use$/, 'Its last work conversation is in use'],
@@ -101,7 +102,8 @@ export const phonePageProblem = (error: string, t: Translate): string => formOf(
 /** Why a worktree was not made, where that names something (see main/worktrees.ts, moveTarget.ts and sessionRuntime.ts). */
 export const WORKTREE_FORMS: readonly Form[] = [
   [/^The name (?<name>[^]+) is taken in (?<repo>[^]+)\. Please choose another\.$/, 'The name {name} is taken in {repo}. Please choose another.'],
-  [/^The name (?<name>[^]+) is taken\. Please (?:choose another|try again)\.$/, 'The name {name} is taken. Please choose another.'],
+  [/^The name (?<name>[^]+) is taken\. Please choose another\.$/, 'The name {name} is taken. Please choose another.'],
+  [/^The name (?<name>[^]+) is taken\. Please try again\.$/, 'The name {name} is taken. Please try again.'],
   [/^The folder for worktrees is not there: (?<folder>[^]+)$/, 'The folder for worktrees is not there: {folder}'],
   [/^There is no branch (?<branch>[^]+) to start from\.$/, 'There is no branch {branch} to start from.'],
   [/^There is no branch (?<branch>[^]+)\.$/, 'There is no branch {branch}.'],
@@ -129,11 +131,19 @@ export function worktreeProblem(error: string, t: Translate): string {
 const START_FORMS: readonly Form[] = [
   [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
   [/^(?<machine>[^]+): another machine answers to this name now, so the setup command was not run\.$/, '{machine}: another machine answers to this name now, so the setup command was not run.'],
+  [/^The session host on (?<machine>[^]+) must be replaced first, which ends its (?<count>\d+) sessions: its sessions cannot go on with this version \((?<versions>[^)]+)\)$/, 'The session host on {machine} must be replaced first, which ends its {count} sessions: its sessions cannot go on with this version ({versions})'],
   [/^(?<command>[^]+) was not found on (?<machine>[^]+)\. Install it there, then restart this session\.$/, '{command} was not found on {machine}. Install it there, then restart this session.'],
 ]
 
-/** Why a session did not start (see main/sessionRuntime.ts and machineReady.ts), else as the system said it. */
-export const startProblem = (error: string, t: Translate): string => formOf(START_FORMS, error, t) ?? t(error)
+/** Why a session did not start (see main/sessionRuntime.ts and machineReady.ts), else as the system said it. On another machine, that one is named first. */
+export function whyNotStarted(error: string, t: Translate): string {
+  const whole = formOf(START_FORMS, error, t)
+  if (whole !== null) return whole
+  const own = t(error)
+  if (own !== error) return own
+  const on = /^(?<machine>[^:\n]+): (?<said>[^]+)$/.exec(error)?.groups
+  return on ? `${on.machine}: ${t(on.said!)}` : error
+}
 
 const BOT_FORMS: readonly Form[] = [[/^Its agent stopped \((?<code>[^)]+)\)\.$/, 'Its agent stopped ({code}).']]
 

@@ -7,11 +7,13 @@ import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
+import { openScheduleAsks, releaseScheduleHere } from './scheduleHere'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
+import { claudeWrote } from './chatRead'
 import { claudeWroteOn, refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
@@ -26,14 +28,15 @@ import { sessionEndedForKeepAwake } from './keepAwake'
 import { botTurnEvent } from './botWakes'
 import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
+import { limitEvent } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
-import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
+import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
-import { noteStartedThere, timesReplaced } from './machineIdentity'
+import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIdentity'
 import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
@@ -158,11 +161,13 @@ export function createSessionRuntime() {
 
   /**
    * Why a session does not start on a machine that is reached: its worktree there is gone, which its
-   * pane offers to make again. Not known in time, it is taken to be there, as one here is.
+   * pane offers to make again, or for a chat (`folderToo`), the folder it starts in. A terminal there
+   * says that itself. Not known in time, it is taken to be there, as one here is.
    */
-  async function worktreeGoneThere(req: SpawnRequest, machine: Machine): Promise<Extract<SpawnReply, { ok: false }> | null> {
-    const path = sessionById(req.sessionId)?.worktree?.path
-    if (!path || !isPlaceIn(req.cwd, path)) return null
+  async function folderGoneThere(req: SpawnRequest, machine: Machine, folderToo: boolean): Promise<Extract<SpawnReply, { ok: false }> | null> {
+    const tree = sessionById(req.sessionId)?.worktree?.path
+    const path = tree && isPlaceIn(req.cwd, tree) ? tree : folderToo ? req.cwd : null
+    if (!path) return null
     const late = new Promise<string[]>((done) => setTimeout(() => done([]), 3000).unref())
     // One just reached says nothing of its folders before its environment is known.
     const asked = machineEnv(machine).then(() => missingFarFolders([path])).catch((): string[] => [])
@@ -250,11 +255,14 @@ export function createSessionRuntime() {
       if (cli && !farEnv) made.env = { ...made.env, ...cli }
       const hooked = claudeHooked && hooks ? { env: hooks.env, statusSource: 'hooks' as const } : codex && codexHooked ? { env: codex.env, statusSource: codexHooked.statusSource } : null
       const spawn = hooked ? { ...made, env: { ...made.env, ...hooked.env }, statusSource: hooked.statusSource } : made
+      const trusted = async (): Promise<boolean> => stillTrusted() && (req.folderTrusted || (await terminalTrusted(savedSettings(), req.vendor, req.cwd)))
+      // What another machine by the same name says it runs is taken up only on the person's word, as a start is.
+      if (onTrust && !run && !farSessionCurrent(req.sessionId, machineName(far.machine)) && !(await trusted())) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
       if (!found && isCustomAgentId(req.vendor) && apiKeysIn(req.command).length) return { ok: false, error: KEY_IN_COMMAND }
-      const gone = found ? null : await worktreeGoneThere(req, far.machine)
+      const gone = found ? null : await folderGoneThere(req, far.machine, false)
       if (gone) return gone
       const replacedBefore = timesReplaced(machineName(far.machine))
       // Its hooks' permission questions are held as a Codex session's are, once it is known to start.
@@ -306,7 +314,7 @@ export function createSessionRuntime() {
     try {
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await worktreeGoneThere(req, far.machine)
+      const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Moved there with its conversation in a file (see workLocation.ts), which is gone on from only while it
       // has no record of its own there: begun from the file again, what was said there since would be left out.
@@ -387,7 +395,7 @@ export function createSessionRuntime() {
       }
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await worktreeGoneThere(req, far.machine)
+      const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       const program = await machineProgram(far.machine, words)
@@ -454,7 +462,7 @@ export function createSessionRuntime() {
       if (left) await endLeft(left)
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await worktreeGoneThere(req, far.machine)
+      const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       // One added in the settings is looked for on any system: the page cannot say before that it is not there.
@@ -534,6 +542,7 @@ export function createSessionRuntime() {
       }
     }
     let reservation: Awaited<ReturnType<typeof reservePreviewPort>> | undefined
+    let previewUrl: string | undefined
     try {
       let launchCwd = cwd
       let launch: { file: string; args: string[] } | undefined
@@ -548,6 +557,7 @@ export function createSessionRuntime() {
         launch = wordsCommand([executable, ...preview.args], { ...process.env, ...env })
         reservation = await reservePreviewPort(preview.port, preview.autoPort)
         env.PORT = String(reservation.port)
+        previewUrl = previewAddress(preview, reservation.port)
         if ((stops.get(req.sessionId) ?? 0) !== stopped) {
           reservation.release()
           return { ok: false, error: 'Stopped before it started' }
@@ -579,7 +589,7 @@ export function createSessionRuntime() {
           (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
         )
       }
-      return { ok: true, statusSource, ...(reservation ? { previewUrl: `http://localhost:${reservation.port}` } : {}) }
+      return { ok: true, statusSource, ...(previewUrl ? { previewUrl } : {}) }
     } catch (err) {
       reservation?.release()
       removeHookSettings(req.sessionId)
@@ -609,6 +619,9 @@ export function createSessionRuntime() {
     // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
     if (!req.folderTrusted && !startsInMadeFolder(req.cwd) && !(await folderTrusted(savedSettings(), 'claude', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    // Come back from another machine with its conversation in a file: as in startStreamOnMachine.
+    const { carried, resume } = req.stream
+    const stream = carried && resume && !claudeWrote(resume) ? claudeCarriedStart({ ...req.stream, carried }) : req.stream
     const base = req.command.trim() || 'claude'
     const folders = giveFolders(req, true)
     const { statusSource, settingsFile, mcpConfigFile } = withStatusHooks({ ...req, command: base })
@@ -621,7 +634,7 @@ export function createSessionRuntime() {
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
-      const streamArgs = [...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions }), ...folderArgs('claude', folders)]
+      const streamArgs = [...claudeStreamArgs({ ...stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions }), ...folderArgs('claude', folders)]
       // Read as it would start: the command's words, then the mode chosen and its settings file
       // (the last --settings and the last mode are the ones that hold).
       if (startForbidden(req, [...commandWords(base), ...streamArgs], req.cwd)) {
@@ -759,7 +772,10 @@ export function createSessionRuntime() {
       let acpFailure: string | undefined
       // What a chat's stream says goes to the pages; how a turn the app gave a bot ended is noted here too.
       const page = (channel: string, ...args: unknown[]): void => {
-        if (channel === 'stream:event') botTurnEvent(args[0] as string, args[1] as ClaudeStreamEvent)
+        if (channel === 'stream:event') {
+          botTurnEvent(args[0] as string, args[1] as ClaudeStreamEvent)
+          limitEvent(args[0] as string, args[1] as ClaudeStreamEvent)
+        }
         send(channel, ...args)
       }
       const streamed = !req.stream
@@ -896,6 +912,29 @@ export function createSessionRuntime() {
 export type SessionRuntime = ReturnType<typeof createSessionRuntime>
 
 /**
+ * As stopSession, for a session that stays where it is shown (stopped in the Resource manager): once
+ * it has ended, however long that took, every window and the phone say so, and it can be started
+ * again there. Its own exit says nothing, as it was stopped from the app (see runTerminal).
+ */
+export function endSession(sessionId: string): Promise<boolean> {
+  const tell = (): void => {
+    // Started again meanwhile.
+    if (ptys.has(sessionId) || starting.has(sessionId)) return
+    exitedSessions.add(sessionId)
+    send('agent:status', sessionId, 'exited', 'none', false)
+    for (const { win, pageId } of openWindows()) {
+      win.webContents.send('pty:exit', sessionId, null, undefined, viewers.get(sessionId)?.has(pageId) ? '' : undefined)
+    }
+    mobileChanged()
+  }
+  const p = ptys.get(sessionId)
+  p?.onExit(tell)
+  const stopped = stopSession(sessionId)
+  if (!p) tell()
+  return stopped
+}
+
+/**
  * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
  * here, or one the session host left running that no window has taken up yet (a tab behind
  * another, a workbench not shown, after the app started again).
@@ -919,7 +958,7 @@ export function sleepHiddenWorktree(sessionId: string, path: string): string[] {
   const members = state.sessions.filter((s) => !s.archived && s.worktree && projectKey(s.worktree.path, process.platform) === key)
   const openWorkbenches = new Set(openWindows().map((w) => w.workbenchId))
   const openTabs = new Set(state.workbenches.filter((w) => openWorkbenches.has(w.id)).flatMap((w) => sessionsInLayout(w.layout)))
-  const approvals = new Set(pendingApprovals().map((p) => p.sessionId))
+  const approvals = new Set([...pendingApprovals(), ...openScheduleAsks()].map((p) => p.sessionId))
   if (members.some(({ id }) => {
     if (openTabs.has(id) || terminalWindows.has(id) || starting.has(id)) return true
     // An exited agent may still have a shell and an interrupted turn saved for recovery.
@@ -969,6 +1008,7 @@ export function killSession(sessionId: string, again = false): void {
   // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
   ptys.delete(sessionId)
   releaseSecrets(sessionId)
+  if (!again) releaseScheduleHere(sessionId)
   releaseBrowser(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId, again)

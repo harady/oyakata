@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from the installer to your first conversation with an agent. It assumes Windows; on Linux (beta), install as in [Install and update](install-and-update.md#linux-beta), then go on from step 2.
+This page takes you from the installer to your first conversation with an agent. It assumes Windows; on Linux, install as in [Install and update](install-and-update.md#linux), then go on from step 2.
 
 ## 1. Install Oyakata
 
@@ -50,7 +50,7 @@ If you chose **Terminal** in **Settings → New sessions → Start sessions in**
 
 The chips at the bottom right of the pane show the model, effort and permission mode the agent runs with. Select one to change it.
 
-A session stays running when you close its tab or the window. The icon in the notification area (on macOS, in the menu bar) keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the last window ends Oyakata and leaves its sessions running; **Quit completely** in the **⋯** menu stops them.)
+A session stays running when you close its tab or the window. The icon in the notification area (on macOS, in the menu bar) keeps Oyakata alive; **Quit completely** ends it. (On Linux, closing the last window ends Oyakata and leaves its sessions running; **Quit completely** in the **☰** menu, under **File**, stops them.)
 
 ## 5. What to read next
 

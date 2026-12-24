@@ -69,7 +69,34 @@ export interface ScheduledTask {
    * others, after the prompt. Cleared by the app when the pull request is over or the watch ends.
    */
   pullRequest?: { number: number; signals?: PullRequestSignal[] }
+  /** Each run goes on in this one chat, which stays as the person has it: no other is started for it. */
+  chat?: ScheduledChat
   createdAt: number
+}
+
+/** The chat a task goes on in. */
+export interface ScheduledChat {
+  sessionId: string
+  /** From then on it does not run, until the person says to go on. */
+  until?: number
+  /** How much the chat might do unasked when the person confirmed it (see sessionPermissionLevel): one that may do more now is not sent it. */
+  level?: number
+  /** Why the app paused it: its time is over, the chat was put away or removed, is on another machine, or may do more now. */
+  paused?: ChatPause
+}
+export type ChatPause = 'over' | 'gone' | 'elsewhere' | 'looser'
+/** How many days a task goes on in a chat before the person is asked again. */
+export const SCHEDULED_CHAT_DAYS = 30
+const CHAT_PAUSES: readonly unknown[] = ['over', 'gone', 'elsewhere', 'looser'] satisfies ChatPause[]
+
+/** What an agent asks to have sent in its own chat at set times, for the person to confirm. */
+export interface ScheduleHereAsk {
+  id: string
+  sessionId: string
+  name: string
+  schedule: Schedule
+  prompt: string
+  until: number
 }
 
 export type ScheduledRunStatus =
@@ -83,6 +110,10 @@ export type ScheduledRunStatus =
   | 'skipped-check'
   /** The machine its folder is on could not be reached for as long as it was to be caught up with, or till its next time. */
   | 'skipped-apart'
+  /** Not sent: the chat's agent is at its usage limit. */
+  | 'skipped-limit'
+  /** Not sent: the person took it back while its session was not free for it. */
+  | 'skipped-canceled'
   /** A background run ended with no error (`detail` is the last line it wrote). */
   | 'completed'
   /** Starting its session failed, a background run ended with an error, or the turn of the bot given it did (`detail` says why). */
@@ -363,7 +394,7 @@ export function cleanPullRequestTrigger(value: unknown): ScheduledTask['pullRequ
 
 // The keys of a task this version reads: the others are kept as they were (see unknownKeys). Held to
 // the type: one missing fails to compile.
-const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'prompt', 'launch', 'worktree', 'worktreeFrom', 'background', 'botId', 'reuseSession', 'continueSessionId', 'precheck', 'catchUpMinutes', 'pullRequest', 'createdAt'] as const satisfies readonly (keyof ScheduledTask)[]
+const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'prompt', 'launch', 'worktree', 'worktreeFrom', 'background', 'botId', 'reuseSession', 'continueSessionId', 'precheck', 'catchUpMinutes', 'pullRequest', 'chat', 'createdAt'] as const satisfies readonly (keyof ScheduledTask)[]
 const everyTaskKey: Exclude<keyof ScheduledTask, (typeof TASK_KEY_LIST)[number]> extends never ? true : never = true
 void everyTaskKey
 const TASK_KEYS: ReadonlySet<string> = new Set(TASK_KEY_LIST)
@@ -373,15 +404,42 @@ export function runsUnseenCommand(task: Pick<ScheduledTask, 'vendor' | 'backgrou
   return (task.vendor === 'shell' && task.background === true) || (!!task.precheck?.trim() && (task.schedule.kind !== 'manual' || !!task.pullRequest))
 }
 
+function parseChat(value: unknown): (ScheduledChat & { folder?: string }) | undefined {
+  const c = value as Record<string, unknown> | null
+  if (!c || typeof c !== 'object' || typeof c.sessionId !== 'string' || !c.sessionId) return undefined
+  return {
+    sessionId: c.sessionId,
+    ...(typeof c.until === 'number' && Number.isFinite(c.until) ? { until: c.until } : {}),
+    ...(typeof c.level === 'number' && Number.isFinite(c.level) ? { level: c.level } : {}),
+    ...(CHAT_PAUSES.includes(c.paused) ? { paused: c.paused as ChatPause } : {}),
+    ...(typeof c.folder === 'string' && c.folder ? { folder: c.folder } : {}),
+  }
+}
+
+/**
+ * A task as it is saved. One of a chat has its folder within `chat`: a version that knows of no such
+ * task then reads none, and keeps it as it is, rather than starting new sessions for it.
+ */
+export function taskToSave(task: ScheduledTask): unknown {
+  if (!task.chat) return task
+  const { cwd, ...rest } = task
+  return { ...rest, chat: { ...task.chat, folder: cwd } }
+}
+
 /** A task as saved or as the page gave it, checked; null when it is not one. */
 export function parseTask(value: unknown): ScheduledTask | null {
   const t = value as Record<string, unknown> | null
   if (!t || typeof t !== 'object') return null
   const schedule = parseSchedule(t.schedule)
   if (!schedule || typeof t.id !== 'string' || !/^[\w-]{1,64}$/.test(t.id)) return null
-  if (typeof t.vendor !== 'string' || typeof t.cwd !== 'string' || !t.cwd || typeof t.prompt !== 'string' || !t.prompt.trim()) return null
-  const botId = typeof t.botId === 'string' && /^[\w-]{1,64}$/.test(t.botId) && t.vendor !== 'shell' ? t.botId : undefined
-  const launch = t.vendor === 'shell' || botId ? undefined : cleanLaunchOptions(t.launch)
+  const { folder, ...chat } = parseChat(t.chat) ?? {}
+  const ofChat = t.vendor !== 'shell' && 'sessionId' in chat ? (chat as ScheduledChat) : undefined
+  // One of a chat this version cannot tell is not one of no chat.
+  if (t.chat !== undefined && !ofChat) return null
+  const cwd = typeof t.cwd === 'string' && t.cwd ? t.cwd : ofChat && folder
+  if (typeof t.vendor !== 'string' || !cwd || typeof t.prompt !== 'string' || !t.prompt.trim()) return null
+  const botId = !ofChat && typeof t.botId === 'string' && /^[\w-]{1,64}$/.test(t.botId) && t.vendor !== 'shell' ? t.botId : undefined
+  const launch = t.vendor === 'shell' || botId || ofChat ? undefined : cleanLaunchOptions(t.launch)
   const catchUpMinutes = cleanCatchUpMinutes(t.catchUpMinutes)
   const pullRequest = cleanPullRequestTrigger(t.pullRequest)
   return {
@@ -392,16 +450,17 @@ export function parseTask(value: unknown): ScheduledTask | null {
     enabled: t.enabled !== false,
     schedule,
     vendor: t.vendor as ScheduledTask['vendor'],
-    cwd: t.cwd,
+    cwd,
     prompt: t.prompt.slice(0, 20_000),
     ...(launch ? { launch } : {}),
     ...(botId ? { botId } : {}),
-    ...(t.worktree === true && t.background !== true && !botId ? { worktree: true } : {}),
+    ...(t.worktree === true && t.background !== true && !botId && !ofChat ? { worktree: true } : {}),
     ...(t.background === true && t.vendor === 'shell' ? { background: true } : {}),
-    ...(t.reuseSession === true && t.vendor !== 'shell' && t.worktree !== true && !botId ? { reuseSession: true } : {}),
-    ...(cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
+    ...(t.reuseSession === true && t.vendor !== 'shell' && t.worktree !== true && !botId && !ofChat ? { reuseSession: true } : {}),
+    ...(!ofChat && cleanPrecheck(t.precheck) ? { precheck: cleanPrecheck(t.precheck) } : {}),
     ...(catchUpMinutes !== undefined ? { catchUpMinutes } : {}),
-    ...(pullRequest && t.vendor !== 'shell' ? { pullRequest } : {}),
+    ...(pullRequest && t.vendor !== 'shell' && !ofChat ? { pullRequest } : {}),
+    ...(ofChat ? { chat: ofChat } : {}),
     createdAt: typeof t.createdAt === 'number' ? t.createdAt : Date.now(),
   }
 }

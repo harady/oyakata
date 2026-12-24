@@ -5,11 +5,46 @@ import { mergeInfo } from './terminalStores'
 
 export const statusListeners = new Set<StatusListener>()
 
+/**
+ * When to read a Codex conversation's record again, after a turn ended, while it does not have the turn
+ * yet: Codex can say a turn ended before the record has it (the first turn of a conversation most of
+ * all, on another machine too). A few times, then no more until the next turn ends.
+ */
+export const CODEX_INFO_AGAIN_MS = [1_000, 3_000, 8_000]
+/** Each session's latest reading, so that a reading started for an earlier turn stops. */
+const codexInfoReading = new Map<string, number>()
+let codexInfoReadings = 0
+
 /** A Codex turn ended: its conversation file has the turn's model, effort, permissions and tokens. */
 function readCodexInfo(id: string): void {
-  const vendorSessionId = knownVendorSessions().find((k) => k.sessionId === id)?.vendorSessionId
-  if (!vendorSessionId) return
-  void window.oyakata.readCodexInfo(vendorSessionId).then((info) => info && entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
+  const reading = ++codexInfoReadings
+  codexInfoReading.set(id, reading)
+  // Over: nothing of it is kept (a later reading has its own).
+  const done = (): void => {
+    if (codexInfoReading.get(id) === reading) codexInfoReading.delete(id)
+  }
+  const read = (tries: number): void => {
+    const again = (): void => {
+      const wait = CODEX_INFO_AGAIN_MS[tries]
+      if (wait === undefined) return done()
+      setTimeout(() => {
+        if (codexInfoReading.get(id) !== reading) return
+        if (entries.has(id)) read(tries + 1)
+        else done()
+      }, wait)
+    }
+    // Its conversation may not be known yet either, as it starts.
+    const vendorSessionId = knownVendorSessions().find((k) => k.sessionId === id)?.vendorSessionId
+    if (!vendorSessionId) return again()
+    void window.oyakata.readCodexInfo(vendorSessionId).then((info) => {
+      if (codexInfoReading.get(id) !== reading) return
+      if (!entries.has(id) || entries.get(id)?.agentEnded) return done()
+      if (info) mergeInfo(id, info)
+      if (info?.model) done()
+      else again()
+    }, again)
+  }
+  read(0)
 }
 
 /**

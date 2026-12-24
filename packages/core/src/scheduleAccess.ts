@@ -10,7 +10,7 @@ import type { ScheduledTask } from './scheduled.ts'
 
 /** What the session running a command may do, and where the task would run. */
 export interface ScheduleCaller {
-  session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'>
+  session: Pick<Session, 'vendor' | 'launch' | 'chosenPermission'> & { id?: string }
   /** Its agent has ended, its shell left open. */
   ended: boolean
   /** The options the app starts the task's agent with. */
@@ -53,18 +53,23 @@ export function scheduleAddPermission(
  * bot starts nothing: its prompt is given to the bot, as a message sent to it is, so the same holds.
  */
 export function scheduleStartRefusal(caller: ScheduleCaller, task: KeptTask, withCheck: boolean): string | null {
+  // What is said in a chat is the person's, or its own.
+  if (task.chat) return withCheck || !ofOwnChat(caller, task) ? `oyakata: "${task.name}" goes on in a chat; the person can ${withCheck ? 'resume' : 'start'} it, on the Scheduled page` : null
   return mayDoAsMuch(caller, task, withCheck) ? null : `oyakata: "${task.name}" may do more than this session may, so it cannot start it`
 }
 
 /**
- * Why a session may not pause or remove a task, or null: it may where it could have added it (its
- * check too). The person can do either to any task, on the page.
+ * Why a session may not pause, remove or change a task, or null: it may where it could have added it
+ * (its check too). The person can do any of these to any task, on the page.
  */
-export function scheduleStopRefusal(caller: ScheduleCaller, task: KeptTask, doing: 'pause' | 'remove'): string | null {
+export function scheduleStopRefusal(caller: ScheduleCaller, task: KeptTask, doing: 'pause' | 'remove' | 'change'): string | null {
+  if (task.chat) return ofOwnChat(caller, task) && doing !== 'change' ? null : `oyakata: "${task.name}" goes on in ${doing === 'change' ? 'a' : 'another'} chat; the person can ${doing} it, on the Scheduled page`
   return mayDoAsMuch(caller, task, true) ? null : `oyakata: "${task.name}" may do more than this session may, so it cannot ${doing} it; the person can, on the Scheduled page`
 }
 
-type KeptTask = Pick<ScheduledTask, 'name' | 'vendor' | 'launch' | 'prompt' | 'precheck' | 'botId'>
+type KeptTask = Pick<ScheduledTask, 'name' | 'vendor' | 'launch' | 'prompt' | 'precheck' | 'botId' | 'chat'>
+
+const ofOwnChat = (caller: ScheduleCaller, task: KeptTask): boolean => !!task.chat && task.chat.sessionId === caller.session.id
 
 /** Whether the session may do all that a task may. */
 function mayDoAsMuch(caller: ScheduleCaller, task: KeptTask, withCheck: boolean): boolean {

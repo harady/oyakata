@@ -8,7 +8,7 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 *Oyakata* (親方) is Japanese for the master of a workshop: the person who leads a crew of skilled craftsmen and keeps the work moving. In this app, the agents are the craftsmen. You are the oyakata.
 
-> **Status:** v0.2.6. Windows and macOS. Linux is in beta.
+> **Status:** v0.3.0. Windows, macOS and Linux.
 
 [Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [macOS](#macos) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
@@ -83,9 +83,9 @@ Oyakata updates itself. When a new version is ready, **Update x.y.z ready · Res
 2. Download `Oyakata-<version>-arm64.dmg` for Apple silicon or `Oyakata-<version>-x64.dmg` for Intel.
 3. Open the disk image and drag **Oyakata** to **Applications**. Install and sign in to an [agent CLI](docs/agents.md), then open Oyakata.
 
-### Linux (beta)
+### Linux
 
-In containers, version 0.1.28 was installed and started on Ubuntu, Debian, Fedora, openSUSE and Arch Linux: see [what was checked](docs/install-and-update.md#linux-beta). Other systems may work and have not been checked.
+Checked on Ubuntu, Debian, Fedora, openSUSE and Arch Linux, in containers and on test machines: see [what was checked, and what was not](docs/install-and-update.md#what-was-checked). Other systems may work.
 
 > **On some setups the AppImage runs without the Chromium sandbox,** without saying so, Ubuntu 24.04 with its default settings among them; the .deb and .rpm keep it on. [Read what that means](docs/install-and-update.md#the-sandbox) before you use it.
 
@@ -99,7 +99,7 @@ chmod +x Oyakata-*-x86_64.AppImage && ./Oyakata-*-x86_64.AppImage   # requires F
 
 If the AppImage asks for FUSE, [install FUSE 2](https://docs.appimage.org/user-guide/troubleshooting/fuse.html) (`sudo apt install libfuse2t64` on Ubuntu 24.04 and 26.04). If Japanese text appears as boxes, [install a Japanese font](docs/troubleshooting.md#on-linux-the-app-does-not-start-or-shows-boxes-for-japanese).
 
-Install and sign in to an agent CLI as above. On Linux, **closing the last window ends Oyakata and leaves its sessions running**; **Quit completely** in the **⋯** menu stops them. See [what differs on Linux](docs/install-and-update.md#what-differs-from-windows).
+Install and sign in to an agent CLI as above. On Linux, **closing the last window ends Oyakata and leaves its sessions running**; **Quit completely** in the **☰** menu, under **File**, stops them. See [what differs on Linux](docs/install-and-update.md#what-differs-from-windows).
 
 ## Getting started
 

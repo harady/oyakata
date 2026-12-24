@@ -30,6 +30,8 @@ import {
   type CliInventoryRequest,
   type ConversationSearchRequest,
   type ScheduleAddRequest,
+  type ScheduleEditRequest,
+  type ScheduleHereRequest,
   type SessionListRequest,
   type SessionRenameOtherRequest,
   type WorkbenchWriteRequest,
@@ -46,6 +48,7 @@ import { installWindowsLauncher } from '../shared/windowsLauncher'
 import { START_WAIT_MS } from '../shared/worktreeWaits'
 import { runAsk } from './ask'
 import { asSessionNames } from './changes'
+import { typedPath, whatIsAt } from './folderLaunch'
 import { inspectWorktrees } from './cliWorktrees'
 import { prepareFileCommand } from './cliFiles'
 import { scheduleCommand } from './cliSchedule'
@@ -162,8 +165,8 @@ export function handleCli(
   if (read.kind === 'pr-link') return pullRequestLinkCheck(read).then((checked) => ('ok' in checked ? checked : askWindow(checked, sessionId, ask).then((r) => ({ ok: r.ok, message: r.message }))))
   if (read.kind === 'pr-watch') return pullRequestWatchCommand(sessionId, read, folderOf(sessionId))
   if (read.kind === 'schedule') {
-    if (read.action !== 'add') return scheduleCommand(sessionId, read, agentEnded(sessionId))
-    return addedTask(read, folderOf(sessionId), isFullPath(body.cwd) ? body.cwd : undefined).then((ready) =>
+    if (read.action !== 'add' && read.action !== 'add-here' && read.action !== 'edit') return scheduleCommand(sessionId, read, agentEnded(sessionId))
+    return askedTask(read, folderOf(sessionId), isFullPath(body.cwd) ? body.cwd : undefined).then((ready) =>
       'ok' in ready ? ready : scheduleCommand(sessionId, read, agentEnded(sessionId), ready.folder, ready.prompt),
     )
   }
@@ -233,12 +236,16 @@ export function handleCli(
     })
   }
   if (parsed.kind === 'open') {
-    // A file named as it is typed in a shell: from where the command runs. It must be a file that is there.
-    const from = isFullPath(body.cwd) ? body.cwd : undefined
-    if (!isAbsolute(parsed.file) && !from) return Promise.resolve({ ok: false, message: 'oyakata: give the file as a full path' })
-    const file = isAbsolute(parsed.file) ? resolve(parsed.file) : resolve(from!, parsed.file)
-    if (isNetworkPath(file)) return Promise.resolve({ ok: false, message: 'oyakata: the file cannot be on the network' })
-    return isFile(file).then(async (there) => (there ? fromWindow({ ...parsed, file: await asSessionNames(file) }) : { ok: false, message: `oyakata: not a file that is there: ${file}` }))
+    // Named as it is typed in a shell: from where the command runs. It must be there.
+    const file = typedPath(parsed.file, isFullPath(body.cwd) ? body.cwd : undefined)
+    if (!file) return Promise.resolve({ ok: false, message: 'oyakata: give the file or folder as a full path' })
+    const wsl = wslFolderOf(file)
+    if (wsl) return Promise.resolve({ ok: false, message: 'oyakata: a file or folder in WSL cannot be opened from here' })
+    return whatIsAt(file).then(async (found) => {
+      if (found === 'network') return { ok: false, message: 'oyakata: the file or folder cannot be on the network' }
+      if (found === 'file') return fromWindow({ ...parsed, file: await asSessionNames(file) })
+      return found === 'folder' ? fromWindow({ ...parsed, file, folder: true }) : { ok: false, message: `oyakata: not a file or folder that is there: ${file}` }
+    })
   }
   if (parsed.kind === 'session-new' && parsed.cwd !== undefined && !isHere(parsed.cwd)) {
     // Asked of that machine alone: such a text is no path of this computer.
@@ -295,17 +302,21 @@ export function farCliCommand(
 }
 
 /**
- * The folder and prompt of `oyakata schedule add`, as typed in a shell (from where the command runs),
- * both found to be there; or why not. `home`: the session's folder, the default.
+ * The folder and prompt of `oyakata schedule add` or `edit`, as typed in a shell (from where the
+ * command runs), both found to be there; or why not. `home`: the session's folder, the default of a
+ * task being added. One not given of a task being changed is not given here either.
  */
-async function addedTask(request: ScheduleAddRequest, home: string | undefined, from: string | undefined): Promise<{ folder: string; prompt: string } | CliReply> {
+async function askedTask(request: ScheduleAddRequest | ScheduleEditRequest | ScheduleHereRequest, home: string | undefined, from: string | undefined): Promise<{ folder?: string; prompt?: string } | CliReply> {
   const full = (path: string) => (isAbsolute(path) ? resolve(path) : from ? resolve(from, path) : null)
-  const folder = request.cwd === undefined ? (home ? resolve(home) : null) : full(request.cwd)
-  if (!folder) return { ok: false, message: 'oyakata: give --cwd as a full path' }
-  if (isNetworkPath(folder)) return { ok: false, message: 'oyakata: --cwd cannot be a folder on the network' }
-  if (!(await isFolder(folder))) return { ok: false, message: `oyakata: the folder is not there: ${folder}` }
-  if (request.prompt !== undefined) return { folder, prompt: request.prompt }
-  const file = full(request.file!)
+  let folder: string | undefined
+  if (request.cwd !== undefined || request.action === 'add') {
+    folder = (request.cwd === undefined ? home && resolve(home) : full(request.cwd)) || undefined
+    if (!folder) return { ok: false, message: 'oyakata: give --cwd as a full path' }
+    if (isNetworkPath(folder)) return { ok: false, message: 'oyakata: --cwd cannot be a folder on the network' }
+    if (!(await isFolder(folder))) return { ok: false, message: `oyakata: the folder is not there: ${folder}` }
+  }
+  if (request.file === undefined) return { folder, prompt: request.prompt }
+  const file = full(request.file)
   if (!file) return { ok: false, message: 'oyakata: give --file as a full path' }
   if (isNetworkPath(file)) return { ok: false, message: 'oyakata: --file cannot be on the network' }
   const prompt = await readMessageFile(file)
@@ -336,15 +347,6 @@ async function readMessageFile(file: string): Promise<string | CliReply> {
     return checkedMessage(await readFile(file, 'utf8'))
   } catch {
     return { ok: false, message: `oyakata: the file cannot be read: ${file}` }
-  }
-}
-
-/** Whether a path is a file that is there. */
-async function isFile(path: string): Promise<boolean> {
-  try {
-    return (await stat(path)).isFile()
-  } catch {
-    return false
   }
 }
 

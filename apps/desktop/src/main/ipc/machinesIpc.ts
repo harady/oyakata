@@ -2,7 +2,7 @@
 // folders, and whether an agent is there and signed in.
 
 import type { IpcMain } from 'electron'
-import { farPortOf, hasLaunchOptions, MACHINE_KINDS, parsePlace, parseState, usableMachineName, usesAcp, type AgentReadiness, type ChatAttachment, type Machine, type VendorId } from '@oyakata/core'
+import { farPortOf, hasLaunchOptions, MACHINE_KINDS, parsePlace, parseState, usableMachineName, usesAcp, usesCodexAppServer, type AgentReadiness, type ChatAttachment, type Machine, type VendorId } from '@oyakata/core'
 import type { FilesThere, MachineConnected, MachineList, MachineProgress, PortHere } from '../../shared/api'
 import { acpTakesPictures } from '../acpSessions'
 import { appState } from '../appState'
@@ -12,7 +12,7 @@ import { machineName } from '../farConversations'
 import { FarError } from '../farParts'
 import { portHere } from '../farPorts'
 import { farAgents, farEnv, farFolders, farPort, putFarFile } from '../farSession'
-import { machineParts, partsReady, readyMachine } from '../machineReady'
+import { machineParts, machineSystem, partsReady, readyMachine } from '../machineReady'
 import { startOn } from '../machineStart'
 import { isFullPath } from '../pathChecks'
 import { sshHosts } from '../sshHosts'
@@ -78,15 +78,15 @@ export function registerMachinesIpc(ipcMain: IpcMain): void {
     const machine = session ? parsePlace(session.cwd)?.machine : null
     const attachments = (Array.isArray(given) ? given : []).filter((a): a is ChatAttachment => !!a && typeof a === 'object' && isFullPath(a.path)).slice(0, 32)
     if (!machine || typeof sessionId !== 'string') return { ok: false, problem: 'send', name: '' }
-    const acp = chat === true && !!session && usesAcp(session)
-    const there = new Set<string>()
-    const sent = await filesThere(attachments.map((a) => ({ path: a.path, image: a.image === true })), (path, bytes) => chat === true && (!acp || acpTakesPictures(sessionId)) && sentAsPicture(path, bytes), async (path, name, bytes) => {
-      const at = await putFarFile((command) => startOn(machine, command), await machineParts(machine), sessionId, { path, name, bytes })
-      there.add(at)
-      return at
-    })
-    // A picture its agent takes no other way is named by its path there, as any file is: not looked for at that path here.
-    return acp && sent.ok ? { ok: true, attachments: sent.attachments.map((a) => (there.has(a.path) ? { ...a, image: false } : a)) } : sent
+    // Codex, and an agent in a terminal, open a picture themselves; to the others it goes in the message.
+    const inMessage = chat === true && !!session && !usesCodexAppServer(session)
+    const takes = inMessage && (!usesAcp(session) || acpTakesPictures(sessionId))
+    return filesThere(
+      attachments.map((a) => ({ path: a.path, image: a.image === true })),
+      (path, bytes) => takes && sentAsPicture(path, bytes),
+      async (path, name, bytes) => putFarFile((command) => startOn(machine, command), await machineParts(machine), sessionId, { path, name, bytes }),
+      !inMessage,
+    )
   })
   ipcMain.handle('machines:port', async (e, sessionId: unknown, address: unknown): Promise<PortHere> => {
     // The machine is the session's own, whatever the page says.
@@ -102,6 +102,10 @@ export function registerMachinesIpc(ipcMain: IpcMain): void {
       },
       () => e.sender.isDestroyed() || e.sender.send('machines:port-refused', { machine: far.machine, port: far.port }),
     )
+  })
+  ipcMain.handle('machines:system', (_e, value: unknown) => {
+    const machine = machineIn(value)
+    return machine && machineSystem(machine)
   })
   ipcMain.handle('machines:agent', async (_e, value: unknown, vendor: unknown, force: unknown) => {
     const machine = machineIn(value)

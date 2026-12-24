@@ -275,6 +275,47 @@ export function notifyItemAsk(note: { n: number; title: string; question: string
   else hooks.notify({ sessionId: itemNoteId(note.n), title: `${note.title} - ${ja ? '質問があります' : 'asks you'}`, body: note.question })
 }
 
+/** The id the notification about scheduled tasks that did not run carries: clicked, it opens the scheduled tasks. */
+export const MISSED_TASKS_NOTE = 'scheduled:missed'
+
+/**
+ * Scheduled tasks came due while the app was not running or the computer slept, and were not caught up
+ * with: the computer says so once for all of them, the way it does for a session that needs the person.
+ */
+export function notifyMissedTasks(tasks: readonly { name: string; cwd: string }[]): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  const told = tasks.filter((task) => !projectMuted(settings, task, process.platform, knownPlace))
+  if (!hooks || delivery === 'unread' || !told.length) return
+  if (delivery === 'sound') return hooks.sound()
+  const ja = hooks.language() === 'ja'
+  hooks.notify({
+    sessionId: MISSED_TASKS_NOTE,
+    title: told.length === 1
+      ? `${told[0]!.name} - ${ja ? '実行されませんでした' : 'did not run'}`
+      : ja ? `${told.length} 件のスケジュールが実行されませんでした` : `${told.length} scheduled tasks did not run`,
+    body: ja ? 'Oyakata が止まっていたか、コンピューターがスリープしていました' : 'Oyakata was not running, or the computer slept',
+  })
+}
+
+/**
+ * A scheduled task's prompt still waits for the session it goes on in: said as a task that did not
+ * run is, since nothing else shows it to someone away from the computer. Clicked, it opens that session.
+ */
+export function notifyTaskWaits(task: { name: string; sessionId: string; draft: boolean }): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  const session = sessions.get(task.sessionId)
+  if (!hooks || delivery === 'unread' || !session || session.archived || projectMuted(settings, session, process.platform, knownPlace)) return
+  if (delivery === 'sound') return hooks.sound()
+  const ja = hooks.language() === 'ja'
+  hooks.notify({
+    sessionId: task.sessionId,
+    title: `${task.name} - ${ja ? '送信を待っています' : 'waiting to be sent'}`,
+    body: task.draft
+      ? ja ? '入力欄に書きかけの文があります' : 'There is unsent text in the input box'
+      : ja ? 'セッションの手が空くと送信されます' : 'It is sent once the session is free',
+  })
+}
+
 /** A new session can be unread for its caller. Marked by hand, it belongs to the person. */
 export function setUnread(sessionId: string, on: boolean, agentStart = false): void {
   const session = sessions.get(sessionId)

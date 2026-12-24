@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 
 export function GitHubIssuesDialog({ folder, onClose }: { folder: string; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -47,7 +47,7 @@ export function GitHubIssuesDialog({ folder, onClose }: { folder: string; onClos
           <header>
             <button type="button" className="mini" onClick={() => window.open(issue.url)}>#{issue.number} {issue.title}</button>
             <span>{t(issue.state === 'open' ? 'Issue open' : 'Issue closed')}</span>
-            <time dateTime={issue.updatedAt}>{new Date(issue.updatedAt).toLocaleString()}</time>
+            <time dateTime={issue.updatedAt}>{new Date(issue.updatedAt).toLocaleString(dateLocale())}</time>
           </header>
         </li>)}
       </ul> : <p className="hint" role="status">{t('No matching issues.')}</p>}

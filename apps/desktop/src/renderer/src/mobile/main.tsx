@@ -9,13 +9,14 @@ import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached,
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
 import { ChatView } from '../chat'
+import { forgetChatDrafts } from '../chatDraft'
 import { FolderTrustWait } from '../folderTrustWait'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
@@ -26,6 +27,7 @@ import { ItemAnswer } from '../itemAnswer'
 import { agoText } from '../usage'
 import { PhoneChanges, phoneChangesShown } from './phoneChanges'
 import { PhoneFiles } from './phoneFolder'
+import { PhoneLimit } from './phoneLimit'
 import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions } from './phoneStartOptions'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
 import '../styles.css'
@@ -62,6 +64,14 @@ function saveToken(token: string | null): void {
   saveItem(TOKEN_KEY, token || null)
 }
 
+/** What this page kept of the computer it was paired with: nothing of it is left, nor shown for another. */
+function forgetComputer(): void {
+  saveItem(SEEN_KEY, null)
+  saveItem(COMMENT_DRAFTS_KEY, null)
+  forgetPhoneMessages()
+  forgetChatDrafts()
+}
+
 /** Trades the pairing code in the address for this phone's token, and takes the code out of the address. */
 async function pairFromAddress(from: RelayWay | null): Promise<string | null> {
   const code = from ? from.code : /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
@@ -75,10 +85,8 @@ async function pairFromAddress(from: RelayWay | null): Promise<string | null> {
   if (!res.ok) throw new RelayUnreached('pairing')
   const { token } = (await res.json()) as { token: string }
   saveItem(UNHEARD_KEY, null)
-  // Perhaps another computer than before: nothing of that one is shown for this one.
-  saveItem(SEEN_KEY, null)
-  saveItem(COMMENT_DRAFTS_KEY, null)
-  forgetPhoneMessages()
+  // Perhaps another computer than before.
+  forgetComputer()
   // Only now, so a pairing that fails leaves the one before as it was.
   if (from) keepRelay(from.invite)
   saveToken(token)
@@ -145,8 +153,7 @@ function App() {
           const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
           if (res.status === 401) {
             saveToken(null)
-            saveItem(SEEN_KEY, null)
-            forgetPhoneMessages()
+            forgetComputer()
             forgetRelay()
             setPhase({ kind: 'unpaired' })
             return
@@ -162,7 +169,7 @@ function App() {
             // Too far apart to understand the rest of it.
             const old = phoneMismatch(snapshot)
             if (old) return setPhase({ kind: 'mismatch', old })
-            setLanguage(snapshot.language)
+            lookAsComputer(snapshot)
             // Drawn again should the app turn out to do more than it says.
             void setPhoneFeatures(snapshot, first).then((more) => {
               if (more) setPhase((p) => ({ ...p }))
@@ -211,7 +218,7 @@ function App() {
       // What was there last time, until the computer answers.
       const seen = lastSeen()
       if (seen) {
-        setLanguage(seen.snapshot.language)
+        lookAsComputer(seen.snapshot)
         void setPhoneFeatures(seen.snapshot, false)
         setPhoneStatuses(seen.snapshot.sessions)
         setPhoneSeenAt(seen.at)
@@ -259,6 +266,12 @@ function App() {
     setOpen(id)
   }
 
+  /** From one chat to another: back leads to the list, not to the first. */
+  const showInstead = useCallback((id: string) => {
+    history.replaceState({ chat: id }, '')
+    setOpen(id)
+  }, [])
+
   // Opened at a session or an item's question (`#session=…`, `#item=…`, from a tapped note), or told so by a note tapped while open.
   useEffect(() => {
     const fromAddress = () => {
@@ -287,9 +300,7 @@ function App() {
       saveItem(UNHEARD_KEY, heard ? null : '1')
     }
     saveToken(null)
-    saveItem(SEEN_KEY, null)
-    saveItem(COMMENT_DRAFTS_KEY, null)
-    forgetPhoneMessages()
+    forgetComputer()
     forgetRelay()
     location.reload()
   }
@@ -384,7 +395,7 @@ function App() {
     return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
   }
   const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
-  if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} />
+  if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} onOpenSession={showInstead} />
 
   return (
     <div className={`phone ${off ? 'off' : ''}`}>
@@ -1056,7 +1067,7 @@ function WaitingCount(props: { sessionId: string }) {
 }
 
 /** A session's chat, or its last terminal screen when it has no chat. */
-function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void }) {
+function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.ReactNode; onBack: () => void; onOpenSession: (id: string) => void }) {
   const s = props.session
   const agent = useMissingAgent(s.status === 'exited' || s.status === 'not-started' ? s.vendor : undefined, '', missingOnComputer)
   // What the chat view reads of a session: the conversation it follows is looked up by the app.
@@ -1072,11 +1083,19 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
         {props.lost}
       </header>
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}
-      {phoneHas('changes') && <PhoneChanges key={`changes-${s.id}`} session={s} />}
-      {phoneHas('read-files') && <PhoneFiles key={`files-${s.id}`} session={s} />}
+      {/* An app that cannot read them there says so, as no line at all reads as nothing changed. */}
+      {s.machine && !phoneHas('read-elsewhere') ? (
+        <p className="phone-elsewhere">{t('This session runs on {machine}. Its changes, files and pull request are not shown here. See them on the computer.', { machine: s.machine })}</p>
+      ) : (
+        <>
+          {phoneHas('changes') && <PhoneChanges key={`changes-${s.id}`} session={s} />}
+          {phoneHas('read-files') && <PhoneFiles key={`files-${s.id}`} session={s} />}
+        </>
+      )}
+      <PhoneLimit key={`limit-${s.id}`} session={s} off={props.off} onOpenSession={props.onOpenSession} />
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">
-          <ChatView key={session.id} session={session} status={s.status} agentMissing={agent.missing} onShowTerminal={() => {}} />
+          <ChatView key={session.id} session={session} status={s.status} overSsh={s.overSsh} agentMissing={agent.missing} onShowTerminal={() => {}} />
         </div>
       ) : s.trustFolder ? (
         <div className="phone-note"><FolderTrustWait folder={s.trustFolder} /></div>
@@ -1090,6 +1109,13 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
 }
 
 giveBackLeftWaiting()
+
+/** The page speaks the computer's language, and colors changed lines as its settings say. */
+function lookAsComputer(snapshot: MobileSnapshot): void {
+  setLanguage(snapshot.language)
+  if (snapshot.diffColors === 'blue-orange') document.documentElement.dataset.diffColors = 'blue-orange'
+  else delete document.documentElement.dataset.diffColors
+}
 
 // The phone's language until the computer's is known.
 setLanguage(systemLanguage().startsWith('ja') ? 'ja' : 'en')

@@ -51,7 +51,7 @@ function farTerminalLibrary() {
     writeBundle(output: { dir?: string }) {
       if (!output.dir) return
       for (const { library, to, parts } of [
-        { library: 'node-pty-windows-part', to: 'node-pty', parts: ['x64', 'arm64'].map((arch) => `linux-${arch}/pty.node`) },
+        { library: 'node-pty-windows-part', to: 'node-pty', parts: ['x64', 'arm64'].flatMap((arch) => [`linux-${arch}/pty.node`, `darwin-${arch}/pty.node`, `darwin-${arch}/spawn-helper`]) },
         { library: 'node-pty', to: 'node-pty-win32', parts: ['x64', 'arm64'].flatMap((arch) => ['conpty.node', 'conpty_console_list.node'].map((part) => `win32-${arch}/${part}`)) },
       ]) {
         const from = dirname(createRequire(join(__dirname, 'package.json')).resolve(`${library}/package.json`))
