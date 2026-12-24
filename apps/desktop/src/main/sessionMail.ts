@@ -315,6 +315,7 @@ export function holdTaskPrompt(task: { id: string; name: string; vendor: VendorI
   }, TASK_TOLD_AFTER_MS)
   told.unref?.()
   void deliver(sessionId)
+  p.taskPromptsChanged?.()
   return true
 }
 
@@ -969,7 +970,7 @@ export function mailStatusChanged(sessionId: string, status: SessionStatus, turn
   justCompacted.delete(sessionId)
   restingChanged(sessionId, status)
   // What kept a message back while it was at rest is looked at afresh once it rests again.
-  if (!atRest(status)) notNow.delete(sessionId)
+  if (!atRest(status) && notNow.delete(sessionId)) taskPromptsMayHaveChanged(sessionId)
   if (status === 'exited') started.delete(sessionId)
   if (held.has(sessionId) || compactions.has(sessionId)) void deliver(sessionId)
   const to = watches.reports.get(sessionId)

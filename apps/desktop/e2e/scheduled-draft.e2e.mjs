@@ -45,8 +45,10 @@ process.stdin.setEncoding('utf8').on('data', (data) => {
     if (part !== '\\r') { box += part; continue }
     if (!box) continue
     appendFileSync(${JSON.stringify(sentLog)}, JSON.stringify(box) + '\\n')
+    // Words half typed first are long work.
+    const ms = box.startsWith('half') ? 8000 : 400
     box = ''
-    void hook('UserPromptSubmit').then(() => setTimeout(() => void hook('Stop'), 400))
+    void hook('UserPromptSubmit').then(() => setTimeout(() => void hook('Stop'), ms))
   }
   draw()
 })
@@ -134,6 +136,7 @@ try {
   await captureWindow(app, join(shotsDir, 'scheduled-draft.png'))
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.press('Enter')
+  check('while its agent works on them, the line says it waits for the session', await until(async () => (await bar.innerText({ timeout: 1000 })).includes('The scheduled task “Morning look” is sent once this session is free.'), 6000), (await bar.allInnerTexts()).join(' | '))
   check('sent by the person, their words go alone, and the prompt follows as its own message', await until(() => sent().length === before + 2, 40_000) && JSON.stringify(sent().slice(before)) === JSON.stringify(['half typed and more', PROMPT]), all())
   check('and the line is gone', await until(async () => (await bar.count()) === 0))
   await page.waitForTimeout(2000)
