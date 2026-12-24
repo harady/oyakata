@@ -11,7 +11,11 @@ import type { AppState } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-held-there-'))
-after(() => rmSync(dir, { recursive: true, force: true }))
+after(() => {
+  // As the app goes: a write of what is held still on its way is let go. The last step of one may come yet.
+  mail.keepMailForNextStart()
+  rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+})
 loadAsBuilt({ electron: `export const app = { getVersion: () => '0', getPath: () => ${JSON.stringify(dir)} }`, './telemetry': 'export const countUsage = () => {}' })
 const mail = await import('./main/sessionMail.ts')
 
