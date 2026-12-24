@@ -40,7 +40,8 @@ import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl
 import { firstRunSeen, isFirstRun } from '../firstRun'
 import { firstSessionAgent } from '../agentPresence'
 import { freeMemory } from '../freeMemory'
-import { goOnTurn, readSystemRoom, startTurn } from '../goOnTurns'
+import { readSystemRoom, startTurn } from '../goOnTurns'
+import { turnToGoOn } from '../waitedForMachine'
 import { watchGrokConversation } from '../grokWatch'
 import { restartHostFromApp } from '../hostRestart'
 import { registerHtmlPreview } from '../htmlPreview'
@@ -393,7 +394,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('working:atStart', () => cutOffNow())
   ipcMain.handle('go-on:waits', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? waitsToGoOn(sessionId) : null))
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
-  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown, cutOff: unknown): boolean | null => {
+  // Never for one that now runs on another machine than the one it was cut off on.
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown, cutOff: unknown): boolean | 'never' | null => {
     if (typeof sessionId !== 'string') return false
     // Turned off, even while some waited: it is left as it is, for the person to see to.
     if (cutOff === true && !continuesAfterRestart(savedSettings())) {
@@ -401,9 +403,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       setUnread(sessionId, true, true)
       return null
     }
-    const given = goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined)
-    noteGoOnTurn(sessionId, given)
-    return given
+    return turnToGoOn(sessionId, shown === true, typeof since === 'number' ? since : undefined)
   })
   // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
   ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>
