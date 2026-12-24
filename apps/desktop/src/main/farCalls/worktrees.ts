@@ -7,12 +7,15 @@
 
 import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
-import { isWorkedIn, type PullRequestToWorkOn } from '@oyakata/core'
+import { isValidVendorSessionId, isWorkedIn, type PullRequestToWorkOn } from '@oyakata/core'
 import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { archiveRuns, runArchive, type ArchiveEnd } from '../archiveRun'
 import { realChosenPlace } from '../drivePath'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
+import { claudeInOwnWorktree } from '../chatRead'
+import { forgetOut, packOut, readOut, recordBytes, sendsOut, type OutName, type PackAsked, type SendsAsked } from '../moveOut'
+import { lookAtSource } from '../moveSource'
 import { tellPlaces } from '../realPlaces'
 import { placesTold } from '../../shared/placesTold'
 import { forgetSent, lookAtTarget, moveIn, takeBackMove, type MoveIn } from '../moveTarget'
@@ -105,6 +108,16 @@ export const worktreeCalls = {
   'worktrees:claim': (_folder: unknown, mark: unknown) => claimWorktree(mark),
   /** Takes back what was sent for a move that failed. */
   'worktrees:move-forget': (_folder: unknown, paths: unknown) => forgetSent(Array.isArray(paths) ? paths : []),
+  /** What a conversation there would come back with (see moveOut.ts), and how long it is. */
+  'worktrees:move-source': async (folder: unknown, conversation: unknown, carried: unknown) =>
+    (isLocalPath(folder) && isValidVendorSessionId(conversation) ? { look: await lookAtSource(folder), recordBytes: recordBytes(conversation, typeof carried === 'string' ? carried : undefined), entered: await claudeInOwnWorktree(conversation) } : null),
+  'worktrees:move-sends': (folder: unknown, asked: SendsAsked) => (isLocalPath(folder) && isLocalPath(asked?.top) && Array.isArray(asked.tips) ? sendsOut(asked) : null),
+  'worktrees:move-pack': (folder: unknown, asked: PackAsked) => {
+    if (!isLocalPath(folder) || !isValidVendorSessionId(asked?.conversation) || !Array.isArray(asked.known)) throw new Error('No folder')
+    return packOut(folder, asked)
+  },
+  'worktrees:move-read': (_folder: unknown, id: string, name: OutName, at: number) => readOut(id, name, at),
+  'worktrees:move-done': (_folder: unknown, id: string) => forgetOut(id),
   /** Of these folders, those that are not there. */
   'worktrees:missing': (...folders: unknown[]) => missingFolders(folders.filter(isLocalPath)),
   /** Makes one again where it was, on its branch (see makeWorktreeAgain). `own`: one the app made, marked anew. */

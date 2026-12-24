@@ -17,6 +17,7 @@ import type { StartPiped } from '../../shared/pipedProgram'
 import { movingSessions, ptys, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
 import { chatKind } from '../sessionKind'
+import { notePersonStopped, notePersonWrote } from '../personStopped'
 
 /**
  * Where the copy of a session's conversation that answers a side question runs: beside it, on this
@@ -38,6 +39,9 @@ async function sideOf(session: Session): Promise<{ cwd: string; start: StartPipe
   return { cwd: session.cwd, start: sideProgramHere(command, session.cwd, all) }
 }
 
+/** What a person sends, as against what the app sends for others (mail, a schedule, a bot, Auto-fix). */
+const PERSON_SOURCES: ReadonlySet<string> = new Set(['composer', 'terminal', 'phone', 'answer'])
+
 export function registerStreamIpc(ipcMain: IpcMain): void {
   const cleanChatAttachments = (attachments: unknown): ChatAttachment[] => {
     const files = Array.isArray(attachments)
@@ -55,6 +59,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const codex = kind === 'codex'
     // Asked here, as it is sent: a message from another window or the phone may have come just before.
     if (onlyAtRest === true && (acp || !(codex ? codexServerAtRest(sessionId) : streamAtRest(sessionId)))) return false
+    if (PERSON_SOURCES.has(source as string)) notePersonWrote(sessionId)
     if (codex) return codexServerSend(sessionId, text, clean, source)
     const sent = acp ? acpSend(sessionId, text, clean, source) : streamSend(sessionId, text, clean)
     if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
@@ -62,6 +67,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => {
     if (typeof sessionId !== 'string') return false
+    notePersonStopped(sessionId)
     const kind = chatKind(sessionId)
     return kind === 'acp' ? acpCancel(sessionId) : kind === 'codex' ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)
   })

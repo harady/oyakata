@@ -2,7 +2,7 @@
 // again would only fail the same way, so a new conversation is offered there.
 
 import { useEffect, useState } from 'react'
-import { saysNoConversation, vendorById, type Session } from '@oyakata/core'
+import { isHere, saysNoConversation, vendorById, type Session } from '@oyakata/core'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
@@ -19,6 +19,7 @@ const LOOK_AFTER_MS = [0, 200, 500, 1000, 3000]
 export function useConversationGone(stopped: Session | null, command: string): boolean {
   const sessionId = stopped?.id
   const vendor = stopped?.vendor
+  const far = !!stopped && !isHere(stopped.cwd)
   const id = stopped?.vendorSessionId ?? stopped?.forkOf
   // Of which session and conversation it was found: another tab shown since has its own answer.
   const key = sessionId + '\n' + id
@@ -32,7 +33,8 @@ export function useConversationGone(stopped: Session | null, command: string): b
         await new Promise((resolve) => setTimeout(resolve, wait))
         if (over) return
         if (!saysNoConversation(vendor, terminals.exitError(sessionId) ?? terminals.screenLines(sessionId).join('\n'), id)) continue
-        const none = await window.oyakata.conversationGone(vendor, id, command).catch(() => false)
+        // On another machine, its agent is the one to tell: the folders here say nothing of it.
+        const none = far || await window.oyakata.conversationGone(vendor, id, command).catch(() => false)
         if (!over && none) setGone(key)
         return
       }
@@ -41,7 +43,7 @@ export function useConversationGone(stopped: Session | null, command: string): b
     return () => {
       over = true
     }
-  }, [sessionId, vendor, id, command, key])
+  }, [sessionId, vendor, id, far, command, key])
   return gone === key
 }
 

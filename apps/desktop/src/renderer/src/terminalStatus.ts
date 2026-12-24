@@ -19,18 +19,29 @@ let codexInfoReadings = 0
 function readCodexInfo(id: string): void {
   const reading = ++codexInfoReadings
   codexInfoReading.set(id, reading)
+  // Over: nothing of it is kept (a later reading has its own).
+  const done = (): void => {
+    if (codexInfoReading.get(id) === reading) codexInfoReading.delete(id)
+  }
   const read = (tries: number): void => {
     const again = (): void => {
       const wait = CODEX_INFO_AGAIN_MS[tries]
-      if (wait !== undefined) setTimeout(() => codexInfoReading.get(id) === reading && entries.has(id) && read(tries + 1), wait)
+      if (wait === undefined) return done()
+      setTimeout(() => {
+        if (codexInfoReading.get(id) !== reading) return
+        if (entries.has(id)) read(tries + 1)
+        else done()
+      }, wait)
     }
     // Its conversation may not be known yet either, as it starts.
     const vendorSessionId = knownVendorSessions().find((k) => k.sessionId === id)?.vendorSessionId
     if (!vendorSessionId) return again()
     void window.oyakata.readCodexInfo(vendorSessionId).then((info) => {
-      if (codexInfoReading.get(id) !== reading || !entries.has(id) || entries.get(id)?.agentEnded) return
+      if (codexInfoReading.get(id) !== reading) return
+      if (!entries.has(id) || entries.get(id)?.agentEnded) return done()
       if (info) mergeInfo(id, info)
-      if (!info?.model) again()
+      if (info?.model) done()
+      else again()
     }, again)
   }
   read(0)

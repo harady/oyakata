@@ -6,6 +6,7 @@ import { APP_HOST, APP_SCHEME } from './ipcSender'
 import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
 import { lookForPageStorage } from './pageStorage'
+import { startCarriedFiles, sweepCarriedFiles } from './carriedFiles'
 import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
@@ -58,6 +59,7 @@ import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onIt
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
+import { personStopped } from './personStopped'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
@@ -317,6 +319,7 @@ app.whenReady().then(async () => {
   // A shell slow to start does not hold the window long; what starts after it is read uses its PATH.
   await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
+  startCarriedFiles(join(app.getPath('userData'), 'carried'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
   startFarRepositories(join(app.getPath('userData'), 'repositories-agreed.json'))
@@ -576,6 +579,8 @@ app.whenReady().then(async () => {
       sweepSecrets((name) => known.has(name))
     }
     sweepSecretFiles()
+    const named = stateNamingSessions()
+    if (named) void sweepCarriedFiles(named.sessions)
     setInterval(sweepSecretFiles, 60 * 60_000).unref()
     // No session host to run the hooks' endpoint: the app runs its own.
     if (hostHookKeys()) return
@@ -672,6 +677,7 @@ app.whenReady().then(async () => {
       send: sendAppWord,
       changed: () => send('auto-fix:changed'),
       asks: () => send('auto-fix:asks'),
+      personStopped,
     })
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)

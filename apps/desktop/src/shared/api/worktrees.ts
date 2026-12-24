@@ -38,15 +38,17 @@ export interface WorkLocationPlan {
   elsewhere?: true
   /** The destination, when the session's agent may not start there until the person says they trust it. */
   trust?: string
-  /** Set when the destination is on another machine: a worktree made there, and what is sent for it. */
+  /** Set when it goes to another machine or comes back from one: a worktree made in the destination, and what is sent for it. */
   sends?: MoveSends
   revision: string
 }
 
-/** What goes to another machine with a conversation, to be read before it does. */
+/** What goes to another machine with a conversation, or comes back with it, to be read before it does. */
 export interface MoveSends {
   /** The machine, as machineKey (core) names it. */
   machine: string
+  /** It comes back from that machine, to a worktree here. */
+  back?: true
   recordBytes: number
   commits: { count: number; subjects: string[] }
   /** Files with changes not committed. */
@@ -57,7 +59,7 @@ export interface MoveSends {
   stays: string[]
 }
 
-/** The conversation a chat goes on in on another machine, and the file it is in (see Session.carried in core). */
+/** The conversation a chat goes on in between two machines, and the file it is in (see Session.carried in core). */
 export interface GoesOn {
   vendorSessionId: string
   carried: string
@@ -66,11 +68,11 @@ export interface GoesOn {
 /** Why a conversation cannot go on on another machine (see main/moveSource.ts). */
 export type MoveProblem =
   | 'no-repository' | 'not-trusted' | 'no-commits' | 'under-way' | 'submodule' | 'lfs' | 'large'
-  | 'apart' | 'no-repository-there' | 'other-repository' | 'ahead' | 'no-agent' | 'signed-out'
+  | 'apart' | 'no-repository-there' | 'other-repository' | 'ahead' | 'no-agent' | 'signed-out' | 'no-record'
 
 /** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
-/** `cwd`: the folder it is in now. `goesOn`: what it is started again from; the page may not have the change to the session yet. `left`: a worktree made for it on another machine that it does not go on in. */
-export type WorkLocationResult = { ok: true; cwd: string; goesOn?: GoesOn; restart?: true } | { ok: false; error: string; left?: string; restart?: true }
+/** `cwd`: the folder it is in now. `goesOn`: what it is started again from; the page may not have the change to the session yet. `stays`: the checkout on another machine it came back from, and `left`: the folder here it once left for it, while that is there. `left` of one that failed: a worktree made for it on another machine that it does not go on in. */
+export type WorkLocationResult = { ok: true; cwd: string; goesOn?: GoesOn; stays?: string; left?: string; restart?: true } | { ok: false; error: string; left?: string; restart?: true }
 
 /** A submodule left empty in a new worktree: its folder from the worktree's on, and why (git's words). */
 export interface EmptySubmodule {

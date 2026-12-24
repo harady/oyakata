@@ -13,6 +13,7 @@ const TEXT = {
 } as const
 
 const NEXT_LABEL: Record<NextStep, string> = { commit: 'Commit', pull: 'Pull', push: 'Push', pr: 'Create pull request' }
+const STAGE_ALL = 'Stage all and commit'
 const PULLED = 'Pulled the new commits from origin.'
 
 /** Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it. */
@@ -132,6 +133,13 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   </>
 }
 
+/** Why there is nothing to commit from the dialog. */
+const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string =>
+  inOperation ? 'Finish the current Git operation before committing.'
+    : state.notEverything === 'conflict' ? 'A conflict is not resolved yet. Resolve it, then stage the files to commit.'
+    : state.staged.length ? 'Finish the current Git operation before committing.'
+      : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
+
 function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
   folder: string
   action: PublishAction
@@ -181,8 +189,8 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
           else setError(prepared.error)
         } else if (action === 'push' && !current.origin) {
           setError('Set one push destination for origin first.')
-        } else if (action === 'commit' && !current.commitRevision && !current.history) {
-          setError(inOperation || current.staged.length ? 'Finish the current Git operation before committing.' : 'Stage the changes you want to commit first.')
+        } else if (action === 'commit' && !current.commitRevision && !current.everything && !current.history) {
+          setError(whyNotCommit(current, inOperation))
         }
       } catch {
         if (live) setError('The Git operation failed.')
@@ -191,7 +199,9 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     void load()
     return () => { live = false }
   }, [folder, action])
-  const canSubmit = state && (action === 'commit' ? !!state.commitRevision && !!message.trim()
+  /** Nothing is staged: all the changes are listed, to be staged and committed together. */
+  const everything = action === 'commit' ? state?.everything : undefined
+  const canSubmit = state && (action === 'commit' ? !!(state.commitRevision || everything) && !!message.trim()
     : action === 'repository' ? !!repository?.name.trim()
     : action === 'push' ? !!state.origin : !!draft?.title.trim())
   const [drafting, setDrafting] = useState(false)
@@ -239,6 +249,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     try {
       const result = confirming && history ? await window.oyakata.confirmHistoryChange(folder, history, message)
         : action === 'commit' && state.commitRevision ? await window.oyakata.commitStagedChanges(folder, state.commitRevision, message)
+        : everything ? await window.oyakata.commitAllChanges(folder, everything.revision, message)
         : action === 'push' ? await window.oyakata.pushChangesBranch(folder, state.revision)
         : action === 'repository' && repository ? await window.oyakata.publishChangesRepository(folder, state.revision, repository)
         : draft ? await window.oyakata.publishChangesPullRequest(folder, state.revision, draft) : null
@@ -247,6 +258,11 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         setError(result?.error ?? 'The Git operation failed.')
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
+        // The list may be another by now, or all of it staged (a hook refused the commit): shown as it is before it is pressed again.
+        if (everything && !confirming) {
+          const now = await window.oyakata.changesPublishState(folder, 'commit').catch(() => null)
+          if (now) setState(now)
+        }
       }
     } catch {
       setError('The Git operation failed.')
@@ -258,7 +274,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     onCancel={(event) => { event.preventDefault(); if (!busy) onClose() }}>
     <form onSubmit={(event) => { event.preventDefault(); if (!confirming && action !== 'repository') void submit() }}>
       <header className="modal-head">
-        <h1 id={title}>{t(confirming ? action === 'commit' ? 'Amend last commit?' : 'Force push with lease?' : TEXT[action].title)}</h1>
+        <h1 id={title}>{t(confirming ? action === 'commit' ? 'Amend last commit?' : 'Force push with lease?' : everything ? STAGE_ALL : TEXT[action].title)}</h1>
         <button type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={onClose} disabled={busy}>×</button>
       </header>
       {!state && !error && <p role="status">{t('Loading…')}</p>}
@@ -270,12 +286,22 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         : <p>{t('Replace history on {branch} at {origin}? The tip will change from {before} to {after} (remote commits affected: {count}).', {
           count: String(history.replaced), branch: `origin/${state.branch}`, origin: state.origin ?? '', before: history.expected.slice(0, 12), after: history.head.slice(0, 12),
         })}</p>)}
-      {state && action === 'commit' && (state.commitRevision || history) && <>
+      {state && action === 'commit' && (state.commitRevision || everything || history) && <>
         {state.staged.length ? <>
           <p>{t('Staged changes on {branch}', { branch: state.branch })}</p>
           <ul className="changes-publish-files">{state.staged.map((path) => <li key={path}>{path}</li>)}</ul>
           {!confirming && draftButton}
-        </> : <p>{t('Enter a new message to amend the last commit.')}</p>}
+        </> : everything ? confirming
+          ? <p>{t('Changes that are not staged stay as they are: only the message is replaced.')}</p>
+          : <>
+            <p>{t('Nothing is staged on {branch}. All of these changes will be staged and committed. Files: {count}', { branch: state.branch, count: String(everything.files.length) })}</p>
+            <ul className="changes-publish-files">{everything.files.map(({ path, oldPath, isNew }) => (
+              <li key={path}>{oldPath ? `${oldPath} → ${path}` : path}{isNew && <> <span className="changes-tag">{t('New')}</span></>}</li>
+            ))}</ul>
+          </> : <>
+            {state.notEverything && <p>{t(whyNotCommit(state, inOperation))}</p>}
+            <p>{t('Enter a new message to amend the last commit.')}</p>
+          </>}
         <label>{t('Commit message')}
           <textarea autoFocus rows={4} maxLength={16000} value={message} readOnly={confirming} disabled={busy || drafting}
             onChange={(event) => setMessage(event.currentTarget.value)}
@@ -333,7 +359,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
           {t(busy ? 'Working…' : TEXT.repository.submit)}
         </button> : confirming ? <button key="rewrite" type="button" className="mini" disabled={!canRewrite || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : action === 'commit' ? 'Amend last commit' : 'Force push with lease')}
-        </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : TEXT[action].submit)}</button>}
+        </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : TEXT[action].submit)}</button>}
       </footer>
     </form>
   </dialog>

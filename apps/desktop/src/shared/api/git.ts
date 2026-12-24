@@ -60,11 +60,23 @@ export type HistoryChange =
   | { kind: 'amend'; revision: string; head: string; author: string; subject: string }
   | { kind: 'lease'; revision: string; head: string; expected: string; replaced: number }
 
+/** Every change of a checkout, for the person to look through before all of it is staged and committed. */
+export interface CommitEverything {
+  /** Binds the files listed and what is in them. */
+  revision: string
+  /** `isNew`: git does not have it yet. */
+  files: { path: string; oldPath?: string; isNew?: true }[]
+}
+
 export interface ChangesPublishState {
   branch: string
   revision: string
   staged: string[]
   commitRevision?: string
+  /** With nothing staged, in the commit dialog: all that a commit of every change would take in. */
+  everything?: CommitEverything
+  /** In the commit dialog, why that is not offered: a clash is not resolved, or not every file can be shown. */
+  notEverything?: 'conflict' | 'unlisted'
   history?: HistoryChange
   noRemotes: boolean
   origin?: string
@@ -150,6 +162,8 @@ export interface GitApi {
   githubRepositoryOf(folder: string): Promise<string | null>
   /** Commit only what is staged, if the checkout still matches the reviewed revision. */
   commitStagedChanges(folder: string, revision: string, message: string): Promise<PublishResult>
+  /** Stages every change and commits it, only while they are the ones `revision` was given for (see CommitEverything). */
+  commitAllChanges(folder: string, revision: string, message: string): Promise<PublishResult>
   /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
   pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
   /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
