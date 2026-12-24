@@ -58,10 +58,10 @@ import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
-import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
+import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
-import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
+import { dropGoOnWaiting, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
 import { replaying } from './terminalScreen'
@@ -391,12 +391,9 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
       // It was waiting to be asked to go on as the app went away again (an update, say): it waits on.
-      if ((await window.oyakata.waitsToGoOn(session.id).catch(() => false)) && !messageComes(session.id)) {
+      if ((await window.oyakata.waitsToGoOn(session.id).catch(() => false)) && !messageComes(session.id) && asksToGoOn(session.id)) {
         if (e.stream) goOnInTurn(session, e, 'app')
-        else {
-          goOnSince.set(session.id, Date.now())
-          sendWhenReady(session.id, goOnWords('app'), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id))
-        }
+        else goOnWhenReady(session, 'app')
       }
       return
     }
@@ -427,10 +424,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   // on once it is ready, and its turn has come (see goOnNow). Set up before it starts, so its first
   // output counts towards being ready.
   const cut = plan.resumed && !messageComes(session.id) ? await wasInterrupted(session.id) : null
-  if (cut && !messageComes(session.id)) {
-    goOnSince.set(session.id, Date.now())
-    sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id))
-  }
+  if (cut && !messageComes(session.id)) goOnWhenReady(session, cut)
   const task = commandShells.get(session.id)
   commandShells.delete(session.id)
   const preview = task && 'preview' in task ? task : undefined
@@ -520,13 +514,19 @@ async function withoutUnsaidConversation(session: Session, command: string): Pro
   return none ? unsaid : session
 }
 
+/** Asks a session in a terminal to go on once its agent is ready and its turn to be asked has come. */
+function goOnWhenReady(session: Session, cut: GoOnCause): void {
+  goOnSince.set(session.id, Date.now())
+  sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
+}
+
 /** Asks a chat to go on once its turn to be asked has come, while it runs. */
 function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
   goOnSince.set(session.id, Date.now())
   const timer = setInterval(() => {
     const now = entries.get(session.id)
     if (now === e && now.status !== 'exited') {
-      if (!goOnNow(session.id)) return
+      if (!goOnNow(session.id, () => clearInterval(timer))) return
       sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
     }
     clearInterval(timer)

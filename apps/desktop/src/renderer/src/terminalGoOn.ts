@@ -1,4 +1,5 @@
-import { entries } from './terminalState'
+import { continuesAfterRestart } from '@oyakata/core'
+import { entries, settingsSource } from './terminalState'
 import type { GoOnCause } from './terminalTypes'
 
 // Sessions whose agent was in the middle of a turn when the app went away (quit, update,
@@ -16,7 +17,14 @@ export async function wasInterrupted(sessionId: string): Promise<GoOnCause | nul
   const cut = await interrupted()
   const cause = cut.get(sessionId) ?? null
   cut.delete(sessionId)
-  return cause
+  return cause && asksToGoOn(sessionId) ? cause : null
+}
+
+/** Whether a session cut off is to be asked to go on; turned off in the settings, the main process is told that this one came back, and marks it unread. */
+export function asksToGoOn(sessionId: string): boolean {
+  if (continuesAfterRestart(settingsSource())) return true
+  void window.oyakata.goOnTurn(sessionId, false, undefined, true).catch(() => {})
+  return false
 }
 
 /** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
@@ -45,9 +53,10 @@ export function noteShownSessions(ids: readonly string[]): void {
  * Whether a session waiting to be asked to go on may be asked now, ready for it: the main process
  * says whose turn it is, for every window together (one at a time, a while apart, with room on the
  * computer, one a window shows first: see goOnTurns.ts). Asked again and again while it waits; true
- * once it has been given its turn, lately (GO_ON_GIVEN_MS).
+ * once it has been given its turn, lately (GO_ON_GIVEN_MS). `turnedOff`, for one a restart cut off:
+ * called when the person has turned that off in the settings meanwhile, and it is not to ask again.
  */
-export function goOnNow(sessionId: string): boolean {
+export function goOnNow(sessionId: string, turnedOff?: () => void): boolean {
   const givenAt = goOnGiven.get(sessionId)
   goOnGiven.delete(sessionId)
   if (givenAt !== undefined && Date.now() - givenAt <= GO_ON_GIVEN_MS) return true
@@ -56,9 +65,10 @@ export function goOnNow(sessionId: string): boolean {
   // Counted from the asking, given no sooner: an answer long on its way is given long ago.
   const askedAt = Date.now()
   void window.oyakata
-    .goOnTurn(sessionId, shownSessions.has(sessionId), goOnSince.get(sessionId))
+    .goOnTurn(sessionId, shownSessions.has(sessionId), goOnSince.get(sessionId), !!turnedOff)
     .then((given) => {
-      if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
+      if (given === null) turnedOff?.()
+      else if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
     }, () => {})
     .finally(() => goOnAsking.delete(sessionId))
   return false
