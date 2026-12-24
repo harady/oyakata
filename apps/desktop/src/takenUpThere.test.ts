@@ -3,13 +3,13 @@
 // else the modules that start it name that this does not go by.
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { FOLDER_NOT_TRUSTED, placeText, type VendorId } from '@oyakata/core'
 import type { SpawnRequest } from './shared/api.ts'
-import { loadAsBuilt } from './mainImports.ts'
+import { idleImports, loadAsBuilt } from './mainImports.ts'
 
 const there = {
   /** Says who the machine is, as its answer to what its environment is comes. */
@@ -24,21 +24,7 @@ const there = {
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-taken-up-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
 
-/** Each module they import here, with nothing done by what they name of it. */
-const REAL = ['./startOnMachine', './startParts', './machineIdentity', './machineSessions', './farConversations', './mainContext']
-const named = new Map<string, Set<string>>()
-for (const file of ['sessionRuntime', 'startOnMachine', 'startParts']) {
-  const source = readFileSync(new URL(`./main/${file}.ts`, import.meta.url), 'utf8')
-  for (const [, names, from] of source.matchAll(/^import \{ (.+) \} from '(\.[^']+)'$/gm)) {
-    if (REAL.includes(from!)) continue
-    const all = named.get(from!) ?? new Set()
-    for (const name of names!.split(', ')) if (!name.startsWith('type ')) all.add(name)
-    named.set(from!, all)
-  }
-}
-const idle = Object.fromEntries([...named].map(([from, names]) => [from, [...names].map((name) => `export const ${name} = () => {}`).join('\n')]))
-const besides = (from: string, own: Record<string, string>): string =>
-  Object.entries(own).reduce((all, [name, is]) => all.replace(`export const ${name} = () => {}`, `export const ${name} = ${is}`), idle[from]!)
+const { idle, besides } = idleImports(['sessionRuntime', 'startOnMachine', 'startParts'], ['./startOnMachine', './startParts', './machineIdentity', './machineSessions', './farConversations', './mainContext'])
 const terminal = `(name) => {
   let ended = () => {}
   return { onData() {}, onStatus() {}, onExit: (f) => { ended = f }, kill() { there.did.push('ended'); ended({}) } }
