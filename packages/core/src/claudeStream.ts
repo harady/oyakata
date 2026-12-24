@@ -479,6 +479,21 @@ export function claudeStreamStatusEvent(event: ClaudeStreamEvent): AgentHookEven
   return null
 }
 
+/**
+ * Reads the status events of one chat, event by event. Claude Code says `init` as each turn begins,
+ * one it starts itself included, and a result as it ends (checked with 2.1.358). What it asks its
+ * model between two turns, as for the next message it predicts, is not a turn: no end would follow.
+ */
+export function claudeStreamStatusReader(): (event: ClaudeStreamEvent) => AgentHookEvent | null {
+  let inTurn = false
+  return (event) => {
+    if (event.kind === 'init') inTurn = true
+    if (event.kind === 'turn-end') inTurn = false
+    const status = claudeStreamStatusEvent(event)
+    return status?.name === TURN_GOES_ON && !inTurn ? null : status
+  }
+}
+
 // --- What the app sends ---
 
 export interface ClaudeStreamStart {

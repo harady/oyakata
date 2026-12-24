@@ -61,7 +61,11 @@ if (args.includes('-p')) {
         say({ type: 'system', subtype: 'status', status: 'requesting' })
         setTimeout(() => say({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: 'npm test' } } }), 4000)
       }
-      if (m.type === 'control_response') setTimeout(() => say({ type: 'result', subtype: 'success', is_error: false, result: 'Done' }), 3000)
+      if (m.type === 'control_response') setTimeout(() => {
+        say({ type: 'result', subtype: 'success', is_error: false, result: 'Done' })
+        // Another request to the model after the turn, as for the next message it predicts.
+        setTimeout(() => say({ type: 'system', subtype: 'status', status: 'requesting' }), 1000)
+      }, 3000)
     }
   })
 } else {
@@ -119,6 +123,7 @@ try {
   await page.locator('.composer .approval button.primary').first().click()
   check('answered, it works again', await shows('s_chat', 'working', 2500))
   check('and is done', await shows('s_chat', 'waiting', 10000))
+  check('what it asks its model after the turn is not taken for one', !(await shows('s_chat', 'working', 4000)))
 
   const screen = async () => (await page.locator('.xterm-rows').allInnerTexts()).join('\n')
   check('the terminal shows the agent', await until(async () => (await screen()).includes('Stand-in is ready')))

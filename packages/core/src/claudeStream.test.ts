@@ -49,6 +49,7 @@ import {
   claudeShowsThinking,
   isClaudeProgram,
   claudeStreamStatusEvent,
+  claudeStreamStatusReader,
   claudeUserMessageLine,
   NO_STREAMING_REPLY,
   STREAMING_REPLY_LIMIT,
@@ -373,6 +374,19 @@ test('gives the status events the hooks leave out', () => {
   assert.equal(nextStatus('needs-approval', { kind: 'hook', hook: { name: 'TurnGoesOn' } }), 'needs-approval')
   assert.equal(nextStatus('working', { kind: 'hook', hook: status(RESULT_INTERRUPTED)! }), 'waiting')
   assert.equal(nextStatus('working', { kind: 'hook', hook: status(ASK)! }), 'needs-approval')
+})
+
+test('what is asked of the model between two turns is not a turn', () => {
+  const read = claudeStreamStatusReader()
+  const says = (o: object) => read(one(JSON.stringify(o)))?.name
+  const init = { type: 'system', subtype: 'init', session_id: 's' }
+  const requesting = { type: 'system', subtype: 'status', status: 'requesting', session_id: 's' }
+  const start = { type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } }
+  assert.deepEqual([requesting, init, requesting, start].map(says), [undefined, undefined, 'TurnGoesOn', 'TurnGoesOn'])
+  assert.equal(read(one(RESULT_OK))?.name, 'Stop')
+  assert.deepEqual([requesting, start].map(says), [undefined, undefined])
+  // One it starts itself, as when work in the background ends.
+  assert.deepEqual([init, requesting].map(says), [undefined, 'TurnGoesOn'])
 })
 
 test('splits output into lines across chunks', () => {
