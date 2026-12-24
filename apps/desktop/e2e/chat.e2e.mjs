@@ -94,7 +94,7 @@ const hookUrl = (name) => hooks[name]?.[0]?.hooks?.[0]?.url
 const statusScript = settingsAt >= 0 ? /'([^']+)'/.exec(JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).statusLine?.command ?? '')?.[1] : undefined
 const statusUrl = statusScript ? /'(http:[^']+)'/.exec(readFileSync(statusScript, 'utf8'))?.[1] : undefined
 if (statusUrl) {
-  const context_window = { context_window_size: 200000, current_usage: { input_tokens: 12000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, used_percentage: 6 }
+  const context_window = { context_window_size: 200000, current_usage: { input_tokens: 48000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 }, used_percentage: 60 }
   fetch(statusUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session_id: id, model: { id: 'claude-opus-5-5', display_name: 'Opus 5.5' }, context_window }) }).catch(() => {})
 }
 const post = (name, body) =>
@@ -336,6 +336,7 @@ process.stdin.on('data', (d) => {
     }
     // '/context' runs in the agent too; it prints its report for a terminal, then writes it
     // again in Markdown, with tables, as a line of its own (isMeta).
+    if (text === 'leave') process.exit(0)
     if (text === '/context') {
       const line = (o) => appendFileSync(file, JSON.stringify(o) + '\\n')
       line({ type: 'system', subtype: 'local_command', uuid: 'c' + ++n, content: '<command-name>/context</command-name>\\n            <command-message>context</command-message>\\n            <command-args></command-args>' })
@@ -814,6 +815,12 @@ try {
   await page.locator('.pane .tab-status.ts-working').waitFor({ timeout: 10_000 })
   await chat.locator('.chat-user-text', { hasText: /^busy$/ }).waitFor({ timeout: 10_000 })
   await chat.locator('.chat-sent-card').waitFor({ state: 'detached', timeout: 5_000 })
+  // The breakdown is asked of the agent: not in the middle of its turn, and the menu says so.
+  await page.locator('.pane .context-chip').click()
+  const busyBreakdown = page.locator('.options-menu .menu-item', { hasText: 'See what fills it' })
+  check('while the agent works, the breakdown waits for the turn, saying so', (await busyBreakdown.getAttribute('aria-disabled')) === 'true' && (await busyBreakdown.innerText()).includes('Available when this turn ends'), await busyBreakdown.innerText())
+  await shot('chat-3-context-busy.png')
+  await page.keyboard.press('Escape')
   await box.fill('Check the tests')
   await box.press('Enter')
   const queuedAt = Date.now()
@@ -1260,17 +1267,19 @@ try {
   check('what /rename printed is not', (await chat.locator('.chat-command-output', { hasText: 'Session renamed' }).count()) === 0)
   await shot('chat-21-command-output.png')
 
-  // A terminal-backed chat has no structured breakdown. A typed /context still works.
+  // With a terminal behind the chat, the breakdown comes from the agent's own /context.
   const contextChip = page.locator('.pane .context-chip')
   check('the context chip shows under the chat', await contextChip.waitFor({ timeout: 10_000 }).then(() => true, () => false))
   await contextChip.click()
   const contextMenu = page.locator('.options-menu')
-  check('the menu keeps the count and only offers compaction', (await contextMenu.locator('.menu-note').count()) === 1 &&
-    (await contextMenu.locator('.menu-item').count()) === 1 && (await contextMenu.innerText()).includes('/compact'))
-  check('the terminal context action stays out of chat view', !(await contextMenu.innerText()).includes('/context'))
-  await page.keyboard.press('Escape')
-  await box.fill('/context ')
-  await box.press('Enter')
+  const contextWords = await contextMenu.innerText()
+  // The agent says 60%, of the 80k where it compacts on its own; the ring is of the 200k it can hold.
+  check('the ring and the count in its menu are of the full window', (await contextChip.innerText()).trim() === '24%' && contextWords.includes('48k of 200k tokens of context used'), contextWords)
+  check('the menu says about where the agent compacts on its own', contextWords.includes('Compacts on its own at about 80k'), contextWords)
+  const breakdown = contextMenu.locator('.menu-item', { hasText: 'See what fills it' })
+  check('it offers the breakdown, saying what that takes', (await breakdown.innerText()).includes('takes up some of the context') && (await breakdown.getAttribute('aria-disabled')) === null)
+  await shot('chat-22-context-menu.png')
+  await breakdown.click()
   const report = chat.locator('.chat-command-output.report')
   check('what /context reports is shown in the chat, with its table', await report.locator('table').waitFor({ timeout: 10_000 }).then(() => true, () => false))
   check('in place of what it printed for a terminal', (await chat.locator('.chat-command-output:not(.report)', { hasText: '12k/200k tokens' }).count()) === 0)
@@ -2511,6 +2520,13 @@ try {
     await page.waitForTimeout(300)
   }
   check('nothing is typed into a session whose status is only guessed', renames().length === unhookedFrom, renames().join('|'))
+  // What an agent that ended had said of itself goes with it: no ring is left to open an empty menu.
+  check('the context ring shows while the agent runs', await page.locator('.pane .context-chip').waitFor({ timeout: 10_000 }).then(() => true, () => false))
+  const endingBox = page.locator('.chat').getByRole('textbox')
+  await endingBox.fill('leave')
+  await endingBox.press('Enter')
+  await page.locator('.pane .tab-status.ts-exited').waitFor({ timeout: 15_000 })
+  check('and goes once the agent has ended', await page.locator('.pane .context-chip').waitFor({ state: 'detached', timeout: 5_000 }).then(() => true, () => false))
 } finally {
   await app.close().catch(() => {})
 }

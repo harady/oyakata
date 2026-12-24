@@ -16,7 +16,10 @@ export interface ContextUsage {
   used: number
   /** The size of the context window, in tokens. */
   size: number
-  /** `used` as a share of `size`, 0 to 100. */
+  /**
+   * How full it is as the agent says, 0 to 100. Claude Code in a terminal counts it against where it
+   * compacts on its own, which can come well before `size` (see `claudeAutoCompactAt`).
+   */
   percent: number
   /**
    * Counted just after a compaction: the conversation that is left, without what the agent sends
@@ -58,6 +61,18 @@ function usage(used: number | undefined, size: number | undefined, percent?: num
   if (used === undefined || !size) return undefined
   const share = percent ?? (used / size) * 100
   return { used, size, percent: Math.max(0, Math.min(100, Math.round(share))) }
+}
+
+/**
+ * About where Claude Code compacts on its own, in tokens, worked out from the share it reports: that
+ * share is of this point, not of the full window. Undefined when it is not known: the share is a
+ * whole number, too coarse while low, says nothing once at its end, and just after a compaction is
+ * the app's own count; and when it comes to about the full window, there is no earlier point to tell.
+ */
+export function claudeAutoCompactAt({ used, size, percent, compacted }: ContextUsage): number | undefined {
+  if (compacted || percent < 20 || percent >= 100) return undefined
+  const at = Math.round(used / percent / 100) * 10_000
+  return at > 0 && at < size * 0.95 ? at : undefined
 }
 
 /** Reads Claude Code's status line input. Null when it is not one. */

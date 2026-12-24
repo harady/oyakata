@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { claudePermissionFromHook, claudePermissionOnScreen, cleanLaunchOptions, codexRolloutInfo, followAgentChange, mergeAgentInfo, parseClaudeStatusLineInfo, sameLaunchOptions, claudeStatusLineUncounted, claudeTokensSinceCompaction, compactedContextUsage } from './index.ts'
+import { claudeAutoCompactAt, claudePermissionFromHook, claudePermissionOnScreen, cleanLaunchOptions, codexRolloutInfo, followAgentChange, mergeAgentInfo, parseClaudeStatusLineInfo, sameLaunchOptions, claudeStatusLineUncounted, claudeTokensSinceCompaction, compactedContextUsage } from './index.ts'
 
 // Claude Code 2.1's status line input, trimmed.
 const statusLine = {
@@ -15,6 +15,20 @@ const statusLine = {
   },
   fast_mode: false,
 }
+
+test('where Claude Code compacts on its own is worked out from the share it reports, when that tells', () => {
+  const at = (used: number, size: number, percent: number, more = {}) => claudeAutoCompactAt({ used, size, percent, ...more })
+  assert.equal(at(312_000, 1_000_000, 78), 400_000)
+  assert.equal(at(80_400, 1_000_000, 20), 400_000)
+  // The share is of the full window: nothing earlier to tell.
+  assert.equal(at(312_000, 1_000_000, 31), undefined)
+  assert.equal(at(100_000, 200_000, 50), undefined)
+  // Too low to work out, at its end, or counted by the app after a compaction.
+  assert.equal(at(40_000, 1_000_000, 10), undefined)
+  assert.equal(at(450_000, 1_000_000, 100), undefined)
+  assert.equal(at(312_000, 1_000_000, 78, { compacted: true }), undefined)
+  assert.equal(at(0, 1_000_000, 0), undefined)
+})
 
 test('the status line names the model, effort, fast mode and how full the context is', () => {
   assert.deepEqual(parseClaudeStatusLineInfo(statusLine), {

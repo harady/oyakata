@@ -37,6 +37,7 @@ import {
   type SessionStatus,
   type VendorId,
   type VendorUsage,
+  claudeAutoCompactAt,
   claudeContextPercent,
   claudeStreamLiveChange,
   usesAcp,
@@ -406,7 +407,7 @@ export function SessionOptionsChips(props: {
   const contextRequest = request.which === 'context' ? request.n : 0
   return (
     <>
-      {(info?.context || contextRequest > 0) && <ContextChip session={session} context={info?.context} openRequest={contextRequest} />}
+      {(info?.context || contextRequest > 0) && <ContextChip session={session} status={props.status} context={info?.context} openRequest={contextRequest} />}
       <ChipMenu
         className="model-chip"
         label={[shownModel, effort && effortLabel(effort), fast ? t('Fast') : null, speedName ?? null].filter(Boolean).join(' · ')}
@@ -539,18 +540,24 @@ function ClaudeContextDetails({ sessionId, onPercent, children }: { sessionId: s
 }
 
 /** How full the session's context window is, with the agent's own command to make room. */
-function ContextChip(props: { session: Session; context?: ContextUsage; openRequest: number }) {
+function ContextChip(props: { session: Session; status: SessionStatus; context?: ContextUsage; openRequest: number }) {
   const { session, context } = props
   const stream = usesClaudeStream(session)
   const canCompact = session.vendor === 'claude' || session.vendor === 'codex'
   // While open, the menu's fresh count can differ from the last reply's input token count.
   const [menuPercent, setMenuPercent] = useState<number>()
-  const percent = menuPercent ?? (stream && context ? claudeContextPercent(context) : context?.percent) ?? 0
+  const percent = menuPercent ?? (session.vendor === 'claude' && context ? claudeContextPercent(context) : context?.percent) ?? 0
   const level = percent >= 90 ? 'full' : percent >= 70 ? 'filling' : ''
   const codex = usesCodexAppServer(session)
+  const compactsAt = session.vendor === 'claude' && !stream && context ? claudeAutoCompactAt(context) : undefined
+  // Typed into a question or an approval, the command would answer it.
+  const cannotReport = !RUNNING.includes(props.status)
+    ? t('{agent} is not running', { agent: vendorProgram(session.vendor) })
+    : BUSY.includes(props.status) ? t('Available when this turn ends') : undefined
   const count = (
     <p className="menu-note">
       {context ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
+      {compactsAt !== undefined && <span className="context-compacts-at">{t('Compacts on its own at about {size}', { size: tokenCount(compactsAt) })}</span>}
     </p>
   )
   return (
@@ -579,10 +586,12 @@ function ContextChip(props: { session: Session; context?: ContextUsage; openRequ
               }}
             />
           )}
-          {session.vendor === 'claude' && !stream && session.view !== 'chat' && (
+          {session.vendor === 'claude' && !stream && (
             <MenuItem
               label={t('See what fills it')}
               hint="/context"
+              detail={cannotReport ?? t('Its report stays in the conversation and takes up some of the context')}
+              unavailable={cannotReport !== undefined}
               onPick={() => {
                 close()
                 terminals.sendMessage(session.id, '/context', session.vendor)
