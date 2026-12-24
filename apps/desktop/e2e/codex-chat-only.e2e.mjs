@@ -519,6 +519,7 @@ async function checkBackgroundApprovals(app, page) {
   const heldAsk = () => page.evaluate(() => window.oyakata.pendingApprovals().then((open) => open.flatMap((r) => [r, ...(r.followingApprovals ?? [])]).find((r) => r.detail.includes('Check the held change'))?.id))
   check('full access an administrator refuses allows nothing', await until(async () => !!(await heldAsk())) && !hasDecision('held-change'))
   check('and is not said to come with the next turn', await until(async () => !(await page.getByText('Next turn: Full access', { exact: true }).count())))
+  check('and the chat says that it is not allowed', await until(() => page.locator('.chat-notice', { hasText: 'Your organization’s settings do not allow Full access.' }).isVisible()))
   rmSync(requirements)
   await chip.click()
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /Full access/ }).click()

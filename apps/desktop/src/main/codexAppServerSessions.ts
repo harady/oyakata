@@ -109,6 +109,8 @@ interface CodexSession {
   toldAllowed?: boolean
   permissions: ServerPermissions
   reportPermissions: (info: ServerPermissions) => void
+  /** Says in the chat that the requirements do not allow a permission. */
+  tellRefused: (permission: string) => void
   model?: string
   effort: string | null
   /** The speed tier its turns run with (Codex's own when unset). */
@@ -221,6 +223,7 @@ export function codexServerStarted(
       Object.assign(s.permissions, info)
       page('agent:info', sessionId, s.permissions)
     },
+    tellRefused: (asked) => page('stream:event', sessionId, { kind: 'option-refused', vendor: 'codex', option: 'permission', asked } satisfies ClaudeStreamEvent),
     model: start?.options?.model,
     effort: start?.options?.effort ?? null,
     speed: start?.options?.speed,
@@ -547,7 +550,7 @@ export function codexServerStarted(
             // Said of its own settings too, when nothing was chosen here.
             if (!refusedSaid && start?.options?.permission) {
               refusedSaid = true
-              page('stream:event', sessionId, { kind: 'option-refused', vendor: 'codex', option: 'permission', asked: start.options.permission } satisfies ClaudeStreamEvent)
+              s.tellRefused(start.options.permission)
             }
             break
           case 'request-resolved': {
@@ -1031,6 +1034,8 @@ function checkRequirements(s: CodexSession, chosen: Record<string, unknown>, bef
     // An older Codex does not know the request, and says so. With no answer, nothing is allowed for the person.
     if (error ? !/unknown|not found/i.test(error) : !result) return
     if (refused) {
+      const permission = overridePermission(chosen)
+      if (permission) s.tellRefused(permission)
       // A turn started meanwhile took it along, and Codex kept that turn within the requirements.
       if (s.nextTurn.sandboxPolicy) {
         const { approvalPolicy: _policy, approvalsReviewer: _reviewer, sandboxPolicy: _sandbox, ...rest } = s.nextTurn
