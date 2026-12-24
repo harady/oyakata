@@ -1023,6 +1023,8 @@ async function connectToNotedHost(info: Partial<HostInfo>, ms: number | null = H
     socket.destroy()
     if (ms !== null || hello || !listens || !alive(pid) || hostUnavailable) return null
     await new Promise((done) => setTimeout(done, 1000))
+    // The app quit meanwhile, or left the host running.
+    if (hostUnavailable) return null
   }
 }
 
@@ -1098,7 +1100,9 @@ async function findHost(): Promise<HostConnection | null> {
     return null
   }
   const pid = typeof info.pid === 'number' ? info.pid : 0
-  const answer = await connectToNotedHost(info, null, () => (notAnswering = foundProcess(pid)))
+  const answer = await connectToNotedHost(info, null, () => {
+    if (!hostUnavailable) notAnswering = foundProcess(pid)
+  })
   notAnswering = null
   if (!answer) {
     removeNote(pid)
@@ -1504,6 +1508,11 @@ export function sessionHostRunning(): boolean {
   return !!lastHost && lastHost.running()
 }
 
+/** Whether a host is there to be ended as the app quits: also one that has not answered yet. None once it is left running (see leaveSessionHost). */
+export function sessionHostToEnd(): boolean {
+  return sessionHostRunning() || !!notAnswering?.running()
+}
+
 /**
  * The app goes and leaves the host running, its terminals with it, for `forMs` (null: while any
  * runs), to be found again when the app starts. Resolves once the host has been told.
@@ -1513,6 +1522,7 @@ export function leaveSessionHost(forMs: number | null): Promise<void> {
   connection = null
   hostProcess = null
   lastHost = null
+  notAnswering = null
   hostUnavailable = true
   return c ? c.leave({ t: 'keep', forMs }, 2000) : Promise.resolve()
 }

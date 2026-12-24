@@ -25,8 +25,8 @@ loadAsBuilt({
 // Its classes take their fields as parameters, which is more than leaving the types out.
 registerHooks({
   load(url, context, next) {
-    if (!url.endsWith('/main/sessionHost.ts')) return next(url, context)
-    const { outputText } = ts.transpileModule(readFileSync(new URL(url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } })
+    if (!/\/main\/sessionHost\.ts(\?|$)/.test(url)) return next(url, context)
+    const { outputText } = ts.transpileModule(readFileSync(new URL(url.replace(/\?.*/, '')), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } })
     return { format: 'module', source: outputText, shortCircuit: true }
   },
 })
@@ -45,7 +45,7 @@ createServer((socket) => {
 `)
 
 /** A host left running that answers after `ms`, or never (0). It closes the first `cutOff` connections unanswered. */
-async function left(name: string, ms: number, cutOff = 0): Promise<{ p: ChildProcess; note: string }> {
+async function left(name: string, ms: number, cutOff = 0, init = initSessionHost): Promise<{ p: ChildProcess; note: string }> {
   const data = join(dir, name)
   mkdirSync(data)
   const pipe = hostPipePath(`oyakata-late-${process.pid}-${name}`, data)
@@ -55,7 +55,7 @@ async function left(name: string, ms: number, cutOff = 0): Promise<{ p: ChildPro
   const note = join(data, 'session-host.json')
   writeFileSync(note, JSON.stringify({ pid: p.pid, pipe, protocol: HOST_PROTOCOL, token: 'a'.repeat(64) }))
   // No script to start another one with.
-  initSessionHost({ dataDir: data, script: join(dir, 'none.js'), runtime: null, home: '', ptyDir: dir, linkRuntime: false, installed: false })
+  init({ dataDir: data, script: join(dir, 'none.js'), runtime: null, home: '', ptyDir: dir, linkRuntime: false, installed: false })
   return { p, note }
 }
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
@@ -87,4 +87,33 @@ test('one that never answers is waited for until it goes, or the person ends it'
   await ended
   assert.deepEqual([await found, told, existsSync(note)], [[], [], false])
   await leaveSessionHost(null)
+})
+
+/** The module on its own: an app that has quit uses no host after. */
+const another = (name: string) => import(`./main/sessionHost.ts?${name}`) as Promise<typeof import('./main/sessionHost.ts')>
+
+test('one that has not answered ends as the app quits', async () => {
+  const app = await another('quits')
+  const { p, note } = await left('quits', 0, 0, app.initSessionHost)
+  const ended = new Promise((done) => p.once('exit', done))
+  const found = app.prepareSessionHost()
+  await wait(1000)
+  assert.equal(app.sessionHostToEnd(), true)
+  await app.stopSessionHostAndWait(2000)
+  assert.deepEqual([app.sessionHostToEnd(), existsSync(note)], [false, false])
+  await ended
+  await found
+})
+
+test('one that has not answered is not ended by an app that leaves it running', async () => {
+  const app = await another('leaves')
+  // It closes each connection unanswered, so it is connected to again and again.
+  const { p } = await left('leaves', 0, 1000, app.initSessionHost)
+  const found = app.prepareSessionHost()
+  await wait(500)
+  assert.equal(app.sessionHostToEnd(), true)
+  await app.leaveSessionHost(null)
+  await found
+  assert.equal(app.sessionHostToEnd(), false)
+  assert.equal(p.exitCode ?? p.signalCode, null)
 })
