@@ -48,7 +48,7 @@ import { updateFileAsked } from './updateFolderFiles'
 import { verifyUpdateSignature } from './updateSignature'
 import { findLatest, GITHUB, githubStandIn, releaseFiles, releasesAddress, updateChannelFile, updateFileName, type LatestFound } from './updateSource'
 import { endWhenSilent } from './updateTimeout'
-import { downloadsOnMac, mayCheck, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './updateState'
+import { downloadsOnMac, MAC_UNPACK_NONE, mayCheck, onMacUnpack, type MacUnpack, type MacUnpackEvent, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './updateState'
 
 /** Long enough for the window and its sessions to be there first. */
 const FIRST_CHECK_AFTER_MS = 5_000
@@ -80,13 +80,19 @@ let firstCheck: ReturnType<typeof setTimeout> | undefined
 let nextCheck: ReturnType<typeof setTimeout> | undefined
 /** Checks and downloads in a row that came to nothing. */
 let failures = 0
-/**
- * On a Mac: Squirrel is unpacking a version downloaded while another was ready (see downloadsOnMac),
- * and a restart asked for meanwhile waits until it has.
- */
-let unpacking = false
-let restartWhenUnpacked = false
+/** On a Mac: a version other than the one ready, on its way to being unpacked (see onMacUnpack). */
+let macUnpack: MacUnpack = MAC_UNPACK_NONE
+let unpackTimer: ReturnType<typeof setTimeout> | undefined
+/** Longer than Squirrel takes to unpack the app: past it, Squirrel is taken to have said nothing. */
+const UNPACK_WAIT_MS = 2 * 60_000
 const mac = process.platform === 'darwin'
+function macUnpackOn(event: MacUnpackEvent): boolean {
+  const next = onMacUnpack(macUnpack, event)
+  macUnpack = next.state
+  clearTimeout(unpackTimer)
+  if (macUnpack.unpacking) unpackTimer = setTimeout(() => void macUnpackOn('ended'), UNPACK_WAIT_MS).unref()
+  return next.restartNow
+}
 
 /** Sets the first check, or puts it off by as long again. */
 function scheduleFirstCheck(): void {
@@ -236,21 +242,16 @@ async function loadUpdater(): Promise<AppUpdater> {
   })
   autoUpdater.on('update-downloaded', (info) => {
     failures = 0
+    // Squirrel is handed it now, and unpacks it only if it installs on quit (else when Restart asks).
+    if (mac) macUnpackOn(autoUpdater.autoInstallOnAppQuit ? 'downloaded' : 'downloaded-unstaged')
     set(onDownloaded(status, info.version))
   })
   if (mac) {
     // Said by Squirrel once it has unpacked what electron-updater handed it (after update-downloaded).
     squirrel.on('update-downloaded', () => {
-      unpacking = false
-      if (restartWhenUnpacked) {
-        restartWhenUnpacked = false
-        restartToUpdate()
-      }
+      if (macUnpackOn('unpacked')) restartToUpdate()
     })
-    squirrel.on('error', () => {
-      unpacking = false
-      restartWhenUnpacked = false
-    })
+    squirrel.on('error', () => void macUnpackOn('ended'))
   }
   autoUpdater.on('error', (err) => {
     console.error('Update failed:', err.message)
@@ -329,10 +330,8 @@ export async function checkForUpdates(automatic = false): Promise<void> {
       failures = 0
       set(onNothingNewer(current(), Date.now()))
     } else if (readyOnMac && mode === 'download' && downloadsOnMac(current(), found?.updateInfo.version)) {
-      unpacking = autoUpdater.autoInstallOnAppQuit
-      void autoUpdater.downloadUpdate().catch(() => {
-        unpacking = false
-      })
+      macUnpackOn('download')
+      void autoUpdater.downloadUpdate().catch(() => void macUnpackOn('ended'))
     }
     // A newer version is announced by update-available. Download events follow only
     // with automatic downloads or after the person asks for it.
@@ -375,7 +374,8 @@ export function setUpdateMode(next: UpdateMode): void {
   const wasOff = mode === 'off'
   mode = next
   if (next === 'off' && checking === 'automatic') checking = 'discard'
-  if (loaded) loaded.autoDownload = !discarding() && next === 'download'
+  // A Mac with one ready downloads only what checkForUpdates picks (see downloadsOnMac).
+  if (loaded) loaded.autoDownload = !discarding() && next === 'download' && !(mac && status.kind === 'ready')
   if (!started) return
   if (next === 'off') {
     clearTimeout(firstCheck)
@@ -457,10 +457,7 @@ export function updateReady(): boolean {
 export function restartToUpdate(): void {
   if (status.kind !== 'ready' || isTestRun) return
   // Squirrel still unpacking a newer one (a Mac): the restart waits for it.
-  if (unpacking) {
-    restartWhenUnpacked = true
-    return
-  }
+  if (mac && !macUnpackOn('restart')) return
   // Ready only once loaded: what is ready was downloaded by it.
   loaded?.quitAndInstall(true, true)
 }
