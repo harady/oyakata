@@ -51,7 +51,7 @@ function refusedText({ vendor, option, asked, used, own }: Refused): string {
   const name = label ? t(label) : asked
   // Claude Code does not say whose settings: the person's own can turn a mode off too.
   return own
-    ? t('The settings of Claude Code, your organization’s or your own, do not allow {name}.', { name })
+    ? t('{name} is not allowed by the settings of Claude Code, your organization’s or your own.', { name })
     : t('Your organization’s settings do not allow {name}.', { name })
 }
 

@@ -99,7 +99,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'No sandbox, never asks. Use only in a sandbox': 'サンドボックスなしで、一切確認しません。サンドボックスの中だけで使ってください',
   'Your organization’s settings do not allow {name}.': '組織の設定で「{name}」は使えません。',
   'Your organization’s settings do not allow {name}. {used} is used instead.': '組織の設定で「{name}」は使えません。代わりに {used} を使います。',
-  'The settings of Claude Code, your organization’s or your own, do not allow {name}.': 'Claude Code の設定（組織の設定、またはご自分の設定）で「{name}」は使えません。',
+  '{name} is not allowed by the settings of Claude Code, your organization’s or your own.': '「{name}」は使えません。組織かご自分の Claude Code の設定で止められています。',
   'Not started': '未開始',
   Idle: '待機中',
   Working: '作業中',

@@ -128,14 +128,14 @@ try {
     await box.press('Enter')
     await until(async () => (await notices(0)).length > 1 && (await notices(1)).length > 0, 15000)
   } else {
-    const claudeLine = 'The settings of Claude Code, your organization’s or your own, do not allow Bypass permissions.'
+    const claudeLine = 'Bypass permissions is not allowed by the settings of Claude Code, your organization’s or your own.'
     check('a chat started in Bypass permissions its settings turn off says so', await until(async () => (await notices(0)).includes(claudeLine)), JSON.stringify(await notices(0)))
     check('a Codex chat whose requirements allow no full access says so once', await until(async () => (await notices(1)).filter((n) => n === 'Your organization’s settings do not allow Full access.').length === 1), JSON.stringify(await notices(1)))
     await box.fill('Go')
     await box.press('Enter')
     check('a model that is refused is named, with the one used instead', await until(async () => (await notices(0)).some((n) => /^Your organization’s settings do not allow Opus\. Sonnet 5\.6 is used instead\.$/.test(n))), JSON.stringify(await notices(0)))
     await page.evaluate(() => window.oyakata.streamSetOptions('s_claude', { permission: 'auto' }))
-    check('a mode refused as it runs is said too', await until(async () => (await notices(0)).some((n) => n.endsWith('do not allow Auto.'))), JSON.stringify(await notices(0)))
+    check('a mode refused as it runs is said too', await until(async () => (await notices(0)).some((n) => n.startsWith('Auto is not allowed by the settings of Claude Code'))), JSON.stringify(await notices(0)))
   }
   await until(async () => (await page.getByText('Done.', { exact: true }).count()) > 0 && !(await page.locator('.composer').first().getByText('Go', { exact: true }).count()), 15000)
   await shot(`option-refused${process.env.OYAKATA_LANGUAGE ? `-${process.env.OYAKATA_LANGUAGE}` : ''}`)
