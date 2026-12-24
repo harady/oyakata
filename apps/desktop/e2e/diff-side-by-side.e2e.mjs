@@ -197,6 +197,9 @@ try {
   console.log(`INFO ${await bigDiff.evaluate((p) => p.querySelectorAll('.diff-line.add, .diff-line.del').length)} changed lines in ${lines} rows; drawn in one column in ${median(toOne).toFixed(0)} ms, side by side in ${median(toTwo).toFixed(0)} ms`)
   check('a long change shows side by side', lines > 0 && (await bigDiff.getAttribute('class')).includes('side-by-side'))
   await big.locator('.changes-file-row').click()
+  // The list read again for the scope picked shows the file closed.
+  if (!(await diff.count())) await row.locator('.changes-file-row').click()
+  await diff.waitFor({ timeout: 10000 })
 
   // The window made narrow again: the panel narrows with it and the diff goes back to one column.
   await setSize(1100, 900)
