@@ -14,11 +14,12 @@
 // Whatever goes wrong before that is told in one line on the error output, and it ends with 1.
 
 import { randomBytes } from 'node:crypto'
-import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { powershell, psString } from '../main/farWindows'
+import { readInTime } from '../main/fileInPlace'
 import { hostPipePath } from '../main/hostFiles'
 import { COPIES_FILE, type CopiesUsed } from '../shared/farJobs'
 import { spawnHidden } from '../shared/hiddenChild'
@@ -26,6 +27,8 @@ import { HOST_INFO_FILE, HOST_PIPE_VAR, HOST_PROTOCOL, HOST_TOKEN_VAR, messageLi
 
 /** How long a host has to take a connection: one that runs but does not is not replaced, as its sessions would be lost. */
 const REACH_MS = 10_000
+/** How long one that takes connections and closes them without an answer is tried again. */
+const AGAIN_MS = 30_000
 /** How long a host has to start (its files may be read from a slow disk for the first time). */
 const START_MS = 30_000
 
@@ -41,10 +44,18 @@ const dataDir = join(homedir(), '.oyakata', 'data', id)
 type Where = Pick<HostInfo, 'pipe' | 'token'>
 type Noted = Where & Pick<HostInfo, 'pid'>
 
-/** Where the host that runs here noted that it is; null when none did. */
+/** Where the host that runs here noted that it is; null when none did. A note that is there and cannot be read says nothing of that: nothing is started beside it. */
 function noted(): Noted | null {
+  let text: string
   try {
-    const info = JSON.parse(readFileSync(join(dataDir, HOST_INFO_FILE), 'utf8')) as Partial<HostInfo>
+    text = readInTime(join(dataDir, HOST_INFO_FILE))
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException
+    if (code === 'ENOENT') return null
+    fail(`where the session host there runs could not be read (${code})`)
+  }
+  try {
+    const info = JSON.parse(text) as Partial<HostInfo>
     return typeof info.pid === 'number' && typeof info.pipe === 'string' && typeof info.token === 'string' ? { pid: info.pid, pipe: info.pipe, token: info.token } : null
   } catch {
     return null
@@ -82,9 +93,8 @@ function reach(pipe: string): Promise<Socket | null> {
 }
 
 /**
- * Says who this is for the app, and resolves with the start of the host's answer; null when the host
- * went without one. It was ending: told to stop, it takes connections until all it ran has ended,
- * which can last some seconds, and an app opened again at once comes in between.
+ * Says who this is for the app, and resolves with the start of the host's answer; null when the
+ * connection closed without one (see answered).
  */
 function greet(host: Socket, token: string): Promise<Buffer | null> {
   return new Promise((done) => {
@@ -96,6 +106,23 @@ function greet(host: Socket, token: string): Promise<Buffer | null> {
     host.on('close', () => done(null))
     host.write(messageLine({ t: 'hello', token, protocol: HOST_PROTOCOL }) + messageLine({ t: 'keep', forMs: null }))
   })
+}
+
+/**
+ * The host that listens there, with the start of its answer; null when none does. One that closes the
+ * connection without an answer was ending (told to stop, it takes connections until all it ran has
+ * ended, and an app opened again at once comes in between), and does not listen a moment later; or it
+ * was held up, and cuts off whoever it has not read in time (see HELLO_MS in index.ts). That one runs
+ * on with its sessions, and is tried again: another beside it would run them a second time.
+ */
+async function answered({ pipe, token }: Where): Promise<{ socket: Socket; answer: Buffer } | null> {
+  for (const end = Date.now() + AGAIN_MS; ; await wait(500)) {
+    const socket = await reach(pipe)
+    if (!socket) return null
+    const answer = await greet(socket, token)
+    if (answer) return { socket, answer }
+    if (Date.now() > end) fail('the session host there does not answer')
+  }
 }
 
 /**
@@ -223,13 +250,13 @@ function startHost(where: Where): Promise<Where> {
 async function main(): Promise<void> {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
   const left = noted()
-  let where: Where | null = left
-  let socket = left && isOwn(left) ? await reach(left.pipe) : null
-  let answer = where && socket && (await greet(socket, where.token))
+  const found = left && isOwn(left) ? await answered(left) : null
+  let socket = found?.socket ?? null
+  let answer = found?.answer ?? null
   if (!socket || !answer) {
     // Left by a host that was ended from outside, or by the machine going down.
-    if (where && dirname(where.pipe) === dataDir) rmSync(where.pipe, { force: true })
-    where = { pipe: hostPipePath(`oyakata-host-${randomBytes(8).toString('hex')}`, dataDir), token: randomBytes(32).toString('hex') }
+    if (left && dirname(left.pipe) === dataDir) rmSync(left.pipe, { force: true })
+    const where: Where = { pipe: hostPipePath(`oyakata-host-${randomBytes(8).toString('hex')}`, dataDir), token: randomBytes(32).toString('hex') }
     socket = process.platform === 'win32' ? await startAway(where) : await startHost(where).then((w) => reach(w.pipe))
     answer = socket && (await greet(socket, where.token))
     if (!socket || !answer) fail('the session host ended as it started')
