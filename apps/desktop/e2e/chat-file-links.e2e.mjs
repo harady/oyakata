@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
 import { _electron as electron } from 'playwright-core'
@@ -54,9 +54,12 @@ const dotted = join(cwd, '.notes', '_draft.md')
 mkdirSync(dirname(dotted))
 writeFileSync(dotted, 'A draft')
 const onWindows = process.platform === 'win32'
+// Files that would run when opened, in the folder and out of it.
+const programs = ['exe', 'bat', 'cmd', 'lnk', 'ps1'].flatMap((kind) => [join(cwd, `tool.${kind}`), join(userData, `away.${kind}`)])
+for (const path of programs) writeFileSync(path, Buffer.from([77, 90, 0, 1, 2, 255]))
 const messages = [
   { role: 'user', text: 'Show a section' },
-  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' + (onWindows ? `\n\nIt is at ${dotted} or [Draft link](${dotted})` : '') },
+  { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' + (onWindows ? `\n\nIt is at ${dotted} or [Draft link](${dotted})\n\n${programs.map((path) => `[Run ${basename(path)}](${path})`).join(' and ')}` : '') },
   { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
@@ -99,6 +102,22 @@ try {
     await draft.locator('.tab-x').click()
     await draft.waitFor({ state: 'detached' })
     console.log(`PASS a Windows path keeps its backslashes, and opens (${said === dotted ? 'in words' : 'a link'})`)
+  }
+  if (onWindows) {
+    for (const path of programs) {
+      await app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+      await page.locator('.md .file-link', { hasText: `Run ${basename(path)}` }).click()
+      const program = page.locator('.pane .tab.file-tab', { hasText: basename(path) })
+      let opened
+      for (const end = Date.now() + 10_000; Date.now() < end && !opened && !(await program.count()); await page.waitForTimeout(100)) opened = await app.evaluate(() => globalThis.oyakataTestOpened)
+      if (await program.count()) {
+        await program.locator('.tab-x').click()
+        await program.waitFor({ state: 'detached' })
+        opened = await app.evaluate(() => globalThis.oyakataTestOpened)
+        assert.equal(opened, undefined, path)
+      } else assert.deepEqual(opened, { path, how: 'shown in its folder' })
+    }
+    console.log('PASS a link to a program never runs it: it is shown in its folder, or in a file tab')
   }
   const link = page.locator('.md .file-link', { hasText: 'Cursor target' })
   const tab = page.locator('.pane .tab.file-tab', { hasText: 'target.md' })
