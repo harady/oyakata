@@ -77,7 +77,7 @@ import { startUpdater } from './updater'
 import { reconnecting, takenUpSoon } from './machineBack'
 import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, streamSend, streamStillAsks } from './claudeStreamSessions'
+import { isStreamSession, streamPermission, streamSend, streamStillAsks } from './claudeStreamSessions'
 import { chatKind } from './sessionKind'
 import {
   codexServerStartMail,
@@ -601,6 +601,7 @@ app.whenReady().then(async () => {
       const window = (openWindows().find((w) => w.shown.has(sessionId))?.win ?? leadWindow())?.webContents
       return window ? requestTab(window, sessionId, url) : Promise.resolve(null)
     },
+    fullAccess: (sessionId) => streamPermission(sessionId) === 'bypassPermissions',
     // The session is the person's turn while the card is open, as with a secret.
     card: {
       request: (request) => {
