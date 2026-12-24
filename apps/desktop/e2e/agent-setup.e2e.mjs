@@ -173,7 +173,8 @@ try {
   await page.locator('.archive-undo').getByRole('button', { name: 'Undo' }).click()
   check('Undo brings them back', await until(async () => (await rows.count()) > 0))
   const back = await rows.count()
-  await page.locator('.pane [role="tab"]', { hasText: 'Sign in to Codex' }).first().click()
+  // Shown again from the list: it starts anew, at the same prompt.
+  await rows.first().click()
   await until(async () => /[>$%#]$/.test(await screen()))
   await sleep(1500)
   await backToPage()
