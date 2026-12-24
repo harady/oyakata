@@ -64,7 +64,8 @@ import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElse
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
-import { dropGoOnWaiting, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
+import { hostSlow, hostSlowWords, setHostSlow } from './hostSlow'
+import { dropGoOnWaiting, machineOf, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
 import { noteRefused } from './ownNotices'
@@ -120,6 +121,14 @@ function wireIpc(): void {
       if (!to) drawExit(e.drawing, code)
     }
     setChildren(id, NO_CHILDREN)
+  })
+  let heardSlow = false
+  window.oyakata.onHostSlow((slow) => {
+    heardSlow = true
+    noteHostSlow(slow)
+  })
+  void window.oyakata.hostSlow().then((slow) => {
+    if (!heardSlow) noteHostSlow(slow)
   })
   let heardReconnecting = false
   window.addEventListener('online', () => window.oyakata.networkBack())
@@ -345,6 +354,26 @@ async function reconnectFirst(session: Session, e: Entry): Promise<void> {
   if (got === 'ended' && entries.get(session.id) === e) restart(session)
 }
 
+/** The terminals that say they wait for the session host: the line goes once it has started. */
+const saysSlow = new Set<Drawing>()
+
+function noteHostSlow(slow: boolean): void {
+  setHostSlow(slow)
+  if (slow) for (const [id, e] of entries) saySlow(id, e)
+  else {
+    for (const d of saysSlow) d.term.write('\x1b8\x1b[J')
+    saysSlow.clear()
+  }
+}
+
+/** Says in a terminal that is being started that the session host takes long to start (a chat says it itself, see chatComposer.tsx). */
+function saySlow(sessionId: string, e: Entry): void {
+  const d = e.drawing
+  if (!d || !e.starting || e.stream || saysSlow.has(d) || untrusted.has(sessionId) || machineOf(sessionId)) return
+  saysSlow.add(d)
+  d.term.write(`\x1b7\x1b[90m[${hostSlowWords()}]\x1b[0m`)
+}
+
 /** Sessions whose next start replaces the session host of their machine, the person having agreed. */
 const replacingHost = new Set<string>()
 
@@ -381,6 +410,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
   clearInfo(session.id)
+  if (hostSlow()) saySlow(session.id, e)
   // Running still in the session host the app left running when it last went: taken up as it
   // runs, drawn again from what it printed lately, not started again.
   e.exitError = undefined

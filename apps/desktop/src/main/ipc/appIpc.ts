@@ -69,7 +69,7 @@ import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { readProcessUsage } from '../processUsage'
 import { networkIsBack, reconnectingNow, reconnectNow, stopReconnecting } from '../machineBack'
-import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
+import { adoptable, foundTerminalPids, hostIsSlow, keepOnlySessions, leaveMachineHosts, onHostSlow } from '../sessionHost'
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
@@ -369,6 +369,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('session:stop-again', (_e, keys: unknown) => endThemAgain(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : []))
   ipcMain.handle('session:usage', (_e, pids: unknown) => readProcessUsage(Array.isArray(pids) ? pids.filter((pid) => Number.isInteger(pid)) : []))
   ipcMain.handle('host:restart', () => restartHostFromApp())
+  ipcMain.handle('host:is-slow', () => hostIsSlow())
+  onHostSlow((slow) => send('host:slow', slow))
   ipcMain.handle('machine:reconnecting', () => reconnectingNow())
   ipcMain.handle('machine:reconnect-now', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? reconnectNow(sessionId) : 'ended'))
   // Only a page is told that there is a network again; the system says when the computer wakes.

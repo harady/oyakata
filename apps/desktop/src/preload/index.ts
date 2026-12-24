@@ -123,6 +123,12 @@ const api: OyakataApi = {
     ipcRenderer.on('host:restarted', handler)
     return () => ipcRenderer.removeListener('host:restarted', handler)
   },
+  hostSlow: () => ipcRenderer.invoke('host:is-slow'),
+  onHostSlow: (listener) => {
+    const handler = (_e: IpcRendererEvent, slow: boolean) => listener(slow)
+    ipcRenderer.on('host:slow', handler)
+    return () => ipcRenderer.removeListener('host:slow', handler)
+  },
   reconnecting: () => ipcRenderer.invoke('machine:reconnecting'),
   onReconnecting: (listener) => {
     const handler = (_e: IpcRendererEvent, sessions: Parameters<typeof listener>[0]) => listener(sessions)
