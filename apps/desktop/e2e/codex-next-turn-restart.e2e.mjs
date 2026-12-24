@@ -1,7 +1,8 @@
 // End-to-end check that what was chosen for a Codex chat's next turn (its model, effort and
 // permission) is what that turn runs with when the app restarts in between and the chat runs on in
 // the session host (an update, or OYAKATA_KEEP_SESSIONS=1): the app that takes the chat up says so
-// beside the chips and gives it with the next message, once. Hidden like layout.e2e.mjs; no real
+// beside the chips and gives it with the next message, once; also when Codex refused to start a turn
+// with it before the restart. Hidden like layout.e2e.mjs; no real
 // agent is started: the Codex command is a stand-in.
 //
 //   pnpm build && node e2e/codex-next-turn-restart.e2e.mjs
@@ -60,7 +61,7 @@ const read = (...path) => {
 
 const THREAD = '0a0b0c0d-1111-7222-8333-944455566691'
 const data = tempFolder()
-for (const dir of ['work', 'codex-home']) mkdirSync(join(data, dir))
+for (const dir of ['work', 'extra', 'codex-home']) mkdirSync(join(data, dir))
 const model = (slug, name, priority) => ({ slug, display_name: name, visibility: 'list', priority, supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'high' }], default_reasoning_level: 'medium', service_tiers: [] })
 const models = [model('plain-model', 'Plain Model', 0), model('quick-model', 'Quick Model', 1)]
 // A turn "slow" goes on until the file finish is there.
@@ -99,8 +100,12 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'plain-model', reasoningEffort: 'medium', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' } })
     } else if (m.method === 'thread/read') out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), status: { type: turn ? 'active' : 'idle' } } } })
     else if (m.method === 'turn/start') {
-      turn = 'turn-' + ++n
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
+      if (text === 'refused') {
+        out({ id: m.id, error: { code: -32000, message: 'Not now' } })
+        continue
+      }
+      turn = 'turn-' + ++n
       out({ id: m.id, result: { turn: { id: turn, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId, turn: { id: turn, status: 'inProgress' } } })
       record('event_msg', { type: 'task_started', turn_id: turn })
@@ -120,10 +125,10 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 writeFileSync(join(data, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [{ id: 's_codex', vendor: 'codex', title: 'Codex chat', view: 'chat', chatOnly: true, cwd: join(data, 'work'), createdAt: 1, launch: { model: 'plain-model', effort: 'medium' } }],
+  sessions: [{ id: 's_codex', vendor: 'codex', title: 'Codex chat', view: 'chat', chatOnly: true, cwd: join(data, 'work'), addedFolders: [join(data, 'extra')], createdAt: 1, launch: { model: 'plain-model', effort: 'medium' } }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_codex' } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { codex: process.platform === 'win32' ? `node "${join(data, 'codex-stand-in.mjs')}"` : `node '${join(data, 'codex-stand-in.mjs')}'` }, trustedFolders: [join(data, 'work')] },
+  settings: { commands: { codex: process.platform === 'win32' ? `node "${join(data, 'codex-stand-in.mjs')}"` : `node '${join(data, 'codex-stand-in.mjs')}'` }, trustedFolders: [join(data, 'work'), join(data, 'extra')] },
 }))
 const sent = () => read(data, 'sent.log').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const turnOf = (text) => sent().find((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === text))?.params
@@ -142,6 +147,7 @@ const pick = async (page, chip, name) => {
 let host = 0
 const before = await launch(data, { OYAKATA_KEEP_SESSIONS: '1' })
 let after = null
+let last = null
 try {
   await say(before.page, 'slow')
   check('a turn is under way', await until(() => !!turnOf('slow')))
@@ -171,11 +177,28 @@ try {
   await until(async () => (await after.page.locator('.pane').first().innerText()).includes('Finished turn-2'))
   await say(after.page, 'later')
   check('and the turn after it is given nothing again', await until(() => !!turnOf('later')) && !('model' in turnOf('later')) && !('sandboxPolicy' in turnOf('later')), JSON.stringify(turnOf('later')))
+
+  await until(async () => (await after.page.locator('.pane').first().innerText()).includes('Finished turn-3'))
+  await pick(after.page, 'permission-chip', 'Workspace')
+  const kept = () => JSON.parse(read(data, 'state.json')).sessions[0].codexNextTurn?.turn.sandboxPolicy
+  await until(() => kept()?.type === 'workspaceWrite')
+  await say(after.page, 'refused')
+  await until(() => !!turnOf('refused'))
+  check('a turn is asked for with the permission chosen and the folder added', turnOf('refused')?.sandboxPolicy?.writableRoots?.includes(join(data, 'extra')), JSON.stringify(turnOf('refused')))
+  await sleep(1500)
+  check('refused, it waits as it was chosen', JSON.stringify(kept()) === JSON.stringify({ type: 'workspaceWrite' }), JSON.stringify(kept()))
+  await quit(after)
+  last = await launch(data, { OYAKATA_KEEP_SESSIONS: '1' })
+  check('after another restart, the chat still says so', await until(async () => (await notes(last.page)).length === 1), JSON.stringify(await notes(last.page)))
+  await say(last.page, 'again')
+  await until(() => !!turnOf('again'))
+  check('and the next turn runs in it, with the folder', turnOf('again')?.sandboxPolicy?.type === 'workspaceWrite' && turnOf('again').sandboxPolicy.writableRoots?.includes(join(data, 'extra')), JSON.stringify(turnOf('again')))
 } catch (err) {
   check('the check ran to its end', false, String(err))
 } finally {
-  if (after) await after.page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+  const open = last ?? after
+  if (open) await open.page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
   await sleep(1500)
-  for (const pid of [before.proc.pid, after?.proc.pid, host]) if (pid && alive(pid)) process.kill(pid)
+  for (const pid of [before.proc.pid, after?.proc.pid, last?.proc.pid, host]) if (pid && alive(pid)) process.kill(pid)
 }
 process.exit(failed ? 1 : 0)

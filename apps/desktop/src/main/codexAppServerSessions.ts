@@ -934,6 +934,7 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
   const collaborationMode = s.mode && model ? { mode: s.mode, settings: { model, reasoning_effort: effort, developer_instructions: null } } : undefined
   const params = { ...overrides, threadId: s.threadId, input, collaborationMode }
   s.advanceFollowUps = false
+  const chosen = s.nextTurn
   s.nextTurn = {}
   startTurn(sessionId, s, 'turn/start', params, source, (result, error) => {
     if (result === 'started') {
@@ -947,7 +948,7 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
       onStarted?.()
     } else {
       // A rejected start never applied these settings. Preserve choices made while it was pending.
-      s.nextTurn = { ...overrides, ...s.nextTurn }
+      s.nextTurn = { ...chosen, ...s.nextTurn }
       reportTurnOptions(s)
       onRejected?.()
       if (collaborationMode && error) s.report({ kind: 'codex-plan-mode', enabled: s.mode === 'plan', error })
