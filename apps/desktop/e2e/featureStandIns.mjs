@@ -167,6 +167,7 @@ lines((m) => {
 
 /** Grok Build over the Agent Client Protocol. */
 export const grokStandIn = ({ stories, clock }) => `${common(stories, clock)}
+if (process.argv[2] === 'models') { console.log('You are logged in with grok.com.'); process.exit(0) }
 const sessionId = idOf('grok ' + process.env.OYAKATA_SESSION_ID)
 const out = (o) => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', ...o }) + '\\n')
 const update = (u) => out({ method: 'session/update', params: { sessionId, update: u } })
@@ -177,8 +178,8 @@ const play = async (steps) => {
   for (const s of steps) {
     if (s.pause) await sleep(s.pause)
     if (s.type === undefined) await reach(s.at)
-    if (s.read) did('read', 'Read ' + s.read)
-    if (s.edit) did('edit', 'Edit ' + s.edit)
+    if (s.read) did('read', s.read)
+    if (s.edit) did('edit', s.edit)
     if (s.run) did('execute', s.run)
     if (s.say) more(s.say)
     if (s.type !== undefined) await typed(s, more)

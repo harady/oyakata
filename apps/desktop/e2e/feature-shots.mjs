@@ -47,6 +47,7 @@ const inApp = (lang) => (text) => {
 // What is typed, answered and named, in each language. One shop, and the people who keep it.
 const WORDS = {
   en: {
+    still: 70, // the frame of the film that is the still
     api: 'API: paging', web: 'Web: show more', tests: 'Order tests', docs: 'Docs: paging', stock: 'Stock: low items', release: 'Release notes 2.3',
     paging: 'Order paging', empty: 'Notes', shop: 'Shop 2.3',
     apiAsk: 'Add paging to the orders list API.',
@@ -79,6 +80,7 @@ const WORDS = {
     farWebAsk: 'Show the last import on the admin page: when it ran and how long it took.', farWebSay: 'The admin page now shows when the last import ran, how long it took and how many orders it read.',
   },
   ja: {
+    still: 73,
     api: 'API：ページ送り', web: '画面：もっと見る', tests: '注文の試験', docs: '説明：ページ送り', stock: '在庫：残りわずか', release: '2.3 の変更点',
     paging: '注文のページ送り', empty: 'メモ', shop: 'お店 2.3',
     apiAsk: '注文の一覧 API にページ送りを足してください。',
@@ -148,6 +150,7 @@ const patch = (before, after) => [{ oldStart: 1, oldLines: before.length, newSta
  * The app with one scene's data. `stories` are what its agents say (featureStandIns.mjs); `size` is the
  * window in the page's own points, drawn at `scale` of them.
  */
+let opened = 0
 async function open(lang, { stories = {}, sessions, workbenches, settings = {}, env = {}, size = [1416, 908], scale = 2, sidebar = 270, prepare }) {
   const userData = tempFolder()
   const homes = { CLAUDE_CONFIG_DIR: 'claude', CODEX_HOME: 'codex', GROK_HOME: 'grok', OYAKATA_ANTIGRAVITY_HOME: 'antigravity', COPILOT_HOME: 'copilot' }
@@ -164,7 +167,8 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
   mkdirSync(catalogs, { recursive: true })
   writeFileSync(join(catalogs, 'sample-cc.json'), JSON.stringify({ catalog: { config: { models: [{ id: 'claude-opus-5-6', name: 'Opus 5.6', section: 'main' }], provider_alias_targets: { opus: { default: 'claude-opus-5-6' } } } } }))
   writeFileSync(join(homes.CODEX_HOME, 'models_cache.json'), JSON.stringify({ models: [{ slug: 'gpt-6.2-sol', display_name: 'GPT-6.2-Sol', visibility: 'list', priority: 1 }] }))
-  const projects = join(userData, 'projects')
+  // On GitHub's machines in a folder with a plain name, as the New session page shows where a project is.
+  const projects = process.env.GITHUB_ACTIONS === 'true' && process.platform === 'win32' ? `C:\\work\\${lang}-${++opened}` : join(userData, 'projects')
   const at = Date.now() - 3 * 3600_000
   const made = (typeof sessions === 'function' ? sessions(projects) : sessions).map((s, i) => ({ createdAt: at + i * 60_000, view: 'chat', chatOnly: true, ...s }))
   writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions: made, workbenches, activeWorkbenchId: workbenches[0].id, settings: { theme: 'light', commands, ...settings } }))
@@ -206,7 +210,13 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
         if (!reply.ok) throw new Error(`oyakata ${args.join(' ')}: ${reply.message}`)
         return reply
       },
-      rest: () => page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined)),
+      /** Nothing pointed at, and no caret. */
+      rest: async () => {
+        await page.mouse.move(size[0] / 2, 2)
+        await page.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined))
+      },
+      /** The model's name on every Claude chat here: it comes once the program has been asked. */
+      named: () => until('the name of the model', async () => (await page.locator('.pane', { hasText: 'Opus 5.6' }).count()) > 0 && (await page.getByText('claude-opus-5-6').count()) === 0, 60_000),
     }
   } catch (err) {
     await closeApp(app)
@@ -250,9 +260,9 @@ const SCENES = {
       prepare: ({ projects }) => { for (const name of ['shop-api', 'shop-web', 'docs']) repository(join(projects, name), { 'README.md': `# ${name}\n` }) },
       sessions: (projects) => [
         { id: 's_api', vendor: 'claude', cwd: join(projects, 'shop-api'), title: w.api },
-        { id: 's_web', vendor: 'codex', cwd: join(projects, 'shop-web'), title: w.web },
+        { id: 's_web', vendor: 'codex', cwd: join(projects, 'shop-web'), title: w.web, launch: { model: 'gpt-6.2-sol' } },
         { id: 's_docs', vendor: 'grok', cwd: join(projects, 'docs'), title: w.docs },
-        { id: 's_tests', vendor: 'codex', cwd: join(projects, 'shop-api'), title: w.tests },
+        { id: 's_tests', vendor: 'codex', cwd: join(projects, 'shop-api'), title: w.tests, launch: { model: 'gpt-6.2-sol' } },
         { id: 's_stock', vendor: 'claude', cwd: join(projects, 'shop-api'), title: w.stock },
         { id: 's_release', vendor: 'claude', cwd: join(projects, 'docs'), title: w.release },
       ],
@@ -269,7 +279,7 @@ const SCENES = {
         scene.tick(n)
         // Time for the agents to see the clock and for the words to reach the page.
         await take(scene.app, join(frames, `${String(n).padStart(4, '0')}.png`), { settle: 120 })
-        if (n === 70) await take(scene.app, picture(lang, 'many'))
+        if (n === w.still) await take(scene.app, picture(lang, 'many'))
       }
       await until('the question at the end', () => scene.paneOf(w.web).locator('.approval').isVisible(), 5000)
       film(frames, join(out, `many-${lang}.mp4`))
@@ -281,7 +291,7 @@ const SCENES = {
   async item(lang, w) {
     const t = inApp(lang)
     const scene = await open(lang, {
-      stories: { s_lead: [], s_stock: [] },
+      stories: { s_lead: [], s_stock: [[{ read: 'src/stock/level.ts' }, { edit: 'src/stock/level.ts', patch: patch(['const LOW = 5'], ['const LOW_BY_DEFAULT = 5', 'const lowOf = (item) => item.low ?? LOW_BY_DEFAULT']) }, { run: 'pnpm test stock', says: '8 passed' }, { say: w.stockTyped }]] },
       prepare: ({ projects }) => { for (const name of ['shop-api', 'shop-plan']) repository(join(projects, name), { 'README.md': `# ${name}\n` }) },
       sessions: (projects) => [
         { id: 's_lead', vendor: 'claude', cwd: join(projects, 'shop-plan'), title: w.lead },
@@ -291,6 +301,8 @@ const SCENES = {
     })
     try {
       const { page } = scene
+      await scene.say(w.stock, w.stockAsk)
+      await until('its answer', () => scene.paneOf(w.stock).getByText('5').first().isVisible())
       await scene.oyakata('s_lead', 'item', 'add', w.item, '--goal', w.itemGoal, '--link', w.stock)
       for (const [title, goal] of w.itemsMore) await scene.oyakata('s_lead', 'item', 'add', title, '--goal', goal)
       for (const n of ['1', '2', '3']) await scene.oyakata('s_lead', 'item', 'set', n, '--active')
@@ -299,6 +311,7 @@ const SCENES = {
       await row.locator('.items-pick').click()
       const start = row.getByRole('button', { name: t('Start session') })
       await start.waitFor()
+      await scene.named()
       await scene.rest()
       await take(scene.app, picture(lang, 'item'))
       await start.click()
@@ -316,8 +329,8 @@ const SCENES = {
     const pull = { number: 42, title: w.prTitle, state: 'OPEN', isDraft: false, url: 'https://github.com/example/shop-web/pull/42', headRefName: 'show-more', baseRefName: 'main' }
     const scene = await open(lang, {
       stories: {
-        s_old: [[{ pause: 2500 }, { run: 'pnpm db copy orders_2024', says: '18240' }, { say: w.phoneSay }, { ask: 'pnpm db move orders_2024 archive', reason: w.phoneReason }]],
-        s_returns: [[{ pause: 2500 }, { edit: 'guide/returns.md', patch: patch(['TODO'], ['# Returns']) }, { say: w.phoneDocsSay }]],
+        s_old: [[{ run: 'pnpm db copy orders_2024', says: '18240', at: 1 }, { say: w.phoneSay }, { ask: 'pnpm db move orders_2024 archive', reason: w.phoneReason }]],
+        s_returns: [[{ edit: 'guide/returns.md', patch: patch(['TODO'], ['# Returns']), at: 2 }, { say: w.phoneDocsSay }]],
       },
       scale: 1,
       settings: { mobile: true },
@@ -353,8 +366,14 @@ const SCENES = {
       await scene.oyakata('s_old', 'item', 'ask', '1', w.question, '--choice', w.choices[0], '--choice', w.choices[1], '--recommend', '1', '--detail', w.questionDetail)
       await scene.say(w.phoneTitle, w.phoneAsk)
       await scene.say(w.phoneDocs, w.phoneDocsAsk)
-      // Away from them before they answer, so they wait for the person.
+      // Away from them before they answer, so they wait for the person. The one that asks comes first: it is the one shown open.
+      await sleep(1500)
       await page.locator('.sidebar .workbench-list li', { hasText: w.empty }).first().click()
+      await scene.paneOf(w.phoneTitle).waitFor({ state: 'hidden' })
+      await sleep(1000)
+      scene.tick(1)
+      await sleep(4000)
+      scene.tick(2)
       const code = await page.evaluate(async () => (await window.oyakata.mobilePair())?.code)
       const opened = app.waitForEvent('window')
       await app.evaluate(({ BrowserWindow }, url) => {
@@ -364,7 +383,9 @@ const SCENES = {
       }, `http://127.0.0.1:${port}/#pair=${code}`)
       const phone = await opened
       const turns = phone.locator('.phone-turns')
-      await until('three things in Your turn', async () => (await turns.locator('li').count()) >= 3 && (await turns.locator('.approval').count()) === 1, 40_000)
+      await until('three things in Your turn', async () => (await turns.locator('.turn-list > li').count()) === 3 && (await turns.locator('.approval').count()) === 1, 40_000).catch(async (err) => {
+        throw new Error(`${err.message}; the phone shows: ${await phone.locator('body').innerText()}`)
+      })
       await take(app, picture(lang, 'phone-your-turn'), { phone: true, settle: 1500 })
       await phone.locator('.phone-sessions .phone-session', { hasText: w.web }).first().click()
       await phone.locator('.phone-changes').click()
