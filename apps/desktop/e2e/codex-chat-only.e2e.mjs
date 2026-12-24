@@ -147,7 +147,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         threadId = m.params.threadId
         file = rollout(threadId)
       }
-      if (m.method === 'thread/resume' && m.params.cwd === ${JSON.stringify(destination)} && existsSync(${JSON.stringify(badResume)})) {
+      if (m.method === 'thread/resume' && m.params.cwd !== ${JSON.stringify(work)} && existsSync(${JSON.stringify(badResume)})) {
         await new Promise((r) => setTimeout(r, 350))
         out({ id: m.id, result: { thread: { id: threadId, cwd: ${JSON.stringify(work)} } } })
       } else {

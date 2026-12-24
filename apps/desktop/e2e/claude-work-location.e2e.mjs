@@ -349,7 +349,7 @@ async function toNewWorktree(page) {
   const made = current().worktree
   check('the chat is kept as in a worktree made for it', !!made && !current().existingWorktree && current().cwd === join(made.path, 'project') && worktrees() === count + 1, JSON.stringify(current()))
   check('the changes are there, staged as they were, and still in the folder it left', status(made.path) === changes && status(worktree) === changes, status(made.path))
-  check('the setup command runs there', await until(() => existsSync(setupRan) && real(readFileSync(setupRan, 'utf8')) === real(made.path)), existsSync(setupRan) ? readFileSync(setupRan, 'utf8') : 'not run')
+  check('the setup command runs there', await until(() => existsSync(setupRan) && real(readFileSync(setupRan, 'utf8')) === real(current().cwd)), existsSync(setupRan) ? readFileSync(setupRan, 'utf8') : 'not run')
   await page.waitForTimeout(1500)
   check('and Claude waits for it', starts().length === before + 1, JSON.stringify(starts()))
   writeFileSync(setupGo, '')
