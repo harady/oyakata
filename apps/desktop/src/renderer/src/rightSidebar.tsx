@@ -29,7 +29,12 @@ export const ALL_FOLDERS = '*'
 const KEY = 'oyakata.rightSidebar'
 const WIDTH_DEFAULT = 300
 const WIDTH_MIN = 200
-const WIDTH_MAX = 640
+/** Wide enough for a diff side by side; never more than half the window. */
+const WIDTH_MAX = 1000
+/** What the middle (the panes) keeps at the least: the sidebar gives way first. */
+export const MIDDLE_MIN = 380
+/** The left sidebar's width, as the window last drew it (see useSideWidth). */
+let leftWidth = 0
 
 interface Side {
   open: boolean
@@ -70,15 +75,34 @@ export function toggleSideTab(tab: SideTab): void {
   set(side.open && side.tab === tab ? { open: false } : { open: true, tab })
 }
 
-/** Keeps the width between its least and the smaller of its most and half the window. */
+/**
+ * Keeps the width between its least and the smallest of its most, half the window, and what leaves the
+ * middle its least beside the left sidebar.
+ */
 function clamp(width: number): number {
-  const max = Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, Math.floor(window.innerWidth / 2)))
+  const max = Math.max(WIDTH_MIN, Math.min(WIDTH_MAX, Math.floor(window.innerWidth / 2), window.innerWidth - leftWidth - MIDDLE_MIN))
   return Math.round(Math.min(Math.max(width, WIDTH_MIN), max))
 }
 
 /** The width the sidebar takes in the window: none while it is closed. */
 export function sideWidth(s: Side): number {
   return s.open ? clamp(s.width) : 0
+}
+
+const subscribeWindow = (tell: () => void): (() => void) => {
+  window.addEventListener('resize', tell)
+  return () => window.removeEventListener('resize', tell)
+}
+
+/**
+ * The width the sidebar takes beside a left sidebar `left` wide, drawn again as the window changes: a
+ * sidebar made wide narrows as the window does, and never pushes the middle below its least.
+ */
+export function useSideWidth(left: number): number {
+  const s = useSide()
+  useSyncExternalStore(subscribeWindow, () => window.innerWidth)
+  leftWidth = left
+  return sideWidth(s)
 }
 
 /** The top bar's button that opens and closes the sidebar. */
