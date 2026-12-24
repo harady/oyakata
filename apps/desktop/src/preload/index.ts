@@ -168,6 +168,8 @@ const api: OyakataApi = {
     ipcRenderer.on('window:conversation-history', handler)
     return () => ipcRenderer.removeListener('window:conversation-history', handler)
   },
+  keepQueued: (sessionId, messages, pause) => ipcRenderer.send('queue:keep', sessionId, messages, pause),
+  takeQueued: (sessionIds, anew) => ipcRenderer.invoke('queue:take', sessionIds, anew),
   onOwnedTerminals: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
     ipcRenderer.on('pty:owns', handler)

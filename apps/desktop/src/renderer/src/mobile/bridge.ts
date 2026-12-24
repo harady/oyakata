@@ -2,7 +2,7 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobilePullAsk, type MobilePullDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type ReviewVerdict, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobilePullAsk, type MobilePullDone, type MobilePush, type MobilePushArrived, mobilePushArrivedPath, mobilePushPath, type MobilePushResult, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type ReviewVerdict, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import { setReconnecting } from '../reconnecting'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
@@ -681,6 +681,21 @@ export async function sendPhoneReview(sessionId: string, review: { number: numbe
   if (r?.ok === true) return { ok: true }
   if (!r?.error) return { ok: false, unanswered: true, error: 'The computer did not answer, so it is not known whether the review was sent. Trying again looks for it first.' }
   return { ok: false, error: r.error, said: r.said, moved: r.moved }
+}
+
+/** What a session would push, or null when there is nothing; undefined when the computer did not answer. */
+export async function phonePushOf(sessionId: string): Promise<MobilePush | null | undefined> {
+  return ((await readFromComputer(mobilePushPath(sessionId))) as { push?: MobilePush | null } | undefined)?.push
+}
+
+/** Pushes what the person was shown (`stamp`). With no answer it may have gone all the same. */
+export async function pushPhoneCommits(sessionId: string, stamp: string): Promise<MobilePushResult> {
+  return ((await post('/api/git-push', { session: sessionId, stamp })) as MobilePushResult | null) ?? { ok: false, why: 'unsure' }
+}
+
+/** Whether such a push is on origin, as the computer reads it there. */
+export async function phonePushArrived(sessionId: string, stamp: string): Promise<MobilePushArrived> {
+  return ((await readFromComputer(mobilePushArrivedPath(sessionId, stamp))) as { arrived?: MobilePushArrived } | undefined)?.arrived ?? 'unknown'
 }
 
 /** Commits all of a session's changes as one, with the words the person wrote and the stamp of the list they were shown (`changes.stamp`). */

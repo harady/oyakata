@@ -2,6 +2,7 @@
 // (`beforeinstallprompt`), and is asked from a tap; an iPhone only adds it from Safari's Share menu.
 
 import { loadItem, saveItem } from '../storage'
+import { INSTALL_DISMISSED_KEY } from './phoneKeeps'
 
 /** `prompt`: a button installs it; `share`: the person adds it from the Share menu; `none`: nothing to offer. */
 export type InstallWay = 'prompt' | 'share' | 'none'
@@ -10,8 +11,6 @@ interface InstallPrompt extends Event {
   prompt(): Promise<void>
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>
 }
-
-const DISMISSED_KEY = 'oyakata-phone-install-dismissed'
 
 let asked: InstallPrompt | null = null
 let installed = false
@@ -50,10 +49,10 @@ export async function installApp(): Promise<void> {
 }
 
 /** Whether the person has put the offer away. */
-export const installDismissed = () => loadItem(DISMISSED_KEY) === '1'
+export const installDismissed = () => loadItem(INSTALL_DISMISSED_KEY) === '1'
 
 export function dismissInstall(): void {
-  saveItem(DISMISSED_KEY, '1')
+  saveItem(INSTALL_DISMISSED_KEY, '1')
   changed()
 }
 

@@ -16,9 +16,10 @@ function setup() {
   let now = 1_000_000
   const reads: Array<{ root: string; numbers: number[] }> = []
   const woken: Array<{ by: string; text: string }> = []
-  const state = { next: new Map<number, WatchRead>(), accept: true }
+  const state = { next: new Map<number, WatchRead>(), accept: true, online: true }
   const watches = new PullRequestWatches({
     now: () => now,
+    online: () => state.online,
     read: async (root, numbers) => { reads.push({ root, numbers }); return state.next },
     wake: (by, text) => { if (!state.accept) return false; woken.push({ by, text }); return true },
   })
@@ -117,6 +118,28 @@ test('reads that fail eight times in a row end the watch', async () => {
   for (let i = 0; i < 8; i++) { tick(); await watches.look() }
   assert.equal(watches.all().length, 0)
   assert.match(woken[0]?.text ?? '', /could not be read/)
+})
+
+test('a computer without a network does not end the watches, however long; reads that fail with one do', async () => {
+  const { watches, woken, state, tick } = setup()
+  watches.add({ root: '/r', number: 7, by: 'bot_b1' })
+  state.next = new Map([[7, read()]])
+  await watches.look()
+  state.next = new Map()
+  state.online = false
+  for (let i = 0; i < 30; i++) { tick(); await watches.look() }
+  assert.deepEqual([watches.all().length, woken.length], [1, 0])
+  // Back: what came meanwhile is told, and only failures from now on count.
+  state.online = true
+  tick()
+  await watches.look()
+  state.next = new Map([[7, read({ checks: fail('2') })]])
+  tick()
+  await watches.look()
+  assert.deepEqual([watches.all().length, woken.length], [1, 1])
+  state.next = new Map()
+  for (let i = 0; i < 8; i++) { tick(); await watches.look() }
+  assert.equal(watches.all().length, 0)
 })
 
 test('one bot has a few watches at most; only a bot can watch; removing works', () => {
