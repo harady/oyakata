@@ -44,7 +44,6 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
 /** The least width a diff is shown side by side in: narrower, it is one column, and the choice is not offered. */
 export const SPLIT_MIN_WIDTH = 600
 
-
 /** Notes on a diff's lines (see diffNotes.tsx): what shows under a line, and leaving one on it. */
 export interface DiffLineNotes {
   /** Under a line: its notes, and the box while one is being written there. */
@@ -74,7 +73,7 @@ export function DiffView(props: {
   const ref = useRef<HTMLPreElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const [roomy, setRoomy] = useState(false)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = box.current
     if (!el) return
     const look = () => setRoomy(el.clientWidth >= SPLIT_MIN_WIDTH)

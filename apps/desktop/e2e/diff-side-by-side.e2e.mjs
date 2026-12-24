@@ -138,6 +138,31 @@ try {
   check('the note takes the row’s whole width', noteWidth[0] > noteWidth[1] * 0.9, JSON.stringify(noteWidth))
   await shot('diff-side-by-side-1-notes.png')
 
+  // What is being written stays when the lines change layout, both ways: a new note, and a note being edited.
+  const box1 = row.getByRole('textbox', { name: 'Note' })
+  await diff.locator('.diff-pair').first().hover()
+  await row.getByRole('button', { name: 'Add a note on line 1' }).click()
+  await box1.fill('Half written')
+  await toggle.click()
+  check('a note being written stays as the lines go to one column', await until(page, async () =>
+    !(await diff.getAttribute('class')).includes('side-by-side') && (await box1.inputValue().catch(() => '')) === 'Half written'))
+  await toggle.click()
+  check('and as they go back side by side', await until(page, async () =>
+    (await diff.getAttribute('class')).includes('side-by-side') && (await box1.inputValue().catch(() => '')) === 'Half written'))
+  await box1.press('Escape')
+  check('Esc then leaves it unwritten', await until(page, async () => (await box1.count()) === 0))
+  await pair.locator('.diff-pair-notes').getByRole('button', { name: 'Edit' }).click()
+  await box1.fill('Say why this changed, and how')
+  await toggle.click()
+  check('a note being edited stays open with its new text in one column', await until(page, async () =>
+    !(await diff.getAttribute('class')).includes('side-by-side') && (await box1.inputValue().catch(() => '')) === 'Say why this changed, and how'))
+  await toggle.click()
+  check('and side by side again', await until(page, async () =>
+    (await diff.getAttribute('class')).includes('side-by-side') && (await box1.inputValue().catch(() => '')) === 'Say why this changed, and how'))
+  await box1.press('Escape')
+  check('Esc keeps the note as it was', await until(page, async () =>
+    (await box1.count()) === 0 && (await pair.locator('.diff-pair-notes .diff-note-body').innerText().catch(() => '')) === 'Say why this changed'))
+
   // Stepping through the changes.
   await diff.focus()
   await diff.press('F7')
