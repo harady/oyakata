@@ -144,9 +144,12 @@ const REFUSED = /permission denied|authentication fail|too many authentication f
 /** What it says when the machine, or the way to it, is not there just now. */
 const UNREACHED = /timed out|timeout, server|connection refused|connection reset|connection closed|connection to \S+ closed|no route to host|network is (?:unreachable|down)|host is (?:unreachable|down)|could not resolve hostname|temporary failure in name resolution|broken pipe|software caused connection abort|connect to host \S+ port \d+/i
 
+/** Whether ssh said that it was turned away, or would have had to ask. */
+export const saysRefused = (said: string): boolean => REFUSED.test(said)
+
 /** What became of a try that failed, by all that ssh said. What it does not know is not tried again. */
 export function whyUnreached(said: string): 'unreached' | 'refused' {
-  if (REFUSED.test(said)) return 'refused'
+  if (saysRefused(said)) return 'refused'
   return UNREACHED.test(said) ? 'unreached' : 'refused'
 }
 
