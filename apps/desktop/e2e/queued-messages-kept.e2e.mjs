@@ -3,7 +3,8 @@
 // ends, in order and once. The app closed with its sessions: they are still there, and wait for the
 // person; where a turn cut off is asked to go on, they go after that turn, not before or with it. The
 // window closed to its icon: they go as the turn ends all the same. The session archived and brought
-// back: they wait for the person.
+// back: they wait for the person. The session host restarted from the app: the turn it cut off is asked
+// to go on first, and they go after it.
 //
 //   pnpm build && node e2e/queued-messages-kept.e2e.mjs
 //
@@ -246,6 +247,37 @@ const startWith = (data) => async (extra = {}) => {
       check('and the window is let go of after that', await until(async () => (await windows()) === 0), `${await windows()} windows`)
     } finally {
       await closeApp(app)
+    }
+  }
+}
+
+// ---- The session host is restarted as the agent works -------------------------------------------
+{
+  const data = makeData(true)
+  const running = await launch(data)
+  const hostNow = () => JSON.parse(read(data, 'session-host.json') || '{}').pid ?? 0
+  try {
+    const { page } = running
+    await queueTwo(page, data, 'slow five')
+    const before = hostNow()
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Resource manager…' }).click()
+    await page.getByRole('dialog', { name: 'Resource manager' }).getByRole('button', { name: 'Restart session host' }).click()
+    check('a new session host runs', await until(() => hostNow() > 0 && hostNow() !== before, 40_000), `${before} → ${hostNow()}`)
+    await until(() => received(data).length >= 4, 60_000)
+    await sleep(1500)
+    const [, goOn, ...rest] = received(data)
+    check('the turn it cut off is asked to go on first, and what was queued goes after it, once', !!goOn && goOn.includes('session host was restarted') && rest.join() === 'then this,and this', received(data).join(' | '))
+    check('and nothing waits any more', (await queued(page)).length === 0, (await queued(page)).join())
+  } catch (err) {
+    check('the session host was restarted', false, String(err).slice(0, 300))
+  } finally {
+    const host = hostNow()
+    await quit(running).catch((err) => check('the app quits', false, String(err)))
+    if (host && alive(host)) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(host), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      else process.kill(host, 'SIGKILL')
     }
   }
 }
