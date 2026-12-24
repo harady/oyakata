@@ -107,6 +107,13 @@ const api: OyakataApi = {
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   sessionResources: () => ipcRenderer.invoke('session:resources'),
+  notStopped: () => ipcRenderer.invoke('session:not-stopped'),
+  onNotStopped: (listener) => {
+    const handler = (_e: unknown, list: Parameters<typeof listener>[0]) => listener(list)
+    ipcRenderer.on('session:not-stopped-changed', handler)
+    return () => ipcRenderer.removeListener('session:not-stopped-changed', handler)
+  },
+  stopAgain: (keys) => ipcRenderer.invoke('session:stop-again', keys),
   sessionUsage: (pids) => ipcRenderer.invoke('session:usage', pids),
   restartSessionHost: () => ipcRenderer.invoke('host:restart'),
   onHostRestarted: (listener) => {
