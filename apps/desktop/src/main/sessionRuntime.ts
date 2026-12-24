@@ -911,6 +911,29 @@ export function createSessionRuntime() {
 export type SessionRuntime = ReturnType<typeof createSessionRuntime>
 
 /**
+ * As stopSession, for a session that stays where it is shown (stopped in the Resource manager): once
+ * it has ended, however long that took, every window and the phone say so, and it can be started
+ * again there. Its own exit says nothing, as it was stopped from the app (see runTerminal).
+ */
+export function endSession(sessionId: string): Promise<boolean> {
+  const tell = (exitCode: number): void => {
+    // Started again meanwhile.
+    if (ptys.has(sessionId) || starting.has(sessionId)) return
+    exitedSessions.add(sessionId)
+    send('agent:status', sessionId, 'exited', 'none', false)
+    for (const { win, pageId } of openWindows()) {
+      win.webContents.send('pty:exit', sessionId, exitCode, undefined, viewers.get(sessionId)?.has(pageId) ? '' : undefined)
+    }
+    mobileChanged()
+  }
+  const p = ptys.get(sessionId)
+  p?.onExit(({ exitCode }) => tell(exitCode))
+  const stopped = stopSession(sessionId)
+  if (!p) tell(0)
+  return stopped
+}
+
+/**
  * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
  * here, or one the session host left running that no window has taken up yet (a tab behind
  * another, a workbench not shown, after the app started again).

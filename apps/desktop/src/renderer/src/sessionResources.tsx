@@ -58,7 +58,7 @@ export function SessionResources(props: {
     if (!running.length || stopping) return
     if (!confirm(t('Stop {count} running sessions? Their conversations can be resumed later.', { count: running.length }))) return
     setStopping(true)
-    await Promise.allSettled(running.map((session) => window.oyakata.stopProcess(session.id)))
+    await Promise.allSettled(running.map((session) => window.oyakata.endProcess(session.id)))
     setStopping(undefined)
     setRead((n) => n + 1)
   }
@@ -71,7 +71,7 @@ export function SessionResources(props: {
     if (!confirm(status === 'working' || status === 'needs-approval' || status === 'background' ? `${t('It is in the middle of its work.')}\n${ends}` : ends)) return
     setStopping(session.id)
     setStopError(undefined)
-    if (!(await window.oyakata.stopProcess(session.id).catch(() => false))) setStopError(session.title)
+    if (!(await window.oyakata.endProcess(session.id).catch(() => false))) setStopError(session.title)
     setStopping(undefined)
     setRead((n) => n + 1)
   }
