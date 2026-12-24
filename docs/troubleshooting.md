@@ -131,10 +131,13 @@ Your conversations and drafts are never removed to make room.
 
 In 0.3.2 and earlier, this can happen when **Restart** is pressed within a few seconds of another check for updates. The update is not lost.
 
-- **The version from before opens:** wait until **Update … ready · Restart** is there again and press it once more. Your sessions keep running.
+- **The version from before opens:** wait until **Update … ready · Restart** is there again and press it once more.
 - **Nothing opens:** open Oyakata yourself. The update is in.
 
+Your sessions keep running either way.
+
 If the update still does not go in, let your agents finish what they are doing, quit Oyakata and open it again. Quitting ends the sessions that run.
+
 ## Prepare a problem report
 
 The **Help** menu is in the ☰ menu at the left of the top bar.
