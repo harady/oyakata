@@ -1,5 +1,7 @@
 /* Merging a pull request from the phone (see phonePull.tsx): one column, its buttons as wide as the screen. */
 .phone-pull { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 14px; padding: 16px; font-size: 14px; line-height: 1.6; }
+/* On a short screen it scrolls: shrunk to fit instead, the fields close up and lie over one another. */
+.phone-pull > * { flex-shrink: 0; }
 .phone-pull p { margin: 0; overflow-wrap: anywhere; }
 .phone-pull .hint { margin: 0; font-size: 13px; color: var(--muted); }
 .phone-pull-title { font-size: 16px; font-weight: 700; line-height: 1.45; }

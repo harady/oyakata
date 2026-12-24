@@ -566,7 +566,9 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
   const oneLine = request.detail === request.summary
   const permissions = request.turnPermissions
   const permissionTitle = t('{agent} requests additional permissions', { agent: label })
-  const detail = approvalDetail(request)
+  // The file by its path in the session's folder, where it is surely there; the whole path on hover.
+  const { inFolder } = request
+  const detail = oneLine && inFolder ? inFolder : approvalDetail(request)
   const group = [request, ...(request.followingApprovals ?? [])]
   if (reviewIds) {
     const reviewed = group.filter((item) => reviewIds.has(item.id))
@@ -610,10 +612,10 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           {wantsBefore}
           <b>{standIn(request.toolName, t)}</b>
           {wantsAfter}
-          {request.summary && !oneLine && <span className="approval-summary"> — {standIn(request.summary, t)}</span>}
+          {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {inFolder ?? standIn(request.summary, t)}</span>}
         </span>}
       </div>
-      {detail && <pre className="approval-detail">{detail}</pre>}
+      {detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detail}</pre>}
       {reason !== null ? (
         <div className="approval-reason" onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return

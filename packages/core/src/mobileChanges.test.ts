@@ -65,6 +65,9 @@ test('what a phone asks comes back as it was asked, through the relay too', () =
   assert.deepEqual(parseMobileFileAsk(url.searchParams), ask)
   assert.ok(parseRelayMessage(JSON.stringify({ id: 1, m: 'GET', p: path })))
   assert.equal(parseMobileFileAsk(new URL(mobileChangesPath('s_1'), 'http://phone').searchParams), undefined)
+  const anew = new URL(mobileChangesPath('s_1', undefined, true), 'http://phone').searchParams
+  assert.equal(parseMobileFileAsk(anew), undefined)
+  assert.equal(anew.get('pull'), 'anew')
 })
 
 test('a file outside the folder, or one half named, is not asked for', () => {

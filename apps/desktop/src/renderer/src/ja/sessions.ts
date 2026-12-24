@@ -490,6 +490,8 @@ export const sessions: Readonly<Record<string, string>> = {
   'Oyakata is taking longer than usual to get ready. Please wait.': 'Oyakata の準備に時間がかかっています。このままお待ちください。',
   'Oyakata could not finish getting ready, so chats cannot start. Quit Oyakata completely and open it again.':
     'Oyakata の準備が終わらなかったため、チャットを始められません。Oyakata のメニューで［完全に終了］を選んでから、開き直してください。',
+  'Oyakata could not read session-host.json, so it cannot tell which sessions are still running and starts none. Restart the computer, then open Oyakata again.':
+    'session-host.json を読み込めず、動いているセッションがあるか確かめられないため、セッションを始められません。コンピューターを再起動してから、Oyakata を開き直してください。',
   'The session host is not running': 'セッションホストが動いていません。',
   'The connection to {machine} was lost. Reconnecting…': '{machine} との接続が切れました。再接続しています…',
   'The connection to {machine} was lost. {why}': '{machine} との接続が切れました。{why}',

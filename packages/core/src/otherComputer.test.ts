@@ -24,6 +24,7 @@ import {
   otherComputerTitle,
   panesOf,
   parseState,
+  phoneTurns,
   readComputerLink,
   readOtherComputerTitle,
   relayInviteUrl,
@@ -32,6 +33,7 @@ import {
   setPaneSession,
   updateLayout,
   webTabId,
+  type MobileSession,
 } from './index.ts'
 
 const HOME = 'https_desk.example.ts.net_443'
@@ -239,6 +241,23 @@ test("a computer's rows: what waits for the person first, the longest waiting at
   const row = (id: string, since: number, extra: Record<string, unknown> = {}) => ({ id, title: id, vendor: 'claude', unread: false, since, status: 'waiting' as const, ...extra })
   const rows = computerListRows([row('old', 1), row('asks-late', 30, { status: 'needs-approval' }), row('new', 50), row('done-early', 10, { unread: true }), row('working', 60, { status: 'working', unread: true })])
   assert.deepEqual(rows.map((r) => r.id), ['done-early', 'asks-late', 'working', 'new', 'old'])
+})
+
+test("what waits first is what that computer counts as the person's turn", () => {
+  const row = (id: string, since: number, extra: Partial<MobileSession> = {}): MobileSession => ({ id, title: id, vendor: 'claude', agent: 'Claude Code', folder: 'api', hasChat: true, unread: false, since, status: 'waiting', ...extra })
+  const sessions = [
+    row('answered-an-agent', 1, { unread: true, forAgent: true }),
+    row('shell', 2, { vendor: 'shell', unread: true, status: 'quiet' }),
+    row('cut-off', 3, { status: 'exited', unread: true }),
+    row('answered-you', 10, { unread: true }),
+    row('answered-before-a-restart', 20, { status: 'not-started', unread: true, replyWaits: true }),
+    row('asks-an-agent', 30, { status: 'needs-approval', unread: true, forAgent: true }),
+  ]
+  const rows = computerListRows(readComputerListText(computerListText('k3x:1', true, sessions))!.sessions)
+  const turns = phoneTurns(sessions).map((s) => s.id)
+  assert.deepEqual(turns, ['answered-you', 'answered-before-a-restart', 'asks-an-agent'])
+  assert.deepEqual(rows.map((r) => r.id), [...turns, 'cut-off', 'shell', 'answered-an-agent'])
+  assert.equal(rows[1]!.status, 'waiting', 'shown as finished, as there')
 })
 
 test("what opens a listed session's chat names that session only", () => {

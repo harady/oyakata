@@ -224,7 +224,7 @@ export function YourTurn(props: {
 }
 
 /** How long an answer waits for a chat to open its conversation, before it is told as not sent (and is not sent after). */
-const ANSWER_WAIT_MS = 90_000
+export const ANSWER_WAIT_MS = 90_000
 
 const leaveForLater = (n: number): Promise<string | null> =>
   window.oyakata.leaveItemForLater(n).then((left) => (left.ok ? null : left.error), () => 'It could not be saved.')
