@@ -123,6 +123,12 @@ const api: OyakataApi = {
     ipcRenderer.on('host:restarted', handler)
     return () => ipcRenderer.removeListener('host:restarted', handler)
   },
+  hostSlow: () => ipcRenderer.invoke('host:is-slow'),
+  onHostSlow: (listener) => {
+    const handler = (_e: IpcRendererEvent, slow: boolean) => listener(slow)
+    ipcRenderer.on('host:slow', handler)
+    return () => ipcRenderer.removeListener('host:slow', handler)
+  },
   reconnecting: () => ipcRenderer.invoke('machine:reconnecting'),
   onReconnecting: (listener) => {
     const handler = (_e: IpcRendererEvent, sessions: Parameters<typeof listener>[0]) => listener(sessions)
@@ -175,6 +181,8 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:owns', handler)
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
+  keepSetup: (sessionId, setup) => ipcRenderer.send('worktree:keep-setup', sessionId, setup),
+  takeSetup: (sessionId) => ipcRenderer.invoke('worktree:take-setup', sessionId),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   realFolder: (folder) => ipcRenderer.invoke('folder:real', folder),
   createScratchFolder: () => ipcRenderer.invoke('scratch:create'),

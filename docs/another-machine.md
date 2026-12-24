@@ -57,6 +57,12 @@ When the worktree of a session is no longer there, its pane says so instead of s
 
 **Clean up archived worktrees** lists the ones Oyakata made there too, each with its machine, and keeps them for the same reasons as those here. For a machine that is not connected it says how many are there, and **Connect** lists them. When the connection is lost on the way, it names those that may be left.
 
+## Run a scheduled task there
+
+Choose a folder there in the task's folder list: those your sessions used are listed under their machine, and **Folder over SSH or in WSL…** picks another. You are asked whether you trust the folder as you save the task. Where the task has no permission mode of its own, its agent is told the one the list names as the default.
+
+When the time comes, Oyakata connects by itself. While the machine cannot be reached, the run waits: a notification says so once, and the task shows it with a **Connect** button. It is tried again every five minutes for an hour, then every half hour, and it starts once the machine is reached. If the next time comes first, only the later run waits. A run past the task's catch-up time is skipped, and the history says why.
+
 ## Move a chat to another machine
 
 A Claude Code or Codex chat you began on this computer can go on over SSH or in WSL. The repository has to be there already, with a session of yours in it, so that Oyakata knows the folder.
@@ -196,7 +202,8 @@ On Linux, macOS and in WSL, the agent a terminal runs has the command, and the c
 - A session there cannot read a conversation: `oyakata session read` and `oyakata session send --wait` are refused there.
 - Of the chats there, Claude Code has the `oyakata` command, and Codex has it on Linux, macOS and in WSL. On Linux, macOS and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it. Where the profile sets `PATH` anew (as Debian's does), a login shell there finds it as `"$OYAKATA_CLI_BIN/oyakata"`.
 - Only Claude Code and Codex report their status through hooks there: Claude Code in a chat or a terminal, Codex in a terminal. For other agents in a terminal there, the status comes from what they do and print.
-- `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules and bots start sessions on this computer only. So a folder in WSL chosen for one is refused, as it is for a session whose folder is gone.
+- `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Bots start sessions on this computer only. So a folder in WSL chosen for one is refused, as it is for a session whose folder is gone.
+- A scheduled task there has no check before each run, and a shell command there is not run in the background: both are for folders on this computer.
 - A phone starts a session only in a folder there that you trusted and used before, and not in a new worktree. If the computer cannot be reached then, nothing is started and the phone says so.
 - On a phone, and in the tab of [another computer](phone.md#open-it-on-another-computer), the changes and files of a session there can be read while that machine is connected. Its pull request is not shown there, and nothing can be committed: use the computer Oyakata runs on.
 - The Changes panel does not open a file there, so **Compare and resolve** is not offered for a merge conflict. **Ask agent to resolve conflicts** is there. To open a file, use the **Files** panel.

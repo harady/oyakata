@@ -34,8 +34,10 @@ import { useOwnNotices, withOwnNotices } from './ownNotices'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
+import { HOST_NOT_STARTED } from '../../shared/api'
 import { isPhotoFile } from './mobile/phonePhoto'
 import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
+import { useHostSlow } from './hostSlow'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
 import { useCiResult } from './ciResults'
@@ -220,6 +222,8 @@ export function ChatView(props: {
   // sendWhenReady): shown at once, as any message sent from the box is, until the conversation
   // has it.
   const firstWaiting = useSyncExternalStore(onFirstMessage, () => waitingFirstMessage(session.id) !== null)
+  // Nothing can be written below then: the message box says why.
+  const noHost = useHostSlow(session.cwd) || chatTerminal().exitError(session.id) === HOST_NOT_STARTED
   // One that did not go is back in the message box (on a phone), not waiting above it.
   const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id))
   useEffect(() => {
@@ -251,9 +255,9 @@ export function ChatView(props: {
   // (sentSettling.ts). The one sent while the session was closed is on its way over the next connection.
   const wasOpen = useRef(false)
   useEffect(() => {
-    if (wasOpen.current && status === 'exited' && overSsh) setSent(connectionEnded)
+    if (wasOpen.current && status === 'exited') setSent(connectionEnded)
     wasOpen.current = status !== 'exited'
-  }, [status, overSsh])
+  }, [status])
   const idle = !busy && !firstWaiting && !queuedByStream
   const due = nextDue(sent, idle)
   useEffect(() => {
@@ -368,14 +372,14 @@ export function ChatView(props: {
     observer.observe(list)
     return () => observer.disconnect()
   }, [listRef])
-  const onSent = (text: string, files: number) => {
+  const onSent = (text: string, files: number, paths?: readonly string[]) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     // A message of the person's own brings the view back to the latest, wherever they were reading.
     followLatest()
     // Its place taken now, before any key goes to the agent: before what the agent then says of it.
     const order = nextNoted()
     const id = nextSent.current++
-    setSent((list) => [...list, { id, text, files, before, order }])
+    setSent((list) => [...list, { id, text, files, ...(paths?.length ? { paths } : {}), before, order }])
   }
   /** Shows each kept message as sent in queue order; one that does not go shows as not delivered. */
   const showReleased = async (batch: readonly HeldMessage[]) => {
@@ -494,7 +498,7 @@ export function ChatView(props: {
         {showEmpty ? (
           // The first message on its way: the agent is starting, not waiting to be written to.
           <p className={`chat-empty${loaded || firstWaiting || !willLoad ? '' : ' loading'}`}>
-            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length || props.conversationGone ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : willLoad ? t('Loading the conversation…') : ''}
+            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length || props.conversationGone || noHost ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : willLoad ? t('Loading the conversation…') : ''}
           </p>
         ) : (
           <>

@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { parseTask } from '@oyakata/core'
-import { taskAsksAbout } from '../folderTrust'
+import { farTaskAsksAbout, taskAsksAbout } from '../folderTrust'
 import { answerScheduleHere, openScheduleAsks } from '../scheduleHere'
 import { heldTaskPrompts } from '../sessionMail'
 import { cancelWaitingPrompt, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks } from '../scheduledTasks'
@@ -13,7 +13,7 @@ export function registerScheduledIpc(ipcMain: IpcMain): void {
   ipcMain.handle('scheduled:save', (_e, task: unknown, editing?: unknown) => saveScheduledTask(task, editing === true))
   ipcMain.handle('scheduled:trust', (_e, value: unknown) => {
     const task = parseTask(value)
-    return task && taskAsksAbout(task)
+    return task && (farTaskAsksAbout(task) ?? taskAsksAbout(task))
   })
   ipcMain.handle('scheduled:remove', (_e, id: unknown) => removeScheduledTask(id))
   ipcMain.handle('scheduled:waiting', () => heldTaskPrompts())

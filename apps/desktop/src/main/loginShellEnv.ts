@@ -107,11 +107,6 @@ export function withInstallersFolders(path: string | undefined, home = homedir()
 }
 
 /**
- * Reads the person's shell's PATH again and adds the folders it has now: a program installed since
- * the app started may be in one (an installer adds its folder to the shell's startup file). Not on
- * Windows (see windowsPath.ts), nor when the first reading was not made.
- */
-/**
  * Takes the shell's PATH into `target`, with what version managers keep beside the PATH they made,
  * which goes with it: mise's record of the folders it added (without it, a CLI it wraps can call
  * itself again and again), fnm's.
@@ -122,14 +117,22 @@ export function applyShellEnv(env: Record<string, string | undefined>, target: R
   for (const name of WITH_PATH) if (env[name]) target[name] = env[name]
 }
 
-export function renewLoginShellPath(): Promise<void> {
-  if (!taken || process.platform === 'win32') return Promise.resolve()
+/**
+ * Reads the person's shell's PATH again and adds the folders it has now: a program installed since
+ * the app started may be in one (an installer adds its folder to the shell's startup file). Not on
+ * Windows (see windowsPath.ts), nor when the app is not to ask a shell at all (OYAKATA_SHELL_ENV). A
+ * shell that did not answer the first time (slow as the computer starts, say) is asked again too.
+ */
+export function renewLoginShellPath(read: typeof readShellEnv = readShellEnv): Promise<void> {
+  if (!taken || process.platform === 'win32' || process.env.OYAKATA_SHELL_ENV === '0') return Promise.resolve()
   renewing ??= (async () => {
     try {
-      if (!(await taken)) return
+      await taken
       const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
-      const env = await readShellEnv(shell, process.execPath)
-      if (env?.PATH) applyShellEnv(env, process.env)
+      const env = await read(shell, process.execPath)
+      if (!env?.PATH) return
+      applyShellEnv(env, process.env)
+      taken = Promise.resolve(true)
     } finally {
       renewing = null
     }
@@ -141,7 +144,7 @@ export function renewLoginShellPath(): Promise<void> {
  * Takes the person's shell's PATH as the app's own, once (on Windows only the installers' folders, and not when the app was
  * started from a terminal, which gave it that PATH already). True when the PATH is known.
  */
-export function takeLoginShellEnv(): Promise<boolean> {
+export function takeLoginShellEnv(read: typeof readShellEnv = readShellEnv): Promise<boolean> {
   taken ??= (async () => {
     if (process.platform === 'win32') {
       process.env.PATH = withInstallersFolders(process.env.PATH)
@@ -152,7 +155,7 @@ export function takeLoginShellEnv(): Promise<boolean> {
     // Started from a terminal: its environment is the shell's already.
     if (process.env.TERM && process.env.TERM !== 'dumb' && process.stdout.isTTY) return true
     const shell = process.env.SHELL || (process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash')
-    const env = await readShellEnv(shell, process.execPath)
+    const env = await read(shell, process.execPath)
     if (!env) {
       console.warn(`Oyakata could not read the environment of ${shell}: agent CLIs are looked for in ${process.env.PATH ?? ''}`)
       return false

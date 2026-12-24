@@ -18,6 +18,7 @@ import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermissions } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import type { LaunchOptions } from './launch.ts'
+import type { CodexTurnOptions } from './agentInfo.ts'
 import { codexToolSummary } from './codexChat.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
@@ -684,6 +685,27 @@ export function cleanCodexTurnOverrides(raw: unknown): Record<string, unknown> {
   const sandbox = (r.sandboxPolicy as { type?: unknown } | undefined)?.type
   if (typeof sandbox === 'string' && Object.values(TURN_SANDBOX).some((s) => s.type === sandbox)) out.sandboxPolicy = { type: sandbox }
   return out
+}
+
+/** What was chosen for a Codex chat's next turn, kept until that turn takes it: `now` is what its turns run with, `turn` what the next one is given (see codexTurnOverrides). */
+export interface CodexNextTurn {
+  now: CodexTurnOptions
+  turn: Record<string, unknown>
+}
+
+/** As it was saved with the session; undefined when nothing of it can be given. */
+export function cleanCodexNextTurn(raw: unknown): CodexNextTurn | undefined {
+  if (!isRecord(raw)) return undefined
+  const turn = cleanCodexTurnOverrides(raw.turn)
+  if (!Object.keys(turn).length) return undefined
+  const now = cleanCodexTurnOverrides(isRecord(raw.now) ? { model: raw.now.model, effort: raw.now.effort, serviceTier: raw.now.speed } : undefined)
+  return { now: { ...(now.model ? { model: String(now.model) } : {}), ...(now.effort ? { effort: String(now.effort) } : {}), ...(now.serviceTier ? { speed: String(now.serviceTier) } : {}) }, turn }
+}
+
+/** What of it still holds: only what the session's options (`launch`) say too, which may have been changed by an app that does not know of this. */
+export function codexNextTurnStill({ now, turn }: CodexNextTurn, launch: LaunchOptions | undefined): CodexNextTurn {
+  const chosen = codexTurnOverrides(undefined, launch) ?? {}
+  return { now, turn: Object.fromEntries(Object.entries(turn).filter(([name, value]) => JSON.stringify(value) === JSON.stringify(chosen[name] ?? null))) }
 }
 
 /** A message from the user, with images by their paths, as Codex takes them. */

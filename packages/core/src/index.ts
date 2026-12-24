@@ -172,6 +172,8 @@ export interface Session {
   chosenPermission?: string
   /** Its usage limit stopped it, and the person chose that it go on by itself once that is lifted (see limitWait.ts). */
   limitWait?: LimitWait
+  /** A Codex chat: what was chosen for its next turn, until that turn takes it. */
+  codexNextTurn?: CodexNextTurn
 }
 
 export type SessionView = 'terminal' | 'chat'
@@ -179,6 +181,7 @@ export type SessionView = 'terminal' | 'chat'
 import type { SessionWorktree } from './worktrees.ts'
 import { cleanWorktree, githubWorkItem } from './worktrees.ts'
 import { parseLimitWait, type LimitWait } from './limitWait.ts'
+import { cleanCodexNextTurn, type CodexNextTurn } from './codexAppServer.ts'
 import { parseTabOrigin, type TabOrigin } from './tabWindow.ts'
 export * from './about.ts'
 export * from './limitWait.ts'
@@ -1222,7 +1225,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, codexNextTurn, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
@@ -1293,6 +1296,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     if (out.vendor === 'claude' && out.chatOnly && (out.vendorSessionId || out.forkOf) && isCarriedRecord(carried)) out.carried = carried
     const from = (out.vendor === 'claude' || out.vendor === 'codex') && out.chatOnly && !isHere(out.cwd) ? cleanMovedFrom(movedFrom) : undefined
     if (from) out.movedFrom = from
+    const waits = out.vendor === 'codex' && out.chatOnly ? cleanCodexNextTurn(codexNextTurn) : undefined
+    if (waits) out.codexNextTurn = waits
     return out
   })
   // Archived sessions are in no workbench (an older version that knew no archive may have put one back).

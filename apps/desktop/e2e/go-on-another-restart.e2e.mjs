@@ -5,7 +5,8 @@
 // comes back gets that message, not the words to go on in its place; one at rest is never kept as waiting. Turned off in the settings, none is asked: neither those waiting
 // for their turn then, nor any after a later restart; their sessions are marked unread. One whose turn
 // was over, and that waited for work it left in the background, is told in its turn that this stopped,
-// unless it gets to work before that.
+// unless it gets to work before that. Likewise one cut off mid-turn that gets to work while it waits, as
+// when someone types in its terminal, is not asked any more.
 import assert from 'node:assert/strict'
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
@@ -24,7 +25,7 @@ const until = async (fn, timeout = 30_000) => {
   return false
 }
 
-for (const how of ['runs on', 'resumed', 'turned off', 'background']) {
+for (const how of ['runs on', 'resumed', 'turned off', 'background', 'at work']) {
   const runsOn = how === 'runs on'
   const userData = tempFolder('go-on-again-')
   const roomFile = join(userData, 'room.json')
@@ -141,6 +142,21 @@ if (kind === 'claude' && !args.includes('auth')) {
       assert.deepEqual([stopped('chat'), stopped('told'), stopped('terminal'), stopped('resting'), stopped('shown')], [1, 1, 0, 0, 0], 'each is told once, but for the one that got to work')
       console.log('PASS those that waited for work in the background are told that it stopped')
     }
+    if (how === 'at work') {
+      assert(await until(() => waits() === 'chat,terminal,told'), `they should be kept as waiting: ${readFileSync(cutOff, 'utf8')}`)
+      // The page hears that two of them get to work, and end their turns.
+      await app.evaluate(({ BrowserWindow }) => {
+        const page = BrowserWindow.getAllWindows()[0].webContents
+        for (const id of ['terminal', 'chat']) for (const status of ['working', 'waiting']) page.send('agent:status', id, status, 'hooks', false)
+      })
+      room(0.1)
+      await advanceMainTime(app, GAP_MS)
+      assert(await until(() => asked('told') === 1, 60_000), 'the one that did not get to work should be asked')
+      for (let i = 0; i < 2; i++) await advanceMainTime(app, GAP_MS)
+      await new Promise((done) => setTimeout(done, 3000))
+      assert.deepEqual(['terminal', 'chat', 'told'].map(asked), [0, 0, 1], 'one that got to work while it waited should not be asked')
+      console.log('PASS one that gets to work while it waits is not asked')
+    }
     if (how === 'turned off') {
       const page = app.windows()[0]
       await page.getByRole('button', { name: 'Settings' }).click()
@@ -156,7 +172,7 @@ if (kind === 'claude' && !args.includes('auth')) {
     await closeApp(app, 'first', 30_000, { leaves: runsOn })
   }
 
-  if (how === 'background') continue
+  if (how === 'background' || how === 'at work') continue
   if (how === 'turned off') {
     const { sessions: kept, ...rest } = saved()
     writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...rest, sessions: kept.map(({ unread: _, ...one }) => one) }))

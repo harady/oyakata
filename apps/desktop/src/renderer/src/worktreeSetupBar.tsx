@@ -8,20 +8,20 @@ import { useSyncExternalStore } from 'react'
 import { seenText } from '@oyakata/core'
 import { t } from './i18n'
 import { createListeners } from './listeners'
-import type { EmptySubmodule } from '../../shared/api'
+import type { EmptySubmodule, KeptSetup } from '../../shared/api'
 
-export interface SetupRun {
-  state: 'running' | 'failed' | 'asking'
-  /** The shell session running the command. */
-  shellId: string
-  /** The session's agent waits for it. */
-  waiting: boolean
+export interface SetupRun extends KeptSetup {
   /** The repository's command, shown while asking whether to run it. */
   command?: string
 }
 
 let runs: Readonly<Record<string, SetupRun>> = {}
 const { subscribe, tell } = createListeners()
+/** Where what is said is kept beyond this page (see main/worktreeSetups.ts). */
+let keep: (sessionId: string, setup: KeptSetup | null) => void = () => {}
+export function setSetupKeeper(to: typeof keep): void {
+  keep = to
+}
 
 /** Sets what is said of a session's setup; null when there is nothing left to say. */
 export function noteSetup(sessionId: string, run: SetupRun | null): void {
@@ -30,6 +30,7 @@ export function noteSetup(sessionId: string, run: SetupRun | null): void {
   if (run) next[sessionId] = run
   else delete next[sessionId]
   runs = next
+  keep(sessionId, run)
   tell()
 }
 
@@ -132,7 +133,7 @@ export function WorktreeSetupBar(props: Props) {
 function SetupCommandBar(props: Props) {
   const run = useSyncExternalStore(subscribe, () => setupRunOf(props.sessionId))
   // Beside an agent that runs already, the command's own terminal says how it goes.
-  if (!run || (run.state === 'running' && !run.waiting)) return null
+  if (!run || run.state === 'looking' || (run.state === 'running' && !run.waiting)) return null
   if (run.state === 'asking') {
     return (
       <div className="sign-in-bar setup-ask" role="group" aria-label={t('Setup command from the repository')}>
@@ -143,16 +144,17 @@ function SetupCommandBar(props: Props) {
       </div>
     )
   }
+  const ended = run.state === 'failed' || run.state === 'closed'
   return (
-    <div className={`sign-in-bar${run.state === 'failed' ? '' : ' signed-in'}`} role="status">
-      <span>{run.state === 'failed' ? t('The setup command failed.') : t('The agent starts once the setup command has finished.')}</span>
-      {run.state === 'failed' && (
+    <div className={`sign-in-bar${ended ? '' : ' signed-in'}`} role="status">
+      <span>{run.state === 'closed' ? t('Oyakata was closed while the setup command ran.') : ended ? t('The setup command failed.') : t('The agent starts once the setup command has finished.')}</span>
+      {ended && (
         <button className="mini" onClick={props.onRetry}>
           {t('Run it again')}
         </button>
       )}
       {run.waiting ? (
-        <button className={run.state === 'failed' ? 'primary' : 'mini'} onClick={props.onStartAnyway}>
+        <button className={ended ? 'primary' : 'mini'} onClick={props.onStartAnyway}>
           {t('Start the agent anyway')}
         </button>
       ) : (
