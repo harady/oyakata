@@ -81,6 +81,16 @@ export function powershellLine(command: string): string {
 }
 
 /**
+ * A line the app types in a new terminal on Windows. One that starts with a quoted program is typed
+ * for Windows PowerShell and opens there, since each shell runs such a line its own way; any other
+ * goes in the shell set in the settings.
+ */
+export function windowsTerminalLine(line: string): { line: string; windowsShell?: 'powershell' } {
+  const typed = powershellLine(line)
+  return typed === line ? { line } : { line: typed, windowsShell: 'powershell' }
+}
+
+/**
  * The words of a command line as Windows PowerShell passes them to the program it runs, for the
  * plain part of its language only: bare words, single-quoted strings (two quotes for one inside)
  * and double-quoted strings with nothing in them PowerShell would expand. Null for anything else:

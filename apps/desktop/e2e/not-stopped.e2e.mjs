@@ -191,7 +191,7 @@ try {
   void page.evaluate(() => window.oyakata.stopProcess('s_ends')).catch(() => {})
   // On Windows what a host runs ends with it; elsewhere one that would not end does not.
   const windows = process.platform === 'win32'
-  const more = windows ? /Quit Oyakata to end it\.$/ : /Oyakata cannot end it\. Its process ID is \d+\.$/
+  const more = windows ? /Quit Oyakata completely to end it\.$/ : /Oyakata cannot end it\. Its process ID is \d+\.$/
   check('there the line says what ends it, or that Oyakata cannot', await until(async () => (await said(page)).startsWith('"Ends" has not stopped yet. It may still be running. ') && more.test(await said(page)), 25_000), await said(page))
   check('and offers nothing that would do nothing', (await bar(page).getByRole('button', { name: 'Stop again' }).count()) === 0)
   before.allow()

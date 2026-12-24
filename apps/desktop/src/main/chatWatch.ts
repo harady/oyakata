@@ -390,6 +390,11 @@ export function claudeWroteOn(machine: Machine, vendorSessionId: string): Promis
   return readerOn(machine).ask<boolean | null>((id) => ({ kind: 'wrote', id, vendorSessionId }), null)
 }
 
+/** How many entries a Codex conversation on `machine` holds, of those that can be handed over; null when that machine does not say. */
+export function codexItemsOn(machine: Machine, vendorSessionId: string): Promise<number | null> {
+  return readerOn(machine).ask<number | null>((id) => ({ kind: 'codex-items', id, vendorSessionId }), null)
+}
+
 /**
  * A whole conversation, read once (for a handoff), and where its file is (see chatRead.ts): not said
  * of one on another machine, as the agent it is handed to may not run there.

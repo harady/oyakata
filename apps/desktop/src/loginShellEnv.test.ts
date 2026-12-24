@@ -54,6 +54,13 @@ test('the folders the agents’ installers use are looked in last, and stay when
   assert.equal(target.PATH, `/opt/homebrew/bin:/usr/bin:${local}:${others}`)
 })
 
+test('on Windows too the folders the agents’ installers use are looked in last', { skip: process.platform !== 'win32' && 'only on Windows' }, () => {
+  const others = 'C:\\Users\\a\\.kilo\\bin;C:\\Users\\a\\.mimocode\\bin'
+  assert.equal(withInstallersFolders('C:\\Windows;', 'C:\\Users\\a'), `C:\\Windows;C:\\Users\\a\\.local\\bin;${others}`)
+  // There already, written another way: it stays where it is.
+  assert.equal(withInstallersFolders('c:\\users\\A\\.local\\bin\\;C:\\Windows', 'C:\\Users\\a'), `c:\\users\\A\\.local\\bin\\;C:\\Windows;${others}`)
+})
+
 test('a PATH read again brings the version managers\' values with it, as the first reading does', () => {
   const target: Record<string, string | undefined> = { PATH: '/usr/bin', __MISE_DIFF: 'old', FNM_MULTISHELL_PATH: '/old' }
   applyShellEnv({ PATH: '/opt/new/bin:/usr/bin', __MISE_DIFF: 'new', FNM_MULTISHELL_PATH: '/new' }, target)

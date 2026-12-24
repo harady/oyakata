@@ -10,6 +10,7 @@ import { chatImageFile, imagesWritten, pruneChatImages, setChatImageFolder, setC
 import { newReading, readConversation, readingAt, readNew, readCodexInfo, readNewer, readOlder, readPart, readToolDetail, claudeWrote, setCarriedRecords, type ChatVendor, type FromEnd, type Reading } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import { outlineConversation } from './chatOutline'
+import { readCodexHandOver } from './codexHandOver'
 import { readGlimpses, type TurnLines } from './chatGlimpse'
 import { homesOfConversation, setAccountHomes, type AccountHomes } from './vendorHome'
 
@@ -22,6 +23,8 @@ export type ChatWorkerRequest =
   | { kind: 'carried'; records: Record<string, string> }
   /** Whether Claude Code here has a record of its own of a conversation. */
   | { kind: 'wrote'; id: number; vendorSessionId: string }
+  /** How many entries of a Codex conversation could be handed over (see codexHandOver.ts). */
+  | { kind: 'codex-items'; id: number; vendorSessionId: string }
   | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string; fromEnd?: FromEnd }
   | { kind: 'unwatch'; key: string }
   | { kind: 'folder'; key: string; folder: string }
@@ -178,6 +181,9 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
       return
     case 'wrote':
       void answer(m.id, () => claudeWrote(m.vendorSessionId))
+      return
+    case 'codex-items':
+      void answer(m.id, async () => (await readCodexHandOver(m.vendorSessionId))?.items.length ?? null)
       return
     case 'watch':
       watch(m)

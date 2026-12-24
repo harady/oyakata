@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { mainFoldersThere, parsePlace, usesClaudeStream, botSessionTest, folderName, isHere, isScratchFolder, projectFolder, projectKey, recentFoldersHere, worktreeLabel, type Bot, type Session } from '@oyakata/core'
+import { mainFoldersThere, parsePlace, usesClaudeStream, usesCodexAppServer, botSessionTest, folderName, isHere, isScratchFolder, projectFolder, projectKey, recentFoldersHere, worktreeLabel, type Bot, type Session } from '@oyakata/core'
 import type { GoesOn, NewWorktreeWith, WorkLocationPlan, WorkLocationResult, WorktreeList } from '../../shared/api'
 import { keepWhileMoving, releaseHeld } from './heldMessages'
 import { t } from './i18n'
@@ -31,9 +31,9 @@ export function projectsToMoveTo(session: Session, sessions: readonly Session[],
   return here().filter((f) => !own.has(projectKey(f, platform)))
 }
 
-/** The projects on other machines a chat can go on in: those a session here is in. Only Claude Code goes on from a file of its conversation. */
+/** The projects on other machines a chat can go on in: those a session here is in. */
 export function machinesToMoveTo(session: Session, sessions: readonly Session[], bots: readonly Bot[], platform: string): string[] {
-  return isHere(session.cwd) && usesClaudeStream(session) && !botSessionTest(bots, platform)(session) ? mainFoldersThere(sessions) : []
+  return isHere(session.cwd) && (usesClaudeStream(session) || usesCodexAppServer(session)) && !botSessionTest(bots, platform)(session) ? mainFoldersThere(sessions) : []
 }
 
 /** `projects`: see projectsToMoveTo; `there`: see machinesToMoveTo; `sentTo`: the machines a conversation was sent to before, and `onSent`: one more; `onTrust`: the person trusts that folder. `onRestart`: the session's agent was stopped for the move, and starts again in this folder (`goesOn`: from this). `onMade`: a worktree was made for it, told before that. */
@@ -220,9 +220,9 @@ export function WorkLocationDialog({ session, projects, there, sentTo, onSent, o
           ))}
         </dl>
       )}
-      {plan?.blocked && <p>{plan.blocked === 'changes' ? t('Save or remove the uncommitted changes in both locations before moving.') : plan.blocked === 'different-commit' ? t('Both locations must be on the same commit.') : plan.newWorktree ? freshProblem(plan.blocked) : moveProblem(plan.blocked, back)}</p>}
+      {plan?.blocked && <p>{plan.blocked === 'changes' ? t('Save or remove the uncommitted changes in both locations before moving.') : plan.blocked === 'different-commit' ? t('Both locations must be on the same commit.') : plan.newWorktree ? freshProblem(plan.blocked) : moveProblem(plan.blocked, session.vendor, back)}</p>}
       {plan?.copies && <CopiesList copies={plan.copies} />}
-      {plan?.sends && machine && <MoveSendsList sends={plan.sends} machine={machine.name} first={!sentTo.includes(plan.sends.machine)} />}
+      {plan?.sends && machine && <MoveSendsList sends={plan.sends} vendor={session.vendor} machine={machine.name} first={!sentTo.includes(plan.sends.machine)} />}
       {plan && !plan.blocked && !plan.sends && <p>{t('The same conversation continues in the destination shown above.')}</p>}
       {plan?.elsewhere && <p>{t('Files stay where they are, and so do changes not committed. The permission mode stays the same.')}</p>}
       {target && !plan && !error && <p role="status">{machine ? t('Checking {machine}…', { machine: machine.name }) : t(fresh ? 'Checking this folder…' : 'Checking both locations…')}</p>}
