@@ -93,13 +93,12 @@ Codex cannot open the record of a conversation from another machine. So Oyakata 
 
 - What the model thought is not given: only the account and the model it came from can read it. Neither are the pictures Codex made.
 - Of a conversation that was compacted, only the messages from before that are given, the latest ones when there are many. The dialog says so.
-- No model is asked anything until you send a message there. When the model there refuses it, the chat shows why in Codex's own words: choose another model, or go on with the original conversation, which is still in the history here.
-
-A Codex chat cannot be moved back yet.
+- No model is asked anything until you send a message there. When the model there refuses it, the chat shows why in Codex's own words, and a line above the message box leads back: choose another model, or [move the chat back](#move-it-back-to-this-computer). The original conversation is still in the history here too.
+- Moved back, it goes the same way: the Codex here begins a conversation and is given what was said and run, there and before.
 
 ### Move it back to this computer
 
-A Claude Code chat you moved there can come back, with what was done there. One you began there stays there.
+A chat you moved there can come back, with what was done there. One you began there stays there.
 
 1. Right-click the chat's tab and choose **Change working location…**. The project it left is chosen already; you can choose another folder of the same repository.
 2. Read what is fetched and what is not, and choose **Fetch and move**.
@@ -114,7 +113,7 @@ When you no longer need the folders it was in, tidy them up yourself, after a lo
 - The folder here, when it is a worktree: the same, in the repository here. When it is the project's own folder, keep it, and discard the old changes in the **Changes** panel.
 - A branch left over: `git branch -d <branch>` deletes it only when nothing in it would be lost.
 
-The conversation is shown whole, from before it first left. For this Oyakata keeps the record it came back with, at most 100 MB, in its own data on this computer. Once you removed the session, it stays another 30 days and is then removed when Oyakata starts.
+A Claude Code chat is shown whole, from before it first left; a Codex chat shows what [went along](#a-codex-chat-there). To show a Claude Code chat whole, Oyakata keeps the record it came back with, at most 100 MB, in its own data on this computer. Once you removed the session, it stays another 30 days and is then removed when Oyakata starts.
 
 ## See the files there
 
