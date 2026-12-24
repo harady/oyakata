@@ -269,7 +269,7 @@ export function withWorktreesMadeWith(found: SessionWorktree, sessions: readonly
   const same = sessions.flatMap(({ worktree: w }) => (w && w.branch === found.branch && isFolderIn(w.path, found.path) && isFolderIn(found.path, w.path) ? [w] : []))
   const others = same.find((w) => w.others)?.others
   const openedAt = same.find((w) => w.openedAt)?.openedAt
-  return { ...found, ...(openedAt ? { openedAt } : {}), ...(others ? { others } : {}) }
+  return openedAt || others ? { ...found, ...(openedAt ? { openedAt } : {}), ...(others ? { others } : {}) } : found
 }
 
 /** `folder`, which is `from` or in it, at the same place in `to`. */
