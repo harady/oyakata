@@ -32,6 +32,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - With OpenCode 1.19.6, use the terminal or update to 2.6.1 or later for chat.
 - Run an agent of your own that speaks ACP as a chat (beta) by giving it a [chat command](agents.md#an-agent-that-is-not-listed). The chat offers only the models, modes and commands the agent names.
 - Type a first message, optionally with images or files attached, or start with an empty conversation.
+- Send the same first message to up to six agents at once: point at another agent on the **New session** page and choose **+ Also send**. Each starts as a chat in a new worktree of its own, one after the other, side by side on a new workbench.
 
 ### Choose where to work
 
@@ -40,7 +41,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Start a session on another machine in a worktree of the repository there, an existing one or a new one (beta). Removing the session deletes the one made for it, after the same questions as here; see [Work in a worktree there](another-machine.md#work-in-a-worktree-there).
 - See what changed in a session's folder on another machine in the **Changes** panel (beta), and stage, commit and push it there with that machine's git; see [See what changed there](another-machine.md#see-what-changed-there).
 - See the pull request of a session's branch on another machine, with its checks and comments (beta), read with the `gh` of this computer. Before any of it goes to the agent there, Oyakata asks whether it may; see [See its pull requests](another-machine.md#see-its-pull-requests).
-- Read the files of a session's folder on another machine in the **Files** panel and the editor (beta). A file that its chat or terminal names opens there too; see [See the files there](another-machine.md#see-the-files-there).
+- Read the files of a session's folder on another machine in the **Files** panel and the editor (beta). A file that its chat or terminal names opens there too, and **Download…** saves one on this computer; see [See the files there](another-machine.md#see-the-files-there).
 - Use a few `oyakata` commands in a session on another machine (beta): rename it, say what it is doing, and list and send to the sessions on that machine only; see [The `oyakata` command there](another-machine.md#the-oyakata-command-there).
 - Open a `localhost` link of a session over SSH to see the page its server there shows, in your browser here. Oyakata leads a port of this computer to it only once you open the link; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session. Oyakata made it empty, so a chat there starts without asking whether you trust it. If you put files in it before the first message, or replace the folder, the chat asks as in any other folder.
@@ -212,7 +213,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ### Branches and worktrees
 
 - Start in an existing worktree or create one on a new branch, an existing branch or a pull request branch. If fetching the base fails, Oyakata warns you when it uses an earlier copy. A worktree is checked out on every core of the machine, which makes it much faster on a large repository (a hundred thousand files took about 15 seconds instead of 26 on a hosted Windows machine); if you set `checkout.workers` in your Git configuration, your value is used.
-- Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in an existing worktree, back in the repository's own folder, or [in another project](chat.md#move-a-chat-to-another-project). For a move within a repository, both folders must be on the same commit with no uncommitted changes (see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree)).
+- Right-click a Claude Code or Codex chat's tab and choose **Change working location…** to continue the same conversation in a new or existing worktree, back in the repository's own folder, or [in another project](chat.md#move-a-chat-to-another-project). A new worktree can start with a copy of your uncommitted changes; see [Move a chat to a worktree](chat.md#move-a-chat-to-a-worktree).
 - Move a Claude Code chat from this computer to one over SSH, or to WSL (beta): the conversation goes on there in a new worktree, with the commits and changes that were only here. What is sent is shown first; see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 - Move that chat back to this computer (beta), always into a new worktree, with the commits and changes made there. The folders it was in stay as they are; see [Move it back to this computer](another-machine.md#move-it-back-to-this-computer).
 - Add other folders to a project, such as the repository of its server, and the agents that start in it can read and change them too; a new worktree is made in each repository, side by side when they are in one folder. See [Other folders of a project](settings.md#other-folders-of-a-project).
@@ -229,7 +230,9 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
+- A diff at least 600 pixels wide can show its lines before and after side by side, with **◫** above it; a narrower one stays in one column.
 - Added and removed lines are red and green, or blue and orange for those who do not tell red from green apart (**Diff colors** in Settings).
+- Leave notes on a Markdown document as it is previewed, and send them together to the agent: point at a paragraph, a heading, a list item, a code block or a table and press **+** (with some of its text selected, that part is quoted). A note stays with its text when the document changes around it; one whose text was rewritten is listed at the top instead.
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
 - Resolve a conflict yourself with **Compare and resolve** in Changes: choose a side, or both, at each place in the editor. See [Resolve a merge conflict](chat.md#resolve-a-merge-conflict).
 - When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message. A file that still has conflict markers is asked about before it is staged or committed.
@@ -261,6 +264,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - An agent can run `oyakata pr list` to see the open pull requests of all sessions, whatever repositories they are in, sorted by what each waits for: work, a merge, its agent, or checks and reviewers. See the [command guide](cli.md#files-and-checkouts).
 - A bot's conversation can run `oyakata pr watch <number>` to be woken when the pull request's checks fail, someone reviews or comments, or it is merged or closed. A watch lasts 2 hours unless `--for` says otherwise (up to 7 days), and ends if someone else pushes to the branch.
 - Ask an agent to change a scheduled task ("make it 10 instead of 9"): `oyakata schedule edit` changes only what you name, and the task's history stays.
+- Ask an agent in a chat to go on there at set times ("look at the new reviews here every morning"). A card in the chat shows when, what is sent and until when, and nothing is made until you choose **Create schedule**. Each time the message is sent in that chat, once the agent is free and nothing unsent is in the box. It stops after 30 days, when you archive or remove the chat, when the chat moves to another machine, or when you let the chat do more than when you confirmed.
 - An agent can add `--on-pr <number>` to `oyakata schedule add` (with `--manual` to run only then) so a task also runs when that pull request's checks fail, someone reviews or comments, or it is merged or closed; what came is added to its prompt as written by others, and the wait ends with the pull request (or after 7 days).
 
 ## Names and the `oyakata` command
@@ -319,6 +323,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Add a check command to skip a run when there is nothing to do.
 - If quitting interrupts that check, the run is due again the next time Oyakata starts, provided the task is still within its catch-up window.
 - Start a new session each time or reuse the previous one if available. Reuse is unavailable for shells and tasks that create a new worktree each run.
+- A prompt for a reused session that is open waits until its agent is free and nothing you typed is left unsent in its input box, then goes as a message of its own. A line over the session says so and lets you cancel sending it; after a minute a notification tells you too.
 
 ### Pair a phone
 
@@ -335,6 +340,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - On the phone, the changes screen can commit all that is not committed as one commit, with words you write. Pushing and pull requests stay on the computer.
 - A commit from the phone takes only the files it was shown, as they were then. A list or a file that changed since it was read, more files than a phone lists, or a file that looks like a secret is left for the computer.
 - On the phone, **Files** above a session's chat opens the session's folder to read only: folders, text files (the start of a long one) and pictures. Links, secrets such as `.env` files and keys, and anything outside the folder are not shown, nor are the changed lines of such a file.
+- On the phone, read what changed in the folder of a session on [another machine](another-machine.md), and its files (beta). That machine is asked only once you open them, and while the computer is connected to it.
 - Type `/` for commands, skills and saved quick commands, or `@` for files.
 - For a session without chat, read recent terminal output. On supported versions, tap **Send** to enter a line in the running terminal.
 - Enable notifications to know when an agent needs you even with the page closed. Turn off **Show what it is about** to hide details on the lock screen.
@@ -344,7 +350,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 ## Running in the background
 
 - On Windows and macOS, closing the window leaves Oyakata and its sessions running in the background. Choose **Quit completely** to stop them.
-- On Linux, closing the last window ends the app and leaves its sessions running; **Quit completely** in the **⋯** menu stops them. See [Install and update](install-and-update.md) for platform differences.
+- On Linux, closing the last window ends the app and leaves its sessions running; **Quit completely** in the **☰** menu, under **File**, stops them. See [Install and update](install-and-update.md) for platform differences.
 - On Windows and macOS, **Open at login** starts Oyakata in the background so scheduled tasks and phone access can work after a restart.
 - Sessions keep running through updates unless the session host needs replacing. The release notes tell you when that will happen.
 - After the computer or the session host restarts, a terminal shows what it printed before above its new start, up to its scrollback. It is saved now and then and as Oyakata quits, and removed with the session.
@@ -353,6 +359,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - If Claude Code or Codex has no record of a conversation, its pane says so and offers **New conversation** in the same tab.
 - Use **Run agents at low priority** to give your other work priority. On Windows, **Keep processors free for using the computer** limits which processors agents can use.
 - The **Resource manager** in the View menu lists the running sessions by the memory each takes with everything it started, and its share of the processors. **Stop** in a row ends that session alone; its conversation can be resumed.
+- If a session's program is still running a while after it was stopped or removed, a notice says so and offers **Stop again**. The Resource manager lists it until it ends, also after Oyakata was closed and opened again.
 - If sessions stop responding, **Restart session host** in the Resource manager restarts all sessions it runs. The rest of the app stays open.
 - A full disk leaves saved files, and a file saved from the editor, as they were. A line under the top bar says that changes are not being saved, and they are saved once there is room, with no restart.
 - A crash or a power cut while saving loses at most the last change. A damaged saved file is replaced by the copy saved before it and is kept beside it, and one that cannot be read is left as it is; a line under the top bar says which.
@@ -361,9 +368,9 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 ### Subscription limits
 
-- The bottom bar shows usage and reset times for Claude Code, Codex, Grok Build and Antigravity when available, for each account. For Antigravity it leads with the Gemini limits, and adds the Claude/GPT ones once they run high.
+- The bottom bar shows usage and reset times for Claude Code, Codex, Grok Build and Antigravity when available, for each account. For Antigravity it leads with the Gemini limits, and adds the Claude/GPT ones once they run high. If you used GitHub Copilot CLI in a session on this computer in the last month, the bar also shows how much of this month's allowance is used: premium requests, or chat on a plan without them.
 - **Usage by session**, at the foot of the usage panel, shows what each session, project folder or model of Claude Code, Codex and Antigravity used over the last day, week or month, as what it would cost on the API (Antigravity in tokens only, as its prices are not published; Grok Build keeps no count to read). It is counted from the agents' records on this computer while it is open, so it can be lower than the vendors' own figures; see [Privacy](privacy.md#what-stays-on-your-computer).
-- If Claude Code or Codex hits a usage limit in chat, choose **Continue when it resets** to resume work automatically. The choice is kept if you close Oyakata; opened again more than a day after the reset, it asks instead of going on. Sending a message yourself takes the choice back. To have every chat do this, turn on **Continue chats when the usage limit resets** in **Settings > Agents**. If the 5-hour or weekly limit is lifted sooner, such as after using a reset, the session goes on once Oyakata next reads your usage; press refresh in the usage bar to have it read sooner. Several sessions go on one at a time. Resuming the queue yourself cancels that scheduled continuation.
+- If Claude Code or Codex hits a usage limit in chat, choose **Continue when it resets** to resume work automatically. The choice is kept if you close Oyakata; opened again more than a day after the reset, it asks instead of going on. Sending a message yourself takes the choice back. To have every chat do this, turn on **Continue chats when the usage limit resets** in **Settings → Agents**. If the 5-hour or weekly limit is lifted sooner, such as after using a reset, a session on this computer goes on once Oyakata next reads your usage; press refresh in the usage bar to have it read sooner. Several sessions go on one at a time. Resuming the queue yourself cancels that scheduled continuation.
 - **Hand off…**, beside it, passes the work of a chat a limit stopped to another vendor's agent that is installed, with how much of its limit is used where known. The chat then no longer continues by itself, unless you choose it again.
 - [On your phone](phone.md#read-answer-and-start), a chat a limit stopped says so with the same two ways on. The new session opens there.
 - Use the bottom bar to keep the computer awake while agents work.

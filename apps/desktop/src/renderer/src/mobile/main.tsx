@@ -16,6 +16,7 @@ import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
 import { ChatView } from '../chat'
+import { forgetChatDrafts } from '../chatDraft'
 import { FolderTrustWait } from '../folderTrustWait'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
@@ -63,6 +64,14 @@ function saveToken(token: string | null): void {
   saveItem(TOKEN_KEY, token || null)
 }
 
+/** What this page kept of the computer it was paired with: nothing of it is left, nor shown for another. */
+function forgetComputer(): void {
+  saveItem(SEEN_KEY, null)
+  saveItem(COMMENT_DRAFTS_KEY, null)
+  forgetPhoneMessages()
+  forgetChatDrafts()
+}
+
 /** Trades the pairing code in the address for this phone's token, and takes the code out of the address. */
 async function pairFromAddress(from: RelayWay | null): Promise<string | null> {
   const code = from ? from.code : /(?:^|[#&])pair=([A-Za-z0-9_-]+)/.exec(location.hash)?.[1]
@@ -76,10 +85,8 @@ async function pairFromAddress(from: RelayWay | null): Promise<string | null> {
   if (!res.ok) throw new RelayUnreached('pairing')
   const { token } = (await res.json()) as { token: string }
   saveItem(UNHEARD_KEY, null)
-  // Perhaps another computer than before: nothing of that one is shown for this one.
-  saveItem(SEEN_KEY, null)
-  saveItem(COMMENT_DRAFTS_KEY, null)
-  forgetPhoneMessages()
+  // Perhaps another computer than before.
+  forgetComputer()
   // Only now, so a pairing that fails leaves the one before as it was.
   if (from) keepRelay(from.invite)
   saveToken(token)
@@ -146,8 +153,7 @@ function App() {
           const res = await phoneFetch('/api/events', { headers: { authorization: `Bearer ${token}` }, signal: abort.signal })
           if (res.status === 401) {
             saveToken(null)
-            saveItem(SEEN_KEY, null)
-            forgetPhoneMessages()
+            forgetComputer()
             forgetRelay()
             setPhase({ kind: 'unpaired' })
             return
@@ -294,9 +300,7 @@ function App() {
       saveItem(UNHEARD_KEY, heard ? null : '1')
     }
     saveToken(null)
-    saveItem(SEEN_KEY, null)
-    saveItem(COMMENT_DRAFTS_KEY, null)
-    forgetPhoneMessages()
+    forgetComputer()
     forgetRelay()
     location.reload()
   }
@@ -1079,8 +1083,15 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
         {props.lost}
       </header>
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}
-      {phoneHas('changes') && <PhoneChanges key={`changes-${s.id}`} session={s} />}
-      {phoneHas('read-files') && <PhoneFiles key={`files-${s.id}`} session={s} />}
+      {/* An app that cannot read them there says so, as no line at all reads as nothing changed. */}
+      {s.machine && !phoneHas('read-elsewhere') ? (
+        <p className="phone-elsewhere">{t('This session runs on {machine}. Its changes, files and pull request are not shown here. See them on the computer.', { machine: s.machine })}</p>
+      ) : (
+        <>
+          {phoneHas('changes') && <PhoneChanges key={`changes-${s.id}`} session={s} />}
+          {phoneHas('read-files') && <PhoneFiles key={`files-${s.id}`} session={s} />}
+        </>
+      )}
       <PhoneLimit key={`limit-${s.id}`} session={s} off={props.off} onOpenSession={props.onOpenSession} />
       {s.hasChat && (s.vendorSessionId || waitingFirstMessage(s.id) || unsentFirstMessage(s.id) !== null) ? (
         <div className="phone-chat-body">

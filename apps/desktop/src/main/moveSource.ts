@@ -8,7 +8,8 @@
 
 import { createHash } from 'node:crypto'
 import { createReadStream, createWriteStream, existsSync } from 'node:fs'
-import { copyFile, lstat, mkdir, readdir } from 'node:fs/promises'
+import { copyFile, lstat, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { delimiter, isAbsolute, join, normalize, relative, resolve } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { WORKTREES_DIR } from '@oyakata/core'
@@ -24,7 +25,7 @@ const RECENT_MAX = 2000
 /** The names of commits and files shown; the count is told all the same. */
 const NAMES_MAX = 200
 
-export const moveRef = (id: string, what: 'head' | 'changes'): string => `refs/oyakata/move/${id}/${what}`
+export const moveRef = (id: string, what: 'head' | 'changes' | 'staged'): string => `refs/oyakata/move/${id}/${what}`
 
 export interface MoveSource {
   top: string
@@ -232,15 +233,23 @@ export async function treeNow(source: MoveSource, folder: string): Promise<strin
 /**
  * Writes what is to go in one file in `folder` (empty, and the app's own): the commits that are not
  * there, and the changes not committed as one more commit after them (`changes`), which is taken apart
- * again there. `file` is null when it has everything already; `tree`: see treeNow.
+ * again there. `file` is null when it has everything already; `tree`: see treeNow. `withStaged`: what
+ * is staged goes too, as a commit of its own (`staged`, of the files `stagedTree`).
  */
-export async function packSource(source: MoveSource, known: readonly string[], id: string, folder: string): Promise<{ file: string | null; changes: string | null; tree: string | null }> {
+export async function packSource(source: MoveSource, known: readonly string[], id: string, folder: string, withStaged = false): Promise<{ file: string | null; changes: string | null; tree: string | null; staged: string | null; stagedTree: string | null }> {
   const { top, commit } = source
   const [{ index, ...apart }, format] = await Promise.all([apartIn(top, folder), read(top, ['rev-parse', '--show-object-format'])])
+  const asCommit = async (tree: string): Promise<string> => (await read(top, ['commit-tree', '--no-gpg-sign', tree, '-p', commit, '-m', 'Changes not committed'], undefined, apart)).trim()
+  let stagedTree: string | null = null
+  if (withStaged && source.changed.length) {
+    await copyFile(index, join(folder, 'index'))
+    stagedTree = (await read(top, ['write-tree'], undefined, apart)).trim()
+  }
+  const staged = stagedTree && (await asCommit(stagedTree))
   const tree = await changedTree(source, folder, { index, ...apart })
-  const changes = tree && (await read(top, ['commit-tree', '--no-gpg-sign', tree, '-p', commit, '-m', 'Changes not committed'], undefined, apart)).trim()
-  if (!changes && known.includes(commit)) return { file: null, changes, tree }
-  const wanted = `${[commit, ...(changes ? [changes] : []), ...known.map((one) => `^${one}`)].join('\n')}\n`
+  const changes = tree && (await asCommit(tree))
+  if (!changes && known.includes(commit)) return { file: null, changes, tree, staged, stagedTree }
+  const wanted = `${[commit, ...(changes ? [changes] : []), ...(staged ? [staged] : []), ...known.map((one) => `^${one}`)].join('\n')}\n`
   // What must be there already, as git's own bundles say it.
   const needed = lines(await read(top, ['rev-list', '--boundary', '--stdin'], wanted, apart)).filter((line) => line.startsWith('-'))
   await read(top, ['pack-objects', '--revs', '--delta-base-offset', '--quiet', join(folder, 'pack')], wanted, apart, 300_000)
@@ -254,8 +263,44 @@ export async function packSource(source: MoveSource, known: readonly string[], i
     ...needed,
     `${commit} ${moveRef(id, 'head')}`,
     ...(changes ? [`${changes} ${moveRef(id, 'changes')}`] : []),
+    ...(staged ? [`${staged} ${moveRef(id, 'staged')}`] : []),
     '', '',
   ].join('\n'))
   await pipeline(createReadStream(join(folder, pack)), out)
-  return { file, changes, tree }
+  return { file, changes, tree, staged, stagedTree }
+}
+
+/** What a checkout holds: the commit it is on, and its files and what is staged as trees of git's. */
+export interface Contents {
+  commit: string
+  files: string
+  staged: string
+}
+
+/** The files of a commit, as a tree of git's. */
+export const treeOf = async (top: string, commit: string): Promise<string> => (await read(top, ['rev-parse', '--verify', '--end-of-options', `${commit}^{tree}`])).trim()
+
+/**
+ * What the checkout at `top` holds, read without changing it. Of its files, those of `source` are
+ * looked at: another may read as changed right after git wrote it, where the repository keeps line
+ * endings that its own rules would not.
+ */
+export async function contentsOf(top: string, source: MoveSource | null): Promise<Contents> {
+  const folder = await mkdtemp(join(tmpdir(), 'oyakata-look-'))
+  try {
+    const { index, ...apart } = await apartIn(top, folder)
+    await copyFile(index, join(folder, 'index'))
+    const [head, staged] = await Promise.all([read(top, ['rev-parse', '--verify', 'HEAD^{commit}']), read(top, ['write-tree'], undefined, apart)])
+    const files = source && (await changedTree({ ...source, top }, folder, { index, ...apart }))
+    return { commit: head.trim(), files: files ?? staged.trim(), staged: staged.trim() }
+  } finally {
+    await rm(folder, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {})
+  }
+}
+
+/** Whether nothing in the checkout at `top` is changed but the files of `source`. */
+export async function changedOnly(top: string, source: MoveSource | null): Promise<boolean> {
+  const { changed, renamed, nested, unmerged } = statusFiles(await read(top, ['--no-optional-locks', 'status', '--porcelain=v2', '-z', '--untracked-files=all', '--ignore-submodules=none']))
+  const known = new Set([...(source?.changed ?? []), ...(source?.renamed ?? [])])
+  return !unmerged && !nested.length && [...changed, ...renamed].every((name) => known.has(name))
 }

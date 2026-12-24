@@ -525,8 +525,8 @@ async function excludeWorktrees(root: string, sample: string): Promise<void> {
   }
 }
 
-/** Copies what `.worktreeinclude` names, of the files git ignores, into a new worktree. */
-async function copyIncluded(root: string, worktree: string): Promise<string[]> {
+/** What `.worktreeinclude` names, of the files git ignores: a new worktree gets a copy of each. */
+export async function includedFiles(root: string): Promise<string[]> {
   if (!existsSync(join(root, '.worktreeinclude'))) return []
   // The files it names that are not in git; then, of those, the ones git ignores (only those are copied).
   const named = await git(root, ['ls-files', '-z', '--others', '--ignored', '--exclude-from=.worktreeinclude'], 30_000)
@@ -534,8 +534,13 @@ async function copyIncluded(root: string, worktree: string): Promise<string[]> {
   const candidates = named.out.split('\0').filter((f) => f && !f.startsWith(`${WORKTREES_DIR}/`))
   if (!candidates.length) return []
   const ignored = await git(root, ['check-ignore', '-z', '--stdin'], 30_000, `${candidates.join('\0')}\0`)
+  return ignored.out.split('\0').filter(Boolean)
+}
+
+/** Copies those into a new worktree. */
+async function copyIncluded(root: string, worktree: string): Promise<string[]> {
   const copied: string[] = []
-  for (const file of ignored.out.split('\0').filter(Boolean)) {
+  for (const file of await includedFiles(root)) {
     const to = resolve(worktree, file)
     if (relative(worktree, to).startsWith('..')) continue
     // Taken away meanwhile (removed right after it was made): the copy would make its folder again.

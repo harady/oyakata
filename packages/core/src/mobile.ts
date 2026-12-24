@@ -40,6 +40,8 @@ export interface MobileSession {
   folder: string
   /** It runs on a machine reached over ssh. */
   overSsh?: true
+  /** The name of the other machine it runs on (over ssh or in WSL): its changes and files are asked for there, once they are opened. */
+  machine?: string
   /** The project it belongs to (a worktree's repository), to list it with the others of the project. Missing from an older app. */
   project?: string
   /** The project's name; the same name as another project's is shown with its parent folder. */
@@ -127,7 +129,8 @@ export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
     }
     return a.saveCodexRule === true ? null : { behavior: 'allow' }
   }
-  if (a.behavior === 'plan' && a.approve === true) return typeof a.mode === 'string' && /^[A-Za-z]{1,40}$/.test(a.mode) ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
+  // The modes its buttons offer; with any other the plan is approved and the mode left to the agent.
+  if (a.behavior === 'plan' && a.approve === true) return a.mode === 'acceptEdits' || a.mode === 'default' ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
   if (a.behavior === 'plan' && a.approve === false && typeof a.feedback === 'string' && a.feedback.length <= 20_000) return { behavior: 'plan', approve: false, feedback: a.feedback }
   if (a.behavior === 'answer' && Array.isArray(a.selections) && a.selections.length <= 20) {
     const ok = a.selections.every(
@@ -310,7 +313,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'message-waits', 'usage-limit'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'message-waits', 'usage-limit', 'read-elsewhere'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -472,6 +475,11 @@ export function phoneProjectGroups(sessions: readonly MobileSession[]): { key: s
   return groups.size > 1 ? [...groups.values()] : null
 }
 
+function machineNamed(cwd: string): { machine?: string } {
+  const machine = parsePlace(cwd)?.machine
+  return machine ? { machine: machine.name } : {}
+}
+
 /**
  * The sessions a phone lists: those not put away, last active first. One that waits for its folder to be
  * trusted (`waitsForTrust`) needs the person, whatever its status says. `places` tells the projects opened
@@ -497,6 +505,7 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         agent: vendorById(s.vendor).label,
         folder: folderName(s.cwd),
         ...(isOverSsh(s.cwd) ? { overSsh: true as const } : {}),
+        ...machineNamed(s.cwd),
         ...projects.get(listedFolder(s)),
         status: statusOf(s.id),
         ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),

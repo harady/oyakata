@@ -107,6 +107,13 @@ const api: OyakataApi = {
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
   sessionResources: () => ipcRenderer.invoke('session:resources'),
+  notStopped: () => ipcRenderer.invoke('session:not-stopped'),
+  onNotStopped: (listener) => {
+    const handler = (_e: unknown, list: Parameters<typeof listener>[0]) => listener(list)
+    ipcRenderer.on('session:not-stopped-changed', handler)
+    return () => ipcRenderer.removeListener('session:not-stopped-changed', handler)
+  },
+  stopAgain: (keys) => ipcRenderer.invoke('session:stop-again', keys),
   sessionUsage: (pids) => ipcRenderer.invoke('session:usage', pids),
   restartSessionHost: () => ipcRenderer.invoke('host:restart'),
   onHostRestarted: (listener) => {
@@ -284,6 +291,7 @@ const api: OyakataApi = {
   restoreTerminalView: (sessionId) => ipcRenderer.send('pty:restore-view', sessionId),
   kill: (sessionId, again) => ipcRenderer.send('pty:kill', sessionId, again),
   stopProcess: (sessionId, again) => ipcRenderer.invoke('pty:stop', sessionId, again),
+  endProcess: (sessionId) => ipcRenderer.invoke('pty:end', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
@@ -296,7 +304,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('pty:size', handler)
   },
   onExit: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, code: number, error?: string, tail?: string) => listener(id, code, error, tail)
+    const handler = (_e: IpcRendererEvent, id: string, code: number | null, error?: string, tail?: string) => listener(id, code, error, tail)
     ipcRenderer.on('pty:exit', handler)
     return () => ipcRenderer.removeListener('pty:exit', handler)
   },

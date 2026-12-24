@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { parsePlace, STATUS_LABEL, type Session, type SessionStatus } from '@oyakata/core'
 import type { SessionResourcesSnapshot, SessionUsage } from '../../shared/api'
 import { t } from './i18n'
+import { NotStoppedList, useNotStopped } from './notStopped'
 
 export function SessionResources(props: {
   sessions: readonly Session[]
@@ -10,6 +11,7 @@ export function SessionResources(props: {
   onShowSession: (id: string) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const closeButton = useRef<HTMLButtonElement>(null)
   const title = useId()
   const [read, setRead] = useState(0)
   const [stopping, setStopping] = useState<true | string>()
@@ -18,7 +20,11 @@ export function SessionResources(props: {
   const [restarting, setRestarting] = useState(false)
   const [restartError, setRestartError] = useState<string>()
   const [result, setResult] = useState<{ read: number; snapshot: SessionResourcesSnapshot | null }>()
-  useEffect(() => { dialog.current?.showModal() }, [])
+  useEffect(() => {
+    dialog.current?.showModal()
+    // Opening it puts the focus on its first button that can be pressed, which restarts the session host.
+    closeButton.current?.focus()
+  }, [])
   useEffect(() => {
     let live = true
     void window.oyakata.sessionResources().then(
@@ -35,6 +41,7 @@ export function SessionResources(props: {
     )
     return () => { live = false }
   }, [read])
+  const late = useNotStopped()
   const snapshot = result?.snapshot
   const room = snapshot?.room
   const pids = new Map(snapshot?.processes.map(({ id, pid }) => [id, pid]))
@@ -58,7 +65,7 @@ export function SessionResources(props: {
     if (!running.length || stopping) return
     if (!confirm(t('Stop {count} running sessions? Their conversations can be resumed later.', { count: running.length }))) return
     setStopping(true)
-    await Promise.allSettled(running.map((session) => window.oyakata.stopProcess(session.id)))
+    await Promise.allSettled(running.map((session) => window.oyakata.endProcess(session.id)))
     setStopping(undefined)
     setRead((n) => n + 1)
   }
@@ -71,7 +78,7 @@ export function SessionResources(props: {
     if (!confirm(status === 'working' || status === 'needs-approval' || status === 'background' ? `${t('It is in the middle of its work.')}\n${ends}` : ends)) return
     setStopping(session.id)
     setStopError(undefined)
-    if (!(await window.oyakata.stopProcess(session.id).catch(() => false))) setStopError(session.title)
+    if (!(await window.oyakata.endProcess(session.id).catch(() => false))) setStopError(session.title)
     setStopping(undefined)
     setRead((n) => n + 1)
   }
@@ -104,7 +111,7 @@ export function SessionResources(props: {
           <button type="button" className="mini" onClick={() => void stopAll()} disabled={busy || !!stopping || restarting || !running.length}>{t('Stop all')}</button>
           <button type="button" className="mini" onClick={() => void restartHost()} disabled={!!stopping || restarting}>{t(restarting ? 'Restarting…' : 'Restart session host')}</button>
           <button type="button" className="mini" onClick={() => setRead(read + 1)} disabled={busy}>{t('Refresh')}</button>
-          <button type="button" className="mini" onClick={close} autoFocus aria-label={t('Close')} title={t('Close')}>×</button>
+          <button type="button" className="mini" ref={closeButton} onClick={close} aria-label={t('Close')} title={t('Close')}>×</button>
         </div>
       </header>
       {room && (
@@ -117,7 +124,8 @@ export function SessionResources(props: {
         </dl>
       )}
       {restartError && <p className="hint" role="alert">{t(restartError)}</p>}
-      {stopError !== undefined && <p className="hint" role="alert">{t('"{title}" has not stopped yet.', { title: stopError })}</p>}
+      {stopError !== undefined && !late.some(({ title }) => title === stopError) && <p className="hint" role="alert">{t('"{title}" has not stopped yet.', { title: stopError })}</p>}
+      <NotStoppedList list={late} />
       {snapshot ? (
         <section aria-label={t('Running sessions')} aria-busy={busy}>
           {listed.length ? (

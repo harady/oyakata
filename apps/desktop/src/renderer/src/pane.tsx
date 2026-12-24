@@ -68,13 +68,16 @@ import { LimitHandOff, useHandOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
 import { ImageFileTab, isPictureFile } from './imageFile'
 import { FileEditor, type FileReference } from './fileEditor'
+import type { DocumentNotes } from './documentNotes'
 import { ScheduledPage } from './scheduled'
+import { statusWithCard, useScheduleHereAsks } from './scheduleHereCard'
 import { ItemsPage } from './itemsPage'
 import type { PullRequestsPageProps } from './itemsPullRequests'
 import { matchAppShortcut } from './shortcutChoices'
 import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
+import { WaitingTaskBar } from './waitingTaskBar'
 import { AttentionBadge, ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt, JustTrusted } from './newSession'
 import { showsChat } from './appHelpers'
@@ -118,6 +121,8 @@ type PaneProps = {
   accountsFor: (vendor: VendorId) => readonly VendorAccount[]
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
   onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
+  /** Starts it as a chat, and one for each of `others` with the same message, each in a new worktree. */
+  onDraftStartTogether: (session: Session, others: readonly VendorId[], message: string, attachments: DraftWorktreeAttempt['attachments'], choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   onDraftWorktree: (session: Session, on: boolean) => void
   onDraftCancel: (session: Session) => void
   /** Opens a terminal with the command that installs the draft's agent, or signs in to it. */
@@ -198,6 +203,7 @@ type PaneProps = {
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => FileReference | undefined
+  notesOnFile: (path: string) => DocumentNotes | undefined
   /** Quotes text selected in a terminal in the chat last used here; none where there is no chat. */
   quoteTerminal?: (text: string) => void
   /** The pages of the app's browser, by ID (see browser.tsx). */
@@ -213,7 +219,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
@@ -253,6 +259,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           jumpArrival={props.jumpArrival}
           folderOfFile={props.folderOfFile}
           referenceFile={props.referenceFile}
+          notesOnFile={props.notesOnFile}
           quoteTerminal={props.quoteTerminal}
           tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
           statusOf={props.statusOf}
@@ -553,6 +560,7 @@ export function Pane(props: {
   jumpArrival: { id: string; count: number } | null
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => FileReference | undefined
+  notesOnFile: (path: string) => DocumentNotes | undefined
   quoteTerminal?: (text: string) => void
 }) {
   // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
@@ -582,6 +590,7 @@ export function Pane(props: {
   const auxiliaryPage = auxiliaryTab && isWebTab(auxiliaryTab) ? props.pagesById.get(webTabPage(auxiliaryTab)) : undefined
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
+  const scheduleAsks = useScheduleHereAsks()
   const titlePrefixes = sharedTitlePrefixes(props.tabs.filter(tab => !tab.draft).map(tab => tab.title))
   // The tab shown: a session's, a file's, or a page's.
   const shownFile = props.shownFile
@@ -857,7 +866,7 @@ export function Pane(props: {
     if (isWebTab(id)) return webTab(id, i)
     const tab = tabById.get(id)
     if (!tab) return null
-    const st = props.statusOf(tab.id)
+    const st = statusWithCard(scheduleAsks, tab.id, props.statusOf(tab.id))
     const on = tab.id === shownTab
     const renameFromTitle = on && !tab.draft && tab.vendor === 'claude' && showsChat(tab)
     const prefix = !tab.draft && titlePrefixes.get(tab.title)
@@ -1053,6 +1062,7 @@ export function Pane(props: {
               path={fileTabPath(shownFile)}
               folder={props.folderOfFile(fileTabPath(shownFile))}
               onReference={props.referenceFile(fileTabPath(shownFile))}
+              notes={props.notesOnFile(fileTabPath(shownFile))}
               onEdited={() => props.onKeepFile(shownFile)}
             />
           ) : shownPage && props.pagesById.get(webTabPage(shownPage))?.computer ? (
@@ -1125,6 +1135,7 @@ export function Pane(props: {
               accounts={props.draft.accountsFor(session.vendor)}
               onPickAccount={(account) => props.draft.onDraftAccount(session, account)}
               onStart={(message, view, attachments, useWorktree, choice, trusted) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice, trusted)}
+              onStartTogether={(others, message, attachments, choice, trusted) => props.draft.onDraftStartTogether(session, others, message, attachments, choice, trusted)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
               onSetup={(step) => props.draft.onDraftSetup(session, step)}
               onTerminal={(title, line) => props.draft.onDraftTerminal(session, title, line)}
@@ -1155,6 +1166,7 @@ export function Pane(props: {
               onDismiss={() => props.onSetupSkip(session.id)}
             />
           )}
+          {!isDraft && !gone && <WaitingTaskBar key={`task:${session.id}`} sessionId={session.id} />}
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}

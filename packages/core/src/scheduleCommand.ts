@@ -2,12 +2,13 @@
 // lists and saves. Here the words are read, a task is found by name and listed in words; what a
 // session may set to run is scheduleAccess.ts, and keeping and running the tasks is the app's.
 
+import { chatInput } from './chat.ts'
 import type { CliReply } from './cli.ts'
 import type { VendorId } from './index.ts'
 import { cleanLaunchOptions } from './launch.ts'
 import { cleanName } from './names.ts'
 import { PULL_REQUEST_SIGNALS, type PullRequestSignal } from './pullRequestWatch.ts'
-import { cleanPrecheck, nextDue, parseSchedule, SCHEDULED_PRECHECK_MAX, type Schedule, type ScheduledRun, type ScheduledTask } from './scheduled.ts'
+import { cleanPrecheck, nextDue, parseSchedule, SCHEDULED_CHAT_DAYS, SCHEDULED_PRECHECK_MAX, type ChatPause, type Schedule, type ScheduledRun, type ScheduledTask } from './scheduled.ts'
 import { VENDORS } from './vendors.ts'
 
 /** The agents a task can run: those the app's page offers. */
@@ -38,10 +39,13 @@ export const SCHEDULE_CLEARS = ['precheck', 'on-pr', 'model', 'effort'] as const
 export type ScheduleClear = (typeof SCHEDULE_CLEARS)[number]
 
 export type ScheduleAddRequest = ScheduleOptions & { kind: 'schedule'; action: 'add'; name: string; agent: VendorId; schedule: Schedule }
+/** One that goes on in the chat asking (`--here`): the person is asked with a card first. */
+export type ScheduleHereRequest = ScheduleOptions & { kind: 'schedule'; action: 'add-here'; name: string; schedule: Schedule }
 export type ScheduleEditRequest = ScheduleOptions & { kind: 'schedule'; action: 'edit'; task: string; clear: ScheduleClear[] }
 
 export type ScheduleRequest =
   | ScheduleAddRequest
+  | ScheduleHereRequest
   | ScheduleEditRequest
   | { kind: 'schedule'; action: 'list'; json: boolean }
   /** `task`: its name or ID. */
@@ -62,6 +66,9 @@ export const SCHEDULE_HELP = [
   '                            it is merged or closed); with --manual, only then. What came is added',
   '                            to the prompt as written by others',
   '      --on <list>           With --on-pr: which changes, from checks,review,merged (default all)',
+  '  schedule add --here --name <name> <when> --prompt <text>',
+  '                            Have this chat go on at set times: each time the prompt is sent here.',
+  `                            The person confirms it on a card first; it stops after ${SCHEDULED_CHAT_DAYS} days and asks`,
   '  schedule edit <name or ID> [options]',
   '                            Change a task that is there: only what is given, with the options of',
   '                            schedule add; its history stays, and a run going on is left as it is',
@@ -112,7 +119,30 @@ export function parseScheduleCommand(action: string | undefined, rest: readonly 
   return parseAdd(rest)
 }
 
-function parseAdd(rest: readonly string[]): ScheduleAddRequest | CliReply {
+/** Why a chat may not be sent this at set times, or null: a prompt a chat runs as a command of the shell asks nobody. */
+export function chatPromptRefusal(prompt: string): string | null {
+  return chatInput(prompt)?.trimStart().startsWith('!') ? 'oyakata: a chat is not sent a shell command at set times; say in words what to do' : null
+}
+
+function parseHere(rest: readonly string[]): ScheduleHereRequest | CliReply {
+  const usage = 'as in: oyakata schedule add --here --name "Morning review" --daily 09:00 --prompt "Look at the reviews that came overnight"'
+  const read = parseOptions('add', rest, usage)
+  if ('ok' in read) return read
+  const { name, schedule, prompt, file, ...others } = read
+  const other = Object.keys(others)[0]
+  if (other) return refuse(`--here goes on in this chat, with its own agent, folder and options: it does not take --${other === 'pullRequest' ? 'on-pr' : other}`)
+  if (!name) return refuse(`give the task a name with --name, ${usage}`)
+  if (!schedule || schedule.kind === 'manual') return refuse(`say when it runs with one of --hourly, --daily, --weekdays, --weekly or --cron, ${usage}`)
+  if (prompt === undefined && file === undefined) return refuse(`give the prompt with --prompt or --file, ${usage}`)
+  return { kind: 'schedule', action: 'add-here', name, schedule, ...(prompt !== undefined ? { prompt } : {}), ...(file !== undefined ? { file } : {}) }
+}
+
+function parseAdd(rest: readonly string[]): ScheduleAddRequest | ScheduleHereRequest | CliReply {
+  // First, or after an option with its value: "--prompt --here" is a prompt.
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === '--here') return parseHere([...rest.slice(0, i), ...rest.slice(i + 1)])
+    if (rest[i]!.startsWith('--') && !rest[i]!.includes('=') && rest[i] !== '--manual') i++
+  }
   const usage = 'as in: oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --prompt "Check the open issues"'
   const read = parseOptions('add', rest, usage)
   if ('ok' in read) return read
@@ -244,6 +274,8 @@ function parseOptions(action: 'add' | 'edit', rest: readonly string[], usage: st
  * asked for, read already. What it may do is looked at after this (see scheduleAccess.ts).
  */
 export function editedTask(task: ScheduledTask, asked: ScheduleEditRequest, folder?: string, prompt?: string): ScheduledTask | { error: string } {
+  // The person confirmed it as it is.
+  if (task.chat) return { error: `oyakata: "${task.name}" goes on in a chat, as the person confirmed it; the person can change it, on the Scheduled page` }
   const vendor = asked.agent ?? task.vendor
   const cleared = (what: ScheduleClear) => asked.clear.includes(what)
   if (task.botId && (asked.agent ?? asked.cwd ?? asked.model ?? asked.effort ?? asked.permission) !== undefined) {
@@ -287,6 +319,13 @@ export function findScheduledTask(tasks: readonly ScheduledTask[], wanted: strin
   return { error: named.length ? `oyakata: ${named.length} tasks are named "${wanted}"; give its ID (oyakata schedule list)` : `oyakata: no scheduled task "${wanted}" (oyakata schedule list)` }
 }
 
+const CHAT_PAUSE_WORDS: Record<ChatPause, string> = {
+  over: 'its time is over, and the person has not said to go on',
+  gone: 'the chat was put away or removed',
+  elsewhere: 'the chat is on another machine now',
+  looser: 'the chat may do more now than when the person confirmed it',
+}
+
 const two = (n: number) => String(n).padStart(2, '0')
 const clock = (s: { hour: number; minute: number }) => `${two(s.hour)}:${two(s.minute)}`
 
@@ -323,6 +362,7 @@ export function scheduleListText(tasks: readonly ScheduledTask[], runs: Readonly
         `${task.name}${task.enabled ? '' : ' (paused)'}`,
         `  ${whenWords(task.schedule)} · ${[task.vendor, task.launch?.model, task.launch?.effort, task.launch?.permission].filter(Boolean).join(' ')} · ${task.cwd}`,
         `  ID ${task.id}${task.nextAt !== null ? ` · next ${when(task.nextAt)}` : ''}${task.lastRun ? ` · last ${task.lastRun.status} ${when(task.lastRun.at)}` : ''}`,
+        ...(task.chat ? [`  goes on in the chat ${task.chat.sessionId}${task.chat.until !== undefined ? ` until ${when(task.chat.until)}` : ''}${task.chat.paused ? ` · paused: ${CHAT_PAUSE_WORDS[task.chat.paused]}` : ''}`] : []),
         ...(task.precheck ? [`  check: ${task.precheck}`] : []),
         ...(task.pullRequest ? [`  also when #${task.pullRequest.number} changes (${(task.pullRequest.signals ?? PULL_REQUEST_SIGNALS).join(', ')})`] : []),
       ].join('\n'),

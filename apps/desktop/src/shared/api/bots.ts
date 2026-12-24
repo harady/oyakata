@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about bots, items and scheduled tasks.
 
-import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ScheduledRun, ScheduledTask } from '@oyakata/core'
+import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ScheduledRun, ScheduledTask, ScheduleHereAsk } from '@oyakata/core'
 
 /** What a bot's row says of its waking by itself (see main/botWakes.ts). */
 export interface BotWakeInfo {
@@ -50,6 +50,11 @@ export interface BotsApi {
   onScheduledWaiting(listener: () => void): () => void
   /** One of them the main process stopped waiting for: it is not to be done now. */
   onScheduledExpired(listener: (n: number) => void): () => void
+  /** The cards agents opened to have their chat go on at set times (see main/scheduleHere.ts). */
+  scheduleHereAsks(): Promise<ScheduleHereAsk[]>
+  /** Null once it is done; else what keeps the task from being made: its name is taken, or it could not be saved. */
+  answerScheduleHere(id: string, yes: boolean): Promise<string | null>
+  onScheduleHereChanged(listener: () => void): () => void
   /** The scheduled tasks and their latest runs. */
   scheduledTasks(): Promise<{ tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> }>
   /** The items (see main/items.ts), and each change to them. */
@@ -79,6 +84,11 @@ export interface BotsApi {
   /** Runs a task now, apart from its schedule. */
   runScheduledTaskNow(id: string): Promise<ScheduledRun | null>
   onScheduledChanged(listener: () => void): () => void
+  /** The scheduled tasks' prompts that wait for the session they go on in; `draft`: for words not sent yet in its input box. */
+  waitingTaskPrompts(): Promise<{ sessionId: string; taskId: string; name: string; draft: boolean }[]>
+  /** Takes a waiting one back; false when it went in meanwhile. */
+  cancelWaitingTaskPrompt(taskId: string): Promise<boolean>
+  onWaitingTaskPromptsChanged(listener: () => void): () => void
   /** The bots made (see bots.ts in the main process). */
   bots(): Promise<Bot[]>
   /** Makes a bot and its folder. Its workbench and first conversation are then the page's to add, with the ids given. */

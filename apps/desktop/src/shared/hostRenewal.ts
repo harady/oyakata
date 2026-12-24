@@ -37,6 +37,8 @@ export interface FoundHost {
   fingerprint?: unknown
   renewal?: unknown
   terminals?: readonly unknown[]
+  /** What it was asked to end and has not: it stays, so that this is still told of and can be asked again. */
+  ending?: readonly unknown[]
 }
 
 /**
@@ -51,6 +53,6 @@ export function whyReplaced(found: FoundHost, own: { fingerprint: string; instal
   if (!own.installed) return 'a development build runs the host it was built with'
   const number = typeof found.renewal === 'number' ? found.renewal : FIRST_KEPT_HOSTS.includes(mark) ? 1 : 0
   if (number < HOST_RENEWAL) return `its sessions cannot go on with this version (${number} < ${HOST_RENEWAL})`
-  if (!found.terminals?.length) return 'it runs nothing'
+  if (!found.terminals?.length && !found.ending?.length) return 'it runs nothing'
   return null
 }

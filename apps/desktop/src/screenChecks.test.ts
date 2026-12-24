@@ -35,7 +35,34 @@ test('no check waits on a promise with waitForFunction, which takes the promise 
     assert.doesNotMatch(readFileSync(new URL(name, e2e), 'utf8'), /waitForFunction\(\s*(async\b|\([^)]*\) => window\.oyakata\.)/, `${name}: use waitInPage (e2e/waitInPage.mjs)`)
 })
 
-interface Job { if?: string; permissions?: Record<string, string>; environment?: string }
+interface Job { if?: string; permissions?: Record<string, string>; environment?: string; steps?: { name?: string; run?: string }[] }
+
+test('a break made on purpose counts as noticed only when the check itself failed', async () => {
+  const { howItEnded, noticed, sshRuns } = (await import(new URL('../e2e/expect-fail.mjs', import.meta.url).href)) as {
+    howItEnded: (code: number | null, log: string) => string
+    noticed: (ends: string[]) => boolean
+    sshRuns: (steps: { run?: string }[]) => { name: string; host: string; args: string[]; before: string }[]
+  }
+  assert.equal(howItEnded(1, 'PASS one\nFAIL two\n'), 'failed')
+  assert.equal(howItEnded(0, 'PASS one\n'), 'passed')
+  assert.equal(howItEnded(0, 'skipped: no distribution of WSL named\n'), 'skipped')
+  assert.equal(howItEnded(1, 'Error: no such file\n'), 'other', 'it said FAIL of nothing')
+  assert.equal(howItEnded(2, 'No such check: chatt\n'), 'other')
+  assert.equal(howItEnded(null, 'FAIL one\n'), 'other')
+  for (const added of ['FAIL chat.e2e.mjs was still running after 6 minutes and was ended', 'FAIL a console window showed: cmd', 'FAIL the app had an error nothing caught:', 'The app crashed (134).', 'A page of the app crashed: file://'])
+    assert.equal(howItEnded(1, `FAIL one\n${added}\n`), 'other', added)
+
+  assert.ok(noticed(['failed']))
+  assert.ok(noticed(['passed', 'failed']), 'on one of its two hosts')
+  for (const ends of [[], ['passed'], ['skipped'], ['skipped', 'passed'], ['failed', 'other']]) assert.ok(!noticed(ends), ends.join())
+
+  // Every check the job for SSH runs can be named, with the change of the server's shell kept in its place.
+  const { jobs } = load(readFileSync(new URL('../../../.github/workflows/screen-checks.yml', import.meta.url), 'utf8')) as { jobs: Record<string, Job> }
+  const runs = sshRuns(jobs.ssh!.steps!)
+  assert.equal(runs.length, jobs.ssh!.steps!.filter((step) => step.run?.includes('.e2e.mjs')).length)
+  assert.deepEqual(runs[0], { name: 'far-windows', host: 'far-admin', args: ['e2e/far-windows.e2e.mjs', 'far-admin'], before: '' })
+  assert.deepEqual(runs.filter((r) => r.before).map((r) => [r.name, r.host]), [['far-windows', 'far-person']])
+})
 
 test('a run on a pull request takes the label, and has no secret and nothing it can write to', () => {
   const text = readFileSync(new URL('../../../.github/workflows/screen-checks.yml', import.meta.url), 'utf8')

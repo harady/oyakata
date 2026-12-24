@@ -1,0 +1,22 @@
+// The chat's drafts kept in the page (src/renderer/src/chatDraft.ts).
+
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+
+const kept = new Map<string, string>()
+Object.assign(globalThis, {
+  localStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) },
+})
+const { draftCaret, draftReply, draftText, forgetChatDrafts, saveDraftReply, saveDraftText, setDraftCaret } = await import('./renderer/src/chatDraft.ts')
+
+test('drafts let go leave nothing behind', () => {
+  saveDraftText('one', 'half a message')
+  saveDraftText('two', 'another')
+  saveDraftReply('one', 'the words replied to')
+  setDraftCaret('one', 4)
+  assert.equal(draftText('one'), 'half a message')
+  assert.equal(draftReply('one'), 'the words replied to')
+  forgetChatDrafts()
+  assert.deepEqual([...kept], [])
+  assert.deepEqual([draftText('one'), draftText('two'), draftReply('one'), draftCaret('one')], ['', '', '', undefined])
+})

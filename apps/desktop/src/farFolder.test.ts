@@ -530,6 +530,16 @@ test('a long answer comes whole, and a short one asked for after it goes between
   assert.deepEqual(order, ['short', 'long'])
 })
 
+test('a piece of a file is no longer than a piece, however it is cut up', async () => {
+  const root = repository('pieces')
+  setFarFolders([place(root)], [])
+  there = (say) => (request) => {
+    if ('n' in request) for (let i = 0; i < 4; i++) say({ n: request.n, part: 'x'.repeat(100_000) })
+  }
+  farFoldersReached(box)
+  assert.deepEqual(await askFar(place(root), 'files:piece'), { ok: false, why: 'apart' })
+})
+
 test('a folder that is watched tells of its changes, by its place', async () => {
   const changed: string[] = []
   onFarFolderChanged((folder) => changed.push(folder))

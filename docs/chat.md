@@ -36,6 +36,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 ## Attach files and images
 
 - Drop files or images anywhere on the chat, or paste them into the box. Choose **＋ › Add files or photos…** to pick them from a dialog.
+- Drop or paste a folder to tell the agent where it is. Only its location goes in the message, not what is in it, and it gives the agent no new permission: whether it may read a folder outside its own is asked or refused as usual. To let a session work in one more folder, choose **＋ › Add working folder…** instead.
 - Attached files wait in the box with your draft until you send. They are kept if you switch to another session and back.
 - Press an attached file to look at it before you send: a picture opens over the app, and a text file in the session's folder opens in an editor tab. Other files open as a file the chat names does. On the New session page, only pictures open.
 - Pasting 32 KB or more of text attaches it as a file (`pasted.txt`) instead of filling the box. Press **Ctrl+Shift+V** to paste it as ordinary text instead.
@@ -46,6 +47,8 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 ## Reply to part of an answer
 
 Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be selected this way, not tool calls or your own messages. To go on from a message you sent, choose **Reply** under it: a line above the box names it (× takes it off), and the next message goes with an excerpt of up to 500 characters quoted. A command (`/` or `!`) goes as typed, and the reply waits for the message after it. Text selected in a terminal can be quoted too (the same button beside the selection): it goes to the chat last used in the workbench, as plain quoted text, and nothing is offered where the workbench has no chat. A quote is cut at 20,000 characters.
+
+In a Claude chat with no terminal, a command or subagent that has run for two seconds shows **Run in background** at the end of its row. The turn then goes on without waiting for it.
 
 Code blocks have a **Copy code** button. Replies and your own messages have a **Copy message** button.
 
@@ -63,9 +66,13 @@ A session started as a chat has no terminal of its own. For agents that support 
 
 ## Move a chat to a worktree
 
-To keep a Claude Code or Codex chat's work apart after it has begun, right-click its tab and choose **Change working location…**. You can move it to a worktree that is there already, and from a worktree back to the repository's own folder. The same conversation goes on there.
+To keep a Claude Code or Codex chat's work apart after it has begun, right-click its tab and choose **Change working location…**. You can move it to a new worktree, to one that is there already, and from a worktree back to the repository's own folder. The same conversation goes on there.
 
-- Nothing is copied between the folders. Both must be on the same commit, with no uncommitted changes.
+- For a **New worktree**, choose what happens to changes you have not committed: copy them there, staged ones still staged, or move only the conversation. Either way they also stay in the folder the chat leaves, so you can compare the two before you discard them.
+- What is copied is listed first. Files Git ignores, such as `.env`, are not, unless the repository's `.worktreeinclude` names them. The project's [setup command](settings.md#setup-command-for-new-worktrees) runs in the new worktree, as for any other.
+- If the move fails, the chat goes on where it was, and the folder it was in is unchanged. The new worktree is removed again, unless something was written in it meanwhile; then you are told where it is.
+- Changes cannot be copied in the middle of a merge or rebase, nor changes in a submodule or in files kept with Git LFS. The conversation can still go without them.
+- For a worktree that is there already, nothing is copied between the folders. Both must be on the same commit, with no uncommitted changes.
 - Wait until the agent has finished, background work included.
 - A worktree that was made for the chat stays when the chat moves out of it.
 - What the chat watches with `oyakata session watch`, and what watches it, goes on after the move.
@@ -84,7 +91,7 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 
 To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 
-A bot's conversations, a chat on another machine and a session shown in a terminal cannot be moved.
+A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
 
 ## Resolve a merge conflict
 

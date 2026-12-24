@@ -6,13 +6,16 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, unknownKeys, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { runHidden } from './hiddenRun'
 
 /** What starting a run gave: the session it started, or why it did not (`inUse`: the bot's work conversation to be replaced is in use, so it was left as it is). */
 export type ScheduledStart = { ok: true; sessionId: string; sent?: boolean } | { ok: false; error: string; inUse?: true }
+
+/** How the chat a task goes on in is now: `free` also while it is at work (the prompt waits for it, see holdTaskPrompt) or its agent has ended. */
+export type ChatNow = 'free' | 'limit' | Exclude<ChatPause, 'over'>
 
 const SAVED_KEYS: ReadonlySet<string> = new Set(['tasks', 'runs', 'checkedAt', 'waiting', 'orphans'] satisfies (keyof Saved)[])
 
@@ -56,7 +59,20 @@ let waitsForTrust: (sessionId: string) => boolean = () => false
 const isGoingOn = (sessionId: string) => isWorking(sessionId) || waitsForTrust(sessionId)
 /** Gives a bot a task's prompt, as what came in for it (`run`: the run it is, see botRunFailed); false when there is no such bot. */
 let giveBot: (botId: string, taskName: string, prompt: string, run: { taskId: string; at: number }) => boolean = () => false
+export interface ChatParts {
+  now(chat: ScheduledChat): ChatNow | Promise<ChatNow>
+  /** The folder the chat is in now. */
+  folder(chat: ScheduledChat): string | undefined
+  /** Whether a prompt of this task waits for its chat. */
+  held(taskId: string): boolean
+}
+const NO_CHATS: ChatParts = { now: () => 'gone', folder: () => undefined, held: () => false }
+let chats = NO_CHATS
 let changed: () => void = () => {}
+/** Takes back what a task has waiting for the session it goes on in (see holdTaskPrompt); the sessions it was for. */
+let dropPrompts: (taskId: string) => readonly string[] = () => []
+/** Prompts said not to be sent before the runs were read, as the app starts (see taskPromptNotSent); null once they are. */
+let notSentEarly: Parameters<typeof taskPromptNotSent>[] | null = []
 /** Told when a task that waited for a pull request no longer does (removed, or changed to another pull request). */
 let triggerDropped: (taskId: string) => void = () => {}
 /** Told, once a look, which tasks came due while the app was not running or the computer slept and are not run for it. */
@@ -99,7 +115,7 @@ function load(): Saved {
 
 function save(): void {
   try {
-    writeFileInPlaceSync(file, JSON.stringify({ ...notRead.keys, ...saved, tasks: [...saved.tasks, ...notRead.tasks] }))
+    writeFileInPlaceSync(file, JSON.stringify({ ...notRead.keys, ...saved, tasks: [...saved.tasks.map(taskToSave), ...notRead.tasks] }))
   } catch (err) {
     console.warn('Oyakata could not save the scheduled tasks:', err)
   }
@@ -111,9 +127,10 @@ function save(): void {
  * Starts looking after the scheduled tasks kept in `dataDir`. `start` starts a run's session;
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
  * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted;
- * `missed` is told of the tasks whose time passed with no run for it.
+ * `missed` is told of the tasks whose time passed with no run for it. `drop` takes back a prompt still waiting for its session;
+ * `inChats` tells of the chats some go on in.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}, drop: typeof dropPrompts = () => [], inChats: ChatParts = NO_CHATS): void {
   file = join(dataDir, 'scheduled-tasks.json')
   notRead = { tasks: [], keys: {} }
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
@@ -122,9 +139,14 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   isWorking = working
   waitsForTrust = waits
   tellMissed = missed
+  dropPrompts = drop
+  chats = inChats
   changed = onChange
   giveBot = give
   triggerDropped = dropped
+  const early = notSentEarly ?? []
+  notSentEarly = null
+  for (const one of early) taskPromptNotSent(...one)
   // Back from sleep: what came due meanwhile is looked at at once.
   // (Loaded when asked, so this file can be run by a test outside the app.)
   void import('electron').then((e) => e.powerMonitor?.on('resume', () => void lookNow()), () => {})
@@ -175,8 +197,12 @@ export async function lookNow(now = Date.now()): Promise<void> {
   try {
     for (const task of saved.tasks) {
       const since = saved.checkedAt[task.id] ?? task.createdAt
-      const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
-      const decision = decideDue(task, since, now, starting.has(task.id) || backgroundRunning.has(task.id) || (!!last?.sessionId && isGoingOn(last.sessionId)))
+      if (task.chat && task.enabled && now >= (task.chat.until ?? Infinity)) pauseChat(task.id, 'over')
+      if (!saved.tasks.some((t) => t.id === task.id && t.enabled)) {
+        saved.checkedAt[task.id] = Math.max(since, now)
+        continue
+      }
+      const decision = decideDue(task, since, now, goingOn(task))
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
@@ -204,10 +230,18 @@ function dueAgain(taskId: string, dueAt: number): void {
   saved.checkedAt[taskId] = dueAt - 1
 }
 
-/** How many tasks have a run still at work. */
+/** Pauses a task whose chat it cannot go on in, saying why; what waited for the chat is let go. */
+function pauseChat(taskId: string, why: ChatPause): void {
+  saved.tasks = saved.tasks.map((t) => (t.id === taskId && t.chat ? { ...t, enabled: false, chat: { ...t.chat, paused: why } } : t))
+  delete saved.waiting[taskId]
+  cancelWaitingPrompt(taskId)
+}
+
+/** How many tasks have a run still at work. One in a chat is not counted: what the chat is at may be the person's. */
 function runningCount(): number {
   const orphans = Object.entries(saved.orphans ?? {}).filter(([id, at]) => Date.now() - at < SETTLE_MS || isWorking(id)).length
   return orphans + saved.tasks.filter((t) => {
+    if (t.chat) return false
     // The latest run the schedule started: one started by hand is not counted.
     const last = saved.runs[t.id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
     return !!last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))
@@ -298,6 +332,29 @@ export function botRunFailed(run: { taskId: string; at: number }, why: string): 
   save()
 }
 
+/** The latest run a task started in a session becomes another: its prompt never reached the agent. */
+function notSent(taskId: string, sessionId: string, to: Pick<ScheduledRun, 'status' | 'detail'>): void {
+  const runs = saved.runs[taskId]
+  const at = runs?.findLastIndex((r) => r.status === 'started' && r.sessionId === sessionId) ?? -1
+  if (at < 0) return
+  saved.runs[taskId] = runs!.map((r, i) => (i === at ? { ...r, detail: undefined, ...to } : r))
+  save()
+}
+
+/** The person takes back a task's prompt that waits for its session. */
+export function cancelWaitingPrompt(taskId: unknown): boolean {
+  if (typeof taskId !== 'string') return false
+  const dropped = dropPrompts(taskId)
+  for (const sessionId of dropped) notSent(taskId, sessionId, { status: 'skipped-canceled' })
+  return dropped.length > 0
+}
+
+/** A task's prompt will not be sent: the session it waited for stopped first, or (`late`) did not run again in time. */
+export function taskPromptNotSent(taskId: string, sessionId: string, late = false): void {
+  if (notSentEarly) return void notSentEarly.push([taskId, sessionId, late])
+  notSent(taskId, sessionId, { status: 'failed', detail: late ? 'It was not started in time' : 'The session stopped before the prompt could be sent' })
+}
+
 /** Runs a task, counted as at work from here until the run is recorded. */
 async function run(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
   starting.add(task.id)
@@ -336,12 +393,32 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
     if (saved.tasks.some((x) => x.id === task.id)) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [record])
     return record
   }
+  if (task.chat) {
+    const now = await chats.now(task.chat)
+    // Removed or paused meanwhile.
+    if (!saved.tasks.some((x) => x.id === task.id && (x.enabled || !check))) return null
+    if (now === 'limit') {
+      const skipped: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'skipped-limit', ...(check ? {} : { manual: true }) }
+      saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
+      return skipped
+    }
+    if (now !== 'free') {
+      pauseChat(task.id, now)
+      return null
+    }
+    // The chat may have moved to another folder here since: the task goes with it.
+    const cwd = chats.folder(task.chat)
+    if (cwd && cwd !== task.cwd) {
+      task = { ...task, cwd }
+      saved.tasks = saved.tasks.map((t) => (t.id === task.id ? { ...t, cwd } : t))
+    }
+  }
   // A shell task kept in the background has no session: it is started here, and recorded when it ends.
   if (task.vendor === 'shell' && task.background) return runInBackground(task, dueAt, !check)
   let started: ScheduledStart
   try {
     // Going on in the previous run's session (the page starts a new one when it is gone).
-    const previous = task.reuseSession ? saved.runs[task.id]?.findLast((r) => r.status === 'started' && !!r.sessionId)?.sessionId : undefined
+    const previous = task.chat ? task.chat.sessionId : task.reuseSession ? saved.runs[task.id]?.findLast((r) => r.status === 'started' && !!r.sessionId)?.sessionId : undefined
     started = await startRun(previous ? { ...task, continueSessionId: previous } : task)
   } catch (err) {
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -378,19 +455,25 @@ export function saveScheduledTask(value: unknown, editing = false): ScheduledTas
   const at = saved.tasks.findIndex((t) => t.id === parsed.id)
   if (editing && at < 0) return null
   const before = at < 0 ? undefined : saved.tasks[at]
-  const task = editing ? { ...parsed, enabled: before!.enabled } : parsed
+  const kept = editing ? { ...parsed, enabled: before!.enabled } : parsed
+  // Going on again, it is not paused for anything.
+  const { paused: _why, ...chat } = kept.chat ?? {}
+  const task = kept.chat && kept.enabled ? { ...kept, chat: chat as NonNullable<ScheduledTask['chat']> } : kept
   saved.tasks = at < 0 ? [...saved.tasks, task] : saved.tasks.map((t, i) => (i === at ? task : t))
   saved.checkedAt[task.id] = Date.now()
   // What it waited for is not what it waits for now (or it waits for nothing): the watch is dropped.
   if (before?.pullRequest && JSON.stringify(before.pullRequest) !== JSON.stringify(task.pullRequest)) triggerDropped(task.id)
   // The run it waits for belongs to its old schedule: paused, or with another schedule, it is dropped.
   if (!task.enabled || task.schedule.kind === 'manual' || (before && JSON.stringify(before.schedule) !== JSON.stringify(task.schedule))) delete saved.waiting[task.id]
+  // Nor does one that waits for its session go in once the task is paused.
+  if (before?.enabled && !task.enabled) cancelWaitingPrompt(task.id)
   save()
   return task
 }
 
 export function removeScheduledTask(id: unknown): void {
   if (typeof id !== 'string') return
+  dropPrompts(id)
   // Its run may still be at work: it keeps its place until it ends, though the task is gone.
   const last = saved.runs[id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
   if (last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))) saved.orphans = { ...saved.orphans, [last.sessionId]: last.at }
@@ -406,9 +489,8 @@ export function removeScheduledTask(id: unknown): void {
 export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | null> {
   const task = saved.tasks.find((t) => t.id === id)
   if (!task) return null
-  const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
   const now = Date.now()
-  if (starting.has(task.id) || backgroundRunning.has(task.id) || (last?.sessionId && isGoingOn(last.sessionId))) {
+  if (goingOn(task)) {
     const skipped: ScheduledRun = { taskId: task.id, dueAt: now, at: now, status: 'skipped-running' }
     saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [skipped])
     save()
@@ -419,8 +501,12 @@ export async function runScheduledTaskNow(id: unknown): Promise<ScheduledRun | n
   return record
 }
 
-/** Whether a task is still going on with its last run (a session at work, or a command in the background). */
+/**
+ * Whether a task is still going on with its last run (a session at work, or a command in the background).
+ * One in a chat is only while its prompt waits: what the chat is at may be the person's, and the next waits for it.
+ */
 function goingOn(task: ScheduledTask): boolean {
+  if (task.chat) return starting.has(task.id) || chats.held(task.id)
   const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
   return starting.has(task.id) || backgroundRunning.has(task.id) || !!(last?.sessionId && isGoingOn(last.sessionId))
 }

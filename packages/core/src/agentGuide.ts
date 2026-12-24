@@ -147,6 +147,14 @@ a session that never asks. The same holds for changing, pausing, resuming, remov
 that is there. To change one, use edit with only what changes (it takes the options of add): its
 history stays, which removing and adding it again loses. Add one only when the person asked for work to be repeated or done later.
 
+When they ask for this chat itself to go on at set times, building on what was said here:
+
+    oyakata schedule add --here --name "<name>" --daily 09:00 --prompt "<what to do each time>"
+
+The person confirms it on a card in this chat, and it stops after 30 days until they say to go on.
+Each time this whole conversation is read again, so for work that does not need it, add a task
+that starts a new session instead.
+
 ## Keep work the person cares about as an item
 
     oyakata item add "<title>" --goal "<what done is>" --link <session|URL>

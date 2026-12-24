@@ -11,7 +11,7 @@
 
 import { parsePlace, placeText } from '@oyakata/core'
 import { eachLine, FAR_ANSWER } from '../shared/farJobs'
-import type { FarAllowed, FarFolderJob, FarFolderMessage, FarFolderRequest, FarResult } from '../shared/farFolderJobs'
+import { FILE_PIECE_ANSWER_MAX, type FarAllowed, type FarFolderJob, type FarFolderMessage, type FarFolderRequest, type FarResult } from '../shared/farFolderJobs'
 import { machineName, type Machine } from './farConversations'
 import type { FarProgram, FarReady, StartFar } from './farParts'
 
@@ -70,7 +70,7 @@ class FarFolders {
   private program: FarProgram | null = null
   private n = 0
   private readonly machine: Machine
-  private readonly asked = new Map<number, { text: string; done: (answer: FarAnswer<unknown>) => void }>()
+  private readonly asked = new Map<number, { text: string; max: number; done: (answer: FarAnswer<unknown>) => void }>()
   /** What the worker running was last told may be asked about. */
   private toldAllowed = ''
   private failures = 0
@@ -88,7 +88,7 @@ class FarFolders {
     if (allowed !== this.toldAllowed) this.post({ allow: this.allowed })
     this.toldAllowed = allowed
     return new Promise((done) => {
-      this.asked.set(++this.n, { text: '', done })
+      this.asked.set(++this.n, { text: '', max: call === 'files:piece' ? FILE_PIECE_ANSWER_MAX : Infinity, done })
       this.post({ n: this.n, call, args })
       if (this.asked.size === 1) this.wait()
     })
@@ -157,6 +157,7 @@ class FarFolders {
       const waiting = this.asked.get(message.n)
       if (waiting) {
         waiting.text += message.part
+        if (waiting.text.length > waiting.max) throw new Error('an answer longer than what was asked for')
         if (message.last) {
           this.asked.delete(message.n)
           this.answered = true

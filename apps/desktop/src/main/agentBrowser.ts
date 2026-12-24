@@ -3,7 +3,8 @@
 // and take a picture, and nothing else of the app's browser: no other tab, no window. The tab is one of
 // the app's browser, so it has the same sign-ins as the person's own tabs (and the same refusals: no
 // camera, no location). The page is not trusted: its text is handed over as the page's, and a page can
-// never fill a password or key through here (a secret is asked for with a card, see secrets.ts).
+// never fill a password or key through here (a secret is asked for with a card, see secrets.ts), nor a field
+// the page marks as one for a payment card or a one-time code: the person fills those in the tab.
 
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -137,7 +138,16 @@ function watch(sessionId: string, page: WebContents): void {
 const WORLD = 1002
 const runOn = (page: WebContents, code: string): Promise<unknown> => page.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]).catch(() => null)
 
+/** Which fields are the person's to fill, as far as the page says so (its `autocomplete` may hold several words). */
+const OWN_FIELD_SCRIPT = `const ownField = (el) => {
+    const marks = String(el.getAttribute('autocomplete') || '').toLowerCase().split(/\\s+/)
+    if (el.type === 'password' || marks.includes('current-password') || marks.includes('new-password')) return 'password'
+    if (marks.some((m) => ['cc-number', 'cc-csc', 'cc-exp', 'cc-exp-month', 'cc-exp-year'].includes(m))) return 'card'
+    return marks.includes('one-time-code') ? 'code' : ''
+  }`
+
 const SNAPSHOT_SCRIPT = `(() => {
+  ${OWN_FIELD_SCRIPT}
   const sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=""],[contenteditable=true]'
   const shown = (el) => { const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const c = getComputedStyle(el); return c.visibility !== 'hidden' && c.display !== 'none' }
   const items = []
@@ -148,8 +158,9 @@ const SNAPSHOT_SCRIPT = `(() => {
     const tag = el.tagName.toLowerCase()
     const type = tag === 'input' ? (el.type || 'text') : ''
     const label = one(el.getAttribute('aria-label') || el.innerText || el.placeholder || el.getAttribute('title') || el.getAttribute('alt') || el.name, 80)
-    const value = (tag === 'input' || tag === 'textarea') && type !== 'password' && el.value ? ' value="' + one(el.value, 60) + '"' : ''
-    return '[' + (i + 1) + '] ' + tag + (type ? '(' + type + ')' : '') + ' "' + label + '"' + value + (type === 'password' ? ' (a password: not for the agent)' : '')
+    const own = ownField(el)
+    const value = (tag === 'input' || tag === 'textarea') && !own && el.value ? ' value="' + one(el.value, 60) + '"' : ''
+    return '[' + (i + 1) + '] ' + tag + (type ? '(' + type + ')' : '') + ' "' + label + '"' + value + (own ? { password: ' (a password: not for the agent)', card: ' (of a payment card: for the person to fill)', code: ' (a one-time code: for the person to fill)' }[own] : '')
   })
   return JSON.stringify({ url: location.href, title: document.title, text: String(document.body ? document.body.innerText : '').replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, ${BROWSER_SNAPSHOT_MAX}), items: lines })
 })()`
@@ -163,11 +174,14 @@ const clickScript = (n: number) => `(() => {
 })()`
 
 const typeScript = (n: number, text: string) => `(() => {
+  ${OWN_FIELD_SCRIPT}
   const el = (window.__oyakataRefs || [])[${n - 1}]
   if (!el || !el.isConnected) return JSON.stringify({ ok: false, message: 'That number is not on the page now: take a new browser_snapshot.' })
   const text = ${JSON.stringify(text)}
   const tag = el.tagName.toLowerCase()
-  if (tag === 'input' && el.type === 'password') return JSON.stringify({ ok: false, message: 'That is a password field: ask the person with request_secret, and let them type it.' })
+  const own = ownField(el)
+  if (own === 'password') return JSON.stringify({ ok: false, message: 'That is a password field: ask the person with request_secret, and let them type it.' })
+  if (own) return JSON.stringify({ ok: false, message: (own === 'card' ? 'That field is for a payment card' : 'That field is for a one-time code') + ': ask the person to fill it in the tab themselves and to press what comes after it (pay, send, confirm) too, and never to give it in the chat. Fill the rest of the page before you ask. Go on only after they say it is done: browser_open loads the page anew, and what they typed is gone.' })
   el.scrollIntoView({ block: 'center' })
   el.focus()
   if (tag === 'select') {

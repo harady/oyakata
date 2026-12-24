@@ -5,7 +5,7 @@
 // computer. Then the app closes and, opened again, goes on with the same conversation. An agent added
 // in the settings runs there the same way, without what is set for it here. Hidden like layout.e2e.mjs.
 //
-// The machine is this one, so what the stand-in for the agent writes there is read here. On Linux it
+// The machine is this one, so what the stand-in for the agent writes there is read here. On Linux and macOS it
 // has another home folder, behind a stand-in for `ssh` that runs what it is given in a shell here
 // (as for far-folder.e2e.mjs). On Windows it is one with an SSH server, whose name is given (as for
 // ssh-windows-codex-chat.e2e.mjs), or a distribution of WSL (OYAKATA_E2E_WSL, as for
@@ -21,13 +21,14 @@ import { createRequire } from 'node:module'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { command } from './commandKey.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const windows = process.platform === 'win32'
 const distribution = windows && !process.argv[2] ? process.env.OYAKATA_E2E_WSL || null : null
-const host = process.platform === 'linux' ? 'dev-box' : windows ? process.argv[2] || distribution : null
+const host = windows ? process.argv[2] || distribution : 'dev-box'
 if (!host) {
-  console.log('skipped: it needs Linux, a Windows machine with an SSH server, or WSL')
+  console.log('skipped: it needs Linux, macOS, a Windows machine with an SSH server, or WSL')
   process.exit(0)
 }
 
@@ -166,8 +167,10 @@ if (distribution) {
   folder = join(there, 'work', "it's an app")
   for (const path of [join(home, '.ssh'), folder, join(there, 'bin'), bin]) mkdirSync(path, { recursive: true })
   writeFileSync(join(home, '.ssh', 'config'), `Host ${host}\n  User me\n`)
+  // The app's own, on a Mac (see far-folder.e2e.mjs).
+  for (const file of ['.bash_profile', '.zprofile']) writeFileSync(join(home, file), `PATH='${bin}':$PATH\n`)
   // Only the startup files there put the agent on the PATH.
-  setThere = (value) => writeFileSync(join(there, '.bashrc'), `PATH=$HOME/bin:$PATH\nexport SET_THERE=${value}\n`)
+  setThere = (value) => { for (const file of ['.bashrc', '.zshrc']) writeFileSync(join(there, file), `PATH=$HOME/bin:$PATH\nexport SET_THERE=${value}\n`) }
   setThere('first')
   writeFileSync(join(there, '.bash_profile'), '. ~/.bashrc\n')
   writeFileSync(join(there, 'bin', 'agy'), `#!/usr/bin/env node\n${agent}`, { mode: 0o755 })
@@ -215,6 +218,18 @@ const read = (name) => {
 const sent = () => read('sent.log').split('\n').filter(Boolean).map((l) => JSON.parse(l))
 const launch = (more = {}) => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...process.env, ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', ...more } })
 const answer = (said) => `Got it: ${said} | ${folder} | ${distribution ? 'linux' : process.platform}`.toLowerCase()
+
+/** Cuts the connection to the session host there, on Linux and macOS: its programs run on this machine. */
+const cut = () => {
+  for (const line of execFileSync('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8' }).split('\n')) {
+    if (!line.includes(`${homeThere}/.oyakata/host/`) || !line.includes('connect.js')) continue
+    try {
+      process.kill(parseInt(line, 10), 'SIGKILL')
+    } catch {
+      // Ended meanwhile.
+    }
+  }
+}
 
 let app = await launch()
 try {
@@ -271,6 +286,18 @@ try {
   await captureWindow(app, join(shotsDir, 'far-acp-chat-side.png')).catch(() => {})
   await side.getByRole('button', { name: 'Close side chat' }).click()
   await box.fill('')
+  // Text selected in a reply is asked about in the same way, by a copy there.
+  await page.locator('.chat-list .md[data-quotable] p').last().click({ clickCount: 3 })
+  const aside = page.locator('.quote-selection', { hasText: 'Ask in side chat' })
+  check('selecting text in a reply offers Ask in side chat', await until(async () => (await aside.count()) === 1), await shown())
+  await aside.click()
+  const asked = side.locator('textarea')
+  check('which opens the side chat with the text quoted', await until(async () => (await asked.inputValue().catch(() => '')).startsWith('> ')), await shown())
+  await asked.press(command('Control+End'))
+  await asked.pressSequentially('and this part?')
+  await asked.press('Enter')
+  check('and it is answered there too', await until(async () => (await side.innerText()).toLowerCase().includes(answer('and this part?').replace('got it:', 'beside it:')), 60_000), await shown())
+  await side.getByRole('button', { name: 'Close side chat' }).click()
 
   const all = read('sent.log')
   // As WSL names it: /mnt/c/...
@@ -292,10 +319,29 @@ try {
   check('in the same session', sent().filter((m) => m.method === 'session/prompt').at(-1)?.params.sessionId === SESSION)
   await idle()
 
-  // As docs/another-machine.md says: a chat has a change of the variables there once the app is opened again.
+  // As docs/another-machine.md says: what starts has a change of the variables there once the machine is connected to again.
   const variables = () => read('variable.log').split('\n').filter(Boolean)
-  const chatsBefore = variables().length
-  setThere?.('second')
+  const restart = page.locator('.pane').getByRole('button', { name: 'Restart', exact: true }).locator('visible=true').first()
+  if (setThere) {
+    const askBeside = async (text) => {
+      const started = variables().length
+      await say(`/btw ${text}`)
+      const beside = page.locator('section.side-question')
+      check(`a side question is answered (${text})`, await until(async () => (await beside.innerText()).toLowerCase().includes(answer(text).replace('got it:', 'beside it:')), 60_000), await shown())
+      await beside.getByRole('button', { name: 'Close side chat' }).click()
+      await box.fill('')
+      return variables().slice(started).at(-1)
+    }
+    setThere('second')
+    const same = await askBeside('before the cut')
+    check('what starts at the same connection has the variables of when it was made', same === 'first', variables().join())
+    cut()
+    check('the connection going shows', await until(() => restart.isVisible(), 60_000), await shown())
+    await restart.click()
+    await until(() => box.isEnabled(), 60_000)
+    const later = await askBeside('after the cut')
+    check('connected to again, what starts has them as they are now', later === 'second', variables().join())
+  }
   const sentBefore = sent().length
   await say('/fork')
   check('/fork copies the conversation there', await until(() => sent().slice(sentBefore).some((m) => m.method === 'session/fork' && m.params.sessionId === SESSION && slashed(m.params.cwd).toLowerCase() === slashed(folder).toLowerCase()), 60_000), read('sent.log').slice(-600))
@@ -319,10 +365,10 @@ try {
     await page.locator('.tab', { hasText: 'Antigravity there' }).first().click()
     return before
   }
-  if (setThere) check('a chat has the variables set there, as they were when the app connected', variables().length > chatsBefore && variables().every((v) => v === 'first'), variables().join())
+  setThere?.('third')
   let before = await openAgain('second')
   check('on the same machine, a folder trusted is not asked about again', await until(() => loads() > before, 120_000) && (await trust().count()) === 0, await shown())
-  if (setThere) check('and with the app opened again, as they are now', await until(() => variables().at(-1) === 'second'), variables().join())
+  if (setThere) check('and with the app opened again, as they are now', await until(() => variables().at(-1) === 'third'), variables().join())
   const word = `${homeThere}/.oyakata/data/${readFileSync(join(userData, 'far-id'), 'utf8').trim()}/machine-word`
   writeThere(word, '00000000-0000-4000-8000-000000000000\n')
   before = await openAgain('third')
@@ -330,6 +376,19 @@ try {
   await captureWindow(app, join(shotsDir, 'far-acp-chat-trust.png')).catch(() => {})
   await trust().click()
   check('and a yes starts it', await until(() => loads() > before, 120_000), await shown())
+
+  if (setThere) {
+    // The same once the connection is made again while the app runs.
+    writeThere(word, '00000000-0000-4000-8000-000000000002\n')
+    before = loads()
+    cut()
+    const restartNow = page.locator('.pane').getByRole('button', { name: 'Restart', exact: true }).locator('visible=true').first()
+    check('the connection going shows again', await until(() => restartNow.isVisible(), 60_000), `${loads()} ${await shown()}`)
+    await restartNow.click()
+    check('connected to again, another by the same name is asked about too', (await until(async () => (await trust().count()) === 1, 60_000)) && loads() === before, await shown())
+    await trust().click()
+    check('and a yes starts it there', await until(() => loads() > before, 120_000), await shown())
+  }
 
   // A terminal that is the first to reach another machine waits for its word too. Its agent is one whose folder the app asks about.
   check('the app closes by itself', await closeApp(app, 'fourth'))
@@ -343,7 +402,7 @@ try {
   app = await launch(asks)
   page = await app.firstWindow({ timeout: 40_000 })
   // Its agent is not installed there: that its command ran is seen by what the shell there says of it.
-  const ran = async () => /goose(?: ?:|' not found)/.test(await shown())
+  const ran = async () => /goose(?: ?:|' not found)|not found: goose/.test(await shown())
   check('a terminal is asked about too on another machine, before its command runs there', (await until(async () => (await trust().count()) === 1, 120_000)) && !(await ran()), await shown())
   await trust().click()
   check('and a yes runs it', await until(ran, 120_000), await shown())

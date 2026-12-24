@@ -10,10 +10,11 @@
 # `expect=fail` is for a run that breaks something on purpose, to see that the checks notice. The run is
 # green when a check says `FAIL` about itself and the run ends in failure, and red when they all pass.
 # A run that ends some other way stays red, as it showed nothing about the checks: the build, a name that
-# is not a check, the machine, and a check that crashed, hung or left a console window or an uncaught
-# error behind (the lines run-all.mjs and appEnd.mjs add). Name only the checks that are broken, one to
-# twelve of them: each gets a group of its own and is judged alone, so a check named by mistake that
-# passes turns the run red. It needs `checks`, and does not run Linux.
+# is not a check, the machine, a check that was skipped, and one that crashed, hung or left a console
+# window or an uncaught error behind (see apps/desktop/e2e/expect-fail.mjs). Name only the checks that
+# are broken, one to twelve of them: each is judged alone, so a check named by mistake that passes turns
+# the run red. It needs `checks`, and does not run Linux. With `-f wsl=true` or `-f ssh=true` (one of
+# them), the named checks run in WSL or over SSH, and only there.
 #
 # The smallest set (the app starting, one round of a chat with a stand-in agent, one terminal), and the
 # session host on another machine and a folder picked there (far-host, far-folder, far-acp-chat, far-removed-sessions, far-session-new, far-archived-worktrees, move-to-machine and mobile-far-folder, which need Linux), also run on GitHub's Linux machines,
@@ -29,7 +30,8 @@
 #
 # Sessions in WSL are looked at only when asked for (`-f wsl=true`): a Windows machine sets up Ubuntu
 # in WSL first, which takes some minutes, as an ordinary user, and runs the checks that need it. The same
-# goes for the session host on a Windows machine reached over SSH (`-f ssh=true`, far-windows).
+# goes for the session host on a Windows machine reached over SSH (`-f ssh=true`, far-windows), and for
+# another machine that is a Mac (`-f mac=true`).
 #
 # Each group's summary says what failed, and what was unsteady (failed, and passed when run once
 # more). The pictures the checks take are kept with the run for a week. Both are public.
@@ -55,6 +57,9 @@ on:
         default: ''
       ssh:
         description: 'Also run the check of the session host on a Windows machine over SSH, on one with an SSH server set up (true)'
+        default: ''
+      mac:
+        description: 'Also run the checks of sessions on another machine on a Mac, as that machine (true)'
         default: ''
       expect:
         description: 'fail: each named check is expected to fail (a break made on purpose); green when every one does, red otherwise. Needs 1 to 12 checks'
@@ -119,6 +124,8 @@ jobs:
         env:
           CHECKS: ${{ inputs.checks }}
           EXPECT: ${{ inputs.expect }}
+          WSL: ${{ inputs.wsl }}
+          SSH: ${{ inputs.ssh }}
           HEAD: ${{ steps.pr.outputs.head }}
           MAIN: ${{ steps.pr.outputs.main }}
         run: |
@@ -127,7 +134,8 @@ jobs:
             fail)
               # Counted as groups.mjs splits them: on any white space (a line break, a lone CR).
               count="$(node -e 'console.log((process.env.CHECKS ?? "").split(/\s+/).filter(Boolean).length)')"
-              [ "$count" -ge 1 ] && [ "$count" -le 12 ] || { echo "expect=fail needs one to twelve checks, each in a group of its own"; exit 1; } ;;
+              [ "$count" -ge 1 ] && [ "$count" -le 12 ] || { echo "expect=fail needs one to twelve checks, each in a group of its own"; exit 1; }
+              [ "$WSL$SSH" != truetrue ] || { echo "expect=fail needs one place: wsl or ssh, not both"; exit 1; } ;;
             *) echo "expect is empty or fail"; exit 1 ;;
           esac
           echo "commit=${MAIN:-$(git rev-parse HEAD)}" >> "$GITHUB_OUTPUT"
@@ -137,6 +145,8 @@ jobs:
 
   checks:
     needs: groups
+    # Checks expected to fail in WSL or over SSH run there only: here they would be skipped.
+    if: inputs.expect == '' || (inputs.wsl != 'true' && inputs.ssh != 'true')
     name: group ${{ matrix.group }}
     strategy:
       fail-fast: false
@@ -179,9 +189,7 @@ jobs:
           # The machine runs nothing else: no waiting for a turn (e2e/turn.mjs).
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '6'
-          # A break made on purpose is judged on its one run: a second try could end in another way
-          # and leave the first FAIL to decide.
-          OYAKATA_E2E_AGAIN: ${{ inputs.expect == 'fail' && '0' || '3' }}
+          OYAKATA_E2E_AGAIN: '3'
         run: |
           # These machines name their temporary folder in the short way (C:\Users\RUNNER~1\...), while
           # Git and the system answer with the long one: a check would see two folders where one is.
@@ -191,23 +199,10 @@ jobs:
           TEMP="$(cygpath -w "$(cd "$GITHUB_WORKSPACE/../../temp" && pwd)")"
           export TEMP TMP="$TEMP"
           read -ra names <<< "$CHECKS"
-          if [ "$EXPECT" != fail ]; then
-            node e2e/run-all.mjs "${names[@]}"
-            exit
-          fi
-          # A break made on purpose: green only if the check said FAIL about itself and the run ended in
-          # failure (exit 1). A timeout, a crashed app or page, a console window and an uncaught error
-          # also print FAIL or `Failed:`, but they say nothing about what the check looks for.
-          mkdir -p "$RUNNER_TEMP/expect"
-          log="$RUNNER_TEMP/expect/checks.log"
-          code=0
-          node e2e/run-all.mjs "${names[@]}" 2>&1 | tee "$log" || code=${PIPESTATUS[0]}
-          if [ "$code" = 1 ] && grep -qE '^FAIL' "$log" \
-            && ! grep -qE '^FAIL (.* was still running after |a console window showed|the app had an error nothing caught)|The app crashed|A page of the app crashed' "$log"; then
-            echo "Expected: the checks failed ($CHECKS)" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$EXPECT" = fail ]; then
+            node e2e/expect-fail.mjs "${names[@]}"
           else
-            echo "Expected a check to fail, and it did not (exit $code): $CHECKS" | tee -a "$GITHUB_STEP_SUMMARY"
-            exit 1
+            node e2e/run-all.mjs "${names[@]}"
           fi
       - name: Keep the pictures
         if: always()
@@ -283,7 +278,7 @@ jobs:
   # the default, systemd on), then the checks that start sessions there. Only when asked for.
   wsl:
     needs: groups
-    if: needs.groups.result == 'success' && inputs.expect == '' && inputs.wsl == 'true'
+    if: needs.groups.result == 'success' && inputs.wsl == 'true'
     name: wsl
     runs-on: windows-2025
     timeout-minutes: 40
@@ -333,7 +328,15 @@ jobs:
           OYAKATA_E2E_CHECK_MINUTES: '8'
           OYAKATA_E2E_AGAIN: '2'
           OYAKATA_E2E_WSL: Ubuntu-24.04
-        run: node e2e/run-all.mjs wsl-terminal wsl-chat wsl-codex-chat far-acp-chat wsl-terminal-status wsl-cli wsl-folder move-to-machine wsl-codex-status far-folder far-archived-worktrees
+          CHECKS: ${{ inputs.checks }}
+          EXPECT: ${{ inputs.expect }}
+        run: |
+          if [ "$EXPECT" = fail ]; then
+            read -rd '' -a names <<< "$CHECKS" || true
+            node e2e/expect-fail.mjs "${names[@]}"
+            exit
+          fi
+          node e2e/run-all.mjs wsl-terminal wsl-chat wsl-codex-chat far-acp-chat wsl-terminal-status wsl-cli wsl-folder move-to-machine wsl-codex-status far-folder far-archived-worktrees
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -356,18 +359,21 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - &ssh-checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.groups.outputs.commit }}
           fetch-depth: ${{ needs.groups.outputs.merge && '0' || '1' }}
           persist-credentials: false
-      - name: Merge the pull request into main
+      - &ssh-merge
+        name: Merge the pull request into main
         if: needs.groups.outputs.merge
         shell: bash
         env:
           HEAD: ${{ needs.groups.outputs.merge }}
         run: *merge
-      - name: Set up the SSH server
+      - &ssh-server
+        name: Set up the SSH server
         shell: powershell
         run: |
           $cap = Get-WindowsCapability -Online | Where-Object Name -like 'OpenSSH.Server*'
@@ -385,8 +391,10 @@ jobs:
           Set-Content -Encoding ascii "$HOME\.ssh\config" ((& $one far-admin $env:USERNAME) + (& $one far-person 'Some One'))
           Restart-Service sshd
           foreach ($name in 'far-admin', 'far-person') { & ssh -o BatchMode=yes $name whoami; if ($LASTEXITCODE) { exit $LASTEXITCODE } }
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - &ssh-pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - &ssh-node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -403,6 +411,10 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-chat.e2e.mjs far-admin
+      - name: An agent there ends with its session
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-ends.e2e.mjs far-admin
       - name: A Codex chat there, as an administrator
         if: '!cancelled()'
         working-directory: apps/desktop
@@ -443,6 +455,10 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-chat.e2e.mjs far-person
+      - name: An agent there ends with its session, as an ordinary user
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/ssh-windows-ends.e2e.mjs far-person
       - name: A Codex chat there, as an ordinary user
         if: '!cancelled()'
         working-directory: apps/desktop
@@ -463,16 +479,105 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/far-session-new.e2e.mjs far-person
+      - name: A chat moved there and back
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/move-to-machine.e2e.mjs far-person
       - name: A page served there
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/ssh-ports.e2e.mjs far-person
-      - name: Keep the pictures
+      - &ssh-pictures
+        name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pictures-ssh
           path: .scratch/e2e/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Checks of the job above that are expected to fail (expect=fail), on a machine set up the same way.
+  ssh-expect:
+    needs: groups
+    if: needs.groups.result == 'success' && inputs.expect == 'fail' && inputs.ssh == 'true'
+    name: ssh-expect
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - *ssh-checkout
+      - *ssh-merge
+      - *ssh-server
+      - *ssh-pnpm
+      - *ssh-node
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Run the checks
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          CHECKS: ${{ inputs.checks }}
+        run: |
+          read -rd '' -a names <<< "$CHECKS" || true
+          node e2e/expect-fail.mjs --ssh "${names[@]}"
+      - *ssh-pictures
+
+  # Another machine that is a Mac: this one is both, as in the job for Linux. A Mac's own shell is zsh,
+  # while the one GitHub gives its user is bash. Only when asked for.
+  mac:
+    needs: groups
+    if: needs.groups.result == 'success' && inputs.expect == '' && inputs.mac == 'true'
+    name: mac
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.groups.outputs.commit }}
+          fetch-depth: ${{ needs.groups.outputs.merge && '0' || '1' }}
+          persist-credentials: false
+      - name: Merge the pull request into main
+        if: needs.groups.outputs.merge
+        env:
+          HEAD: ${{ needs.groups.outputs.merge }}
+        run: *merge
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fetch Electron
+        working-directory: apps/desktop
+        run: node -e "require('electron')"
+      - run: pnpm build
+        env:
+          OYAKATA_E2E_TURN: '0'
+      - name: Use the shell a Mac comes with
+        run: |
+          sudo chsh -s /bin/zsh "$USER"
+          echo SHELL=/bin/zsh >> "$GITHUB_ENV"
+      # What is run on the other machine by its own shell. CI has no Mac.
+      - name: Run the unit tests of a terminal there
+        working-directory: apps/desktop
+        run: node --experimental-strip-types --no-warnings --test src/machineSessions.test.ts src/farCliThere.test.ts src/farParts.test.ts
+      - name: Run the checks
+        working-directory: apps/desktop
+        env:
+          OYAKATA_E2E_TURN: '0'
+          OYAKATA_E2E_CHECK_MINUTES: '8'
+          OYAKATA_E2E_OWN_HOME: '1'
+          OYAKATA_E2E_AGAIN: '2'
+        run: node e2e/run-all.mjs far-host far-folder far-acp-chat far-session-new wsl-chat wsl-codex-chat wsl-terminal-status wsl-cli
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pictures-mac
+          path: |
+            .scratch/e2e/
+            .scratch/e2e-first/
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
