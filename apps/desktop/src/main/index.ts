@@ -95,6 +95,7 @@ import {
   appState,
   attentionChanged,
   keepState,
+  noteRanOn,
   noteWorking,
   onWorkStarted,
   savedSettings,
@@ -566,6 +567,7 @@ app.whenReady().then(async () => {
     // Only more is known of the turn that ended: it is not over once more.
     if (before === status.status && status.end) return mobileChanged()
     noteWorking(id, status.status)
+    noteRanOn(id)
     noteStatus(id, before, status.status, undefined, status.end)
     mailStatusChanged(id, status.status, status.turnFailed)
   })

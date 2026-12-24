@@ -56,9 +56,10 @@ import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
-import type { Drawing, Entry } from './terminalTypes'
+import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
+import { waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
@@ -387,6 +388,14 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
+      // It was waiting to be asked to go on as the app went away again (an update, say): it waits on.
+      if ((await window.oyakata.waitsToGoOn(session.id).catch(() => false)) && !messageComes(session.id)) {
+        if (e.stream) goOnInTurn(session, e, 'app')
+        else {
+          goOnSince.set(session.id, Date.now())
+          sendWhenReady(session.id, goOnWords('app'), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id))
+        }
+      }
       return
     }
   }
@@ -415,8 +424,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   // Its turn was cut short when the app went away (or the session host was restarted): ask it to go
   // on once it is ready, and its turn has come (see goOnNow). Set up before it starts, so its first
   // output counts towards being ready.
-  const cut = plan.resumed && !startedToSend.has(session.id) ? await wasInterrupted(session.id) : null
-  if (cut) {
+  const cut = plan.resumed && !messageComes(session.id) ? await wasInterrupted(session.id) : null
+  if (cut && !messageComes(session.id)) {
     goOnSince.set(session.id, Date.now())
     sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id))
   }
@@ -509,12 +518,25 @@ async function withoutUnsaidConversation(session: Session, command: string): Pro
   return none ? unsaid : session
 }
 
+/** Asks a chat to go on once its turn to be asked has come, while it runs. */
+function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
+  goOnSince.set(session.id, Date.now())
+  const timer = setInterval(() => {
+    const now = entries.get(session.id)
+    if (now === e && now.status !== 'exited') {
+      if (!goOnNow(session.id)) return
+      sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
+    }
+    clearInterval(timer)
+  }, GO_ON_LOOK_MS)
+}
+
 /**
  * Starts a chat-only session: Claude Code in its stream mode, its conversation continued or given
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
-  const toSend = startedToSend.has(session.id)
+  const toSend = messageComes(session.id)
   const kept = await withoutUnsaidConversation(session, vendorStart(settingsSource(), session).command)
   if (entries.get(session.id) !== e) return
   // Codex and agents over ACP name their conversation; it is continued once they have.
@@ -550,17 +572,9 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     // Its turn was cut short when the app went away (or the session host was restarted): asked to go
     // on when its turn has come, as a terminal's is.
     const cut = plan.resumed && !toSend ? await wasInterrupted(session.id) : null
-    if (cut) {
+    if (cut && !messageComes(session.id)) {
       e.goingOn = cut
-      goOnSince.set(session.id, Date.now())
-      const timer = setInterval(() => {
-        const now = entries.get(session.id)
-        if (now === e && now.status !== 'exited') {
-          if (!goOnNow(session.id)) return
-          sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
-        }
-        clearInterval(timer)
-      }, GO_ON_LOOK_MS)
+      goOnInTurn(session, e, cut)
     }
     return
   }
@@ -762,6 +776,8 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
 
 /** Sessions being started for a message of the person's: that is what comes next, not a word to go on with a turn cut short. */
 const startedToSend = new Set<string>()
+/** Whether a message is on its way to a session being started or taken up: that is what it goes on with. */
+const messageComes = (id: string): boolean => startedToSend.has(id) || firstMessages.has(id) || waitingFirstMessage(id) !== null
 
 /** Sends a phone's message once the agent it was started for is ready; one that does not go in time is not sent later, and the phone is told. */
 export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[]; source: 'phone' | 'bot' }, onDone?: (sent: boolean) => void, stillWanted?: () => boolean): void {
@@ -815,14 +831,14 @@ let inTurnRunning = false
  * started, their conversations continued: the tabs of the panes when the app opens, so a tab behind
  * another runs as the one in front does. One the session host runs still is left running there:
  * its status comes from the main process, and its terminal is made when it is shown (taken up
- * then). One started meanwhile (shown, say) is passed over. The agents wait for their turns
+ * then), but for one still to be asked to go on. One started meanwhile (shown, say) is passed over. The agents wait for their turns
  * (see startTurnFor); the shells, which start quickly, go ahead of them.
  */
 export function startInTurn(sessions: readonly Session[]): void {
   // Each window comes here as it opens: with no session shown in it, it still hears how they all are.
   wireIpc()
   void (async () => {
-    const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).catch(() => false)))
+    const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).then(async (left) => left && !(await window.oyakata.waitsToGoOn(s.id))).catch(() => false)))
     const next = sessions.filter((_, i) => !runs[i])
     inTurn.unshift(...next.filter((s) => s.vendor === 'shell'))
     inTurn.push(...next.filter((s) => s.vendor !== 'shell'))
