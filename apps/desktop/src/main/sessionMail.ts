@@ -183,8 +183,8 @@ const LOOK_AGAIN_MS = 60_000
 const MACHINE_LOOK_MS = 2000
 /** One that has not said by now is not waited for: what was held is not delivered, and each sender is told so. */
 const MACHINE_WAIT_MS = 60_000
-/** Since when each session's machine is waited for to say who it is. */
-const machineWaits = new Map<string, number>()
+/** Since when each session's machine is waited for to say who it is, and when that was last looked at: not lately, it is a wait of its own. */
+const machineWaits = new Map<string, { since: number; looked: number }>()
 const LONG_HELD_MS = 30 * 60_000
 /** How long to wait before trying again to give one at work a message its input could not take just now (see MailParts.steer's 'later'). */
 const MID_TURN_AGAIN_MS = 10_000
@@ -653,9 +653,11 @@ async function deliver(sessionId: string): Promise<boolean> {
     return deliver(sessionId)
   }
   if (queue.some((m) => p.meantFor?.(sessionId, m.at) === 'unknown')) {
-    const since = machineWaits.get(sessionId) ?? Date.now()
-    machineWaits.set(sessionId, since)
-    if (Date.now() - since < MACHINE_WAIT_MS) later(sessionId, MACHINE_LOOK_MS)
+    const now = Date.now()
+    const wait = machineWaits.get(sessionId)
+    const since = wait && now - wait.looked < 5 * MACHINE_LOOK_MS ? wait.since : now
+    machineWaits.set(sessionId, { since, looked: now })
+    if (now - since < MACHINE_WAIT_MS) later(sessionId, MACHINE_LOOK_MS)
     else lost(sessionId)
     return false
   }

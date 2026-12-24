@@ -79,9 +79,9 @@ async function start(vendor: VendorId, chat: boolean, word: string | Error, runs
 }
 
 // Codex's terminal asks by itself: this one is of an agent whose folder the app asks about. A chat over ACP
-// is not taken up halfway: what runs there is ended, and it starts again.
+// is not taken up halfway: what runs there is ended, and it starts again. Claude Code's chat starts again.
 const CASES: [VendorId, boolean, string[]][] = [
-  ['claude', true, ['taken up']],
+  ['claude', true, ['started']],
   ['codex', true, ['taken up']],
   ['goose', false, ['taken up']],
   ['grok', true, ['taken up', 'ended', 'started']],

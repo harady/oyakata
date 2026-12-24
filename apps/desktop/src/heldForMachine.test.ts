@@ -20,9 +20,9 @@ test('a message held for a session goes in once its machine is known, and never 
   const file = join(dir, 'held.json')
   const at = Date.now() - 1000
   const from = { id: 's_from', title: 'Lead' }
-  writeFileSync(file, JSON.stringify({ messages: [{ to: 's_same', from, text: 'for the same', at, id: 'm1' }, { to: 's_other', from, text: 'for the other', at, id: 'm2' }, { to: 's_silent', from, text: 'for the silent', at, id: 'm3' }] }))
-  const sessions = ['s_from', 's_same', 's_other', 's_silent'].map((id) => ({ id, title: id, vendor: 'grok', cwd: 'ssh://dev/work' }))
-  const status = new Map<string, 'waiting'>()
+  writeFileSync(file, JSON.stringify({ messages: [{ to: 's_same', from, text: 'for the same', at, id: 'm1' }, { to: 's_other', from, text: 'for the other', at, id: 'm2' }, { to: 's_silent', from, text: 'for the silent', at, id: 'm3' }, { to: 's_busy', from: { id: 's_other', title: 'Other' }, text: 'for the busy', at, id: 'm4' }] }))
+  const sessions = ['s_from', 's_same', 's_other', 's_silent', 's_busy'].map((id) => ({ id, title: id, vendor: 'grok', cwd: 'ssh://dev/work' }))
+  const status = new Map<string, 'waiting' | 'working'>()
   const on = new Map<string, 'this' | 'another' | 'unknown'>([['s_same', 'unknown'], ['s_other', 'unknown'], ['s_silent', 'unknown']])
   const typed: string[] = []
   mail.startSessionMail({
@@ -36,6 +36,8 @@ test('a message held for a session goes in once its machine is known, and never 
   await mail.restoreHeldMail()
   const settled = () => new Promise((done) => setImmediate(done))
   for (const id of ['s_from', 's_same', 's_other', 's_silent']) { status.set(id, 'waiting'); mail.mailStatusChanged(id, 'waiting') }
+  status.set('s_busy', 'working')
+  mail.mailStatusChanged('s_busy', 'working')
   await settled()
   assert.equal(typed.length, 0)
   on.set('s_same', 'this').set('s_other', 'another')
@@ -53,6 +55,21 @@ test('a message held for a session goes in once its machine is known, and never 
     await settled()
   }
   assert.ok(!typed.some((what) => what.startsWith('s_silent')))
+  // A later wait for the same session is as long, whatever became of the one before.
+  t.mock.timers.tick(5 * 60_000)
+  await settled()
+  on.set('s_other', 'unknown')
+  const toOther = () => typed.some((what) => /^s_other: .*"s_busy" was not delivered/.test(what))
+  mail.mailSessionStopped('s_busy')
+  for (let s = 0; s < 10; s += 2) {
+    t.mock.timers.tick(2000)
+    await settled()
+  }
+  assert.equal(toOther(), false)
+  on.set('s_other', 'this')
+  t.mock.timers.tick(2000)
+  await settled()
+  assert.ok(toOther(), typed.join('\n'))
 })
 
 test('one cut off on another machine is not asked to go on, and one on the same is once its turn comes', async () => {
