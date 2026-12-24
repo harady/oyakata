@@ -69,7 +69,7 @@ jobs:
           set +e
           node e2e/random-walk.mjs --minutes "$MINUTES" --seed "$seed" --out "$GITHUB_WORKSPACE/.scratch/random-walk" 2>&1 | tee walk.log
           code=${PIPESTATUS[0]}
-          { echo "### Walker $WALKER, seed $seed"; echo '```'; grep -E '^(FAIL|Nothing broke|Seed|Fewest|Try )' walk.log | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### Walker $WALKER, seed $seed"; echo '```'; grep -E '^(FAIL|Nothing broke|Sent |Seed|Fewest|Try )' walk.log | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit "$code"
       - name: Keep the steps
         if: always()

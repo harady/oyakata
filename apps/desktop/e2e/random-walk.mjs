@@ -412,6 +412,9 @@ async function walk({ steps: given, seed, until }) {
   } finally {
     await quit()
   }
+  results.sent = sent.length
+  results.reached = received().filter((m) => sent.some((s) => s.text === m.text)).length
+  results.couldNot = steps.filter((s) => String(s.said ?? '').startsWith('could not')).length
   return results
 }
 
@@ -442,12 +445,16 @@ async function shrink(found) {
   return steps
 }
 
+/** How much a walk did: a walk that sent nothing found nothing either. */
+const did = (r) => `Sent ${r.sent} messages, ${r.reached} reached their agent; ${r.couldNot} of ${r.steps.length} steps could not be done.`
+
 const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${s.said ?? ''}`).join('\n')
 
 if (replayFile) {
   const { steps, seed } = JSON.parse(readFileSync(resolve(replayFile), 'utf8'))
   const result = await walk({ steps, seed: seed ?? SEED })
   console.log(say(result))
+  console.log(did(result))
   console.log(result.problems.length ? `FAIL ${result.problems.join('\nFAIL ')}` : 'Nothing broke.')
   process.exit(result.problems.length ? 1 : 0)
 }
@@ -456,14 +463,24 @@ log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
 let seed = SEED
 let found = null
+const total = { sent: 0, reached: 0, couldNot: 0, steps: [] }
 while (Date.now() < ends && !found) {
   tries++
   const result = await walk({ seed, until: ends })
   log(`Try ${tries} (seed ${seed}): ${result.steps.length} steps, ${result.problems.length ? 'broke' : 'nothing broke'}`)
   writeFileSync(join(out, `steps-${seed}.txt`), say(result))
+  total.sent += result.sent
+  total.reached += result.reached
+  total.couldNot += result.couldNot
+  total.steps.push(...result.steps)
   if (result.problems.length) found = result
   else rmSync(result.userData, { recursive: true, force: true })
   seed = (seed * 48271) % 2147483647
+}
+console.log(did(total))
+if (!found && total.sent === 0) {
+  console.log('FAIL the walk sent no message at all, so it looked at nothing')
+  process.exit(1)
 }
 if (!found) {
   console.log(`Nothing broke in ${tries} tries, ${MINUTES} minutes (seed ${SEED}).`)
