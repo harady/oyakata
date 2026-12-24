@@ -93,7 +93,7 @@ try {
   const toggle = row.getByRole('button', { name: 'Before and after side by side' })
 
   // At the panel's first width the diff is too narrow for two columns, and offers none.
-  check('a narrow diff stays in one column and offers no side by side', (await toggle.count()) === 0 && !(await diff.getAttribute('class')).includes('split'))
+  check('a narrow diff stays in one column and offers no side by side', (await toggle.count()) === 0 && !(await diff.getAttribute('class')).includes('side-by-side'))
 
   // Widened, it offers them.
   await setSize(2400, 1000)
@@ -107,7 +107,7 @@ try {
   check('not turned on by itself', (await toggle.getAttribute('aria-pressed')) === 'false')
   const unifiedNotes = await row.getByRole('button', { name: /^Add a note on line / }).count()
   await toggle.click()
-  check('turned on, the lines show side by side', await until(page, async () => (await diff.getAttribute('class')).includes('split') && (await diff.locator('.diff-pair').count()) > 0))
+  check('turned on, the lines show side by side', await until(page, async () => (await diff.getAttribute('class')).includes('side-by-side') && (await diff.locator('.diff-pair').count()) > 0))
   check('and the choice is kept with the other diff choices', await page.evaluate(() => JSON.parse(localStorage.getItem('oyakata.diffView') ?? '{}').split === true))
 
   // The line removed on the left, the one put in its place on the right, on one row.
@@ -117,8 +117,12 @@ try {
     (await pair.locator('.diff-line').nth(1).innerText()).includes('changed 3') && (await pair.locator('.diff-line.add').count()) === 1)
   const extra = diff.locator('.diff-pair', { hasText: 'changed 5b' })
   check('an added line with nothing removed beside it leaves the left empty', (await extra.locator('.diff-line.none').count()) === 1 && (await extra.locator('.diff-line.add').count()) === 1)
-  const kept = diff.locator('.diff-pair', { hasText: 'line 4' }).filter({ hasNotText: 'changed' })
-  check('a kept line shows on both sides', (await kept.locator('.diff-line.ctx').count()) === 2)
+  // The row of line 4: each side a kept line ending in that text.
+  const keptRow = (text) => diff.evaluate((p, text) => [...p.querySelectorAll('.diff-pair')].some((row) => {
+    const cells = [...row.querySelectorAll(':scope > .diff-line')]
+    return cells.length === 2 && cells.every((c) => c.classList.contains('ctx') && c.textContent.trimEnd().endsWith(text))
+  }), text)
+  check('a kept line shows on both sides', await keptRow('line 4'))
 
   // Notes: each line of the file as changed takes one, once, from the right.
   check('the same lines take a note as in one column, each once', (await row.getByRole('button', { name: /^Add a note on line / }).count()) === unifiedNotes, `${unifiedNotes}`)
@@ -153,8 +157,7 @@ try {
   // Unchanged lines between two parts of the change.
   const reveal = row.getByRole('button', { name: /^Show unchanged lines \(\d+ hidden\)$/ }).first()
   await reveal.click()
-  const revealed = diff.locator('.diff-pair', { hasText: 'line 20' }).filter({ hasNotText: 'line 200' })
-  check('unchanged lines revealed show on both sides', await until(page, async () => (await revealed.locator('.diff-line.ctx').count()) === 2))
+  check('unchanged lines revealed show on both sides', await until(page, () => keptRow('line 20')))
 
   // Hunks: staged from the side by side as from one column.
   await side.getByRole('combobox', { name: 'Show uncommitted changes' }).selectOption('unstaged')
@@ -163,7 +166,7 @@ try {
   const stage = unstagedRow.getByRole('button', { name: /^Stage hunk from line / })
   await stage.first().waitFor({ timeout: 10000 })
   check('a hunk can be staged side by side, its button once on its row',
-    (await unstagedRow.locator('pre.diff.split').count()) === 1 && (await stage.count()) === 2)
+    (await unstagedRow.locator('pre.diff.side-by-side').count()) === 1 && (await stage.count()) === 2)
   await stage.first().click()
   check('staging the first hunk leaves the last out of the index', await until(page, async () => {
     const cached = git('diff', '--cached', '--', 'side.txt')
@@ -192,19 +195,19 @@ try {
   }
   const lines = await bigDiff.locator('.diff-pair').count()
   console.log(`INFO ${await bigDiff.evaluate((p) => p.querySelectorAll('.diff-line.add, .diff-line.del').length)} changed lines in ${lines} rows; drawn in one column in ${median(toOne).toFixed(0)} ms, side by side in ${median(toTwo).toFixed(0)} ms`)
-  check('a long change shows side by side', lines > 0 && (await bigDiff.getAttribute('class')).includes('split'))
+  check('a long change shows side by side', lines > 0 && (await bigDiff.getAttribute('class')).includes('side-by-side'))
   await big.locator('.changes-file-row').click()
 
   // The window made narrow again: the panel narrows with it and the diff goes back to one column.
   await setSize(1100, 900)
   check('a window made narrow puts the diff back in one column, without the toggle', await until(page, async () =>
-    (await toggle.count()) === 0 && !(await diff.getAttribute('class')).includes('split')))
+    (await toggle.count()) === 0 && !(await diff.getAttribute('class')).includes('side-by-side')))
   check('with nothing past the window’s edge', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
   await setSize(2400, 1000)
   check('made wide again, it is side by side as it was left', await until(page, async () =>
-    (await toggle.getAttribute('aria-pressed').catch(() => null)) === 'true' && (await diff.getAttribute('class')).includes('split')))
+    (await toggle.getAttribute('aria-pressed').catch(() => null)) === 'true' && (await diff.getAttribute('class')).includes('side-by-side')))
   await toggle.click()
-  check('turned off, one column again', await until(page, async () => !(await diff.getAttribute('class')).includes('split') && (await diff.locator('.diff-pair').count()) === 0))
+  check('turned off, one column again', await until(page, async () => !(await diff.getAttribute('class')).includes('side-by-side') && (await diff.locator('.diff-pair').count()) === 0))
   check('with the note still under its line', (await diff.locator('.diff-line', { hasText: 'changed 3' }).locator('.diff-note-body').innerText()) === 'Say why this changed')
 } finally {
   await app.close().catch(() => {})

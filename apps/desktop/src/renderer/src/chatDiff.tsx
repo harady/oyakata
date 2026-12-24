@@ -220,7 +220,7 @@ export function DiffView(props: {
       )}
       <pre
         ref={ref}
-        className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''} ${split ? 'split' : ''}`}
+        className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''} ${split ? 'side-by-side' : ''}`}
         tabIndex={0}
         aria-label={t('Changes')}
         onKeyDown={(e) => {
