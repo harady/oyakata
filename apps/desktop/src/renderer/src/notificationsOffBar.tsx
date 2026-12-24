@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
 import { t } from './i18n'
 import { loadItem, saveItem } from './storage'
 
-/** 'seen' once it was on a window in front; 'closed' takes it off the other windows too. */
+/** 'seen' once the person used the window it was on; 'closed' takes it off the other windows too. */
 const KEY = 'oyakata.notificationsOffSaid'
 
 export function NotificationsOffBar() {
@@ -31,10 +31,11 @@ export function NotificationsOffBar() {
   const shown = missed && !done
   useEffect(() => {
     if (!shown) return
+    // A window left in front tells nothing: a refusal mostly comes while the person is away.
     const seen = () => { if (document.hasFocus() && loadItem(KEY) === null) saveItem(KEY, 'seen') }
-    seen()
-    window.addEventListener('focus', seen)
-    return () => window.removeEventListener('focus', seen)
+    const uses = ['pointermove', 'pointerdown', 'keydown'] as const
+    for (const use of uses) window.addEventListener(use, seen, true)
+    return () => { for (const use of uses) window.removeEventListener(use, seen, true) }
   }, [shown])
   if (!shown) return null
   const close = () => {
