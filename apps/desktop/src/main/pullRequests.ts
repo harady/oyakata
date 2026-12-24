@@ -902,6 +902,23 @@ async function readChecksTogether(wanted: readonly { root: string; number: numbe
   return read
 }
 
+export interface TiedPullRequest { root: string; branch: string; number: number }
+
+/** The pull requests people tied to sessions by hand. */
+export const tiedPullRequests = (sessions: readonly Session[]): TiedPullRequest[] =>
+  sessions.flatMap(({ draft, worktree }) => (worktree?.branch && worktree.pullRequest && !draft ? [{ root: worktree.root, branch: worktree.branch, number: worktree.pullRequest }] : []))
+
+/**
+ * Reads a branch's pull request and its checks, unless they were read in the last few seconds. The window
+ * reads them only while it can be seen; a person on their phone is often away from it. `tied`: all of them.
+ */
+export async function readPullRequestAnew(root: string, branch: string, tied: readonly TiedPullRequest[]): Promise<void> {
+  if (Date.now() - (lookedAt.get(root) ?? 0) >= CHECKS_FRESH_MS) await pullRequestsOf([root], tied)
+  else await looking.get(root)
+  const pr = found.get(root)?.[branch]
+  if (pr?.state === 'open' || pr?.state === 'draft') await pullRequestChecks([{ root, number: pr.number }])
+}
+
 /** Whether GitHub was asked about a repository's pull requests and named none of this branch. */
 export const knownWithoutPullRequest = (root: string, branch: string): boolean => found.has(root) && !found.get(root)![branch]
 

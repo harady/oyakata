@@ -184,7 +184,7 @@ export const bots: Readonly<Record<string, string>> = {
   'Next: #{n} {title}': '次は #{n} {title}',
   'Was to come next: #{n} {title}': '次の予定だった #{n} {title} はどうしますか？',
   'This item was canceled.': 'この案件はキャンセルされました。',
-  Later: 'あとで',
+  Later: '後で',
   'Not yet': 'まだ',
   'Merged: {pullRequests}. Is this item done?': 'マージされました：{pullRequests}。この案件を完了にしますか？',
   'The title is longer than {n} characters.': 'タイトルが {n} 文字を超えています。',
@@ -197,6 +197,7 @@ export const bots: Readonly<Record<string, string>> = {
   'Will be linked to item #{n}: {title}': '始めると案件 #{n}「{title}」にリンクします',
   'This session could not be linked to item #{n}.': 'このセッションを案件 #{n} にリンクできませんでした。',
   'Do not link': 'リンクしない',
+  'This item was started or left for later meanwhile. Nothing was started.': 'この案件は、その間に始まったか「後で」になりました。何も始めていません。',
   // An item's log (see ownWords.ts).
   'Comes after #{n}': '#{n} が終わってから、にしました',
   'Comes after no other item': '「これが終わってから」を外しました',

@@ -34,10 +34,9 @@ import { useOwnNotices, withOwnNotices } from './ownNotices'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
-import { HOST_NOT_STARTED } from '../../shared/api'
 import { isPhotoFile } from './mobile/phonePhoto'
 import { onFirstMessage, unsentFirstMessage, waitingFirstMessage } from './firstMessages'
-import { useHostSlow } from './hostSlow'
+import { useHostSlow, wantsHost } from './hostSlow'
 import { currentLanguage, t } from './i18n'
 import { useSteerTimes } from './steers'
 import { useCiResult } from './ciResults'
@@ -223,7 +222,7 @@ export function ChatView(props: {
   // has it.
   const firstWaiting = useSyncExternalStore(onFirstMessage, () => waitingFirstMessage(session.id) !== null)
   // Nothing can be written below then: the message box says why.
-  const noHost = useHostSlow(session.cwd) || chatTerminal().exitError(session.id) === HOST_NOT_STARTED
+  const noHost = useHostSlow(session.cwd) || wantsHost(chatTerminal().exitError(session.id))
   // One that did not go is back in the message box (on a phone), not waiting above it.
   const firstUnsent = useSyncExternalStore(onFirstMessage, () => unsentFirstMessage(session.id))
   useEffect(() => {

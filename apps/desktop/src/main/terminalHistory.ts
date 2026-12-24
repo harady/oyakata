@@ -3,13 +3,14 @@
 // now and then, and as the app quits, never on each piece. A chat with no terminal is not kept.
 
 import { app } from 'electron'
-import { mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { rename, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isPlainSessionId, TERMINAL_MODES_RESET, terminalHistoryRoom, terminalHistoryText, terminalScrollback } from '@oyakata/core'
 import type { TerminalSize } from '../shared/api'
 import { OutputTail } from '../shared/hostProtocol'
 import { savedSettings, sessionById, stateNamingSessions } from './appState'
+import { readWhenFree } from './fileInPlace'
 import { terminalSizes } from './mainContext'
 
 /** How often what changed is written, and what is kept for sessions that are gone removed (ms). */
@@ -74,16 +75,17 @@ export function noteTerminalOutput(sessionId: string, data: string, again: boole
  * screen moved up (so what the new start draws over its screen is not drawn over what was kept).
  * `rows`: how many rows the page's terminal has.
  */
-export function takeTerminalHistory(sessionId: unknown, rows: unknown): TerminalHistory | null {
+export async function takeTerminalHistory(sessionId: unknown, rows: unknown): Promise<TerminalHistory | null> {
   if (!isPlainSessionId(sessionId) || !sessionById(sessionId) || asked.has(sessionId) || kept.has(sessionId)) return null
   asked.add(sessionId)
   let saved: TerminalHistory
   try {
-    saved = JSON.parse(readFileSync(fileOf(sessionId), 'utf8')) as TerminalHistory
+    saved = JSON.parse(await readWhenFree(fileOf(sessionId))) as TerminalHistory
   } catch {
     return null
   }
-  if (typeof saved?.text !== 'string' || !saved.text) return null
+  // Started meanwhile: what it prints now is kept.
+  if (typeof saved?.text !== 'string' || !saved.text || kept.has(sessionId)) return null
   const tail = new OutputTail()
   tail.add(saved.text)
   const size = saved.size && Number.isInteger(saved.size.cols) && Number.isInteger(saved.size.rows) ? { cols: saved.size.cols, rows: saved.size.rows } : undefined

@@ -16,6 +16,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
   // looked up once the first screen is there (see firstScreen.ts), every two minutes and when the
   // window comes back, never while hidden.
   const [pulls, setPulls] = useState<Record<string, Record<string, PullRequest>>>({})
+  const [looked, setLooked] = useState(false)
   const readChecksRef = useRef<(items: { root: string; number: number }[]) => void>(() => {})
   // The pull requests people tied to sessions by hand: sent with every lookup, and a change looks again.
   const links = state ? state.sessions.flatMap((s) => (s.worktree?.branch && s.worktree.pullRequest && !s.draft ? [{ root: s.worktree.root, branch: s.worktree.branch, number: s.worktree.pullRequest }] : [])) : []
@@ -34,6 +35,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
       void window.oyakata.pullRequests(roots, linksRef.current).then((found) => {
         if (!live) return
         setPulls(found)
+        setLooked(true)
         // With them, the checks of the open ones (only those of sessions' branches).
         readChecksRef.current(openPullRequests(stateRef.current?.sessions ?? [], found))
       })
@@ -98,5 +100,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
     }, CHECKS_RUNNING_LOOK_MS)
     return () => clearInterval(timer)
   }, [runningChecks, readChecks])
-  return { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks }
+  /** Whether they were read since this page opened (or there is none to read): before, none found says nothing. */
+  const pullRequestsRead = !!state && (looked || !pullRoots)
+  return { setPulls, pullRequestsRead, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks }
 }

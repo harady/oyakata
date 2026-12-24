@@ -17,13 +17,13 @@ import { parseCodexRolloutLine } from './codexChat.ts'
 import { codexRolloutInfo } from './agentInfo.ts'
 import { defaultTitle, type AppState, type Session, type SessionView, type VendorId } from './index.ts'
 import { accountOfFolder } from './accounts.ts'
+import { takeOutOfArchive } from './archivedWorkbenches.ts'
 import { farConversationHeld } from './farConversations.ts'
 import { newId } from './ids.ts'
 import { cleanName } from './names.ts'
 import { isHere } from './place.ts'
 import { isSessionConversationId, isValidVendorSessionId, planLaunch } from './resume.ts'
 import { vendorsWith } from './vendorAbilities.ts'
-import { unarchiveSession } from './sessionFlags.ts'
 import { newSessionViewFields } from './settings.ts'
 import { isFolderIn, type SessionWorktree } from './worktrees.ts'
 
@@ -586,7 +586,7 @@ export function resumePastConversation(
   if (!isSessionConversationId(c.vendor, c.id) || !c.cwd) return null
   const had = sessionOfConversation(state, c.vendor, c.id)
   if (had) {
-    const back = had.archived ? unarchiveSession(state, had.id) : state
+    const back = had.archived ? takeOutOfArchive(state, [had.id]) : state
     const session = back.sessions.find((s) => s.id === had.id) ?? had
     if (had.archived && view === 'terminal') {
       const { view: _view, chatOnly: _chatOnly, ...terminal } = session

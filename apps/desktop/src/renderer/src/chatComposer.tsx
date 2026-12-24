@@ -37,7 +37,7 @@ import {
   type Session,
   type SessionStatus,
 } from '@oyakata/core'
-import { DRAFT_ATTACHMENT_MAX_BYTES, HOST_NOT_STARTED, type CodexFollowUpEdit, type RefusedFolder } from '../../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type RefusedFolder } from '../../shared/api'
 import * as approvals from './approvals'
 import { ApiKeyNote } from './apiKeyNote'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
@@ -56,7 +56,7 @@ import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chat
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
-import { hostSlowWords, useHostSlow } from './hostSlow'
+import { hostSlowWords, useHostSlow, wantsHost } from './hostSlow'
 import { reconnectingWords, useReconnecting } from './reconnecting'
 import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
@@ -1037,14 +1037,14 @@ export function Composer(props: {
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
-            {t(stoppedError === HOST_NOT_STARTED ? HOST_NOT_STARTED : openElsewhere
+            {t(wantsHost(stoppedError) ? stoppedError : openElsewhere
               ? 'This conversation is open somewhere else, such as in another app or a terminal. Close it there, then click Restart above the chat, or continue in a copy.'
               : status === 'exited' && !chatTerminal().remote
                 ? '{agent} is not running. Click Restart above the chat.'
                 : '{agent} is not running', { agent: label })}
           </span>
           {openElsewhere && props.onContinueInCopy && <button type="button" className="primary" onClick={props.onContinueInCopy}>{t('Continue in a copy')}</button>}
-          {stoppedError && !openElsewhere && stoppedError !== HOST_NOT_STARTED && <pre className="composer-error">{whyNotStarted(stoppedError, t)}</pre>}
+          {stoppedError && !openElsewhere && !wantsHost(stoppedError) && <pre className="composer-error">{whyNotStarted(stoppedError, t)}</pre>}
         </div>
       )}
       {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}

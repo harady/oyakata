@@ -71,6 +71,7 @@ export const terminal: Readonly<Record<string, string>> = {
   '{machine}: another machine answers to this name now, so nothing was started.': '{machine}：この名前で別のコンピューターが応答しているため、何も開始していません。',
   'The session host on {machine} must be replaced first, which ends its {count} sessions: its sessions cannot go on with this version ({versions})': '先に {machine} のセッションホストを入れ替える必要があります。入れ替えると、そこで動いている {count} 件のセッションが終了します。いまのバージョンでは、そのセッションを続けられません（{versions}）',
   'Its session host did not answer': 'セッションホストが応答しませんでした。もう一度お試しください。',
+  "This app's name on other machines could not be read. Try again.": 'ほかのコンピューターで使うこのアプリの名前を読み込めませんでした。もう一度お試しください。',
   'nodejs.org does not answer': 'nodejs.org が応答しません。ネットワークの接続を確認してください。',
   'No answer came': '応答がありません',
   'Could not start: {error}': '起動できませんでした：{error}',
