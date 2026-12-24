@@ -35,6 +35,7 @@ import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './proj
 import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
 import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
+import { endReturnsOf } from './signInReturns'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
 import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIdentity'
@@ -898,6 +899,8 @@ export function createSessionRuntime() {
         if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
+        // Stopped from the app, killSession did this; another by its ID may be in its place, whose commands still wait.
+        if (ptys.get(req.sessionId) === p) endReturnsOf(req.sessionId)
         const error = stripVTControlCharacters(acpFailure ?? printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
         codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
@@ -1068,6 +1071,7 @@ export function killSession(sessionId: string, again = false): void {
   releaseSecrets(sessionId)
   if (!again) releaseScheduleHere(sessionId)
   releaseBrowser(sessionId)
+  endReturnsOf(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId, again)
   forgetSession(sessionId, again)
