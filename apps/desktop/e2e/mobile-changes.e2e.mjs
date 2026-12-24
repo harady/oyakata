@@ -481,7 +481,7 @@ try {
   for (const [title, machine] of [['Over there', 'dev-box'], ['In WSL', 'Ubuntu']]) {
     await phone.goBack().catch(() => {})
     await phone.locator('.phone-session', { hasText: title }).click()
-    check(`a session on ${machine} says that its changes are not shown here`, await until(async () => (await apart.innerText()) === `This session runs on ${machine}. Its changes, files and pull request are not shown here yet. See them on the computer.`), await phone.locator('.phone-chat').innerText())
+    check(`a session on ${machine} says that its changes are not shown here`, await until(async () => (await apart.innerText()) === `This session runs on ${machine}. Its changes, files and pull request are not shown here. See them on the computer.`), await phone.locator('.phone-chat').innerText())
     check('and offers neither them nor its files', (await phone.locator('.phone-changes, .phone-files-line').count()) === 0)
   }
   await shot('mobile-changes-11-elsewhere.png')

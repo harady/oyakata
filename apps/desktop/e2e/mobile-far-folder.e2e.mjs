@@ -157,7 +157,7 @@ try {
   check('in its folder, told its permission mode', startedThere()[0]?.startsWith(`${api} `) && / --permission-mode manual\b/.test(startedThere()[0]), startedThere()[0])
   check('and the phone opens it', await until(async () => (await phone.locator('.phone-new-form').count()) === 0), await phone.locator('body').innerText())
   const apart = phone.locator('.phone-elsewhere')
-  check('with a file changed there, it says that the changes are not shown here', await until(async () => (await apart.innerText()) === 'This session runs on dev-box. Its changes, files and pull request are not shown here yet. See them on the computer.'), await phone.locator('body').innerText())
+  check('with a file changed there, it says that the changes are not shown here', await until(async () => (await apart.innerText()) === 'This session runs on dev-box. Its changes, files and pull request are not shown here. See them on the computer.'), await phone.locator('body').innerText())
   await shot(app, 'started')
   await page.waitForTimeout(2_000)
   check('once', startedThere().length === 1 && saved().sessions.length === 4, JSON.stringify(startedThere()))
