@@ -23,8 +23,9 @@ const queues = new Map<string, Queue>()
 let file: string | null = null
 let saved = ''
 let gone: (pageId: number) => boolean = () => false
-/** Whether the app still has a session; undefined while it does not know its sessions yet. */
-let exists: (sessionId: string) => boolean | undefined = () => undefined
+/** The sessions as the state last listed them, and those removed since. */
+let listed: ReadonlySet<string> = new Set()
+const removed = new Set<string>()
 
 export function parseQueuedMessages(raw: unknown): QueuedMessage[] {
   return (Array.isArray(raw) ? raw : []).flatMap((x: unknown) => {
@@ -39,10 +40,9 @@ export function parseQueuedMessages(raw: unknown): QueuedMessage[] {
 }
 
 /** Reads what the app had as it closed. `pageGone`: whether a page is there no more. */
-export function startQueuedMessages(at: string, pageGone: typeof gone, sessionExists: typeof exists): void {
+export function startQueuedMessages(at: string, pageGone: typeof gone): void {
   file = at
   gone = pageGone
-  exists = sessionExists
   queues.clear()
   const raw = readJsonKeepingUnreadable(at)
   for (const [id, saw] of Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {})) {
@@ -58,8 +58,7 @@ function asSaved(): string {
 }
 
 function save(): void {
-  // Of a session removed since: no page will ask for them.
-  for (const [id, q] of queues) if ((!q.messages.length && !q.left.length) || (!q.messages.length && exists(id) === false)) queues.delete(id)
+  for (const [id, q] of queues) if (!q.messages.length && !q.left.length) queues.delete(id)
   const now = asSaved()
   if (!file || now === saved || isUnread(file)) return
   try {
@@ -72,6 +71,23 @@ function save(): void {
   }
 }
 
+/**
+ * The sessions the state lists now: what was kept for one removed goes with it. One that was never
+ * listed keeps its messages, as the state itself may not have been read.
+ */
+export function queuedSessionsListed(ids: Iterable<string>): void {
+  const now = new Set(ids)
+  let any = false
+  for (const id of listed) {
+    if (now.has(id)) continue
+    removed.add(id)
+    any = queues.delete(id) || any
+  }
+  for (const id of now) removed.delete(id)
+  listed = now
+  if (any) save()
+}
+
 /** Puts what a page that is gone had with what was left before it. */
 function leave(q: Queue): void {
   q.left = [...q.left, ...q.messages]
@@ -81,6 +97,8 @@ function leave(q: Queue): void {
 
 /** The messages a page keeps for a session now, all of them. */
 export function keepQueued(sessionId: string, page: number, messages: readonly QueuedMessage[], pause?: QueuePause): void {
+  // The page still tells of one it was the last to have, as its agent ends.
+  if (removed.has(sessionId)) return
   const q: Queue = queues.get(sessionId) ?? { messages: [], left: [] }
   if (q.page !== undefined && q.page !== page) {
     // Another page has some: that one hands over its own.

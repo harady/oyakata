@@ -767,8 +767,7 @@ app.whenReady().then(async () => {
   })
   onBotRemoved(botWakesRemoved)
   restoreBotWatches(join(app.getPath('userData'), 'bot-watches.json'))
-  startQueuedMessages(join(app.getPath('userData'), 'queued-messages.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed(),
-    (id) => (appState() as AppState | null)?.sessions.some((s) => s.id === id))
+  startQueuedMessages(join(app.getPath('userData'), 'queued-messages.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed())
   onBotRemoved(botWatchesRemoved)
   // The pull requests bots asked to be woken for are looked at while there are any (see pullRequestWatches.ts).
   startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),

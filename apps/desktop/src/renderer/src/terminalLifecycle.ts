@@ -395,12 +395,13 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       // The mark may be long gone from what is drawn again: ask the app, which has kept it.
       if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
-      queueRanOn(session.id)
       // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
       // It was waiting to be asked to go on as the app went away again (an update, say): it waits on.
       const waits = await window.oyakata.waitsToGoOn(session.id).catch(() => null)
+      // Its turn is cut short still: what is queued goes after the one that goes on with it, not before.
+      if (!waits) queueRanOn(session.id)
       if (waits && !messageComes(session.id) && asksToGoOn(session.id)) {
         const cut = waits === 'background' ? 'app-background' : 'app'
         if (e.stream) goOnInTurn(session, e, cut)

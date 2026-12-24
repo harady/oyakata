@@ -1,7 +1,8 @@
 // End-to-end check that messages queued in a chat while its agent works are not lost with the window
 // they were typed in. The app restarted while the session runs on (an update): they go as the turn
 // ends, in order and once. The app closed with its sessions: they are still there, and wait for the
-// person. The window closed to its icon: they go as the turn ends all the same.
+// person; where a turn cut off is asked to go on, they go after that turn, not before or with it. The
+// window closed to its icon: they go as the turn ends all the same.
 //
 //   pnpm build && node e2e/queued-messages-kept.e2e.mjs
 //
@@ -78,17 +79,22 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 })
 `
 
-const makeData = () => {
+const CONVERSATION = '11111111-2222-4333-8444-555555555555'
+const makeData = (goesOn = false) => {
   const data = tempFolder()
   for (const dir of ['work', 'claude-home']) mkdirSync(join(data, dir))
   writeFileSync(join(data, 'stand-in.mjs'), standIn)
+  // A conversation there is to go on with.
+  const records = join(data, 'claude-home', 'projects', 'work')
+  mkdirSync(records, { recursive: true })
+  writeFileSync(join(records, `${CONVERSATION}.jsonl`), JSON.stringify({ type: 'user', uuid: 'u0', sessionId: CONVERSATION, cwd: join(data, 'work'), message: { role: 'user', content: 'Earlier' } }) + '\n')
   writeFileSync(join(data, 'state.json'), JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_chat', vendor: 'claude', title: 'Docs', view: 'chat', chatOnly: true, cwd: join(data, 'work'), createdAt: 1 }],
+    sessions: [{ id: 's_chat', vendor: 'claude', title: 'Docs', view: 'chat', chatOnly: true, cwd: join(data, 'work'), createdAt: 1, vendorSessionId: CONVERSATION }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_chat' } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: `node '${join(data, 'stand-in.mjs')}'` }, continueAfterRestart: false },
+    settings: { commands: { claude: `node '${join(data, 'stand-in.mjs')}'` }, continueAfterRestart: goesOn },
   }))
   return data
 }
@@ -159,15 +165,39 @@ const quit = async ({ proc, browser, page }) => {
   }
 }
 
+const startWith = (data) => async (extra = {}) => {
+  const app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: envOf(data, { OYAKATA_KEEP_SESSIONS: '0', ...extra }) })
+  const page = await app.firstWindow()
+  await page.waitForSelector('.chat', { timeout: 40_000 })
+  return { app, page }
+}
+
+// ---- The app is closed, and the turn it cut off is asked to go on -------------------------------
+{
+  const data = makeData(true)
+  const start = startWith(data)
+  let { app, page } = await start()
+  try {
+    await queueTwo(page, data, 'slow zero')
+  } finally {
+    await closeApp(app)
+  }
+  ;({ app, page } = await start())
+  try {
+    await until(() => received(data).length >= 4, 60_000)
+    await sleep(1500)
+    const [, goOn, ...rest] = received(data)
+    check('the turn cut off is asked to go on first, and what was queued goes after it, once', !!goOn && !['then this', 'and this'].includes(goOn) && rest.join() === 'then this,and this', received(data).join(' | '))
+    check('and nothing waits for the person', (await queued(page)).length === 0 && !(await page.locator('.composer').innerText()).includes(PAUSED))
+  } finally {
+    await closeApp(app)
+  }
+}
+
 // ---- The app is closed, and its sessions with it -----------------------------------------------
 {
   const data = makeData()
-  const start = async (extra = {}) => {
-    const app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: envOf(data, { OYAKATA_KEEP_SESSIONS: '0', ...extra }) })
-    const page = await app.firstWindow()
-    await page.waitForSelector('.chat', { timeout: 40_000 })
-    return { app, page }
-  }
+  const start = startWith(data)
   let { app, page } = await start()
   try {
     await queueTwo(page, data, 'slow two')

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import type { SessionStatus } from '@oyakata/core'
-import { keepQueued, startQueuedMessages, takeQueued } from './main/queuedMessages.ts'
+import { keepQueued, queuedSessionsListed, startQueuedMessages, takeQueued } from './main/queuedMessages.ts'
 
 type Page = typeof import('./renderer/src/heldMessages.ts')
 const folder = mkdtempSync(join(tmpdir(), 'oyakata-queued-'))
@@ -15,10 +15,12 @@ const file = join(folder, 'queued-messages.json')
 after(() => rmSync(folder, { recursive: true, force: true }))
 
 const gone = new Set<number>()
-let listed: string[] | undefined
-const startApp = () => startQueuedMessages(file, (id) => gone.has(id), (id) => listed?.includes(id))
+const startApp = () => startQueuedMessages(file, (id) => gone.has(id))
+const saved = () => readFileSync(file, 'utf8')
 /** What the agents were handed, and how each session is now. */
 const sent: string[] = []
+/** What was in the file as each was handed over. */
+const savedAsSent: string[] = []
 const statuses = new Map<string, SessionStatus>()
 let pages = 0
 
@@ -29,7 +31,7 @@ async function openPage(id = ++pages): Promise<Page & { id: number }> {
   const { setChatTerminal } = await import('./renderer/src/chatTerminal.ts')
   setChatTerminal({
     statusOf: (s: string) => statuses.get(s) ?? 'not-started',
-    sendMessage: async (_s: string, text: string) => { sent.push(text); return true },
+    sendMessage: async (_s: string, text: string) => { sent.push(text); savedAsSent.push(saved()); return true },
   } as never)
   page.setQueueKeeper({ keep: (s, messages, pause) => keepQueued(s, id, messages, pause), take: async (ids, anew) => takeQueued(ids, id, anew) })
   return { ...page, id }
@@ -40,8 +42,8 @@ const texts = (page: Page, id = 'a') => page.heldOf(id).map((m) => m.text)
 beforeEach(() => {
   gone.clear()
   statuses.clear()
-  sent.length = 0
-  listed = ['a', 'b']
+  sent.length = savedAsSent.length = 0
+  queuedSessionsListed(['a', 'b'])
   rmSync(file, { force: true })
   startApp()
 })
@@ -66,7 +68,8 @@ test('after the app was closed with its sessions, the messages are there and wai
   page.releaseHeld('a', 'waiting')
   await settled()
   assert.deepEqual(sent, ['first', 'second'])
-  assert.equal(readFileSync(file, 'utf8'), '{}')
+  // Out of the file before they go: an app that dies right after has nothing to send again.
+  assert.deepEqual(savedAsSent, ['{}', '{}'])
 })
 
 test('a session that ran on while the app was closed gets them as its turn ends, or at once when it has', async () => {
@@ -151,19 +154,29 @@ test('the page stays while messages wait for a turn to end, not while they wait 
   assert.equal(page.anyQueueGoing(), false)
 })
 
-test('what is cancelled or of a session removed since is not kept, and a damaged file stops nothing', async () => {
-  const before = await openPage()
-  before.holdMessage('a', 'cancelled', 'claude')
-  before.dropHeld('a', before.heldOf('a')[0]!.id)
-  before.holdMessage('b', 'removed', 'claude')
-  startApp()
-  listed = undefined
+test('nothing said stays in the file once it is cancelled, or its session removed', async () => {
   const page = await openPage()
-  await page.takeLeftQueues([])
-  assert.match(readFileSync(file, 'utf8'), /removed/)
-  listed = ['a']
-  await page.takeLeftQueues(['a'])
-  assert.equal(readFileSync(file, 'utf8'), '{}')
+  page.holdMessage('a', 'cancelled', 'claude')
+  assert.match(saved(), /cancelled/)
+  page.dropHeld('a', page.heldOf('a')[0]!.id)
+  assert.equal(saved(), '{}')
+  page.holdMessage('b', 'removed', 'claude', [{ path: '/copies/plan.png', image: true }])
+  queuedSessionsListed(['a'])
+  assert.equal(saved(), '{}')
+  // Its page tells of it once more as its agent ends.
+  page.noteQueueState('b', 'failed')
+  assert.equal(saved(), '{}')
+  // Put back, it can have messages again.
+  queuedSessionsListed(['a', 'b'])
+  page.holdMessage('b', 'again', 'claude')
+  assert.match(saved(), /again/)
+  // Left by the app before, and its session removed before a window took it.
+  startApp()
+  queuedSessionsListed([])
+  assert.equal(saved(), '{}')
+})
+
+test('a damaged file stops nothing', () => {
   for (const damaged of ['{"a":', '[]', '{"a":7,"b":{"messages":[{"text":"no agent"},null,{"text":" ","vendor":"claude"}]}}']) {
     writeFileSync(file, damaged)
     startApp()
