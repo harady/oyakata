@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mayCheck, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './main/updateState.ts'
+import { downloadsOnMac, mayCheck, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './main/updateState.ts'
 import type { UpdateStatus } from './shared/api.ts'
 
 test('a newer version than the one downloaded replaces it, the one ready offered meanwhile', () => {
@@ -48,4 +48,13 @@ test('a check that came to nothing is tried again soon, then by the hour', () =>
   const minutes = (failures: number, channel: 'stable' | 'latest'): number => nextCheckAfter(failures, channel) / 60_000
   assert.deepEqual([0, 1, 2, 3, 9].map((n) => minutes(n, 'latest')), [60, 10, 30, 60, 60])
   assert.deepEqual([0, 1, 2, 3, 9].map((n) => minutes(n, 'stable')), [240, 10, 30, 60, 60])
+})
+
+test('on a Mac, the version ready is not downloaded again; another one is', () => {
+  const ready: UpdateStatus = { kind: 'ready', version: '0.0.50' }
+  assert.equal(downloadsOnMac(ready, '0.0.50'), false)
+  assert.equal(downloadsOnMac(ready, undefined), false)
+  assert.equal(downloadsOnMac(ready, '0.0.51'), true)
+  // With nothing ready, what is found is downloaded as before.
+  assert.equal(downloadsOnMac({ kind: 'checking' }, '0.0.50'), true)
 })
