@@ -90,6 +90,7 @@
   "far-archived-worktrees": 7,
   "far-folder": 97,
   "far-host": 16,
+  "far-reconnect": 60,
   "far-removed-sessions": 13,
   "far-session-new": 9,
   "far-sign-in": 60,

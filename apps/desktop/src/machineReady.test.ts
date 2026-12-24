@@ -42,7 +42,7 @@ export const tidyFar = async () => {}`,
   './farFolder': none('farFoldersReached', 'setStartFarFolder', 'startFarFolder'),
   './farConversations': 'export const machineName = (m) => `${m.kind}:${m.name}`',
   './mainContext': 'export const movingSessions = new Map()',
-  './machineStart': none('startOn'),
+  './machineStart': none('startOn', 'startQuietlyOn'),
   './sideProgram': none('sideProgramThere'),
 })
 const { machineEnv, machineSaidWho, readyMachine } = await import('./main/machineReady.ts')

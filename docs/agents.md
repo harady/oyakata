@@ -38,9 +38,9 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Kiro | `kiro-cli chat --tui` | Chat (beta) or terminal | [Setup](https://kiro.dev/docs/cli/setup/) · `kiro-cli login` |
 | Auggie | `auggie` | Chat (beta) or terminal | [Install](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli) · `auggie auth login` |
 | Muse Code | `muse` | Chat (beta) or terminal | [Docs](https://dev.meta.ai/docs/muse-code) · sign in with `muse` |
-| Pi | `pi` | Terminal only | [Quickstart](https://pi.dev/docs/latest/quickstart) · `/login` inside Pi |
-| Mistral Vibe | `vibe` | Terminal only | [Install and setup](https://docs.mistral.ai/vibe/code/cli/install-setup) |
-| CodeBuddy Code | `codebuddy` | Terminal only | [Installation](https://www.tencentcloud.com/document/product/1256/77266) · `/login` inside CodeBuddy |
+| Pi | `pi` | Terminal only | [Quickstart](https://docs.earendil.com/pi/latest/quickstart) · `/login` inside Pi |
+| Mistral Vibe | `vibe` | Terminal only | [Install and setup](https://docs.mistral.ai/vibe/code/cli) |
+| CodeBuddy Code | `codebuddy` | Terminal only | [Installation](https://www.tencentcloud.com/document/product/1316/84562) · `/login` inside CodeBuddy |
 | Devin CLI | `devin` | Terminal only | [Docs](https://docs.devin.ai/cli) |
 | Junie CLI | `junie` | Terminal only | [Repository](https://github.com/JetBrains/junie) |
 | Qoder CLI | `qoder` | Terminal only | [Installation](https://docs.qoder.com/cli/installation) |
@@ -60,7 +60,7 @@ Notes:
 - **Kilo Code.** Its chat is in beta. Add a provider from a terminal first (run `kilo auth login`, or `kilo` then `/connect`); a chat runs [`kilo acp`](https://kilo.ai/docs/code-with-ai/platforms/cli-reference), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Kiro.** Its chat is in beta. Sign in from a terminal first (`kiro-cli login`); a chat runs [`kiro-cli acp`](https://kiro.dev/docs/cli/acp/), shows its approval requests and loads the conversation on restart where the installed release can (else it starts a new one). Start a separate terminal session to use interactive commands.
 - **Auggie**: its chat is in beta. Sign in from a terminal first (`auggie auth login`); a chat runs [`auggie --acp`](https://docs.augmentcode.com/cli/acp/agent) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
-- **Droid**: its chat is in beta. Sign in from a terminal first (run `droid`); a chat runs [`droid exec --output-format acp`](https://docs.factory.com/docs/ide-integrations) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
+- **Droid**: its chat is in beta. Sign in from a terminal first (run `droid`); a chat runs [`droid exec --output-format acp`](https://docs.factory.com/ide-integrations) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Qwen Code.** Its chat is in beta. Sign in from a terminal first (run `qwen`, then `/auth`). A chat runs [`qwen --acp`](https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed), shows its approval requests and loads the conversation on restart. Its past conversations do not appear in **History**. Start a separate terminal session to use interactive commands.
 - **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first. Its chat is in beta. Sign in from a terminal first (run `muse`); a chat runs `muse acp` with `MUSE_EXPERIMENTAL_ACP=on` set for the chat only, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.
@@ -75,10 +75,10 @@ Add any command-line agent under **Settings → Agents → Other agents**. It th
 
 1. Open **Settings** (Ctrl+,), choose **Agents**, and open **Other agents** (it is folded; its last line holds the form).
 2. Type a **Name** and the **Command** it starts with (for example `mytool --flag`), then choose **Add your own**. The button stays off until both are filled in.
-3. If it speaks ACP, type the command that starts it as one (for example `mytool acp`) in **Chat command (ACP, beta)** in its row, then press Enter.
-4. Once the program is found, it is on the **New session** page, under **Other agents**.
+3. If it speaks the [Agent Client Protocol](https://agentclientprotocol.com/get-started/introduction) (ACP), type the command that starts it as an ACP agent (for example `mytool acp`) in **Chat command (ACP, beta)** in its row, then press Enter.
+4. Once the program is found, it is in the list of agents on the **New session** page. Until then it is folded away there under **Other agents**, as **Not installed**.
 
-If it speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), also fill in **Chat command (ACP, beta)** in its row: the command line that starts it as an ACP agent, such as `mytool acp`. It can then start as a chat too, marked **Chat in beta** on the New session page. Oyakata knows nothing of such an agent but what it says over the protocol:
+With a chat command, it can start as a chat too, marked **Chat in beta** on the New session page. Oyakata knows nothing of such an agent but what it says over the protocol:
 
 - The models, modes and options it names are offered in the chat, and its slash commands in the `/` list. Nothing else is.
 - It keeps its own approval policy; Oyakata's permission modes are not offered.

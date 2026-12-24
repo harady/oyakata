@@ -6,6 +6,8 @@
 //
 // The scenes:
 //   many    sessions side by side, writing at the same time: a still, and the frames of a film (10 a second)
+//   pair    Claude Code and Codex on one project: one reviewed the change, the other is fixing what it found
+//   benches three workbenches, switched between while every agent goes on, and a question answered: a film, and a still of each
 //   item    a session started from an item: the item, then the New session page with its words
 //   phone   the phone's page: Your turn, and an answer to a comment on a pull request
 //   far     a chat on another machine, and the changes made there. It needs a Windows machine reached over
@@ -22,6 +24,7 @@ import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { BENCHES } from './featureBenches.mjs'
 import { claudeStandIn, codexStandIn, grokStandIn } from './featureStandIns.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
@@ -66,6 +69,13 @@ const WORDS = {
     stockTyped: 'Each item now has a "low" mark, set at 5 by default. When stock falls to it, the shop gets one mail a day with everything that is low, not one for each item.',
     releaseAsk: 'Draft the release notes of 2.3 from the merged changes.',
     releaseTyped: 'Here is the draft.\n\n- **Orders load faster**: the list is read a page at a time\n- **Low stock**: a mail a day with what is running out\n- **Fixed**: the total was wrong after a refund',
+    pairMake: 'Web: show more', pairReview: 'Review: show more',
+    pairAsk: 'Add a "Show more" button to the orders page. It loads the next 50 orders.',
+    pairDone: 'The orders page now has a "Show more" button under the list.\n\n- It loads the next 50 orders and adds them below\n- It is hidden on the last page\n- All 9 tests of the page pass',
+    pairReviewAsk: 'Review the change on the orders page. Look for what a shop would run into.',
+    pairFound: 'The change does what it should, and it is easy to read. I found two things to fix.\n\n1. **Two quick clicks load the same page twice.** Turn the button off while the orders are loading.\n2. **A failed load says nothing.** The button should come back, with a line that says what happened.\n\nThe last page and an empty list are both right. I ran the 9 tests, and they pass.',
+    pairFix: 'Fix both points of the review, and add a test for each.',
+    pairFixing: 'Both are right. The button is now off while the orders load, so a second click does nothing.\n\nNext is the failed load.',
     item: 'Mail the shop when stock is low', itemGoal: 'One mail a day with every item at its low mark or below.\nThe mark can be set for each item.',
     itemsMore: [['Release 2.3', 'Published, with its notes'], ['Faster order list', 'The first page shows within half a second']],
     lead: 'Shop: lead',
@@ -99,6 +109,13 @@ const WORDS = {
     stockTyped: '商品ごとに「残りわずか」の数を決められるようにしました。はじめは 5 個です。そこまで減ると、その日の分をまとめて 1 通のメールで知らせます。',
     releaseAsk: '取り込んだ変更から、2.3 の変更点の下書きを作ってください。',
     releaseTyped: '下書きです。\n\n- **注文の一覧が速くなりました**：1 ページずつ読みます\n- **残りわずかの知らせ**：少なくなった商品を、1 日 1 通のメールで\n- **直したこと**：返金のあとに合計が合わない',
+    pairMake: '画面：もっと見る', pairReview: 'レビュー：もっと見る',
+    pairAsk: '注文の画面に「もっと見る」のボタンを付けてください。押すと次の 50 件を読みます。',
+    pairDone: '注文の一覧の下に「もっと見る」のボタンを付けました。\n\n- 押すと、次の 50 件を下に足します\n- 最後のページでは出しません\n- 画面の試験 9 本が通りました',
+    pairReviewAsk: '注文の画面の変更をレビューしてください。お店の人が困りそうな所を見てください。',
+    pairFound: '頼まれたとおりに動き、読みやすい変更です。直したい所が 2 つあります。\n\n1. **続けて 2 回押すと、同じページを 2 度読みます。** 読んでいる間は、ボタンを押せなくしてください。\n2. **読み込みに失敗しても、何も出ません。** ボタンを戻して、何が起きたかを 1 行で伝えてください。\n\n最後のページと、注文が 1 件も無いときは、正しく動きます。試験 9 本も通りました。',
+    pairFix: 'レビューの 2 点を直して、それぞれ試験を足してください。',
+    pairFixing: 'どちらも指摘のとおりです。読んでいる間はボタンを押せなくしたので、続けて押しても 1 度しか読みません。\n\n次は、読み込みに失敗したときです。',
     item: '在庫が少なくなったら、お店にメールで知らせる', itemGoal: '残りわずかの商品を、1 日 1 通にまとめて送る。\n知らせる数は、商品ごとに決められる。',
     itemsMore: [['2.3 を出す', '変更点を添えて公開する'], ['注文の一覧を速くする', '最初のページが 0.5 秒以内に出る']],
     lead: 'お店：進行',
@@ -150,8 +167,8 @@ const patch = (before, after) => [{ oldStart: 1, oldLines: before.length, newSta
  * The app with one scene's data. `stories` are what its agents say (featureStandIns.mjs); `size` is the
  * window in the page's own points, drawn at `scale` of them.
  */
-/** One for each scene, as the one before may still be held. */
-const PLAIN = ['projects', 'code', 'dev', 'repos', 'src', 'apps', 'sites', 'web']
+/** One for each scene in each language, as the one before may still be held. */
+const PLAIN = ['projects', 'code', 'dev', 'repos', 'src', 'apps', 'sites', 'web', 'work-1', 'work-2', 'work-3', 'work-4', 'mine', 'shop', 'team', 'home']
 let opened = 0
 async function open(lang, { stories = {}, sessions, workbenches, settings = {}, env = {}, size = [1416, 908], scale = 2, sidebar = 270, prepare }) {
   const userData = tempFolder()
@@ -294,6 +311,124 @@ const SCENES = {
       }
       await until('the question at the end', () => scene.paneOf(w.web).locator('.approval').isVisible(), 5000)
       film(frames, join(out, `many-${lang}.mp4`))
+    } finally {
+      await closeApp(scene.app)
+    }
+  },
+
+  async pair(lang, w) {
+    const page = 'src/pages/orders.tsx'
+    const scene = await open(lang, {
+      // Lower than the others, as there is less to read.
+      size: [1416, 780],
+      stories: {
+        s_make: [
+          [{ read: page }, { edit: page, patch: patch(['  <OrderList orders={orders} />'], ['  <OrderList orders={orders} />', '  {next && <button onClick={showMore}>Show more</button>}']) }, { run: 'pnpm test pages/orders', reason: w.webReason, says: '9 passed' }, { say: w.pairDone }],
+          [{ edit: page, patch: patch(['  {next && <button onClick={showMore}>Show more</button>}'], ['  {next && <button disabled={loading} onClick={showMore}>Show more</button>}']) }, { say: w.pairFixing }, { read: 'src/api/orders.ts' }, { hold: true }],
+        ],
+        s_review: [[{ run: 'git diff main', says: '2 files changed' }, { read: page }, { run: 'pnpm test pages/orders', says: '9 passed' }, { say: w.pairFound }]],
+      },
+      prepare: ({ projects }) => void repository(join(projects, 'shop-web'), { 'README.md': '# shop-web\n' }),
+      sessions: (projects) => [
+        { id: 's_make', vendor: 'claude', cwd: join(projects, 'shop-web'), title: w.pairMake },
+        { id: 's_review', vendor: 'codex', cwd: join(projects, 'shop-web'), title: w.pairReview, launch: { model: 'gpt-6.2-sol' } },
+      ],
+      workbenches: [{ id: 'wb_shop', name: w.shop, layout: split('sp', 'row', pane('p_1', 's_make'), pane('p_2', 's_review')) }],
+    })
+    try {
+      const shown = (title, text) => until(text, () => scene.paneOf(title).getByText(text.slice(0, 12)).first().isVisible())
+      await scene.say(w.pairMake, w.pairAsk)
+      await shown(w.pairMake, w.pairDone)
+      await scene.say(w.pairReview, w.pairReviewAsk)
+      await shown(w.pairReview, w.pairFound)
+      await scene.say(w.pairMake, w.pairFix)
+      await shown(w.pairMake, w.pairFixing)
+      await scene.named()
+      await scene.rest()
+      await take(scene.app, picture(lang, 'pair'), { settle: 3000 })
+    } finally {
+      await closeApp(scene.app)
+    }
+  },
+
+  async benches(lang) {
+    const t = inApp(lang)
+    const benches = BENCHES[lang]
+    // What is seen when, in ticks: the first workbench and its question, the other two, and the first once more.
+    const YES = 62
+    const TO = [[80, 1], [136, 2], [192, 0]]
+    const END = 250
+    const over = (text, from, to) => ({ type: text, at: from, rate: [...text].length / (to - from) })
+    const change = (s, at) => ({ edit: s.file, patch: s.vendor === 'codex' ? '-old\n+new' : patch(['old'], ['new']), at })
+    const all = benches.flatMap((b, i) => b.sessions.map((s, k) => ({ ...s, id: `s_${i}_${k}`, bench: i, k })))
+    const now = (s) => {
+      if (s.command) return [{ read: s.file }, over(s.first, 2, 34), { ask: s.command, reason: s.reason, at: 40 }, { run: s.command, says: s.says }, over(s.then, YES + 6, 176), change(s, 180), over(s.last, 186, END + 6), { hold: true }]
+      // Halfway through when its workbench comes into view, and never all at the same word.
+      const change_at = [88, 112, 166][s.bench] + s.k * 5
+      return [{ read: s.file }, over(s.first, 2 + s.bench * 24 + s.k * 6, change_at), change(s, change_at + 3), over(s.then, change_at + 6, [END + 10, 176, 226][s.bench] + s.k * 6), { hold: true }]
+    }
+    const row = (i) => split(`sp_${i}`, 'row', ...[0, 1, 2].map((k) => pane(`p_${i}_${k}`, `s_${i}_${k}`)))
+    const two = (i) => split(`sp_${i}`, 'row', pane(`p_${i}_0`, `s_${i}_0`), split(`sq_${i}`, 'column', pane(`p_${i}_1`, `s_${i}_1`), pane(`p_${i}_2`, `s_${i}_2`)))
+    const scene = await open(lang, {
+      stories: Object.fromEntries(all.map((s) => [s.id, [[{ read: s.file }, change(s), { say: s.answered }], now(s)]])),
+      size: [1568, 882],
+      sidebar: 276,
+      scale: 1920 / 1568,
+      prepare: ({ projects }) => { for (const s of all) repository(join(projects, s.project), { 'README.md': `# ${s.project}\n` }) },
+      sessions: (projects) => all.map((s) => ({ id: s.id, vendor: s.vendor, cwd: join(projects, s.project), title: s.title, ...(s.vendor === 'codex' ? { launch: { model: 'gpt-6.2-sol' } } : {}) })),
+      workbenches: benches.map((b, i) => ({ id: `wb_${i}`, name: b.name, layout: i === 1 ? two(i) : row(i) })),
+    })
+    try {
+      const { page } = scene
+      const nameOf = (i) => page.locator('.sidebar .workbench-list li', { hasText: benches[i].name }).first()
+      for (const [i, bench] of benches.entries()) {
+        await nameOf(i).click()
+        for (const s of bench.sessions) await scene.say(s.title, s.asked)
+        for (const s of bench.sessions) await until(`the answer of ${s.title}`, () => scene.paneOf(s.title).getByText(s.answered.slice(0, 10)).first().isVisible())
+        for (const s of bench.sessions) await scene.say(s.title, s.now)
+        for (const s of bench.sessions) await until(`the words sent to ${s.title}`, () => scene.paneOf(s.title).getByText(s.now.slice(0, 10)).first().isVisible())
+      }
+      await nameOf(0).click()
+      await scene.named()
+      await sleep(3000)
+      await scene.rest()
+      // The app's window has no pointer in its pictures: one drawn over it shows what is pressed.
+      await page.evaluate(() => {
+        const at = document.createElement('div')
+        at.id = 'film-pointer'
+        at.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))'
+        at.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 11.5-7 .9 4 7.2-3 1.6-3.9-7.3L4 21z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+        document.body.append(at)
+      })
+      let from = [820, 560]
+      const pointTo = ([x, y]) => page.evaluate(([x, y]) => { document.getElementById('film-pointer').style.transform = `translate(${x - 4}px, ${y - 2}px)` }, [x, y])
+      await pointTo(from)
+      const middle = async (what) => {
+        const box = await what.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height] })
+        return [box[0] + Math.min(box[2] / 2, 90), box[1] + box[3] / 2]
+      }
+      const presses = [[YES, () => scene.paneOf(benches[0].sessions[0].title).locator('.approval').getByRole('button', { name: t('Yes'), exact: true })], ...TO.map(([at, i]) => [at, () => nameOf(i)])]
+      const MOVE = 12
+      const stills = { 30: 'benches-1', 125: 'benches-2', 180: 'benches-3' }
+      const frames = join(out, `benches-${lang}-frames`)
+      let to = from
+      for (let n = 0; n <= END; n++) {
+        scene.tick(n)
+        const next = presses.find(([at]) => at >= n)
+        if (next && next[0] - n <= MOVE) {
+          if (next[0] - n === MOVE) to = await middle(next[1]())
+          const part = 1 - (next[0] - n) / MOVE
+          const eased = part * part * (3 - 2 * part)
+          await pointTo(from.map((v, i) => v + (to[i] - v) * eased))
+          if (next[0] === n) {
+            await next[1]().click()
+            from = to
+          }
+        }
+        await take(scene.app, join(frames, `${String(n).padStart(4, '0')}.png`), { settle: next?.[0] === n ? 500 : 120 })
+        if (stills[n]) await take(scene.app, picture(lang, stills[n]))
+      }
+      film(frames, join(out, `benches-${lang}.mp4`))
     } finally {
       await closeApp(scene.app)
     }

@@ -37,13 +37,13 @@ import {
   type PastConversationDetails,
   type PastTranscript,
 } from '@oyakata/core'
+import { HISTORY_MAX } from '../shared/api.ts'
 import { searchBodies, searchFiles } from './historySearch.ts'
 import type { FileHandle } from 'node:fs/promises'
 import type { HistoryRequest, HistoryResponse, PastConversationList, PastFind, PastFound } from './history'
 import { claudeHome, claudeHomes, codexHome, codexHomes, grokHome, setAccountHomes, type AccountHomes } from './vendorHome.ts'
 
 const DEFAULT_LIMIT = 32
-const HISTORY_MAX = 5000
 // Parsed files kept: as many as a list may have. With fewer, a longer list read from its start pushes
 // out each one just before it is asked for again, and every "Show more" reads all the files anew.
 const CACHE_MAX = HISTORY_MAX

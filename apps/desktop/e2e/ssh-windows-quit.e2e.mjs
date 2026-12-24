@@ -115,6 +115,8 @@ try {
   const leftHost = hostPid(apps.one)
 
   // The connection is cut, with nothing said, and the app quits: it does not wait on that machine.
+  // Nor does it reach it again meanwhile, as it would by itself: it finds no program to do so.
+  await one.app.evaluate((_, nowhere) => void Object.assign(process.env, { PATH: nowhere, SystemRoot: nowhere }), tempFolder())
   const connects = execFileSync('powershell', ['-NoProfile', '-Command', `Get-CimInstance Win32_Process -Filter "Name = 'ssh.exe'" | Where-Object { $_.CommandLine -like '*connect.js*${apps.one.id}*' } | ForEach-Object { $_.ProcessId }`], { encoding: 'utf8', windowsHide: true }).split(/\s+/).filter(Boolean).map(Number)
   check('its connection there is found', connects.length > 0)
   for (const pid of connects) process.kill(pid)

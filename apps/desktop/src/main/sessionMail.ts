@@ -1145,6 +1145,11 @@ export function mailSessionStopped(sessionId: string, again = false): void {
   if (!typing.has(sessionId)) compactionLost(sessionId)
 }
 
+/** A session cut off from its machine runs here again: what it was at goes on, so the end of that turn is one. */
+export function mailTakenUp(sessionId: string, was: SessionStatus): void {
+  lastStatus.set(sessionId, was)
+}
+
 /** A session stopped only to start again did not start after all: it counts as stopped. */
 export function mailNotStartedAgain(sessionId: string): void {
   if (startsAgain.has(sessionId)) mailSessionStopped(sessionId)

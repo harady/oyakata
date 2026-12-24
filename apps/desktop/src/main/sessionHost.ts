@@ -32,7 +32,7 @@ import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { whyReplaced } from '../shared/hostRenewal'
 import { openMachineHost, type Replacing } from './machineHost'
-import type { Machine } from './machineStart'
+import type { Machine, startOn } from './machineStart'
 import { holdOpen } from './wslHold'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
@@ -592,6 +592,7 @@ class HostConnection {
     // Left to run on (see leave), its terminals have not ended: ending them here would clear away
     // what their running agents still use (their settings files, say). Those of another machine may
     // run on there too: only the connection went, and they are told so.
+    if (this.machine && !this.left && !machinesLeft) machineLost?.(this.machine, this.sessions())
     if (!this.left) for (const terminal of this.running.values()) terminal.end(-1, this.machine ? MACHINE_CONNECTION_LOST : undefined)
     this.running.clear()
     const untaken = [...this.found.keys()]
@@ -883,6 +884,13 @@ function connectionOn(socket: Socket, hello: Extract<FromHost, { t: 'hello' }>):
 const machineHosts = new Map<string, HostConnection>()
 /** How long a host reached as the app quits has to end, when asked to stop. */
 const LATE_HOST_STOP_MS = 3_000
+let machineLost: ((machine: string, sessions: readonly string[]) => void) | null = null
+
+/** Told when the connection to another machine's host goes by itself, before its sessions are said to have ended. */
+export function onMachineLost(listener: (machine: string, sessions: readonly string[]) => void): void {
+  machineLost = listener
+}
+
 /** Set as the app quits: its hosts there were asked to stop, or are left running for an update. */
 let machinesLeft: 'stop' | 'stay' | null = null
 /** Those being reached: one at a time for each machine, however many ask. */
@@ -892,10 +900,13 @@ interface MachineOwn {
   fingerprint: string
   replace?: boolean
   taken(terminals: HostTerminal[]): HostTerminal[]
+  /** How its connect is started, and how long it has to answer, when not as usual (see reachQuietly). */
+  start?: typeof startOn
+  ms?: number
 }
 
 /** Whether another machine's host was reached; or why not, and, when its sessions would end, why and how many. */
-export type MachineReached = { ok: true } | { ok: false; error: string; replacing?: Replacing }
+export type MachineReached = { ok: true } | { ok: false; error: string; said?: string; replacing?: Replacing }
 
 /**
  * The session host on another machine, reached through its connect (`command`, started there; see
@@ -918,8 +929,8 @@ export function connectToMachine(machine: Machine, command: readonly string[], o
 }
 
 async function reachMachine(key: string, machine: Machine, command: readonly string[], own: MachineOwn): Promise<MachineReached> {
-  const opened = await openMachineHost(machine, command, own)
-  if ('error' in opened) return { ok: false, error: opened.error, ...(opened.replacing ? { replacing: opened.replacing } : {}) }
+  const opened = await openMachineHost(machine, command, own, own.start, own.ms)
+  if ('error' in opened) return { ok: false, error: opened.error, ...(opened.said ? { said: opened.said } : {}), ...(opened.replacing ? { replacing: opened.replacing } : {}) }
   const { stream, hello, run } = opened
   // Reached as the app quits: it is not used. Asked to stop, it stops as the others did; left for
   // an update, it runs on with what it ran.
@@ -1237,6 +1248,9 @@ export function runsOnMachine(machine: Machine, id: string): boolean {
   const c = machineHosts.get(`${machine.kind}:${machine.name}`)
   return !!c && !c.closed && c.found.has(id)
 }
+
+/** Whether the agent of a terminal the host on `machine` runs, not taken up yet, has ended, its shell left open. */
+export const agentEndedOnMachine = (machine: Machine, id: string): boolean => machineHosts.get(`${machine.kind}:${machine.name}`)?.found.get(id)?.agentEnded === true
 
 /**
  * Starts a terminal, or a process spoken to in JSON lines (`pipe`), in the session host of another
