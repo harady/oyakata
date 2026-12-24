@@ -34,7 +34,6 @@ function time(of: object, name: string, least: number): void {
 for (const name of ['spawn', 'fork', 'execFile', 'spawnSync', 'execFileSync']) time(childProcess, name, 0)
 for (const name of ['openSync', 'readFileSync', 'writeFileSync', 'appendFileSync', 'renameSync', 'copyFileSync', 'rmSync', 'unlinkSync', 'mkdirSync', 'readdirSync', 'statSync', 'existsSync', 'realpathSync']) time(fs, name, 10)
 
-const ASKED = new Set(['agent:missing', 'agent:check', 'agent:default-permission', 'terminal:trust', 'worktree:of', 'pty:spawn', 'host:adoptable'])
 const handle = ipcMain.handle.bind(ipcMain)
 ipcMain.handle = (channel, listener) =>
   handle(channel, async (event, ...args) => {
@@ -42,7 +41,7 @@ ipcMain.handle = (channel, listener) =>
     try {
       return await listener(event, ...args)
     } finally {
-      if (ASKED.has(channel) || performance.now() - began > 200) note(`${channel} (waited)`, began)
+      note(`${channel} (waited)`, began)
     }
   })
 
