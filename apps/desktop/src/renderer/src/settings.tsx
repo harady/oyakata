@@ -683,7 +683,7 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
       <SettingRow {...settingTarget('browser-links')} name={t('Open web links in')} htmlFor="browser-links"
         note={keysForPlatform(t('To open a link in the other browser, Shift+click it in a chat, or Ctrl+Shift+click it in a terminal.'))}>
         <select id="browser-links" value={settings?.browserLinksInApp ? 'built-in' : 'system'}
-          onChange={(e) => update((s) => updateSettings(s, { browserLinksInApp: e.target.value === 'built-in' }))}>
+          onChange={(e) => { const { value } = e.target; update((s) => updateSettings(s, { browserLinksInApp: value === 'built-in' })) }}>
           <option value="system">{t('System browser')}</option>
           <option value="built-in">{t('Built-in browser')}</option>
         </select>
@@ -700,7 +700,7 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
       </SettingRow>
       <SettingRow {...settingTarget('browser-user-agent')} name={t('Browser user agent')} htmlFor="browser-user-agent">
         <select id="browser-user-agent" value={settings?.cleanBrowserUserAgent ? 'chromium' : 'native'}
-          onChange={(e) => update((s) => updateSettings(s, { cleanBrowserUserAgent: e.target.value === 'chromium' }))}>
+          onChange={(e) => { const { value } = e.target; update((s) => updateSettings(s, { cleanBrowserUserAgent: value === 'chromium' })) }}>
           <option value="native">{t('Native')}</option>
           <option value="chromium">Chromium</option>
         </select>
@@ -708,14 +708,14 @@ function BrowserSettings({ settings, update }: { settings?: AppSettings; update:
       <SettingRow {...settingTarget('browser-zoom')} name={t('Default zoom')} htmlFor="browser-zoom"
         note={t('The zoom pages open at. A page you zoom keeps its own.')}>
         <select id="browser-zoom" value={settings?.browserDefaultZoom ?? 1}
-          onChange={(e) => update((s) => updateSettings(s, { browserDefaultZoom: Number(e.target.value) }))}>
+          onChange={(e) => { const { value } = e.target; update((s) => updateSettings(s, { browserDefaultZoom: Number(value) })) }}>
           {BROWSER_ZOOM_STEPS.map(zoom => <option key={zoom} value={zoom}>{t('{percent}%', { percent: Math.round(zoom * 100) })}</option>)}
         </select>
       </SettingRow>
       <SettingRow {...settingTarget('browser-memory')} name={t('Memory Saver')} htmlFor="browser-memory"
         note={t('Free memory from inactive tabs after this much time. Pages reload when you return. Tabs with edits or playing media stay loaded.')}>
         <select id="browser-memory" value={settings?.browserIdleHours ?? DEFAULT_BROWSER_IDLE_HOURS}
-          onChange={(e) => update((s) => updateSettings(s, { browserIdleHours: Number(e.target.value) }))}>
+          onChange={(e) => { const { value } = e.target; update((s) => updateSettings(s, { browserIdleHours: Number(value) })) }}>
           {BROWSER_IDLE_HOURS.map(hours => <option key={hours} value={hours}>
             {hours === 0 ? t('Off') : hours === 1 ? t('1 hour') : t('{hours} hours', { hours })}
           </option>)}
@@ -760,7 +760,7 @@ function BrowserProfiles({ settings, update }: { settings?: AppSettings; update:
       ))}
       {profiles.length > 0 && (
         <SettingRow name={t('Profile for new tabs')} htmlFor="browser-profile">
-          <select id="browser-profile" value={settings?.browserProfile ?? ''} onChange={(e) => update((s) => updateSettings(s, { browserProfile: e.target.value }))}>
+          <select id="browser-profile" value={settings?.browserProfile ?? ''} onChange={(e) => { const { value } = e.target; update((s) => updateSettings(s, { browserProfile: value })) }}>
             <option value="">{t('Default')}</option>
             {profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
@@ -897,7 +897,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
         <select
           id="default-agent"
           value={defaultVendor(props.settings)}
-          onChange={(e) => props.update((s) => updateSettings(s, { defaultVendor: e.target.value as VendorId }))}
+          onChange={(e) => { const { value } = e.target; props.update((s) => updateSettings(s, { defaultVendor: value as VendorId })) }}
         >
           {allVendors().map((v) => (
             <option key={v.id} value={v.id}>
@@ -910,7 +910,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
         <select
           id="default-session-view"
           value={defaultSessionView(props.settings)}
-          onChange={(e) => props.update((s) => updateSettings(s, { defaultSessionView: e.target.value as SessionView }))}
+          onChange={(e) => { const { value } = e.target; props.update((s) => updateSettings(s, { defaultSessionView: value as SessionView })) }}
         >
           <option value="chat">{t('Chat')}</option>
           <option value="terminal">{t('Terminal')}</option>
@@ -1492,7 +1492,7 @@ function AccountRow(props: { vendor: VendorId; account: VendorAccount; settings:
 function ShownInList(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
   return (
     <label className="agent-shown">
-      <input type="checkbox" checked={agentShown(props.settings, props.vendor)} onChange={(e) => props.update((s) => setAgentShown(s, props.vendor, e.target.checked))} />
+      <input type="checkbox" checked={agentShown(props.settings, props.vendor)} onChange={(e) => { const { checked } = e.target; props.update((s) => setAgentShown(s, props.vendor, checked)) }} />
       {t('Show on the New session page')}
     </label>
   )
@@ -1922,7 +1922,7 @@ function TerminalLookSettings(props: { settings: AppSettings | undefined; update
           ))}
         </div>
         <label className="check">
-          <input type="checkbox" checked={look.cursorBlink} onChange={(e) => props.update((s) => updateSettings(s, { terminalCursorBlink: e.target.checked }))} />
+          <input type="checkbox" checked={look.cursorBlink} onChange={(e) => { const { checked } = e.target; props.update((s) => updateSettings(s, { terminalCursorBlink: checked })) }} />
           {t('Blink')}
         </label>
         </div>
