@@ -6,6 +6,7 @@ import { notifyTaskApart, notifyTaskUntrusted } from './attention'
 import { farSessionFolder } from './farSessionFolder'
 import { askedForRun } from './farSessionParts'
 import { farTaskAsksAbout } from './folderTrust'
+import { lookAtPullRequestsSoon } from './pullRequestWatching'
 import type { FarTaskParts } from './scheduledTasks'
 
 const WHY = /^oyakata: /
@@ -23,4 +24,5 @@ export const farTaskParts: FarTaskParts = {
   },
   waits: notifyTaskApart,
   stopped: notifyTaskUntrusted,
+  giveNews: lookAtPullRequestsSoon,
 }

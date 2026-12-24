@@ -65,8 +65,8 @@ export interface WatchDeps {
   online?: () => boolean
   /** Reads the pull requests of one repository, all in one round; a number missing from the answer could not be read. */
   read: (root: string, numbers: number[]) => Promise<Map<number, WatchRead>>
-  /** Wakes the bot with the text; false when it cannot be woken now (it is tried again at the next look). */
-  wake: (by: string, text: string) => boolean | Promise<boolean>
+  /** Wakes the bot with the text; false when it cannot be woken now (it is tried again at the next look, unless this is the `last` it is told). */
+  wake: (by: string, text: string, last?: boolean) => boolean | Promise<boolean>
   /** A watch is over (the pull request ended, or the watch did), after what it had to say was sent. */
   ended?: (watch: StoredWatch, why: WatchEnd) => void
   /** Auto-fix, for the watches of sessions: what they ask is put to the session's agent. */
@@ -136,6 +136,7 @@ export class PullRequestWatches {
   private readonly folds = new Map<string, WakeFold>()
   private timer: ReturnType<typeof setInterval> | null = null
   private looking = false
+  private again = false
   private file: string | null = null
 
   private readonly deps: WatchDeps
@@ -257,7 +258,14 @@ export class PullRequestWatches {
     } finally {
       this.looking = false
       this.arm()
+      if (this.again) this.lookSoon()
     }
+  }
+
+  /** Looks now, or once more after the look going on. */
+  lookSoon(): void {
+    this.again = this.looking
+    if (!this.looking && this.list.length) void this.look()
   }
 
   /** One look for a session's Auto-fix: what is to be answered goes to its agent when it waits, and only then is it counted. */
@@ -318,7 +326,7 @@ export class PullRequestWatches {
     if (fold.held.length) w.held = [...fold.held]
     else delete w.held
     if (end) {
-      if (end !== 'ended') await Promise.resolve(this.deps.wake(w.by, watchEndMessage(pr, end))).catch(() => false)
+      if (end !== 'ended') await Promise.resolve(this.deps.wake(w.by, watchEndMessage(pr, end), true)).catch(() => false)
       this.list = this.list.filter((x) => x !== w)
       this.folds.delete(w.id)
       try {

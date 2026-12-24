@@ -12,8 +12,8 @@ let watching: PullRequestWatches | null = null
 /** What a scheduled task does for a pull request it waits for. */
 export interface TaskWatching {
   exists: (taskId: string) => boolean
-  /** Runs the task for the news; false when it cannot run now (it is told again at the next look). */
-  wake: (taskId: string, text: string) => boolean | Promise<boolean>
+  /** Runs the task for the news; false when it cannot run now (it is told again at the next look, unless this is the `last` it is told). */
+  wake: (taskId: string, text: string, last?: boolean) => boolean | Promise<boolean>
   /** The watch is over: the task waits for it no more. */
   ended: (taskId: string) => void
 }
@@ -85,6 +85,9 @@ export function autoFixOn(sessionId: string, root: string, number: number): bool
   return true
 }
 
+/** Looks at the watched pull requests now, or right after the look going on: news held for a task can be told. */
+export const lookAtPullRequestsSoon = (): void => watching?.lookSoon()
+
 /** Auto-fix off for a session; true when it was on. */
 export function autoFixOff(sessionId: string): boolean {
   questions.delete(sessionId)
@@ -102,9 +105,9 @@ export function startPullRequestWatches(file: string, botExists: (botId: string)
     now: Date.now,
     online,
     read: readWatchedPullRequests,
-    wake: (by, text) => {
+    wake: (by, text, last) => {
       const task = taskOfWatcher(by)
-      return task ? tasks.wake(task, text) : tell(by, text)
+      return task ? tasks.wake(task, text, last) : tell(by, text)
     },
     ended: (watch) => {
       const task = taskOfWatcher(watch.by)
