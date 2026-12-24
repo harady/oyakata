@@ -29,7 +29,11 @@ function repository(name: string, files: string[], end = '\n') {
   mkdirSync(join(root, 'docs'), { recursive: true })
   const git = (args: string[], fails = false) => {
     const run = spawnSyncHidden('git', args, { cwd: root, encoding: 'utf8', env: { ...process.env, GIT_EDITOR: 'true' } })
-    if (!fails) assert.equal(run.status, 0, args.join(' ') + String(run.stderr))
+    if (!fails && run.status !== 0) {
+      // A commit that finds nothing staged says so on stdout only.
+      const now = spawnSyncHidden('git', ['status', '--porcelain=v2', '--branch'], { cwd: root, encoding: 'utf8' })
+      assert.fail([`git ${args.join(' ')} ended with ${run.status}`, run.error, run.stdout, run.stderr, 'git status:', now.stdout, now.stderr].filter(Boolean).join('\n'))
+    }
     return String(run.stdout)
   }
   const write = (text: string, only = files) => { for (const file of only) writeFileSync(join(root, file), ['first', text, 'last', ''].join(end)) }
