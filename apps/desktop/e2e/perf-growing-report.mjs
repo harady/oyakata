@@ -1,0 +1,99 @@
+// What a comparison of growing conversations says (see perf-growing.mjs), from the readings of all its
+// computers: `node e2e/perf-growing-report.mjs <folder of their files> <computers>`.
+//
+// The previous version is measured twice, as if it were two. When those two differ by more than
+// chance, so could any others: the comparison says nothing and is made again. How many readings
+// there are is settled beforehand, and a set with one missing or one too many is turned away, so
+// that nobody goes on measuring until the numbers please.
+
+import { readdirSync, readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const ROUNDS = 4
+export const SECONDS = 75
+/** The order in each round: over the four, each stands once in each place and follows each other once. */
+export const ORDERS = [
+  ['previous', 'again', 'fixed', 'candidate'],
+  ['again', 'candidate', 'previous', 'fixed'],
+  ['candidate', 'fixed', 'again', 'previous'],
+  ['fixed', 'previous', 'candidate', 'again'],
+]
+/** Growth in percent that even the low end of the range must exceed to be looked into. */
+export const LOOK_AT = 3
+
+/** Student's t for a range of 95%, from its usual expansion (within 1% from 4 degrees up). */
+function t95(degrees) {
+  const z = 1.95996
+  return z + (z ** 3 + z) / (4 * degrees) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * degrees ** 2) + (3 * z ** 7 + 19 * z ** 5 + 17 * z ** 3 - 15 * z) / (384 * degrees ** 3)
+}
+
+const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length
+
+/** How much more `to` uses than `from` in percent, with its 95% range, from the difference within each round. */
+export function difference(rounds, from, to) {
+  const level = (round, names) => mean(names.map((name) => Math.log(round[name])))
+  const changes = rounds.map((round) => level(round, to) - level(round, from))
+  const middle = mean(changes)
+  const deviation = Math.sqrt(changes.reduce((sum, change) => sum + (change - middle) ** 2, 0) / (changes.length - 1))
+  const reach = (t95(changes.length - 1) * deviation) / Math.sqrt(changes.length)
+  const [change, low, high] = [middle, middle - reach, middle + reach].map((value) => (Math.exp(value) - 1) * 100)
+  return { change, low, high }
+}
+
+/** The rounds of all `computers`, each with a reading above zero of each version; throws when any is missing or too many. */
+export function completeRounds(readings, computers) {
+  const rounds = new Map()
+  for (const { computer, round, name, cpu } of readings) {
+    const key = `${computer}/${round}`
+    const got = rounds.get(key) ?? {}
+    if (name in got) throw new Error(`Computer ${computer} has two readings of "${name}" in round ${round}.`)
+    if (!ORDERS[0].includes(name) || !(cpu > 0)) throw new Error(`Computer ${computer} has a reading that says nothing in round ${round}: ${name} ${cpu}.`)
+    rounds.set(key, { ...got, [name]: cpu })
+  }
+  const whole = [...rounds.values()].filter((round) => Object.keys(round).length === ORDERS[0].length)
+  const wanted = computers * ROUNDS
+  if (rounds.size !== wanted || whole.length !== wanted) throw new Error(`Expected ${wanted} whole rounds, but there are ${whole.length} of ${rounds.size}. Measure all of it again.`)
+  return whole
+}
+
+export function judge(rounds) {
+  const same = difference(rounds, ['previous'], ['again'])
+  const sincePrevious = difference(rounds, ['previous', 'again'], ['candidate'])
+  const sinceFixed = difference(rounds, ['fixed'], ['candidate'])
+  const verdict = same.low > 0 || same.high < 0 ? 'measure-again' : [sincePrevious, sinceFixed].some(({ low }) => low > LOOK_AT) ? 'look' : 'fine'
+  return { same, sincePrevious, sinceFixed, verdict }
+}
+
+const WORDS = {
+  'measure-again': '**Measure again.** The same version measured twice differs by more than chance, so the other lines say nothing. Measure all of it again from the start; do not add to it.',
+  look: `**Stop and look.** Even the low end of a range is above +${LOOK_AT}%.`,
+  fine: `**No growth found.** The low end of neither range is above +${LOOK_AT}%.`,
+}
+
+export function reportLines(rounds, versions) {
+  const { same, sincePrevious, sinceFixed, verdict } = judge(rounds)
+  const signed = (value) => `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
+  const row = (label, { change, low, high }) => `| ${label} | ${signed(change)} | ${signed(low)} to ${signed(high)} |`
+  return [
+    '## CPU while conversations grow',
+    '',
+    WORDS[verdict],
+    '',
+    '| Compared | Change | 95% range |',
+    '| --- | ---: | ---: |',
+    row(`${versions.previous} with itself`, same),
+    row(`${versions.previous} to ${versions.candidate}`, sincePrevious),
+    row(`${versions.fixed} to ${versions.candidate}`, sinceFixed),
+    '',
+    `${rounds.length} rounds of ${SECONDS} seconds for each version.`,
+  ]
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const [folder, computers] = process.argv.slice(2)
+  const files = readdirSync(folder, { recursive: true }).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(join(folder, name), 'utf8')))
+  if (!files.length) throw new Error(`No readings in ${folder}.`)
+  if (new Set(files.map(({ versions }) => JSON.stringify(versions))).size > 1) throw new Error('The computers measured different versions.')
+  console.log(reportLines(completeRounds(files.flatMap(({ readings }) => readings), Number(computers)), files[0].versions).join('\n'))
+}
