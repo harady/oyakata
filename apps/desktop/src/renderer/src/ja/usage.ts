@@ -24,6 +24,8 @@ export const usage: Readonly<Record<string, string>> = {
   'Grok could not be reached.': 'Grok に接続できませんでした。接続を確認して、もう一度お試しください。',
   'Codex did not answer in time.': 'Codex が時間内に応答しませんでした。もう一度お試しください。',
   'Codex stopped before answering.': 'Codex が応答の前に止まりました。もう一度お試しください。',
+  'GitHub Copilot did not answer in time.': 'GitHub Copilot が時間内に応答しませんでした。もう一度お試しください。',
+  'GitHub Copilot stopped before answering.': 'GitHub Copilot が応答の前に止まりました。もう一度お試しください。',
   'Codex sent too much.': 'Codex の応答が大きすぎました。',
   'Sign in from a session, then refresh.': 'セッションからサインインしてから、更新してください。',
   'This sign-in reports no subscription limits (an API key, for example).': 'このサインインでは、サブスクリプションの上限が知らされません（API キーなど）。',

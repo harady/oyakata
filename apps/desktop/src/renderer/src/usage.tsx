@@ -9,6 +9,7 @@ import {
   formatResetIn,
   antigravityBarWindows,
   fullestWindow,
+  isHere,
   keepAwakeMode,
   orderVendorsByUse,
   sameAccountFolder,
@@ -34,6 +35,8 @@ import { loadItem, saveItem } from './storage'
 
 /** How often the bar asks again on its own. */
 const REFRESH_MS = 5 * 60_000
+/** GitHub Copilot is asked only while it is in use here: a session of it on this computer within this long, the month its allowance is of. */
+const IN_USE_MS = 31 * 24 * 60 * 60_000
 
 type Show = 'used' | 'left'
 type UsageDisplay = 'detailed' | 'compact'
@@ -72,6 +75,7 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
   const codex = useAgentCheck('codex', visibleCommand('codex'))
   const grok = useAgentCheck('grok', visibleCommand('grok'))
   const agy = useAgentCheck('antigravity', visibleCommand('antigravity'), undefined, true)
+  const usesCopilot = props.state.sessions.some((s) => s.vendor === 'copilot' && !s.draft && isHere(s.cwd) && Date.now() - (s.lastActiveAt ?? s.createdAt) < IN_USE_MS)
   const checks: Partial<Record<VendorId, typeof claude.check>> = { claude: claude.check, codex: codex.check, grok: grok.check, antigravity: agy.check }
   // A check that gave no answer in time (a busy computer) is run again as the user looks at usage.
   const askAgain = () => {
@@ -83,6 +87,7 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
   for (const vendor of USAGE_VENDORS) {
     const command = visibleCommand(vendor)
     if (!command) continue
+    if (vendor === 'copilot' && !usesCopilot && !needed.has(vendor)) continue
     const installed = checks[vendor]?.installed
     if (installed === false || (!installed && (vendor === 'grok' || vendor === 'antigravity'))) continue
     commands[vendor] = command
@@ -186,7 +191,7 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
   }
 
   // Keep a hidden entry available to turn back on without probing its sign-in.
-  const selectable = USAGE_VENDORS.filter((vendor) => hidden.includes(vendor) || checks[vendor]?.installed === true)
+  const selectable = USAGE_VENDORS.filter((vendor) => hidden.includes(vendor) || checks[vendor]?.installed === true || (vendor === 'copilot' && usesCopilot))
 
   // One entry per visible vendor that is installed (or not known to be missing), then one for each of its other accounts.
   const shown: VendorUsage[] = USAGE_VENDORS.filter((vendor) => !hidden.includes(vendor)).flatMap((vendor) => {
@@ -194,6 +199,8 @@ export function UsageBar(props: { state: AppState; bots: readonly Bot[]; update:
     if (check?.installed === false) return []
     // Grok only once it is known to be here, with a reading.
     if (vendor === 'grok' && (!check?.installed || !readings.some((r) => r.vendor === vendor))) return []
+    // Copilot only while it is in use here, with a reading.
+    if (vendor === 'copilot' && (!usesCopilot || !readings.some((r) => r.vendor === vendor))) return []
     const readingOf = (account?: string) => readings.find((r) => r.vendor === vendor && sameAccountFolder(r.account, account))
     const none = { vendor, state: vendor === 'claude' ? ('waiting' as const) : ('unavailable' as const), windows: [], readAt: now }
     const others = (accounts[vendor] ?? []).map((account): VendorUsage => readingOf(account) ?? { ...none, account })
