@@ -2,7 +2,8 @@
 // such session while the window is open, so a chat shown later has it too.
 
 import { useSyncExternalStore } from 'react'
-import { NO_STREAMING_REPLY, reduceStreamingReply, type StreamingReply } from '@oyakata/core'
+import { cutReply, NO_STREAMING_REPLY, reduceStreamingReply, type StreamingReply } from '@oyakata/core'
+import { keepCutReply } from './cutReplies'
 import { createListeners } from './listeners'
 
 const replies = new Map<string, StreamingReply>()
@@ -47,6 +48,10 @@ function follow(): void {
       return
     }
     const was = replies.get(sessionId) ?? NO_STREAMING_REPLY
+    if (event.kind === 'reply-cut') {
+      const cut = cutReply(was, event)
+      if (cut) keepCutReply(cut)
+    }
     const next = reduceStreamingReply(was, event)
     if (next === was) return
     if (next === NO_STREAMING_REPLY) {

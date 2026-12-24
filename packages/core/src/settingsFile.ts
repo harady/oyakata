@@ -60,6 +60,7 @@ const IN_FILE = {
   sendWithModifierEnter: true,
   compactIdleClaude: true,
   continueLimitedChats: true,
+  continueAfterRestart: true,
   claudePromptSuggestions: true,
   agentStatusHooks: true,
   browserLinksInApp: true,

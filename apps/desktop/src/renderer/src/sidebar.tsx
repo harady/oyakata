@@ -57,7 +57,9 @@ import {
   setSessionsParent,
   parentsInList,
   vendorById,
+  addAttention,
   workbenchAttention,
+  type AttentionSummary,
   webTabPage,
   webTabsIn,
   sessionsInLayout,
@@ -98,7 +100,7 @@ import { resetTimeText } from './limitBand'
 import { SubagentDialog } from './subagentDialog'
 import type { RepositoryPullRequest } from './appHooks/usePullRequests'
 import { RowPullRequests } from './rowPullRequests'
-import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, StatusBadge, WindowIcon } from './badges'
+import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, SessionStatusBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
@@ -240,6 +242,12 @@ function SidebarLists(props: {
   const toggleFolded = (key: string) =>
     setFolded((prev) => {
       const next = prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
+      saveSidebarKeys(COLLAPSED_KEY, next)
+      return next
+    })
+  const setAllFolded = (keys: string[], fold: boolean) =>
+    setFolded((prev) => {
+      const next = [...prev.filter((k) => !keys.includes(k)), ...(fold ? keys : [])]
       saveSidebarKeys(COLLAPSED_KEY, next)
       return next
     })
@@ -387,6 +395,7 @@ function SidebarLists(props: {
     saveListView(view)
   }
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
+  const turnEnds = terminals.useTurnEnds()
   const items = useItems()
   const botWakes = useBotWakes()
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
@@ -508,13 +517,10 @@ function SidebarLists(props: {
   /** What waits in a workbench, on the other computers it has in a tab too. */
   const withComputers = (w: Workbench) => webTabsIn(w.layout).reduce((sum, id) => {
     const there = computersWaiting.get(webTabPage(id))
-    return there ? { needsApproval: sum.needsApproval + there.needsApproval, waiting: sum.waiting + there.waiting } : sum
-  }, workbenchAttention(w, statusOf))
+    return there ? addAttention(sum, there) : sum
+  }, workbenchAttention(w, statusOf, (id) => turnEnds.get(id)))
   // What waits in those behind it (also those asleep), said on its row while it is closed.
-  const behindAttention = workbenchOrder.filter(behindWb).reduce((sum, w) => {
-    const a = withComputers(w)
-    return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
-  }, { needsApproval: 0, waiting: 0 })
+  const behindAttention = workbenchOrder.filter(behindWb).reduce<AttentionSummary>((sum, w) => addAttention(sum, withComputers(w)), { needsApproval: 0, waiting: 0 })
   const sleepingOpen = isFolded('open:wb-asleep')
   // Those awake, then, while it is open, those asleep, and last the "Show more" row (null), so its button is under what it shows.
   // A group's heading, with those in it; closed, only the one a window shows stays under it. The heading with
@@ -634,6 +640,8 @@ function SidebarLists(props: {
       ...(count ? [{ button: 'foot' as const, open, count, rest, next: Math.min(rest, MORE_STEP) }] : []),
     ]
   })
+  const projectKeys = listView.groupBy === 'folder' ? groups.filter((g) => g.label !== '').map((g) => g.key) : []
+  const allFolded = projectKeys.every(isFolded)
   const visibleSessionRows = groupRows.flatMap((rows) => rows.flatMap((row) => 'session' in row ? [row.session.id] : []))
   const visibleArchived = isFolded('open:archived') ? archived : []
   for (const s of visibleArchived) visibleSessionRows.push(s.id)
@@ -776,9 +784,11 @@ function SidebarLists(props: {
                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
               }}
             >
-              <AgentMark vendor={s.vendor} size={14} />
-              <span className="s-title">{s.title}</span>
-              <StatusBadge status={statusOf(s.id)} short />
+              <span className="s-line">
+                <AgentMark vendor={s.vendor} size={14} />
+                <span className="s-title">{s.title}</span>
+                <SessionStatusBadge sessionId={s.id} status={statusOf(s.id)} />
+              </span>
             </button>
           </li>
         ))}
@@ -833,9 +843,12 @@ function SidebarLists(props: {
           {!isFolded('section:bots') && !props.bots.length && (
             <div className="bots-empty">
               <button type="button" className="bots-new" onClick={props.onNewBot}><PlusIcon /> {t('New bot')}</button>
+              {/* What a bot is, once an agent has been started: before that it is only more to read. */}
+              {props.state.sessions.some((s) => !s.draft && s.vendor !== 'shell') && <>
               <p>{t('A session that keeps its role and what it learns from one conversation to the next.')}</p>
               <button type="button" className="link-button" onClick={() => props.update((s) => updateSettings(s, { hideBotsSection: true }))}
                 title={t('Turn it back on in Settings, under General.')}>{t('Hide this group')}</button>
+              </>}
             </div>
           )}
           {!isFolded('section:bots') && props.bots.length > 0 && (
@@ -961,10 +974,7 @@ function SidebarLists(props: {
                     />
                   </li>
                 )
-                const attention = w.members.reduce((sum, m) => {
-                  const a = withComputers(m)
-                  return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
-                }, { needsApproval: 0, waiting: 0 })
+                const attention = w.members.reduce<AttentionSummary>((sum, m) => addAttention(sum, withComputers(m)), { needsApproval: 0, waiting: 0 })
                 return (
                   <li key={'group:' + name} className={['wb-group', workbenchDrop === 'group:' + name ? 'project-drop-before' : ''].filter(Boolean).join(' ')}
                     onDragOver={(event) => {
@@ -1078,7 +1088,9 @@ function SidebarLists(props: {
                     defaultValue={w.name}
                     aria-label={t('Workbench name')}
                     onBlur={(e) => {
-                      props.update((s) => renameWorkbench(s, w.id, e.currentTarget.value))
+                      // Read now: when another change waits to be drawn, the function runs once the event is over, with no element.
+                      const name = e.currentTarget.value
+                      props.update((s) => renameWorkbench(s, w.id, name))
                       setEditingWb(null)
                     }}
                     onKeyDown={(e) => {
@@ -1139,7 +1151,7 @@ function SidebarLists(props: {
         <ul className="sessions" aria-label={t('New worktrees')}>
           {worktreeDrafts.map((s) => {
             const attempt = props.worktreeAttempts.get(s.id)!
-            const label = attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
+            const label = attempt.waits ? t('Waiting its turn') : attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
             return (
               <li key={s.id}>
                 <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>
@@ -1166,7 +1178,8 @@ function SidebarLists(props: {
             <span className="section-name">{listView.groupBy === 'folder' ? t('Projects') : t('Sessions')}</span>
           </button>
           <ListViewMenu view={listView} onChange={changeListView} projectChoices={projectChoices}
-            resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined} />
+            resetProjectOrder={projectOrder.length ? () => saveProjectOrder([]) : undefined}
+            allFolded={allFolded} onFoldAll={projectKeys.length ? () => setAllFolded(projectKeys, !allFolded) : undefined} />
           <button className="head-action" title={t('New session')} aria-label={t('New session in a folder')} onClick={open}>
             <PlusIcon />
           </button>
@@ -1394,48 +1407,50 @@ function SidebarLists(props: {
                                 props.onDragEnd()
                               }}
                             >
-                              <AgentMark vendor={s.vendor} size={14} />
-                              <span className="s-title">{s.title}</span>
-                              {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
-                              {props.linkedPullRequestsOf(s).length ? (
-                                <RowPullRequests of={[
-                                  ...(s.worktree?.others?.length
-                                    ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
-                                    : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), onFix: () => props.onFixChecks(s) }] : []))),
-                                  ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
-                                ]} />
-                              ) : s.worktree?.others?.length ? (
-                                <>
-                                  <PullRequestsBadge of={props.pullRequestsOf(s)} />
-                                  {props.pullRequestsOf(s).map((o) => o.pr && <ChecksMark key={o.root} root={o.root} pr={o.pr} checks={props.checksAt(o.root, o.pr.number)} onFix={() => props.onFixChecks(s, o)} />)}
-                                </>
-                              ) : (
-                                <>
-                                  <PullRequestBadge pr={props.pullRequestOf(s)} />
-                                  {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
-                                </>
-                              )}
-                              {s.pinned && <PinIcon />}
-                              {shownInWorkbenches.length > 0 && (
-                                <span className="wb-dots">
-                                  {shownInWorkbenches.map((w) => (
-                                    <span key={w.id} className="wb-dot" data-color={w.color} title={t('Open in {name}', { name: w.name })} />
-                                  ))}
-                                </span>
-                              )}
-                              {/* Only while it is not running: working, or asking for an approval, shows as such. */}
-                              {props.folderGone(s) && (status === 'not-started' || status === 'exited') ? (
-                                <span
-                                  className="status st-gone"
-                                  title={s.worktree ? t('Its worktree {path} is gone', { path: s.worktree.path }) : t('Its folder {path} is not there', { path: s.cwd })}
-                                >
-                                  {s.worktree ? t('Worktree gone') : t('Folder missing')}
-                                </span>
-                              ) : sleepingSessions.has(s.id) && (status === 'not-started' || status === 'exited') ? (
-                                <span className="status st-gone">{t('Sleeping')}</span>
-                              ) : (
-                                <StatusBadge status={status} short />
-                              )}
+                              <span className="s-line">
+                                <AgentMark vendor={s.vendor} size={14} />
+                                <span className="s-title">{s.title}</span>
+                                {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
+                                {props.linkedPullRequestsOf(s).length ? (
+                                  <RowPullRequests of={[
+                                    ...(s.worktree?.others?.length
+                                      ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
+                                      : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
+                                    ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
+                                  ]} />
+                                ) : s.worktree?.others?.length ? (
+                                  <>
+                                    <PullRequestsBadge of={props.pullRequestsOf(s)} />
+                                    {props.pullRequestsOf(s).map((o) => o.pr && <ChecksMark key={o.root} root={o.root} pr={o.pr} checks={props.checksAt(o.root, o.pr.number)} onFix={() => props.onFixChecks(s, o)} />)}
+                                  </>
+                                ) : (
+                                  <>
+                                    <PullRequestBadge pr={props.pullRequestOf(s)} autoFix={props.autoFixOn(s)} />
+                                    {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
+                                  </>
+                                )}
+                                {s.pinned && <PinIcon />}
+                                {shownInWorkbenches.length > 0 && (
+                                  <span className="wb-dots">
+                                    {shownInWorkbenches.map((w) => (
+                                      <span key={w.id} className="wb-dot" data-color={w.color} title={t('Open in {name}', { name: w.name })} />
+                                    ))}
+                                  </span>
+                                )}
+                                {/* Only while it is not running: working, or asking for an approval, shows as such. */}
+                                {props.folderGone(s) && (status === 'not-started' || status === 'exited') ? (
+                                  <span
+                                    className="status st-gone"
+                                    title={s.worktree ? t('Its worktree {path} is gone', { path: s.worktree.path }) : t('Its folder {path} is not there', { path: s.cwd })}
+                                  >
+                                    {s.worktree ? t('Worktree gone') : t('Folder missing')}
+                                  </span>
+                                ) : sleepingSessions.has(s.id) && (status === 'not-started' || status === 'exited') ? (
+                                  <span className="status st-gone">{t('Sleeping')}</span>
+                                ) : (
+                                  <SessionStatusBadge sessionId={s.id} status={status} />
+                                )}
+                              </span>
                               {/* What its agent says it is doing now (oyakata session note), a line under the name. */}
                               {s.note && <span className="s-note">{s.note}</span>}
                             </button>

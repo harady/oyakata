@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import { isCarriedRecord } from '@oyakata/core'
 import { FAR_FILE_MAX_BYTES } from '../shared/api'
 import { conversationFile } from './chatRead'
+import { handOverBytes, handOverLines, readCodexHandOver } from './codexHandOver'
 import { ConversationParts } from './conversationParts'
 import { removeFolderSync } from './removeFolder'
 import { commitsHere, commitsToSend, holdsCommit, lookAtSource, packSource } from './moveSource'
@@ -32,6 +33,8 @@ export interface Packed {
 export interface PackAsked {
   id: string
   conversation: string
+  /** It is Codex's: what comes of it is what Codex here is given (see codexHandOver.ts). */
+  codex?: true
   /** The file it was carried there in, when it was (see Session.carried in core). */
   carried?: string
   /** What the person was shown (see MoveSource): something else now is not sent. */
@@ -101,26 +104,40 @@ export async function sendsOut({ top, commit, tips, at }: SendsAsked): Promise<S
 
 async function outFile(path: string): Promise<OutFile> {
   const { size } = await stat(path)
-  if (size > FAR_FILE_MAX_BYTES) throw new Error('What is to be sent is larger than 100 MB.')
+  if (size > FAR_FILE_MAX_BYTES) throw new Error(TOO_LARGE)
   return { bytes: size, sha256: createHash('sha256').update(await readFile(path)).digest('hex') }
 }
 
+const TOO_LARGE = 'What is to be sent is larger than 100 MB.'
+const NOT_FOUND = 'The conversation was not found there.'
+
+function claudeThere(conversation: string, carried: string | undefined): Buffer {
+  const parts = conversationThere(conversation, carried)
+  if (!parts) throw new Error(NOT_FOUND)
+  try {
+    if (parts.size > FAR_FILE_MAX_BYTES) throw new Error(TOO_LARGE)
+    return parts.read(0, parts.size)
+  } finally {
+    parts.close()
+  }
+}
+
+async function codexThere(conversation: string): Promise<string> {
+  const over = await readCodexHandOver(conversation)
+  if (!over) throw new Error(NOT_FOUND)
+  if (handOverBytes(over) > FAR_FILE_MAX_BYTES) throw new Error(TOO_LARGE)
+  return handOverLines(over)
+}
+
 /** Gets it all ready. Throws when it cannot be, with nothing left of it. */
-export async function packOut(folder: string, { id, conversation, carried, state, known }: PackAsked): Promise<Packed> {
+export async function packOut(folder: string, { id, conversation, codex, carried, state, known }: PackAsked): Promise<Packed> {
   if (!ID.test(id) || folders.has(id)) throw new Error('Not a move.')
   const look = await lookAtSource(folder)
   if (!look.ok || look.source.state !== state) throw new Error('The folder there changed. Look at it again before moving.')
   const at = await mkdtemp(join(tmpdir(), 'oyakata-move-'))
   folders.set(id, at)
   try {
-    const parts = conversationThere(conversation, carried)
-    if (!parts) throw new Error('The conversation was not found there.')
-    try {
-      if (parts.size > FAR_FILE_MAX_BYTES) throw new Error('What is to be sent is larger than 100 MB.')
-      await writeFile(join(at, NAMES.record), parts.read(0, parts.size), { mode: 0o600 })
-    } finally {
-      parts.close()
-    }
+    await writeFile(join(at, NAMES.record), await (codex ? codexThere(conversation) : claudeThere(conversation, carried)), { mode: 0o600 })
     const { file, changes } = await packSource(look.source, known, id, at)
     const [record, bundle] = await Promise.all([outFile(join(at, NAMES.record)), file ? outFile(file) : null])
     return { record, bundle, changes }

@@ -1,6 +1,6 @@
-import { app, type IpcMain, type WebContents } from 'electron'
-import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, folderTrustedHere, isHere, isValidOptionValue, parsePlace, parseState, type Session, vendorCommand, vendorEnv, vendorStart } from '@oyakata/core'
-import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion } from '../../shared/api'
+import { app, type IpcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, folderTrustedHere, isHere, isValidOptionValue, isValidVendorSessionId, parsePlace, parseState, type Session, vendorCommand, vendorEnv, vendorStart } from '@oyakata/core'
+import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion, CodexSideReply, SideExchange } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
@@ -8,9 +8,10 @@ import { appState, savedSettings } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
 import { streamAddDirectory, streamAtRest, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
-import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
-import { askAcpSideQuestion, cancelAcpSideQuestion } from '../acpSideQuestion'
-import { askCodexSideQuestion, cancelCodexSideQuestion } from '../codexSideQuestion'
+import { openClaudeSideCopy } from '../claudeSideQuestion'
+import { openAcpSideCopy } from '../acpSideQuestion'
+import { openCodexSideCopy } from '../codexSideQuestion'
+import { askInSideChat, closeSideChat, type SideCopy } from '../sideChats'
 import { machineSide } from '../machineReady'
 import { sideProgramHere } from '../sideProgram'
 import type { StartPiped } from '../../shared/pipedProgram'
@@ -37,6 +38,26 @@ async function sideOf(session: Session): Promise<{ cwd: string; start: StartPipe
   const all = { ...process.env, ...env }
   if (!(await folderTrusted(settings, session.vendor, session.cwd, all))) return { error: 'untrusted' }
   return { cwd: session.cwd, start: sideProgramHere(command, session.cwd, all) }
+}
+
+/** What the page says was asked and answered in the side chat so far; undefined when it is not that. */
+function cleanExchanges(value: unknown): SideExchange[] | undefined {
+  if (!Array.isArray(value)) return
+  const all = value.slice(-20) as Partial<SideExchange>[]
+  return all.every((e) => typeof e?.question === 'string' && typeof e.answer === 'string') ? all.map((e) => ({ question: e.question!, answer: e.answer! })) : undefined
+}
+
+/** Asks in the session's side chat; a window gone meanwhile ends it. */
+async function askBeside(event: IpcMainInvokeEvent, req: { id: string; sessionId: string; question: string; before: unknown }, of: string, open: () => SideCopy): Promise<CodexSideReply> {
+  const before = cleanExchanges(req.before)
+  if (!before) return { ok: false, error: 'not-ready' }
+  const cancel = () => closeSideChat(req.sessionId, req.id)
+  event.sender.once('destroyed', cancel)
+  try {
+    return await askInSideChat({ id: req.id, sessionId: req.sessionId, question: req.question, of, before }, open)
+  } finally {
+    event.sender.removeListener('destroyed', cancel)
+  }
 }
 
 /** What a person sends, as against what the app sends for others (mail, a schedule, a bot, Auto-fix). */
@@ -118,13 +139,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
         session.vendorSessionId !== req.threadId) return { ok: false, error: 'not-ready' }
     const side = await sideOf(session)
     if ('error' in side) return { ok: false, error: side.error }
-    const cancel = () => cancelCodexSideQuestion(req.sessionId, req.id)
-    event.sender.once('destroyed', cancel)
-    try {
-      return await askCodexSideQuestion(req, { ...side, version: app.getVersion() })
-    } finally {
-      event.sender.removeListener('destroyed', cancel)
-    }
+    if (!isValidVendorSessionId(req.threadId) || !req.model) return { ok: false, error: 'not-ready' }
+    return askBeside(event, req, JSON.stringify([req.threadId, req.model]), () => openCodexSideCopy(req, { ...side, version: app.getVersion() }))
   })
   ipcMain.handle('stream:add-directory', (_e, sessionId: unknown, folder: unknown) =>
     typeof sessionId === 'string' && chatKind(sessionId) === 'stream' && typeof folder === 'string' && isFullPath(folder) ? streamAddDirectory(sessionId, folder) : false)
@@ -148,13 +164,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
         session.vendorSessionId !== req.conversationId || chatKind(session.id) !== 'stream') return { ok: false, error: 'not-ready' }
     const side = await sideOf(session)
     if ('error' in side) return { ok: false, error: side.error }
-    const cancel = () => cancelClaudeSideQuestion(req.sessionId, req.id)
-    event.sender.once('destroyed', cancel)
-    try {
-      return await askClaudeSideQuestion(req, side.start)
-    } finally {
-      event.sender.removeListener('destroyed', cancel)
-    }
+    if (!isValidVendorSessionId(req.conversationId)) return { ok: false, error: 'not-ready' }
+    return askBeside(event, req, JSON.stringify([req.conversationId, req.model]), () => openClaudeSideCopy(req.conversationId, req.model, side.start))
   })
   ipcMain.handle('acp:side-question', async (event, req: AcpSideQuestion) => {
     if (!req || [req.id, req.sessionId, req.conversationId, req.question].some(value => typeof value !== 'string') || !req.id || !req.sessionId) return { ok: false, error: 'not-ready' }
@@ -164,19 +175,12 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     if (!session || !args || session.draft || session.archived || !session.cwd || session.vendorSessionId !== req.conversationId) return { ok: false, error: 'not-ready' }
     const side = await sideOf(session)
     if ('error' in side) return { ok: false, error: side.error }
-    const cancel = () => cancelAcpSideQuestion(req.sessionId, req.id)
-    event.sender.once('destroyed', cancel)
-    try {
-      return await askAcpSideQuestion(req, { ...side, args, version: app.getVersion() })
-    } finally {
-      event.sender.removeListener('destroyed', cancel)
-    }
+    if (!isValidVendorSessionId(req.conversationId)) return { ok: false, error: 'not-ready' }
+    return askBeside(event, req, req.conversationId, () => openAcpSideCopy(req.conversationId, { ...side, args, version: app.getVersion() }))
   })
   ipcMain.on('codex:side-question:cancel', (_event, sessionId: unknown, id: unknown) => {
     if (typeof sessionId !== 'string' || typeof id !== 'string') return
-    cancelCodexSideQuestion(sessionId, id)
-    cancelClaudeSideQuestion(sessionId, id)
-    cancelAcpSideQuestion(sessionId, id)
+    closeSideChat(sessionId, id)
   })
   ipcMain.handle('acp:copy-conversation', async (_e, sessionId: unknown) => {
     const state = parseState(appState())

@@ -6,11 +6,12 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
-import { createServer as createTcp, connect, type AddressInfo } from 'node:net'
+import { connect, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
+import { quietPort } from './quietPort.ts'
 
 loadAsBuilt()
 const { keepPortsTo, portHere } = await import('./main/farPorts.ts')
@@ -23,6 +24,7 @@ const script = join(base, 'ssh.mjs')
 writeFileSync(script, `import { connect, createServer } from 'node:net'
 const [here, there, at, how] = process.argv.slice(2)
 if (how === 'away') { console.error('ssh: connect to host box port 22: Connection refused'); process.exit(255) }
+if (how === 'garbled') console.log(${JSON.stringify(FAR_ANSWER)} + '{"cut')
 if (how === 'clash') console.error('bind [127.0.0.1]:4599: Address already in use\\nchannel_setup_fwd_listener_tcpip: cannot listen to port: 4599\\nCould not request local forwarding.')
 const go = () => {
   console.log('Welcome to box')
@@ -65,10 +67,11 @@ const ssh = (...hows: string[]) => {
   return { on: { find, lead }, asked }
 }
 /** A page served "there", and its port. */
-const page = async (text: string, port = 0, at = '127.0.0.1'): Promise<number> => {
+const page = async (text: string, port?: number, at = '127.0.0.1'): Promise<number> => {
   const server = createServer((_req, res) => res.end(text))
   servers.push(server)
-  await new Promise<void>((done) => server.listen(port, at, done))
+  const listensAt = port ?? (await quietPort())
+  await new Promise<void>((done) => server.listen(listensAt, at, done))
   return (server.address() as AddressInfo).port
 }
 const never = () => assert.fail('not refused')
@@ -108,7 +111,7 @@ test('the page there is read by a port here, one for each port there, made once'
 })
 
 test('it leads to where the server answers, and there again when that one listens at another address', async () => {
-  const there = await page('at ::1', 0, '::1')
+  const there = await page('at ::1', undefined, '::1')
   const { on, asked } = ssh()
   const port = portOf(await portHere(box, there, on, never))
   assert.equal(asked[0]!.at, '::1')
@@ -124,10 +127,7 @@ test('it leads to where the server answers, and there again when that one listen
 })
 
 test('the same number is taken where it is free, and a higher one for those below 1024', async () => {
-  const probe = createTcp()
-  await new Promise<void>((done) => probe.listen(0, '127.0.0.1', done))
-  const free = (probe.address() as AddressInfo).port
-  await new Promise((done) => probe.close(done))
+  const free = await quietPort()
   const { on, asked } = ssh()
   // Of a machine that is not this one: nothing answers at it here.
   const elsewhere = { ...on, find: async () => '127.0.0.1' }
@@ -159,6 +159,14 @@ test('what goes wrong is said, and the next click tries again', async () => {
   const { on: anew, asked } = ssh()
   assert.ok(await until(async () => portOf(await portHere(box, there, anew, never)) > 0 && asked.length === 1))
   assert.equal(await read(portOf(await portHere(box, there, anew, never))), 'back')
+  keepPortsTo()
+})
+
+test('an answer that cannot be read is taken for none', async () => {
+  const there = await page('again')
+  const failed = await portHere(box, there, ssh('garbled').on, never)
+  assert.equal(failed.ok, false)
+  assert.equal(await read(portOf(await portHere(box, there, ssh().on, never))), 'again')
   keepPortsTo()
 })
 

@@ -31,6 +31,8 @@ interface Way {
   /** Whether a server still answers where it leads: started again, one may listen at another address. */
   leads(): Promise<boolean>
   stop(): Promise<unknown>
+  /** Its connection ended, by itself or stopped. */
+  ended: Promise<unknown>
 }
 
 const ways = new Map<string, Promise<Way>>()
@@ -52,7 +54,16 @@ const wanted = (there: number): number => (there < FIRST_FREE_PORT ? there + 800
 /** The helper's next answer; null when it ends, or gives none in time. */
 function answers(command: MachineCommand): (ms: number) => Promise<unknown> {
   let heard: ((value: unknown) => void) | null = null
-  command.output.on('data', eachLine((line) => line.startsWith(FAR_ANSWER) && heard?.(JSON.parse(line.slice(FAR_ANSWER.length)))))
+  command.output.on('data', eachLine((line) => {
+    if (!line.startsWith(FAR_ANSWER)) return
+    let value: unknown = null
+    try {
+      value = JSON.parse(line.slice(FAR_ANSWER.length))
+    } catch {
+      // Cut short, say: taken for no answer.
+    }
+    heard?.(value)
+  }))
   void command.ended.then(() => heard?.(null))
   return (ms) => new Promise((done) => {
     const timer = setTimeout(() => heard?.(null), ms)
@@ -106,6 +117,7 @@ async function make(name: string, there: number, on: PortThere, refused: () => v
             command.stop()
             return command.ended
           },
+          ended: command.ended,
         }
       }
       command.stop()
@@ -135,6 +147,25 @@ export async function portHere(machine: Machine, there: number, on: PortThere, r
     if (ways.get(name) === way) ways.delete(name)
     return { ok: false, message: err instanceof Error ? err.message : String(err) }
   }
+}
+
+/** A port here that leads to one there for one use of its own, which ends it. */
+export type OwnPort = Pick<Way, 'here' | 'stop' | 'ended'>
+
+/** Makes one, beside those of portHere and never one of them; throws what there is to say when it cannot. */
+export async function ownPort(machine: Machine, there: number, on: PortThere, refused: () => void): Promise<OwnPort> {
+  const name = `${wayName(machine, there)} own`
+  try {
+    return await make(name, there, on, refused)
+  } finally {
+    before.delete(name)
+  }
+}
+
+/** Whether a page opened before has the same number here lead to that port. */
+export async function leadsAlready(machine: Machine, there: number): Promise<boolean> {
+  const way = await ways.get(wayName(machine, there))?.catch(() => null)
+  return way?.here === there && (await way.leads())
 }
 
 /** Ends those that lead to machines no session is on any more; all of them with none named. */

@@ -83,6 +83,8 @@ import { GITHUB_REACTIONS, type FixChecksReply, type GithubReferencesReply, type
 const RETRY_AFTER_MS = 10 * 60_000
 const GH_TIMEOUT_MS = 20_000
 const RATE_LIMIT_PAUSE_MS = 60_000
+/** Between the starts of one repository's lookup and the next's: starting a program holds the app for some ms, and there may be dozens. */
+const BETWEEN_LOOKUPS_MS = 10
 let rateLimitedUntil = 0
 
 const found = new Map<string, Record<string, PullRequest>>()
@@ -174,7 +176,12 @@ export async function pullRequestsOf(roots: readonly unknown[], links?: unknown)
     const changed = wanted.filter((r) => tiedSeen.has(r) && tiedSeen.get(r) !== tiedKey(r))
     await Promise.all(changed.map((r) => looking.get(r)))
     changed.forEach((r) => failedAt.delete(r))
-    await Promise.all(wanted.filter((r) => Date.now() - (failedAt.get(r) ?? 0) >= RETRY_AFTER_MS).map(look))
+    const looks: Promise<void>[] = []
+    for (const root of wanted.filter((r) => Date.now() - (failedAt.get(r) ?? 0) >= RETRY_AFTER_MS)) {
+      if (looks.length) await new Promise((next) => setTimeout(next, BETWEEN_LOOKUPS_MS))
+      looks.push(look(root))
+    }
+    await Promise.all(looks)
   }
   return Object.fromEntries(wanted.flatMap((r) => (found.has(r) ? [[r, found.get(r)!]] : [])))
 }
@@ -764,10 +771,19 @@ async function pullRequestTarget(root: string, repo: string, branch: string, hea
   return { ok: true, login, base }
 }
 
+/** The subject of the commit a pull request would have when it has just one, as GitHub titles it itself; empty otherwise, or when GitHub does not say. */
+async function onlyCommitSubject(root: string, repo: string, base: string, head: string): Promise<string> {
+  const ref = base.split('/').map(encodeURIComponent).join('/')
+  const found = await gh(root, ['api', '--hostname', 'github.com', `repos/${repo}/compare/${ref}...${head}`, '--jq', 'if .total_commits == 1 then .commits[0].commit.message else "" end'], 1024 * 1024)
+  return found.failed ? '' : found.out.trim().split('\n')[0]!.trim()
+}
+
 export async function prepareGitHubPullRequest(root: string, repo: string, branch: string, head: string): Promise<PullRequestDraftResult> {
   try {
     const context = await pullRequestTarget(root, repo, branch, head, createFixture())
-    return context.ok ? { ok: true, draft: { login: context.login, base: context.base, repository: repo, title: branch.slice(0, 256), body: '' } } : context
+    if (!context.ok) return context
+    const title = (createFixture() ? '' : await onlyCommitSubject(root, repo, context.base, head)) || branch
+    return { ok: true, draft: { login: context.login, base: context.base, repository: repo, branch, head, title: title.slice(0, 256), body: '' } }
   } catch {
     return publishProblem(GITHUB_READ_MESSAGES.failed)
   }
@@ -1633,7 +1649,10 @@ async function listWatchLines(root: string, pull: string): Promise<PullRequestRe
 
 export async function readWatchedPullRequests(root: string, numbers: number[]): Promise<Map<number, WatchRead>> {
   const out = new Map<number, WatchRead>()
-  const list = await gh(root, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', WATCH_LIST_FIELDS], 8 * 1024 * 1024)
+  // The checks drive a stand-in instead of gh: the list, each with its `comments`; the account is "me".
+  const stand = process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_WATCHED_PULL_REQUESTS : undefined
+  if (stand) watchActor = 'me'
+  const list = stand ? { out: readFileSync(stand, 'utf8'), failed: false } : await gh(root, ['pr', 'list', '--state', 'all', '--limit', '100', '--json', WATCH_LIST_FIELDS], 8 * 1024 * 1024)
   if (list.failed) return out
   let rows: unknown[]
   try {
@@ -1666,7 +1685,8 @@ export async function readWatchedPullRequests(root: string, numbers: number[]): 
     if (state === 'open' || state === 'draft') {
       const updatedAt = typeof row.updatedAt === 'string' ? row.updatedAt : ''
       const had = watchRead.get(key)
-      if (had && had.updatedAt === updatedAt) comments = had.comments
+      if (stand) comments = row.comments as AutoFixComment[]
+      else if (had && had.updatedAt === updatedAt) comments = had.comments
       else {
         comments = await readWatchComments(root, url, n)
         if (comments) watchRead.set(key, { updatedAt, comments })

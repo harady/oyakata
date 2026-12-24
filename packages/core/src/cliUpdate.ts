@@ -14,6 +14,17 @@ export function offersUpdate(vendor: VendorId): boolean {
   return vendor === 'claude' || vendor === 'codex' || vendor === 'antigravity'
 }
 
+/** A newer release of an agent's program, and the step that brings it (see setupLine). */
+export interface AgentUpdate { version: string; step: 'update' | 'install' }
+
+/** The first Codex with an `update` command: an older one takes the word for a message to the model. */
+const CODEX_UPDATES_SINCE = '0.126.0'
+
+/** The step that brings the installed program (as its `--version` prints it) up to date: its own command, or its maker's installer where it has none. */
+export function updateStep(vendor: VendorId, installed: string): AgentUpdate['step'] {
+  return vendor === 'codex' && newerVersion(installed, CODEX_UPDATES_SINCE) ? 'install' : 'update'
+}
+
 /** The first x.y.z in what a program prints for `--version` ("2.1.5 (Claude Code)", "codex-cli 0.166.0"). */
 export function versionIn(text: string): string | null {
   return /(?<![\d.])v?(\d{1,9}\.\d{1,9}\.\d{1,9})(?![\d.]|-)/.exec(text)?.[1] ?? null

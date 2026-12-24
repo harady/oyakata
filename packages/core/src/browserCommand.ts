@@ -58,13 +58,58 @@ export function parseBrowserCommand(verb: string | undefined, rest: readonly str
   return bad(`unknown browser command "${verb ?? ''}"`)
 }
 
-/** The card that asks the person to let a session's agent use a browser tab, once for the session. */
+const TOOL_PREFIX = 'mcp__oyakata__browser_'
+const TOOL_WORDS: Record<string, (input: Record<string, unknown>) => string[]> = {
+  open: (i) => [String(i.url ?? '')],
+  snapshot: () => [],
+  click: (i) => [String(i.ref)],
+  type: (i) => [String(i.ref), String(i.text ?? '')],
+  screenshot: () => [],
+}
+
+/** Whether Claude Code's name for a tool is that of one of the browser tools. The server may still be another of that name. */
+export function isBrowserToolName(toolName: unknown): boolean {
+  return typeof toolName === 'string' && toolName.startsWith(TOOL_PREFIX) && Object.hasOwn(TOOL_WORDS, toolName.slice(TOOL_PREFIX.length))
+}
+
+/**
+ * What one of the app's own browser tools is asked to do, when Claude Code asks for leave only because
+ * its mode asks for every tool. The card of the site (see main/agentBrowser.ts) is the answer to that.
+ * Undefined for anything else, which the person is asked as Claude Code asks it: a tool of another
+ * server that goes by the same name; one a rule of the settings says to ask for; plan mode; and a
+ * version of Claude Code that does not say why it asks. (Checked with 2.1.358.)
+ */
+export function browserToolAsk(request: Record<string, unknown>): BrowserCommand | { ok: false; message: string } | undefined {
+  const server = request.mcp_server as { name?: unknown; source?: unknown } | null | undefined
+  if (!isBrowserToolName(request.tool_name) || !server || typeof server !== 'object') return undefined
+  // `dynamic`: given on the command line, as the app does. One of the settings or of a project says so.
+  if (server.name !== 'oyakata' || server.source !== 'dynamic') return undefined
+  if (request.server_policy_ask_only !== false || request.decision_reason_type !== undefined || request.decision_reason !== undefined) return undefined
+  const verb = (request.tool_name as string).slice(TOOL_PREFIX.length)
+  const input = request.input && typeof request.input === 'object' ? (request.input as Record<string, unknown>) : {}
+  return parseBrowserCommand(verb, TOOL_WORDS[verb]!(input))
+}
+
+/**
+ * The card that asks the person to let a session's agent use a site in its browser tab, or, where the
+ * agent runs with full access, to use the tab at all (`anySite`: it is not asked again for a site).
+ */
 export interface BrowserAccessRequest {
   id: string
   sessionId: string
+  /** The site it asks for (see browserSite.ts); none with `anySite`. */
+  site?: { name: string; local: boolean }
+  anySite?: true
+  /** The site the tab was on before, when a link or a redirect led here. */
+  from?: string
+  /** The browser holds cookies of the site: the person may be signed in there. */
+  cookies?: true
   /** The time the card waits for an answer. */
   expiresAt: number
 }
+
+/** The person's answer: for as long as the session runs, for the page the tab is on or is to open, or not. */
+export type BrowserAccessAnswer = 'chat' | 'once' | 'decline'
 
 /** How long the card waits for the person. */
 export const BROWSER_ACCESS_WAIT_MS = 10 * 60_000

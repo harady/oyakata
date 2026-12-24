@@ -22,6 +22,13 @@ export const browserApi: BrowserApi = {
     ipcRenderer.on('browser:audible', listener)
     return () => ipcRenderer.removeListener('browser:audible', listener)
   },
+  onBrowserLeaving: (cb) => {
+    const listener = (_e: IpcRendererEvent, guestId: number, byPerson: boolean) => cb(guestId, byPerson)
+    ipcRenderer.on('browser:leaving', listener)
+    return () => ipcRenderer.removeListener('browser:leaving', listener)
+  },
+  leaveBrowserPage: (guestId, again) => ipcRenderer.invoke('browser:leave-page', guestId, again),
+  browserPagesWithDrafts: (guestIds) => ipcRenderer.invoke('browser:pages-with-drafts', guestIds),
   setBrowserShortcutKeys: (choices) => ipcRenderer.send('browser:shortcut-keys', choices),
   onBrowserReopen: (cb) => {
     const listener = () => cb()
@@ -36,13 +43,14 @@ export const browserApi: BrowserApi = {
   },
   actOnBrowserDownload: (guestId, id, action) => ipcRenderer.invoke('browser:download-action', guestId, id, action),
   idleBrowserPosition: (guestId, url) => ipcRenderer.invoke('browser:idle-position', guestId, url),
+  browserPageInUse: (guestId) => ipcRenderer.invoke('browser:in-use', guestId),
   pdfReadingPlace: (guestId) => ipcRenderer.invoke('browser:pdf-view', guestId),
   clearBrowserSiteData: (guestId, origin, cookies) => ipcRenderer.invoke('browser:clear-site-data', guestId, origin, cookies),
   clearBrowserStorage: (range, types) => ipcRenderer.invoke('browser:clear-storage', range, types),
   forgetComputer: (id) => ipcRenderer.invoke('browser:forget-computer', id),
   forgetBrowserProfile: (profile) => ipcRenderer.invoke('browser:forget-profile', profile),
   pendingBrowserAccess: () => ipcRenderer.invoke('browser-access:pending'),
-  answerBrowserAccess: (id, allow) => ipcRenderer.invoke('browser-access:answer', id, allow),
+  answerBrowserAccess: (id, answer) => ipcRenderer.invoke('browser-access:answer', id, answer),
   onBrowserAccessRequest: (listener) => {
     const handler = (_e: IpcRendererEvent, request: BrowserAccessRequest) => listener(request)
     ipcRenderer.on('browser-access:request', handler)

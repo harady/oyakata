@@ -366,6 +366,8 @@ export interface AppSettings {
   compactIdleClaude?: false
   /** A chat its usage limit stops goes on by itself once that is lifted (see limitWait.ts). Off unless turned on. */
   continueLimitedChats?: true
+  /** Agents a restart cut off are asked to go on, and told of background work it stopped. Missing means yes; only `false` is stored. */
+  continueAfterRestart?: false
   /** A Claude Code chat offers its predicted next message in the empty box. Missing means yes; only `false` is stored. */
   claudePromptSuggestions?: false
   /**
@@ -455,6 +457,11 @@ export function compactsIdleClaude(settings: AppSettings | undefined): boolean {
 /** Whether every chat its usage limit stops goes on by itself once that is lifted (off unless turned on). */
 export function continuesLimitedChats(settings: AppSettings | undefined): boolean {
   return settings?.continueLimitedChats === true
+}
+
+/** Whether agents a restart cut off are asked to go on, and told of background work it stopped (on unless turned off). */
+export function continuesAfterRestart(settings: AppSettings | undefined): boolean {
+  return settings?.continueAfterRestart !== false
 }
 
 /** Whether a Claude Code chat offers the next message it predicts (on unless turned off). */
@@ -1006,6 +1013,7 @@ export function updateSettings(
     updateMode?: UpdateMode
     compactIdleClaude?: boolean
     continueLimitedChats?: boolean
+    continueAfterRestart?: boolean
     claudePromptSuggestions?: boolean
     followUps?: FollowUps
     sendWithModifierEnter?: boolean
@@ -1170,6 +1178,10 @@ export function updateSettings(
     if (patch.continueLimitedChats === true) next.continueLimitedChats = true
     else delete next.continueLimitedChats
   }
+  if ('continueAfterRestart' in patch) {
+    if (patch.continueAfterRestart === false) next.continueAfterRestart = false
+    else delete next.continueAfterRestart
+  }
   if ('claudePromptSuggestions' in patch) {
     if (patch.claudePromptSuggestions === false) next.claudePromptSuggestions = false
     else delete next.claudePromptSuggestions
@@ -1315,6 +1327,14 @@ export function cleanCommand(value: unknown): string | undefined {
   const trimmed = value.trim()
   if (!trimmed || /[\r\n]/.test(trimmed)) return undefined
   return trimmed
+}
+
+/**
+ * The full path of a Windows program, and nothing after it, put in quotes when it has spaces (as the
+ * folder of a person named with two words has): without them the command would end at the first.
+ */
+function quotedProgram(command: string | undefined): string | undefined {
+  return command && /^[a-z]:\\[^"$`]*\.(?:exe|cmd|bat)$/i.test(command) && /\s/.test(command) && !/\.(?:exe|cmd|bat)\s/i.test(command) ? `"${command}"` : command
 }
 
 /** The command a vendor's sessions start with: the user's own, or the default. */
@@ -1469,7 +1489,7 @@ export function setVendorEnv(state: AppState, vendor: VendorId, text: string): A
 export function setVendorCommand(state: AppState, vendor: VendorId, command: string): AppState {
   if (vendor === 'shell') return state
   const commands = { ...state.settings?.commands }
-  const clean = cleanCommand(command)
+  const clean = quotedProgram(cleanCommand(command))
   if (clean && clean !== vendorById(vendor).command) commands[vendor] = clean
   else delete commands[vendor]
   return { ...state, settings: { ...state.settings, commands } }
@@ -1501,6 +1521,7 @@ const SETTINGS_KEYS = [
   'cleanBrowserUserAgent',
   'commands',
   'compactIdleClaude',
+  'continueAfterRestart',
   'continueLimitedChats',
   'conversationMachines',
   'customAgents',
@@ -1625,6 +1646,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.updateMode === 'notify' || r.updateMode === 'off') settings.updateMode = r.updateMode
   if (r.compactIdleClaude === false) settings.compactIdleClaude = false
   if (r.continueLimitedChats === true) settings.continueLimitedChats = true
+  if (r.continueAfterRestart === false) settings.continueAfterRestart = false
   if (r.claudePromptSuggestions === false) settings.claudePromptSuggestions = false
   if (r.followUps === 'agent' || r.followUps === 'queue' || r.followUps === 'steer') settings.followUps = r.followUps
   if (r.lowerAgentPriority === false) settings.lowerAgentPriority = false

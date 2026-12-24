@@ -111,7 +111,10 @@ try {
   check('quitting completely asks first', await until(async () => (await questions.asked()).some((m) => m.includes('Quit anyway'))), (await questions.asked()).join(' | '))
   check('and a no keeps the app and the shell', !(await Promise.race([again.exited, delay(2_000).then(() => false)])) && alive(shell))
   await questions.sayNoTo(null)
-  void again.page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
+  // The way the note at the first closing names: ☰ → File → Quit completely.
+  await again.page.locator('.app-menu-button', { hasText: '☰' }).click()
+  await again.page.getByRole('menuitem', { name: 'File' }).hover()
+  await again.page.locator('.app-menu-sub .app-menu-item', { hasText: 'Quit completely' }).click({ noWaitAfter: true })
   check('a yes ends the app', await Promise.race([again.exited, delay(30_000).then(() => false)]))
   check('and stops the host, the shell and its command', await until(() => !alive(host) && !alive(shell) && !alive(worker)), `host ${alive(host)} shell ${alive(shell)} worker ${alive(worker)}`)
   again = null

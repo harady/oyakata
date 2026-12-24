@@ -9,7 +9,7 @@ import { folderName, HISTORY_VENDORS, isFarConversation, nestPastConversations, 
 import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
-import { BODY_SEARCH_SECONDS } from '../../shared/api'
+import { BODY_SEARCH_SECONDS, HISTORY_MAX } from '../../shared/api'
 import { agoText } from './usage'
 import { useForAWhile } from './forAWhile'
 import { loadItem, saveItem } from './storage'
@@ -19,7 +19,7 @@ export type HistoryScope = 'workbench' | 'project' | 'all'
 type HistorySort = 'updatedAt' | 'createdAt'
 type HistoryGroup = 'none' | 'folder'
 const SCOPE_KEY = 'oyakata.historyScope'
-/** Start with roughly one screen of rows. Search and Show more use the larger batches. */
+/** Start with roughly one screen of rows. Show more adds the larger batch; a search answers from one, then looks in all there are. */
 const HISTORY_FIRST_PAGE = 32
 export const HISTORY_STEP = 250
 
@@ -62,6 +62,15 @@ export function HistoryView(props: {
   const [limit, setLimit] = useState(HISTORY_FIRST_PAGE)
   const [list, setList] = useState<{ conversations: PastConversation[]; more: boolean } | null>(null)
   const [loading, setLoading] = useState(false)
+  // How long a list was last asked for and given. A search first gets one batch, for an answer at once,
+  // then every conversation: one half a year old is found as the newest are. Without the search, the
+  // list is again as long as Show more made it.
+  const [given, setGiven] = useState(0)
+  // How many of those a search found are listed: a letter may find thousands, and drawing them all stops the page.
+  const [foundShown, setFoundShown] = useState(HISTORY_STEP)
+  const typed = query.trim() !== ''
+  const batch = Math.max(limit, HISTORY_STEP)
+  const wanted = !typed ? limit : given >= HISTORY_MAX || (given >= batch && list?.more) ? HISTORY_MAX : batch
   const [open, setOpen] = useState<string | null>(null)
   const asked = useRef(0)
   // Conversations whose text (not only the title) has the search word, from a search in the background.
@@ -83,37 +92,43 @@ export function HistoryView(props: {
     return () => { live = false; clearTimeout(timer) }
   }, [query, vendors, list])
   const snippets = bodies && bodies.word === query.trim() ? bodies.snippets : null
-  // What the text search could not do, said under the search: it reads only the conversations loaded so far, stops after a while, and after enough found.
-  const searchNote = searching === query.trim() ? t('Searching the text of conversations…')
+  // What the text search could not do, said under the search: it stops after a while, and after enough found.
+  const searchNote = searching === query.trim() || (snippets && list?.more) ? t('Searching the text of conversations…')
     : !snippets || !bodies ? null
     : bodies.stopped === 'time' ? t('Stopped searching the text after {seconds} seconds: older conversations may have it too.', { seconds: BODY_SEARCH_SECONDS })
     : bodies.stopped === 'matches' ? t('Many conversations have it in their text: showing the first {count} found.', { count: snippets.size })
-    : list?.more ? t('Searched the text of the {count} conversations loaded so far.', { count: list.conversations.length })
     : null
   const load = useCallback(
     (fresh: boolean) => {
       const n = ++asked.current
       setLoading(true)
       void window.oyakata
-        .pastConversations(limit, fresh, vendors)
-        .then((l) => n === asked.current && setList(l))
+        .pastConversations(wanted, fresh, vendors)
+        .then((l) => {
+          if (n !== asked.current) return
+          setList(l)
+          setGiven(wanted)
+        })
         .finally(() => n === asked.current && setLoading(false))
         // Then the agents that are asked for theirs, whose answer takes a moment longer.
         .then(() => window.oyakata.askPastConversations(vendors, fresh))
-        .then((changed) => changed && n === asked.current ? window.oyakata.pastConversations(limit, false, vendors).then((l) => n === asked.current && setList(l)) : false)
+        .then((changed) => changed && n === asked.current ? window.oyakata.pastConversations(wanted, false, vendors).then((l) => n === asked.current && setList(l)) : false)
     },
-    [limit, vendors],
+    [wanted, vendors],
   )
   useEffect(() => load(false), [load])
   const folders = scope === 'all' ? null : scope === 'project' ? (props.projectFolder ? [props.projectFolder] : []) : props.workbenchFolders
   const foldersKey = folders === null ? '*' : folders.join('\n')
-  const shown = useMemo(
-    () => (list ? withFarConversations(list.conversations, props.far) : [])
+  // Without a search, no more than Show more asked for: the longer list a search had goes at once.
+  const more = !!list && (list.more || (!typed && list.conversations.length > limit))
+  const matching = useMemo(
+    () => (list ? withFarConversations(typed ? list.conversations : list.conversations.slice(0, limit), props.far) : [])
       .filter((c) => vendors.includes(c.vendor) && pastConversationIn(c, folders) && (pastConversationMatches(c, query) || snippets?.has(c.file) === true))
       .sort((a, b) => b[sort] - a[sort]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, props.far, foldersKey, query, sort, vendors, snippets],
+    [list, limit, typed, props.far, foldersKey, query, sort, vendors, snippets],
   )
+  const shown = useMemo(() => (typed ? matching.slice(0, foundShown) : matching), [matching, typed, foundShown])
   const now = Date.now()
   // Runs of scheduled tasks are one group of rows (a row a task), unless a search is looking for them.
   const grouped = query.trim() === ''
@@ -165,11 +180,7 @@ export function HistoryView(props: {
           placeholder={t('Search conversations')}
           aria-label={t('Search conversations')}
           spellCheck={false}
-          onChange={(e) => {
-            const value = e.target.value
-            setQuery(value)
-            if (value.trim()) setLimit((n) => Math.max(n, HISTORY_STEP))
-          }}
+          onChange={(e) => { setQuery(e.target.value); setFoundShown(HISTORY_STEP) }}
         />
         <ChipMenu className="mini history-options" label="⋯" title={t('History options')} ariaLabel={t('History options')} below>
           {(close) => (
@@ -204,7 +215,7 @@ export function HistoryView(props: {
           </button>
         ))}
       </div>
-      {sort === 'createdAt' && list?.more && <p className="history-sort-note">{t('Sorted by creation date within the conversations loaded so far.')}</p>}
+      {sort === 'createdAt' && more && <p className="history-sort-note">{t('Sorted by creation date within the conversations loaded so far.')}</p>}
       {searchNote && <p className="history-sort-note history-search-note" role="status">{searchNote}</p>}
       <ul className="history-list" aria-label={t('Past conversations')} aria-busy={loading}>
         {tasks.length > 0 && (
@@ -259,14 +270,14 @@ export function HistoryView(props: {
               ? t('Select an agent in History options.')
               : scope === 'project' && !props.projectFolder && !query.trim()
               ? t('Open a session to see the conversations of its project.')
-              : list.more
-                ? t('No matching conversations in the history loaded so far.')
+              : more
+                ? typed ? t('Reading past conversations…') : t('No matching conversations in the history loaded so far.')
                 : query.trim() ? t('No conversations found.') : t('No past conversations here.')}
           </p>
         )
       )}
-      {list?.more && (
-        <button className="history-more" onClick={() => setLimit((n) => n < HISTORY_STEP ? HISTORY_STEP : n + HISTORY_STEP)}>
+      {(typed ? matching.length > shown.length : more) && (
+        <button className="history-more" onClick={() => typed ? setFoundShown((n) => n + HISTORY_STEP) : setLimit((n) => n < HISTORY_STEP ? HISTORY_STEP : n + HISTORY_STEP)}>
           {t('Show more')}
         </button>
       )}

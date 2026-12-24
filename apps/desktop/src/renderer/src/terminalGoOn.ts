@@ -1,14 +1,16 @@
-import { entries } from './terminalState'
+import { continuesAfterRestart } from '@oyakata/core'
+import { entries, settingsSource } from './terminalState'
 import type { GoOnCause } from './terminalTypes'
 
 // Sessions whose agent was in the middle of a turn when the app went away (quit, update,
 // crash), or when the session host was restarted from the app: each is asked once to continue when
-// it is resumed, told what was restarted. The main process keeps the list of the first from the
+// it is resumed, told what was restarted. One that waited for work it had left in the background is
+// told once that this stopped: it would wait for ever. The main process keeps the list of the first from the
 // statuses, and keeps the computer awake while agents work.
 let interruptedAtStart: Promise<Map<string, GoOnCause>> | null = null
 const interrupted = () =>
   (interruptedAtStart ??= window.oyakata.workingAtStart().then(
-    (ids) => new Map<string, GoOnCause>(ids.map((id) => [id, 'app'])),
+    (cut) => new Map<string, GoOnCause>(cut.map(({ sessionId, background }) => [sessionId, background ? 'app-background' : 'app'])),
     () => new Map<string, GoOnCause>(),
   ))
 /** What cut a session's turn short when it last stopped, if anything did; told once per session. */
@@ -16,12 +18,21 @@ export async function wasInterrupted(sessionId: string): Promise<GoOnCause | nul
   const cut = await interrupted()
   const cause = cut.get(sessionId) ?? null
   cut.delete(sessionId)
-  return cause
+  return cause && asksToGoOn(sessionId) ? cause : null
+}
+
+/** Whether a session cut off is to be asked to go on; turned off in the settings, the main process is told that this one came back, and marks it unread. */
+export function asksToGoOn(sessionId: string): boolean {
+  if (continuesAfterRestart(settingsSource())) return true
+  void window.oyakata.goOnTurn(sessionId, false, undefined, true).catch(() => {})
+  return false
 }
 
 /** Sessions whose turn to be asked to go on is asked about now, and those given it, and when, to be asked when next ready. */
 const goOnAsking = new Set<string>()
 const goOnGiven = new Map<string, number>()
+/** Those not to be asked at all: started on another machine than the one they were cut off on. */
+const goOnNever = new Set<string>()
 /** When each session's go-on began to wait (the app's start of it), for the longest wait for room. */
 export const goOnSince = new Map<string, number>()
 /**
@@ -45,9 +56,12 @@ export function noteShownSessions(ids: readonly string[]): void {
  * Whether a session waiting to be asked to go on may be asked now, ready for it: the main process
  * says whose turn it is, for every window together (one at a time, a while apart, with room on the
  * computer, one a window shows first: see goOnTurns.ts). Asked again and again while it waits; true
- * once it has been given its turn, lately (GO_ON_GIVEN_MS).
+ * once it has been given its turn, lately (GO_ON_GIVEN_MS); 'never' once it is not to be asked.
+ * `turnedOff`, for one a restart cut off: called when the person has turned that off in the settings
+ * meanwhile, and it is not to ask again.
  */
-export function goOnNow(sessionId: string): boolean {
+export function goOnNow(sessionId: string, turnedOff?: () => void): boolean | 'never' {
+  if (goOnNever.delete(sessionId)) return 'never'
   const givenAt = goOnGiven.get(sessionId)
   goOnGiven.delete(sessionId)
   if (givenAt !== undefined && Date.now() - givenAt <= GO_ON_GIVEN_MS) return true
@@ -56,9 +70,12 @@ export function goOnNow(sessionId: string): boolean {
   // Counted from the asking, given no sooner: an answer long on its way is given long ago.
   const askedAt = Date.now()
   void window.oyakata
-    .goOnTurn(sessionId, shownSessions.has(sessionId), goOnSince.get(sessionId))
+    .goOnTurn(sessionId, shownSessions.has(sessionId), goOnSince.get(sessionId), !!turnedOff)
     .then((given) => {
-      if (given && entries.has(sessionId)) goOnGiven.set(sessionId, askedAt)
+      if (given === null) return turnedOff?.()
+      if (!given || !entries.has(sessionId)) return
+      if (given === 'never') goOnNever.add(sessionId)
+      else goOnGiven.set(sessionId, askedAt)
     }, () => {})
     .finally(() => goOnAsking.delete(sessionId))
   return false
@@ -68,6 +85,7 @@ export function goOnNow(sessionId: string): boolean {
 export function forgetGoOn(sessionId: string): void {
   goOnAsking.delete(sessionId)
   goOnGiven.delete(sessionId)
+  goOnNever.delete(sessionId)
 }
 
 /** A start that ended before its agent read anything: the next one is asked to go on instead, for the same reason. */
@@ -78,11 +96,13 @@ export function interruptedStill(id: string, cause: GoOnCause): void {
 /**
  * Sessions cut off in the middle of a turn as the session host was restarted: each is asked once to
  * go on when it is resumed, as one cut off by the app going away is, told the session host was.
+ * `background`: those that waited for work they had left in the background.
  */
-export function noteInterrupted(ids: readonly string[]): void {
-  if (!ids.length) return
+export function noteInterrupted(ids: readonly string[], background: readonly string[]): void {
+  if (!ids.length && !background.length) return
   void interrupted().then((cut) => {
     for (const id of ids) cut.set(id, 'host')
+    for (const id of background) cut.set(id, 'host-background')
   })
 }
 

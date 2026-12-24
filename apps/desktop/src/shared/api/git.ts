@@ -91,7 +91,8 @@ export interface ChangesPublishState {
 }
 
 /** `repository`: where it is made (`owner/name`), as the person is shown it: it is made in no other. */
-export interface PullRequestDraft { login: string; base: string; repository: string; title: string; body: string }
+/** `branch` and its commit `head`: what it is made of, as shown to the person. */
+export interface PullRequestDraft { login: string; base: string; repository: string; branch: string; head: string; title: string; body: string }
 
 export interface RepositoryDraft { login: string; name: string; private: boolean }
 
@@ -165,6 +166,10 @@ export interface GitApi {
   commitAllChanges(folder: string, revision: string, message: string): Promise<PublishResult>
   /** Push the checked-out branch to origin, if the checkout still matches the confirmed revision. */
   pushChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  /** Stops the push under way in a folder, with the hooks it runs. False when none runs there. */
+  stopChangesPush(folder: string): Promise<boolean>
+  /** How long the push under way in a folder has run, and the last line it or its hooks wrote; null when none runs. */
+  changesPushProgress(folder: string): Promise<{ seconds: number; last: string } | null>
   /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
   pullChangesBranch(folder: string, revision: string): Promise<PublishResult>
   /** The account, base and default title a new pull request would use. */

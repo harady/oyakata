@@ -7,10 +7,10 @@ How much Oyakata can show for an agent depends on the agent. There are three lev
 | Level | What you get |
 | --- | --- |
 | **Chat and terminal** | The session starts as a chat or in a terminal. A terminal session can also be shown as a chat, and a chat continues in a terminal in a new tab ([Using the chat](chat.md#move-between-chat-and-terminal)). Its status, model, permission mode and usage are read from the agent itself. A restart goes on with the same conversation. |
-| **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). In chat, the agent reports its status. In a terminal, Oyakata reads Grok Build's conversation record and estimates the other agents' status from output. Grok Build and Antigravity also report subscription usage. What a restart continues depends on the agent. |
+| **Chat or terminal** | The session starts in a terminal, or as a chat with no terminal, using the agent's own protocol for editors (the Agent Client Protocol). In chat, the agent reports its status. In a terminal, Oyakata reads Grok Build's conversation record and estimates the other agents' status from output. Grok Build, Antigravity and GitHub Copilot CLI also report subscription usage. What a restart continues depends on the agent. |
 | **Terminal only** | The session runs in a terminal. Its status is a guess from the terminal output (**Working** after you press Enter, **Done** once the output stops for a few seconds), a restart does not continue the conversation, and there is no chat view or model options. |
 
-GitHub Copilot CLI, OpenCode and the programs in the third level are offered in the new session list once found on this computer, unless you cleared **Show on the New session page** for it in **Settings → Agents**. One that is not found is listed under **Other agents** there as **Not installed**. Choose it to see **Check again**, which finds it once installed with no restart, and, where Oyakata knows them, the maker's setup guide and an **Install** button that types its one-line installer in a terminal for you to run. Some agents, such as Muse Code and Auggie, have neither yet; their note offers only **Check again**.
+Agents other than Claude, Codex, Grok Build and Antigravity are offered in the new session list once found on this computer, unless you cleared **Show on the New session page** for it in **Settings → Agents**. One that is not found is listed under **Other agents** there as **Not installed**. Choose it to see **Check again**, which finds it once installed with no restart, and, where Oyakata knows them, the maker's setup guide and an **Install** button that types its one-line installer in a terminal for you to run. For an agent installed with npm, the note says so and links to the download when Node.js is not found. Some agents, such as Cursor CLI, have neither; their note offers only **Check again**.
 
 ## The agents
 
@@ -38,9 +38,9 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 | Kiro | `kiro-cli chat --tui` | Chat (beta) or terminal | [Setup](https://kiro.dev/docs/cli/setup/) · `kiro-cli login` |
 | Auggie | `auggie` | Chat (beta) or terminal | [Install](https://docs.augmentcode.com/cli/setup-auggie/install-auggie-cli) · `auggie auth login` |
 | Muse Code | `muse` | Chat (beta) or terminal | [Docs](https://dev.meta.ai/docs/muse-code) · sign in with `muse` |
-| Pi | `pi` | Terminal only | [Quickstart](https://pi.dev/docs/latest/quickstart) · `/login` inside Pi |
-| Mistral Vibe | `vibe` | Terminal only | [Install and setup](https://docs.mistral.ai/vibe/code/cli/install-setup) |
-| CodeBuddy Code | `codebuddy` | Terminal only | [Installation](https://www.tencentcloud.com/document/product/1256/77266) · `/login` inside CodeBuddy |
+| Pi | `pi` | Terminal only | [Quickstart](https://docs.earendil.com/pi/latest/quickstart) · `/login` inside Pi |
+| Mistral Vibe | `vibe` | Terminal only | [Install and setup](https://docs.mistral.ai/vibe/code/cli) |
+| CodeBuddy Code | `codebuddy` | Terminal only | [Installation](https://www.tencentcloud.com/document/product/1316/84562) · `/login` inside CodeBuddy |
 | Devin CLI | `devin` | Terminal only | [Docs](https://docs.devin.ai/cli) |
 | Junie CLI | `junie` | Terminal only | [Repository](https://github.com/JetBrains/junie) |
 | Qoder CLI | `qoder` | Terminal only | [Installation](https://docs.qoder.com/cli/installation) |
@@ -50,7 +50,7 @@ The list is in the order the app shows it (`packages/core/src/vendors.ts`).
 
 Notes:
 
-- **GitHub Copilot CLI.** Its chat is in beta. Sign in from a terminal first. Chat runs [`copilot --acp`](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) and reloads the conversation on restart. Its conversations do not appear in **History**. If the CLI offers `/usage`, send it in the chat to see the CLI’s own report. Start a separate terminal session to use interactive commands such as `/login`.
+- **GitHub Copilot CLI.** Its chat is in beta. Sign in from a terminal first. Chat runs [`copilot --acp`](https://docs.github.com/en/copilot/reference/copilot-cli-reference/acp-server) and reloads the conversation on restart. Its conversations do not appear in **History**. The usage bar shows this month's use once you have had a session of it; a plan without a limit shows no share. If the CLI offers `/usage`, send it in the chat to see the CLI’s own report. Start a separate terminal session to use interactive commands such as `/login`.
 - **OpenCode.** For a provider that needs sign-in, run `opencode auth login` in a terminal first. A chat runs `opencode acp` and loads the conversation on restart. Choose the model, mode and effort from the options the running agent offers. With OpenCode 2 or later, **History** lists the conversations OpenCode keeps, including ones started outside Oyakata, by starting it to ask (`session/list`), once a session of it has been started in Oyakata; they can be resumed, but not previewed, searched by their text or deleted there. **Continue in terminal** opens a copy with `opencode --session <id>`.
 - **Gemini CLI.** Its free sign-in moved to Antigravity, so Antigravity is listed first. Gemini CLI keeps working with an API key.
 - **Cursor CLI** has become Grok Build. For a new install, use Grok Build; this row is for a `cursor-agent` already on this computer.
@@ -60,11 +60,12 @@ Notes:
 - **Kilo Code.** Its chat is in beta. Add a provider from a terminal first (run `kilo auth login`, or `kilo` then `/connect`); a chat runs [`kilo acp`](https://kilo.ai/docs/code-with-ai/platforms/cli-reference), shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Kiro.** Its chat is in beta. Sign in from a terminal first (`kiro-cli login`); a chat runs [`kiro-cli acp`](https://kiro.dev/docs/cli/acp/), shows its approval requests and loads the conversation on restart where the installed release can (else it starts a new one). Start a separate terminal session to use interactive commands.
 - **Auggie**: its chat is in beta. Sign in from a terminal first (`auggie auth login`); a chat runs [`auggie --acp`](https://docs.augmentcode.com/cli/acp/agent) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
-- **Droid**: its chat is in beta. Sign in from a terminal first (run `droid`); a chat runs [`droid exec --output-format acp`](https://docs.factory.com/docs/ide-integrations) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
+- **Droid**: its chat is in beta. Sign in from a terminal first (run `droid`); a chat runs [`droid exec --output-format acp`](https://docs.factory.com/ide-integrations) with its own updates off, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Qwen Code.** Its chat is in beta. Sign in from a terminal first (run `qwen`, then `/auth`). A chat runs [`qwen --acp`](https://qwenlm.github.io/qwen-code-docs/en/users/integration-zed), shows its approval requests and loads the conversation on restart. Its past conversations do not appear in **History**. Start a separate terminal session to use interactive commands.
 - **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first. Its chat is in beta. Sign in from a terminal first (run `muse`); a chat runs `muse acp` with `MUSE_EXPERIMENTAL_ACP=on` set for the chat only, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.
 - **CodeBuddy Code** asks at sign-in whether to use its China or international site.
+- **Versions.** Oyakata is checked with the newest Claude Code and Codex, and works fully from Claude Code 2.1.81 and Codex 0.156.1 on. With an older one, parts of a session may not work: a terminal may open on an error about settings, or a first message may not be sent. The New session page and the model menu say when a newer version is out; **Update** opens a terminal with the command typed.
 - Settings → Agents shows whether Claude Code, Codex, Grok Build and Antigravity are installed and signed in; under **Other agents** it shows only whether each program is found. Oyakata never runs a sign-in for you; run the command above in a terminal.
 
 ## An agent that is not listed
@@ -75,10 +76,10 @@ Add any command-line agent under **Settings → Agents → Other agents**. It th
 
 1. Open **Settings** (Ctrl+,), choose **Agents**, and open **Other agents** (it is folded; its last line holds the form).
 2. Type a **Name** and the **Command** it starts with (for example `mytool --flag`), then choose **Add your own**. The button stays off until both are filled in.
-3. If it speaks ACP, type the command that starts it as one (for example `mytool acp`) in **Chat command (ACP, beta)** in its row, then press Enter.
-4. Once the program is found, it is on the **New session** page, under **Other agents**.
+3. If it speaks the [Agent Client Protocol](https://agentclientprotocol.com/get-started/introduction) (ACP), type the command that starts it as an ACP agent (for example `mytool acp`) in **Chat command (ACP, beta)** in its row, then press Enter.
+4. Once the program is found, it is in the list of agents on the **New session** page. Until then it is folded away there under **Other agents**, as **Not installed**.
 
-If it speaks the [Agent Client Protocol](https://agentclientprotocol.com) (ACP), also fill in **Chat command (ACP, beta)** in its row: the command line that starts it as an ACP agent, such as `mytool acp`. It can then start as a chat too, marked **Chat in beta** on the New session page. Oyakata knows nothing of such an agent but what it says over the protocol:
+With a chat command, it can start as a chat too, marked **Chat in beta** on the New session page. Oyakata knows nothing of such an agent but what it says over the protocol:
 
 - The models, modes and options it names are offered in the chat, and its slash commands in the `/` list. Nothing else is.
 - It keeps its own approval policy; Oyakata's permission modes are not offered.

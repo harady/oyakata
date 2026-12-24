@@ -12,12 +12,13 @@
 //   workbench (agyUsage.ts).
 // - Grok Build: its billing (cli-chat-proxy.grok.com/v1/billing), asked with the token Grok Build
 //   saved (~/.grok/auth.json). The token goes only there.
+// - GitHub Copilot: its CLI is asked the same way, for the month (copilotUsage.ts).
 // - Claude Code's plan: named as `claude auth status --text` names it.
 //
 // An account beside an agent's usual one (core's accounts.ts) is read the same way, with its folder
 // named to the CLI, and kept on its own.
 //
-// When Codex, Antigravity and Grok Build are asked is in usageSources.ts.
+// When Codex, Antigravity, GitHub Copilot and Grok Build are asked is in usageSources.ts.
 
 import { net } from 'electron'
 import { existsSync, readFileSync } from 'node:fs'
@@ -25,6 +26,7 @@ import { join } from 'node:path'
 import { accountSignInAnswer, claudePlanText, signInAnswer } from './agentCheck'
 import { agySaidSignedOut, askAgy, askAgyChat } from './agyUsage'
 import { askClaude } from './claudeUsage'
+import { askCopilot } from './copilotUsage'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { isTestRun, runHidden } from './hiddenRun'
 import { USAGE_SOURCES, usageAsker, usageRestores, type AskedVendor } from './usageSources'
@@ -194,6 +196,12 @@ const ask = usageAsker(
       waitsForPress: agySaidSignedOut,
     },
     codex: { read: (command, _inFront, account) => askCodex(command, account) },
+    copilot: {
+      read: async (command) => {
+        const reading = await askCopilot(command)
+        return reading?.state === 'unavailable' ? stale('copilot', reading.detail ?? 'The last reading could not be taken.') : reading
+      },
+    },
     grok: { read: () => readGrok() },
   },
   (vendor, account) => {

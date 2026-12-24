@@ -25,18 +25,21 @@ export const CANCEL_WAIT_MS = 3000
 /**
  * The ssh command to clone with: the one the person set, with BatchMode added, so that ssh says "Host key verification
  * failed." where it would ask a question nobody can answer (an unknown host, a key's passphrase) on a console that is not
- * shown. It is looked for in the order git uses: GIT_SSH_COMMAND, core.sshCommand, then GIT_SSH. A GIT_SSH that is ssh
- * (ssh or ssh.exe, as Windows' own OpenSSH is chosen) gets the option too; another program is kept as it is, since what
- * it takes as options is not known.
+ * shown. It is looked for in the order git uses: GIT_SSH_COMMAND, core.sshCommand, then GIT_SSH. Only ssh (ssh or
+ * ssh.exe, as Windows' own OpenSSH is chosen) gets the option; another program, such as plink, is kept as it is, since
+ * what it takes as options is not known (undefined: git runs what the person set).
  */
 export function sshWithoutQuestions(env: Record<string, string | undefined>, configured: string | undefined): string | undefined {
   const set = env.GIT_SSH_COMMAND?.trim() || configured?.trim()
-  if (set) return `${set} -o BatchMode=yes`
+  if (set) return isSsh(/^(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(set)?.slice(1).find(Boolean) ?? '') ? `${set} -o BatchMode=yes` : undefined
   const program = env.GIT_SSH?.trim()
   if (!program) return 'ssh -o BatchMode=yes'
-  if (!/^ssh(\.exe)?$/i.test(program.split(/[\\/]/).pop() ?? '')) return undefined
+  if (!isSsh(program)) return undefined
   // Run through sh by git: forward slashes, and quotes for a path with spaces.
   return `"${program.replace(/\\/g, '/').replace(/(["$\`])/g, '\\$1')}" -o BatchMode=yes`
+}
+function isSsh(program: string): boolean {
+  return /^ssh(\.exe)?$/i.test(program.split(/[\\/]/).pop() ?? '')
 }
 export type CloneStart = (args: string[], cwd: string) => CloneProcess
 

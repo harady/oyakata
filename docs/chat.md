@@ -1,6 +1,6 @@
 # Using the chat
 
-A Claude Code or Codex session starts as a **chat** or in a **terminal**. One started in a terminal can be shown as a chat or as its terminal, both views of the same running agent; one started as a chat continues in a terminal in a new tab. Grok Build, Antigravity, OpenCode and GitHub Copilot CLI sessions start as one or the other. This page covers the chat. For which agents have a chat, see [Supported agents](agents.md); for the keys, see [Keyboard shortcuts](keyboard-shortcuts.md). On macOS, use Cmd where this page says Ctrl.
+In Oyakata, a Claude Code or Codex session starts as a **chat** or in a **terminal**. One started in a terminal can be shown as a chat or as its terminal, both views of the same running agent; one started as a chat continues in a terminal in a new tab. Grok Build, Antigravity, OpenCode and GitHub Copilot CLI sessions start as one or the other. This page covers the chat. For which agents have a chat, see [Supported agents](agents.md); for the keys, see [Keyboard shortcuts](keyboard-shortcuts.md). On macOS, use Cmd where this page says Ctrl.
 
 ## Send a message
 
@@ -10,7 +10,13 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
 - Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
 - The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code or Codex session it also adds a working folder (for Claude Code in a terminal, while the box is empty), as it does for another agent that says it takes more folders. [Features](features.md#while-the-agent-works) says when the agent gets it.
-- To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). Codex uses a temporary copy of the conversation, as does Claude Code in a session started as a chat. Antigravity answers in plan mode and keeps the copy in its conversation history. For a session on [another machine](another-machine.md), the copy is made and answers there. In these chats, **Ctrl+;** (**Cmd+;** on a Mac) opens the side chat above the box, and **Ask in side chat** beside text selected in a reply opens it with that text quoted. For Claude Code running in a terminal, use `/btw` to get the answer on its own screen. The side chat steps back through the last 20 answers with ‹ ›, copies an answer, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side chat, the shortcut says so.
+- To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). A copy of the conversation answers, and goes on answering: ask a follow-up, and it knows what was said in the side chat before.
+  - For Codex, and for Claude Code in a session started as a chat, the copy is temporary. Antigravity answers in plan mode and keeps the copy in its conversation history. For a session on [another machine](another-machine.md), the copy is made and answers there.
+  - In these chats, **Ctrl+;** (**Cmd+;** on a Mac) opens the side chat in the **Side chat** tab at the right (over the message box when the window is too narrow for that), and **Ask in side chat** beside text selected in a reply opens it with that text quoted.
+  - For Claude Code running in a terminal, use `/btw` to get the answer on its own screen.
+  - Each answer can be copied, and **Put in the message box** adds the question and its answer to the box to read over and send. With an agent that has no side chat, the shortcut says so.
+  - The side chat knows the conversation as it was when it started; **Start over** begins again from the conversation as it is now. What was said stays until the app closes, while you close the tab or look at other sessions.
+  - A copy not asked anything for 10 minutes is ended to free its memory, and the next question goes to a new one that is told what was said.
 - In a Claude chat with no terminal, `/mcp` opens a panel above the box that shows how each of its MCP servers stands (connected, sign-in needed, failed, off) and turns one off or on, connects it again, or signs in to it (through Claude Code's own `claude mcp login`, after which the chat connects it again). Adding and removing servers is in Settings → Agents → Project tools. Where Claude Code runs in a terminal, `/mcp` opens its own screen.
 - When what you typed or pasted looks like an API key, a line above the box says so, showing only how the key begins, and **Remove** takes it out. Nothing stops you from sending it. It knows the keys of Anthropic, OpenAI, OpenRouter, GitHub, Google, AWS (access key IDs), Stripe (live keys), npm and Slack by their form; it does not notice passwords or other keys. Examples such as `sk-xxxx…` and variables a web page shows to everyone (`VITE_…`, `NEXT_PUBLIC_…`) are passed over.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
@@ -36,6 +42,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 ## Attach files and images
 
 - Drop files or images anywhere on the chat, or paste them into the box. Choose **＋ › Add files or photos…** to pick them from a dialog.
+- Drop or paste a folder to tell the agent where it is. Only its location goes in the message, not what is in it, and it gives the agent no new permission: whether it may read a folder outside its own is asked or refused as usual. To let a session work in one more folder, choose **＋ › Add working folder…** instead.
 - Attached files wait in the box with your draft until you send. They are kept if you switch to another session and back.
 - Press an attached file to look at it before you send: a picture opens over the app, and a text file in the session's folder opens in an editor tab. Other files open as a file the chat names does. On the New session page, only pictures open.
 - Pasting 32 KB or more of text attaches it as a file (`pasted.txt`) instead of filling the box. Press **Ctrl+Shift+V** to paste it as ordinary text instead.
@@ -47,6 +54,8 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 Select text in the agent's reply and choose **Add to chat**. The selection is quoted in the box, so you can answer that part. Only the agent's replies can be selected this way, not tool calls or your own messages. To go on from a message you sent, choose **Reply** under it: a line above the box names it (× takes it off), and the next message goes with an excerpt of up to 500 characters quoted. A command (`/` or `!`) goes as typed, and the reply waits for the message after it. Text selected in a terminal can be quoted too (the same button beside the selection): it goes to the chat last used in the workbench, as plain quoted text, and nothing is offered where the workbench has no chat. A quote is cut at 20,000 characters.
 
+In a Claude chat with no terminal, a command or subagent that has run for two seconds shows **Run in background** at the end of its row. The turn then goes on without waiting for it.
+
 Code blocks have a **Copy code** button. Replies and your own messages have a **Copy message** button.
 
 ## Choose the model, effort and permission mode
@@ -54,6 +63,8 @@ Code blocks have a **Copy code** button. Replies and your own messages have a **
 These sit at the bottom right of the pane, under the box. Select one to open its menu. **Alt+M**, **Ctrl+Shift+E** and **Ctrl+Shift+M** open the model, effort and permission menus from the keyboard. What is offered comes from the agent itself.
 
 For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To keep your own settings, leave the permission mode at **Agent default**.
+
+A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
 
 ## Move between chat and terminal
 
@@ -63,9 +74,13 @@ A session started as a chat has no terminal of its own. For agents that support 
 
 ## Move a chat to a worktree
 
-To keep a Claude Code or Codex chat's work apart after it has begun, right-click its tab and choose **Change working location…**. You can move it to a worktree that is there already, and from a worktree back to the repository's own folder. The same conversation goes on there.
+To keep a Claude Code or Codex chat's work apart after it has begun, right-click its tab and choose **Change working location…**. You can move it to a new worktree, to one that is there already, and from a worktree back to the repository's own folder. The same conversation goes on there.
 
-- Nothing is copied between the folders. Both must be on the same commit, with no uncommitted changes.
+- For a **New worktree**, choose what happens to changes you have not committed: copy them there, staged ones still staged, or move only the conversation. Either way they also stay in the folder the chat leaves, so you can compare the two before you discard them.
+- What is copied is listed first. Files Git ignores, such as `.env`, are not, unless the repository's `.worktreeinclude` names them. The project's [setup command](settings.md#setup-command-for-new-worktrees) runs in the new worktree, as for any other.
+- If the move fails, the chat goes on where it was, and the folder it was in is unchanged. The new worktree is removed again, unless something was written in it meanwhile; then you are told where it is.
+- Changes cannot be copied in the middle of a merge or rebase, nor changes in a submodule or in files kept with Git LFS. The conversation can still go without them.
+- For a worktree that is there already, nothing is copied between the folders. Both must be on the same commit, with no uncommitted changes.
 - Wait until the agent has finished, background work included.
 - A worktree that was made for the chat stays when the chat moves out of it.
 - What the chat watches with `oyakata session watch`, and what watches it, goes on after the move.
@@ -84,7 +99,7 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 
 To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 
-A bot's conversations, a chat on another machine and a session shown in a terminal cannot be moved.
+A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
 
 ## Resolve a merge conflict
 

@@ -14,7 +14,7 @@ import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
 import type { PullRequestActivity, PullRequestState } from './pullRequests.ts'
 import { unknownKeys } from './unknownKeys.ts'
 import { canHandOffNow, folderName, folderTrustedHere, hasChatView, isHere, isOverSsh, parsePlace, recentFolders, recentFoldersHere, vendorById, VENDORS, type AppState, type Session, type VendorId } from './index.ts'
-import type { SessionStatus } from './status.ts'
+import type { SessionStatus, TurnEnd } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey, sameProjects, type SameProjects } from './projects.ts'
 import { cleanStartingPoint, folderToTrust, projectFolder } from './worktrees.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
@@ -40,11 +40,17 @@ export interface MobileSession {
   folder: string
   /** It runs on a machine reached over ssh. */
   overSsh?: true
+  /** The name of the other machine it runs on (over ssh or in WSL): its changes and files are asked for there, once they are opened. */
+  machine?: string
   /** The project it belongs to (a worktree's repository), to list it with the others of the project. Missing from an older app. */
   project?: string
   /** The project's name; the same name as another project's is shown with its parent folder. */
   projectName?: string
   status: SessionStatus
+  /** The connection to its machine went, and the computer is making it again: it has not ended. Missing from an older app. */
+  reconnecting?: true
+  /** What is to be said of its last turn beside that it is over. */
+  turnEnd?: TurnEnd
   /** It has not started: it waits for the person to trust this folder (its whole path), which is answered on the computer. */
   trustFolder?: string
   unread: boolean
@@ -127,7 +133,8 @@ export function parseMobileAnswer(raw: unknown): ApprovalAnswer | null {
     }
     return a.saveCodexRule === true ? null : { behavior: 'allow' }
   }
-  if (a.behavior === 'plan' && a.approve === true) return typeof a.mode === 'string' && /^[A-Za-z]{1,40}$/.test(a.mode) ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
+  // The modes its buttons offer; with any other the plan is approved and the mode left to the agent.
+  if (a.behavior === 'plan' && a.approve === true) return a.mode === 'acceptEdits' || a.mode === 'default' ? { behavior: 'plan', approve: true, mode: a.mode } : { behavior: 'plan', approve: true }
   if (a.behavior === 'plan' && a.approve === false && typeof a.feedback === 'string' && a.feedback.length <= 20_000) return { behavior: 'plan', approve: false, feedback: a.feedback }
   if (a.behavior === 'answer' && Array.isArray(a.selections) && a.selections.length <= 20) {
     const ok = a.selections.every(
@@ -310,7 +317,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'message-waits', 'usage-limit'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'message-waits', 'usage-limit', 'read-elsewhere'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -472,12 +479,17 @@ export function phoneProjectGroups(sessions: readonly MobileSession[]): { key: s
   return groups.size > 1 ? [...groups.values()] : null
 }
 
+function machineNamed(cwd: string): { machine?: string } {
+  const machine = parsePlace(cwd)?.machine
+  return machine ? { machine: machine.name } : {}
+}
+
 /**
  * The sessions a phone lists: those not put away, last active first. One that waits for its folder to be
  * trusted (`waitsForTrust`) needs the person, whatever its status says. `places` tells the projects opened
  * by more than one path, listed as one as in the sidebar.
  */
-export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }): MobileSnapshot {
+export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }, endOf: (sessionId: string) => TurnEnd | undefined = () => undefined): MobileSnapshot {
   const statusOf = (id: string): SessionStatus => (waitsForTrust(id) ? 'needs-approval' : statusSaid(id))
   const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
@@ -497,8 +509,10 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         agent: vendorById(s.vendor).label,
         folder: folderName(s.cwd),
         ...(isOverSsh(s.cwd) ? { overSsh: true as const } : {}),
+        ...machineNamed(s.cwd),
         ...projects.get(listedFolder(s)),
         status: statusOf(s.id),
+        ...(statusOf(s.id) === 'waiting' && endOf(s.id) ? { turnEnd: endOf(s.id) } : {}),
         ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
         unread: Boolean(s.unread),
         ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),

@@ -1,7 +1,8 @@
 // End-to-end check of a chat a usage limit stopped, on the phone's page: it says so above the chat, and
 // from there the person has it continue when the limit resets, or another agent take over, as on the
 // computer. The agents are offered with their usage; the new session opens on the phone, also from a
-// chat no window shows; and one that cannot be handed off says so there, not on the computer.
+// chat no window shows; one that cannot be handed off says so there, not on the computer; and one whose
+// reset is long past goes on once, though Continue is pressed twice before the computer answers.
 // Drives a build of the app with Playwright.
 //
 // No real agent is started: Claude Code's, Codex's and Grok Build's commands are small stand-ins (written
@@ -87,8 +88,8 @@ writeFileSync(grok, `console.log('You are logged in with grok.com.')\n`)
 
 const port = 20000 + Math.floor(Math.random() * 20000)
 const base = `http://127.0.0.1:${port}`
-// "aside" is in a workbench not shown; the conversation of "gone" is in no file.
-const names = ['work', 'gone', 'aside']
+// "aside" is in a workbench not shown; the conversation of "gone" is in no file; "past" was to go on by itself two days ago.
+const names = ['work', 'gone', 'aside', 'past']
 const conversation = (name) => `1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5${names.indexOf(name)}`
 for (const name of names) {
   mkdirSync(join(userData, name))
@@ -99,9 +100,10 @@ const pane = (name) => ({ kind: 'pane', id: `p_${name}`, sessionId: name })
 writeFileSync(stateFile, JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: names.map((name, i) => ({ id: name, vendor: 'claude', cwd: join(userData, name), title: name, createdAt: i + 1, view: 'chat', chatOnly: true, vendorSessionId: conversation(name) })),
+  sessions: names.map((name, i) => ({ id: name, vendor: 'claude', cwd: join(userData, name), title: name, createdAt: i + 1, view: 'chat', chatOnly: true, vendorSessionId: conversation(name),
+    ...(name === 'past' ? { limitWait: { resetsAt: Date.now() - 48 * 3600_000, stoppedAt: Date.now() - 50 * 3600_000, window: 'five_hour' } } : {}) })),
   workbenches: [
-    { id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1], children: [pane('work'), pane('gone')] } },
+    { id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1], children: [pane('work'), pane('gone'), pane('past')] } },
     { id: 'wb_aside', name: 'Aside', layout: pane('aside') },
   ],
   activeWorkbenchId: 'wb',
@@ -156,7 +158,7 @@ try {
     writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
   }
   const band = phone.locator('.limit-bar')
-  const says = async () => ((await band.count()) ? (await band.locator(':scope > span').innerText()) : '')
+  const says = async () => (await band.locator(':scope > span').allInnerTexts()).join(' ')
   const title = () => phone.locator('.phone-chat-title').innerText()
   const menu = band.locator('.options-menu')
   const items = menu.locator('.menu-item')
@@ -195,7 +197,7 @@ try {
   check('the list is at the foot of the page, across it', sheet.x === 0 && Math.abs(sheet.width - 390) < 20 && sheet.y > 300, JSON.stringify(sheet))
   await shot('mobile-usage-limit-2-agents.png')
   await items.nth(1).click({ force: true })
-  check('one at its limit cannot be chosen', (await menu.count()) === 1 && state().sessions.length === 3)
+  check('one at its limit cannot be chosen', (await menu.count()) === 1 && state().sessions.length === 4)
   await phone.mouse.click(195, 200)
   check('a tap beside the list closes it, and does nothing else', await until(async () => (await menu.count()) === 0) && (await title()) === 'work')
 
@@ -206,7 +208,7 @@ try {
   await shot('mobile-usage-limit-3-new-session.png')
   check('one session took over, and the first no longer goes on by itself', await until(() => codexIn('work') === 1 && !saved('work')), JSON.stringify([codexIn('work'), saved('work')]))
   await back()
-  check('back leads to the list', await until(async () => (await phone.locator('.phone-chat').count()) === 0 && (await phone.locator('.phone-session').count()) === 4))
+  check('back leads to the list', await until(async () => (await phone.locator('.phone-chat').count()) === 0 && (await phone.locator('.phone-session').count()) === 5))
   await open('work')
   check('the first says who took over', await until(async () => (await says()).includes('Handed off to Codex.')) && (await band.locator('.limit-hand-off').count()) === 0, await says())
   await band.getByRole('button', { name: 'Open the new session' }).click()
@@ -232,6 +234,22 @@ try {
   await items.nth(0).click()
   check('a chat in a workbench not shown is handed off as well', await until(() => brief().includes('User: Tidy the docs') && codexIn('aside') === 1, 40_000), JSON.stringify([codexIn('aside'), brief().slice(-200)]))
   check('and its new session opens on the phone', await until(async () => (await title()) === 'aside → Codex'), await title())
+  await back()
+
+  await until(async () => (await phone.locator('.phone-chat').count()) === 0)
+  await open('past')
+  const goOn = band.getByRole('button', { name: 'Continue', exact: true })
+  check('one whose reset is long past is asked about', await until(async () => (await goOn.count()) === 1, 40_000), await says())
+  await phone.route('**/api/act', async (route) => {
+    await new Promise((r) => setTimeout(r, 1_500))
+    await route.continue()
+  })
+  await goOn.click()
+  await goOn.click({ force: true, timeout: 1_000 }).catch(() => {})
+  const wentOn = () => readFileSync(join(conversations, `${conversation('past')}.jsonl`), 'utf8').split('Continue where you left off.').length - 1
+  await until(() => wentOn() > 0)
+  await new Promise((r) => setTimeout(r, 4_000))
+  check('pressed twice before the computer answers, it goes on once', wentOn() === 1, String(wentOn()))
 } finally {
   await app.close().catch(() => {})
 }

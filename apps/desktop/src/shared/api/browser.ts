@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about the browser tabs.
 
-import type { BrowserAccessRequest, ShortcutKeyChoices } from '@oyakata/core'
+import type { BrowserAccessAnswer, BrowserAccessRequest, ShortcutKeyChoices } from '@oyakata/core'
 
 export interface BrowserDownload {
   id: string
@@ -10,6 +10,15 @@ export interface BrowserDownload {
   total: number
   status: 'progressing' | 'completed' | 'cancelled' | 'interrupted'
   mayOpen?: boolean
+}
+
+/** Why the download of a file on another machine did not start or stopped. */
+export type FarDownloadProblem = 'apart' | 'outside' | 'unreadable' | 'changed' | 'session' | 'busy' | 'space' | 'taken' | 'write' | 'cancelled'
+
+/** A file on another machine being saved here, or saved. */
+export interface FarDownload extends BrowserDownload {
+  machine: string
+  why?: FarDownloadProblem
 }
 
 export type BrowserDownloadAction = 'cancel' | 'open' | 'reveal' | 'dismiss'
@@ -29,11 +38,19 @@ export interface BrowserApi {
   onBrowserShortcut(cb: (guestId: number, action: BrowserShortcut) => void): () => void
   /** A page of the app's browser began or stopped making sound. */
   onBrowserAudible(cb: (guestId: number, audible: boolean) => void): () => void
+  /** A page holding something unsaved was about to be left, and stayed. `byPerson`: they used it since they were last asked. */
+  onBrowserLeaving(cb: (guestId: number, byPerson: boolean) => void): () => void
+  /** The page may be left now. `again`: what the page itself set out to do (a link, say) is done again. */
+  leaveBrowserPage(guestId: number, again: boolean): Promise<void>
+  /** Of these pages, about to be closed, the names (site or file) of those holding something unsaved. */
+  browserPagesWithDrafts(guestIds: number[]): Promise<string[]>
   /** The keys chosen for shortcuts (settings.shortcutKeys), so a page of the browser answers to them too. */
   setBrowserShortcutKeys(choices: ShortcutKeyChoices | undefined): void
   /** Ctrl+Shift+T pressed inside a page: the app reopens the last closed page. */
   onBrowserReopen(cb: () => void): () => void
   idleBrowserPosition(guestId: number, url: string): Promise<import('../browserMemory').BrowserPosition | null>
+  /** Whether a page holds something the person would lose with it (what they wrote, audio or video partway, a download, an agent). */
+  browserPageInUse(guestId: number): Promise<boolean>
   /** Where the PDF in a page of the browser is being read (page, zoom, offset), or null when it cannot say. */
   pdfReadingPlace(guestId: number): Promise<import('@oyakata/core').PdfView | null>
   browserDownloads(guestId: number): Promise<BrowserDownload[]>
@@ -50,9 +67,9 @@ export interface BrowserApi {
   picturePagePart(webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | null>
   /** A picture of a page of the app's browser as shown (its view's width and height), as a PNG data URL, not saved; or null. */
   picturePage(webContentsId: number, size: { width: number; height: number }): Promise<string | null>
-  /** The card that asks to let a session's agent use a browser tab (see main/agentBrowser.ts). */
+  /** The card that asks to let a session's agent use a site in its browser tab (see main/agentBrowser.ts). */
   pendingBrowserAccess(): Promise<BrowserAccessRequest[]>
-  answerBrowserAccess(id: string, allow: boolean): Promise<boolean>
+  answerBrowserAccess(id: string, answer: BrowserAccessAnswer): Promise<boolean>
   onBrowserAccessRequest(listener: (request: BrowserAccessRequest) => void): () => void
   onBrowserAccessCleared(listener: (id: string, sessionId: string) => void): () => void
   /** An agent asks for its tab: the window opens it, and answers with the id of its page (null if it could not). */

@@ -65,6 +65,10 @@ export function machineEnv(machine: Machine, env: NodeJS.ProcessEnv = process.en
   return machine.kind === 'wsl' ? { ...env, WSL_UTF8: '1' } : env
 }
 
+/** As startOn, for what the person did not ask for: ssh shows no window to ask for a passphrase in either. */
+export const startQuietlyOn = (machine: Machine, command: readonly string[]): MachineCommand =>
+  startOn(machine, command, (file, args, env) => spawnHidden(file, args, { stdio: ['pipe', 'pipe', 'pipe'], env: { ...env, SSH_ASKPASS_REQUIRE: 'never' } }))
+
 /** Starts `command` on `machine` (see machineArgs). */
 export function startOn(
   machine: Machine, command: readonly string[],

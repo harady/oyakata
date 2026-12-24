@@ -8,10 +8,11 @@ export interface PtyIpcDeps {
   hiddenWindow: boolean
   killSession: (sessionId: string, again: boolean) => void
   stopSession: (sessionId: string, again: boolean) => Promise<boolean>
+  endSession: (sessionId: string) => Promise<boolean>
   sleepHiddenWorktree: (sessionId: string, path: string) => string[]
 }
 
-export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, stopSession, sleepHiddenWorktree }: PtyIpcDeps): void {
+export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, stopSession, endSession, sleepHiddenWorktree }: PtyIpcDeps): void {
   ipcMain.on('pty:release-view', (e, sessionId: unknown) => {
     if (typeof sessionId !== 'string') return
     const pages = viewers.get(sessionId)
@@ -65,4 +66,5 @@ export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, st
   ipcMain.on('pty:kill', (_e, sessionId: string, again?: unknown) => killSession(sessionId, again === true))
   // Stopped, and the process waited for: its folder is let go of (Windows will not delete a folder in use).
   ipcMain.handle('pty:stop', (_e, sessionId: string, again?: unknown) => stopSession(sessionId, again === true))
+  ipcMain.handle('pty:end', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? endSession(sessionId) : false))
 }

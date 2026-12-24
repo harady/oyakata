@@ -1,4 +1,6 @@
-import type { SessionStatus } from '@oyakata/core'
+import { useSyncExternalStore } from 'react'
+import { shownStatus, type SessionStatus, type ShownStatus, type TurnEnd } from '@oyakata/core'
+import { createListeners } from './listeners'
 import { entries, knownVendorSessions } from './terminalState'
 import type { StatusListener } from './terminalTypes'
 import { mergeInfo } from './terminalStores'
@@ -87,6 +89,36 @@ export function forgetDrawnElsewhere(id: string): boolean {
 export function drawnElsewhereHas(id: string): boolean {
   return drawnElsewhere.has(id)
 }
+
+/** What is to be said of each session's last turn beside that it is over, as the main process tells it. */
+let turnEnds: ReadonlyMap<string, TurnEnd> = new Map()
+const endListeners = createListeners()
+
+/** When the limits that ended them reset (ms), as far as the agents' hooks say. */
+const limitResets = new Map<string, number>()
+
+export function noteTurnEnd(id: string, end: TurnEnd | undefined, resetsAt?: number): void {
+  if (turnEnds.get(id) === end && limitResets.get(id) === resetsAt) return
+  if (resetsAt) limitResets.set(id, resetsAt)
+  else limitResets.delete(id)
+  const next = new Map(turnEnds)
+  if (end) next.set(id, end)
+  else next.delete(id)
+  turnEnds = next
+  endListeners.tell()
+}
+
+/** A session's status as the lists show it: `status` as they have it, and how its last turn ended. */
+export const shownStatusOf = (id: string, status: SessionStatus): ShownStatus => shownStatus(status, turnEnds.get(id))
+
+export function useShownStatus(id: string | undefined, status: SessionStatus): ShownStatus {
+  return useSyncExternalStore(endListeners.subscribe, () => (id ? shownStatusOf(id, status) : status))
+}
+
+export const limitResetOf = (id: string): number | undefined => limitResets.get(id)
+
+/** Those of every session, for what counts several together. */
+export const useTurnEnds = (): ReadonlyMap<string, TurnEnd> => useSyncExternalStore(endListeners.subscribe, () => turnEnds)
 
 /** Tells every listener a session's status. */
 export function tellStatus(id: string, status: SessionStatus): void {

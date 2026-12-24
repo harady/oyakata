@@ -186,6 +186,19 @@ try {
   await workbenchSection.locator('.wb-edit').fill('Code review')
   await workbenchSection.locator('.wb-edit').press('Enter')
   check('double-click renames a workbench', await waitForSave((state) => state.workbenches[1].name === 'Code review'))
+  // As it is when a session's news arrives at the same moment: another change of the app's state waits to be drawn as the name is taken.
+  await workbenchSection.locator('.workbench', { hasText: 'Code review' }).dblclick()
+  await workbenchSection.locator('.wb-edit').fill('Reviews of code')
+  await workbenchSection.locator('.wb-edit').evaluate((input) => {
+    input.closest('.workbench-list').querySelector('.workbench').click()
+    input.blur()
+  })
+  check('a workbench is renamed while something else changes', await waitForSave((state) => state.workbenches[1].name === 'Reviews of code' && state.activeWorkbenchId === state.workbenches[0].id))
+  check('and the window is still there', (await page.locator('.render-error').count()) === 0)
+  await workbenchSection.locator('.workbench', { hasText: 'Reviews of code' }).dblclick()
+  await workbenchSection.locator('.wb-edit').fill('Code review')
+  await workbenchSection.locator('.wb-edit').press('Enter')
+  await waitForSave((state) => state.workbenches[1].name === 'Code review' && state.activeWorkbenchId === state.workbenches[1].id)
   await workbenchSection.getByRole('button', { name: 'New workbench' }).click()
   await settle(page)
   check('＋ adds a workbench and switches to it', saved().workbenches.length === 3 && saved().activeWorkbenchId === saved().workbenches[2].id)
@@ -221,6 +234,21 @@ try {
   check('as arranged, the projects go back to their own order', (await groupView()) === 'desktop:Zulu | oyakata:Alpha,Beta', await groupView())
   await menu.getByRole('menuitem', { name: 'Reset to default' }).click()
   check('Reset to default goes back to the workbench’s project first, last updated first', (await groupView()) === switchedView, await groupView())
+
+  // All the projects folded at once, and opened again. One still open is enough for the menu to offer folding.
+  const allToggles = () => sessionsSection.locator('section.project:not(.archived) .project-toggle').evaluateAll((all) => all.map((one) => one.getAttribute('aria-expanded')).join(','))
+  await projectToggle('desktop').click()
+  menu = await openMenu()
+  await shot('sidebar-fold-all-menu.png')
+  await menu.getByRole('menuitem', { name: 'Collapse all projects' }).click()
+  check('the menu folds every project at once', (await allToggles()) === 'false,false', await allToggles())
+  await shot('sidebar-fold-all.png')
+  await page.reload()
+  await page.waitForSelector('.pane .xterm-rows')
+  check('and they stay folded after a reload', (await allToggles()) === 'false,false', await allToggles())
+  menu = await openMenu()
+  await menu.getByRole('menuitem', { name: 'Expand all projects' }).click()
+  check('with all folded it opens them all', (await allToggles()) === 'true,true' && (await groupView()) === switchedView, await groupView())
 
   // The choice is remembered after a restart.
   menu = await openMenu()

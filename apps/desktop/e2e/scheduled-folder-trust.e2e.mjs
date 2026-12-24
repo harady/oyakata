@@ -111,6 +111,9 @@ try {
   const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
   check('it asks about the folder before it starts', await until(() => card.isVisible()), await page.locator('.pane').first().innerText())
   await captureWindow(app, join(shotsDir, 'scheduled-folder-trust.png'))
+  // Its session is in the state file a moment after it shows: the next run is made due only then,
+  // so that the count of sessions below says what the second run did, not how soon the file was written.
+  check('its session is saved', await until(() => sessions().length === 1), `${sessions().length} sessions`)
 
   await lookAt(tomorrowAt(11, 0, 20))
   check('due again while it waits, no other run is started beside it', await until(() => runs().length === 2) && statuses() === 'started,skipped-running' && sessions().length === 1,
