@@ -6,12 +6,13 @@
 
 import { mobileActivity, mobileChanges, mobileChecks, mobileFileDiff, phonePathHidden, type MobileActivity, type MobileChanges, type MobileChecks, type MobileComment, type MobileFileAsk, type MobileFileDiff, type MobilePull } from '@oyakata/core'
 import { branchChanges, changeDiff, checkedOutBranch, repoOf } from './changes'
+import { phoneCanMakePull } from './phoneNewPull'
 import { phoneUnsent } from './phonePush'
 import { commitStamp } from './phoneStamp'
 import { heldPullRequest, listPullRequestReviewComments, pullRequestActivity, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequests'
 
-/** `unsent`: how many commits are not on origin; `noOrigin`: there is no address to push them to. */
-export type PhoneChangesAnswer = { changes: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true } | { diff: MobileFileDiff | null }
+/** `unsent`: how many commits are not on origin; `noOrigin`: there is no address to push them to. `canMake`: the branch is on origin and has no pull request, so one can be made. */
+export type PhoneChangesAnswer = { changes: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true; canMake?: true } | { diff: MobileFileDiff | null }
 
 /** The description, comments and reviews of the pull request of the branch checked out in a session's folder; null when there is none or it cannot be read. */
 export async function phoneActivity(folder: string | undefined, worktree?: { root: string }): Promise<MobileActivity | null> {
@@ -52,7 +53,7 @@ export async function phoneChanges(folder: string | undefined, file?: MobileFile
     // Of the branch checked out now, which may no longer be the one the worktree was made with.
     const branch = worktree && (await checkedOutBranch(folder))
     const held = worktree && branch ? heldPullRequest(worktree.root, branch) : undefined
-    if (!held) return { changes, ...toPush }
+    if (!held) return { changes, ...toPush, ...(toPush.unsent === 0 && !changes.uncommitted.length && (await phoneCanMakePull(folder, worktree, branch)) ? { canMake: true } : {}) }
     const { number, url, title, state, read } = held
     return { changes, ...toPush, pull: { number, url, ...(title ? { title: title.slice(0, 300) } : {}), state }, ...(read ? { checks: mobileChecks({ number, url, ...read }) } : {}) }
   }

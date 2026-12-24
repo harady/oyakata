@@ -10,7 +10,7 @@ import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
-import type { ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import type { ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -644,15 +644,15 @@ export function pullRequestDraftOf(draft: unknown): PullRequestDraft | null {
     typeof input.base !== 'string' || !input.base || input.base.length > 1000 || typeof input.repository !== 'string' ||
     typeof input.branch !== 'string' || typeof input.head !== 'string' ||
     typeof input.title !== 'string' || !input.title.trim() || input.title.length > 256 || /[\r\n\0]/.test(input.title) ||
-    typeof input.body !== 'string' || input.body.length > 65000 || input.body.includes('\0') ? null : input as PullRequestDraft
+    typeof input.body !== 'string' || input.body.length > 65000 || input.body.includes('\0') || (input.draft !== undefined && typeof input.draft !== 'boolean') ? null : input as PullRequestDraft
 }
 
 export const BAD_DRAFT = failed('Check the pull request title and description.')
 
-export function publishChangesPullRequest(folder: unknown, revision: unknown, draft: unknown): Promise<PublishResult> {
+export function publishChangesPullRequest(folder: unknown, revision: unknown, draft: unknown): Promise<PullRequestMade> {
   const input = pullRequestDraftOf(draft)
   if (!input) return Promise.resolve(BAD_DRAFT)
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+  return inCheckout(folder, async (repo): Promise<PullRequestMade> => {
     const from = await fromOf(repo, revision)
     return from ? createGitHubPullRequest(repo.top, from.repository, from.branch, from.head, input) : stale()
   })
