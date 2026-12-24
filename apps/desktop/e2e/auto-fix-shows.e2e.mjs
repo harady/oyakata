@@ -154,6 +154,8 @@ try {
     await item.click()
     await page.keyboard.press('Escape')
   }
+  // The row takes its new width as the next frame is drawn.
+  await until(async () => (await badge.locator('.s-pr-number').boundingBox()).width > 1)
   const widthOff = (await badge.boundingBox()).width
   const from = Date.now()
   await toggle()
