@@ -1,7 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  cleanCodexNextTurn,
   cleanCodexTurnOverrides,
+  codexNextTurnStill,
   codexTurnOverrides,
   codexInitializeLines,
   codexServerAnswerLine,
@@ -447,4 +449,15 @@ test('a thread whose workspace requests Codex reviews itself is not the preset t
   assert.equal(codexThreadPreset('on-request', 'workspaceWrite', 'auto_review'), undefined)
   assert.equal(codexThreadPreset('on-request', 'workspaceWrite', 'guardian_subagent'), undefined)
   assert.equal(codexThreadPreset('never', 'dangerFullAccess', 'auto_review'), 'full-access')
+})
+
+test('what waits for the next turn is read as it was saved, and holds only while the session says the same', () => {
+  const change = codexTurnOverrides({ model: 'a', speed: 'priority', permission: 'full-access' }, { model: 'b', permission: 'read-only' })
+  const kept = cleanCodexNextTurn(JSON.parse(JSON.stringify({ now: { model: 'a', effort: undefined, speed: 'priority', other: 1 }, turn: { ...change, cwd: '/x' } })))!
+  assert.deepEqual(kept, { now: { model: 'a', speed: 'priority' }, turn: change })
+  assert.deepEqual(codexNextTurnStill(kept, { model: 'b', permission: 'read-only' }).turn, change)
+  // The options were changed meanwhile: only what they still say.
+  assert.deepEqual(codexNextTurnStill(kept, { model: 'c', permission: 'read-only' }).turn, Object.fromEntries(Object.entries(change!).filter(([name]) => name !== 'model')))
+  assert.deepEqual(codexNextTurnStill(kept, undefined).turn, { serviceTier: null })
+  for (const raw of [undefined, null, 'x', {}, { now: { model: 'a' } }, { turn: { cwd: '/x' } }]) assert.equal(cleanCodexNextTurn(raw), undefined)
 })
