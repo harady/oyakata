@@ -229,6 +229,13 @@ try {
   await first.keyboard.press('Enter')
   await first.waitForTimeout(600)
   check('a session found in the jump palette, in the workbench another window shows, is shown there and not here', (await first.locator('.pane .tab-title').first().innerText()) === 'One' && (await second.locator('.pane .tab-title').first().innerText()) === 'Two' && saved().activeWorkbenchId === 'wb_main', saved().activeWorkbenchId)
+  await first.keyboard.press(command('Control+Shift+KeyJ'))
+  await first.locator('.jump-palette input').fill('Docs')
+  const docsFound = first.locator('.jump-palette [role="option"]').first()
+  check('its workbench is found there by name, marked as in another window', (await docsFound.locator('.palette-title').innerText()) === 'Docs' && (await docsFound.locator('.wb-elsewhere').count()) === 1, await docsFound.innerText())
+  await first.keyboard.press('Enter')
+  await first.waitForTimeout(600)
+  check('and choosing it leaves this window as it was', (await first.locator('.jump-palette').count()) === 0 && (await first.locator('.pane .tab-title').first().innerText()) === 'One' && app.windows().length === 2)
   // Right-click: a workbench no window shows opens in a new one; this window's own cannot.
   await wbRow(first, 'Main').locator('.workbench').click({ button: 'right' })
   const wbMenu = first.locator('.workbench-menu')

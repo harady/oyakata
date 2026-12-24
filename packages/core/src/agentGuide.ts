@@ -158,6 +158,7 @@ that starts a new session instead.
 ## Keep work the person cares about as an item
 
     oyakata item add "<title>" --goal "<what done is>" --link <session|URL>
+    oyakata item set <n> --after <n>
     oyakata item set <n> --waiting "<what it waits for>" --until 2h
     oyakata item ask <n> "<question>" --choice "<choice>" --choice "<choice>" --recommend 1
     oyakata item done <n> --result "<what came of it>"
@@ -167,7 +168,8 @@ An item is a piece of work that outlives one turn: a release, a fix someone wait
 when the person hands you such work, and keep its state true as you go. When you need the person
 to decide, ask on the item with choices rather than in your reply: the question waits for them in
 Your turn, and their answer comes to this session as a message. A session you start for an item
-(session new ... --item <n>) is linked to it. Do not add items for small steps.
+(session new ... --item <n>) is linked to it. --after names the one item it comes after; nothing
+starts by itself. Do not add items for small steps.
 
 ## Say what you are doing now
 

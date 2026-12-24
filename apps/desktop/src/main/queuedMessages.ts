@@ -36,13 +36,13 @@ const removed = new Set<string>()
 
 export function parseQueuedMessages(raw: unknown): QueuedMessage[] {
   return (Array.isArray(raw) ? raw : []).flatMap((x: unknown) => {
-    const { text, vendor, attachments } = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
+    const { text, vendor, attachments, first } = (x && typeof x === 'object' ? x : {}) as Record<string, unknown>
     if (typeof text !== 'string' || typeof vendor !== 'string') return []
     const files = (Array.isArray(attachments) ? attachments : []).flatMap((a: unknown): ChatAttachment[] => {
       const { path, image } = (a && typeof a === 'object' ? a : {}) as Record<string, unknown>
       return typeof path === 'string' && path ? [{ path, image: image === true }] : []
     })
-    return text.trim() || files.length ? [{ text, vendor, ...(files.length ? { attachments: files } : {}) }] : []
+    return text.trim() || files.length ? [{ text, vendor, ...(files.length ? { attachments: files } : {}), ...(first === true ? { first: true as const } : {}) }] : []
   })
 }
 

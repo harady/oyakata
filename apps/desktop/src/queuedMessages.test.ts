@@ -134,6 +134,48 @@ test('a queue paused as the turn failed stays paused, over a restart too, though
   assert.deepEqual([next.queuePause('a'), sent.length, texts(next).join()], ['failed', 0, 'after the limit'])
 })
 
+test('a first message left is sent only where its agent ran on, and is given back to the person otherwise', async () => {
+  const before = await openPage()
+  const message = { text: 'the first words', vendor: 'claude', attachments: [{ path: copyOf(0), image: true }] }
+  before.keepFirstMessage('a', message)
+  before.keepFirstMessage('b', { text: 'another', vendor: 'codex' })
+  before.holdMessage('b', 'queued after it', 'codex')
+  gone.add(before.id)
+  startApp()
+  const page = await openPage()
+  const given: unknown[] = []
+  page.setFirstTaker((id, m, anew) => given.push([id, m, anew]))
+  await page.takeLeftQueues(['a', 'b'])
+  // Known a moment after it is taken up.
+  page.queueRanOn('b')
+  assert.equal(page.queuePause('a'), null)
+  assert.deepEqual([texts(page), texts(page, 'b')], [[], ['queued after it']])
+  // Still kept, should the app go away before it is given on.
+  assert.match(saved(), /the first words/)
+  await new Promise((done) => setTimeout(done, 1100))
+  assert.deepEqual(given, [['a', { ...message, first: true }, true], ['b', { text: 'another', vendor: 'codex', first: true }, false]])
+  page.keepFirstMessage('a', null)
+  page.keepFirstMessage('b', null)
+  assert.doesNotMatch(saved(), /first/)
+  assert.deepEqual(texts(page, 'b'), ['queued after it'])
+})
+
+test('a first message whose window alone went goes as it would have, and once', async () => {
+  const one = await openPage()
+  one.keepFirstMessage('a', { text: 'the first words', vendor: 'claude' })
+  const two = await openPage()
+  const given: boolean[] = []
+  two.setFirstTaker((_id, _m, anew) => given.push(anew))
+  await two.takeLeftQueues(['a'])
+  assert.equal(given.length, 0)
+  gone.add(one.id)
+  await two.takeLeftQueues(['a'])
+  await two.takeLeftQueues(['a'])
+  assert.deepEqual(given, [false])
+  two.keepFirstMessage('a', null)
+  assert.equal(saved(), '{}')
+})
+
 test('one window has them at a time; closed or loaded again, they are the next one\'s', async () => {
   const one = await openPage()
   one.holdMessage('a', 'mine', 'claude')
