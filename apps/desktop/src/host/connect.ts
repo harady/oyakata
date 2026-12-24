@@ -151,7 +151,7 @@ public static class Away {
  * host has no stream to say it is ready on, so it is asked for until it can be reached.
  */
 async function startAway(where: Where): Promise<Socket> {
-  const line = `"${process.execPath}" "${join(__dirname, 'host.js')}" "${dataDir}"`
+  const line = `"${process.execPath}" "${join(__dirname, 'host.js')}" "${dataDir}" away`
   const [program, ...args] = powershell(`${START_AWAY}"oyakata started: $([Away]::Start(${[process.execPath, line, homedir()].map(psString).join(', ')}))"`)
   const asked = spawnHidden(program!, args, { env: { ...hostEnv(), [HOST_TOKEN_VAR]: where.token, [HOST_PIPE_VAR]: where.pipe }, stdio: ['ignore', 'pipe', 'pipe'] })
   let said = ''

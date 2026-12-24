@@ -45,6 +45,7 @@ export const RUN_FORMS: readonly Form[] = [
   [/^Given to the bot: (?<what>[^]+)$/, 'Given to the bot: {what}'],
   [/^The bot is not there any more$/, 'The bot is not there any more'],
   [/^The bot is gone$/, 'The bot is gone'],
+  [/^The session stopped before the prompt could be sent$/, 'The session stopped before the prompt could be sent'],
   [/^The app is still loading$/, 'The app is still loading'],
   [/^It was not started in time$/, 'It was not started in time'],
   [/^Its last work conversation is in use$/, 'Its last work conversation is in use'],
