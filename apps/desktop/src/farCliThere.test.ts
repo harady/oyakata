@@ -96,7 +96,7 @@ test('in PowerShell there, `oyakata` runs the command, in its terminal and after
   }
 })
 
-test('in the login shell on Linux, `oyakata` is on PATH for what the terminal runs, after the profile is read', { skip: process.platform !== 'linux', timeout: 60_000 }, async () => {
+test('in the login shell on Linux and macOS, `oyakata` is on PATH for what the terminal runs, after the profile is read', { skip: process.platform === 'win32', timeout: 60_000 }, async () => {
   const far = await endpoint()
   try {
     const folder = folderWithCommand()
