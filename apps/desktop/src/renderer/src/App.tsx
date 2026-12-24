@@ -376,9 +376,12 @@ export function App() {
   const [showSettings, setShowSettingsRaw] = useState(false)
   // Opened from a project's menu, the settings show that project's repository preferences.
   const [settingsFolder, setSettingsFolder] = useState<string>()
+  /** Opened for an agent that was not found, they show its command. */
+  const [settingsAgent, setSettingsAgent] = useState<VendorId>()
   const setShowSettings = useCallback((show: boolean) => {
     setShowSettingsRaw(show)
     setSettingsFolder(undefined)
+    setSettingsAgent(undefined)
   }, [])
   const bots = useBots()
   const botWakes = useBotWakes()
@@ -1477,6 +1480,10 @@ export function App() {
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)
     },
+    onAgentSettings: (vendor: VendorId) => {
+      setShowSettings(true)
+      setSettingsAgent(vendor)
+    },
     // A command to reach another machine, in a terminal tab beside the page: typed, never entered.
     onDraftTerminal: async (session: Session, title: string, line: string) => {
       const id = newId('s')
@@ -2183,6 +2190,7 @@ export function App() {
         showSettings={showSettings}
         setShowSettings={setShowSettings}
         settingsFolder={settingsFolder}
+        settingsAgent={settingsAgent}
         workbench={{ name: wb.name, color: wb.color }}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
