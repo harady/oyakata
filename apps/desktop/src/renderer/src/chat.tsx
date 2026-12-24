@@ -371,7 +371,8 @@ export function ChatView(props: {
     followLatest()
     // Its place taken now, before any key goes to the agent: before what the agent then says of it.
     const order = nextNoted()
-    setSent((list) => [...list, { id: nextSent.current++, text, files, ...(paths?.length ? { paths } : {}), before, order }])
+    const id = nextSent.current++
+    setSent((list) => [...list, { id, text, files, ...(paths?.length ? { paths } : {}), before, order }])
   }
   /** Shows each kept message as sent in queue order; one that does not go shows as not delivered. */
   const showReleased = async (batch: readonly HeldMessage[]) => {
@@ -384,14 +385,16 @@ export function ChatView(props: {
       }
       const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
       const order = nextNoted()
-      setSent((list) => [...list, { id: nextSent.current++, text: m.text, files: m.attachments?.length ?? 0, before, order, ...(accepted ? {} : { lost: true }) }])
+      const id = nextSent.current++
+      setSent((list) => [...list, { id, text: m.text, files: m.attachments?.length ?? 0, before, order, ...(accepted ? {} : { lost: true }) }])
     }
   }
   // One that waited on the phone for its computer went: shown as sent, wherever the person is reading.
   useEffect(() => chatTerminal().waiting?.onWent(session.id, (text) => {
     const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
     const order = nextNoted()
-    setSent((list) => [...list, { id: nextSent.current++, text, files: 0, before, order }])
+    const id = nextSent.current++
+    setSent((list) => [...list, { id, text, files: 0, before, order }])
   }), [session.id])
   const showReleasedRef = useRef(showReleased)
   showReleasedRef.current = showReleased
