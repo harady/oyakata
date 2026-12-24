@@ -4,6 +4,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
+### Fixed
+- On Windows, Claude Code installed with **Install** or with its own installer is found by **Check again**, and a session with it can be started. It was shown as **Not installed**. The same goes for Kilo Code and MiMo Code.
+
 ## [0.3.0] - 2026-12-24
 
 If you go back to 0.2.7: a chat brought back from another machine, in which nothing was said here since, shows no conversation there. It is back once you update again.
