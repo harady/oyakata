@@ -330,7 +330,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   ipcMain.on('queue:keep', (e, sessionId: unknown, messages: unknown, pause: unknown) => {
     if (typeof sessionId !== 'string') return
-    keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' ? pause : undefined, quitState.agreed && !ptys.has(sessionId))
+    keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' || pause === 'stopped' ? pause : undefined, quitState.agreed && !ptys.has(sessionId))
   })
   ipcMain.handle('queue:take', (e, sessionIds: unknown, anew: unknown) =>
     takeQueuedWithFiles(Array.isArray(sessionIds) ? sessionIds.filter((id): id is string => typeof id === 'string') : [], e.sender.id, anew === true))

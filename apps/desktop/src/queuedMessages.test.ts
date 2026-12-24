@@ -80,8 +80,8 @@ test('after the app was closed with its sessions, the messages are there and wai
   page.releaseHeld('a', 'waiting')
   await settled()
   assert.deepEqual(sent, ['first', 'second'])
-  // Out of the file before they go: an app that dies right after has nothing to send again.
-  assert.deepEqual(savedAsSent, ['{}', '{}'])
+  // Each out of the file before it goes, and no sooner: an app that dies right after has it not to send again, nor lost the next.
+  assert.deepEqual(savedAsSent.map((s) => (JSON.parse(s).a?.messages ?? []).map((m: { text: string }) => m.text)), [['second'], []])
 })
 
 test('a session that ran on while the app was closed gets them as its turn ends, or at once when it has', async () => {
@@ -199,6 +199,49 @@ test('a first message whose window alone went goes as it would have, and once', 
   assert.deepEqual(given, [false])
   two.keepFirstMessage('a', null)
   assert.equal(saved(), '{}')
+})
+
+test('messages going one after another: a page gone in between leaves those whose turn had not come, and stays while it can', async () => {
+  const one = await openPage()
+  const { setChatTerminal } = await import('./renderer/src/chatTerminal.ts')
+  let taken: () => void = () => {}
+  setChatTerminal({
+    statusOf: () => 'waiting',
+    sendMessage: (_s: string, text: string) => { sent.push(text); return new Promise<boolean>((done) => { taken = () => done(true) }) },
+  } as never)
+  for (const text of ['first', 'second', 'third']) one.holdMessage('a', text, 'claude')
+  one.releaseHeld('a', 'waiting')
+  await settled()
+  const inFile = () => (JSON.parse(saved()).a?.messages ?? []).map((m: { text: string }) => m.text)
+  assert.deepEqual([sent, inFile(), one.anyQueueGoing()], [['first'], ['second', 'third'], true])
+  taken()
+  await settled()
+  assert.deepEqual([sent, inFile(), one.anyQueueGoing()], [['first', 'second'], ['third'], true])
+  gone.add(one.id)
+  const two = await openPage()
+  statuses.set('a', 'working')
+  await two.takeLeftQueues(['a'])
+  assert.deepEqual(texts(two), ['third'])
+})
+
+test('what waits for the person since its session was stopped does so still in the window loaded again', async () => {
+  const one = await openPage()
+  one.keepFirstMessage('a', { text: 'the first words', vendor: 'claude' })
+  one.layFirstAside('a')
+  one.holdMessage('b', 'for the turn cut off', 'claude')
+  one.pauseStopped('b')
+  gone.add(one.id)
+  const two = await openPage()
+  const given: unknown[] = []
+  two.setFirstTaker((_id, _m, anew) => given.push(anew))
+  await two.takeLeftQueues([])
+  // Brought back, and their agents at rest.
+  statuses.set('a', 'waiting')
+  statuses.set('b', 'waiting')
+  await two.takeLeftQueues(['a', 'b'])
+  two.releaseHeld('b', 'waiting')
+  await settled()
+  assert.deepEqual([given, sent, two.queuePause('b'), texts(two, 'b')], [['away'], [], 'stopped', ['for the turn cut off']])
 })
 
 test('one window has them at a time; closed or loaded again, they are the next one\'s', async () => {

@@ -58,7 +58,7 @@ import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
 import { noteSetup, setSetupKeeper, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
-import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
+import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted, hostRestarting } from './terminalState'
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
@@ -123,6 +123,10 @@ function wireIpc(): void {
       if (!to) drawExit(e.drawing, code)
     }
     setChildren(id, NO_CHILDREN)
+  })
+  window.oyakata.onHostRestarting((ids) => {
+    hostRestarting.clear()
+    for (const id of ids) hostRestarting.add(id)
   })
   let heardSlow = false
   window.oyakata.onHostSlow((slow) => {
@@ -408,6 +412,7 @@ const askToReplaceHost = hostReplaceAsk(
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   // A New session page is not a session yet: its folder is not where it will run, nor its view chosen.
   if (session.draft) return
+  hostRestarting.delete(session.id)
   e.starting = true
   e.stream = runsChatOnly(session)
   e.released = undefined
@@ -988,7 +993,10 @@ export function startAgainAfterHostRestart(ids: readonly string[], working: read
   const later: Session[] = []
   for (const id of ids) {
     const session = sessionsSource().find((s) => s.id === id)
-    if (!session || session.archived || session.draft) continue
+    if (!session || session.archived || session.draft) {
+      hostRestarting.delete(id)
+      continue
+    }
     forgetResumeAgain(id)
     restartsAfterTurn.delete(id)
     // What is queued goes after the turn that goes on with the one cut off, not as the agent starts.
@@ -1382,6 +1390,7 @@ function forgetTerminal(sessionId: string): void {
   refusedForFolder.delete(sessionId)
   // Nor when the setup it waited for succeeds.
   held.delete(sessionId)
+  hostRestarting.delete(sessionId)
   heldStarts.delete(sessionId)
   commandShells.delete(sessionId)
   startedIn.delete(sessionId)
