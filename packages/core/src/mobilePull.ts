@@ -1,6 +1,7 @@
 // What a phone is shown before it merges the pull request of a session's branch, and what it asks
 // for then. The computer reads the pull request anew for both, and does what was asked only while
-// the commit, the branch it goes into and the account are those the person was shown.
+// the commit, the branch it goes into and the account are those the person was shown, and merges
+// only while nothing holds it back that the screen did not say.
 
 import type { MobileChecks } from './mobile.ts'
 import { canAutoMerge, MERGE_METHODS, type MergeBlocker, type MergeMethod, type PullRequestToMerge } from './pullRequests.ts'
@@ -39,6 +40,8 @@ export interface MobilePullAsk {
   login: string
   /** How to merge; not for turning auto-merge off. */
   method?: MergeMethod
+  /** The screen said that a check has not passed. */
+  failing?: true
 }
 
 /** `changed`: it is not what the person was shown any more, and nothing was done. `unknown`: it may have been done. */
@@ -54,12 +57,12 @@ export const parseMobilePullNumber = (text: string | null): number | null => (te
 
 /** What a phone asked for, or null when it is nothing it can ask. */
 export function parseMobilePullAsk(raw: unknown): MobilePullAsk | null {
-  const { act, number, head, base, login, method } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const { act, number, head, base, login, method, failing } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
   if (act !== 'merge' && act !== 'auto-on' && act !== 'auto-off') return null
   if (!isNumber(number) || !isText(head, 64) || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(head) || !isText(base, 256) || !isText(login, 100)) return null
   if (act === 'auto-off') return { act, number, head, base, login }
   const way = MERGE_METHODS.find((m) => m === method)
-  return way ? { act, number, head, base, login, method: way } : null
+  return way ? { act, number, head, base, login, method: way, ...(failing === true ? { failing } : {}) } : null
 }
 
 /** What a phone is sent of it; null when GitHub did not say which branches it is of. */
@@ -78,9 +81,13 @@ export function mobileMerge(held: { number: number; url: string }, merge: PullRe
 }
 
 /** Why what was asked is not done: the pull request is not as the person was shown it. */
-export function pullChangedSince(asked: Pick<MobilePullAsk, 'head' | 'base' | 'login'>, now: Pick<MobileMerge, 'head' | 'base' | 'login'>): string | null {
+export function pullChangedSince(asked: Pick<MobilePullAsk, 'act' | 'head' | 'base' | 'login' | 'failing'>, now: Pick<MobileMerge, 'head' | 'base' | 'login' | 'blocker' | 'failing'>): string | null {
   if (now.login.toLowerCase() !== asked.login.toLowerCase()) return 'The GitHub account changed. Look at it again before merging.'
   if (now.base !== asked.base) return 'The pull request goes into another branch now. Look at it again before merging.'
   if (now.head !== asked.head) return 'The pull request has new commits. Look at them before merging.'
+  if (asked.act !== 'merge') return null
+  // GitHub lets some people merge past what holds others back: not without having been told.
+  if (now.blocker) return 'GitHub does not let it merge now. Look at why before merging.'
+  if (now.failing && !asked.failing) return 'A check has not passed since. Look at it again before merging.'
   return null
 }

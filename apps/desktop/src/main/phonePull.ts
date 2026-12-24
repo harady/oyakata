@@ -46,7 +46,7 @@ export async function phonePullAct(folder: string | undefined, worktree: { root:
   // Auto-merge is turned off whatever came since: new commits are a reason to.
   const { act, method, login } = asked
   const { head } = act === 'auto-off' ? now.pull : asked
-  const changed = pullChangedSince(act === 'auto-off' ? { ...now.pull, login } : asked, now.pull)
+  const changed = pullChangedSince(act === 'auto-off' ? { ...now.pull, act, login } : asked, now.pull)
   if (changed) return { ok: false, why: 'changed', error: changed }
   const done = act === 'merge' ? await mergePullRequest(at.root, at.branch, at.held.url, method, head, login)
     : await autoMergePullRequest(at.root, at.branch, at.held.url, act === 'auto-on' ? method : null, head, login)
