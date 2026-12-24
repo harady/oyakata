@@ -1,12 +1,12 @@
 // Throwaway: the CPU of growing conversations, several versions in one run, in turning order.
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, realpathSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { execFile, spawnSync } from 'node:child_process'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
+import { watchOtherLoad } from './other-load.mjs'
 const here = dirname(fileURLToPath(import.meta.url))
-const project = resolve(here, '../../..')
-const refs = (process.env.GROW_REFS || '0.2.6=refs/tags/v0.2.6 0.2.6-again=refs/tags/v0.2.6 0.2.7=refs/tags/v0.2.7 0.3.0=refs/heads/release/version-0.3.0').split(' ').map((r) => r.split('='))
+const refs = (process.env.GROW_REFS || '0.2.6=refs/tags/v0.2.6 0.2.6-again=refs/tags/v0.2.6 0.2.7=refs/tags/v0.2.7 0.3.0=dc83c8e97de33f3aeebb1fdf14f286babdde29b2').split(' ').map((r) => r.split('='))
 const rounds = Number(process.env.GROW_ROUNDS || 8)
 const start = Number(process.env.GROW_START || 0)
 const run = (command, args, cwd, env) => {
@@ -15,6 +15,7 @@ const run = (command, args, cwd, env) => {
   return r.stdout.trim()
 }
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'oyakata-grow-')))
+process.on('exit', () => { try { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 }) } catch (e) { console.log('Left behind: ' + e.message) } })
 const built = new Map()
 const targets = []
 for (const [name, ref] of refs) {
@@ -31,17 +32,22 @@ for (const [name, ref] of refs) {
   }
   targets.push({ name, app: built.get(ref), got: [] })
 }
+const monitor = process.env.GITHUB_REPOSITORY?.endsWith('-hq') ? watchOtherLoad() : null
 const mid = (xs) => { const s = [...xs].sort((a, b) => a - b); return (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 }
 for (let round = 0; round < rounds; round++) {
   // Each version takes each place in the order as often, and follows each other one as often.
   const order = [[0, 1, 3, 2], [1, 2, 0, 3], [2, 3, 1, 0], [3, 0, 2, 1]][(round + start) % 4].filter((i) => i < targets.length)
   for (const [place, i] of order.entries()) {
     const t = targets[i]
-    const out = run('node', [join(here, 'perf-load.mjs'), '--sample'], here, { OYAKATA_PERF_APP_DIR: t.app })
+    const quiet = await monitor?.quiet(180_000)
+    const stop = monitor?.record()
+    const out = await new Promise((done, fail) => execFile(process.execPath, [join(here, 'perf-load.mjs'), '--sample'], { cwd: here, env: { ...process.env, OYAKATA_PERF_APP_DIR: t.app }, windowsHide: true, timeout: 300_000, maxBuffer: 1e8 }, (e, o, x) => e ? fail(new Error(e.message + o + x)) : done(o)))
+    const load = stop?.()
     const got = JSON.parse(out.split('PERF-LOAD-SAMPLE\t')[1].split('\n')[0])
     t.got.push(got.growingCpu)
-    console.log(`GROW\t${round}\t${place}\t${t.name}\t${got.growingCpu.toFixed(3)}\t${got.memoryMb}`)
+    console.log(`GROW\t${round}\t${place}\t${t.name}\t${got.growingCpu.toFixed(3)}\t${got.memoryMb}\t${quiet ?? ''}\t${load ? load.other.toFixed(0) + '% ' + load.top.name + (load.busy ? ' BUSY' : '') : ''}`)
   }
 }
 for (const t of targets) console.log(`${t.name}: median ${mid(t.got).toFixed(3)}, ${Math.min(...t.got).toFixed(2)} to ${Math.max(...t.got).toFixed(2)}`)
-if (!existsSync(project)) process.exit(1)
+monitor?.stop()
+process.exit(0)
