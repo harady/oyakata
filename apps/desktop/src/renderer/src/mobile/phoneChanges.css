@@ -45,6 +45,18 @@
 .phone-commit textarea, .phone-comment textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); resize: vertical; }
 .phone-commit-buttons { display: flex; gap: 8px; }
 .phone-checks > .phone-new { margin: 6px 16px; }
+.phone-unpushed { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.phone-push-next { margin: 0 16px; }
+.phone-push { padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.phone-files.phone-push .phone-note { padding: 0; font-size: 14px; }
+.phone-push dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14px; }
+.phone-push dt { color: var(--muted); }
+.phone-push dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.phone-push ul { border: 1px solid var(--line); border-radius: 8px; font-size: 14px; }
+.phone-push li { display: flex; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); }
+.phone-push li:first-child { border-top: 0; }
+.phone-push li code { color: var(--muted); }
+.phone-push li span { min-width: 0; overflow-wrap: anywhere; }
 .phone-pr-words { padding: 4px 16px 8px; font-size: 14px; }
 .phone-pr-words ul { margin: 0; padding: 0; list-style: none; }
 .phone-pr-words li { display: block; min-height: 0; padding: 6px 0; border-top: 1px solid var(--line); }
