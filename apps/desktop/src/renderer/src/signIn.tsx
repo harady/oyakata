@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { loginEndsSoon, parsePlace, runsChatOnly, signInAfter, vendorById, type Session, type SessionStatus, type SignInNews, type SignInNeed, type SignInNeeds, type VendorId } from '@oyakata/core'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { createListeners } from './listeners'
 import { macSignInText, useOnMac } from './onMac'
 import { useAgentCheck } from './agents'
@@ -79,7 +79,7 @@ export function LoginEndingBar(props: { session: Session; command: string; onSig
     saveItem(endingKey(account), today())
     setTold(true)
   }
-  const date = new Date(expiresAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  const date = new Date(expiresAt).toLocaleDateString(dateLocale(), { month: 'short', day: 'numeric' })
   return (
     <div className="sign-in-bar usage-limit login-ending" role="status">
       <span>{t('Your Claude sign-in ends on {date}. Sign in again before then, or all your Claude sessions stop.', { date })}</span>

@@ -1,8 +1,8 @@
-// A file of a session's folder on another machine, saved from here: by the part that answers there,
+// A file of a session's folder on another machine, saved, made, renamed and deleted from here: by the part that answers there,
 // in a real folder. The connection between them is a stand-in.
 
 import assert from 'node:assert/strict'
-import { chmodSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -11,7 +11,7 @@ import { loadAsBuilt } from './mainImports.ts'
 import type { FarFolderMessage, FarFolderRequest } from './shared/farFolderJobs.ts'
 
 loadAsBuilt()
-const { farSave } = await import('./main/farFiles.ts')
+const { farCreate, farDelete, farRename, farSave } = await import('./main/farFiles.ts')
 const { farFoldersReached, setFarFolders, setStartFarFolder, startFarFolder } = await import('./main/farFolder.ts')
 const { fileCalls } = await import('./main/farCalls/files.ts')
 const { replaceFile } = await import('./main/fileInPlace.ts')
@@ -164,6 +164,13 @@ test('what is written while a busy file is waited for is not replaced', async ()
   assert.deepEqual(readdirSync(root), ['a.txt'])
 })
 
+test('one that another program keeps open is written where it is', async () => {
+  const said = await replaceFile(file, Buffer.from('mine\n'), Buffer.from('one\n'), () => Promise.reject(Object.assign(new Error('busy'), { code: 'EPERM' })))
+  assert.equal(said, 'written')
+  assert.equal(now(), 'mine\n')
+  assert.deepEqual(readdirSync(root), ['a.txt'])
+})
+
 test('a save stopped before the file is in place leaves it as it was', async () => {
   await assert.rejects(replaceFile(file, Buffer.from('mine\n'), Buffer.from('one\n'), () => Promise.reject(new Error('stopped'))))
   assert.equal(now(), 'one\n')
@@ -183,4 +190,73 @@ test('once the app is gone, the worker ends when what it was asked is done', asy
   assert.equal(ended, 1)
   serveFolders({}, () => {}, () => void ended++)({ ended: true })
   assert.equal(ended, 2)
+})
+
+test('it waits a moment for the rest, and to the end for what must be done in whole', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const ends: (() => void)[] = []
+  const hold = () => new Promise<void>((done) => ends.push(done))
+  const settle = () => new Promise((done) => setImmediate(done))
+  let ended = 0
+  const begin = (...calls: string[]) => {
+    const serve = serveFolders({ slow: hold, make: hold }, () => {}, () => void ended++, new Set(['make']))
+    calls.forEach((call, n) => serve({ n, call, args: [] }))
+    serve({ ended: true })
+  }
+  begin('slow')
+  assert.equal(ended, 0)
+  t.mock.timers.tick(5_000)
+  assert.equal(ended, 1)
+  ends.pop()!()
+  begin('make', 'slow')
+  t.mock.timers.tick(60_000)
+  assert.equal(ended, 1)
+  ends[0]!()
+  await settle()
+  assert.equal(ended, 2)
+  ends[1]!()
+  await settle()
+  assert.equal(ended, 2)
+})
+
+test('a file and a folder are made, renamed and deleted there', async () => {
+  assert.deepEqual(await farCreate(place(root), '', 'src', true), { path: place(join(root, 'src')) })
+  assert.deepEqual(await farCreate(place(root), 'src', 'b.txt', false), { path: place(join(root, 'src', 'b.txt')) })
+  assert.deepEqual(await farCreate(place(root), '', 'a.txt', false), { error: 'exists' })
+  assert.equal(now(), 'one\n')
+  assert.deepEqual(await farRename(place(root), 'src/b.txt', 'c.txt'), { path: place(join(root, 'src', 'c.txt')) })
+  assert.deepEqual(await farRename(place(root), 'a.txt', 'src'), { error: 'exists' })
+  assert.equal(await farDelete(place(root), 'src'), 'deleted')
+  assert.equal(await farDelete(place(root), 'src'), 'failed')
+  assert.deepEqual(readdirSync(root), ['a.txt'])
+})
+
+test('none of it reaches outside the folder, and a link is deleted alone', async () => {
+  const elsewhere = join(dir, 'kept')
+  mkdirSync(elsewhere, { recursive: true })
+  writeFileSync(join(elsewhere, 'b.txt'), 'theirs\n')
+  const link = () => symlinkSync(elsewhere, join(root, 'link'), 'junction')
+  link()
+  assert.deepEqual(await farCreate(place(root), 'link', 'new.txt', false), { error: 'unavailable' })
+  assert.deepEqual(await farRename(place(root), 'link/b.txt', 'c.txt'), { error: 'unavailable' })
+  for (const path of ['link/b.txt', '', '.', 'link/.', './.', '..', '../kept', '.git', join(elsewhere, 'b.txt')]) assert.equal(await farDelete(place(root), path), 'failed', path)
+  assert.equal(await farDelete(place(elsewhere), 'b.txt'), 'failed')
+  assert.equal(await farDelete(place(root), 'link'), 'deleted')
+  assert.equal(existsSync(join(root, 'link')), false)
+  // And one inside a folder that is deleted.
+  mkdirSync(join(root, 'sub'))
+  symlinkSync(elsewhere, join(root, 'sub', 'link'), 'junction')
+  assert.equal(await farDelete(place(root), 'sub'), 'deleted')
+  assert.equal(readFileSync(join(elsewhere, 'b.txt'), 'utf8'), 'theirs\n')
+  assert.deepEqual(readdirSync(root), ['a.txt'])
+})
+
+test('cut off, it says that it may have been done', async () => {
+  answered = () => false
+  assert.equal(await farDelete(place(root), 'a.txt'), 'apart')
+  assert.equal(existsSync(file), false)
+  assert.deepEqual(await farCreate(place(root), '', 'b.txt', false), { error: 'apart' })
+  reached = false
+  assert.deepEqual(await farRename(place(root), 'b.txt', 'c.txt'), { error: 'apart' })
+  assert.deepEqual(readdirSync(root), ['b.txt'])
 })

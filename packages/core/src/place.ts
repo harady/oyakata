@@ -44,6 +44,9 @@ export function isHere(place: string): boolean {
   return !HEAD.test(place.trim())
 }
 
+/** Whether a place is on a machine reached over ssh, whose connection can be held up while it counts as open. */
+export const isOverSsh = (place: string): boolean => parsePlace(place)?.machine?.kind === 'ssh'
+
 /**
  * What a place's text says: this computer and the path as it is, or another machine and the path
  * there. Null for a head this version does not know, or a machine's name or path it would not use.
@@ -78,6 +81,18 @@ export function placeText(machine: Machine | null, path: string): string {
   if (!machine) return path
   const forward = path.replace(/\\/g, '/')
   return `${machine.kind}://${encodeURIComponent(machine.name)}${forward.startsWith('/') ? '' : '/'}${forward}`
+}
+
+/**
+ * The folder in WSL that a path as Windows writes it names (`\\wsl.localhost\Ubuntu\home\me`, or
+ * `\\wsl$\…`): the distribution, as written there, and the path in it. Null for any other path. Only
+ * the text is read: looking at such a path would start the distribution.
+ */
+export function wslFolderOf(path: string): Place & { machine: Machine } | null {
+  const match = /^[\\/]{2}(?:\?[\\/]UNC[\\/])?wsl(?:\.localhost|\$)[\\/]([^\\/]+)(.*)$/i.exec(path.trim())
+  if (!match || !usableMachineName(match[1]!)) return null
+  const place = parsePlace(placeText({ kind: 'wsl', name: match[1]! }, match[2]!.replace(/[\\/]+$/, '') || '/'))
+  return place?.machine ? { machine: place.machine, path: place.path } : null
 }
 
 /**

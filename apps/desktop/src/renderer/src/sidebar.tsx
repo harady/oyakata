@@ -14,6 +14,7 @@ import {
   folderName,
   listedSessions,
   setSessionPinned,
+  setSessionGithubLink,
   setSessionPullRequest,
   unlinkPullRequest,
   setSessionFolded,
@@ -93,7 +94,7 @@ import { useDetachedWorktreePaths } from './gitHead'
 import { knownPlace, useSameProjects } from './sameProjects'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
-import { resetTimeText } from './usageLimit'
+import { resetTimeText } from './limitBand'
 import { SubagentDialog } from './subagentDialog'
 import type { RepositoryPullRequest } from './appHooks/usePullRequests'
 import { RowPullRequests } from './rowPullRequests'
@@ -101,6 +102,7 @@ import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
 import { DRAG_TYPE } from './appTypes'
+import { machineOf, placeName } from './moveSends'
 import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchGroupMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
 import { loadItem, loadJson, saveJson } from './storage'
 
@@ -1335,6 +1337,7 @@ function SidebarLists(props: {
                           </li>
                         )
                         const workItem = githubWorkItem(s.worktree?.githubLink)
+                        const machine = machineOf(s.cwd)
                         if (renaming === s.id) {
                           return (
                             <li key={s.id} className={startedDepth ? "started-here" : undefined} style={startedDepth ? ({ "--depth": startedDepth } as CSSProperties) : undefined}>
@@ -1382,7 +1385,7 @@ function SidebarLists(props: {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                               }}
-                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
+                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${machine ? placeName(s.cwd) : folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
@@ -1398,6 +1401,7 @@ function SidebarLists(props: {
                             >
                               <AgentMark vendor={s.vendor} size={14} />
                               <span className="s-title">{s.title}</span>
+                              {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
                               {props.linkedPullRequestsOf(s).length ? (
                                 <RowPullRequests of={[
                                   ...(s.worktree?.others?.length
@@ -1682,6 +1686,8 @@ function SidebarLists(props: {
           autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          workItem={menuSession.worktree?.githubLink}
+          onUnlinkWorkItem={() => props.update((st) => setSessionGithubLink(st, menuSession.id, null))}
           // Only a session that knows its branch has a pull request to tie.
           onLinkPullRequest={!menuSession.archived && menuSession.worktree?.branch ? () => setLinkPull({ sessionId: menuSession.id, root: menuSession.worktree!.root, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
           onUnlinkPullRequest={menuSession.worktree?.pullRequest ? () => props.update((st) => setSessionPullRequest(st, menuSession.id, null)) : undefined}
@@ -1720,8 +1726,8 @@ function SidebarLists(props: {
           projectPulls.from?.focus()
         }} />}
       {linkPull && <LinkPullRequestDialog root={linkPull.root}
-        onLinked={(pr) => {
-          props.update((st) => setSessionPullRequest(st, linkPull.sessionId, pr.number))
+        onLinked={(found) => {
+          props.update((st) => ('issue' in found ? setSessionGithubLink(st, linkPull.sessionId, found.issue) : setSessionPullRequest(st, linkPull.sessionId, found.pullRequest.number)))
           setLinkPull(null)
           linkPull.from?.focus()
         }}

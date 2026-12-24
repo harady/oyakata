@@ -13,8 +13,8 @@
 import { _electron as electron } from 'playwright-core'
 import { randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, posix, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { checkFirstRound, checkSecondRound, farCliStandIn } from './farCliStandIn.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -104,13 +104,58 @@ try {
   checkFirstRound(JSON.parse(read('cli-1.json') || '{}'), check, secret)
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()
+  // Started again, the stand-in asks at once. The app is kept busy just after it asks the host there to
+  // start it, as one starting many sessions can be: the host's word that it started and the stand-in's
+  // first request then come in one piece, before the app is through starting it.
+  await app.evaluate(() => {
+    const { Socket } = process.getBuiltinModule('node:net')
+    const write = Socket.prototype.write
+    Socket.prototype.write = function (chunk, ...rest) {
+      const written = write.call(this, chunk, ...rest)
+      // Written as text, or as the bytes of it (through the stream to the host there).
+      const text = typeof chunk === 'string' ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk).toString() : ''
+      if (!globalThis.keptBusy && text.includes('"t":"spawn"') && text.includes('"id":"s_far"')) {
+        globalThis.keptBusy = true
+        for (const until = Date.now() + 4000; Date.now() < until; );
+      }
+      return written
+    }
+  })
   await app.firstWindow({ timeout: 30_000 })
   check('started again, the stand-in runs it again', await until(() => read('cli-2.json') !== '', 240_000))
+  check('the app was kept busy as it started there', await app.evaluate(() => globalThis.keptBusy === true))
   checkSecondRound(JSON.parse(read('cli-2.json') || '{}'), check)
+  check('the app closes by itself', await closeApp(app, 'second'))
+
+  // Two agents whose files cannot be written there (a file is where their folder goes): the command's, and Claude Code's settings.
+  there.write(`${home}/.local/bin/codex`, '#!/bin/sh\necho other-here\necho "command-$(command -v oyakata >/dev/null && echo there || echo none)"\necho x >> other-starts\nexec sleep 1000\n', '755')
+  // One for each app that was here: a run of this check before it leaves its own.
+  const sessionsThere = there.run('find', `${home}/.oyakata`, '-type', 'd', '-name', 's_far').split('\n').map((path) => posix.dirname(path.trim()))
+  for (const at of sessionsThere) for (const id of ['s_other', 's_bare']) there.write(`${at}/${id}`, '')
+  const state = JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8'))
+  writeFileSync(join(userData, 'state.json'), JSON.stringify({
+    ...state,
+    sessions: [...state.sessions, { id: 's_other', vendor: 'codex', cwd: place, title: 'Other there', createdAt: 4, view: 'terminal' }, { id: 's_bare', vendor: 'claude', cwd: place, title: 'Claude bare', createdAt: 5, view: 'terminal' }],
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp2', direction: 'row', sizes: [1, 1], children: [{ kind: 'pane', id: 'p_other', sessionId: 's_other' }, { kind: 'pane', id: 'p_bare', sessionId: 's_bare' }] } }],
+  }))
+  // Without the command it is not told which session it is in: the stand-in names its notes so.
+  const bareEnv = 'undefined-env.json'
+  for (const start of ['started', 'taken up again']) {
+    app = await launch()
+    const page = await app.firstWindow({ timeout: 30_000 })
+    const shown = async () => (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ')
+    check(`an agent is ${start} where the command cannot be put`, await until(async () => (await shown()).includes('other-here'), 60_000), (await shown()).slice(-400))
+    // A line for each start: one more each time the app opens.
+    const starts = start === 'started' ? 'x' : 'xx'
+    check('without the command, and only once', await until(async () => (await shown()).includes('command-none') && read('other-starts').replace(/\s+/g, '') === starts), `${(await shown()).slice(-200)} / ${read('other-starts')}`)
+    const bare = async () => (await page.locator('.pane').nth(1).innerText().catch(() => '')).replace(/\s+/g, ' ')
+    check(`and Claude Code is ${start} without its settings`, await until(async () => (await bare()).includes('stand-in claude here') && JSON.parse(read(bareEnv)).bin === ''), `${(await bare()).slice(-400)} / ${read(bareEnv).slice(0, 200)}`)
+    if (start === 'started') check('the app closes by itself', await closeApp(app, 'third'))
+  }
 } finally {
-  if (app) check('the app closes by itself', await closeApp(app, 'second'))
+  if (app) check('the app closes by itself', await closeApp(app, 'last'))
   try {
-    there.run('rm', '-rf', '--', folder, `${home}/.local/bin/cli-claude.cjs`)
+    there.run('rm', '-rf', '--', folder, `${home}/.local/bin/cli-claude.cjs`, `${home}/.local/bin/codex`)
   } catch {
     // Left in a machine thrown away after the run.
   }

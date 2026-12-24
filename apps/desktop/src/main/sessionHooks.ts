@@ -8,7 +8,8 @@ import { delimiter, dirname, join, resolve } from 'node:path'
 import { claudeSettingsArg, commandWords, withUserClaudeSettings, ACCOUNT_ENV_NAMES, type AgentHookEvent, botClaudePermissions, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
 import { cliTokenHash, hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
-import { sessionAccountFolder, savedSettings, sessionById, stateNamingSessions } from './appState'
+import type { FarRelays } from '@oyakata/core'
+import { runsElsewhere, sessionAccountFolder, savedSettings, sessionById, stateNamingSessions } from './appState'
 import { botOfSession } from './bots'
 import { writeFileInPlaceSync } from './fileInPlace'
 import { readClaudeCompacted, readCodexInfo } from './chatWatch'
@@ -81,22 +82,26 @@ export function contextOf(sessionId: string): ContextUsage | undefined {
   const said = lastContext.get(sessionId)
   if (said) return said
   const session = sessionById(sessionId)
-  return session?.vendor === 'codex' && session.vendorSessionId ? readCodexInfo(session.vendorSessionId)?.context : undefined
+  return session?.vendor === 'codex' && session.vendorSessionId && !runsElsewhere(sessionId) ? readCodexInfo(session.vendorSessionId)?.context : undefined
 }
 
 /**
  * A Claude Code status line payload: the plan's usage, and what the session says about
  * itself (model, effort, fast mode, context), sent to the renderer when it changed.
  */
-export function onStatusLine(payload: unknown, sessionId: string): void {
-  recordClaudeStatusLine(payload, sessionId, sessionAccountFolder(sessionId))
+export function onStatusLine(payload: unknown, sessionId: string, machine?: string): void {
+  // Known by the host it came through, or by the session's place: one of a far host not in the
+  // state (taken up before this start, or removed here and left running there) has no place here.
+  const elsewhere = !!machine || runsElsewhere(sessionId)
+  if (!elsewhere) recordClaudeStatusLine(payload, sessionId, sessionAccountFolder(sessionId))
   if (!sessionId || !ptys.has(sessionId)) return
   const info = parseClaudeStatusLineInfo(payload)
   if (!info) return
   const said = ++statusLinesSaid
   lastStatusLine.set(sessionId, said)
   const uncounted = claudeStatusLineUncounted(payload)
-  if (!uncounted) return tellAgentInfo(sessionId, info)
+  // A session on another machine is shown from what it sends.
+  if (!uncounted || elsewhere) return tellAgentInfo(sessionId, info)
   // After a compaction it counts nothing until the next reply: its record says what is left.
   void readClaudeCompacted(uncounted.conversationId)
     .catch(() => null)
@@ -315,6 +320,19 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
   }
   // Grok Build: the activity estimate until its record says more (see grokWatch.ts).
   return fallback
+}
+
+/**
+ * A Codex command on another machine with its hooks, through the relays put in `folder` there
+ * (see codexFarRelays), as withStatusHooks gives them here; null when they cannot be given.
+ */
+export function withFarCodexHooks(command: string, folder: string, relays: FarRelays, platform: 'win32' | 'linux'): { command: string; statusSource: StatusSource } | null {
+  const dir = platform === 'win32' ? folder.replace(/\//g, '\\') : folder
+  const sep = platform === 'win32' ? '\\' : '/'
+  const statusHooks = savedSettings().agentStatusHooks !== false
+  const args = codexHookArgs(`${dir}${sep}${relays.status}`, platform, sha256Hex, `${dir}${sep}${relays.permission}`, statusHooks)
+  if (!args) return null
+  return { command: [command, ...args.map((a) => (a === '-c' ? a : quoteShellArg(a, platform)))].join(' '), statusSource: statusHooks ? 'hooks' : 'activity' }
 }
 
 /**

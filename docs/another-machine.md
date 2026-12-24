@@ -22,13 +22,26 @@ To see the sessions the Oyakata on another computer already has, open that compu
 3. The first time, Oyakata says what it puts on that machine. Nothing is put there until you agree.
 4. Open folders until you are in the right one, or type its path, and choose **Use this folder**. On a Windows machine, **Up one folder** from a drive lists the drives.
 
+A folder in WSL can also be given by its path as Windows writes it, such as `\\wsl.localhost\Ubuntu\home\me\app`: choose it with **Choose a folder…** on the New session page, or type it where the SSH address or the folder's path goes. Oyakata does not start a stopped distribution for that until you press **Connect**. One that WSL does not have, or that is of WSL 1, is refused.
+
 The folder is in the list of recent ones the next time, with the machine's name.
 
-The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others, and an agent you added in Settings, start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+The agents that run as a chat on this computer run there as a chat too, or in a terminal; the others start in a terminal there. On a Windows machine, a chat runs an agent installed with npm, with pnpm or with its own installer; one started by a command file that does more than start it (written by hand, say) starts in a terminal there. Before a chat starts in a folder there for the first time, Oyakata asks whether you trust it.
+
+An agent you added in Settings runs there by the same command, or by its **Chat command** as a chat, so its program has to be on that machine. The environment variables set for an agent in Settings stay on this computer: set those it needs on that machine. A command in which Oyakata recognizes an API key is not sent, and the session says so.
 
 Files and pictures you attach to a message, or drop on the terminal, are sent to that machine first, and the agent is given the path they have there. A file can be up to 100 MB; a folder cannot be sent.
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
+
+### Environment variables there
+
+What a session there needs, such as the address of a proxy or the folder of an SDK, is set on that machine:
+
+- **On Linux and in WSL**, in the file your login shell reads, as `export NAME=value`: `~/.profile` for bash (`~/.bash_profile` when there is one), `~/.zprofile` for zsh. bash reads `~/.bashrc` for this only where that file runs it, as Ubuntu's does.
+- **On Windows**, for your user, with Windows' own **Edit environment variables for your account**.
+
+A terminal on Linux or in WSL reads that file each time, so the next session has a change. For chats, and for every session on a Windows machine, Oyakata reads the variables each time it connects to that machine: quit Oyakata and open it again after a change, and what you start from then on has it. A chat that kept running there has it once you restart that chat. A connection that was lost and made again does the same, unless your shell there takes more than five seconds to start: then the variables from before are used.
 
 ## Work in a worktree there
 
@@ -38,9 +51,60 @@ What you trust counts for that machine. When another one answers to the same nam
 
 The setup command of the project, from the settings or the repository's `oyakata.yaml`, runs in the new worktree in your own shell on that machine, and the archive command runs there before the worktree is deleted. One that the repository carries is shown and asked about first, as here.
 
-Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
+Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where. It also stays when another session there works in it, by any path to it, or when that cannot be told.
 
 When the worktree of a session is no longer there, its pane says so instead of starting elsewhere. **Recreate it** makes the worktree again on that machine, on its branch.
+
+**Clean up archived worktrees** lists the ones Oyakata made there too, each with its machine, and keeps them for the same reasons as those here. For a machine that is not connected it says how many are there, and **Connect** lists them. When the connection is lost on the way, it names those that may be left.
+
+## Move a chat to another machine
+
+A Claude Code chat you began on this computer can go on over SSH or in WSL. The repository has to be there already, with a session of yours in it, so that Oyakata knows the folder.
+
+1. Right-click the chat's tab and choose **Change working location…**.
+2. Under **A new worktree on another machine**, choose the project there.
+3. Read what is sent and what is not, and choose **Send and move**.
+
+What is sent:
+
+- The record of the conversation. It also holds what the agent read in files and what commands printed, so send it only to a machine you trust.
+- The commits that are not there yet, pushed or not, with every file in them. The list shows their titles, so look at one you never pushed before you send it.
+- Your uncommitted changes, new files included. They are uncommitted there too, and none of them is staged.
+
+What is not sent: files Git ignores, such as `.env` (one that was committed once and is ignored now goes as deleted), repositories inside this one, and any sign-in. Claude Code there uses its own. The files a `.worktreeinclude` names are copied from the repository there.
+
+A move that fails takes back what it made and sent there, and the chat goes on here. When the connection is cut at that moment, that machine takes away the worktree itself (in WSL it may be left), and what was sent is removed there after a later start of Oyakata that reaches it.
+
+The chat goes on in a new worktree there, on the branch of the same name. When a folder there has that branch checked out, it gets one with a number after it. The tab, the title and the row in the sidebar stay, and the row names the machine, as that of every session on another machine does. Nothing here is changed: the folder, its changes and the conversation's record stay as they are.
+
+It is not moved, and Oyakata says why, when:
+
+- the branch of the same name there has commits that are not here;
+- a merge or a rebase is under way here;
+- a submodule, or a file kept with Git LFS, has changes that are not there;
+- the record or the changes are larger than 100 MB;
+- Claude Code is not installed or not signed in there.
+
+After the move, the chat cannot be taken back to before a message sent here together with its files, and the records of its subagents are not there. The original conversation is still in the history here.
+
+### Move it back to this computer
+
+A chat you moved there can come back, with what was done there. One you began there stays there.
+
+1. Right-click the chat's tab and choose **Change working location…**. The project it left is chosen already; you can choose another folder of the same repository.
+2. Read what is fetched and what is not, and choose **Fetch and move**.
+
+It always comes back to a new worktree. The folder it once left is not touched, even when nothing changed in it since, and the one on the other machine stays as it is too: Oyakata says where both are once the chat is back. When a folder here has the chat's branch checked out, or that branch has commits of its own here, the new worktree gets one with a number after it, such as `fix-login-2`.
+
+The commits that are not here yet come along, and so do the uncommitted changes, still uncommitted. Files Git ignores there do not. The same limits hold as on the way there, with the merge, the submodule and the Git LFS file looked for there. A move that fails takes back what it made here, and the chat goes on there.
+
+When you no longer need the folders it was in, tidy them up yourself, after a look at whether something was changed there since:
+
+- The worktree on the other machine: run `git worktree remove <folder>` in the repository there. Git refuses while it has uncommitted changes; `--force` deletes them with it.
+- The folder here, when it is a worktree: the same, in the repository here. When it is the project's own folder, keep it, and discard the old changes in the **Changes** panel.
+- A branch left over: `git branch -d <branch>` deletes it only when nothing in it would be lost.
+
+The conversation is shown whole, from before it first left. For this Oyakata keeps the record it came back with, at most 100 MB, in its own data on this computer. Once you removed the session, it stays another 30 days and is then removed when Oyakata starts.
 
 ## See the files there
 
@@ -48,7 +112,7 @@ The **Files** panel lists the files of a session's folder there, with what git t
 
 Edit a text file as you would one here: it is saved on that machine, by itself or with Ctrl+S. If the agent changed the file meanwhile, nothing is written until you choose which text to keep. If the connection is lost, your edits stay in the editor; once that machine is connected again, Oyakata looks at the file there before it saves them.
 
-Making, renaming and deleting files is not in the panel yet: ask the agent, or use a terminal there. An image cannot be dropped into a Markdown file there. PDF, sound and video files, and previews of web pages, are not shown.
+Right-click the list to make, rename or delete a file or folder, as here. What you delete there is gone for good: it does not go to a trash, and Oyakata says so before it asks. Files cannot be dropped into the list there, nor images into a Markdown file. PDF, sound and video files, and previews of web pages, are not shown.
 
 ## See what changed there
 
@@ -116,14 +180,19 @@ On Linux, macOS and in WSL, the agent a terminal runs has the command, and the c
 
 ## What does not work there yet
 
-- A side chat, with any agent, and **Continue in terminal** for Antigravity and OpenCode. They use a copy of the conversation made on this computer.
-- A chat with an agent you added in Settings. It starts in a terminal there.
+- **Continue in terminal** for Antigravity and OpenCode. It uses a copy of the conversation made on this computer.
 - A session there cannot read a conversation: `oyakata session read` and `oyakata session send --wait` are refused there.
-- Of the chats there, only Claude Code has the `oyakata` command. On Linux, macOS and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it.
-- Only Claude Code reports its status through hooks there, in a chat or a terminal. For other agents in a terminal there, the status comes from what they do and print.
-- `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules, bots and the phone start sessions on this computer only.
-- The Files panel shows and saves the files there, but does not make, rename or delete one.
-- A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name. **Clean up archived worktrees** lists those on this computer only.
+- Of the chats there, Claude Code has the `oyakata` command, and Codex has it on Linux and in WSL. On Linux, macOS and in WSL, a shell started on its own there does not have it, and on Windows, a program a PowerShell starts (as Codex runs its commands) does not find it. Where the profile sets `PATH` anew (as Debian's does), a login shell there finds it as `"$OYAKATA_CLI_BIN/oyakata"`.
+- Only Claude Code and Codex report their status through hooks there: Claude Code in a chat or a terminal, Codex in a terminal. For other agents in a terminal there, the status comes from what they do and print.
+- `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules and bots start sessions on this computer only. So a folder in WSL chosen for one is refused, as it is for a session whose folder is gone.
+- A phone starts a session only in a folder there that you trusted and used before, and not in a new worktree. If the computer cannot be reached then, nothing is started and the phone says so.
+- The changes, the files and the pull request of a session there are not shown on a phone, nor in the tab of [another computer](phone.md#open-it-on-another-computer). A line above the chat says so; see them on the computer Oyakata runs on.
+- The Changes panel does not open a file there, so **Compare and resolve** is not offered for a merge conflict. **Ask agent to resolve conflicts** is there. To open a file, use the **Files** panel.
+- **Inline Git blame** in the editor.
+- **Ask in side chat** beside selected text is not shown in a chat there. `/btw` works.
+- A chat waiting for a usage limit goes on at the reset time. When the limit is lifted sooner, only chats on this computer go on early.
+- Files dragged from this computer cannot be dropped into the Files panel there.
+- A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name.
 - The list that `#` opens in a message, of a repository's issues and pull requests, is for folders on this computer.
 
 ## When it cannot connect
@@ -133,6 +202,8 @@ The page shows what `ssh` answered. **Try it in a terminal** opens a terminal wi
 ## When the connection is lost
 
 The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation. A session you remove meanwhile ends there the next time Oyakata connects to that machine.
+
+A connection can also be held up for a while before it counts as lost. A message sent then says that it is not known yet whether it arrived. It goes on its way when the connection does; if it does not show in the chat within a minute and a half, or the connection is lost first, you can put it back in the box and send it again. Sent again after a minute and a half with the connection still held up, it can arrive twice.
 
 ## When sessions there end with the connection
 

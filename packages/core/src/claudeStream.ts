@@ -30,6 +30,7 @@ import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type 
 import { commandWords } from './pipeCommand.ts'
 import { claudePermissionFromHook } from './agentInfo.ts'
 import { opensOwnScreen, type CommandItem } from './composerPicker.ts'
+import { isRecord, num, recordOfLine, str } from './records.ts'
 
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
@@ -117,7 +118,7 @@ export type ClaudeStreamEvent =
    */
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. The context request distinguishes the full window from the compaction threshold. */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[]; model?: string
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; backgrounded?: boolean; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[]; model?: string
       /** The permission mode it runs in, as its answer to the hello names it (checked with 2.1.353), as one of its permission choices. */
       permissionMode?: string }
   /**
@@ -128,20 +129,11 @@ export type ClaudeStreamEvent =
 
 const MAX_LINE = 4_000_000
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
-const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
-const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
-
 /** Reads one line of the stream. Lines the app has no use for give nothing. */
 export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
   if (!line || line.length > MAX_LINE) return []
-  let o: unknown
-  try {
-    o = JSON.parse(line)
-  } catch {
-    return []
-  }
-  if (!isRecord(o)) return []
+  const o = recordOfLine(line)
+  if (!o) return []
   switch (o.type) {
     case 'system':
       if (o.subtype === 'compact_boundary') return compactedEvent(o)
@@ -300,6 +292,8 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
     const flagDirectories = isRecord(r.response) && Array.isArray(r.response.sources) ? flagSettingsDirectories(r.response.sources) : undefined
     // The model a set_model request now runs: an alias is read by the version that runs, so it can be an older one.
     const model = isRecord(r.response) ? str(r.response.model) : undefined
+    // Whether a task was moved to the background (see claudeBackgroundTaskLine).
+    const backgrounded = isRecord(r.response) && typeof r.response.backgrounded === 'boolean' ? r.response.backgrounded : undefined
     const answered: ClaudeStreamEvent[] = [{
       kind: 'control-response', requestId, ok: true,
       ...(fullWindow || breakdown ? { fullWindow: size } : {}),
@@ -309,6 +303,7 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
       ...(permissionMode ? { permissionMode } : {}),
       ...(flagDirectories ? { flagDirectories } : {}),
       ...(model ? { model } : {}),
+      ...(backgrounded !== undefined ? { backgrounded } : {}),
     }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
     return [...answered, ...open]
@@ -494,6 +489,8 @@ export interface ClaudeStreamStart {
    * `forkAt` when it is given, rather than in that conversation itself.
    */
   forkSession?: { at?: string }
+  /** The file with `resume`'s conversation, for as long as it has no record there of its own (see Session.carried and claudeCarriedStart). */
+  carried?: string
   options?: LaunchOptions
   /** Has it write what it thinks as a summary, which its conversation file keeps (see claudeShowsThinking). */
   showThinking?: boolean
@@ -611,7 +608,8 @@ const controlLine = (requestId: string, request: Record<string, unknown>): strin
   JSON.stringify({ type: 'control_request', request_id: requestId, request })
 
 /** Says hello; Claude Code answers with the commands, models and account it has. */
-export const claudeInitializeLine = (requestId: string): string => controlLine(requestId, { subtype: 'initialize' })
+// It says it shows a Stop for each background task (see ChatTasks): a Stop of the turn then leaves them running.
+export const claudeInitializeLine = (requestId: string): string => controlLine(requestId, { subtype: 'initialize', perTaskStopAffordance: true })
 /** Stops the turn, as Esc does in the terminal. */
 export const claudeInterruptLine = (requestId: string): string => controlLine(requestId, { subtype: 'interrupt' })
 /** Asks how full the context is, as /context does. */
@@ -791,6 +789,12 @@ export function usesClaudeStream(session: Pick<Session, 'vendor' | 'chatOnly'>):
   return session.vendor === 'claude' && session.chatOnly === true
 }
 
+/** How one with a carried conversation starts while that has no record of its own there: in a copy of the file, under the ID it has already. */
+export function claudeCarriedStart(start: ClaudeStreamStart & { carried: string }): ClaudeStreamStart {
+  const { carried, resume, ...rest } = start
+  return { ...rest, resume: carried, forkSession: start.forkSession ?? {}, ...(start.sessionId ?? resume ? { sessionId: start.sessionId ?? resume } : {}) }
+}
+
 /**
  * How a stream-mode session starts: continuing its conversation, or a new one with an ID given
  * now (so the conversation is known before its first hook reports it).
@@ -800,12 +804,13 @@ export function claudeStreamPlan(session: Session, newId: string): { start: Clau
   // One cleared here is not resumed, and is kept until the new one's first hook names it (see markCleared).
   if (session.clearedAt) return { start: options ? { options } : {}, resumed: false }
   const id = isValidVendorSessionId(session.vendorSessionId) ? session.vendorSessionId : undefined
-  if (id) return { start: { resume: id, ...(options ? { options } : {}) }, resumed: true }
+  const carried = session.carried ? { carried: session.carried } : {}
+  if (id) return { start: { resume: id, ...carried, ...(options ? { options } : {}) }, resumed: true }
   if (!isValidVendorSessionId(newId)) return { start: options ? { options } : {}, resumed: false }
   // Taken back to before one of its messages (see rewindConversation): a copy, given its ID now.
   if (session.vendor === 'claude' && isValidVendorSessionId(session.forkOf)) {
     const forkSession = isValidVendorSessionId(session.forkAt) ? { at: session.forkAt } : {}
-    return { start: { resume: session.forkOf, forkSession, sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
+    return { start: { resume: session.forkOf, forkSession, sessionId: newId, ...carried, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
   }
   return { start: { sessionId: newId, ...(options ? { options } : {}) }, resumed: false, assignedId: newId }
 }

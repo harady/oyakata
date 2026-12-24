@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about worktrees and where a session works.
 
-import type { PullRequestToWorkOn, SessionWorktree, VendorId } from '@oyakata/core'
+import type { Machine, PullRequestToWorkOn, SessionWorktree, VendorId } from '@oyakata/core'
 import type { RepositoryToAgree } from './pullRequests'
 
 /** A repository's worktrees other than its main folder, each with its branch ('' on none). */
@@ -33,16 +33,46 @@ export interface WorkLocationPlan {
   root: string
   from: WorkLocation
   to: WorkLocation
-  blocked: 'changes' | 'different-commit' | null
+  blocked: 'changes' | 'different-commit' | MoveProblem | null
   /** Set when the destination is another project: other files, so nothing about them is compared. */
   elsewhere?: true
   /** The destination, when the session's agent may not start there until the person says they trust it. */
   trust?: string
+  /** Set when it goes to another machine or comes back from one: a worktree made in the destination, and what is sent for it. */
+  sends?: MoveSends
   revision: string
 }
 
+/** What goes to another machine with a conversation, or comes back with it, to be read before it does. */
+export interface MoveSends {
+  /** The machine, as machineKey (core) names it. */
+  machine: string
+  /** It comes back from that machine, to a worktree here. */
+  back?: true
+  recordBytes: number
+  commits: { count: number; subjects: string[] }
+  /** Files with changes not committed. */
+  changed: string[]
+  /** Those of them that go as deleted: nothing of what may be under the name here is sent. */
+  deleted: string[]
+  /** Files and folders that stay here: git ignores them, or they are repositories of their own. */
+  stays: string[]
+}
+
+/** The conversation a chat goes on in between two machines, and the file it is in (see Session.carried in core). */
+export interface GoesOn {
+  vendorSessionId: string
+  carried: string
+}
+
+/** Why a conversation cannot go on on another machine (see main/moveSource.ts). */
+export type MoveProblem =
+  | 'no-repository' | 'not-trusted' | 'no-commits' | 'under-way' | 'submodule' | 'lfs' | 'large'
+  | 'apart' | 'no-repository-there' | 'other-repository' | 'ahead' | 'no-agent' | 'signed-out' | 'no-record'
+
 /** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
-export type WorkLocationResult = { ok: true; restart?: true } | { ok: false; error: string; restart?: true }
+/** `cwd`: the folder it is in now. `goesOn`: what it is started again from; the page may not have the change to the session yet. `stays`: the checkout on another machine it came back from, and `left`: the folder here it once left for it, while that is there. `left` of one that failed: a worktree made for it on another machine that it does not go on in. */
+export type WorkLocationResult = { ok: true; cwd: string; goesOn?: GoesOn; stays?: string; left?: string; restart?: true } | { ok: false; error: string; left?: string; restart?: true }
 
 /** A submodule left empty in a new worktree: its folder from the worktree's on, and why (git's words). */
 export interface EmptySubmodule {
@@ -81,8 +111,11 @@ export interface WorktreeState {
   unread?: true
   /** Its repository is not there, so git can delete nothing of it; and whether its own folder still is. */
   repositoryGone?: { folderLeft: boolean }
-  /** On another machine, and kept whatever is asked: that machine is not connected, or what is there now is not the one the app made. */
-  kept?: 'apart' | 'other'
+  /**
+   * On another machine, and kept whatever is asked: that machine is not connected, what is there now
+   * is not the one the app made, or another session works in it (`unsure`: that cannot be told).
+   */
+  kept?: 'apart' | 'other' | 'used' | 'unsure'
 }
 
 export interface ArchivedWorktreeCandidate {
@@ -104,6 +137,12 @@ export interface KeptArchivedWorktree {
   reason: 'changes' | 'unpushed' | 'moved' | 'other'
 }
 
+/** A machine that is not connected, and how many archived worktrees there are old enough to clean up. */
+export interface ArchivedWorktreesApart {
+  machine: Machine
+  count: number
+}
+
 /** One worktree a manual cleanup removed, or tried to and kept. */
 export interface WorktreeCleanupRecord {
   at: number
@@ -117,11 +156,12 @@ export interface WorktreeCleanupRecord {
 /**
  * A session's worktree taken away: its branch deleted, kept (it has commits merged nowhere),
  * or gone already. Not done when the worktree has changes not committed, unless asked, nor when a
- * link in it to a folder elsewhere (`error`: its path) cannot be taken away: what is there would go too.
+ * link in it to a folder elsewhere (`error`: its path) cannot be taken away: what is there would go too; nor one on another machine that another session
+ * works in, or may (`used`).
  */
 export type RemoveWorktreeResult =
   | { ok: true; branch: 'deleted' | 'kept-unmerged' | 'gone' | 'kept' }
-  | { ok: false; reason: 'changes' | 'error' | 'link'; error?: string }
+  | { ok: false; reason: 'changes' | 'error' | 'link' | 'used'; error?: string }
 
 /** The command to run before a session's worktree is deleted. `ask`: it is the repository's own, and was not allowed as it is. */
 export interface ArchiveCommand {
@@ -134,6 +174,12 @@ export type ArchiveCommandResult =
   | { ok: true }
   | { ok: false; why: 'failed' | 'timeout' | 'stopped' | 'changed'; code?: number; output: string }
 
+/**
+ * A folder's real place, or why there is none: it is not there, it was not looked up (on another
+ * machine or computer), or its disk did not answer in time or failed.
+ */
+export type PlaceTold = { place: string } | { why: 'gone' | 'elsewhere' | 'unanswered' }
+
 /** What the window can ask for and is told of worktrees and where a session works. */
 export interface WorktreesApi {
   /** Stops the worktree's processes only if all its sessions are idle and off-screen. */
@@ -145,6 +191,8 @@ export interface WorktreesApi {
   terminalTrust(vendor: VendorId, folder: string, worktree: boolean): Promise<string | null>
   /** The real place of each folder, with links followed; null where it cannot be told (gone, on another machine, or slow to answer). */
   realPlaces(folders: string[]): Promise<(string | null)[]>
+  /** The same, telling apart why a folder has none. */
+  tellPlaces(folders: string[]): Promise<PlaceTold[]>
   /** The worktree a folder is in, when it is one of a repository's other worktrees; else null. */
   worktreeOf(folder: string): Promise<SessionWorktree | null>
   workLocationPlan(sessionId: string, target: string): Promise<WorkLocationPlan | null>
@@ -166,12 +214,14 @@ export interface WorktreesApi {
   worktreePullRequest(folder: string, text: string): Promise<{ ok: true; pullRequest: PullRequestToWorkOn } | { ok: false; error: string }>
   /** Takes a session's worktree away, with its branch (see RemoveWorktreeResult). */
   /** What removing a session's worktree would lose (see WorktreeState). */
-  worktreeState(root: string, path: string, branch: string): Promise<WorktreeState>
+  /** `used`, here and in removeWorktree: the folders of the other sessions, which another machine holds its worktree against. */
+  worktreeState(root: string, path: string, branch: string, used?: string[]): Promise<WorktreeState>
   /** The links in a session's worktree to folders outside it: removing it deletes them, not what they lead to. */
   worktreeLinks(root: string, path: string, branch: string): Promise<string[]>
-  cleanArchivedWorktree(id: string, head: string, days?: number): Promise<boolean>
+  /** Whether it was removed; `apart` when its machine is not connected, or was cut off before it answered. */
+  cleanArchivedWorktree(id: string, head: string, days?: number): Promise<boolean | 'apart'>
   /** The worktrees ready to clean up, those kept with the reason, and what earlier cleanups did. */
-  archivedWorktreeReport(days?: number): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; records: WorktreeCleanupRecord[] }>
+  archivedWorktreeReport(days?: number): Promise<{ ready: ArchivedWorktreeCandidate[]; kept: KeptArchivedWorktree[]; apart: ArchivedWorktreesApart[]; records: WorktreeCleanupRecord[] }>
   worktreeHasChanges(root: string, path: string): Promise<boolean>
   /** A session's worktree taken away outside the app, made again where it was, on its branch (when that is still there). */
   makeWorktreeAgain(root: string, path: string, branch: string): Promise<MakeWorktreeAgainResult>
@@ -180,5 +230,5 @@ export interface WorktreesApi {
   /** Runs it, if it is still `shown`; that also allows a repository's own as it is. */
   runArchiveCommand(sessionId: string, shown: string): Promise<ArchiveCommandResult>
   stopArchiveCommand(sessionId: string): Promise<void>
-  removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean }): Promise<RemoveWorktreeResult>
+  removeWorktree(root: string, path: string, branch: string, options?: { discardChanges?: boolean; dropBranch?: boolean; used?: string[] }): Promise<RemoveWorktreeResult>
 }

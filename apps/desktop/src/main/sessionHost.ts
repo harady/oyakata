@@ -111,9 +111,10 @@ interface TerminalExit {
 
 /** What the app does with what comes to the hooks' endpoint (as hookServer.ts takes them). */
 export interface HookHandlers {
-  event: (event: AgentEvent) => void
+  /** `machine`: the one it came from, when not this computer (see HostConnection.machine). */
+  event: (event: AgentEvent, machine?: string) => void
   permission: PermissionHolder
-  statusLine: (payload: unknown, sessionId: string) => void
+  statusLine: (payload: unknown, sessionId: string, machine?: string) => void
   /** `machine`: the one (as machineKey in @oyakata/core names it) the session runs on, when not this computer. */
   cli: (payload: unknown, sessionId: string, machine?: string) => Promise<CliReply>
 }
@@ -505,10 +506,10 @@ class HostConnection {
         return
       }
       case 'hook-event':
-        if (m.event && typeof m.event === 'object' && this.runs(m.event.sessionId)) hookHandlers?.event(m.event)
+        if (m.event && typeof m.event === 'object' && this.runs(m.event.sessionId)) hookHandlers?.event(m.event, this.machine ?? undefined)
         return
       case 'status-line':
-        if (this.runs(m.sessionId)) hookHandlers?.statusLine(m.payload, typeof m.sessionId === 'string' ? m.sessionId : '')
+        if (this.runs(m.sessionId)) hookHandlers?.statusLine(m.payload, typeof m.sessionId === 'string' ? m.sessionId : '', this.machine ?? undefined)
         return
       case 'hook-permission': {
         const rid = m.rid
@@ -858,6 +859,12 @@ let machinesLeft: 'stop' | 'stay' | null = null
 /** Those being reached: one at a time for each machine, however many ask. */
 const reachingMachines = new Map<string, Promise<MachineReached>>()
 
+interface MachineOwn {
+  fingerprint: string
+  replace?: boolean
+  taken(terminals: HostTerminal[]): HostTerminal[]
+}
+
 /** Whether another machine's host was reached; or why not, and, when its sessions would end, why and how many. */
 export type MachineReached = { ok: true } | { ok: false; error: string; replacing?: Replacing }
 
@@ -867,8 +874,9 @@ export type MachineReached = { ok: true } | { ok: false; error: string; replacin
  * the same answer. What it says it runs is told as this computer's host's is. It is given no hooks'
  * address here (its sessions' hooks are its own), and no share of this computer's processors. One
  * there that must be replaced while sessions run in it is replaced only when `own.replace`.
+ * `own.taken`: of the terminals it says it runs, those taken up (see terminalsOn).
  */
-export function connectToMachine(machine: Machine, command: readonly string[], own: { fingerprint: string; replace?: boolean }): Promise<MachineReached> {
+export function connectToMachine(machine: Machine, command: readonly string[], own: MachineOwn): Promise<MachineReached> {
   if (machinesLeft) return Promise.resolve({ ok: false, error: 'Oyakata is quitting' })
   const key = `${machine.kind}:${machine.name}`
   const now = machineHosts.get(key)
@@ -880,7 +888,7 @@ export function connectToMachine(machine: Machine, command: readonly string[], o
   return asked
 }
 
-async function reachMachine(key: string, machine: Machine, command: readonly string[], own: { fingerprint: string; replace?: boolean }): Promise<MachineReached> {
+async function reachMachine(key: string, machine: Machine, command: readonly string[], own: MachineOwn): Promise<MachineReached> {
   const opened = await openMachineHost(machine, command, own)
   if ('error' in opened) return { ok: false, error: opened.error, ...(opened.replacing ? { replacing: opened.replacing } : {}) }
   const { stream, hello, run } = opened
@@ -896,7 +904,7 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
     run.stop()
     return { ok: false, error: 'Oyakata is quitting' }
   }
-  const c = new HostConnection(stream, hello.terminals ?? [], hooksOf(hello), hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
+  const c = new HostConnection(stream, own.taken(hello.terminals ?? []), hooksOf(hello), hello.keepsStatus === true, hello.shellAfter === true, hello.reads === true, (untaken) => {
     if (machineHosts.get(key) === c) machineHosts.delete(key)
     run.stop()
     console.warn(`The session host on ${key} went`)
@@ -1178,6 +1186,12 @@ export function machineHookKeys(machine: Machine): HostHooks | null {
   return c && !c.closed ? c.hooks : null
 }
 
+/** The connection `machine` is reached by now, the same one as long as it lasts; null without one. */
+export function machineConnection(machine: Machine): object | null {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  return c && !c.closed ? c : null
+}
+
 /** Whether the host on another machine is reached now: its connection was made and has not closed. */
 export function machineReachedNow(machine: Machine): boolean {
   const c = machineHosts.get(`${machine.kind}:${machine.name}`)
@@ -1193,6 +1207,12 @@ export function adoptOnMachine(machine: Machine, id: string, source: StatusSourc
   const terminal = c && !c.closed ? (c.adopt(id, source)?.terminal ?? null) : null
   if (terminal) sessionsThere.set(id, 'running')
   return terminal
+}
+
+/** Whether the host on `machine`, reached, runs a terminal for session `id` that this app has not taken up. */
+export function runsOnMachine(machine: Machine, id: string): boolean {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  return !!c && !c.closed && c.found.has(id)
 }
 
 /**

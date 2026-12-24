@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host takes a session's token in a header too, for Claude Code in a terminal on another machine, and says so in its greeting. The app does without where a running host does not say it: chats there use the address they had, and a terminal there tells no status until its host is replaced. Nothing a running session holds is lost or let in, so replacing the hosts would only end plain terminals and background work.",
-  "script": "c74a6b6336e5c49d",
+  "why": "What a host does and what it says to the app are the same as in 0.2.6. Of the files it shares with the app, reading the lines added to a record moved to a file of its own (#882), the agents' JSON lines are read with one set of helpers that answer as before (#885), and the options of oyakata commands and a new setting are read by the app (#880, #892). Looking for an added agent's program on another machine (#895) is in the helper sent with each version, not in the host. Running sessions stay in the hosts they are in.",
+  "script": "257e491107b9243c",
   "terminalLibrary": "1.1.0, patch 778e30e9e6b047fa, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }

@@ -2,6 +2,7 @@
 // How it is written: see i18n.ja.ts.
 
 export const browser: Readonly<Record<string, string>> = {
+  '{name} cannot be reached. This tab loads again once it can be.': '{name} に接続できません。接続できるようになると、このタブを自動で読み込み直します。',
   'This page could not be loaded.': 'このページを読み込めませんでした。アドレスと接続を確認して、もう一度読み込んでください。',
   'This page stopped working.': 'このページは動かなくなりました。再読み込みしてください。',
   'Open another computer…': '別のコンピューターを開く…',

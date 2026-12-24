@@ -2,7 +2,7 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
 import { setChatTerminal } from '../chatTerminal'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { addBeforeChatDraft, addToChatDraft, takeSentFromDraft } from '../chatDraft'
@@ -246,11 +246,11 @@ export async function sendFile(data: Uint8Array, name: string): Promise<string |
 }
 
 /** Asks the app to start a session (see MobileStart): its id, or why it could not. */
-export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string }> {
+export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
   try {
     const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify(start) })
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string } | null
-    if (!res.ok || !body?.ok || !body.sessionId) return { ok: false, error: body?.error ?? '' }
+    const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string; machine?: string } | null
+    if (!res.ok || !body?.ok || !body.sessionId) return { ok: false, error: body?.error ?? '', machine: body?.machine }
     startingFor(body.sessionId, start.prompt)
     return { ok: true, sessionId: body.sessionId }
   } catch {
@@ -648,6 +648,15 @@ export function installPhoneBridge(): void {
 export async function archivePhoneSession(sessionId: string, back = false): Promise<boolean> {
   return phoneHas('archive') && (await post('/api/act', { session: sessionId, act: { kind: back ? 'unarchive' : 'archive' } }))?.ok === true
 }
+
+/** Asks for one of the two ways on of a chat at its usage limit: done, not done, or no answer in time (it may be done yet). */
+export async function askOfLimit(sessionId: string, what: Extract<MobileAct, { kind: 'limit-wait' | 'hand-off' }>): Promise<'done' | 'no' | 'unknown'> {
+  const r = (await post('/api/act', { session: sessionId, act: what })) as { ok?: boolean; unsure?: boolean } | null
+  return r?.ok === true ? 'done' : !r || r.unsure ? 'unknown' : 'no'
+}
+
+/** Has a chat whose limit is past go on now; whether that was sent. */
+export const continueAfterLimit = (sessionId: string): Promise<boolean> => act(sessionId, { kind: 'message', text: USAGE_LIMIT_CONTINUE })
 
 /** Posts what the person wrote on the pull request of a session's branch. With no answer it may have gone all the same: the computer looks for it when it is sent again. */
 export async function sendPhoneComment(sessionId: string, comment: MobileComment): Promise<{ ok: true } | { ok: false; error: string }> {

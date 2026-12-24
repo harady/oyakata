@@ -20,6 +20,7 @@ import { tempFolder } from './testData.mjs'
  * - `write(path, text)` writes a file there that can be run;
  * - `home` is the home folder there, whose `.local/bin` is on the PATH of a login shell only;
  * - `place(path)` is a folder there as a session's folder names it;
+ * - `name` is what the app calls the machine;
  * - `system` is what `process.platform` is there;
  * - `env` is what the app is started with to reach it, over this process's own environment.
  */
@@ -54,6 +55,7 @@ export function unixThere({ terminal = false } = {}) {
     },
     home,
     place: (path) => `ssh://dev-box${path}`,
+    name: 'dev-box',
     system: process.platform,
     env: { HOME: own, PATH: `${bin}${delimiter}${process.env.PATH}` },
   }
@@ -69,6 +71,7 @@ function inWsl(distribution) {
     write: (path, text) => void there(['sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1" && chmod +x "$1"', 'sh', path], { input: text, stdio: ['pipe', 'pipe', 'pipe'] }),
     home: run('sh', '-c', 'printf %s "$HOME"'),
     place: (path) => `wsl://${distribution}${path}`,
+    name: distribution,
     system: 'linux',
     env: {},
   }

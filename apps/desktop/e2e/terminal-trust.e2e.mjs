@@ -101,7 +101,10 @@ try {
     await page.locator('.sidebar .project-head', { hasText: project }).hover()
     await page.getByRole('button', { name: `New session in ${project}`, exact: true }).click()
     const choice = page.locator('.new-page').getByRole('radio', { name: agent }).first()
-    if (!(await choice.isVisible().catch(() => false))) await page.locator('.new-page').getByRole('button', { name: /More agents|Show all/ }).first().click().catch(() => {})
+    const more = page.locator('.new-page').getByRole('button', { name: /More agents|Show all/ }).first()
+    // One of them is there once the page is drawn.
+    await choice.or(more).first().waitFor()
+    if (!(await choice.isVisible())) await more.click()
     await choice.click()
   }
 

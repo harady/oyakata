@@ -2,11 +2,11 @@
 // screen (a chat, a draft, a side question) has no question of its own, so everything that runs one
 // that way asks here first.
 
-import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join, normalize } from 'node:path'
-import { asksTrustForTerminal, claudeTrustsFolder, codexKnowsFolder, folderTrustedHere, isHere, runsUnseenCommand, type AppSettings, type ScheduledTask, trustedAround, type VendorId } from '@oyakata/core'
-import { realPlace } from './drivePath'
+import { dirname, isAbsolute, join, normalize } from 'node:path'
+import { asksTrustForTerminal, claudeTrustsFolder, codexKnowsFolder, folderTrustedHere, isHere, isNetworkPath, runsUnseenCommand, type AppSettings, type ScheduledTask, trustedAround, type VendorId } from '@oyakata/core'
+import { realPlace, realPlaceSync } from './drivePath'
 import { mayStartInMadeFolder, startedInMadeFolder } from './madeFolders'
 import { git, madeFrom, repositoryRoot, repositoryWithCheckout, sameFolder } from './worktrees'
 
@@ -21,12 +21,43 @@ export const recordAt = (file: string): string | undefined => {
   }
 }
 
-/** Whether a folder trusted here still leads where it did when the person answered (see trustedPlaces). */
+/** Where a folder of this computer really is, as it is kept with the person's trust in it; null when that cannot be said. */
+export async function placeToKeep(folder: string): Promise<string | null> {
+  if (!isHere(folder) || !isAbsolute(folder) || isNetworkPath(folder)) return null
+  const place = await realPlace(folder).catch(() => null)
+  return place && !isNetworkPath(place) ? place : null
+}
+
+let keepPlace: (trusted: string, place: string) => void = () => {}
+/** Tells how the place of a trusted folder is kept (see notePlaceOfTrusted). */
+export function setPlaceKeeper(keep: (trusted: string, place: string) => void): void {
+  keepPlace = keep
+}
+
+/** The folders whose place was asked for in this run: once each, also when it could not be read or kept. */
+const placesAsked = new Set<string>()
+
+/**
+ * Reads where a trusted folder is, to keep it. Only as it is used, not all at the start: one on a
+ * drive that does not answer would hold the others up.
+ */
+function learnPlace(trusted: string): void {
+  if (placesAsked.has(trusted) || !isHere(trusted)) return
+  placesAsked.add(trusted)
+  void placeToKeep(trusted).then((place) => {
+    if (place) keepPlace(trusted, place)
+  })
+}
+
+/** Whether a folder trusted here is still where it is kept to be (see trustedPlaces). */
 async function leadsThere(settings: AppSettings | undefined, trusted: string): Promise<boolean> {
   const place = settings?.trustedPlaces?.[trusted]
-  if (!place) return true
-  const [now, then] = await Promise.all([trusted, place].map((path) => realPlace(path).catch(() => null)))
-  return !!now && !!then && sameFolder(now, then)
+  if (!place) {
+    learnPlace(trusted)
+    return true
+  }
+  const now = await realPlace(trusted).catch(() => null)
+  return !!now && sameFolder(now, place)
 }
 
 /** Whether the person trusted this folder, or a folder it is in, here: a link led elsewhere since does not count. */
@@ -39,9 +70,12 @@ export async function trustedHere(settings: AppSettings | undefined, folder: str
 export function trustedHereNow(settings: AppSettings | undefined, folder: string): boolean {
   return trustedAround(settings, folder).some((trusted) => {
     const place = settings?.trustedPlaces?.[trusted]
-    if (!place) return true
+    if (!place) {
+      learnPlace(trusted)
+      return true
+    }
     try {
-      return sameFolder(realpathSync.native(trusted), realpathSync.native(place))
+      return sameFolder(realPlaceSync(trusted), place)
     } catch {
       return false
     }
@@ -76,7 +110,7 @@ export async function folderTrusted(settings: AppSettings | undefined, vendor: V
 }
 
 let settingsNow: AppSettings | undefined
-/** The repositories found to be trusted: not asked about again while the folders trusted here stay the same. */
+/** The repositories found to be trusted: not asked about again while the folders trusted here stay the same, and where they were. */
 const trustedRepositories = new Set<string>()
 /** Those being asked about now: one look at a folder's changes runs several commands. */
 const asking = new Map<string, Promise<boolean>>()
@@ -148,10 +182,15 @@ function inCheckoutAt(top: string, folder: string): boolean {
 export async function repositoryTrusted(folder: string): Promise<boolean> {
   // Not kept with the others, which are known by their place: this looks at the folder that is there.
   if (startedInMadeFolder(folder)) return true
-  if (process.env.OYAKATA_TRUST_ALL_FOLDERS === '1' || trustedRepositories.has(folder)) return true
+  if (process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return true
+  const settings = settingsNow
+  if (trustedRepositories.has(folder)) {
+    const still = await Promise.all(trustedAround(settings, folder).map((trusted) => leadsThere(settings, trusted)))
+    if (still.every(Boolean)) return true
+    trustedRepositories.delete(folder)
+  }
   const before = asking.get(folder)
   if (before) return before
-  const settings = settingsNow
   const known = async (): Promise<boolean> => {
     if (await folderTrusted(settings, ['claude', 'codex'], folder)) return true
     const around = await git(folder, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--show-superproject-working-tree'], 10_000)
@@ -162,8 +201,7 @@ export async function repositoryTrusted(folder: string): Promise<boolean> {
   const answer = known().then((found) => {
     if (asking.get(folder) === answer) {
       asking.delete(folder)
-      // One reached through a link is looked at each time: the link may be led elsewhere.
-      if (found && !trustedAround(settings, folder).some((f) => settings?.trustedPlaces?.[f])) trustedRepositories.add(folder)
+      if (found) trustedRepositories.add(folder)
     }
     return found
   })

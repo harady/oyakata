@@ -14,11 +14,15 @@ import { startFarChat } from './farChat'
 import { farFoldersReached, setStartFarFolder, startFarFolder } from './farFolder'
 import { machineName } from './farConversations'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
-import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar } from './farSession'
+import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar, type FarSaid } from './farSession'
 import type { FarFile } from '../shared/farJobs'
+import { movingSessions } from './mainContext'
 import { noteMachineIdentity } from './machineIdentity'
+import { sideProgramThere } from './sideProgram'
+import type { StartPiped } from '../shared/pipedProgram'
 import { startOn, type Machine } from './machineStart'
-import { connectToMachine, keepOnlyOnMachine, machineReachedNow, type MachineReached } from './sessionHost'
+import { terminalsOn } from './machineTerminals'
+import { connectToMachine, keepOnlyOnMachine, machineConnection, type MachineReached } from './sessionHost'
 
 const ready = new Map<string, Promise<FarReady>>()
 /** What earlier versions left there is looked at once what the person waits for is done. */
@@ -59,6 +63,12 @@ export function machineParts(machine: Machine, o: { agreed?: boolean; progress?:
   return asked
 }
 
+/** The clearing under way on each machine. */
+const clearing = new Map<string, Promise<unknown>>()
+
+/** Waits for the clearing of sessions' files under way there: it may not know of a session about to come. */
+export const filesCleared = async (machine: Machine): Promise<void> => void (await clearing.get(machineName(machine))?.catch(() => {}))
+
 /** Removes the files there (settings, attached files) of the sessions removed in the app. Not when its state could not be read: that names none. */
 async function keepSessionFiles(machine: Machine, start: StartFar, far: FarReady): Promise<void> {
   const state = stateNamingSessions()
@@ -68,30 +78,40 @@ async function keepSessionFiles(machine: Machine, start: StartFar, far: FarReady
     const on = parsePlace(s.cwd)?.machine
     return on && machineName(on) === key
   })
-  await keepFarFilesOf(start, far, there.map((s) => s.id))
+  // What a session on its way there was sent is there before the session is.
+  const clear = keepFarFilesOf(start, far, [...there.map((s) => s.id), ...movingSessions.keys()])
+  clearing.set(key, clear)
+  await clear.finally(() => clearing.delete(key))
 }
 
 /** What a machine reached gives its sessions besides its host: how to start there, and the environment there. */
 interface Reached {
+  machine: Machine
   start: StartFar
   far: FarReady
+  /** The connection it was asked for at: another one asks again. */
+  connection: object | null
   /** Null till it is known. */
   env: Record<string, string> | null
+  /** What the machine said last, at this connection or an earlier one. */
+  said: FarSaid | null
   /** Known, or why not. */
   asked: Promise<Record<string, string>>
 }
 const reached = new Map<string, Reached>()
+/** Whether what `r` holds was asked for at the connection `machine` is reached by now. */
+const askedAtThis = (r: Reached): boolean => !!r.connection && r.connection === machineConnection(r.machine)
 
 // The chat worker of a machine runs there only while it is reached, with the person's environment.
 setStartFarWorker((machine) => {
   const r = reached.get(machineName(machine))
-  return r?.env && machineReachedNow(machine) ? startFarChat(r.start, r.far, machine, r.env) : null
+  return r?.env && askedAtThis(r) ? startFarChat(r.start, r.far, machine, r.env) : null
 })
 
 // So is its folder worker, for the panels that show a session's folder there.
 setStartFarFolder((machine) => {
   const r = reached.get(machineName(machine))
-  return r?.env && machineReachedNow(machine) ? startFarFolder(r.start, r.far, r.env) : null
+  return r?.env && askedAtThis(r) ? startFarFolder(r.start, r.far, r.env) : null
 })
 
 /** What waited for `machine` to be reached goes on: its chats, and the panels that show folders there. */
@@ -100,22 +120,28 @@ function readOn(machine: Machine): void {
   farFoldersReached(machine)
 }
 
-/** Notes `machine` reached; its chats are read on once its environment is known (asked for again when the last ask failed). */
+/**
+ * Notes `machine` reached; its chats are read on once its environment is known. That is asked for at
+ * each connection, and again when the last ask failed: the person may have changed it meanwhile.
+ */
 function noteReached(machine: Machine, far: FarReady): void {
   const key = machineName(machine)
   const known = reached.get(key)
+  const connection = machineConnection(machine)
   // Asked already: told once it is known.
-  if (known?.far === far) {
+  if (known?.far === far && known.connection === connection) {
     if (known.env) readOn(machine)
     return
   }
   const start: StartFar = (command) => startOn(machine, command)
   // Whose machine it is comes first: nothing is started there before its environment is known.
-  const asked = farEnv(start, far).then(({ env, word }) => {
-    noteMachineIdentity(key, word)
-    return env
+  const before = known?.said ?? null
+  const asked = farEnv(start, far, before).then((said) => {
+    noteMachineIdentity(key, said.word)
+    r.said = said
+    return said.env
   })
-  const r: Reached = { start, far, env: null, asked }
+  const r: Reached = { machine, start, far, connection, env: null, said: before, asked }
   reached.set(key, r)
   r.asked.then(
     (env) => {
@@ -128,6 +154,12 @@ function noteReached(machine: Machine, far: FarReady): void {
       console.warn(`The environment on another machine (${machine.kind}) could not be had: ${err instanceof Error ? err.message : String(err)}`)
     },
   )
+}
+
+/** Waits for the machine reached by `name` (see machineName) to have said, at this connection, which one it is; false when it did not. */
+export async function machineSaidWho(name: string): Promise<boolean> {
+  const r = reached.get(name)
+  return !!r && r.asked.then(() => reached.get(name) === r && askedAtThis(r), () => false)
 }
 
 /** What `machine`, reached (see readyMachine), is: how a program is started there goes by it. */
@@ -148,14 +180,26 @@ export function machineEnv(machine: Machine): Promise<Record<string, string>> {
 /**
  * The program that starts `words` on `machine`, reached, without a shell, and what it is given: on
  * Windows the `.cmd` npm writes is read there for what it starts (see pipeCommand.ts). Throws with why not.
+ * `look`: elsewhere too it is looked for first, to say so when it is not there.
  */
-export async function machineProgram(machine: Machine, words: readonly string[]): Promise<{ file: string; args: string[] }> {
+export async function machineProgram(machine: Machine, words: readonly string[], look = false): Promise<{ file: string; args: string[] }> {
   const r = reached.get(machineName(machine))
   if (!r) throw new Error(`${machine.name} is not reached`)
-  if (r.far.system !== 'win32') return { file: words[0]!, args: words.slice(1) }
+  if (r.far.system !== 'win32' && !look) return { file: words[0]!, args: words.slice(1) }
   const got = await farProgram(r.start, r.far, words, await r.asked)
-  if ('error' in got) throw new Error(farProgramProblem(words, got.error))
+  if ('error' in got) throw new Error(got.error === `${words[0]} was not found` ? `${words[0]} was not found on ${machine.name}. Install it there, then restart this session.` : farProgramProblem(words, got.error))
   return got
+}
+
+/**
+ * How `command` runs in `cwd` on `machine` beside the sessions there, spoken to from here (see
+ * sideProgram.ts), with the environment of the person's programs; null while it is not reached.
+ */
+export async function machineSide(machine: Machine, command: string, cwd: string): Promise<StartPiped | null> {
+  const r = reached.get(machineName(machine))
+  if (!r || !askedAtThis(r)) return null
+  const env = await r.asked.catch(() => null)
+  return env && sideProgramThere(r.start, r.far, command, cwd, env)
 }
 
 /**
@@ -191,7 +235,11 @@ export async function readyMachine(machine: Machine, replace = false): Promise<M
   } catch (e) {
     return { ok: false, error: e instanceof FarError || e instanceof Error ? e.message : String(e) }
   }
-  const answer = await connectToMachine(machine, far.connect, { fingerprint: far.fingerprint, replace })
+  const answer = await connectToMachine(machine, far.connect, {
+    fingerprint: far.fingerprint,
+    replace,
+    taken: (terminals) => terminalsOn(machineName(machine), terminals, stateNamingSessions()?.sessions ?? []),
+  })
   if (answer.ok) {
     noteReached(machine, far)
     // Its state not read names no session: none is ended then.

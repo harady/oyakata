@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { csvParseRows, tsvParseRows } from 'd3-dsv'
-import { cellEdit, cellText, tableCells } from './renderer/src/tableCells.ts'
+import { csvParseRows, dsvFormat, tsvParseRows } from 'd3-dsv'
+import { cellEdit, cellText, csvSeparator, tableCells } from './renderer/src/tableCells.ts'
 
 const values = (text: string, delimiter: string) => tableCells(text, delimiter).map((row) => row.map((cell) => cell.value))
 const apply = (text: string, edit: { start: number; end: number; text: string }) => text.slice(0, edit.start) + edit.text + text.slice(edit.end)
@@ -24,6 +24,8 @@ test('cells are read as the table preview reads them, each with where its text i
   for (const text of texts) {
     assert.deepEqual(values(text, ','), csvParseRows(text), JSON.stringify(text))
     assert.deepEqual(values(text, '\t'), tsvParseRows(text), JSON.stringify(text))
+    const semicolons = text.replaceAll(',', ';')
+    assert.deepEqual(values(semicolons, ';'), dsvFormat(';').parseRows(semicolons), JSON.stringify(semicolons))
     for (const cell of tableCells(text, ',').flat()) {
       const source = text.slice(cell.start, cell.end)
       if (cell.quoted) assert.ok(source.startsWith('"'), JSON.stringify(text))
@@ -52,6 +54,46 @@ test('an empty row of one cell is kept as a row', () => {
   const edited = apply(text, cellEdit(text, text, ',', 2, 0, '')!)
   assert.equal(edited, 'name\nfirst\n""')
   assert.deepEqual(csvParseRows(edited), [['name'], ['first'], ['']])
+})
+
+test('what separates the cells of a CSV file is told from its first lines', () => {
+  const cases: [string, string][] = [
+    ['name,price\n1,2\n', ','],
+    ['name;price\r\nTea;1\r\n', ';'],
+    ['name\tprice\nTea\t1\n', '\t'],
+    // A comma as the decimal mark, in some rows or in all but the header.
+    ['name;price\nTea;1,5\nMilk;2\n', ';'],
+    ['price;weight\n1,5;2,5\n3,5;4,5\n', ';'],
+    // Inside quotes none counts, nor after a doubled quote or in a line that goes on.
+    ['name;note\n"a, b";"c, d"\n"e, f";"g, h"\n', ';'],
+    ['"a, b";note\n"say ""hi, you""";"two\nlines, too"\n', ';'],
+    ['name,note\n"a;b",1\n"c;d",2\n', ','],
+    ['size;note\n5" pipe;a, b\n6";c\n', ';'],
+    // Empty lines are passed over, and a byte order mark is not part of a cell.
+    ['\ufeffname;price\n\nTea;1\n\n', ';'],
+    ['\ufeff"a, b";c\n"d";e\n', ';'],
+    // One column, or nothing that fits: a comma, as ever.
+    ['', ','], ['\n\n', ','], ['name\nTea\n', ','], ['note\nfirst; then\n', ','], ['a;b\n1\n2;3;4\n', ','],
+    ['a,b,c\n1,2\n3\n', ','],
+    // Both fit: a comma.
+    ['a,b;c\n1,2;3\n', ','],
+  ]
+  for (const [text, separator] of cases) assert.equal(csvSeparator(text), separator, JSON.stringify(text))
+  // Only the first lines are looked at.
+  assert.equal(csvSeparator('a;b\n'.repeat(10) + 'c;d;e\n'), ';')
+})
+
+test('the separator a table was read with is kept while it still fits', () => {
+  assert.equal(csvSeparator('a,x;b\n1,5;2\n', ';'), ';')
+  assert.equal(csvSeparator('a,b\n1,2\n', ';'), ',')
+})
+
+test('a cell of a file with semicolons is changed in place, its commas unquoted', () => {
+  const text = '\ufeffname;price\r\n"Tea; green";1,5\r\n\r\nMilk; 2 \r\n'
+  const separator = csvSeparator(text)
+  assert.equal(separator, ';')
+  assert.equal(apply(text, cellEdit(text, text, separator, 1, 1, '2,75')!), '\ufeffname;price\r\n"Tea; green";2,75\r\n\r\nMilk; 2 \r\n')
+  assert.equal(apply(text, cellEdit(text, text, separator, 3, 0, 'Milk; whole')!), '\ufeffname;price\r\n"Tea; green";1,5\r\n\r\n"Milk; whole"; 2 \r\n')
 })
 
 test('no change when the cell is not there', () => {

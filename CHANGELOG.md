@@ -4,6 +4,56 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-24
+
+### Added
+- **Settings → Agents → Continue chats when the usage limit resets**: every Claude Code or Codex chat that a usage limit stops from then on goes on by itself. It is off unless you turn it on, and **Do not continue automatically** takes it back for one chat.
+- A folder in WSL can be chosen by its Windows path (`\\wsl.localhost\…`) on the New session page. It opens in its distribution, with the same questions as **Folder over SSH or in WSL…**.
+- Side questions work on another machine, for Claude Code, Codex and Antigravity (beta).
+- A Codex terminal on another machine shows its status, and a Codex chat there can use the `oyakata` command (beta).
+- An agent added in Settings with a **Chat command** can be a chat on another machine (beta). The environment variables set for it in Settings are not sent there.
+
+### Changed
+- A chat chosen to continue after a usage limit goes on as soon as the usage read shows room, not only at the reset time. Chats go on one at a time. After a day, the chat offers **Continue** instead.
+- The model and effort of a Codex chat on another machine are shown.
+- A command of an added agent in which an API key is recognized is not sent to another machine; the session says what to do.
+- Turning off the phone page ends the connections of the phones at once.
+- When the commits a move to another machine would send have changed, the move is shown again before anything is sent.
+- In Japanese, the reasons why a worktree, a session or a bot failed are shown in Japanese.
+
+### Fixed
+- Claude Code's usage that arrives while its plan is being asked for is kept.
+- An agent's `oyakata` command given right as its session starts is answered.
+- A small picture attached to a Codex chat on another machine is sent there.
+
+## [0.2.6] - 2026-12-24
+
+### Added
+- **Move a Claude Code chat to another machine** (beta): **Change working location…** lists the projects on machines over SSH and in WSL. The dialog shows what is sent and what is not; the conversation, its commits and its uncommitted changes go on in a new worktree there. What is here stays as it is.
+- **On another machine** (beta), files of a session's folder are edited and saved in the editor, and made, renamed and deleted in the Files panel. When a file changed there meanwhile, you are asked which one to keep, and edits made while the connection is cut are kept, and saved once it is back.
+- Create a pull request from a folder on another machine (beta), by the `gh` of this computer. The dialog names the repository it goes to.
+- Start a session from the phone in a folder on another machine (beta) that you trusted and opened a session in before.
+- `oyakata session new --cwd` takes a folder on another machine (beta): `ssh://<name>/<full path>` or `wsl://<distribution>/<full path>`.
+- Claude Code and terminals on another machine can use the `oyakata` command there (beta): to name and note their own session, and to list and write to the sessions on that machine.
+- **Clean up archived worktrees** lists those on other machines too.
+- A session on another machine whose worktree is gone says so, and offers to make it again.
+- What a bot did by itself opens from the bot's menu (**Open its work conversation**) and from its last run in **Scheduled**.
+
+### Changed
+- Oyakata keeps where each folder you trust really is, and asks again when that changes.
+- A session on another machine shows its subagents and context from what that machine sends. What its agent says of its plan's usage is not counted as this computer's.
+- A bot whose turns fail three times in a row is paused and shown in **Your turn** with the reason, and its scheduled run is recorded as failed.
+- The setting for where worktrees go says that those on another machine are made in the repository there.
+- A pull request is made only in the repository the dialog names, also for a folder on this computer.
+
+### Fixed
+- A session that cannot start because its files cannot be written says why, and offers **Restart**. A terminal on another machine starts without them.
+- An agent that starts after the app has stopped waiting for it is ended.
+- **Stop** ends a worktree's archive command also before it has started.
+- When find in a chat is closed while the agent starts, the message box gets the keyboard once it can be written in.
+- On Linux, closing the last window waits for the files being saved.
+- A session on another machine shows no account of this computer.
+
 ## [0.2.5] - 2026-12-24
 
 ### Added
