@@ -12,6 +12,7 @@ import { ApprovalCard, PlanCard, QuestionCard } from './chatCards'
 import { chatTerminal } from './chatTerminal'
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
+import { keptWords } from './keptWords'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
@@ -27,8 +28,10 @@ function endOf(text: string): string {
   return end.length < text.trim().length ? `…${end}` : end
 }
 
-// What is written for each session and not yet sent, kept while the box is closed (while the app runs).
-const drafts = new Map<string, string>()
+/** What is written for each session and not yet sent. */
+const drafts = keptWords('oyakata.turnAnswerDrafts')
+/** The phone's page leaves the computer they were for. */
+export const forgetTurnAnswerDrafts = (): void => drafts.clear()
 
 export function TurnAnswer(props: {
   session: { id: string; vendor: VendorId; title: string }

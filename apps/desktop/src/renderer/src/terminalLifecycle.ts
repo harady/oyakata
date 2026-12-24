@@ -600,7 +600,7 @@ function untilAtWork(session: Session, then: () => void): void {
  * trusted, say): it goes as it would have. Started again since (`anew`), it is given back to the
  * person to send: in the chat's message box, or in the agent's own.
  */
-function takeFirstMessage(id: string, m: QueuedMessage, anew: boolean): void {
+function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'file' | false): void {
   const chat = sessionsSource().find((s) => s.id === id)?.view === 'chat'
   const attachments = m.attachments ?? []
   if (anew && (chat || entries.get(id)?.stream)) {
@@ -608,7 +608,7 @@ function takeFirstMessage(id: string, m: QueuedMessage, anew: boolean): void {
     // The chat shows it as not delivered, to put back in the box.
     if (restoredSentCards(id).some((c) => c.text === m.text)) return
     addToChatDraft(id, chatPastes(m.vendor, m.text, attachments).join('\n'))
-    firstMessageNotSent(id, m.text)
+    firstMessageNotSent(id, m.text, anew === 'closed')
     return
   }
   sendWhenReady(id, m.text, undefined, { vendor: m.vendor, attachments, source: 'composer' }, undefined, Infinity, anew ? 'box' : 'send')

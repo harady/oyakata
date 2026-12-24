@@ -104,7 +104,7 @@ export function parseReviewStanding(answer: unknown): ReviewStanding | null {
 
 /**
  * A review whose answer was lost: what was there before it was sent. `arrived`: GitHub has it, but
- * the phone it was written on may not have heard so.
+ * where it was written may not have heard so.
  */
 export interface UnsureReview {
   before: readonly number[]

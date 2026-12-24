@@ -2,8 +2,10 @@
 // too, and in a file, so they do not go with the page: the app restarted, or its window closed or
 // folded to its icon. The page they are in hands them over; once it is gone, the page that looks after
 // the session next takes them. Only one page has them at a time, so none is sent twice.
+// Those of a Codex chat are handed over by the app itself (codexAppServerSessions.ts): they are kept
+// here in the same file, and no page takes them.
 
-import { mkdirSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { isHere, type ChatAttachment } from '@oyakata/core'
@@ -21,6 +23,10 @@ interface Queue {
 }
 
 const queues = new Map<string, Queue>()
+/** What the Codex chats wait with. `closed`: it waits for the person since the app was closed. */
+const codexQueues = new Map<string, { messages: readonly QueuedMessage[]; closed: boolean }>()
+/** Begins the file's keys of these, apart from a queue a page keeps for the same session. */
+const CODEX = 'codex:'
 let file: string | null = null
 let saved = ''
 let gone: (pageId: number) => boolean = () => false
@@ -45,11 +51,13 @@ export function startQueuedMessages(at: string, pageGone: typeof gone): void {
   file = at
   gone = pageGone
   queues.clear()
+  codexQueues.clear()
   const raw = readJsonKeepingUnreadable(at)
   for (const [id, saw] of Object.entries(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {})) {
     const { messages, failed } = (saw && typeof saw === 'object' ? saw : {}) as Record<string, unknown>
     const left = parseQueuedMessages(messages)
-    if (left.length) queues.set(id, { messages: [], left, pause: failed === true ? 'failed' : 'closed' })
+    if (left.length && id.startsWith(CODEX)) codexQueues.set(id.slice(CODEX.length), { messages: left, closed: true })
+    else if (left.length) queues.set(id, { messages: [], left, pause: failed === true ? 'failed' : 'closed' })
   }
   saved = asSaved()
 }
@@ -57,11 +65,14 @@ export function startQueuedMessages(at: string, pageGone: typeof gone): void {
 /** Whether a queued message is to go with this file. Where they could not be read, any may be. */
 export function queuedFile(path: string): boolean {
   if (file && isUnread(file)) return true
-  return [...queues.values()].some((q) => [...q.left, ...q.messages].some((m) => m.attachments?.some((a) => a.path === path)))
+  return [...[...queues.values()].flatMap((q) => [...q.left, ...q.messages]), ...[...codexQueues.values()].flatMap((q) => q.messages)].some((m) => m.attachments?.some((a) => a.path === path))
 }
 
 function asSaved(): string {
-  return JSON.stringify(Object.fromEntries([...queues].map(([id, q]) => [id, { messages: [...q.left, ...q.messages], ...(q.pause === 'failed' ? { failed: true } : {}) }])))
+  return JSON.stringify(Object.fromEntries([
+    ...[...queues].map(([id, q]) => [id, { messages: [...q.left, ...q.messages], ...(q.pause === 'failed' ? { failed: true } : {}) }]),
+    ...[...codexQueues].map(([id, q]) => [CODEX + id, { messages: q.messages }]),
+  ]))
 }
 
 function save(): void {
@@ -89,10 +100,26 @@ export function queuedSessionsListed(ids: Iterable<string>): void {
     if (now.has(id)) continue
     removed.add(id)
     any = queues.delete(id) || any
+    any = codexQueues.delete(id) || any
   }
   for (const id of now) removed.delete(id)
   listed = now
   if (any) save()
+}
+
+/** What a Codex chat waits with now, all of it. */
+export function keepCodexQueue(sessionId: string, messages: readonly QueuedMessage[], closed: boolean): void {
+  if (removed.has(sessionId)) return
+  if (messages.length) codexQueues.set(sessionId, { messages, closed })
+  else if (!codexQueues.delete(sessionId)) return
+  save()
+}
+
+/** What a Codex chat waited with as its process ended, or the app was closed; `gone`: the files attached that are there no more. */
+export function leftCodexQueue(sessionId: string): { messages: readonly QueuedMessage[]; closed: boolean; gone: string[] } {
+  const { messages, closed } = codexQueues.get(sessionId) ?? { messages: [], closed: false }
+  const paths = new Set(messages.flatMap((m) => (m.attachments ?? []).map((a) => a.path)))
+  return { messages, closed, gone: [...paths].filter((path) => isHere(path) && !existsSync(path)) }
 }
 
 /** Puts what a page that is gone had with what was left before it. */
@@ -102,8 +129,12 @@ function leave(q: Queue): void {
   delete q.page
 }
 
-/** The messages a page keeps for a session now, all of them. */
-export function keepQueued(sessionId: string, page: number, messages: readonly QueuedMessage[], pause?: QueuePause): void {
+/**
+ * The messages a page keeps for a session now, all of them. `quitting`: its agent was stopped as the
+ * app quits, which the page takes for one that failed, and lets go of the first message that waited for
+ * it: that one stays, for the next start.
+ */
+export function keepQueued(sessionId: string, page: number, messages: readonly QueuedMessage[], pause?: QueuePause, quitting = false): void {
   // The page still tells of one it was the last to have, as its agent ends.
   if (removed.has(sessionId)) return
   const q: Queue = queues.get(sessionId) ?? { messages: [], left: [] }
@@ -112,8 +143,9 @@ export function keepQueued(sessionId: string, page: number, messages: readonly Q
     if (!gone(q.page)) return
     leave(q)
   }
+  const first = quitting && !messages.some((m) => m.first) ? q.messages.find((m) => m.first) : undefined
   q.page = page
-  q.messages = messages
+  q.messages = first ? [first, ...messages] : messages
   // What was left before is not taken yet: why it waits still holds.
   if (!q.left.length) q.pause = pause
   queues.set(sessionId, q)

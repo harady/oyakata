@@ -32,7 +32,7 @@ import { missingFarFolders } from '../farWorktrees'
 import { imagePreview } from '../imagePreview'
 import { localImage } from '../readFiles'
 import { acpCommandNames, acpCommands } from '../acpSessions'
-import { streamCommands } from '../claudeStreamSessions'
+import { streamCommands, streamStillAsks } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
@@ -64,7 +64,7 @@ import { codexMcpChange, codexMcpList } from '../codexMcp'
 import { mcpAdd, mcpList, mcpLogin, mcpLogout, mcpRemove, mcpSwitch } from '../mcpManage'
 import { projectTools } from '../projectTools'
 import { createInstructionFile, instructionFiles } from '../instructionFiles'
-import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, restartOnceEnded } from '../quit'
+import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, quitState, restartOnceEnded } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { readProcessUsage } from '../processUsage'
@@ -329,7 +329,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof sessionId === 'string' && (ownerOf(sessionId) ?? e.sender.id) === e.sender.id) limitSaid(sessionId, parseSessionLimit(limit))
   })
   ipcMain.on('queue:keep', (e, sessionId: unknown, messages: unknown, pause: unknown) => {
-    if (typeof sessionId === 'string') keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' ? pause : undefined)
+    if (typeof sessionId !== 'string') return
+    keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' ? pause : undefined, quitState.agreed && !ptys.has(sessionId))
   })
   ipcMain.handle('queue:take', (e, sessionIds: unknown, anew: unknown) =>
     takeQueuedWithFiles(Array.isArray(sessionIds) ? sessionIds.filter((id): id is string => typeof id === 'string') : [], e.sender.id, anew === true))
@@ -768,7 +769,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     ptys.get(sessionId)?.statusHook({ ...(e as AgentEvent), sessionId: '' })
   })
   ipcMain.on('agent:approval-answered', (_e, sessionId: unknown) => {
-    if (typeof sessionId === 'string' && !pendingApprovals().some((r) => r.sessionId === sessionId)) ptys.get(sessionId)?.approvalAnswered()
+    if (typeof sessionId !== 'string' || pendingApprovals().some((r) => r.sessionId === sessionId)) return
+    ptys.get(sessionId)?.approvalAnswered()
+    streamStillAsks(sessionId)
   })
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
     if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return
