@@ -194,6 +194,7 @@ export * from './workbenchColors.ts'
 export * from './chat.ts'
 export * from './autoModeBlock.ts'
 export * from './codexChat.ts'
+export * from './codexHandOver.ts'
 export * from './approval.ts'
 export * from './claudeHooks.ts'
 export * from './terminalHistory.ts'
@@ -1275,7 +1276,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if ((out.vendor === 'claude' || out.chatOnly) && isValidVendorSessionId(forkAt)) out.forkAt = forkAt
     }
     if (out.vendor === 'claude' && out.chatOnly && (out.vendorSessionId || out.forkOf) && isCarriedRecord(carried)) out.carried = carried
-    const from = out.vendor === 'claude' && out.chatOnly && !isHere(out.cwd) ? cleanMovedFrom(movedFrom) : undefined
+    const from = (out.vendor === 'claude' || out.vendor === 'codex') && out.chatOnly && !isHere(out.cwd) ? cleanMovedFrom(movedFrom) : undefined
     if (from) out.movedFrom = from
     return out
   })
