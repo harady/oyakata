@@ -3,7 +3,7 @@
 // something is said here, and the chat shows from it what was said before a compaction (see
 // Session.carried in core), so it stays as long as a session names it, and a while after.
 
-import { closeSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, openSync, readdirSync, readSync } from 'node:fs'
 import { mkdir, readdir, rm, stat, utimes } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { isHere, type Session } from '@oyakata/core'
@@ -56,8 +56,10 @@ function isOfConversation(file: string, ids: readonly unknown[]): boolean {
 
 /**
  * The saved state with each chat here told of the file its conversation came back in, for one saved
- * without it. The folder has the name the conversation goes on under, and the file has lines of that
- * one or of an earlier one of the session: both must fit. Looked at once, as the state is read.
+ * without it, or with where it was before the app's data was brought to another place (a new computer
+ * where the person has another name, for one). The folder has the name the conversation goes on under,
+ * and the file has lines of that one or of an earlier one of the session: both must fit. Looked at
+ * once, as the state is read.
  */
 export function nameCarriedFiles(state: unknown, folder: string): unknown {
   const sessions = (state as { sessions?: unknown } | null)?.sessions
@@ -70,11 +72,14 @@ export function nameCarriedFiles(state: unknown, folder: string): unknown {
   }
   let found = false
   const told = sessions.map((s: Partial<Session> | null) => {
-    if (!s || typeof s !== 'object' || s.vendor !== 'claude' || s.chatOnly !== true || s.carried || typeof s.cwd !== 'string' || !isHere(s.cwd)) return s
-    const id = s.vendorSessionId
+    if (!s || typeof s !== 'object' || s.vendor !== 'claude' || s.chatOnly !== true || typeof s.cwd !== 'string' || !isHere(s.cwd)) return s
+    const before = typeof s.carried === 'string' ? s.carried : ''
+    if (before && existsSync(before)) return s
+    // Split at both signs: the path may be of another system.
+    const id = before ? before.split(/[\\/]/).at(-2) : s.vendorSessionId
     if (typeof id !== 'string' || !kept.has(id)) return s
     const carried = join(folder, id, 'conversation.jsonl')
-    if (!isOfConversation(carried, [id, ...(Array.isArray(s.earlierVendorSessionIds) ? s.earlierVendorSessionIds : [])])) return s
+    if (!isOfConversation(carried, [id, s.forkOf, ...(Array.isArray(s.earlierVendorSessionIds) ? s.earlierVendorSessionIds : [])])) return s
     found = true
     return { ...s, carried }
   })

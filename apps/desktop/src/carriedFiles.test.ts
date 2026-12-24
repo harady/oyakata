@@ -35,6 +35,9 @@ test('a chat saved without the file it came back in is told of it again, when th
     { ...chat, earlierVendorSessionIds: undefined },
     { ...chat, cwd: 'ssh://dev-box/app' },
     { ...chat, carried: join(folder, id(2), 'conversation.jsonl') },
+    // The file it is said to be in is not there, and neither is its folder here, or it is another's.
+    { ...chat, carried: `/home/before/carried/${id(6)}/conversation.jsonl` },
+    { ...chat, carried: `/home/before/carried/${id(3)}/conversation.jsonl` },
     { ...chat, chatOnly: undefined },
     null,
   ]
@@ -47,6 +50,24 @@ test('a chat saved without the file it came back in is told of it again, when th
   assert.equal(nameCarriedFiles(none, folder), none)
   assert.equal(nameCarriedFiles(read, join(folder, 'not there')), read)
   assert.equal(nameCarriedFiles(null, folder), null)
+})
+
+test("a chat finds the file it came back in where the app's data is now", () => {
+  const folder = mkdtempSync(join(tmpdir(), 'oyakata-carried-'))
+  after(() => rmSync(folder, { recursive: true, force: true }))
+  mkdirSync(join(folder, id(1)))
+  const here = join(folder, id(1), 'conversation.jsonl')
+  writeFileSync(here, `${JSON.stringify({ type: 'user', sessionId: id(1) })}\n`)
+  const chat = { id: 'a', vendor: 'claude', chatOnly: true, cwd: root, vendorSessionId: id(1) }
+  // A copy of the conversation, not begun yet, names the same file.
+  const copy = { id: 'b', vendor: 'claude', chatOnly: true, cwd: root, forkOf: id(1) }
+  for (const before of [`C:\\Users\\before\\carried\\${id(1)}\\conversation.jsonl`, `/home/before/carried/${id(1)}/conversation.jsonl`]) {
+    const read = { sessions: [chat, copy].map((s) => ({ ...s, carried: before })) }
+    assert.deepEqual(nameCarriedFiles(read, folder), { sessions: [chat, copy].map((s) => ({ ...s, carried: here })) })
+  }
+  // One on another machine is in a file there.
+  const there = { sessions: [{ ...chat, cwd: 'ssh://dev-box/app', carried: `/home/before/carried/${id(1)}/conversation.jsonl` }] }
+  assert.equal(nameCarriedFiles(there, folder), there)
 })
 
 test('those no session has named for 30 days go, and nothing else', async () => {
