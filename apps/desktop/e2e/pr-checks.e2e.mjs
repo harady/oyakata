@@ -627,7 +627,20 @@ try {
   await merge.getByRole('alert').getByText(/new commits/).waitFor()
   check('the merge asks for the shown commit and the chosen way, and a branch that moved is not merged',
     JSON.stringify(landWrites().at(-1)) === JSON.stringify({ merge: 'repos/example/app/pulls/7', method: 'merge', head: HEAD }) && await merge.isVisible())
+  // Held back, or a check not passed, since the dialog was opened: GitHub would let some people merge it all the same.
+  const asked = landWrites().length
+  landFixture({ pull: landPull({ mergeable_state: 'unstable' }) })
+  await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  await merge.getByRole('alert').getByText(/A check has not passed since/).waitFor()
+  check('a check that has not passed since is told first', landWrites().length === asked && await merge.getByText('A check failed. It can still be merged.').isVisible())
+  landFixture({ pull: landPull({ mergeable_state: 'blocked' }) })
+  await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  await merge.getByRole('alert').getByText(/GitHub does not let it merge now/).waitFor()
+  check('one held back since is not merged, and the dialog says what is missing',
+    landWrites().length === asked && await merge.getByText('GitHub is not letting it merge yet: required reviews or checks are missing.').isVisible())
+  await page.keyboard.press('Escape')
   landFixture()
+  await openMerge()
   await merge.getByRole('button', { name: 'Create a merge commit' }).click()
   check('merging closes the dialog', await until(page, async () => !await merge.isVisible()))
   await openRowMenu()

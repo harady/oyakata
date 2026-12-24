@@ -3,7 +3,7 @@
 // way, and writes nothing until the person presses its button: that press is the confirmation.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { canAutoMerge, type MergeMethod, type PullRequest } from '@oyakata/core'
+import { canAutoMerge, pullChangedSince, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/api'
 import { t } from './i18n'
 import { BLOCKER_TEXT, METHOD_LABEL } from './mergeWords'
@@ -37,8 +37,8 @@ function PullRequestDialog(props: { title: string; className: string; onClose: (
   </dialog>
 }
 
-/** Reads once when shown, and again on `again()`. */
-function useRead<T>(read: () => Promise<T>, failed: T): [T | undefined, () => void] {
+/** Reads once when shown, and again on `again()`; what was read otherwise can be shown in its place. */
+function useRead<T>(read: () => Promise<T>, failed: T): [T | undefined, () => void, (value: T) => void] {
   const [count, setCount] = useState(0)
   const [result, setResult] = useState<T>()
   useEffect(() => {
@@ -48,7 +48,7 @@ function useRead<T>(read: () => Promise<T>, failed: T): [T | undefined, () => vo
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count])
-  return [result, () => setCount((n) => n + 1)]
+  return [result, () => setCount((n) => n + 1), setResult]
 }
 
 /**
@@ -62,8 +62,8 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
   onChanged: (pr: PullRequest) => void
   onClose: () => void
 }) {
-  const [view, readAgain] = useRead<PullRequestMergeView>(() => window.oyakata.pullRequestMergeView(root, branch, pr.url),
-    { ok: false, error: 'The GitHub request failed.' })
+  const look = () => window.oyakata.pullRequestMergeView(root, branch, pr.url)
+  const [view, readAgain, show] = useRead<PullRequestMergeView>(look, { ok: false, error: 'The GitHub request failed.' })
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const merge = view?.ok ? view.merge : undefined
@@ -75,9 +75,20 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
     : canAutoMerge(merge) ? 'auto-on'
     : undefined
   const send = async () => {
-    if (!merge || !action || (action !== 'auto-off' && !chosen) || sending) return
+    if (!view?.ok || !merge || !action || (action !== 'auto-off' && !chosen) || sending) return
     setSending(true)
     setError('')
+    if (action === 'merge') {
+      // The dialog may have been open for long, and GitHub lets some people merge past what holds others back.
+      const now = await look().catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+      const stood = (as: typeof view) => ({ ...as.merge, base: as.merge.base ?? '', failing: as.merge.failing || undefined, login: as.login })
+      const changed = now.ok ? pullChangedSince({ act: action, ...stood(view) }, stood(now)) : now.error
+      if (changed) {
+        if (now.ok) show(now)
+        setSending(false)
+        return setError(changed)
+      }
+    }
     const reply = await (action === 'merge' ? window.oyakata.mergePullRequest(root, branch, pr.url, chosen!, merge.head)
       : window.oyakata.autoMergePullRequest(root, branch, pr.url, action === 'auto-on' ? chosen! : null, merge.head))
       .catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
