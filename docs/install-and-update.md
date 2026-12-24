@@ -1,5 +1,7 @@
 # Install and update
 
+How to install Oyakata on Windows, macOS and Linux, how its updates arrive, and how to remove it.
+
 ## Windows
 
 Run `Oyakata-Setup-<version>.exe`, or on Windows on Arm `Oyakata-Setup-<version>-arm64.exe` (the x64 one runs there too, emulated and slower, and keeps updating as x64). It installs for your user only (no administrator rights) and adds Start menu and desktop shortcuts. The installer is not code-signed yet, so Windows SmartScreen asks the first time; choose **More info**, then **Run anyway**.
@@ -8,9 +10,24 @@ To remove it, uninstall **Oyakata** in Windows's list of installed apps. That en
 
 In **Settings → General → Updates → Automatic updates**, choose **Download automatically** (the default), **Notify only** to see a **Download** button in the top bar, or **Off** to stop automatic checks, including checks of a local update folder. **Check for updates** works in all three modes. In **Notify only** and **Off**, select **Download update** to start the download. Changing this setting leaves downloads already in progress and the **When you quit** setting alone.
 
-By default the installed app checks for a new version at launch, after the computer wakes, and every four hours (every hour on the Latest channel), and downloads it in the background. A check that fails is tried again after ten minutes. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button. Your sessions run on through the restart and are taken up by the new version (their terminals run in a process of their own, apart from the app's files). A chat that runs over ACP (see [agents](agents.md)) is the exception: its agent is started again and loads the conversation, so what it was asking for approval is dropped, and a turn it was in the middle of is asked to go on. Now and then a version cannot go on with them, which its release notes say: each session then starts again and continues its conversation, but what it had running in the background stops, and a plain terminal ends. After quitting completely, they resume when Oyakata starts again.
+By default the installed app checks for a new version at launch, after the computer wakes, and every four hours (every hour on the Latest channel), and downloads it in the background. A check that fails is tried again after ten minutes. When it is ready, **Update x.y.z ready · Restart** appears in the top bar. Nothing restarts on its own: the update is installed when you quit Oyakata completely (closing the window leaves it running by its icon), or right away if you press the button.
 
-Settings → General → **Updates** shows your version and has **Check for updates**. **Update channel** chooses which versions you get: **Stable** (the default, recommended) each version a day after it is out, if no serious problem was found; **Latest** each new version as soon as it is out, when it may still have problems. Each version is published first as a pre-release, which only Latest takes. A day later, if no serious problem was found, it becomes the stable release with the same files. Switching back to Stable keeps the version you have until a stable one is newer. **Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. With automatic checks enabled the folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting. To install updates only from that button, turn off **When you quit: Install a downloaded update**.
+What becomes of your sessions when you press the button:
+
+- **Most run on** through the restart and are taken up by the new version (their terminals run in a process of their own, apart from the app's files).
+- **A chat that runs over ACP** (see [agents](agents.md)) has its agent started again, which loads the conversation. What it was asking for approval is dropped, and a turn it was in the middle of is asked to go on.
+- **Now and then a version cannot go on with them,** which its release notes say. Each session then starts again and continues its conversation, but what it had running in the background stops, and a plain terminal ends.
+
+After quitting completely, they resume when Oyakata starts again.
+
+**Settings → General → Updates** shows your version and has **Check for updates**. **Update channel** chooses which versions you get:
+
+- **Stable** (the default, recommended): each version a day after it is out, if no serious problem was found.
+- **Latest**: each new version as soon as it is out, when it may still have problems.
+
+Each version is published first as a pre-release, which only Latest takes. A day later, if no serious problem was found, it becomes the stable release with the same files. Switching back to Stable keeps the version you have until a stable one is newer. To install updates only from the button in the top bar, turn off **When you quit: Install a downloaded update**.
+
+**Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. With automatic checks enabled the folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting.
 
 ## macOS
 

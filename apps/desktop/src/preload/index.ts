@@ -121,6 +121,18 @@ const api: OyakataApi = {
     ipcRenderer.on('host:restarted', handler)
     return () => ipcRenderer.removeListener('host:restarted', handler)
   },
+  reconnecting: () => ipcRenderer.invoke('machine:reconnecting'),
+  onReconnecting: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessions: Parameters<typeof listener>[0]) => listener(sessions)
+    ipcRenderer.on('machine:reconnecting', handler)
+    return () => ipcRenderer.removeListener('machine:reconnecting', handler)
+  },
+  reconnectNow: (sessionId) => ipcRenderer.invoke('machine:reconnect-now', sessionId),
+  onTakenUp: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
+    ipcRenderer.on('machine:taken-up', handler)
+    return () => ipcRenderer.removeListener('machine:taken-up', handler)
+  },
   detachedTerminalIds: () => ipcRenderer.invoke('pty:detached-terminals'),
   onDetachedTerminalIds: (listener) => {
     const handler = (_e: IpcRendererEvent, ids: string[]) => listener(ids)

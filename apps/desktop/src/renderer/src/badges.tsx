@@ -2,6 +2,8 @@ import { attentionOf, folderName, isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL,
 import * as terminals from './terminalPool'
 import { STATUS_ICON } from './agentMark'
 import { t } from './i18n'
+import { useReconnecting } from './reconnecting'
+import { ReconnectingBadge } from './reconnectingBadge'
 import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { useWorkingMark } from './spin'
 import { resetTimeText } from './limitBand'
@@ -55,6 +57,11 @@ function useStatusTitle(session: string | undefined, status: ShownStatus): strin
   const inChat = useChatLimitReset(session)
   const resetsAt = status === 'limit' && session ? (inChat ?? terminals.limitResetOf(session)) : undefined
   return resetsAt && resetsAt > Date.now() ? t('Limit reached. It resets at {time}.', { time: resetTimeText(resetsAt) }) : t(STATUS_LABEL[status])
+}
+
+/** A session's own status, or that it is being reconnected. */
+export function SessionStatusBadge(props: { sessionId: string; status: SessionStatus }) {
+  return useReconnecting(props.sessionId) ? <ReconnectingBadge /> : <StatusBadge status={props.status} session={props.sessionId} short />
 }
 
 /** Status in words, color and a shape, so it never relies on color alone. `session`: whose it is, to say too how its last turn ended. */
@@ -165,7 +172,9 @@ export function AttentionBadge(props: { summary: AttentionSummary }) {
 export function TabStatus(props: { status: SessionStatus; session: string }) {
   const status = terminals.useShownStatus(props.session, props.status)
   const title = useStatusTitle(props.session, status)
+  const reconnecting = useReconnecting(props.session)
   const mark = useWorkingMark('turn', status === 'working' || status === 'background')
+  if (reconnecting) return <span className="tab-status ts-exited" title={t('Reconnecting…')} aria-label={t('Reconnecting…')}>↻</span>
   if (status === 'not-started' || status === 'running') return null
   return (
     <span className={`tab-status ts-${status}`} title={title} aria-label={title} ref={mark}>

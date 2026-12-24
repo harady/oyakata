@@ -32,7 +32,8 @@ import { limitEvent, limitSeen } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
-import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
+import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
@@ -40,7 +41,7 @@ import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIde
 import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
-import { mailSessionStopped, mailStatusChanged } from './sessionMail'
+import { mailSessionStopped, mailStatusChanged, mailTakenUp } from './sessionMail'
 import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withFarCodexHooks, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
@@ -314,6 +315,17 @@ export function createSessionRuntime() {
     try {
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
+      // The one its host there runs for it still (the app was closed, or the connection gone) is taken
+      // up, as a Codex chat there is: a turn under way goes on, rather than being cut off to start again.
+      const found = adoptOnMachine(far.machine, req.sessionId, 'hooks')
+      if (found) {
+        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+          found.kill()
+          return { ok: false, error: 'Stopped before it started' }
+        }
+        runTerminal({ ...req, adopt: true, stream: {} }, found, 'hooks')
+        return { ok: true, statusSource: 'hooks' }
+      }
       const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Moved there with its conversation in a file (see workLocation.ts), which is gone on from only while it
@@ -867,6 +879,8 @@ export function createSessionRuntime() {
       })
       p.onStatus((status) => {
         if (ptys.get(req.sessionId) !== p) return
+        // Only its connection went, and it is being made again: it is shown so, and has not ended.
+        if (status.status === 'exited' && reconnecting(req.sessionId)) return send('agent:status', req.sessionId, 'exited', status.source, false)
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
         // A chat's stream says which limit it is at before its turn ends, whatever its hook says.
         if (status.end === 'failed' && limitSeen(req.sessionId)) status = { ...status, end: 'limit' }
@@ -894,14 +908,16 @@ export function createSessionRuntime() {
         if (ptys.get(req.sessionId) !== p) return
         // An agent that ended without being asked to: kept for when it is asked about later (its
         // pane shows why only while it is open).
-        if (req.vendor !== 'shell' && !quitState.agreed && (stops.get(req.sessionId) ?? 0) === stopsAtStart) {
+        const again = reconnecting(req.sessionId)
+        keepForReturn(req)
+        if (req.vendor !== 'shell' && !again && !quitState.agreed && (stops.get(req.sessionId) ?? 0) === stopsAtStart) {
           console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}) ended after ${Math.round((Date.now() - startedAt) / 1000)} s, code ${exitCode}${error ? `: ${error}` : ''}`)
         }
         ptys.delete(req.sessionId)
         releaseSecrets(req.sessionId)
         releaseBrowser(req.sessionId)
         // A Codex chat's move opens it again itself (see workLocation.ts).
-        forgetSession(req.sessionId, unconfirmedCodex.has(req.sessionId) && movingSessions.has(req.sessionId))
+        forgetSession(req.sessionId, unconfirmedCodex.has(req.sessionId) && movingSessions.has(req.sessionId), again)
         exitedSessions.add(req.sessionId)
         for (const { win, pageId } of openWindows()) {
           // An attached page may just have released its view while the terminal ended.
@@ -910,10 +926,46 @@ export function createSessionRuntime() {
       })
   }
 
+  /**
+   * Takes up a session of another machine that went on there while the connection was gone, as
+   * adoptSession does one of this computer's.
+   */
+  function takeUpAgain(away: AwaySession): boolean {
+    const { id, req, status, source } = away
+    const far = req?.cwd ? machinePlace(req.cwd) : null
+    if (!req || !far) return false
+    const agentEnded = away.agentEnded || agentEndedOnMachine(far.machine, id)
+    const p = adoptOnMachine(far.machine, id, source)
+    if (!p) return false
+    if (away.claude) claudeSessions.add(id)
+    if (away.codex) codexSessions.add(id)
+    // A turn that ended meanwhile is one that ended, not a session that was just started.
+    if (status && !away.told) {
+      statuses.set(id, { status, source })
+      mailTakenUp(id, status)
+    }
+    const { sessionId, vendor, cwd, cols, rows, folders, conversationId } = req
+    runTerminal({ sessionId, vendor, cwd, command: '', cols, rows, adopt: true, ...(folders ? { folders } : {}), ...(conversationId ? { conversationId } : {}), ...(req.stream ? { stream: {} } : {}) }, p, source)
+    if (agentEnded && !req.stream) endedAgents.add(id)
+    return true
+  }
+  startMachineBack({ takeUp: takeUpAgain, ended: endedAway })
+
   return { adoptSession, startTerminal, startStream, startCodexServer }
 }
 
 export type SessionRuntime = ReturnType<typeof createSessionRuntime>
+
+/** A session cut off from its machine is not waited for any longer: said and done now, as for any that ended. */
+function endedAway({ id, status = 'not-started', source }: AwaySession): void {
+  statuses.delete(id)
+  exitedSessions.add(id)
+  send('agent:status', id, 'exited', source, false)
+  noteStatus(id, status, 'exited')
+  mailStatusChanged(id, 'exited')
+  mailSessionStopped(id)
+  mobileChanged()
+}
 
 /**
  * As stopSession, for a session that stays where it is shown (stopped in the Resource manager): once
@@ -981,14 +1033,15 @@ export function sleepHiddenWorktree(sessionId: string, path: string): string[] {
  * clean-up for both (see runTerminal and killSession), so neither leaves something behind. What was
  * held for it is not delivered, and the senders are told so; with `again`, the app stopped it only
  * to start it again, and that waits for it, unless work was cut off, which nobody will finish.
+ * With `reconnected` it goes on elsewhere, and all of it waits.
  */
-function forgetSession(sessionId: string, again = false): void {
+function forgetSession(sessionId: string, again = false, reconnected = false): void {
   const status = statuses.get(sessionId)?.status
   const cutOff = isWorkingStatus(status) || status === 'background'
   terminalSizes.delete(sessionId)
   statusSources.delete(sessionId)
   if (statuses.delete(sessionId)) agentsWorkingChanged()
-  mailSessionStopped(sessionId, again && !cutOff)
+  mailSessionStopped(sessionId, reconnected || (again && !cutOff))
   endedAgents.delete(sessionId)
   markTails.delete(sessionId)
   claudeSessions.delete(sessionId)
@@ -1008,6 +1061,7 @@ function forgetSession(sessionId: string, again = false): void {
 export function killSession(sessionId: string, again = false): void {
   closeSideChat(sessionId)
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
+  noLongerAway(sessionId)
   ptys.get(sessionId)?.kill()
   // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
   ptys.delete(sessionId)

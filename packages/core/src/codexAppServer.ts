@@ -589,7 +589,8 @@ const TURN_SANDBOX: Record<string, { type: string }> = {
  * effort, a speed tier, an approval policy and a sandbox "for this turn and subsequent turns"), so the session
  * is not started again: starting it again ends the turn under way with nothing to say so. Null
  * when the change goes back to Codex's own default (a turn cannot ask for that), which only a
- * new start gives. An empty object: nothing Codex takes changed.
+ * new start gives; a speed is the exception: a null tier is standard speed, as for a model with no
+ * Fast tier chosen in place of one with it. An empty object: nothing Codex takes changed.
  */
 export function codexTurnOverrides(before: LaunchOptions | undefined, after: LaunchOptions | undefined): Record<string, unknown> | null {
   const a = before ?? {}
@@ -604,8 +605,7 @@ export function codexTurnOverrides(before: LaunchOptions | undefined, after: Lau
     out.effort = b.effort
   }
   if ((a.speed ?? '') !== (b.speed ?? '')) {
-    if (!b.speed) return null
-    out.serviceTier = b.speed
+    out.serviceTier = b.speed || null
   }
   if ((a.permission ?? '') !== (b.permission ?? '')) {
     const preset = b.permission ? PRESETS[b.permission] : undefined
@@ -641,7 +641,7 @@ export function cleanCodexTurnOverrides(raw: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   if (typeof r.model === 'string' && r.model) out.model = r.model
   if (typeof r.effort === 'string' && /^[a-z]{1,20}$/.test(r.effort)) out.effort = r.effort
-  if (typeof r.serviceTier === 'string' && /^[a-z]{1,20}$/.test(r.serviceTier)) out.serviceTier = r.serviceTier
+  if (r.serviceTier === null || (typeof r.serviceTier === 'string' && /^[a-z]{1,20}$/.test(r.serviceTier))) out.serviceTier = r.serviceTier
   if (typeof r.approvalPolicy === 'string' && Object.values(PRESETS).some((p) => p.approvalPolicy === r.approvalPolicy)) out.approvalPolicy = r.approvalPolicy
   if (r.approvalsReviewer === 'user') out.approvalsReviewer = r.approvalsReviewer
   const sandbox = (r.sandboxPolicy as { type?: unknown } | undefined)?.type

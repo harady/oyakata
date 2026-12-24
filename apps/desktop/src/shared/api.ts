@@ -158,6 +158,18 @@ export interface ProjectPreviews {
 /** Why a session on another machine ended: the connection to the session host there went (the machine stopped, the network went). */
 export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
 
+/** Why a session's connection is not made again by itself: how ssh gets to its machine, that it is a distribution of WSL, or how the tries ended. */
+export type NotReconnected = 'jump' | 'proxy' | 'key' | 'agent' | 'wsl' | 'given-up' | 'sign-in' | 'host-key'
+
+/** A session whose connection to its machine went: being made again, or `left` to the person. */
+export interface CutSession {
+  machine: string
+  left?: NotReconnected
+}
+
+/** What became of a session being reconnected once the person asked for it: it runs here again, its machine is still away, or it has ended. */
+export type ReconnectNow = 'back' | 'away' | 'ended'
+
 export type SpawnReply =
   | { ok: true; statusSource: StatusSource; previewUrl?: string }
   /** `replacing`: the session host on another machine is of an earlier version, and replacing it ends the sessions it runs there. */
@@ -494,6 +506,13 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on.
    */
   onHostRestarted(listener: (sessionIds: string[], working: string[]) => void): () => void
+  /** The sessions whose connection to their machine went, those being reconnected and those left to the person. */
+  reconnecting(): Promise<Record<string, CutSession>>
+  onReconnecting(listener: (sessions: Record<string, CutSession>) => void): () => void
+  /** Has a session being reconnected tried at once; answers when that try is over. */
+  reconnectNow(sessionId: string): Promise<ReconnectNow>
+  /** Sessions that run here again after their connection went: each still ran on its machine. */
+  onTakenUp(listener: (sessionIds: string[]) => void): () => void
   detachedTerminalIds(): Promise<string[]>
   onDetachedTerminalIds(listener: (sessionIds: string[]) => void): () => void
   /** Another window set the size of a terminal this one draws too. */

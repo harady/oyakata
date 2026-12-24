@@ -7,7 +7,7 @@
 //   { say }                         an answer, there at once
 //   { type, at, rate }              an answer that appears as it is written: from the tick `at` of the
 //                                   clock, `rate` characters a tick
-//   { ask, reason, at }             asks to run a command, and waits
+//   { ask, reason, at }             asks to run a command, and waits. With steps after it, goes on with them once answered
 //   { pause }                       waits so many milliseconds
 //   { hold }                        goes on working: the turn does not end
 // The clock is a file with a number in it, which the picture taker moves on between two frames. So the
@@ -40,6 +40,9 @@ const lines = (take) => {
   })
 }
 let turns = 0
+/** Settles once the question asked just before has its answer. */
+let answer = () => {}
+const answered = () => new Promise((done) => { answer = done })
 `
 
 /** Claude Code in its stream mode. \`usage\` is what its bar says of the plan: [five hours, seven days]. */
@@ -92,7 +95,7 @@ const play = async (steps) => {
     if (s.run) tool('Bash', { command: s.run, description: s.reason }, s.says ?? '')
     if (s.say) { const m = begin(); more(s.say); whole(m, s.say) }
     if (s.type !== undefined) { const m = begin(); await typed(s, more); whole(m, s.type) }
-    if (s.ask) { out({ type: 'control_request', request_id: 'ask-' + ++n, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: s.ask, description: s.reason }, tool_use_id: 'toolu_' + n } }); await hook('Notification', { notification_type: 'permission_prompt' }); return }
+    if (s.ask) { const yes = answered(); out({ type: 'control_request', request_id: 'ask-' + ++n, request: { subtype: 'can_use_tool', tool_name: 'Bash', input: { command: s.ask, description: s.reason }, tool_use_id: 'toolu_' + n } }); await hook('Notification', { notification_type: 'permission_prompt' }); if (s === steps.at(-1)) return; await yes }
     if (s.hold) return
   }
   const now = Math.floor(Date.now() / 1000)
@@ -103,6 +106,7 @@ const play = async (steps) => {
 }
 lines(async (m) => {
   if (m.type === 'control_request') return out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
+  if (m.type === 'control_response') return answer()
   if (m.type !== 'user') return
   const text = typeof m.message.content === 'string' ? m.message.content : m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
   record({ type: 'user', message: { role: 'user', content: text } })
@@ -139,7 +143,7 @@ const play = async (steps, turn, cwd) => {
     if (s.edit) call('apply_patch', '*** Begin Patch\\n*** Update File: ' + s.edit + '\\n@@\\n' + s.patch + '\\n*** End Patch', 'Success.')
     if (s.say) { const id = item(); whole(id, s.say); more(id, s.say) }
     if (s.type !== undefined) { const id = item(); await typed(s, (text) => more(id, text)); whole(id, s.type) }
-    if (s.ask) { send({ method: 'item/commandExecution/requestApproval', id: 900 + ++n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + n, startedAtMs: Date.now(), command: s.ask, cwd, reason: s.reason } }); return }
+    if (s.ask) { const yes = answered(); send({ method: 'item/commandExecution/requestApproval', id: 900 + ++n, params: { kind: 'command', threadId, turnId: turn, itemId: 'exec-' + n, startedAtMs: Date.now(), command: s.ask, cwd, reason: s.reason } }); if (s === steps.at(-1)) return; await yes }
     if (s.hold) return
   }
   record({ type: 'task_complete', turn_id: turn }, 'event_msg')
@@ -161,7 +165,7 @@ lines((m) => {
     record({ type: 'task_started', turn_id: turn }, 'event_msg')
     record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
     void play(story[turns++] ?? [{ hold: true }], turn, m.params.cwd ?? '')
-  }
+  } else if (m.id !== undefined && !m.method) answer()
 })
 `
 

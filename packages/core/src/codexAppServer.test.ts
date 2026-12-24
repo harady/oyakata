@@ -374,12 +374,14 @@ test('a change of model, effort, speed or permission goes with the next turn, so
   assert.deepEqual(codexTurnOverrides({ model: 'a', effort: 'low' }, { model: 'b', effort: 'high' }), { model: 'b', effort: 'high' })
   assert.deepEqual(codexTurnOverrides({ model: 'a' }, { model: 'a' }), {})
   assert.deepEqual(codexTurnOverrides({ model: 'a' }, { model: 'a', speed: 'priority' }), { serviceTier: 'priority' })
+  // Fast turned off, or a model with no Fast tier chosen: standard speed, which a turn can ask for.
+  assert.deepEqual(codexTurnOverrides({ model: 'a', speed: 'priority' }, { model: 'b' }), { model: 'b', serviceTier: null })
+  assert.deepEqual(codexTurnOverrides({ speed: 'priority' }, {}), { serviceTier: null })
 })
 
 test('going back to Codex’s own default is not something a turn can ask for', () => {
   assert.equal(codexTurnOverrides({ model: 'a' }, {}), null)
   assert.equal(codexTurnOverrides({ effort: 'low' }, {}), null)
-  assert.equal(codexTurnOverrides({ speed: 'priority' }, {}), null)
   assert.equal(codexTurnOverrides({ permission: 'full-access' }, {}), null)
   assert.equal(codexTurnOverrides({}, { permission: 'nonsense' }), null)
 })
@@ -393,6 +395,7 @@ test('only what a turn takes is passed on', () => {
     sandboxPolicy: { type: 'dangerFullAccess' },
   })
   assert.deepEqual(cleanCodexTurnOverrides({ approvalPolicy: 'whatever', sandboxPolicy: { type: 'externalSandbox' }, effort: 'Hi there', serviceTier: 'Fast please' }), {})
+  assert.deepEqual(cleanCodexTurnOverrides({ serviceTier: null }), { serviceTier: null })
   assert.deepEqual(cleanCodexTurnOverrides(null), {})
 })
 

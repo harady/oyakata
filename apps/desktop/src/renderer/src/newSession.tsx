@@ -121,6 +121,8 @@ export function NewSessionPage(props: {
   onStartTogether: (others: readonly VendorId[], message: string, attachments: readonly PendingAttachment[], choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
+  /** The agent was asked, and is installed (signed in too, when 'ready'). */
+  onAgentFound: (readiness: AgentReadiness) => void
   /** Opens the settings where the chosen agent's command is set. */
   onAgentSettings: () => void
   /** Opens a terminal beside the page with a command typed, which the person enters. */
@@ -474,6 +476,7 @@ export function NewSessionPage(props: {
               checkedAgain={!!checkedAgain[session.vendor]}
               onCheckAgain={checkAgain}
               onSetup={props.onSetup}
+              onAgentFound={props.onAgentFound}
               onSettings={props.onAgentSettings}
             />}
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
@@ -594,7 +597,7 @@ export function NewSessionPage(props: {
             </div>
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
             {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree && !there} ownBranch={!choice.mode} />}
-            {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} system={windowsThere ? 'win32' : 'linux'} vendor={session.vendor} onSetup={props.onSetup} />}
+            {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} system={windowsThere ? 'win32' : 'linux'} vendor={session.vendor} onSetup={props.onSetup} onAgentFound={props.onAgentFound} />}
             {!folderReady && !missing && !picksFar && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
@@ -1188,7 +1191,7 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
  * own terminal. An agent whose check gave no answer can be checked again, and has the guide too.
  */
-function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; missing: boolean; checking: boolean; checkedAgain: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void; onSettings: () => void }) {
+function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; missing: boolean; checking: boolean; checkedAgain: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void; onAgentFound: (readiness: AgentReadiness) => void; onSettings: () => void }) {
   const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true, props.account)
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
@@ -1211,6 +1214,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
     // Once for each answer read, not each time the page draws.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [readiness])
+  useTellFound(props.missing || check?.notRun ? undefined : readiness, props.onAgentFound)
   const setUp = (step: SetupStep) => {
     setupAsked.set(props.vendor, Date.now())
     props.onSetup(step)
@@ -1285,9 +1289,10 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
  * Under the folder, when it is on another machine: what the chosen agent needs there before it can
  * start. Asked again when the window is come back to, as after signing in.
  */
-function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vendor: VendorId; onSetup: (step: SetupStep) => void }) {
+function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vendor: VendorId; onSetup: (step: SetupStep) => void; onAgentFound: (readiness: AgentReadiness) => void }) {
   const { machine, vendor } = props
   const [readiness, setReadiness] = useState<AgentReadiness | null>(null)
+  useTellFound(readiness, props.onAgentFound)
   const needs = readiness === 'not-installed' ? 'install' : readiness === 'needs-sign-in' ? 'sign-in' : null
   useEffect(() => {
     let live = true
@@ -1321,6 +1326,15 @@ function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vend
       )}
     </p>
   )
+}
+
+/** Tells of an agent found to be installed: once for each answer, and again when the page is come back to. */
+function useTellFound(readiness: AgentReadiness | null | undefined, onFound: (readiness: AgentReadiness) => void): void {
+  useEffect(() => {
+    if (readiness === 'ready' || readiness === 'needs-sign-in') onFound(readiness)
+    // Not each time the page draws, though `onFound` is made anew then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readiness])
 }
 
 /** The agents whose setup was started, or which were checked again, from this page, and when each was last asked about. */

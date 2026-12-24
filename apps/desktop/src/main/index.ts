@@ -74,6 +74,7 @@ import { OPENED_AT_LOGIN_ARG, openedAtLogin } from './openAtLogin'
 import { startTray } from './tray'
 import { pruneUpdateCache, updateCacheFolder } from './updateCache'
 import { startUpdater } from './updater'
+import { reconnecting, takenUpSoon } from './machineBack'
 import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
 import { isStreamSession, streamSend, streamStillAsks } from './claudeStreamSessions'
@@ -542,7 +543,8 @@ app.whenReady().then(async () => {
   // A session the host left running runs on before any window takes it up (a tab behind another,
   // a workbench not shown): its status is known as it is, and marks it as a running one's does.
   onFoundStatus((id, status) => {
-    if (ptys.has(id)) return
+    // Of another machine, cut off: it has not ended while it is reconnected, and is taken up when it is back.
+    if (ptys.has(id) || takenUpSoon(id) || (status.status === 'exited' && reconnecting(id))) return
     const before = statuses.get(id)?.status ?? 'not-started'
     statuses.set(id, status)
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)

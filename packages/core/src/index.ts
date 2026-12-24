@@ -74,6 +74,12 @@ export interface Session {
   launch?: LaunchOptions
   /** A Windows shell chosen for just this tab. Unset uses the shell in Settings. */
   windowsShell?: WindowsShellPreset
+  /**
+   * A terminal opened from the New session page for a step of setting something up (installing,
+   * signing in to or updating an agent, reaching another machine). Its folder was not picked by a
+   * person, so it is not among the recent ones.
+   */
+  setup?: true
   /** 'chat' when the pane shows the conversation as a chat. Unset means the terminal. */
   view?: SessionView
   /**
@@ -180,6 +186,7 @@ export * from './handOffOffers.ts'
 export * from './draftText.ts'
 export * from './secretRequest.ts'
 export * from './browserCommand.ts'
+export * from './browserSite.ts'
 export * from './blame.ts'
 export * from './logLine.ts'
 export * from './pullRequestReview.ts'
@@ -627,7 +634,7 @@ export function handOffSession(
 export function shellBeside(
   state: AppState,
   fromSessionId: string,
-  options: { title?: string; id?: string; asTab?: boolean; split?: { side: 'right' | 'bottom'; paneId: string }; windowsShell?: WindowsShellPreset; cwd?: string } = {},
+  options: { title?: string; id?: string; asTab?: boolean; split?: { side: 'right' | 'bottom'; paneId: string }; windowsShell?: WindowsShellPreset; cwd?: string; setup?: true } = {},
 ): { state: AppState; session: Session } | null {
   const from = state.sessions.find((s) => s.id === fromSessionId)
   if (!from) return null
@@ -637,6 +644,7 @@ export function shellBeside(
   if ((asTab || split) && (!pane || !cwd || (from.draft && !options.cwd))) return null
   const session: Session = { id, vendor: 'shell', cwd, title, createdAt: Date.now(), ...(from.worktree ? { worktree: from.worktree } : {}) }
   if (options.windowsShell) session.windowsShell = options.windowsShell
+  if (options.setup) session.setup = true
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (layout: LayoutNode) => {
     if (!pane) return layout
@@ -753,11 +761,12 @@ function mainFolderOf(s: Pick<Session, 'cwd' | 'worktree'>): string {
 /**
  * Folders of earlier sessions, most recently used first, for the New session page.
  * A worktree's folder is not listed on its own: it counts as the repository's main folder
- * (a worktree is chosen from that folder's own worktree menu).
+ * (a worktree is chosen from that folder's own worktree menu). Nor is the folder a set-up terminal
+ * opened in (see Session.setup).
  */
 export function recentFolders(sessions: readonly Session[], limit = 6): string[] {
   const used = sessions
-    .filter((s) => !s.draft && s.cwd)
+    .filter((s) => !s.draft && !s.setup && s.cwd)
     .map((s) => ({ cwd: mainFolderOf(s), at: s.lastActiveAt ?? s.createdAt }))
     .sort((a, b) => b.at - a.at)
   const seen = new Set<string>()
@@ -1209,13 +1218,14 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   // A vendor ID ends up in a shell command; drop anything that is not a plain ID.
   // Launch options end up there too, so they are cleaned the same way.
   const sessions = savedSessions.filter((x) => options.drafts || !x.draft).map((x) => {
-    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, ...rest } = x as Session & {
+    const { vendorSessionId, clearedAt, addedFolders, account, forkOf, forkAt, launch, windowsShell, setup, view, chatOnly, lastActiveAt, foldedAt, carried, movedFrom, titleSince, titleTracksCodex, titleTracksAgent, titleTracksClaude, chosenName, draft, useWorktree, worktree, existingWorktree, worktreeOnBranch, pinned, unread, unreadForAgent, personPending, personReply, yourTurnAt, askedByAgent, archived, archivedAt, startedBy, startedById, launchedFrom, earlierVendorSessionIds, launchChecked, nestedUnder, note, pullRequestLinks, chosenPermission, limitWait, ...rest } = x as Session & {
       existingWorktree?: unknown
       worktreeOnBranch?: unknown
     }
     const out: Session = rest
     const preset = out.vendor === 'shell' ? windowsShellPreset(windowsShell) : undefined
     if (preset) out.windowsShell = preset.id
+    if (out.vendor === 'shell' && setup === true) out.setup = true
     if (options.drafts && draft === true) {
       out.draft = true
       if (useWorktree === true) out.useWorktree = true
