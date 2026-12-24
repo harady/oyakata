@@ -879,6 +879,7 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
       s.model = model ?? s.model
       s.effort = effort
       if (typeof overrides.serviceTier === 'string') s.speed = overrides.serviceTier
+      else if (overrides.serviceTier === null) s.speed = undefined
       const applied = overridePermission(overrides)
       if (applied) s.reportPermissions({ codexActivePermission: applied, codexNextPermission: overridePermission(s.nextTurn) ?? null })
       reportTurnOptions(s)
@@ -980,13 +981,20 @@ export function codexServerSetTurnOptions(sessionId: string, overrides: Record<s
 /** The turn full access was chosen in, before Codex said its ID. */
 const STARTING = 'starting'
 
-/** Tells the page the model, effort and speed its turns run with, and what the next turn takes of them. */
+/**
+ * Tells the page the model, effort and speed its turns run with, and what the next turn takes of
+ * them: only what differs from now, so that choosing back what runs leaves nothing to say.
+ */
 function reportTurnOptions(s: CodexSession): void {
-  const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
-  const next = { model: str(s.nextTurn.model), effort: str(s.nextTurn.effort), speed: str(s.nextTurn.serviceTier) }
+  const now = { model: s.model, effort: s.effort ?? undefined, speed: s.speed }
+  const nextOf = (v: unknown, current: string | undefined, standard?: string) => {
+    const value = typeof v === 'string' ? v : v === null ? standard : undefined
+    return value === undefined || value === (current ?? standard) ? undefined : value
+  }
+  const next = { model: nextOf(s.nextTurn.model, now.model), effort: nextOf(s.nextTurn.effort, now.effort), speed: nextOf(s.nextTurn.serviceTier, now.speed, '') }
   s.reportPermissions({ codexTurnOptions: {
-    now: { model: s.model, effort: s.effort ?? undefined, speed: s.speed },
-    next: next.model || next.effort || next.speed ? next : null,
+    now,
+    next: next.model !== undefined || next.effort !== undefined || next.speed !== undefined ? next : null,
   } })
 }
 

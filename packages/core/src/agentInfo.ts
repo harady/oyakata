@@ -310,5 +310,6 @@ export function followAgentChange(launch: LaunchOptions | undefined, before: Age
 export interface CodexTurnOptions {
   model?: string
   effort?: string
+  /** An empty one: standard speed. */
   speed?: string
 }
