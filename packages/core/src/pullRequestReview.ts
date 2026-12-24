@@ -102,10 +102,14 @@ export function parseReviewStanding(answer: unknown): ReviewStanding | null {
   }
 }
 
-/** A review whose answer was lost: what was there before it was sent. */
+/**
+ * A review whose answer was lost: what was there before it was sent. `arrived`: GitHub has it, but
+ * where it was written may not have heard so.
+ */
 export interface UnsureReview {
   before: readonly number[]
   review: ReviewToSubmit
+  arrived?: true
 }
 
 /** The reviews kept in a file, by pull request; what is not one is left out. */
@@ -113,7 +117,7 @@ export function parseUnsureReviews(kept: unknown): Record<string, UnsureReview> 
   if (!kept || typeof kept !== 'object' || Array.isArray(kept)) return {}
   return Object.fromEntries(Object.entries(kept as Record<string, Partial<UnsureReview> | null>).flatMap(([pull, u]) => {
     const review = reviewToSubmit(u?.review)
-    return review && Array.isArray(u?.before) ? [[pull, { before: u.before.filter((id) => typeof id === 'number'), review }] as const] : []
+    return review && Array.isArray(u?.before) ? [[pull, { before: u.before.filter((id) => typeof id === 'number'), review, ...(u.arrived === true ? { arrived: true as const } : {}) }] as const] : []
   }))
 }
 

@@ -52,7 +52,7 @@ import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { heldOf, keepFirstMessage, noteQueueState, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addToChatDraft } from './chatDraft'
 import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
@@ -64,7 +64,8 @@ import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElse
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
-import { dropGoOnWaiting, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
+import { hostSlow, hostSlowWords, setHostSlow } from './hostSlow'
+import { dropGoOnWaiting, machineOf, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
 import { noteRefused } from './ownNotices'
@@ -77,6 +78,8 @@ const clearedListeners = new Set<(sessionId: string) => void>()
 let wired = false
 
 function queueTurnEnded(id: string, failed: boolean): void {
+  // The turn it was stopped in: one begun since has taken the pause away.
+  if (queuePause(id) === 'stopped') return
   const changed = noteQueueState(id, failed ? 'failed' : undefined)
   // Esc can report idle before the result or cancellation hook. A hidden chat will
   // have no render or further status change to release its queue.
@@ -120,6 +123,14 @@ function wireIpc(): void {
       if (!to) drawExit(e.drawing, code)
     }
     setChildren(id, NO_CHILDREN)
+  })
+  let heardSlow = false
+  window.oyakata.onHostSlow((slow) => {
+    heardSlow = true
+    noteHostSlow(slow)
+  })
+  void window.oyakata.hostSlow().then((slow) => {
+    if (!heardSlow) noteHostSlow(slow)
   })
   let heardReconnecting = false
   window.addEventListener('online', () => window.oyakata.networkBack())
@@ -345,6 +356,26 @@ async function reconnectFirst(session: Session, e: Entry): Promise<void> {
   if (got === 'ended' && entries.get(session.id) === e) restart(session)
 }
 
+/** The terminals that say they wait for the session host: the line goes once it has started. */
+const saysSlow = new Set<Drawing>()
+
+function noteHostSlow(slow: boolean): void {
+  setHostSlow(slow)
+  if (slow) for (const [id, e] of entries) saySlow(id, e)
+  else {
+    for (const d of saysSlow) d.term.write('\x1b8\x1b[J')
+    saysSlow.clear()
+  }
+}
+
+/** Says in a terminal that is being started that the session host takes long to start (a chat says it itself, see chatComposer.tsx). */
+function saySlow(sessionId: string, e: Entry): void {
+  const d = e.drawing
+  if (!d || !e.starting || e.stream || saysSlow.has(d) || untrusted.has(sessionId) || machineOf(sessionId)) return
+  saysSlow.add(d)
+  d.term.write(`\x1b7\x1b[90m[${hostSlowWords()}]\x1b[0m`)
+}
+
 /** Sessions whose next start replaces the session host of their machine, the person having agreed. */
 const replacingHost = new Set<string>()
 
@@ -381,6 +412,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   setChildren(session.id, NO_CHILDREN)
   // A new process: what it says about itself starts over.
   clearInfo(session.id)
+  if (hostSlow()) saySlow(session.id, e)
   // Running still in the session host the app left running when it last went: taken up as it
   // runs, drawn again from what it printed lately, not started again.
   e.exitError = undefined
@@ -401,6 +433,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       // The mark may be long gone from what is drawn again: ask the app, which has kept it.
       if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
+      // What it said of itself before this page was there (loaded again, or another window's) is not said again: the app kept it.
+      void window.oyakata.readAgentInfo(session.id).then((info) => info && entries.get(session.id) === e && !e.agentEnded && mergeInfo(session.id, info), () => {})
       if (session.vendor === 'shell') takenUp.set(session.id, null)
       // The agent does not wait: only its setup's own terminal is gone on with.
       else if (session.worktree) void mayStart(session)
@@ -566,7 +600,7 @@ function untilAtWork(session: Session, then: () => void): void {
  * trusted, say): it goes as it would have. Started again since (`anew`), it is given back to the
  * person to send: in the chat's message box, or in the agent's own.
  */
-function takeFirstMessage(id: string, m: QueuedMessage, anew: boolean): void {
+function takeFirstMessage(id: string, m: QueuedMessage, anew: 'closed' | 'file' | false): void {
   const chat = sessionsSource().find((s) => s.id === id)?.view === 'chat'
   const attachments = m.attachments ?? []
   if (anew && (chat || entries.get(id)?.stream)) {
@@ -574,7 +608,7 @@ function takeFirstMessage(id: string, m: QueuedMessage, anew: boolean): void {
     // The chat shows it as not delivered, to put back in the box.
     if (restoredSentCards(id).some((c) => c.text === m.text)) return
     addToChatDraft(id, chatPastes(m.vendor, m.text, attachments).join('\n'))
-    firstMessageNotSent(id, m.text)
+    firstMessageNotSent(id, m.text, anew === 'closed')
     return
   }
   sendWhenReady(id, m.text, undefined, { vendor: m.vendor, attachments, source: 'composer' }, undefined, Infinity, anew ? 'box' : 'send')
@@ -1340,7 +1374,7 @@ function forgetTerminal(sessionId: string): void {
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
   forgetUsageLimit(sessionId, false)
-  if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
+  pauseStopped(sessionId)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {

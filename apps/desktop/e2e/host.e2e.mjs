@@ -139,7 +139,7 @@ try {
     await page.keyboard.press('Enter')
   }
 
-  // As long as the app waits for it to start (HOST_START_MS in sessionHost.ts): a copy just made
+  // As long as the app waits for it to start without a word (HOST_SLOW_MS in sessionHost.ts): a copy just made
   // starts slowly on a busy computer, a full run of these checks, say.
   check('the host says where it is, in the data folder', await until(() => hostInfo()?.pid > 0, 30_000), String(hostInfo()?.pid))
   firstHost = hostInfo()?.pid
@@ -755,7 +755,7 @@ writeFileSync(join(keptData, 'state.json'), JSON.stringify(keptState(['s_kept'])
     const page = await app.firstWindow({ timeout: 20_000 })
     check('an old host slow to end is replaced', oldHost > 0 && (await until(() => !alive(oldHost), 15_000)), String(oldHost))
     check('a chat-only session started meanwhile starts on the new host', await until(() => startsSoFar() > before && (newHost = hostOf(slowData)) > 0 && newHost !== oldHost, 30_000), `starts ${before} → ${startsSoFar()}, host ${newHost}`)
-    check('and is not told there is no host', (await page.getByText('session host is not running').count()) === 0)
+    check('and is not told there is no host', (await page.getByText('could not finish getting ready').count()) === 0)
   } finally {
     await app.close()
     for (const pid of [oldHost, newHost]) {

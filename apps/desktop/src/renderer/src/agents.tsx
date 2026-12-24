@@ -212,6 +212,8 @@ export const offeredPermissions = (vendor: VendorId, keep?: string) => offeredPe
 export function LaunchOptionFields(props: {
   vendor: VendorId
   check: AgentCheck | null
+  /** The mode it is started in when none is chosen here, where the agent's own settings do not say it. */
+  startsIn?: string
   value: LaunchOptions
   onChange: (value: LaunchOptions) => void
 }) {
@@ -224,7 +226,8 @@ export function LaunchOptionFields(props: {
   const efforts = effortChoices(vendor, effortModel(vendor, models, value.model, defaults?.model))
   const effortDefault = defaultEffort(model, defaults)
   const permissions = offeredPermissions(vendor, value.permission)
-  const permissionDefault = defaultPermissionName(vendor, defaults)
+  const startsIn = permissions.find((p) => p.id === props.startsIn)
+  const permissionDefault = startsIn ? t(startsIn.label) : defaultPermissionName(vendor, defaults)
   return (
     <div className="launch-options">
       <label>

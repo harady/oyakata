@@ -27,11 +27,14 @@ import { reconnecting } from './machineBack'
 import { machineEnv, partsReady } from './machineReady'
 import { initMobile, mobileChanged, mobilePaired, mobilePushItem, mobileStatus, startMobile } from './mobile'
 import { askPlaces, knownPlace } from './realPlaces'
+import { isDraftAgent } from './draftAgent'
 import { isLocalPath } from './pathChecks'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
+import { makePhonePull, phoneCanMakePull, phoneNewPull, phonePullWords } from './phoneNewPull'
 import { phonePush, phonePushArrived, pushFromPhone } from './phonePush'
 import { phoneCommit } from './phoneCommit'
+import { phonePull, phonePullAct, phoneReview } from './phonePull'
 import { changesElsewhere, fileElsewhere, folderElsewhere, isElsewhere } from './phoneElsewhere'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { writeFoundTerminal, type RecentOutput } from './sessionHost'
@@ -40,7 +43,7 @@ import { appState, savedSettings, sessionById } from './appState'
 import { lastAnswer } from './sessionRead'
 import { discoveredCommands, folderFiles } from './composerSources'
 import { acpCommands } from './acpSessions'
-import { streamCommands } from './claudeStreamSessions'
+import { streamCommands, streamStillAsks } from './claudeStreamSessions'
 
 /** A test run's Tailscale, as OYAKATA_TEST_TAILSCALE gives it (JSON); none when it gives nothing. */
 function testTailscaleState(): TailscaleState {
@@ -119,6 +122,7 @@ const STOPPED_THERE: Record<FarStop, string> = {
   unknown: 'That agent or folder is not available.',
   connect: 'Connect to {machine} from the New session page of Oyakata on your computer first. Nothing was started.',
   apart: 'Could not connect to {machine}. Nothing was started.',
+  trust: 'That agent or folder is not available.',
   folder: 'That folder could not be opened on {machine}. Nothing was started.',
   agent: 'That agent was not found on {machine}. Nothing was started.',
 }
@@ -341,7 +345,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       changes: (sessionId, file, phone) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return changesElsewhere(() => sessionById(sessionId), phone, file)
-        return phoneChanges(session?.cwd, file, session?.worktree)
+        return phoneChanges(session?.cwd, file, session?.worktree, (branch) => phoneCanMakePull(session?.cwd, session?.worktree, branch))
       },
       prActivity: (sessionId) => {
         const session = sessionById(sessionId)
@@ -351,6 +355,18 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         const session = sessionById(sessionId)
         return session && !session.archived && !session.draft ? phoneComment(session.cwd, session.worktree, asked) : { ok: false, error: 'There is no such pull request.' }
       },
+      pull: async (sessionId, number) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phonePull(session.cwd, session.worktree, number) : { error: 'There is no such pull request.' }
+      },
+      pullAct: async (sessionId, asked) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phonePullAct(session.cwd, session.worktree, asked) : { ok: false, why: 'refused', error: 'There is no such pull request.' }
+      },
+      pullReview: async (sessionId, asked) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phoneReview(session.cwd, session.worktree, asked) : { ok: false, error: 'There is no such pull request.' }
+      },
       commit: async (sessionId, message, stamp) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return { ok: false, why: 'git', error: 'What a session on another machine changed is committed on the computer.' }
@@ -359,6 +375,9 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       push: async (sessionId) => phonePush(pushedFrom(sessionId)),
       pushCommits: async (sessionId, stamp) => pushFromPhone(pushedFrom(sessionId), stamp),
       pushArrived: async (sessionId, stamp) => phonePushArrived(pushedFrom(sessionId), stamp),
+      newPull: async (sessionId) => phoneNewPull(pushedFrom(sessionId), sessionById(sessionId)?.worktree, isDraftAgent(sessionById(sessionId)?.vendor)),
+      makePull: async (sessionId, asked) => makePhonePull(pushedFrom(sessionId), sessionById(sessionId)?.worktree, asked),
+      pullWords: async (sessionId, stamp) => phonePullWords(pushedFrom(sessionId), sessionId, stamp),
       readFolder: async (sessionId, path, phone) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return folderElsewhere(() => sessionById(sessionId), phone, path)
@@ -389,7 +408,10 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         const asked = pendingApprovals().find((r) => r.id === id)
         const ok = answerApproval(id, answer)
         // Answered from the phone: the session's status takes it, as from the app's chat.
-        if (ok && asked && !pendingApprovals().some((r) => r.sessionId === asked.sessionId)) ptys.get(asked.sessionId)?.approvalAnswered()
+        if (ok && asked && !pendingApprovals().some((r) => r.sessionId === asked.sessionId)) {
+          ptys.get(asked.sessionId)?.approvalAnswered()
+          streamStillAsks(asked.sessionId)
+        }
         return ok
       },
       chatsShown: (deviceId, ids) => {

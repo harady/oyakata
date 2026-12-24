@@ -7,7 +7,7 @@
 //
 // This is what the page is sent, and the rules the app holds it to.
 
-import { turnSince } from './yourTurn.ts'
+import { statusWithReply, turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
 import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
@@ -50,6 +50,8 @@ export interface MobileSession {
   status: SessionStatus
   /** The connection to its machine went, and the computer is making it again: it has not ended. Missing from an older app. */
   reconnecting?: true
+  /** Its agent is at rest or not started, and its last answer still waits for the person: listed as finished. A message starts it as its `status` says. Missing from an older app. */
+  replyWaits?: true
   /** What is to be said of its last turn beside that it is over. */
   turnEnd?: TurnEnd
   /** It has not started: it waits for the person to trust this folder (its whole path), which is answered on the computer. */
@@ -321,7 +323,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'message-waits', 'usage-limit', 'read-elsewhere', 'git-push', 'items-next'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'message-waits', 'usage-limit', 'read-elsewhere', 'git-push', 'pull-merge', 'pull-review', 'new-pull', 'items-next'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -499,6 +501,7 @@ function machineNamed(cwd: string): { machine?: string } {
  */
 export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }, endOf: (sessionId: string) => TurnEnd | undefined = () => undefined): MobileSnapshot {
   const statusOf = (id: string): SessionStatus => (waitsForTrust(id) ? 'needs-approval' : statusSaid(id))
+  const shownOf = (s: Session): SessionStatus => statusWithReply(s, statusOf(s.id), state.workbenches)
   const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
     .sort((a, b) => (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
@@ -520,11 +523,12 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         ...machineNamed(s.cwd),
         ...projects.get(listedFolder(s)),
         status: statusOf(s.id),
+        ...(shownOf(s) !== statusOf(s.id) ? { replyWaits: true as const } : {}),
         ...(statusOf(s.id) === 'waiting' && endOf(s.id) ? { turnEnd: endOf(s.id) } : {}),
         ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
         unread: Boolean(s.unread),
         ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),
-        since: turnSince(s, statusOf(s.id)),
+        since: turnSince(s, shownOf(s)),
         hasChat: hasChatView(s.vendor),
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),

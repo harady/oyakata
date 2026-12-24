@@ -1,15 +1,23 @@
 // Writing on a pull request from the phone's page: a comment on it, or a reply under a comment on its
-// lines. Nothing else is done to it from here (no approval, no merge). What is written is kept on the
+// lines. Merging and reviewing it have screens of their own (phonePull.tsx, phoneReview.tsx). What is written is kept on the
 // phone until it is known to be on GitHub, so a lost connection or a closed page loses none of it.
 
 import { useId, useState } from 'react'
-import { COMMENT_MAX, type MobileActivity } from '@oyakata/core'
+import { COMMENT_MAX, type MobileActivity, type ReviewVerdict } from '@oyakata/core'
 import { t } from '../i18n'
 import { loadJson, saveJson } from '../storage'
 import { sendPhoneComment } from './bridge'
 
 /** Words not yet known to be on GitHub. `above`: the newest comment shown when any of them were first sent, by which they are found there; it stays when they are changed, as they may be changed back. */
-interface Draft { text: string; above?: number }
+export interface Draft {
+  text: string
+  above?: number
+  /** Of a review (phoneReview.tsx): what it says, and that it was sent before with no answer. */
+  verdict?: ReviewVerdict
+  again?: true
+  /** Of a pull request not made yet (phoneNewPull.tsx), whose description is the text. */
+  title?: string
+}
 
 /** What the page forgets when it is paired or unpaired. */
 const COMMENT_DRAFTS_KEY = 'oyakata-phone-comments'
@@ -20,11 +28,11 @@ const drafts = (): [string, Draft][] => {
   return Array.isArray(kept) ? (kept as [string, Draft][]).filter((d) => Array.isArray(d) && typeof d[1]?.text === 'string') : []
 }
 
-const draftOf = (key: string): Draft | undefined => drafts().find(([k]) => k === key)?.[1]
+export const draftOf = (key: string): Draft | undefined => drafts().find(([k]) => k === key)?.[1]
 
-function keepDraft(key: string, draft: Draft | null): void {
+export function keepDraft(key: string, draft: Draft | null): void {
   const others = drafts().filter(([k]) => k !== key)
-  saveJson(COMMENT_DRAFTS_KEY, [...others, ...(draft?.text.trim() ? [[key, draft]] : [])].slice(-MOST_DRAFTS))
+  saveJson(COMMENT_DRAFTS_KEY, [...others, ...(draft && (draft.text.trim() || draft.again || draft.title?.trim()) ? [[key, draft]] : [])].slice(-MOST_DRAFTS))
 }
 
 /** A button that opens the box to write in; open from the start when words are left in it. */

@@ -27,7 +27,7 @@ import type { Duplex } from 'node:stream'
 import { dirname, join, relative, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
-import { MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type TerminalSize } from '../shared/api'
+import { HOST_NOT_STARTED, MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type TerminalSize } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { whyReplaced } from '../shared/hostRenewal'
@@ -141,11 +141,17 @@ export function setHostHookHandlers(handlers: HookHandlers): void {
 }
 
 /**
- * How long the host has to start and answer before the terminals run in this process instead (and
- * the chats, which run only in the host, cannot start till the app starts again). The first start
- * after an install can take several seconds alone, while virus protection reads the new copy.
+ * How long the host has to say that it listens, while its process runs (one that ended is not waited
+ * for): then it is taken to have stuck, and is started from the app's own files, which have the
+ * second time. After that the terminals run in this process instead, and the chats, which run only in
+ * the host, cannot start till the app starts again. The first start after an install can take several
+ * seconds alone, while virus protection reads the new copy; on a computer that has just been turned
+ * on, much longer, and starting it over would only take longer still. Awake time (see awakeTimer.ts).
+ * Tests give shorter ones, with HOST_SLOW_MS before them.
  */
-const HOST_START_MS = 30_000
+const [HOST_SLOW_MS = 30_000, HOST_START_MS = 120_000, HOST_START_AGAIN_MS = 30_000] = (process.env.OYAKATA_TEST_HOST_WAITS_MS?.split(',') ?? []).map(Number)
+/** How long it has to answer once it listens. */
+const HOST_ANSWER_MS = 30_000
 /** How long a host left running has to answer when the app comes back. */
 const HOST_FIND_MS = 3_000
 /**
@@ -828,9 +834,9 @@ function removeNote(pid: number): void {
 function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromHost, { t: 'hello' }> | null> {
   return new Promise((resolve) => {
     let got = ''
-    const timer = setTimeout(() => finish(null), ms)
+    const stopWaiting = awakeTimeout(() => finish(null), ms)
     const finish = (answer: Extract<FromHost, { t: 'hello' }> | null) => {
-      clearTimeout(timer)
+      stopWaiting()
       socket.off('data', onData)
       resolve(answer)
     }
@@ -1076,12 +1082,12 @@ async function startHost(): Promise<HostConnection | null> {
   const how = await hostLaunch()
   // The app began to quit meanwhile.
   if (hostUnavailable) return null
-  let c = await startHostOn(how)
+  let c = await startHostOn(how, HOST_START_MS)
   // Its copy does not start (the system lacks something it needs, say): it runs from the app's own
   // files, as where no copy is made.
   if (!c && !hostUnavailable && how.exe !== process.execPath) {
     console.warn('The session host could not be started from its copy; it runs from the app\'s own files.')
-    c = await startHostOn({ exe: process.execPath, script: hostScript })
+    c = await startHostOn({ exe: process.execPath, script: hostScript }, HOST_START_AGAIN_MS)
   }
   if (!c && !hostUnavailable) {
     console.warn('The session host could not be started; terminals run in the app.')
@@ -1102,7 +1108,7 @@ function spawnOrNull(...args: Parameters<typeof spawnHidden>): ChildProcess | nu
   }
 }
 
-function startHostOn(how: HostLaunch): Promise<HostConnection | null> {
+function startHostOn(how: HostLaunch, ms: number): Promise<HostConnection | null> {
   const token = randomBytes(32).toString('hex')
   hideInLog(token)
   const pipe = hostPipePath(`oyakata-host-${randomBytes(8).toString('hex')}`, dataDir)
@@ -1137,7 +1143,7 @@ function startHostOn(how: HostLaunch): Promise<HostConnection | null> {
     const done = (c: HostConnection | null, why = '') => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      stopWaiting()
       if (!c) {
         // How far it came: the host ends by itself when no app comes to it in time, so its end alone does not tell.
         // Nothing to tell when the app, quitting, ended it as it started.
@@ -1148,15 +1154,16 @@ function startHostOn(how: HostLaunch): Promise<HostConnection | null> {
       }
       resolve(c)
     }
-    const timer = setTimeout(() => done(null, 'no answer'), HOST_START_MS)
+    const stopWaiting = awakeTimeout(() => done(null, 'no answer'), ms)
     child.on('error', (err: NodeJS.ErrnoException) => done(null, `could not be started (${err.code ?? 'error'})`))
     child.on('exit', (code, signal) => done(null, `it ended (${signal ?? code})`))
     child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', (text: string) => {
       if (!text.includes('ready')) return
       listened = Date.now()
+      stopWaiting()
       const socket = connect(pipe)
-      void greet(socket, token, HOST_START_MS).then((answer) => {
+      void greet(socket, token, HOST_ANSWER_MS).then((answer) => {
         if (!answer || answer.protocol !== HOST_PROTOCOL) {
           socket.destroy()
           done(null, answer ? 'it speaks another protocol' : 'it did not answer')
@@ -1170,10 +1177,25 @@ function startHostOn(how: HostLaunch): Promise<HostConnection | null> {
   })
 }
 
+/** Whether the host is being started, and has been for HOST_SLOW_MS: told to the windows, whose sessions wait for it. */
+let slowToStart = false
+let slowListener: (slow: boolean) => void = () => {}
+export const hostIsSlow = (): boolean => slowToStart
+export function onHostSlow(listener: (slow: boolean) => void): void {
+  slowListener = listener
+}
+function noteSlow(slow: boolean): void {
+  if (slow === slowToStart) return
+  slowToStart = slow
+  slowListener(slow)
+}
+
 async function host(): Promise<HostConnection | null> {
   if (hostUnavailable) return null
   if (connection && !connection.closed) return connection
-  connecting ??= (async () => {
+  if (connecting) return connecting
+  const stopLooking = awakeTimeout(() => noteSlow(true), HOST_SLOW_MS)
+  connecting = (async () => {
     const found = await findHost()
     if (found && replacedBecause) {
       // An earlier version's host that cannot run on with this one (see hostRenewal.ts): replaced at
@@ -1195,6 +1217,9 @@ async function host(): Promise<HostConnection | null> {
     }
     return found ?? (await startHost())
   })().then((c) => {
+    // Before whatever waits for it goes on, so that a terminal's own words come after.
+    stopLooking()
+    noteSlow(false)
     connection = c
     connecting = null
     if (c) pruneOnce()
@@ -1281,7 +1306,7 @@ export async function startsShellAfter(): Promise<boolean> {
  */
 export async function spawnPipe(id: string, spawn: HostSpawn): Promise<Terminal> {
   const c = await host()
-  if (!c) throw new Error('The session host is not running')
+  if (!c) throw new Error(HOST_NOT_STARTED)
   return c.spawn(id, spawn, 'pipe')
 }
 

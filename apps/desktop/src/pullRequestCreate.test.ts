@@ -8,7 +8,7 @@ import { loadAsBuilt } from './mainImports.ts'
 
 type Done = (error: unknown, out: string, err: string) => void
 const head = 'a'.repeat(40)
-const github = { made: [] as { head: string; base: string; title: string; html_url: string }[], posts: 0, answers: true, reads: true, compared: '' }
+const github = { made: [] as { head: string; base: string; title: string; html_url: string; draft?: boolean }[], drafts: true, posts: 0, answers: true, reads: true, compared: '' }
 const machine = { connected: true }
 const stands = globalThis as { gh?: unknown; answer?: unknown }
 stands.answer = () => (machine.connected ? { ok: true, value: { repository: 'example/app', branch: 'fix', head } } : { ok: false, why: 'apart' })
@@ -25,6 +25,7 @@ stands.gh = (args: string[], done: Done) => {
     if (!at.includes('--method POST')) return done(null, 'main', '')
     github.posts++
     const asked = JSON.parse(input) as PullRequestDraft & { head: string }
+    if (asked.draft && !github.drafts) return done({ code: 1 }, '{"message":"Draft pull requests are not supported in this repository."}', 'gh: Draft pull requests are not supported in this repository. (HTTP 422)')
     if (github.made.some((p) => p.head === asked.head && p.base === asked.base)) return done({ code: 1 }, '', 'gh: Validation Failed (HTTP 422)')
     github.made.push({ ...asked, html_url: `https://github.com/example/app/pull/${github.made.length + 1}` })
     return github.answers ? done(null, JSON.stringify(github.made.at(-1)), '') : cut()
@@ -43,8 +44,8 @@ loadAsBuilt({
 })
 const { previewFarPullRequest, publishFarPullRequest } = await import('./main/farPullRequest.ts')
 
-const create = (title = 'Fix') => publishFarPullRequest('ssh://box/work/app', 'r', { login: 'me', base: 'main', repository: 'example/app', branch: 'fix', head, title, body: '' })
-const anew = (given: Partial<typeof github> = {}) => Object.assign(github, { made: [], posts: 0, answers: true, reads: true, compared: '' }, given)
+const create = (title = 'Fix', draft?: boolean) => publishFarPullRequest('ssh://box/work/app', 'r', { login: 'me', base: 'main', repository: 'example/app', branch: 'fix', head, title, body: '', ...(draft === undefined ? {} : { draft }) })
+const anew = (given: Partial<typeof github> = {}) => Object.assign(github, { made: [], posts: 0, answers: true, reads: true, compared: '', drafts: true }, given)
 const url = 'https://github.com/example/app/pull/1'
 
 test('the title is at first the subject of the only commit, and else the name of the branch', async () => {
@@ -75,8 +76,20 @@ test('the machine is needed only until it has said what the pull request is made
 test('one made whose answer was lost is found, and not made again', async () => {
   anew({ answers: false })
   assert.deepEqual(await create(), { ok: true, url })
-  assert.deepEqual(await create('Another title'), { ok: false, error: 'This branch already has an open pull request.' })
+  assert.deepEqual(await create('Another title'), { ok: false, error: 'This branch already has an open pull request.', why: 'open', open: github.made[0] })
   assert.equal(github.made.length, 1)
+})
+
+test('it is made as a draft only when that was chosen, and a repository without drafts says so', async () => {
+  anew()
+  assert.deepEqual(await create('Fix', false), { ok: true, url })
+  assert.equal('draft' in github.made[0]!, false)
+  anew()
+  assert.deepEqual(await create('Fix', true), { ok: true, url })
+  assert.equal(github.made[0]!.draft, true)
+  anew({ drafts: false })
+  assert.deepEqual(await create('Fix', true), { ok: false, error: 'This repository does not take draft pull requests.' })
+  assert.equal(github.made.length, 0)
 })
 
 test('when GitHub does not say either, it is said that it is not known', async () => {

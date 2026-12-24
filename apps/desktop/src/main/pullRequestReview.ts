@@ -5,7 +5,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { gitHubRefusal, parseReviewStanding, parseUnsureReviews, REVIEW_STANDING_QUERY, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewStanding, type UnsureReview } from '@oyakata/core'
+import { gitHubRefusal, parseReviewStanding, parseUnsureReviews, REVIEW_STANDING_QUERY, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewStanding, type ReviewToSubmit, type UnsureReview } from '@oyakata/core'
 import type { PullRequestReviewSent, PullRequestReviewView } from '../shared/api'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { gh, githubCredential, GITHUB_READ_MESSAGES, reviewResource } from './pullRequests'
@@ -88,13 +88,24 @@ function setUnsure(pull: string, review: UnsureReview | undefined): void {
 
 const LOOK_AGAIN_MS = 1500
 
-export async function submitPullRequestReview(root: unknown, number: unknown, url: unknown, login: unknown, asked: unknown): Promise<PullRequestReviewSent> {
+/**
+ * `phone`: sent from one, whose answer may be lost on its way there though GitHub has the review.
+ * So one that arrived is kept until the phone's next, and one sent `again` is looked for among the
+ * reviews. The phone's and the computer's own are kept apart: what one sends leaves the other's to be found.
+ */
+export async function submitPullRequestReview(root: unknown, number: unknown, url: unknown, login: unknown, asked: unknown, phone?: { again: boolean }): Promise<PullRequestReviewSent> {
   const target = reviewResource(root, number)
   const review = reviewToSubmit(asked)
   if (!target || target.url !== url || !review || typeof login !== 'string') return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   const key = target.pull
   if (sending.has(key)) return { ok: false, error: 'A GitHub response is still pending.' }
   sending.add(key)
+  const [own, other] = phone ? [`${key}#phone`, key] : [key, `${key}#phone`]
+  /** GitHub has it. */
+  const done = (before: readonly number[], review: ReviewToSubmit) => {
+    setUnsure(own, phone ? { before, review, arrived: true } : undefined)
+    return { ok: true } as const
+  }
   try {
     const stand = fixturePath()
     // The same credential reads who is signed in and sends the review.
@@ -104,35 +115,33 @@ export async function submitPullRequestReview(root: unknown, number: unknown, ur
     if (!read.ok) return read
     const now = read.standing
     if (now.login.toLowerCase() !== login.toLowerCase()) return { ok: false, error: 'The GitHub account changed. Reopen this action and try again.' }
-    const lost = unsureReviews().get(key)
-    if (lost) {
-      setUnsure(key, undefined)
-      if (reviewArrived(lost, now)) return sameReview(lost.review, review) ? { ok: true }
+    for (const at of [own, other]) {
+      const lost = unsureReviews().get(at)
+      if (!lost) continue
+      const told = lost.arrived && (at === other || (phone && !phone.again))
+      const arrived = !told && reviewArrived(lost, now)
+      if (at === own) setUnsure(at, undefined)
+      else if (arrived) setUnsure(at, { ...lost, arrived: true })
+      if (arrived) return sameReview(lost.review, review) ? done(lost.before, review)
         : { ok: false, error: 'The review you sent before did arrive. Look at it before you send another.' }
     }
     if (!now.open) return { ok: false, error: ENDED }
     if (now.head !== review.head) return { ok: false, error: 'The pull request has new commits. Look at them before you send your review.', moved: true }
     const before = now.reviews.map((r) => r.id)
     const request = reviewRequest(review)
-    setUnsure(key, { before, review })
+    setUnsure(own, { before, review })
     const sent = stand ? await standIn(stand, request) : await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'POST', `${target.pull}/reviews`, '--input', '-'],
       4 * 1024 * 1024, false, { token, input: JSON.stringify(request) })
-    if (!sent.failed) {
-      setUnsure(key, undefined)
-      return { ok: true }
-    }
+    if (!sent.failed) return done(before, review)
     if (sent.kind === 'rate-limited' || /HTTP 4\d\d/.test(sent.err)) {
-      setUnsure(key, undefined)
+      setUnsure(own, undefined)
       const said = sent.kind === 'rate-limited' ? '' : gitHubRefusal(sent.out)
       return said ? { ok: false, error: 'GitHub did not take the review: {said}', said } : { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
     }
     // No answer: it may be there all the same.
     await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
     const after = await standingOf(target, token)
-    if (after.ok && reviewArrived({ before, review }, after.standing)) {
-      setUnsure(key, undefined)
-      return { ok: true }
-    }
+    if (after.ok && reviewArrived({ before, review }, after.standing)) return done(before, review)
     return { ok: false, error: after.ok ? 'GitHub did not answer, and the review is not there. Try again.' : 'GitHub did not answer, so it is not known whether the review was sent. Trying again looks for it first.' }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }

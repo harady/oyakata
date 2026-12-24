@@ -1,5 +1,5 @@
 import { app, type BrowserWindow } from 'electron'
-import { type MailNotNow, MOBILE_PORT, type MobileAct, type SessionCommandAct, type SessionMailAct, type StatePatch } from '@oyakata/core'
+import { type AgentInfo, type MailNotNow, mergeAgentInfo, MOBILE_PORT, type MobileAct, type SessionCommandAct, type SessionMailAct, type StatePatch } from '@oyakata/core'
 import type { WorkLocationResult, SpawnReply, StatusSource, TerminalSize } from '../shared/api'
 import type { TrackedStatus } from '../shared/statusTracker'
 import type { Terminal } from './sessionHost'
@@ -81,8 +81,16 @@ export const lastAgentInfo = new Map<string, string>()
 /** Codex sessions, whose finished turns move the usage bar. */
 export const codexSessions = new Set<string>()
 
+/**
+ * All each running session's agent has said about itself (model, effort, context, mode), for a page
+ * that was not there to hear it: one loaded again, or another window's (see agent:info-now).
+ */
+export const agentInfoSaid = new Map<string, AgentInfo>()
+
 /** To every window's page. */
 export function send(channel: string, ...args: unknown[]): void {
+  const [id, info] = args
+  if (channel === 'agent:info' && typeof id === 'string' && info) agentInfoSaid.set(id, mergeAgentInfo(agentInfoSaid.get(id), info as AgentInfo))
   for (const w of openWindows()) w.win.webContents.send(channel, ...args)
 }
 

@@ -32,7 +32,7 @@ import { missingFarFolders } from '../farWorktrees'
 import { imagePreview } from '../imagePreview'
 import { localImage } from '../readFiles'
 import { acpCommandNames, acpCommands } from '../acpSessions'
-import { streamCommands } from '../claudeStreamSessions'
+import { streamCommands, streamStillAsks } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
 import { copyFileToClipboard } from '../fileClipboard'
@@ -48,7 +48,7 @@ import { registerHtmlPreview } from '../htmlPreview'
 import { registerMediaPreview } from '../mediaPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
-import { type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
+import { agentInfoSaid, type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
 import { limitSaid } from '../sessionLimits'
 import { keepQueued, parseQueuedMessages, takeQueuedWithFiles } from '../queuedMessages'
@@ -64,12 +64,12 @@ import { codexMcpChange, codexMcpList } from '../codexMcp'
 import { mcpAdd, mcpList, mcpLogin, mcpLogout, mcpRemove, mcpSwitch } from '../mcpManage'
 import { projectTools } from '../projectTools'
 import { createInstructionFile, instructionFiles } from '../instructionFiles'
-import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, restartOnceEnded } from '../quit'
+import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, quitState, restartOnceEnded } from '../quit'
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { readProcessUsage } from '../processUsage'
 import { networkIsBack, reconnectingNow, reconnectNow, stopReconnecting } from '../machineBack'
-import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
+import { adoptable, foundTerminalPids, hostIsSlow, keepOnlySessions, leaveMachineHosts, onHostSlow } from '../sessionHost'
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
@@ -291,6 +291,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
 
   registerChatIpc(ipcMain)
   // A whole conversation, once, for handing it to another vendor.
+  ipcMain.handle('agent:info-now', (_e, sessionId: unknown) => (typeof sessionId === 'string' && ptys.has(sessionId) ? agentInfoSaid.get(sessionId) ?? null : null))
   ipcMain.handle('agent:codex-info', (_e, threadId: unknown, sessionId: unknown) => {
     if (typeof threadId !== 'string') return null
     const live = typeof sessionId === 'string' ? codexServerPermissions(sessionId, threadId) : undefined
@@ -328,7 +329,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof sessionId === 'string' && (ownerOf(sessionId) ?? e.sender.id) === e.sender.id) limitSaid(sessionId, parseSessionLimit(limit))
   })
   ipcMain.on('queue:keep', (e, sessionId: unknown, messages: unknown, pause: unknown) => {
-    if (typeof sessionId === 'string') keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' ? pause : undefined)
+    if (typeof sessionId !== 'string') return
+    keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' ? pause : undefined, quitState.agreed && !ptys.has(sessionId))
   })
   ipcMain.handle('queue:take', (e, sessionIds: unknown, anew: unknown) =>
     takeQueuedWithFiles(Array.isArray(sessionIds) ? sessionIds.filter((id): id is string => typeof id === 'string') : [], e.sender.id, anew === true))
@@ -369,6 +371,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('session:stop-again', (_e, keys: unknown) => endThemAgain(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : []))
   ipcMain.handle('session:usage', (_e, pids: unknown) => readProcessUsage(Array.isArray(pids) ? pids.filter((pid) => Number.isInteger(pid)) : []))
   ipcMain.handle('host:restart', () => restartHostFromApp())
+  ipcMain.handle('host:is-slow', () => hostIsSlow())
+  onHostSlow((slow) => send('host:slow', slow))
   ipcMain.handle('machine:reconnecting', () => reconnectingNow())
   ipcMain.handle('machine:reconnect-now', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? reconnectNow(sessionId) : 'ended'))
   // Only a page is told that there is a network again; the system says when the computer wakes.
@@ -765,7 +769,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     ptys.get(sessionId)?.statusHook({ ...(e as AgentEvent), sessionId: '' })
   })
   ipcMain.on('agent:approval-answered', (_e, sessionId: unknown) => {
-    if (typeof sessionId === 'string' && !pendingApprovals().some((r) => r.sessionId === sessionId)) ptys.get(sessionId)?.approvalAnswered()
+    if (typeof sessionId !== 'string' || pendingApprovals().some((r) => r.sessionId === sessionId)) return
+    ptys.get(sessionId)?.approvalAnswered()
+    streamStillAsks(sessionId)
   })
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
     if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return

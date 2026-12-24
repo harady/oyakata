@@ -201,6 +201,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Read what {name} did': '{name} がしたことを読む',
   'Click to read it. Unarchive brings it back.': '押すと読めます。戻すにはアーカイブから戻してください',
   'Archived: {title}': 'アーカイブ済み：{title}',
+  'Unarchived, it cannot go on: only a new conversation can be started there.': 'アーカイブから戻しても続きはできず、新しい会話を始めることになります。',
   'It stays archived and its agent is not started. Unarchive it to send a message.': 'アーカイブしたまま読んでいます。エージェントは起動していません。メッセージを送るには、アーカイブから戻してください。',
   'There is nothing to read in this conversation.': 'この会話には読める内容がありません。',
   'Showing the latest part of this conversation.': 'この会話の最新の部分を表示しています。',
@@ -486,6 +487,10 @@ export const sessions: Readonly<Record<string, string>> = {
   'Show scheduled tasks': 'スケジュールを表示',
   'Hide scheduled tasks': 'スケジュールを非表示',
   'Unread': '未読',
+  'Oyakata is taking longer than usual to get ready. Please wait.': 'Oyakata の準備に時間がかかっています。このままお待ちください。',
+  'Oyakata could not finish getting ready, so chats cannot start. Quit Oyakata completely and open it again.':
+    'Oyakata の準備が終わらなかったため、チャットを始められません。Oyakata のメニューで［完全に終了］を選んでから、開き直してください。',
+  'The session host is not running': 'セッションホストが動いていません。',
   'The connection to {machine} was lost. Reconnecting…': '{machine} との接続が切れました。再接続しています…',
   'The connection to {machine} was lost. {why}': '{machine} との接続が切れました。{why}',
   'The connection to {machine} was lost. {why} Restart connects again.': '{machine} との接続が切れました。{why}「再起動」を押すと再接続します。',

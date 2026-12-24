@@ -1,15 +1,15 @@
-// What a session on another machine does when the host there runs it still (src/main/sessionRuntime.ts):
+// What a session on another machine does when the host there runs it still (src/main/startOnMachine.ts):
 // taken up, once that machine has said who it is. The machine and its host are stand-ins, as is all
-// else the module names that this does not go by.
+// else the modules that start it name that this does not go by.
 
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
 import { FOLDER_NOT_TRUSTED, placeText, type VendorId } from '@oyakata/core'
 import type { SpawnRequest } from './shared/api.ts'
-import { loadAsBuilt } from './mainImports.ts'
+import { idleImports, loadAsBuilt } from './mainImports.ts'
 
 const there = {
   /** Says who the machine is, as its answer to what its environment is comes. */
@@ -24,16 +24,7 @@ const there = {
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-taken-up-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
 
-/** Each module it imports here, with nothing done by what it names. */
-const REAL = ['./machineIdentity', './machineSessions', './farConversations', './mainContext']
-const source = readFileSync(new URL('./main/sessionRuntime.ts', import.meta.url), 'utf8')
-const idle = Object.fromEntries(
-  [...source.matchAll(/^import \{ (.+) \} from '(\.[^']+)'$/gm)]
-    .filter(([, , from]) => !REAL.includes(from!))
-    .map(([, names, from]) => [from!, names!.split(', ').filter((name) => !name.startsWith('type ')).map((name) => `export const ${name} = () => {}`).join('\n')]),
-)
-const besides = (from: string, own: Record<string, string>): string =>
-  Object.entries(own).reduce((all, [name, is]) => all.replace(`export const ${name} = () => {}`, `export const ${name} = ${is}`), idle[from]!)
+const { idle, besides } = idleImports(['sessionRuntime', 'startOnMachine', 'startParts'], ['./startOnMachine', './startParts', './machineIdentity', './machineSessions', './farConversations', './mainContext'])
 const terminal = `(name) => {
   let ended = () => {}
   return { onData() {}, onStatus() {}, onExit: (f) => { ended = f }, kill() { there.did.push('ended'); ended({}) } }
