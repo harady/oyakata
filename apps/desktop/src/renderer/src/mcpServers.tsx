@@ -16,7 +16,7 @@ const STATE_WORDS: Record<McpServerState, string> = {
 }
 
 /** Splits on spaces, keeping what is inside quotes together. */
-function words(text: string): string[] {
+export function words(text: string): string[] {
   return [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3] ?? '')
 }
 
