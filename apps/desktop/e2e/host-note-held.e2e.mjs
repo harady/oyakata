@@ -1,7 +1,7 @@
 // End-to-end check of the app started while another program holds the note of the session host left
 // running (session-host.json), as a virus scanner or a backup may: nothing is started till the note
 // can be read, and then the session goes on as the one it was. Only Windows refuses the reading of a
-// file held so: elsewhere there is nothing to check. A note there is no right to read is not waited for:
+// file held so: elsewhere there is nothing to check. A note that cannot be read at all is not waited for:
 // each session says why it does not start. Hidden like layout.e2e.mjs.
 //
 //   pnpm build && pnpm e2e host-note-held
@@ -11,7 +11,7 @@
 import { chromium } from 'playwright-core'
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { alive, rootArgs, tempFolder } from './testData.mjs'
@@ -108,22 +108,24 @@ try {
   let free = false
   held.once('exit', () => (free = true))
   await new Promise((done) => held.stdout.once('data', done))
+  check('no one can read the note', !read(note))
   app = await launch()
-  check('the window is there while the note is held', !free && (await app.page.locator('.sidebar .session', { hasText: 'Agent' }).count()) === 1)
+  check('the window is there while the note is held', await until(async () => (await app.page.locator('.sidebar .session', { hasText: 'Agent' }).count()) === 1) && !free)
   await until(() => free)
   check('the session is taken up once it is free', await until(async () => (await app.page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')).includes('stand-in agent ready')))
   // Time for a second start, were there one.
   await sleep(3000)
   check('its agent was started once', starts().length === 1 && alive(starts()[0]), `starts ${starts()}`)
   check('and the host is the one it was', hostPid() === host && alive(host), `${hostPid()}, was ${host}`)
-  check('the log says what it waited for', read(data, 'logs', 'main.log').includes("session-host.json is held by another program"))
+  check('the log says what it waited for', read(data, 'logs', 'main.log').includes('session-host.json is held by another program'), read(data, 'logs', 'main.log'))
   await quit(app)
   app = null
 
-  // The one everyone is refused, as another program's rules may have it.
-  const rights = (...args) => spawnSync('icacls', [note, ...args], { stdio: 'ignore', windowsHide: true })
+  // A folder in its place, which no one can read as a file: rights taken away would not do, as an
+  // administrator's programs, such as those of a test machine, may read all the same.
   const runs = alive(host)
-  rights('/deny', '*S-1-1-0:(RD)')
+  renameSync(note, `${note}.aside`)
+  mkdirSync(note)
   check('the host runs on, and its note cannot be read', runs && !read(note))
   for (const language of ['en', 'ja']) {
     app = await launch({ OYAKATA_LANGUAGE: language })
@@ -134,11 +136,11 @@ try {
     await quit(app)
     app = null
   }
-  rights('/remove:d', '*S-1-1-0')
+  rmdirSync(note)
+  renameSync(`${note}.aside`, note)
   check('the host is left as it was', hostPid() === host && alive(host), `${hostPid()}, was ${host}`)
 } finally {
   held?.kill()
-  spawnSync('icacls', [note, '/remove:d', '*S-1-1-0'], { stdio: 'ignore', windowsHide: true })
   endPid(app?.proc.pid)
   for (const pid of [host, hostPid(), ...starts()]) endPid(pid)
 }
