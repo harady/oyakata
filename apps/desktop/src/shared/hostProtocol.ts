@@ -1,4 +1,4 @@
-import type { CliReply, SessionStatus } from '@oyakata/core'
+import type { CliReply, SessionStatus, TurnEnd } from '@oyakata/core'
 import type { AgentEvent, StatusSource, TerminalSize } from './api'
 import { TerminalInputModes } from './terminalModes.ts'
 
@@ -77,6 +77,8 @@ export interface HostTerminal {
   /** Its status as the host keeps it (see statusTracker.ts). */
   status?: SessionStatus
   source?: StatusSource
+  end?: TurnEnd
+  resetsAt?: number
 }
 
 /** A program the host was asked to end and that runs still, as it tells a client that comes. */
@@ -171,7 +173,7 @@ export type FromHost =
    * A terminal's status, as the host keeps it (see statusTracker.ts), on each change and to a
    * client that takes the terminal up.
    */
-  | { t: 'status'; id: string; pid: number; status: SessionStatus; source: StatusSource; turnFailed?: true }
+  | { t: 'status'; id: string; pid: number; status: SessionStatus; source: StatusSource; turnFailed?: true; end?: TurnEnd; resetsAt?: number }
 
 /**
  * The host's endpoint for the agents' status hooks: its port, and the keys the sessions' tokens

@@ -11,7 +11,7 @@ import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
@@ -541,13 +541,14 @@ function InstallOffer() {
   )
 }
 
-function StatusBadge(props: { status: MobileSession['status'] }) {
+function StatusBadge(props: { of: MobileSession }) {
+  const status = shownStatus(props.of.status, props.of.turnEnd)
   return (
-    <span className={`status st-${props.status}`}>
+    <span className={`status st-${status}`}>
       <span className="st-icon" aria-hidden="true">
-        {STATUS_ICON[props.status]}
+        {STATUS_ICON[status]}
       </span>
-      {t(STATUS_SHORT_LABEL[props.status])}
+      {t(STATUS_SHORT_LABEL[status])}
     </span>
   )
 }
@@ -836,7 +837,7 @@ function SessionList(props: { sessions: readonly MobileSession[]; off: boolean; 
               <WaitingCount sessionId={s.id} />
               {s.trustFolder && <span className="ps-detail ps-waits">{t('Waiting for you to trust the folder')}</span>}
             </span>
-            <StatusBadge status={s.status} />
+            <StatusBadge of={s} />
           </button>
         </li>
       ))}
@@ -1079,7 +1080,7 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
           ‹
         </button>
         <span className="phone-chat-title">{s.title}</span>
-        <StatusBadge status={s.status} />
+        <StatusBadge of={s} />
         {props.lost}
       </header>
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}

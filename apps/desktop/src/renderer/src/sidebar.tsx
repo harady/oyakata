@@ -57,7 +57,9 @@ import {
   setSessionsParent,
   parentsInList,
   vendorById,
+  addAttention,
   workbenchAttention,
+  type AttentionSummary,
   webTabPage,
   webTabsIn,
   sessionsInLayout,
@@ -390,6 +392,7 @@ function SidebarLists(props: {
     saveListView(view)
   }
   const statusOf = (id: string) => props.statuses[id] ?? terminals.statusOf(id)
+  const turnEnds = terminals.useTurnEnds()
   const items = useItems()
   const botWakes = useBotWakes()
   // Drafts (New session pages) are listed once they start; archived sessions go at the end, folded.
@@ -511,13 +514,10 @@ function SidebarLists(props: {
   /** What waits in a workbench, on the other computers it has in a tab too. */
   const withComputers = (w: Workbench) => webTabsIn(w.layout).reduce((sum, id) => {
     const there = computersWaiting.get(webTabPage(id))
-    return there ? { needsApproval: sum.needsApproval + there.needsApproval, waiting: sum.waiting + there.waiting } : sum
-  }, workbenchAttention(w, statusOf))
+    return there ? addAttention(sum, there) : sum
+  }, workbenchAttention(w, statusOf, (id) => turnEnds.get(id)))
   // What waits in those behind it (also those asleep), said on its row while it is closed.
-  const behindAttention = workbenchOrder.filter(behindWb).reduce((sum, w) => {
-    const a = withComputers(w)
-    return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
-  }, { needsApproval: 0, waiting: 0 })
+  const behindAttention = workbenchOrder.filter(behindWb).reduce<AttentionSummary>((sum, w) => addAttention(sum, withComputers(w)), { needsApproval: 0, waiting: 0 })
   const sleepingOpen = isFolded('open:wb-asleep')
   // Those awake, then, while it is open, those asleep, and last the "Show more" row (null), so its button is under what it shows.
   // A group's heading, with those in it; closed, only the one a window shows stays under it. The heading with
@@ -781,7 +781,7 @@ function SidebarLists(props: {
             >
               <AgentMark vendor={s.vendor} size={14} />
               <span className="s-title">{s.title}</span>
-              <StatusBadge status={statusOf(s.id)} short />
+              <StatusBadge status={statusOf(s.id)} session={s.id} short />
             </button>
           </li>
         ))}
@@ -966,10 +966,7 @@ function SidebarLists(props: {
                     />
                   </li>
                 )
-                const attention = w.members.reduce((sum, m) => {
-                  const a = withComputers(m)
-                  return { needsApproval: sum.needsApproval + a.needsApproval, waiting: sum.waiting + a.waiting }
-                }, { needsApproval: 0, waiting: 0 })
+                const attention = w.members.reduce<AttentionSummary>((sum, m) => addAttention(sum, withComputers(m)), { needsApproval: 0, waiting: 0 })
                 return (
                   <li key={'group:' + name} className={['wb-group', workbenchDrop === 'group:' + name ? 'project-drop-before' : ''].filter(Boolean).join(' ')}
                     onDragOver={(event) => {
@@ -1439,7 +1436,7 @@ function SidebarLists(props: {
                               ) : sleepingSessions.has(s.id) && (status === 'not-started' || status === 'exited') ? (
                                 <span className="status st-gone">{t('Sleeping')}</span>
                               ) : (
-                                <StatusBadge status={status} short />
+                                <StatusBadge status={status} session={s.id} short />
                               )}
                               {/* What its agent says it is doing now (oyakata session note), a line under the name. */}
                               {s.note && <span className="s-note">{s.note}</span>}

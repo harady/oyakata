@@ -434,7 +434,7 @@ export function codexServerStatusEvent(event: CodexServerEvent): AgentHookEvent 
   // An agent it started ending its turn leaves the conversation's own turn going.
   if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) return null
   if (event.kind === 'turn-start') return { name: 'UserPromptSubmit' }
-  if (event.kind === 'turn-end') return { name: event.status === 'interrupted' ? 'Interrupt' : event.status === 'failed' ? 'StopFailure' : 'Stop' }
+  if (event.kind === 'turn-end') return { name: event.status === 'interrupted' ? 'Interrupt' : event.status === 'failed' ? 'StopFailure' : 'Stop', ...(event.usageLimit ? { usageLimit: true as const } : {}) }
   if (event.kind === 'approval' || event.kind === 'permissions') return { name: 'Notification', notificationType: 'permission_prompt' }
   if (event.kind === 'question') return { name: 'Notification', notificationType: 'elicitation_dialog' }
   return null
