@@ -11,7 +11,38 @@ permissions:
   contents: read
 
 jobs:
+  # A draft release is seen only with the right to write. Only this job has it, and it runs nothing but gh.
+  files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CASES: ${{ inputs.cases }}
+        run: |
+          mkdir files; echo none > files/none
+          for v in $(jq -r '.[].version // empty' <<< "$CASES" | sort -u); do
+            [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a version: $v"; exit 1; }
+            gh release view "v$v" --repo harady/oyakata --json assets,isDraft > "$v.json"
+            jq -r '"v'"$v"' draft: \(.isDraft)"' "$v.json"
+            for name in "Oyakata-Setup-$v.exe" "Oyakata-$v-arm64.dmg" "Oyakata-$v-amd64.deb"; do
+              jq -e --arg n "$name" 'any(.assets[]; .name == $n)' "$v.json" > /dev/null || { echo "$name is not there yet"; continue; }
+              gh release download "v$v" --repo harady/oyakata --pattern "$name" --dir files
+              want=$(jq -r --arg n "$name" '.assets[]|select(.name==$n).digest' "$v.json")
+              got="sha256:$(sha256sum "files/$name" | cut -d' ' -f1)"
+              echo "$name $got"; [ "$got" = "$want" ]
+            done
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: files
+          path: files
+          compression-level: 0
+          retention-days: 1
   walk:
+    needs: files
     name: ${{ matrix.case.os }} ${{ matrix.case.agent }} ${{ matrix.case.version || matrix.case.ref }} ${{ matrix.case.way }}
     runs-on: ${{ matrix.case.os }}
     timeout-minutes: 30
@@ -40,16 +71,27 @@ jobs:
           pnpm install --frozen-lockfile --ignore-scripts
           root="${RUNNER_TEMP//\\//}/walk"; mkdir -p "$root"
           echo "CHECK_ROOT=$root" >> "$GITHUB_ENV"
-      - name: The published installer
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         if: matrix.case.version
-        env:
-          GH_TOKEN: ${{ github.token }}
+        with:
+          name: files
+          path: files
+      - name: Install the released file
+        if: matrix.case.version
         run: |
-          name="Oyakata-Setup-$VERSION.exe"
-          gh release download "v$VERSION" --repo harady/oyakata --pattern "$name" --output "$CHECK_ROOT/setup.exe"
-          want=$(gh release view "v$VERSION" --repo harady/oyakata --json assets --jq ".assets[]|select(.name==\"$name\").digest")
-          got="sha256:$(sha256sum "$CHECK_ROOT/setup.exe" | cut -d' ' -f1)"
-          [ "$want" = "$got" ] || { echo "Checksum mismatch"; exit 1; }
+          case "$RUNNER_OS" in
+            Windows) mv "files/Oyakata-Setup-$VERSION.exe" "$CHECK_ROOT/setup.exe" ;;
+            macOS)
+              hdiutil attach "files/Oyakata-$VERSION-arm64.dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/volume" | tail -1
+              ditto "$RUNNER_TEMP/volume/Oyakata.app" /Applications/Oyakata.app
+              hdiutil detach "$RUNNER_TEMP/volume" -force
+              echo "APP_EXE=/Applications/Oyakata.app/Contents/MacOS/Oyakata" >> "$GITHUB_ENV" ;;
+            Linux)
+              sudo apt-get update -q; sudo apt-get install -yq xvfb "./files/Oyakata-$VERSION-amd64.deb"
+              package=$(dpkg-deb -f "files/Oyakata-$VERSION-amd64.deb" Package)
+              exe=$(readlink -f "$(command -v oyakata || dpkg -L "$package" | grep -iE '/opt/[^/]+/oyakata$' | head -1)")
+              [ -x "$exe" ]; echo "APP_EXE=$exe" >> "$GITHUB_ENV" ;;
+          esac
           echo "APP_KIND=installed" >> "$GITHUB_ENV"
       - name: The source to build
         if: matrix.case.ref

@@ -1,7 +1,7 @@
 // A trial, not a check: on a fresh GitHub-hosted machine, the Install button with the agent's real
 // installer, then Check again, up to the vendor's own sign-in screen; then, with a stand-in for the
 // model, a chat and a terminal. No account is used.
-//   APP_KIND=installed (CHECK_ROOT/setup.exe, Windows) or source (APP_DIR, built)
+//   APP_KIND=installed (CHECK_ROOT/setup.exe on Windows, else APP_EXE) or source (APP_DIR, built)
 //   WAY=found (the app finds it) or set-command (the program's place is set in Settings → Agents)
 import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
@@ -13,7 +13,7 @@ import { chromium } from 'playwright-core'
 import { spawnHidden, spawnSyncHidden } from '../src/shared/hiddenChild.ts'
 import { standInModels } from './standInModels.mjs'
 
-const { RUNNER_ENVIRONMENT, GITHUB_ACTIONS, CHECK_ROOT: root, LOCALAPPDATA, SystemRoot, AGENT: agent, APP_KIND: kind, WAY: way, APP_DIR: appDir } = process.env
+const { RUNNER_ENVIRONMENT, GITHUB_ACTIONS, CHECK_ROOT: root, LOCALAPPDATA, SystemRoot, AGENT: agent, APP_KIND: kind, WAY: way, APP_DIR: appDir, APP_EXE } = process.env
 assert(GITHUB_ACTIONS === 'true' && RUNNER_ENVIRONMENT === 'github-hosted' && root)
 const windows = process.platform === 'win32'
 const home = homedir()
@@ -27,7 +27,7 @@ if (!windows) {
   // A new user's home: none of the startup files the runner's image comes with.
   for (const file of ['.zshrc', '.zprofile', '.zshenv', '.bashrc', '.bash_profile', '.profile', '.bash_login']) if (existsSync(join(home, file))) renameSync(join(home, file), join(home, `${file}.image`))
 }
-const exe = kind === 'installed' ? join(LOCALAPPDATA, 'Programs', 'oyakata', 'Oyakata.exe') : createRequire(join(appDir, 'package.json'))('electron')
+const exe = kind === 'installed' ? APP_EXE ?? join(LOCALAPPDATA, 'Programs', 'oyakata', 'Oyakata.exe') : createRequire(join(appDir, 'package.json'))('electron')
 const base = kind === 'installed' ? [] : [...(process.platform === 'linux' ? ['--no-sandbox'] : []), appDir]
 const log = (...all) => console.log(...all)
 let failed = 0
@@ -105,7 +105,7 @@ async function visit(label, use) {
   }
 }
 
-if (kind === 'installed') assert.equal(spawnSyncHidden(join(root, 'setup.exe'), ['/S'], { env, timeout: 180000 }).status, 0, 'Installation failed')
+if (kind === 'installed' && windows) assert.equal(spawnSyncHidden(join(root, 'setup.exe'), ['/S'], { env, timeout: 180000 }).status, 0, 'Installation failed')
 const file = join(home, '.local', 'bin', windows ? 'claude.exe' : 'claude')
 
 await visit('install', async (t) => {
