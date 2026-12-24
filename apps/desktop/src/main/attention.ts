@@ -32,6 +32,8 @@ export interface AttentionNote {
   sessionId: string
   title: string
   body: string
+  /** An agent asks the person something and waits: worth a word in the window when the computer refuses to show it. */
+  request?: true
 }
 
 /** Statuses that count as activity, for "Last updated". */
@@ -256,7 +258,7 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, a
   // The phones that asked are told too, whichever way the computer says it.
   hooks.push?.(note)
   if (delivery === 'sound') hooks.sound()
-  else hooks.notify(note)
+  else hooks.notify(reason === 'needs-you' ? { ...note, request: true } : note)
 }
 
 /** The id a notification about an item's question carries in place of a session's: clicked, it opens Your turn. */
@@ -274,7 +276,7 @@ export function notifyItemAsk(note: { n: number; title: string; question: string
   if (asking && projectMuted(settings, asking, process.platform, knownPlace)) return
   const ja = hooks.language() === 'ja'
   if (delivery === 'sound') hooks.sound()
-  else hooks.notify({ sessionId: itemNoteId(note.n), title: `${note.title} - ${ja ? '質問があります' : 'asks you'}`, body: note.question })
+  else hooks.notify({ sessionId: itemNoteId(note.n), title: `${note.title} - ${ja ? '質問があります' : 'asks you'}`, body: note.question, request: true })
 }
 
 /** The id the notification about scheduled tasks that did not run carries: clicked, it opens the scheduled tasks. */

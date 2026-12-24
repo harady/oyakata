@@ -168,6 +168,8 @@ const api: OyakataApi = {
     ipcRenderer.on('window:conversation-history', handler)
     return () => ipcRenderer.removeListener('window:conversation-history', handler)
   },
+  keepQueued: (sessionId, messages, pause) => ipcRenderer.send('queue:keep', sessionId, messages, pause),
+  takeQueued: (sessionIds, anew) => ipcRenderer.invoke('queue:take', sessionIds, anew),
   onOwnedTerminals: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
     ipcRenderer.on('pty:owns', handler)
@@ -388,6 +390,12 @@ const api: OyakataApi = {
   notificationHealth: () => ipcRenderer.invoke('notify:health'),
   testNotification: () => ipcRenderer.invoke('notify:test'),
   openNotificationSettings: () => ipcRenderer.send('notify:settings'),
+  requestMissed: () => ipcRenderer.invoke('notify:request-missed'),
+  onRequestMissed: (listener) => {
+    const handler = (_e: unknown, missed: boolean) => listener(missed)
+    ipcRenderer.on('notify:request-missed', handler)
+    return () => ipcRenderer.removeListener('notify:request-missed', handler)
+  },
   playNotificationSound: (sound, volume) => ipcRenderer.send('notify:sound', sound, volume),
   setBadge: (count, overlay, description) => ipcRenderer.send('badge:set', count, overlay, description),
   onFoldAsked: (listener) => {

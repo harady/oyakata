@@ -8,6 +8,10 @@
 # checked again at the next look, until it passes. To check now, whatever was checked before:
 #
 #   gh workflow run agent-versions.yml -f again=true
+#
+# Older versions, which people may still have, are checked when they are named, with the newest Oyakata:
+#
+#   gh workflow run agent-versions.yml -f older="claude 2.1.331, codex 0.171.0"
 name: Agent versions
 
 on:
@@ -17,6 +21,9 @@ on:
         description: 'Also what passed before'
         type: boolean
         default: false
+      older:
+        description: 'Only these older versions, such as: claude 2.1.331, codex 0.171.0'
+        default: ''
   schedule:
     - cron: '40 2,14 * * *'
 
@@ -40,6 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           AGAIN: ${{ inputs.again }}
+          OLDER: ${{ inputs.older }}
         run: |
           get() { curl -fsSL --retry 3 --max-time 30 "$1"; }
           claude=$(get https://downloads.claude.ai/claude-code-releases/latest)
@@ -49,6 +57,12 @@ jobs:
           newest=$(jq -r 'map(select(.isPrerelease))[0].tagName // empty | ltrimstr("v")' <<< "$releases")
           number='^[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.-]*$'
           for one in "$claude" "$codex" "$stable"; do [[ "$one" =~ $number ]] || { echo "::error::Not a version: $one"; exit 1; }; done
+          if [ -n "$OLDER" ]; then
+            app=$(printf '%s\n' "$stable" "$newest" | sort -V | tail -1)
+            cases=$(jq -Rc --arg app "$app" 'split(",") | map(gsub("^ +| +$"; "") | capture("^(?<agent>claude|codex) (?<version>[0-9]+[.][0-9]+[.][0-9]+)$") | . + {app: $app, older: .version, key: "agent-versions-windows-\(.agent)-\(.version)-older-oyakata-\($app)"})' <<< "$OLDER")
+            echo "cases=$cases" | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
           passed=$(gh cache list -L 100 --ref "$GITHUB_REF" --key agent-versions- --json key --jq '.[].key')
           cases='[]'
           for app in $(printf '%s\n' "$stable" "$newest" | sort -u); do
@@ -72,11 +86,13 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: 4
       matrix:
         case: ${{ fromJSON(needs.look.outputs.cases) }}
     env:
       AGENT: ${{ matrix.case.agent }}
       VERSION: ${{ matrix.case.app }}
+      AGENT_VERSION: ${{ matrix.case.older }}
     defaults:
       run:
         shell: bash
@@ -123,7 +139,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: shots-${{ matrix.case.agent }}-${{ matrix.case.app }}
+          name: shots-${{ matrix.case.agent }}-${{ matrix.case.version }}-${{ matrix.case.app }}
           path: ${{ runner.temp }}/agent-versions/shots
           if-no-files-found: ignore
           retention-days: 7

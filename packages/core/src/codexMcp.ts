@@ -3,10 +3,11 @@
 // one table and leaves the rest of the file, comments too, as it is.
 
 import { isValidMcpName } from './mcpServers.ts'
+import { plainAddress, plainCommand } from './plainCommand.ts'
 
 export interface CodexMcpServer {
   name: string
-  /** The command line or address it is started or reached with. Never the values of its variables or headers. */
+  /** The command line or address it is started or reached with. Never the values of its variables or headers, nor what an address holds after its path, nor an argument named as a secret. */
   target: string
   on: boolean
   /** Whether it takes a sign-in, and has one. Undefined: it takes none. */
@@ -66,7 +67,7 @@ export function parseCodexMcpList(output: string, read: unknown): CodexMcpServer
     const auth = text(row.auth_status)
     return [{
       name,
-      target: text(transport.url) || [text(transport.command), ...args].join(' '),
+      target: plainAddress(text(transport.url)) || plainCommand(text(transport.command), args),
       on: row.enabled !== false,
       ...(auth === 'not_logged_in' ? { signedIn: false } : auth === 'o_auth' || auth === 'oauth' ? { signedIn: true } : {}),
       ...(places.get(name) ?? { from: 'other' as const }),

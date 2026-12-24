@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { realpath, stat } from 'node:fs/promises'
-import { connect, createServer } from 'node:net'
+import { connect, createServer, type AddressInfo } from 'node:net'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import JSON5 from 'json5'
 import { seenText } from '@oyakata/core'
@@ -204,11 +204,30 @@ async function isFree(port: number): Promise<boolean> {
   return !(await Promise.all([answers(port, '127.0.0.1'), answers(port, '::1')])).includes(true)
 }
 
+/** A port the system has free on loopback. */
+function portFromSystem(): Promise<number> {
+  return new Promise((done, fail) => {
+    const probe = createServer()
+    probe.once('error', fail)
+    probe.listen({ port: 0, host: '127.0.0.1', exclusive: true }, () => {
+      const { port } = probe.address() as AddressInfo
+      probe.close(() => done(port))
+    })
+  })
+}
+
+const NEAR_PORTS = 100
+
+/**
+ * The preferred port, or with `autoPort` the next free one. Windows can keep hundreds of ports in a
+ * row for itself (`netsh int ipv4 show excludedportrange tcp`), so when none nearby is free the
+ * system is asked for one.
+ */
 export async function reservePreviewPort(preferred: number, autoPort: boolean): Promise<{ port: number; release: () => void }> {
   let port = preferred
-  for (let attempt = 0; attempt < (autoPort ? 100 : 1); attempt++, port = port === 65535 ? 1024 : port + 1) {
-    if (reservedPorts.has(port)) continue
-    const candidate = port
+  for (let attempt = 0; attempt < (autoPort ? NEAR_PORTS + 10 : 1); attempt++, port = port === 65535 ? 1024 : port + 1) {
+    const candidate = attempt < NEAR_PORTS ? port : await portFromSystem()
+    if (reservedPorts.has(candidate)) continue
     let held = true
     const release = () => {
       if (!held) return
@@ -224,5 +243,5 @@ export async function reservePreviewPort(preferred: number, autoPort: boolean): 
     }
     release()
   }
-  throw new Error(autoPort ? 'No free port was found near the requested preview port.' : 'The configured preview port is unavailable.')
+  throw new Error(autoPort ? 'No free port was found for the preview.' : 'The configured preview port is unavailable.')
 }

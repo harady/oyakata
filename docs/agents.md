@@ -65,6 +65,7 @@ Notes:
 - **Muse Code.** Another program is also named `muse`. If a different one starts, check which `muse` your path finds first. Its chat is in beta. Sign in from a terminal first (run `muse`); a chat runs `muse acp` with `MUSE_EXPERIMENTAL_ACP=on` set for the chat only, shows its approval requests and loads the conversation on restart. Start a separate terminal session to use interactive commands.
 - **Mistral Vibe** runs on Windows, though its makers support Linux and macOS first.
 - **CodeBuddy Code** asks at sign-in whether to use its China or international site.
+- **Versions.** Oyakata is checked with the newest Claude Code and Codex, and works fully from Claude Code 2.1.81 and Codex 0.156.1 on. With an older one, parts of a session may not work: a terminal may open on an error about settings, or a first message may not be sent. The New session page and the model menu say when a newer version is out; **Update** opens a terminal with the command typed.
 - Settings → Agents shows whether Claude Code, Codex, Grok Build and Antigravity are installed and signed in; under **Other agents** it shows only whether each program is found. Oyakata never runs a sign-in for you; run the command above in a terminal.
 
 ## An agent that is not listed

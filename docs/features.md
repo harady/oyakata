@@ -80,6 +80,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With Claude Code or Codex, you can send a queued message into a running turn without interrupting it.
 - With Grok Build or Antigravity, **Interrupt & send** stops the current step to send queued messages.
 - If a turn fails, unsent messages stay in the queue. Choose **Resume** to send them or let the next successful turn release them.
+- Messages queued in a Claude Code, Grok Build or Antigravity chat are kept when [Oyakata restarts or its window is closed](chat.md#send-while-the-agent-is-working). If the session ran on, they go as its turn ends; if it was stopped, they wait for you.
 - Use `/goal` in a Claude Code or Codex chat to keep the agent working toward a goal across turns. Edit or clear the goal above the message box, or pause and resume it in Codex.
 - Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
 - The model menu lists the newest model of each family and keeps older ones under **Other model**.
@@ -159,6 +160,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - To quiet one project, right-click its heading and choose **Mute notifications**. Its sessions send no notification, sound or phone alert; they still turn bold and show in **Your turn**.
 - Under **Settings → General → Notifications**, choose the **Notification sound** and its volume, or keep your computer's own.
 - **Send a test notification** there shows whether notifications arrive. When the computer refused the last one, a line says so ([what to do](troubleshooting.md#notifications-do-not-arrive)).
+- The first time Windows or macOS refuses a notification that an agent needs you, a line at the top of the window says so, with **Open notification settings**. It is shown once and does not come back.
 
 ### Your turn
 
@@ -170,6 +172,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Organize the sidebar
 
 - Pin a project or session to the top of the list. Less active sessions appear under **Show more**.
+- Fold all projects at once with **⚙ → Collapse all projects** beside **Projects**, and open them again there. A folded project still shows on its heading that a session in it needs you.
 - Archive a session to stop it and keep its conversation.
 - Just after you remove a session, **Undo** brings it back to the list and its tab, where it goes on with its conversation. A removal that deleted the session's worktree is not undone.
 - Archive a project once all its sessions have stopped. It returns to the list when you restore it or start a session there.

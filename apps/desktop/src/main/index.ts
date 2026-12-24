@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, protocol, session, shell, webContents } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
 import { APP_HOST, APP_SCHEME } from './ipcSender'
@@ -12,7 +12,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -34,6 +34,7 @@ import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
 import { startFarDownloads } from './farDownload'
 import { machineSaidWho } from './machineReady'
+import { sessionsLeftOn, waitedFor } from './waitedForMachine'
 import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, givenOwnTools, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -65,6 +66,7 @@ import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBot
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { personStopped } from './personStopped'
+import { queuedFile, startQueuedMessages } from './queuedMessages'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
@@ -387,7 +389,7 @@ app.whenReady().then(async () => {
     keepState(next)
     writeStateNow()
     sendStatePatch({ set: { settings: next.settings } })
-  })
+  }, sessionsLeftOn)
   startMadeFolders(join(app.getPath('userData'), 'folders-made.json'))
   startFarDownloads(join(app.getPath('userData'), 'downloads-unfinished.json'))
   protocol.registerSource(APP_SCHEME, {
@@ -503,6 +505,10 @@ app.whenReady().then(async () => {
             (place, vendor) => farSessionFolder(place, vendor, parseState(appState()), askedOfMachine),
           )),
   }
+  const codexNotTakenUp = (id: string): boolean => {
+    const session = ptys.has(id) || !runsHere(id) ? null : sessionById(id)
+    return !!session && usesCodexAppServer(session)
+  }
   startSessionMail(
     {
       state: () => (appState() as AppState | null) ?? null,
@@ -514,6 +520,7 @@ app.whenReady().then(async () => {
       turnEnd: (id) => statuses.get(id)?.end,
       agentEnded: agentEndedHere,
       exited: (id) => exitedSessions.has(id),
+      meantFor: waitedFor,
       type: (id, text, scheduled) => actInWindow(id, { kind: 'mail', text, ...(scheduled ? { scheduled: true as const } : {}) }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
       taskPromptsChanged: () => send('scheduled:waiting-changed'),
       taskPromptWaits: notifyTaskWaits,
@@ -532,10 +539,13 @@ app.whenReady().then(async () => {
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its
       // stream as a chat, typed into its input box (by the window) in a terminal.
-      midTurn: (id) => codexServerTurnUnderWay(id) || sessionById(id)?.vendor === 'claude',
+      // Of a Codex chat no window has taken up since the app opened, only that it works is known (see steer).
+      midTurn: (id) => codexServerTurnUnderWay(id) || sessionById(id)?.vendor === 'claude' || codexNotTakenUp(id),
       steer: (id, text, later) => {
         if (isCodexServerSession(id)) return codexServerSteer(id, text, later)
         if (isStreamSession(id)) return Promise.resolve(streamSend(id, text, []) ? 'taken' : 'refused')
+        // Taken up by a window for this; its turn is known a moment after, and the message given then.
+        if (codexNotTakenUp(id)) return actInWindow(id, { kind: 'mail', text: '', checkOnly: true }, PHONE_ACT_MS).then(() => (ptys.has(id) ? 'later' : 'refused'))
         // Taken once the window has seen it sent from the input box. Its input box not free just now
         // (someone's words in it, a screen of its own over it): tried again a while later, as it
         // works on. Its turn over, or its agent gone before Enter: as usual. Typed in, never seen
@@ -711,8 +721,10 @@ app.whenReady().then(async () => {
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   watchCodexNames((names) => send('codex:names', names))
-  cleanAttachments(app.getPath('userData'))
-  void draftAttachments.prune().catch(() => {})
+  // Read before old copies of attached files go: those of a message still queued stay.
+  startQueuedMessages(join(app.getPath('userData'), 'queued-messages.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed())
+  cleanAttachments(app.getPath('userData'), queuedFile)
+  void draftAttachments.prune(queuedFile).catch(() => {})
   startPhone({ phoneTerminal, recentOutput })
   // Read before any page asks for them; each page is told when they change.
   startBots(app.getPath('userData'), () => send('bots:changed'), () => {

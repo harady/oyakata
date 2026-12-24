@@ -2,7 +2,7 @@
 // exposes an object of this shape as `window.oyakata`.
 
 import type { CodexMcpAdd, CodexMcpServer, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
-import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
+import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, AgentUpdate, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
 import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
@@ -28,6 +28,28 @@ export type * from './api/git'
 export type * from './api/machines'
 export type * from './api/phone'
 export type * from './api/bots'
+
+/** A message a chat keeps until its agent's turn ends. */
+export interface QueuedMessage {
+  text: string
+  vendor: string
+  /**
+   * Files sent with it, as copies the agent can still read when it is handed over. Kept with the
+   * message, so one with files waits its turn too: going at once, it went before those typed first.
+   */
+  attachments?: readonly ChatAttachment[]
+}
+
+/** Why a session's queued messages wait for the person (Resume), or for the next turn: the last one failed, or the app was closed. */
+export type QueuePause = 'failed' | 'closed'
+
+/** The queued messages a window now gone kept for a session. */
+export interface LeftQueue {
+  messages: readonly QueuedMessage[]
+  pause?: QueuePause
+  /** Files attached to them that are there no more. */
+  missing?: readonly string[]
+}
 
 /** Part of a conversation, from where a line starts to the end of its last whole line. */
 export interface ChatPart {
@@ -545,6 +567,10 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * terminal unasked is done by one window only. Told when it changes.
    */
   onOwnedTerminals(listener: (sessionIds: string[]) => void): () => void
+  /** The messages this window keeps for a session until its agent's turn ends (see main/queuedMessages.ts). */
+  keepQueued(sessionId: string, messages: readonly QueuedMessage[], pause?: QueuePause): void
+  /** What windows now gone kept for these sessions, this one's from now on. `anew`: this page has just loaded. */
+  takeQueued(sessionIds: string[], anew: boolean): Promise<Record<string, LeftQueue>>
   pickFolder(): Promise<string | null>
   /** Where a folder of this computer really is, its links followed; null when that cannot be said, or is on another. */
   realFolder(folder: string): Promise<string | null>
@@ -613,7 +639,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    */
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean, account?: string): Promise<AgentCheck>
   /** The newer release of an agent's program than the installed one (its version), or null. */
-  agentUpdate(vendor: VendorId): Promise<string | null>
+  agentUpdate(vendor: VendorId): Promise<AgentUpdate | null>
   /** The person's home folder. */
   homeFolder(): Promise<string>
   /** The permission mode the agent starts in when none is passed to it, in that folder, as its settings set it. */
@@ -647,7 +673,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * while apart, with room on the computer, one a window shows first). `cutOff`: a restart cut it
    * off; null when the person has turned that off in the settings: it is marked unread, not asked.
    */
-  goOnTurn(sessionId: string, shown: boolean, since?: number, cutOff?: boolean): Promise<boolean | null>
+  goOnTurn(sessionId: string, shown: boolean, since?: number, cutOff?: boolean): Promise<boolean | 'never' | null>
   /** What a session the session host ran on with was waiting for that turn for when the app went away, and waits for still: its own turn, or only its work in the background, was cut off. */
   waitsToGoOn(sessionId: string): Promise<'turn' | 'background' | null>
   /**
@@ -834,6 +860,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   testNotification(): Promise<NotificationTest>
   /** Opens the computer's own settings for notifications (Windows and macOS). */
   openNotificationSettings(): void
+  /** Whether the computer refused a notification saying that an agent needs the person, with none shown since; and each change of that. */
+  requestMissed(): Promise<boolean>
+  onRequestMissed(listener: (missed: boolean) => void): () => void
   /** Plays one of the app's notification sounds at a volume in percent, to try it. */
   playNotificationSound(sound: string, volume: number): void
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */

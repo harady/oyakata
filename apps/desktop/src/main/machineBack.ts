@@ -10,13 +10,14 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { usesAcp, type SessionStatus } from '@oyakata/core'
 import type { CutSession, NotReconnected, ReconnectNow, SpawnRequest, StatusSource } from '../shared/api'
+import { sleptThrough } from '../shared/awakeTimer'
 import { execFileHidden } from '../shared/hiddenChild'
 import { sessionById } from './appState'
 import { claudeSessions, codexSessions, endedAgents, ptys, send, starting, statuses, statusSources } from './mainContext'
 import { machineName } from './farConversations'
 import { timesReplaced } from './machineIdentity'
 import { machineSaidWho, onMachineReached, reachQuietly } from './machineReady'
-import { mayAsk, reconnect, whyRefused, whyUnreached, type Reconnect, type ReconnectAnswer } from './machineReconnect'
+import { mayAsk, reconnect, saysRefused, whyRefused, whyUnreached, type Reconnect, type ReconnectAnswer } from './machineReconnect'
 import type { Machine } from './machineStart'
 import { mobileChanged } from './mobile'
 import { machineConnection, onMachineLost, runsOnMachine } from './sessionHost'
@@ -136,6 +137,8 @@ function linkOf(line: Line): Reconnect {
 
 async function attempt(line: Line): Promise<ReconnectAnswer> {
   line.refusal = undefined
+  const due = Date.now() + TRY_MS
+  let turnedAway = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<ReconnectAnswer>((done) => {
     timer = setTimeout(() => done('refused'), TRY_MS)
@@ -144,9 +147,14 @@ async function attempt(line: Line): Promise<ReconnectAnswer> {
     if (r.ok) return 'connected'
     const said = r.said ?? r.error
     line.refusal = whyRefused(said)
-    return r.replacing ? 'refused' : whyUnreached(said)
+    turnedAway = !!r.replacing || saysRefused(said)
+    return turnedAway ? 'refused' : whyUnreached(said)
   })
-  return Promise.race([tried, late]).finally(() => clearTimeout(timer))
+  const answer = await Promise.race([tried, late]).finally(() => clearTimeout(timer))
+  if (answer !== 'refused' || turnedAway || !sleptThrough(Date.now() - due)) return answer
+  // The computer slept while it was tried, and its time ran out meanwhile: nobody turned it away.
+  line.link.networkBack()
+  return 'unreached'
 }
 
 /** What ssh could ask the person about on the way to `name`, by its own settings; null for nothing, undefined when they cannot be read. */

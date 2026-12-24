@@ -1685,17 +1685,17 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
   const command = vendorCommand(props.settings, vendor)
   const [draft, setDraft] = useState(props.settings?.commands?.[vendor] ?? '')
   const { check, recheck } = useAgentCheck(vendor, command, undefined, true)
-  const updateVersion = useAgentUpdate(vendor, command, check?.installed)
-  const updateLine = updateVersion ? setupLine(vendor, 'update', window.oyakata.platform, command) : null
+  const newer = useAgentUpdate(vendor, command, check?.installed)
+  const updateLine = newer ? setupLine(vendor, newer.step, window.oyakata.platform, command) : null
   const save = () => props.update((s) => setVendorCommand(s, vendor, draft))
   return (
     <li className="agent-row" {...settingTarget(`agent-${vendor}`)}>
       <SettingRow name={vendorProgram(vendor)} htmlFor={`agent-command-${vendor}`}
         state={<SignInNote vendor={vendor} command={command} check={check} />}
         below={<>
-          {updateVersion && updateLine && (
+          {newer && updateLine && (
             <p className="hint agent-update" role="note">
-              {t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: updateVersion })} {t('Type this in a terminal:')} <code>{updateLine}</code>{' '}
+              {t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: newer.version })} {t('Type this in a terminal:')} <code>{updateLine}</code>{' '}
               <CopyTextButton label="Copy command" read={() => updateLine} />
             </p>
           )}
