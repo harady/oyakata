@@ -779,9 +779,11 @@ function SidebarLists(props: {
                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
               }}
             >
-              <AgentMark vendor={s.vendor} size={14} />
-              <span className="s-title">{s.title}</span>
-              <StatusBadge status={statusOf(s.id)} session={s.id} short />
+              <span className="s-line">
+                <AgentMark vendor={s.vendor} size={14} />
+                <span className="s-title">{s.title}</span>
+                <StatusBadge status={statusOf(s.id)} session={s.id} short />
+              </span>
             </button>
           </li>
         ))}
@@ -1399,48 +1401,50 @@ function SidebarLists(props: {
                                 props.onDragEnd()
                               }}
                             >
-                              <AgentMark vendor={s.vendor} size={14} />
-                              <span className="s-title">{s.title}</span>
-                              {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
-                              {props.linkedPullRequestsOf(s).length ? (
-                                <RowPullRequests of={[
-                                  ...(s.worktree?.others?.length
-                                    ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
-                                    : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
-                                  ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
-                                ]} />
-                              ) : s.worktree?.others?.length ? (
-                                <>
-                                  <PullRequestsBadge of={props.pullRequestsOf(s)} />
-                                  {props.pullRequestsOf(s).map((o) => o.pr && <ChecksMark key={o.root} root={o.root} pr={o.pr} checks={props.checksAt(o.root, o.pr.number)} onFix={() => props.onFixChecks(s, o)} />)}
-                                </>
-                              ) : (
-                                <>
-                                  <PullRequestBadge pr={props.pullRequestOf(s)} autoFix={props.autoFixOn(s)} />
-                                  {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
-                                </>
-                              )}
-                              {s.pinned && <PinIcon />}
-                              {shownInWorkbenches.length > 0 && (
-                                <span className="wb-dots">
-                                  {shownInWorkbenches.map((w) => (
-                                    <span key={w.id} className="wb-dot" data-color={w.color} title={t('Open in {name}', { name: w.name })} />
-                                  ))}
-                                </span>
-                              )}
-                              {/* Only while it is not running: working, or asking for an approval, shows as such. */}
-                              {props.folderGone(s) && (status === 'not-started' || status === 'exited') ? (
-                                <span
-                                  className="status st-gone"
-                                  title={s.worktree ? t('Its worktree {path} is gone', { path: s.worktree.path }) : t('Its folder {path} is not there', { path: s.cwd })}
-                                >
-                                  {s.worktree ? t('Worktree gone') : t('Folder missing')}
-                                </span>
-                              ) : sleepingSessions.has(s.id) && (status === 'not-started' || status === 'exited') ? (
-                                <span className="status st-gone">{t('Sleeping')}</span>
-                              ) : (
-                                <StatusBadge status={status} session={s.id} short />
-                              )}
+                              <span className="s-line">
+                                <AgentMark vendor={s.vendor} size={14} />
+                                <span className="s-title">{s.title}</span>
+                                {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
+                                {props.linkedPullRequestsOf(s).length ? (
+                                  <RowPullRequests of={[
+                                    ...(s.worktree?.others?.length
+                                      ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
+                                      : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
+                                    ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
+                                  ]} />
+                                ) : s.worktree?.others?.length ? (
+                                  <>
+                                    <PullRequestsBadge of={props.pullRequestsOf(s)} />
+                                    {props.pullRequestsOf(s).map((o) => o.pr && <ChecksMark key={o.root} root={o.root} pr={o.pr} checks={props.checksAt(o.root, o.pr.number)} onFix={() => props.onFixChecks(s, o)} />)}
+                                  </>
+                                ) : (
+                                  <>
+                                    <PullRequestBadge pr={props.pullRequestOf(s)} autoFix={props.autoFixOn(s)} />
+                                    {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
+                                  </>
+                                )}
+                                {s.pinned && <PinIcon />}
+                                {shownInWorkbenches.length > 0 && (
+                                  <span className="wb-dots">
+                                    {shownInWorkbenches.map((w) => (
+                                      <span key={w.id} className="wb-dot" data-color={w.color} title={t('Open in {name}', { name: w.name })} />
+                                    ))}
+                                  </span>
+                                )}
+                                {/* Only while it is not running: working, or asking for an approval, shows as such. */}
+                                {props.folderGone(s) && (status === 'not-started' || status === 'exited') ? (
+                                  <span
+                                    className="status st-gone"
+                                    title={s.worktree ? t('Its worktree {path} is gone', { path: s.worktree.path }) : t('Its folder {path} is not there', { path: s.cwd })}
+                                  >
+                                    {s.worktree ? t('Worktree gone') : t('Folder missing')}
+                                  </span>
+                                ) : sleepingSessions.has(s.id) && (status === 'not-started' || status === 'exited') ? (
+                                  <span className="status st-gone">{t('Sleeping')}</span>
+                                ) : (
+                                  <StatusBadge status={status} session={s.id} short />
+                                )}
+                              </span>
                               {/* What its agent says it is doing now (oyakata session note), a line under the name. */}
                               {s.note && <span className="s-note">{s.note}</span>}
                             </button>

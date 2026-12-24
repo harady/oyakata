@@ -158,9 +158,9 @@
 .wb-swatch { width: 14px; height: 14px; border: 0; padding: 0; cursor: pointer; }
 .wb-swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--ink); }
 .workbench .wb-dot { margin-right: 6px; }
-.s-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s-line { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; }
+.s-title { flex: 1; min-width: 52px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The other machine a session is on. A long name is cut before the title is: the whole of it is in the tooltip. */
-.s-title:has(+ .s-machine) { min-width: 52px; }
 .s-machine { flex: 0 1 auto; min-width: 0; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
 .s-worktree-link { align-self: center; padding: 1px 4px; border-radius: 4px; color: var(--muted); font-size: 11px; text-decoration: none; }
 .s-worktree-link:hover, .s-worktree-link:focus-visible { color: var(--ink); background: var(--accent-soft); text-decoration: underline; }
@@ -168,6 +168,46 @@
 
 .status { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 999px; font-size: 11px; font-weight: 700; white-space: nowrap; }
 .st-icon { font-size: 10px; line-height: 1; }
+/* In a row, the session's name is what stays. The words of its status are there whole or not at all, only
+   its mark, never cut: --beside is what the rest of the row takes, --name what the name keeps at least
+   (less of it when the session needs the person, whose words go last). What gives way stays in the
+   tooltips and for screen readers. */
+.session { container-type: inline-size; }
+.s-line { --name: 52px; --beside: calc(26px + var(--machine, 0px) + var(--pr, 0px) + var(--pr-more, 0px) + var(--checks, 0px) + var(--pinned, 0px) + var(--dots, 0px)); }
+.s-line:has(.s-machine) { --machine: 36px; }
+.s-line:has(.s-pr) { --pr: 17px; }
+.s-line:has(.s-pr:not(:has(.s-pr-number)), .pr-review, .pr-auto-merge) { --pr-more: 22px; }
+.s-line:has(.s-checks) { --checks: 23px; }
+.s-line:has(.s-pin) { --pinned: 17px; }
+.s-line:has(.wb-dots) { --dots: 14px; }
+.s-line .wb-dots { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.s-line .status:has(.st-word) {
+  flex: none; overflow: clip; overflow-clip-margin: content-box;
+  width: calc-size(max-content, max(24px, min(size, (100cqw - var(--beside) - var(--name) - size) * 9999)));
+}
+.s-line .status:has(.st-word) > * { flex: none; }
+.s-line .st-icon { min-width: 10px; text-align: center; }
+.s-line .s-title { min-width: var(--name); }
+.s-line:has(.st-needs-approval) { --name: 34px; }
+.session .st-gone { flex: 0 1 auto; display: block; overflow: hidden; text-overflow: ellipsis; }
+/* With a pull request, its number and the workbenches' dots go first. */
+@container (max-width: 280px) {
+  .s-line:has(.s-pr) { --dots: 0px; }
+  .s-line:has(.s-pr) .wb-dots { display: none; }
+  .s-line .s-pr { position: relative; }
+  .s-line .s-pr-number { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+@container (max-width: 140px) {
+  .s-line { gap: 4px; }
+  .s-line:has(.wb-dots) { --dots: 0px; }
+  .s-line .s-title { min-width: 40px; }
+  .s-line .wb-dots { display: none; }
+  .s-line .s-checks { margin-left: 0; }
+}
+@container (max-width: 110px) {
+  .s-line .s-title { min-width: 24px; }
+  .s-line .s-pin, .s-line .s-pr:has(+ .s-checks) { display: none; }
+}
 /* Idle is grey: only what is working, needs you or is done gets a color. */
 .st-running { background: var(--off-soft); color: var(--muted); }
 .st-working, .st-background { background: var(--work-soft); color: var(--work); }
