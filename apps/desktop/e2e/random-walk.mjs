@@ -6,13 +6,17 @@
 // folders), then picks one thing after another to do, by a random number from a seed: send a
 // message, stop a turn, close a tab and open it again, split a pane and close it, go to another
 // workbench or tab, jump to a session, reload the window, have the computer sleep and wake, quit
-// and open the app again, or wait.
+// and open the app again, or wait. Some steps are orders that broke before: choosing a model or
+// permission mode on a chat's chip mid-answer and then opening the app again, sending just as a
+// choice starts the chat again, and closing a tab while its answer is still coming.
 //
 // After each step it looks at what should always hold:
 //   - no error was left uncaught on the page, and no page or app crashed;
 //   - each message sent reached its own session's agent, once, and none reached another;
 //   - every session is still in the saved state and in the sidebar;
-//   - no session has two of its agent running at once.
+//   - no session has two of its agent running at once;
+//   - opened again, a chat shows the model and permission mode it had, and a session whose answer
+//     was not seen yet still says so.
 //
 // When something does not hold, it writes the seed and the steps to the output folder, then uses
 // the time left to find fewer steps that break it the same way (each try is a fresh app), and
@@ -152,7 +156,7 @@ process.stdin.on('data', async (d) => {
 }
 
 const ACTIONS = ['send', 'send', 'send', 'stop', 'closeTab', 'reopenTab', 'split', 'closePane', 'nextTab', 'recentTab',
-  'workbench', 'jump', 'sidebar', 'reload', 'sleep', 'restart', 'wait']
+  'workbench', 'jump', 'sidebar', 'reload', 'sleep', 'restart', 'wait', 'choose', 'chooseSend', 'sendChooseRestart', 'sendClose']
 
 /** One try: the steps (given, or picked as it goes), until one breaks something or the time is up. */
 async function walk({ steps: given, seed, until }) {
@@ -261,6 +265,66 @@ async function walk({ steps: given, seed, until }) {
     return found
   }
 
+  /** Sends a message in a chat pane; whether its box took it. */
+  const sendIn = async (pane, session, n) => {
+    const box = pane.locator('.composer textarea')
+    const text = `walk message ${n} for ${session.title}`
+    await box.fill(text, { timeout: 5000 })
+    await box.press('Enter')
+    // Taken by the box: sent, queued or put into the turn. Each is to reach the agent.
+    const taken = await waitFor(async () => (await box.inputValue()) === '', 5000)
+    if (taken) sent.push({ session: session.id, text, at: Date.now() })
+    return taken
+  }
+  /**
+   * Chooses another model or permission mode on a chat pane's chip (which one, by `at`); what was
+   * chosen, or why nothing was. A mode that asks first (bypassing permissions) is left alone.
+   */
+  const chooseIn = async (pane, session, at) => {
+    const chip = pane.locator(at % 2 ? '.permission-chip' : '.model-chip').first()
+    if (!(await chip.count())) return 'no chip'
+    await chip.click({ timeout: 3000 })
+    const menu = page.locator('.options-menu').first()
+    await menu.waitFor({ timeout: 3000 })
+    const free = menu.locator('[role="menuitemradio"][aria-checked="false"]').filter({ hasNotText: /bypass/i })
+    const n = await free.count()
+    if (!n) {
+      await page.keyboard.press('Escape')
+      return 'nothing else to choose'
+    }
+    const item = free.nth(Math.floor(at / 2) % n)
+    const label = (await item.innerText()).split('\n')[0].trim()
+    await item.click({ timeout: 3000 })
+    return `chose ${label} for ${session.title}`
+  }
+  /** What should come back when the app is opened again: each shown chat's chips, and the sessions not seen yet. */
+  const snapshot = async () => {
+    const chips = new Map()
+    for (const { pane, session } of await chatPanes()) {
+      const text = async (name) => (await pane.locator(name).count()) ? (await pane.locator(name).first().innerText()).trim() : ''
+      chips.set(session.id, `${await text('.model-chip')} / ${await text('.permission-chip')}`)
+    }
+    const unread = await page.locator('.sidebar .session.unread .s-title').allInnerTexts().catch(() => [])
+    return { chips, unread: unread.map((t) => t.trim()) }
+  }
+  /** Quits and opens again, then says what did not come back as it was. */
+  const restartAndCompare = async () => {
+    const before = await snapshot()
+    await quit()
+    await launch()
+    // Given a moment to read what it keeps, as a person would see it.
+    let after = await snapshot()
+    const same = (a) => [...before.chips].every(([id, chip]) => !a.chips.has(id) || a.chips.get(id) === chip)
+    await waitFor(async () => same(after = await snapshot()), 10_000)
+    for (const [id, chip] of before.chips) {
+      if (after.chips.has(id) && after.chips.get(id) !== chip) problems.push(`opened again, ${id} showed "${after.chips.get(id)}", not "${chip}" as before`)
+    }
+    const shown = new Set([...after.chips.keys()].map((id) => world.sessions.find((x) => x.id === id)?.title))
+    for (const title of before.unread) {
+      if (!shown.has(title) && !after.unread.includes(title)) problems.push(`opened again, ${title} no longer said its answer was not seen`)
+    }
+  }
+
   /** Does one step. A step that finds nothing to do it on does nothing: that is not a problem. */
   const act = async (step) => {
     switch (step.action) {
@@ -268,14 +332,7 @@ async function walk({ steps: given, seed, until }) {
         const panes = await chatPanes()
         if (!panes.length) return 'no chat shown'
         const { pane, session } = panes[step.at % panes.length]
-        const box = pane.locator('.composer textarea')
-        const text = `walk message ${step.n} for ${session.title}`
-        await box.fill(text, { timeout: 5000 })
-        await box.press('Enter')
-        // Taken by the box: sent, queued or put into the turn. Each is to reach the agent.
-        const taken = await waitFor(async () => (await box.inputValue()) === '', 5000)
-        if (taken) sent.push({ session: session.id, text, at: Date.now() })
-        return taken ? `sent to ${session.title}` : `${session.title} kept it in its box`
+        return (await sendIn(pane, session, step.n)) ? `sent to ${session.title}` : `${session.title} kept it in its box`
       }
       case 'stop': {
         const panes = await chatPanes()
@@ -325,9 +382,43 @@ async function walk({ steps: given, seed, until }) {
         return 'sleep and wake'
       }
       case 'restart': {
-        await quit()
-        await launch()
+        await restartAndCompare()
         return 'quit and open again'
+      }
+      case 'choose': {
+        const panes = await chatPanes()
+        if (!panes.length) return 'no chat shown'
+        const { pane, session } = panes[step.at % panes.length]
+        return chooseIn(pane, session, step.at)
+      }
+      // A choice that starts the chat again, and a message sent at once, into the moment it restarts.
+      case 'chooseSend': {
+        const panes = await chatPanes()
+        if (!panes.length) return 'no chat shown'
+        const { pane, session } = panes[step.at % panes.length]
+        const chose = await chooseIn(pane, session, step.at)
+        return `${chose}, then ${(await sendIn(pane, session, step.n)) ? 'sent' : 'kept in its box'}`
+      }
+      // Chosen while the answer comes, and the app opened again before that turn ends.
+      case 'sendChooseRestart': {
+        const panes = await chatPanes()
+        if (!panes.length) return 'no chat shown'
+        const { pane, session } = panes[step.at % panes.length]
+        await sendIn(pane, session, step.n)
+        await page.waitForTimeout(600)
+        const chose = await chooseIn(pane, session, step.at)
+        await restartAndCompare()
+        return `${chose} mid-answer, then quit and open again`
+      }
+      // Its tab closed while the answer is still coming.
+      case 'sendClose': {
+        const panes = await chatPanes()
+        if (!panes.length) return 'no chat shown'
+        const { pane, session } = panes[step.at % panes.length]
+        await sendIn(pane, session, step.n)
+        await pane.locator('.composer textarea').focus({ timeout: 3000 })
+        await page.keyboard.press(command('Control+W'))
+        return `sent to ${session.title}, and closed its tab`
       }
       case 'wait': {
         await page.waitForTimeout(500 + (step.at % 5) * 700)
