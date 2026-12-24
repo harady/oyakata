@@ -89,6 +89,7 @@ import {
   appState,
   attentionChanged,
   keepState,
+  noteRanOn,
   noteWorking,
   onWorkStarted,
   savedSettings,
@@ -493,6 +494,7 @@ app.whenReady().then(async () => {
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
     send('agent:status', id, status.status, status.source)
     noteWorking(id, status.status)
+    noteRanOn(id)
     noteStatus(id, before, status.status)
     mailStatusChanged(id, status.status, status.turnFailed)
   })
