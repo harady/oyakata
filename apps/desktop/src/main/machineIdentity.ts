@@ -10,16 +10,40 @@ let file = ''
 let known = new Map<string, string>()
 let onReplaced: (name: string) => void = () => {}
 const replaced = new Map<string, number>()
+/**
+ * By name, the sessions last on a machine that had it before the one that has it now: kept too, as one
+ * may be opened only after the app has been started again. Under a key no name of a machine is.
+ */
+let before = new Map<string, string[]>()
+const BEFORE = 'sessionsBefore'
+let sessionsOn: (name: string) => readonly string[] = () => []
 
-/** Where the words are kept, and what is done when another machine answers to a name (see machineName), before anything is started there. */
-export function startMachineIdentities(at: string, told: (name: string) => void): void {
+/**
+ * Where the words are kept, and what is done when another machine answers to a name (see machineName),
+ * before anything is started there. `on`: the sessions on a machine by then, but those running there already.
+ */
+export function startMachineIdentities(at: string, told: (name: string) => void, on: (name: string) => readonly string[] = () => []): void {
   file = at
   onReplaced = told
+  sessionsOn = on
+  for (const counts of [replaced, startedWhenReplaced, startedUnasked]) counts.clear()
   try {
     const raw: unknown = JSON.parse(readFileSync(at, 'utf8'))
     known = new Map(raw && typeof raw === 'object' ? Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === 'string') : [])
+    const lists = (raw as { [BEFORE]?: unknown } | null)?.[BEFORE]
+    before = new Map(lists && typeof lists === 'object' ? Object.entries(lists).flatMap(([name, ids]) => (Array.isArray(ids) ? [[name, ids.filter((id) => typeof id === 'string')]] : [])) : [])
   } catch {
     known = new Map()
+    before = new Map()
+  }
+}
+
+function keep(): void {
+  try {
+    writeWholeSync(`${file}.tmp`, JSON.stringify({ ...Object.fromEntries(known), ...(before.size ? { [BEFORE]: Object.fromEntries(before) } : {}) }, null, 2))
+    renameSyncInTime(`${file}.tmp`, file)
+  } catch {
+    // Kept in memory; written with the next change.
   }
 }
 
@@ -29,35 +53,64 @@ export function startMachineIdentities(at: string, told: (name: string) => void)
  * that had a word is taken for another.
  */
 export function noteMachineIdentity(name: string, word: string | null): void {
-  const before = known.get(name)
-  if (before === (word ?? undefined)) return
-  if (before !== undefined) {
+  const last = known.get(name)
+  if (last === (word ?? undefined)) return
+  if (last !== undefined) {
+    before.set(name, [...sessionsOn(name)])
     replaced.set(name, timesReplaced(name) + 1)
     // First, so that a crash in between asks once too often rather than not at all.
     onReplaced(name)
   }
   if (word) known.set(name, word)
   else known.delete(name)
-  try {
-    writeWholeSync(`${file}.tmp`, JSON.stringify(Object.fromEntries(known), null, 2))
-    renameSyncInTime(`${file}.tmp`, file)
-  } catch {
-    // Kept in memory; written with the next change.
-  }
+  keep()
 }
+
+const wasBefore = (sessionId: string): boolean => [...before.values()].some((ids) => ids.includes(sessionId))
 
 /** How often another machine answered to `name` since the app started: a trust read before the last time was of the one before. */
 export const timesReplaced = (name: string): number => replaced.get(name) ?? 0
 
 /**
  * How often another machine had answered to its name (see timesReplaced) when each session on one
- * was started there by this app. One taken up instead (run on by the host there) has none.
+ * was started there since the app started. One taken up instead (run on by the host there) has none.
  */
 const startedWhenReplaced = new Map<string, number>()
 
-/** A session started on a machine, `times` being timesReplaced of its name as it was started. */
-export function noteStartedThere(sessionId: string, times: number): void {
+/** The sessions last started there without the person being asked: when, and what startedWhenReplaced had of the run before. */
+const startedUnasked = new Map<string, { at: number; before: number }>()
+
+/**
+ * A session started on a machine, `times` being timesReplaced of its name as it was started.
+ * `asked`: only on the person's word, which another machine by that name does not have.
+ */
+export function noteStartedThere(sessionId: string, times: number, asked = true): void {
+  if (asked) startedUnasked.delete(sessionId)
+  else startedUnasked.set(sessionId, { at: Date.now(), before: startedWhenReplaced.get(sessionId) ?? (wasBefore(sessionId) ? -1 : 0) })
   startedWhenReplaced.set(sessionId, times)
+  noteTakenUpThere(sessionId)
+}
+
+/** A session goes on on the machine that has its name now, taken up or started: the one before is no longer its own. */
+export function noteTakenUpThere(sessionId: string): void {
+  if (!wasBefore(sessionId)) return
+  for (const [name, ids] of before) {
+    const rest = ids.filter((id) => id !== sessionId)
+    if (rest.length) before.set(name, rest)
+    else before.delete(name)
+  }
+  keep()
+}
+
+/**
+ * Which machine what has waited since `since` for a session on `machine` was meant for: the one it was
+ * started on now, or another that had the name then. 'unknown' till it has said who it is (`known`).
+ */
+export function meantFor(sessionId: string, machine: string, since: number, known: boolean): 'this' | 'another' | 'unknown' {
+  const started = startedUnasked.get(sessionId)
+  if (!started || since > started.at) return 'this'
+  if (!known) return 'unknown'
+  return started.before === timesReplaced(machine) ? 'this' : 'another'
 }
 
 /**
@@ -67,5 +120,5 @@ export function noteStartedThere(sessionId: string, times: number): void {
  */
 export function farSessionCurrent(sessionId: string, machine: string): boolean {
   const at = startedWhenReplaced.get(sessionId)
-  return at !== undefined ? at === timesReplaced(machine) : timesReplaced(machine) === 0
+  return at !== undefined ? at === timesReplaced(machine) : timesReplaced(machine) === 0 && !wasBefore(sessionId)
 }

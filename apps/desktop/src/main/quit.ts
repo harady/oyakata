@@ -14,15 +14,19 @@ import { stopAllCodexWatches } from './codexSessions'
 import type { DraftAttachments } from './draftAttachments'
 import { stopArchiveCommands } from './archiveCommand'
 import { endPseudoconsoles, stopHiddenRuns } from './hiddenRun'
-import { appState } from './appState'
+import { appState, savedSettings } from './appState'
+import { continuesAfterRestart } from '@oyakata/core'
 import { processHasChild, runningBeyondHooks } from './quitBusy'
 import { stopKeepAwake } from './keepAwake'
+import { allPagesWithDrafts } from './pageLeaving'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
 import { stopMobile } from './mobile'
+import { stopFarDownloads } from './farDownload'
 import { holdQuit, quitHeld } from './quitHold'
 import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
+import { stopReconnecting } from './machineBack'
 import { leaveSessionHost, sessionHostRunning, stopMachineHostsAndWait, stopSessionHostAndWait } from './sessionHost'
 import { keepMailForNextStart } from './sessionMail'
 import { stopBotWakes } from './botWakes'
@@ -33,6 +37,7 @@ import { saveTerminalHistoryNow } from './terminalHistory'
 import { stopTray } from './tray'
 import { stopUpdater } from './updater'
 import { showWindow } from './windowManager'
+import { closeSideChats } from './sideChats'
 
 /**
  * Quitting stops every agent. When one is working (as its hooks say), the page asks once
@@ -86,12 +91,28 @@ function savingFiles(): Promise<unknown> | null {
   return Promise.all(saving.map(({ saves }) => saves.done)).then(() => clearTimeout(late))
 }
 
+/** Asks before pages of the browser holding something unsaved go with the app. */
+async function mayLeavePages(names: string[]): Promise<boolean> {
+  if (!names.length || quitState.sessionEnds) return true
+  const pages = names.join(', ')
+  const message = say(`Leave ${pages}? Changes you made may not be saved.`, `${pages} を離れますか？変更が保存されない可能性があります。`)
+  if (hiddenWindow) {
+    const test = globalThis as { oyakataTestMainQuestions?: string[]; oyakataTestMainSayNo?: boolean }
+    test.oyakataTestMainQuestions = [...(test.oyakataTestMainQuestions ?? []), message]
+    return !test.oyakataTestMainSayNo
+  }
+  showWindow()
+  const asked = { type: 'question' as const, message, buttons: say(['Quit', 'Cancel'], ['終了', 'キャンセル']), defaultId: 1, cancelId: 1, noLink: true }
+  return (await dialog.showMessageBox(asked)).response === 0
+}
+
+let quitAskingPages = false
 let quitWaitingForFileSaves = false
 let leavingAfterFileSaves = false
 
 /** Wait for the renderer to report the final draft state before offering to discard it. */
 export function quitAfterFileSaves(quit: () => void): void {
-  if (quitState.agreed || quitWaitingForFileSaves) return
+  if (quitState.agreed || quitWaitingForFileSaves || quitAskingPages) return
   const saves = openWindows().flatMap((entry) => entry.fileSaves ? [entry.fileSaves.done] : [])
   if (saves.length) {
     quitWaitingForFileSaves = true
@@ -101,12 +122,20 @@ export function quitAfterFileSaves(quit: () => void): void {
     })
     return
   }
-  if (!allowDiscardOnQuit()) {
-    forgetQuitQuestion()
-    return
+  const goOn = () => {
+    if (!allowDiscardOnQuit()) return forgetQuitQuestion()
+    quitState.agreed = true
+    quit()
   }
-  quitState.agreed = true
-  quit()
+  const pages = allPagesWithDrafts()
+  if (!pages) return goOn()
+  quitAskingPages = true
+  void pages.then(mayLeavePages).catch(() => true).then((yes) => {
+    quitAskingPages = false
+    if (quitState.agreed) return
+    if (yes) goOn()
+    else forgetQuitQuestion()
+  })
 }
 
 export function quitNow(): void {
@@ -139,7 +168,7 @@ function askHere(): void {
   if (!n) return quitNow()
   if (quitState.asked) return
   quitState.asked = true
-  const message = running.length
+  const message = running.length || !continuesAfterRestart(savedSettings())
     ? say(
       n === 1 ? '1 session is working or running a command. Quit anyway? It stops now.' : `${n} sessions are working or running a command. Quit anyway? They stop now.`,
       `${n} 件のセッションで、作業かコマンドが動いています。それでも終了しますか？いったん止まります。`,
@@ -300,6 +329,9 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // Begun while something else was waited for: the app was agreed to quit, and its windows are still there.
     const saves = quitState.sessionEnds ? null : savingFiles()
     if (saves) return waitFor(saves)
+    // Nothing half downloaded is left behind.
+    const downloads = quitState.sessionEnds ? null : stopFarDownloads()
+    if (downloads) return waitFor(downloads)
     // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
     keepMailForNextStart()
     // No bot is woken as the app goes: what is kept for them waits for the next start.
@@ -307,6 +339,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     stopPullRequestWatches()
     // A bot looking around stops, and what it would suggest is dropped.
     stopLookArounds()
+    closeSideChats()
     stopMemoryTidies()
     // A write of the state still on its way finishes first, so the one made as the app quits is
     // the last (an earlier one put in place after it would undo what came since). What is not
@@ -350,6 +383,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // Windows shutting down is not held up for them.
     if (!quitState.farHostsStopped && !hostState.farHostsStay) {
       quitState.farHostsStopped = true
+      stopReconnecting()
       return waitFor(stopMachineHostsAndWait(quitState.sessionEnds ? 0 : FAR_HOST_END_WAIT_MS))
     }
     // The session host ends first: an update installed on quitting must not find the app's
@@ -425,8 +459,8 @@ function tellSessionsRunOn(): void {
   if (existsSync(told)) return
   const title = 'Oyakata'
   const body = say(
-    'The sessions keep running after the window closes. To stop them, open Oyakata, then ⋯ → File → Quit completely.',
-    'ウィンドウを閉じても、セッションは動き続けます。止めるときは Oyakata を開き、⋯ → ファイル → 完全に終了',
+    'The sessions keep running after the window closes. To stop them, open Oyakata, then ☰ → File → Quit completely.',
+    'ウィンドウを閉じても、セッションは動き続けます。止めるときは Oyakata を開き、☰ → ファイル → 完全に終了',
   )
   // A check is shown nothing: it sees the note that it was said.
   if (!hiddenWindow && Notification.isSupported()) new Notification({ title, body }).show()

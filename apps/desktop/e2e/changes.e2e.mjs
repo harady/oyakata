@@ -245,6 +245,8 @@ try {
   // feature.ts +3 (committed), README.md +1 −1 and notes.md +2 (not committed).
   check('in lines added and removed over both groups, with how many files', (await chip.textContent()).replace(/\s+/g, ' ').trim() === `${linked ? 4 : 3} files +6 −1`, await chip.textContent())
   check('and how many files, for the pointer and a screen reader', (await chip.getAttribute('aria-label')) === `${linked ? 4 : 3} files changed: 6 lines added, 1 removed`, await chip.getAttribute('aria-label'))
+  const lefts = await frame.evaluate((side) => ['.changes-branch', '.changes-total', '.changes-publish-actions', '.changes-review'].map((name) => Math.round(side.querySelector(`.changes-view > ${name}`).getBoundingClientRect().left - side.querySelector('.changes-view').getBoundingClientRect().left)))
+  check('the branch, the total and the buttons start where the rows below them do, off the edge of the panel', lefts.every((x) => x === lefts[3]) && lefts[3] > 0, lefts.join())
   // Made wide, the panel takes up to half the window and at most 1000 pixels; as the window narrows, so does
   // it, and the middle keeps at least 380 pixels (MIDDLE_MIN), with nothing past the window's edge.
   const columns = () => page.evaluate(() => {

@@ -21,6 +21,7 @@ import {
   recordCwd,
   type CodexCounterState,
   type UsageCountedVendor,
+  type UsageReadProgress,
   type UsageRequest,
   type UsageTokens,
 } from '@oyakata/core'
@@ -44,6 +45,9 @@ export interface UsageRecordFile {
 /** Tokens as kept: input, 5-minute and 1-hour cache writes, cache reads, output, web searches, requests. */
 export type KeptTokens = [number, number, number, number, number, number, number]
 
+/** Start of the hour, or of the day once older, in milliseconds → model → tokens. */
+export type UsedByTime = Record<string, Record<string, KeptTokens>>
+
 /** What one record holds, as far as it was read. */
 export interface UsageRecordRead {
   vendor: UsageVendor
@@ -60,16 +64,18 @@ export interface UsageRecordRead {
   lastStep?: number
   /** When it was last used, in milliseconds since the epoch. */
   lastAt?: number
-  /** Start of the hour, or of the day once older, in milliseconds → model → tokens. */
-  used: Record<string, Record<string, KeptTokens>>
+  used: UsedByTime
+  /** Claude Code: what it was copied with from other conversations, by their IDs. Not in `used`. */
+  copied?: Record<string, UsedByTime>
 }
 
 export interface UsageReadCache {
-  version: 1
+  /** 1 counted the replies a copied conversation starts with again. */
+  version: 2
   records: Record<string, UsageRecordRead>
 }
 
-export const emptyUsageCache = (): UsageReadCache => ({ version: 1, records: {} })
+export const emptyUsageCache = (): UsageReadCache => ({ version: 2, records: {} })
 
 /** How long what was counted is kept: longer than the longest time shown, and than Claude Code keeps its records (30 days by default). */
 export const USAGE_KEEP_MS = 90 * 24 * 3_600_000
@@ -149,6 +155,27 @@ export function usageRecordChanged(file: UsageRecordFile, read: UsageRecordRead 
   return !read || read.size !== file.size || read.mtimeMs !== file.mtimeMs
 }
 
+/** One pass over the records that are to be read, newest first. */
+export interface UsagePass {
+  listedAt: number
+  /** When each was last written to. */
+  changedAt: number[]
+  /** When each was read, of those read so far. */
+  readAt: number[]
+}
+
+/**
+ * How far a pass has got for the time from `from` on. A record not written to since then holds nothing
+ * of it, and those come last: the time is counted before they are read. No pass: not even listed yet.
+ */
+export function usageProgress(pass: UsagePass | null, from: number): UsageReadProgress {
+  if (!pass) return { done: 0, total: 0, reading: true, readAt: 0 }
+  const older = pass.changedAt.findIndex((at) => at < from)
+  const total = older === -1 ? pass.changedAt.length : older
+  const done = Math.min(pass.readAt.length, total)
+  return { done, total, reading: done < total, readAt: done < total ? 0 : (pass.readAt[total - 1] ?? pass.listedAt) }
+}
+
 /** The start of the hour `at` is in, or of its day (here) once older than USAGE_HOURS_MS. */
 export function usageBucket(at: number, now: number): number {
   if (now - at < USAGE_HOURS_MS) return at - (at % HOUR_MS)
@@ -160,10 +187,11 @@ export function usageBucket(at: number, now: number): number {
 const keep = (t: UsageTokens): KeptTokens => [t.input, t.cacheWrite5m, t.cacheWrite1h, t.cacheRead, t.output, t.webSearches, t.calls]
 export const keptTokens = (k: KeptTokens): UsageTokens => ({ input: k[0], cacheWrite5m: k[1], cacheWrite1h: k[2], cacheRead: k[3], output: k[4], webSearches: k[5], calls: k[6] })
 
-function noteRequest(read: UsageRecordRead, request: UsageRequest, now: number): void {
+function noteRequest(read: UsageRecordRead, request: UsageRequest & { session?: string }, now: number): void {
   const at = Date.parse(request.at)
   if (!Number.isFinite(at) || now - at > USAGE_KEEP_MS) return
-  const bucket = (read.used[usageBucket(at, now)] ??= {})
+  const used = request.session && request.session !== read.session ? ((read.copied ??= {})[request.session] ??= {}) : read.used
+  const bucket = (used[usageBucket(at, now)] ??= {})
   const was = bucket[request.model]
   bucket[request.model] = keep(addTokens(was ? keptTokens(was) : noTokens(), request.tokens))
   if (!read.lastAt || at > read.lastAt) read.lastAt = at
@@ -191,7 +219,7 @@ export async function readUsageRecord(file: UsageRecordFile, before: UsageRecord
   const fresh = !before || (!file.packed && file.size < before.offset)
   const read: UsageRecordRead = fresh
     ? { vendor: file.vendor, session: file.session, offset: 0, size: 0, mtimeMs: 0, used: {} }
-    : { ...before, used: structuredClone(before.used) }
+    : structuredClone(before)
   const claude = file.vendor === 'claude' ? new ClaudeRecordCounter(read.recent) : null
   const codex = file.vendor === 'codex' ? new CodexRecordCounter(read.codex) : null
   const antigravity = file.vendor === 'antigravity' ? new AntigravityRecordCounter(read.lastStep) : null
@@ -221,7 +249,9 @@ export async function readUsageRecord(file: UsageRecordFile, before: UsageRecord
       for (let end = all.indexOf(10); end !== -1; end = all.indexOf(10, from)) {
         const line = all.toString('utf8', from, end)
         read.cwd ??= recordCwd(line)
-        const request = (claude ?? codex ?? antigravity!).line(line)
+        const request: ReturnType<ClaudeRecordCounter['line']> = (claude ?? codex ?? antigravity!).line(line)
+        // A copy starts with lines of the folder the first conversation was in, on another machine even: its own is where it went on.
+        if (request && read.copied && !Object.keys(read.used).length && (request.session ?? read.session) === read.session) read.cwd = recordCwd(line) ?? read.cwd
         if (request) noteRequest(read, request, now)
         read.offset += end + 1 - from
         from = end + 1
@@ -245,23 +275,70 @@ export async function readUsageRecord(file: UsageRecordFile, before: UsageRecord
   return read
 }
 
+function tidied(before: UsedByTime, now: number): UsedByTime {
+  const used: UsedByTime = {}
+  for (const [start, models] of Object.entries(before)) {
+    const at = Number(start)
+    if (now - at > USAGE_KEEP_MS) continue
+    const bucket = (used[usageBucket(at, now)] ??= {})
+    for (const [model, k] of Object.entries(models)) {
+      const was = bucket[model]
+      bucket[model] = was ? keep(addTokens(keptTokens(was), keptTokens(k))) : k
+    }
+  }
+  return used
+}
+
 /** Puts hours older than USAGE_HOURS_MS into their days, and leaves out what is older than USAGE_KEEP_MS and records with nothing left. */
 export function tidyUsageCache(cache: UsageReadCache, now: number): UsageReadCache {
   for (const [key, read] of Object.entries(cache.records)) {
-    const used: UsageRecordRead['used'] = {}
-    for (const [start, models] of Object.entries(read.used)) {
-      const at = Number(start)
-      if (now - at > USAGE_KEEP_MS) continue
-      const bucket = (used[usageBucket(at, now)] ??= {})
-      for (const [model, k] of Object.entries(models)) {
-        const was = bucket[model]
-        bucket[model] = was ? keep(addTokens(keptTokens(was), keptTokens(k))) : k
-      }
-    }
-    read.used = used
-    if (!Object.keys(used).length && now - read.mtimeMs > USAGE_KEEP_MS) delete cache.records[key]
+    read.used = tidied(read.used, now)
+    const copied = Object.entries(read.copied ?? {}).map(([from, used]) => [from, tidied(used, now)] as const).filter(([, used]) => Object.keys(used).length)
+    if (copied.length) read.copied = Object.fromEntries(copied)
+    else delete read.copied
+    if (!copied.length && !Object.keys(read.used).length && now - read.mtimeMs > USAGE_KEEP_MS) delete cache.records[key]
   }
   return cache
+}
+
+/** What one conversation used, by time: its record and its subagents' as one. */
+export type ConversationUse = Pick<UsageRecordRead, 'vendor' | 'session' | 'cwd' | 'lastAt' | 'used' | 'copied'>
+
+function addUsed(to: UsedByTime, more: UsedByTime): void {
+  for (const [start, models] of Object.entries(more)) {
+    const bucket = (to[start] ??= {})
+    for (const [model, k] of Object.entries(models)) bucket[model] = bucket[model] ? keep(addTokens(keptTokens(bucket[model]), keptTokens(k))) : k
+  }
+}
+
+/** What each conversation used, of all that is kept from `from` on. */
+export function usageByConversation(cache: UsageReadCache, from = 0): ConversationUse[] {
+  const all = new Map<string, ConversationUse>()
+  const since = (used: UsedByTime): UsedByTime => (from ? Object.fromEntries(Object.entries(used).filter(([start]) => Number(start) >= from)) : used)
+  for (const read of Object.values(cache.records)) {
+    const key = `${read.vendor}:${read.session}`
+    let c = all.get(key)
+    if (!c) all.set(key, (c = { vendor: read.vendor, session: read.session, used: {} }))
+    c.cwd ??= read.cwd
+    if (read.lastAt && (!c.lastAt || read.lastAt > c.lastAt)) c.lastAt = read.lastAt
+    addUsed(c.used, since(read.used))
+    for (const [of, used] of Object.entries(read.copied ?? {})) addUsed(((c.copied ??= {})[of] ??= {}), since(used))
+  }
+  return [...all.values()]
+}
+
+const VENDORS: readonly unknown[] = ['claude', 'codex', 'antigravity'] satisfies UsageVendor[]
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const isUsed = (v: unknown): v is UsedByTime =>
+  isRecord(v) && Object.values(v).every((models) => isRecord(models) && Object.values(models).every((k) => Array.isArray(k) && k.length === 7 && k.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0)))
+
+/** What another machine said its conversations used: of what it is given, only what has that form. */
+export function conversationsUsed(said: unknown): ConversationUse[] {
+  return (Array.isArray(said) ? (said as unknown[]) : []).flatMap((c) => {
+    if (!isRecord(c) || !VENDORS.includes(c.vendor) || typeof c.session !== 'string' || !isUsed(c.used)) return []
+    const copied = isRecord(c.copied) && Object.values(c.copied).every(isUsed) ? (c.copied as Record<string, UsedByTime>) : undefined
+    return [{ vendor: c.vendor as UsageVendor, session: c.session, used: c.used, ...(typeof c.cwd === 'string' ? { cwd: c.cwd } : {}), ...(typeof c.lastAt === 'number' ? { lastAt: c.lastAt } : {}), ...(copied ? { copied } : {}) }]
+  })
 }
 
 /** What one conversation used in a time. */
@@ -269,6 +346,8 @@ export interface SessionUsage {
   vendor: UsageVendor
   /** The conversation's ID with its agent. */
   session: string
+  /** The machine it is on, by its name (see machineName); unset for this computer. */
+  machine?: string
   cwd?: string
   lastAt?: number
   /** Model (and how it was priced) → tokens. */
@@ -278,19 +357,29 @@ export interface SessionUsage {
 /**
  * What each conversation used from `from` on: each hour or day that starts then or later. Older than
  * two days, only whole days are known, so a time longer than that is to start at the start of a day.
+ * What a conversation was copied with counts for the one it came from; for the copy only when that
+ * one was never read (deleted before, say).
+ * `elsewhere`: what other machines counted, by their names. The same conversation on two of them (one
+ * machine under two names, or folders they share) counts once, where it was used last.
  */
-export function usageBySession(cache: UsageReadCache, from: number): SessionUsage[] {
-  const sessions = new Map<string, SessionUsage>()
-  for (const read of Object.values(cache.records)) {
-    for (const [start, models] of Object.entries(read.used)) {
-      if (Number(start) < from) continue
-      const key = `${read.vendor}:${read.session}`
-      let s = sessions.get(key)
-      if (!s) sessions.set(key, (s = { vendor: read.vendor, session: read.session, models: {} }))
-      s.cwd ??= read.cwd
-      if (read.lastAt && (!s.lastAt || read.lastAt > s.lastAt)) s.lastAt = read.lastAt
-      for (const [model, k] of Object.entries(models)) s.models[model] = addTokens(s.models[model] ?? noTokens(), keptTokens(k))
+export function usageBySession(cache: UsageReadCache, from: number, elsewhere: Record<string, readonly ConversationUse[]> = {}): SessionUsage[] {
+  const all = new Map<string, ConversationUse & { machine?: string }>()
+  for (const c of usageByConversation(cache)) all.set(`${c.vendor}:${c.session}`, c)
+  for (const [machine, conversations] of Object.entries(elsewhere)) {
+    for (const c of conversations) {
+      const known = all.get(`${c.vendor}:${c.session}`)
+      if (!known || (c.lastAt ?? 0) > (known.lastAt ?? 0)) all.set(`${c.vendor}:${c.session}`, { ...c, machine })
     }
   }
-  return [...sessions.values()]
+  const sessions: SessionUsage[] = []
+  for (const c of all.values()) {
+    const models: SessionUsage['models'] = {}
+    const copied = Object.entries(c.copied ?? {}).flatMap(([of, used]) => (all.has(`claude:${of}`) ? [] : Object.entries(used)))
+    for (const [start, used] of [...Object.entries(c.used), ...copied]) {
+      if (Number(start) < from) continue
+      for (const [model, k] of Object.entries(used)) models[model] = addTokens(models[model] ?? noTokens(), keptTokens(k))
+    }
+    if (Object.keys(models).length) sessions.push({ vendor: c.vendor, session: c.session, ...(c.machine === undefined ? {} : { machine: c.machine }), cwd: c.cwd, lastAt: c.lastAt, models })
+  }
+  return sessions
 }

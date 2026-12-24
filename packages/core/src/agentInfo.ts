@@ -16,8 +16,15 @@ export interface ContextUsage {
   used: number
   /** The size of the context window, in tokens. */
   size: number
-  /** `used` as a share of `size`, 0 to 100. */
+  /** How full it is as the agent says, 0 to 100: of `limit` where there is one, else of `size`. */
   percent: number
+  /**
+   * The size Claude Code compacts within, in tokens, when that is not `size` or is not known to be:
+   * its own shares are of this. What is shown is too (see `contextShown`).
+   */
+  limit?: number
+  /** `limit` was worked out from the share the agent reports, not told. */
+  limitAbout?: true
   /**
    * Counted just after a compaction: the conversation that is left, without what the agent sends
    * along with it (instructions, tools), which its next reply counts too.
@@ -38,6 +45,11 @@ export interface AgentInfo {
   /** What the running Codex server accepted, apart from the selection for a future turn. */
   codexActivePermission?: string
   codexNextPermission?: string | null
+  /**
+   * A running Codex chat: the model, effort and speed tier its turns run with now, and what of them
+   * the next turn takes, chosen while it ran (null: nothing waits for it).
+   */
+  codexTurnOptions?: { now: CodexTurnOptions; next: CodexTurnOptions | null }
   fast?: boolean
   context?: ContextUsage
   /** What the agent calls its conversation (an ACP agent names it as it goes). */
@@ -60,6 +72,44 @@ function usage(used: number | undefined, size: number | undefined, percent?: num
   return { used, size, percent: Math.max(0, Math.min(100, Math.round(share))) }
 }
 
+/**
+ * The size a whole-number share is of, in tokens, as Claude Code's status line does not name it: the
+ * share is of the size it compacts within, or of the full window when it does not compact on its own.
+ * It fits a range of sizes: the full window when that is in it, else the roundest number there.
+ * Undefined while the share is too low to tell (at 5% the range is a tenth either way, at 25% a fiftieth).
+ */
+function sizeOfShare(used: number, size: number, share: number): { tokens: number; about?: true } | undefined {
+  if (share < 5) return undefined
+  const least = (used / (share + 0.5)) * 100
+  const most = (used / (share - 0.5)) * 100
+  if (most >= size) return { tokens: size }
+  for (const step of [100_000, 50_000, 10_000, 1000]) {
+    const tokens = Math.round((used / share) * 100 / step) * step
+    if (tokens >= least && tokens <= most) return { tokens, about: true }
+  }
+  return undefined
+}
+
+/**
+ * A reading with the size known from the session's earlier one, where it does not tell its own: just
+ * after a compaction, or while the share is low.
+ */
+export function withKnownLimit(context: ContextUsage, before: ContextUsage | undefined): ContextUsage {
+  if (context.limit || !before?.limit || before.size !== context.size) return context
+  const { limit, limitAbout } = before
+  // The share it reports is of another size (another model, or a changed setting).
+  if (!context.compacted && Math.abs((context.used / limit) * 100 - context.percent) > 1) return context
+  return { ...context, percent: Math.min(100, Math.round((context.used / limit) * 100)), limit, ...(limitAbout ? { limitAbout } : {}) }
+}
+
+/** What to show of how full the context is: one size, and the share of that size. */
+export function contextShown({ used, size, percent, limit, limitAbout }: ContextUsage): { used: number; size: number; percent: number; about?: true } {
+  // The agent's own share, where the size was worked out from it: the two are never a point apart.
+  if (limit && limitAbout) return { used, size: limit, percent, about: true }
+  const of = limit ?? size
+  return { used, size: of, percent: Math.min(100, Math.round((used / of) * 100)) }
+}
+
 /** Reads Claude Code's status line input. Null when it is not one. */
 export function parseClaudeStatusLineInfo(payload: unknown): AgentInfo | null {
   const p = obj(payload)
@@ -76,8 +126,15 @@ export function parseClaudeStatusLineInfo(payload: unknown): AgentInfo | null {
   if (window && current) {
     // As Claude Code counts it: what was sent in, cached or not (the reply is not in it yet).
     const used = (num(current.input_tokens) ?? 0) + (num(current.cache_creation_input_tokens) ?? 0) + (num(current.cache_read_input_tokens) ?? 0)
-    const context = usage(used, num(window.context_window_size), num(window.used_percentage))
-    if (context) info.context = window.compacted === true ? { ...context, compacted: true } : context
+    const size = num(window.context_window_size)
+    const share = num(window.used_percentage)
+    const context = usage(used, size, share)
+    if (context && size) {
+      // Told in a chat without a terminal (see claudeStreamStatusLine); a status line has the share only.
+      const told = num(window.auto_compact_window)
+      const limit = told ? { tokens: told, about: undefined } : share === undefined ? undefined : sizeOfShare(used, size, share)
+      info.context = { ...context, ...(limit ? { limit: limit.tokens } : {}), ...(limit?.about ? { limitAbout: true } : {}), ...(window.compacted === true ? { compacted: true } : {}) }
+    }
   }
   return Object.keys(info).length ? info : null
 }
@@ -247,4 +304,12 @@ export function followAgentChange(launch: LaunchOptions | undefined, before: Age
     changed = true
   }
   return changed ? next : null
+}
+
+/** What a Codex turn runs with (see AgentInfo.codexTurnOptions); unset parts are Codex's own. */
+export interface CodexTurnOptions {
+  model?: string
+  effort?: string
+  /** An empty one: standard speed. */
+  speed?: string
 }

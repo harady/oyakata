@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -40,7 +40,7 @@ writeFileSync(
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_one' } }],
     activeWorkbenchId: 'wb',
     // A variable of its own, and one of the app's that it may not replace.
-    settings: { commands: { copilot: `node "${fake}"`, muse: 'oyakata-muse-standin', aider: 'oyakata-aider-standin' }, agentEnv: { copilot: 'GREETING=hello-from-settings\nOYAKATA_HOOK_URL=nope' } },
+    settings: { commands: { copilot: `node "${fake}"`, muse: 'oyakata-muse-standin', aider: 'oyakata-aider-standin', gemini: 'oyakata-gemini-standin' }, agentEnv: { copilot: 'GREETING=hello-from-settings\nOYAKATA_HOOK_URL=nope' } },
   }),
 )
 
@@ -176,6 +176,23 @@ try {
   check('it is listed with its command and found', (await row('Mine').locator('.setting-control input').inputValue()) === '' && (await row('Mine').getByText('Found').waitFor({ timeout: 20000 }).then(() => true, () => false)))
   await row('Mine').getByRole('button', { name: 'Remove' }).click()
   check('and removed again', (await row('Mine').count()) === 0)
+  await page.keyboard.press('Escape')
+  await modal.waitFor({ state: 'detached' })
+
+  // One installed with npm, where there is no Node.js: said instead of a button that could only fail.
+  const withNpm = (process.env.PATH ?? '').split(delimiter).filter((dir) => ['npm', 'npm.cmd', 'npm.exe'].some((name) => existsSync(join(dir, name))))
+  await app.evaluate((_electron, [drop, separator]) => { process.env.PATH = process.env.PATH.split(separator).filter((dir) => !drop.includes(dir)).join(separator) }, [withNpm, delimiter])
+  await page.getByRole('button', { name: 'New session', exact: true }).first().click()
+  const gemini = others.locator('li', { hasText: 'Gemini CLI' })
+  if (!(await gemini.isVisible())) await others.locator('summary').click()
+  await gemini.getByRole('button').click()
+  check('an agent installed with npm says it needs Node.js where there is none', await next.getByText('Installing it needs Node.js.').waitFor({ timeout: 20000 }).then(() => true, () => false)
+    && (await next.getByRole('link', { name: 'Get Node.js' }).getAttribute('href')) === 'https://nodejs.org/en/download' && (await next.getByRole('button', { name: 'Install' }).count()) === 0, await next.innerText())
+  await shot('agents-1c-needs-node.png')
+  writeFileSync(join(bin, 'npm.cmd'), '@echo off\r\n')
+  writeFileSync(join(bin, 'npm'), '#!/bin/sh\n', { mode: 0o755 })
+  await next.getByRole('button', { name: 'Check again' }).click()
+  check('and has Install once Node.js is there', await next.getByRole('button', { name: 'Install' }).waitFor({ timeout: 20000 }).then(() => true, () => false), await next.innerText())
 } finally {
   await app.close().catch(() => {})
 }

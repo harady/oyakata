@@ -222,6 +222,16 @@ export const PERMISSION_LEVELS: Readonly<Record<string, number>> = {
 export const VENDOR_DEFAULT_PERMISSION: Partial<Record<VendorId, string>> = { claude: 'manual', grok: 'default', codex: 'workspace-write', antigravity: 'auto' }
 
 /**
+ * The mode in which an agent asks the person before each edit and command, for a message someone else
+ * wrote; for an agent with none, the one that lets it do the least. Undefined when it has no modes here.
+ */
+export function askingPermission(vendor: VendorId): string | undefined {
+  const modes = permissionChoices(vendor)
+  const level = (p: PermissionChoice) => PERMISSION_LEVELS[p.id] ?? 4
+  return (modes.find((p) => level(p) === 1) ?? [...modes].sort((a, b) => level(a) - level(b))[0])?.id
+}
+
+/**
  * Whether a permission mode (undefined: the agent's own default) lets the session do no more
  * than the one a person chose for it (`chosenPermission`; none chosen is the agent's default).
  * A mode not known is taken as more.
@@ -394,7 +404,8 @@ export function signInCheckArgs(vendor: VendorId): string[] | null {
     case 'codex':
       return ['login', 'status']
     case 'grok':
-      // Grok has no status command; `models` starts with "You are logged in with ...".
+      // Grok has no status command; `models` starts with "You are logged in with ...", or with
+      // "You are not authenticated." when signed out (Grok Build 1.0.116), with a network or without.
       return ['models']
     case 'antigravity':
       // Antigravity has none either; `agy models` lists the models only when signed in (and
@@ -419,6 +430,7 @@ export function parseSignIn(vendor: VendorId, output: string): SignInState {
     }
     return 'unknown'
   }
+  if (vendor === 'grok' && /^you are not authenticated\.?\s*$/im.test(output)) return 'signed-out'
   if (vendor === 'codex' || vendor === 'grok') {
     if (/not (logged|signed) in|(log|sign) ?in first|please (log|sign) ?in/i.test(output)) return 'signed-out'
     if (/(logged|signed) in (using|with|as)/i.test(output)) return 'signed-in'

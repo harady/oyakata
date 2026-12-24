@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { mkdtempSync } from 'node:fs'
 import { readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -47,8 +47,15 @@ export function askAgentOnce(agent: DraftAgent, prompt: string, cwd: string): Pr
   const command = vendorCommand(savedSettings(), agent)
   if (!command || !canStart(command)) return Promise.resolve({ ok: false, error: `${name} was not found.` })
   if (running) return Promise.resolve({ ok: false, error: 'A draft is already being written.' })
+  // The answer is about the person's changes: it is written in a folder only they can open.
+  let folder = ''
+  try {
+    if (agent !== 'claude') folder = mkdtempSync(join(tmpdir(), 'oyakata-draft-'))
+  } catch {
+    return Promise.resolve({ ok: false, error: `${name} could not write a draft.` })
+  }
+  const answerFile = join(folder, 'answer.txt')
   running = true
-  const answerFile = join(tmpdir(), `oyakata-draft-${randomBytes(8).toString('hex')}.txt`)
   return new Promise<DraftRun>((resolve) => {
     let out = ''
     let err = ''
@@ -71,6 +78,6 @@ export function askAgentOnce(agent: DraftAgent, prompt: string, cwd: string): Pr
     })
   }).finally(() => {
     running = false
-    void rm(answerFile, { force: true })
+    if (folder) void rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => {})
   })
 }

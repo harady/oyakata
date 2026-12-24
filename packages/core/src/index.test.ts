@@ -323,5 +323,9 @@ test('recent folders: most recently used first, each once, drafts left out', () 
   const both = [s('j', 'ssh://dev-box/work/app', 2), s('k', '/work/app', 1)]
   assert.deepEqual(recentFolders(both), ['ssh://dev-box/work/app', '/work/app'])
   assert.deepEqual(recentFoldersHere(both), ['/work/app'])
+  // A terminal that Install or Sign in opened was not started in a folder a person picked; one they start there is.
+  const home = s('l', '/home/me', 9, { setup: true as const })
+  assert.deepEqual(recentFolders([home, s('m', '/w/web', 1)]), ['/w/web'])
+  assert.deepEqual(recentFolders([home, s('n', '/home/me', 2)]), ['/home/me'])
   assert.equal(titleFromMessage('x'.repeat(80)).length, 60)
 })

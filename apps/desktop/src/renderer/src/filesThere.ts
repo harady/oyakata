@@ -24,6 +24,9 @@ function note(sessionId: string, state: Going | null): void {
 /** Another message goes: nothing more is said of the files that did not. */
 export const forgetRefused = (sessionId: string): void => note(sessionId, null)
 
+/** A folder of the message is not there any more: said for why it did not go. */
+export const noteGone = (sessionId: string, name: string): void => note(sessionId, { ok: false, problem: 'gone', name, machine: '' })
+
 /** Sends files to the machine a session runs on; gives them with their paths there, or null when one could not go. */
 export async function sendThere(sessionId: string, machine: string, attachments: readonly ChatAttachment[], chat: boolean): Promise<ChatAttachment[] | null> {
   note(sessionId, { sending: machine })

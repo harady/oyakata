@@ -37,7 +37,7 @@ export type SessionStatus =
  * box, so calling it "running" made it look stuck. An agent that only went
  * quiet is shown as done.
  */
-export const STATUS_LABEL: Record<SessionStatus, string> = {
+export const STATUS_LABEL: Record<ShownStatus, string> = {
   'not-started': 'Not started',
   running: 'Idle',
   working: 'Working',
@@ -46,10 +46,27 @@ export const STATUS_LABEL: Record<SessionStatus, string> = {
   background: 'Working in background',
   quiet: 'Done',
   exited: 'Exited',
+  limit: 'Limit reached',
+  failed: 'Failed',
 }
 
 /** Short labels for tight places such as pane headers. */
-export const STATUS_SHORT_LABEL: Record<SessionStatus, string> = { ...STATUS_LABEL, background: 'In background' }
+export const STATUS_SHORT_LABEL: Record<ShownStatus, string> = { ...STATUS_LABEL, background: 'In background' }
+
+/**
+ * What is to be said of a turn that is over beside that it is: its agent's usage limit stopped it,
+ * it failed, or all that goes on is something the agent watches (a monitor), which may never end.
+ * The session is `waiting` all the same, so it is the person's turn and they are told, as of any.
+ */
+export type TurnEnd = 'limit' | 'failed' | 'watching'
+
+/** A status as the lists show it. */
+export type ShownStatus = SessionStatus | 'limit' | 'failed'
+
+export function shownStatus(status: SessionStatus, end?: TurnEnd): ShownStatus {
+  if (status !== 'waiting' || !end) return status
+  return end === 'watching' ? 'background' : end
+}
 
 /** Events that move a session between statuses. */
 export type StatusEvent =
@@ -91,6 +108,12 @@ export interface AgentHookEvent {
   trigger?: 'manual' | 'auto'
   /** Claude Code `StopFailure` events name why the turn failed, such as `authentication_failed`. */
   error?: string
+  /** With `StopFailure`: what stopped it is surely the plan's usage limit, not a passing one. */
+  usageLimit?: true
+  /** With `usageLimit`: when it resets (ms), when that is known. */
+  limitResetsAt?: number
+  /** Claude Code's `Stop` lists the work that goes on in the background; missing when it does not say. */
+  background?: BackgroundTask[]
   /** Claude Code's hooks name the permission mode the session is in (`default`, `acceptEdits`, `plan`…). */
   permissionMode?: string
   /** Claude Code's `SubagentStart` and `SubagentStop` name the subagent and its kind. */
@@ -101,6 +124,16 @@ export interface AgentHookEvent {
   /** A `UserPromptSubmit` whose prompt is a person's own words (see isPersonsPrompt). */
   byPerson?: true
 }
+
+/** Work that goes on in the background after a turn. */
+export interface BackgroundTask {
+  id: string
+  /** It only watches for something, and may go on for as long as the session does. */
+  watch?: true
+}
+
+/** Read from what the agent does, not told by a hook: it asked its model or began to write, so a turn goes on. */
+export const TURN_GOES_ON = 'TurnGoesOn'
 
 /** Pure transition function. Unknown events leave the status unchanged. */
 export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStatus {
@@ -131,6 +164,9 @@ export function nextStatus(prev: SessionStatus, event: StatusEvent): SessionStat
     case 'PostToolUseFailure':
     case 'SubagentStart':
       return 'working'
+    // A subagent may wait for the person meanwhile.
+    case TURN_GOES_ON:
+      return prev === 'needs-approval' ? prev : 'working'
     // Asked for with /compact, the agent is busy till it is done. One that begins by itself is
     // not a turn: while the agent waits at its input box it ends with no Stop to follow, so the
     // status stays as it was (a turn that goes on is working already).
@@ -198,19 +234,37 @@ export function needsAttention(status: SessionStatus): boolean {
 export interface AttentionSummary {
   needsApproval: number
   waiting: number
+  /** Of those waiting, the worst that a last turn ended with; none when all are simply done. */
+  worst?: 'failed' | 'limit'
+}
+
+/** The two together. */
+export function addAttention(a: AttentionSummary, b: AttentionSummary): AttentionSummary {
+  const worst = a.worst === 'failed' || b.worst === 'failed' ? 'failed' : (a.worst ?? b.worst)
+  return { needsApproval: a.needsApproval + b.needsApproval, waiting: a.waiting + b.waiting, ...(worst ? { worst } : {}) }
+}
+
+/** Counts the sessions that need the user. */
+export function attentionOf(
+  sessionIds: readonly string[],
+  statusOf: (sessionId: string) => SessionStatus,
+  endOf: (sessionId: string) => TurnEnd | undefined = () => undefined,
+): AttentionSummary {
+  return sessionIds.reduce<AttentionSummary>((sum, id) => {
+    const status = statusOf(id)
+    if (status === 'needs-approval') return addAttention(sum, { needsApproval: 1, waiting: 0 })
+    if (status !== 'waiting' && status !== 'quiet') return sum
+    const shown = shownStatus(status, endOf(id))
+    return addAttention(sum, { needsApproval: 0, waiting: 1, ...(shown === 'failed' || shown === 'limit' ? { worst: shown } : {}) })
+  }, { needsApproval: 0, waiting: 0 })
 }
 
 /** Counts the sessions shown in a workbench that need the user. */
 export function workbenchAttention(
   workbench: Workbench,
   statusOf: (sessionId: string) => SessionStatus,
+  endOf?: (sessionId: string) => TurnEnd | undefined,
 ): AttentionSummary {
-  const summary: AttentionSummary = { needsApproval: 0, waiting: 0 }
-  for (const id of sessionsInLayout(workbench.layout)) {
-    const s = statusOf(id)
-    if (s === 'needs-approval') summary.needsApproval++
-    else if (s === 'waiting' || s === 'quiet') summary.waiting++
-  }
-  return summary
+  return attentionOf(sessionsInLayout(workbench.layout), statusOf, endOf)
 }
 

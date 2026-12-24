@@ -1,8 +1,9 @@
-import { Children, cloneElement, isValidElement, useSyncExternalStore, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { Children, cloneElement, isValidElement, useSyncExternalStore, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { editor } from 'monaco-editor/editor/editor.api'
-import Markdown from 'react-markdown'
+import Markdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
-import { splitFrontMatter } from '@oyakata/core'
+import { splitFrontMatter, type DocumentBlock } from '@oyakata/core'
+import { DocumentWithNotes, NOTED, NotedCode, readBlocks, wordsInRange, type DocumentNotes } from './documentNotes'
 import { NotebookPreview } from './notebookPreview'
 import { DocumentFind } from './documentFind'
 import { TablePreview } from './tablePreview'
@@ -35,7 +36,7 @@ function Quote({ children }: { children?: ReactNode }) {
   const blocks = Children.toArray(children)
   const index = blocks.findIndex(isValidElement)
   const paragraph = blocks[index]
-  if (!isValidElement<{ children?: ReactNode }>(paragraph) || paragraph.type !== 'p') return <blockquote>{children}</blockquote>
+  if (!isValidElement<{ children?: ReactNode }>(paragraph) || paragraph.type !== NOTED.p) return <blockquote>{children}</blockquote>
   const parts = Children.toArray(paragraph.props.children)
   const first = parts[0]
   const marker = typeof first === 'string' ? /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\n|$)/.exec(first) : null
@@ -47,10 +48,11 @@ function Quote({ children }: { children?: ReactNode }) {
   return <aside className="md-callout" data-kind={kind.toLowerCase()} aria-label={title}><strong>{title}</strong>{blocks}</aside>
 }
 
-/** A document can contain raw HTML. Render Markdown as React elements and open links only on a click. */
-function DocumentMarkdown({ text, path }: { text: string; path: string }) {
+/** How the parts of the document at `path` are drawn. */
+function drawnParts(path: string): Components {
   const directory = path.replace(/[\\/][^\\/]+$/, '')
-  return <div className="md"><Markdown remarkPlugins={[remarkGfm]} components={{
+  return {
+    ...NOTED,
     blockquote: Quote,
     a: ({ href, children }) => {
       if (!href) return <>{children}</>
@@ -62,13 +64,30 @@ function DocumentMarkdown({ text, path }: { text: string; path: string }) {
       }}>{children}</a>
     },
     // A ```mermaid block is drawn as the diagram; its text stays when it cannot be drawn.
-    pre: ({ children }) => {
+    pre: ({ node, children }) => {
       const code = isValidElement<{ className?: string; children?: unknown }>(children) ? children : null
       const source = typeof code?.props.children === 'string' ? code.props.children.replace(/\n$/, '') : ''
-      return /language-mermaid\b/.test(code?.props.className ?? '') && source ? <Diagram code={source} fallback={<pre>{children}</pre>} /> : <pre>{children}</pre>
+      return <NotedCode node={node}>{/language-mermaid\b/.test(code?.props.className ?? '') && source ? <Diagram code={source} fallback={<pre>{children}</pre>} /> : <pre>{children}</pre>}</NotedCode>
     },
     img: ({ alt, src }) => typeof src === 'string' ? <DocumentImage key={src} path={path} src={src} alt={alt ?? ''} /> : null,
-  }}>{text}</Markdown></div>
+  }
+}
+
+/**
+ * A document can contain raw HTML. Render Markdown as React elements and open links only on a
+ * click. It is drawn once for a text, with the blocks notes can be left on read as it is.
+ */
+function useDocumentMarkdown(text: string | null, path: string): { drawn: ReactNode; blocks: readonly DocumentBlock[] } {
+  const components = useMemo(() => drawnParts(path), [path])
+  return useMemo(() => {
+    const blocks: DocumentBlock[] = []
+    if (text === null) return { drawn: null, blocks }
+    const { front, body } = splitFrontMatter(text)
+    const linesBefore = front === null ? 0 : text.split('\n').length - body.split('\n').length
+    // Called, not mounted: it uses no hooks, and the blocks are there once it returns.
+    const drawn = Markdown({ children: body, components, remarkPlugins: [remarkGfm], rehypePlugins: [readBlocks(blocks, linesBefore)] })
+    return { drawn: <div className="md">{drawn}</div>, blocks }
+  }, [text, components])
 }
 
 /** Text selected within a rendered document, and where the offer to quote it goes (in the window). */
@@ -84,16 +103,16 @@ function useSelectionOffer(area: { current: HTMLElement | null }, enabled: boole
       const range = selection.getRangeAt(0)
       // A selection that starts in the document, and ends in it or only in blank space after it
       // (a triple click ends at the start of the next block), is quoted up to the document's end.
-      if (!el.contains(range.startContainer)) return setFound(null)
+      if (!el.contains(range.startContainer) || range.startContainer.parentElement?.closest('.diff-notes')) return setFound(null)
       const inside = range.cloneRange()
       const whole = document.createRange()
       whole.selectNodeContents(el)
       if (range.compareBoundaryPoints(Range.END_TO_END, whole) > 0) {
         inside.setEnd(whole.endContainer, whole.endOffset)
         // Past the document there may be only blank space; text of something else is not quoted.
-        if (selection.toString().replace(/\s+/g, '') !== inside.toString().replace(/\s+/g, '')) return setFound(null)
+        if (selection.toString().replace(/\s+/g, '') !== wordsInRange(inside).replace(/\s+/g, '')) return setFound(null)
       }
-      const text = inside.toString()
+      const text = wordsInRange(inside)
       if (!text.trim()) return setFound(null)
       const rects = Array.from(inside.getClientRects()).filter((r) => r.width > 0 || r.height > 0)
       const last = rects[rects.length - 1] ?? inside.getBoundingClientRect()
@@ -137,7 +156,7 @@ function editTableCell(model: editor.ITextModel, delimiter: string, row: number,
   return true
 }
 
-export default function DocumentPreview({ model, path, editable, showOutline, findRequest, onCloseFind, onQuote }: {
+export default function DocumentPreview({ model, path, editable, showOutline, findRequest, onCloseFind, onQuote, notes }: {
   model: editor.ITextModel
   path: string
   /** Whether a table's cells may be changed (the file is not one shown to read only). */
@@ -147,6 +166,8 @@ export default function DocumentPreview({ model, path, editable, showOutline, fi
   onCloseFind: () => void
   /** Quotes selected text in the chat; none where there is no chat to quote in. */
   onQuote?: (text: string) => void
+  /** Notes on the document for an agent; none for a file outside every session's folder. */
+  notes?: DocumentNotes
 }) {
   const subscribe = useCallback((changed: () => void) => {
     const listener = model.onDidChangeContent(changed)
@@ -165,9 +186,14 @@ export default function DocumentPreview({ model, path, editable, showOutline, fi
     const found = [...(body.current?.querySelectorAll('h1, h2, h3, h4, h5, h6') ?? [])].map((h) => ({ level: Number(h.tagName[1]), text: h.textContent ?? '' }))
     setHeadings((now) => (JSON.stringify(now) === JSON.stringify(found) ? now : found))
   }, [text])
+  const tooLarge = text.length > (notebook ? 4 * 1024 * 1024 : 256 * 1024)
+  const markdown = !tooLarge && !/\.(?:ipynb|mmd|mermaid|[ct]sv)$/i.test(path)
+  const { drawn, blocks } = useDocumentMarkdown(markdown ? text : null, path)
   let content
-  let outline = null
-  if (text.length > (notebook ? 4 * 1024 * 1024 : 256 * 1024)) {
+  let outline: ReactNode = null
+  /** Puts the page with its notes in what is `around` it, and the bar that sends them above that. */
+  let withNotes: ((around: (page: ReactNode) => ReactNode) => ReactNode) | null = null
+  if (tooLarge) {
     content = <p>{t('This document is too large to preview. Open the source to read it.')}</p>
   } else if (notebook) {
     content = <NotebookPreview text={text} />
@@ -180,17 +206,22 @@ export default function DocumentPreview({ model, path, editable, showOutline, fi
     content = <TablePreview text={text} delimiter={delimiter}
       onEditCell={editable ? (row, column, shown, value) => editTableCell(model, delimiter, row, column, shown, value) : undefined} />
   } else {
-    const { front, body: bodyText } = splitFrontMatter(text)
-    content = (
+    const { front } = splitFrontMatter(text)
+    const page = (gone: ReactNode, document: ReactNode) => (
       <div className="md-body" ref={body}>
+        {gone}
         {front?.trim() ? (
           <details className="front-matter" open>
             <summary>{t('Front matter')}</summary>
             <pre>{front}</pre>
           </details>
         ) : null}
-        <DocumentMarkdown text={bodyText} path={path} />
+        {document}
       </div>
+    )
+    content = page(null, drawn)
+    if (notes) withNotes = (around) => (
+      <DocumentWithNotes path={path} notes={notes} blocks={blocks} bar={(bar, gone, document) => <>{bar}{around(page(gone, document))}</>}>{drawn}</DocumentWithNotes>
     )
     if (showOutline && headings.length > 1) {
       const lowest = Math.min(...headings.map((h) => h.level))
@@ -205,6 +236,12 @@ export default function DocumentPreview({ model, path, editable, showOutline, fi
       )
     }
   }
+  const around = (page: ReactNode) => (
+    <article className={`file-preview ${outline ? 'with-outline' : ''}`} aria-label={t('Preview')} ref={article}>
+      {outline}
+      {page}
+    </article>
+  )
   return (
     <>
       {findRequest !== null && <DocumentFind body={body} viewport={article} request={findRequest} revision={text} onClose={onCloseFind} />}
@@ -218,10 +255,7 @@ export default function DocumentPreview({ model, path, editable, showOutline, fi
           {t('Add to chat')}
         </button>
       )}
-      <article className={`file-preview ${outline ? 'with-outline' : ''}`} aria-label={t('Preview')} ref={article}>
-        {outline}
-        {content}
-      </article>
+      {withNotes ? withNotes(around) : around(content)}
     </>
   )
 }

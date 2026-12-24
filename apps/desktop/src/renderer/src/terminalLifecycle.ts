@@ -44,10 +44,11 @@ import {
   accountEnv,
   type ChatAttachment,
 } from '@oyakata/core'
-import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX } from '../../shared/api'
+import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected, type SideExchange } from '../../shared/api'
 import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
+import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { heldOf, noteQueueState, releaseHeld } from './heldMessages'
@@ -55,13 +56,15 @@ import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
-import type { Drawing, Entry } from './terminalTypes'
-import { notStarted, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
-import { wasInterrupted, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
+import type { Drawing, Entry, GoOnCause } from './terminalTypes'
+import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
+import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
+import { waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
-import { sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
+import { dropGoOnWaiting, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
+import { noteRefused } from './ownNotices'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
@@ -97,7 +100,8 @@ function wireIpc(): void {
       if (drawnElsewhereHas(id)) setStatusElsewhere(id, 'exited')
       return
     }
-    const error = said === MACHINE_CONNECTION_LOST ? connectionLost(id) : said
+    const to = said === MACHINE_CONNECTION_LOST ? reconnectingTo(id) : undefined
+    const error = said === MACHINE_CONNECTION_LOST ? (to ? reconnectingWords(to) : connectionLost(id)) : said
     // Nothing feeds what it said of itself any more (its context count, its mode): the next process starts it over.
     forgetInfo(id)
     if (e.stream) {
@@ -108,13 +112,25 @@ function wireIpc(): void {
     if (e.drawing?.awaitingReplay) drawOutput(id, e, e.drawing, tail ?? '', true)
     if (e.drawing) {
       if (said === MACHINE_CONNECTION_LOST && !e.stream) e.drawing.term.write(`\r\n\x1b[33m${error}\x1b[0m`)
-      drawExit(e.drawing, code)
+      if (!to) drawExit(e.drawing, code)
     }
     setChildren(id, NO_CHILDREN)
   })
+  let heardReconnecting = false
+  window.addEventListener('online', () => window.oyakata.networkBack())
+  window.oyakata.onReconnecting((sessions) => {
+    heardReconnecting = true
+    for (const id of reconnectingIds()) if (!sessions[id] || sessions[id].left) notReconnected(id, sessions[id]?.left)
+    setReconnecting(sessions)
+  })
+  void window.oyakata.reconnecting().then((sessions) => {
+    if (!heardReconnecting) setReconnecting(sessions)
+  })
+  window.oyakata.onTakenUp((ids) => ids.forEach(drawTakenUp))
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
   // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
-  window.oyakata.onAgentStatus((id, status, source, awaitResult) => {
+  window.oyakata.onAgentStatus((id, status, source, awaitResult, end, resetsAt) => {
+    noteTurnEnd(id, end, resetsAt)
     if (awaitResult) noteQueueState(id, 'pending')
     const e = entries.get(id)
     if (!e) return setStatusElsewhere(id, status)
@@ -126,6 +142,7 @@ function wireIpc(): void {
   window.oyakata.onStreamEvent((id, event) => {
     if (event.kind === 'turn-end') queueTurnEnded(id, event.isError && !event.interrupted)
     noteUsageLimit(id, event)
+    if (event.kind === 'option-refused') noteRefused(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
     const session = news ? sessionsSource().find((s) => s.id === id) : undefined
@@ -177,7 +194,10 @@ function wireIpc(): void {
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
   window.oyakata.onOwnedTerminals((ids) => setOwnedTerminals(ids))
   void window.oyakata.agentStatuses().then((list) => {
-    for (const [id, status] of list) setStatusElsewhere(id, status)
+    for (const [id, status, end, resetsAt] of list) {
+      noteTurnEnd(id, end, resetsAt)
+      setStatusElsewhere(id, status)
+    }
   })
   // Several windows may draw a terminal, each at its own size: the window coming to the front
   // sets the size of those it shows (one at its size already is left as it is).
@@ -270,10 +290,47 @@ async function restoreHistory(id: string, d: Drawing): Promise<void> {
 }
 
 /** What a session of another machine says when the connection to it went: it may run on there, and Restart connects again. */
-function connectionLost(sessionId: string): string {
+function connectionLost(sessionId: string, why = notReconnectedWhy(sessionId)): string {
   const cwd = sessionsSource().find((s) => s.id === sessionId)?.cwd
   const machine = (cwd && parsePlace(cwd)?.machine?.name) || '?'
-  return t('The connection to {machine} was lost. Restart connects again.', { machine })
+  return connectionLostWords(machine, why)
+}
+
+/** Drops the words of a cut, and draws a session's terminal from what it printed: it runs here again (see the main process's machineBack.ts). */
+function drawTakenUp(id: string): void {
+  const e = entries.get(id)
+  const session = sessionsSource().find((s) => s.id === id)
+  if (!e || !session) return
+  e.exit = e.exitError = undefined
+  e.starting = false
+  const d = e.drawing
+  if (!d) return
+  d.term.reset()
+  screenChanged(id)
+  setStatus(id, 'not-started')
+  void start(session, e, d)
+}
+
+/** The connection of a session was not made again, or it had ended there: as any that ended, its Restart is offered. */
+function notReconnected(id: string, why?: NotReconnected): void {
+  const e = entries.get(id)
+  if (e?.status !== 'exited' || e.starting) return
+  const words = connectionLost(id, why)
+  if (e.stream) e.exitError = words
+  else e.drawing?.term.write(`\r\n\x1b[33m${words}\x1b[0m\r\n`)
+}
+
+/**
+ * Restart, or a message, for a session being reconnected: its machine is tried at once, and the
+ * session taken up. Only one that does not run there any more is started again.
+ */
+async function reconnectFirst(session: Session, e: Entry): Promise<void> {
+  if (e.starting) return
+  e.starting = true
+  const got = await window.oyakata.reconnectNow(session.id).catch(() => 'away' as const)
+  if (got === 'back') return
+  e.starting = false
+  if (got === 'ended' && entries.get(session.id) === e) restart(session)
 }
 
 /** Sessions whose next start replaces the session host of their machine, the person having agreed. */
@@ -297,6 +354,8 @@ const askToReplaceHost = hostReplaceAsk(
 )
 
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
+  // A New session page is not a session yet: its folder is not where it will run, nor its view chosen.
+  if (session.draft) return
   e.starting = true
   e.stream = runsChatOnly(session)
   e.released = undefined
@@ -333,6 +392,13 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
+      // It was waiting to be asked to go on as the app went away again (an update, say): it waits on.
+      const waits = await window.oyakata.waitsToGoOn(session.id).catch(() => null)
+      if (waits && !messageComes(session.id) && asksToGoOn(session.id)) {
+        const cut = waits === 'background' ? 'app-background' : 'app'
+        if (e.stream) goOnInTurn(session, e, cut)
+        else goOnWhenReady(session, cut)
+      }
       return
     }
   }
@@ -361,11 +427,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   // Its turn was cut short when the app went away (or the session host was restarted): ask it to go
   // on once it is ready, and its turn has come (see goOnNow). Set up before it starts, so its first
   // output counts towards being ready.
-  const cut = plan.resumed && !startedToSend.has(session.id) ? await wasInterrupted(session.id) : null
-  if (cut) {
-    goOnSince.set(session.id, Date.now())
-    sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id))
-  }
+  const cut = plan.resumed && !messageComes(session.id) ? await wasInterrupted(session.id) : null
+  if (cut && !messageComes(session.id)) goOnWhenReady(session, cut)
   const task = commandShells.get(session.id)
   commandShells.delete(session.id)
   const preview = task && 'preview' in task ? task : undefined
@@ -427,13 +490,13 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   }
 }
 
-export function askCodexSideQuestion(session: Session, id: string, question: string) {
+export function askCodexSideQuestion(session: Session, id: string, question: string, before: SideExchange[]) {
   const model = infoOf(session.id)?.model ?? session.launch?.model
-  if (usesAcp(session)) return window.oyakata.acpSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', question })
-  if (session.vendor === 'claude') return window.oyakata.claudeSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', ...(model ? { model } : {}), question })
+  if (usesAcp(session)) return window.oyakata.acpSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', question, before })
+  if (session.vendor === 'claude') return window.oyakata.claudeSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', ...(model ? { model } : {}), question, before })
   return window.oyakata.codexSideQuestion({
     id, sessionId: session.id, threadId: session.vendorSessionId ?? '',
-    model: infoOf(session.id)?.model ?? session.launch?.model ?? '', question,
+    model: infoOf(session.id)?.model ?? session.launch?.model ?? '', question, before,
   })
 }
 
@@ -456,11 +519,47 @@ async function withoutUnsaidConversation(session: Session, command: string): Pro
 }
 
 /**
+ * Hears whether a session to be told only of its work in the background gets to work before that
+ * (someone wrote to it, or its agent looked into it by itself): then it is not told any more.
+ */
+function untilAtWork(session: Session, cut: GoOnCause, then: () => void): void {
+  if (cut !== 'app-background' && cut !== 'host-background') return
+  const stop = onStatus((id, status) => {
+    if (id !== session.id || (status !== 'working' && status !== 'exited')) return
+    stop()
+    if (status === 'working') then()
+  })
+}
+
+/** Asks a session in a terminal to go on once its agent is ready and its turn to be asked has come. */
+function goOnWhenReady(session: Session, cut: GoOnCause): void {
+  goOnSince.set(session.id, Date.now())
+  sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
+  untilAtWork(session, cut, () => dropGoOnWaiting(session.id))
+}
+
+/** Asks a chat to go on once its turn to be asked has come, while it runs. */
+function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
+  goOnSince.set(session.id, Date.now())
+  let atWork = false
+  untilAtWork(session, cut, () => (atWork = true))
+  const timer = setInterval(() => {
+    const now = entries.get(session.id)
+    if (now === e && now.status !== 'exited' && !atWork) {
+      const turn = goOnNow(session.id, () => clearInterval(timer))
+      if (!turn) return
+      if (turn === true) sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
+    }
+    clearInterval(timer)
+  }, GO_ON_LOOK_MS)
+}
+
+/**
  * Starts a chat-only session: Claude Code in its stream mode, its conversation continued or given
  * an ID now; or Codex through its app-server, its conversation continued or one it names.
  */
 async function startStream(session: Session, e: Entry): Promise<void> {
-  const toSend = startedToSend.has(session.id)
+  const toSend = messageComes(session.id)
   const kept = await withoutUnsaidConversation(session, vendorStart(settingsSource(), session).command)
   if (entries.get(session.id) !== e) return
   // Codex and agents over ACP name their conversation; it is continued once they have.
@@ -496,17 +595,9 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     // Its turn was cut short when the app went away (or the session host was restarted): asked to go
     // on when its turn has come, as a terminal's is.
     const cut = plan.resumed && !toSend ? await wasInterrupted(session.id) : null
-    if (cut) {
+    if (cut && !messageComes(session.id)) {
       e.goingOn = cut
-      goOnSince.set(session.id, Date.now())
-      const timer = setInterval(() => {
-        const now = entries.get(session.id)
-        if (now === e && now.status !== 'exited') {
-          if (!goOnNow(session.id)) return
-          sendMessage(session.id, goOnWords(cut), session.vendor, [], 'restart')
-        }
-        clearInterval(timer)
-      }, GO_ON_LOOK_MS)
+      goOnInTurn(session, e, cut)
     }
     return
   }
@@ -549,7 +640,9 @@ function restoreDrawing(id: string, e: Entry, d: Drawing): void {
   e.released = undefined
   if (e.exit) {
     drawOutput(id, e, d, e.exit.tail, true)
-    drawExit(d, e.exit.code)
+    const to = reconnectingTo(id)
+    if (to) d.term.write(`\r\n\x1b[33m${reconnectingWords(to)}\x1b[0m\r\n`)
+    else drawExit(d, e.exit.code)
   } else {
     d.awaitingReplay = true
   }
@@ -570,7 +663,7 @@ export function attach(session: Session, container: HTMLElement): void {
   if (parked.delete(session.id)) scheduleRelease()
   restoreDrawing(session.id, e, d)
   safeFit(d)
-  if (e.status === 'not-started' && !e.starting && !held.has(session.id)) void start(session, e, d)
+  if (e.status === 'not-started' && !e.starting && !held.has(session.id) && !reconnectingTo(session.id)) void start(session, e, d)
 }
 
 export function canOpenTerminalWindow(id: string): boolean {
@@ -694,7 +787,7 @@ export function startHidden(session: Session): void {
   const d = openHiddenDrawing(session, e)
   restoreDrawing(session.id, e, d)
   if (held.has(session.id)) heldStarts.set(session.id, session)
-  else if (e.status === 'not-started' && !e.starting) void start(session, e, d)
+  else if (e.status === 'not-started' && !e.starting && !reconnectingTo(session.id)) void start(session, e, d)
 }
 
 export function openHiddenDrawing(session: Session, e: Entry): Drawing {
@@ -706,6 +799,8 @@ export function openHiddenDrawing(session: Session, e: Entry): Drawing {
 
 /** Sessions being started for a message of the person's: that is what comes next, not a word to go on with a turn cut short. */
 const startedToSend = new Set<string>()
+/** Whether a message is on its way to a session being started or taken up: that is what it goes on with. */
+const messageComes = (id: string): boolean => startedToSend.has(id) || firstMessages.has(id) || waitingFirstMessage(id) !== null
 
 /** Sends a phone's message once the agent it was started for is ready; one that does not go in time is not sent later, and the phone is told. */
 export function sendForPhone(sessionId: string, text: string, files: { vendor: string; attachments: readonly ChatAttachment[]; source: 'phone' | 'bot' }, onDone?: (sent: boolean) => void, stillWanted?: () => boolean): void {
@@ -720,7 +815,7 @@ export function sendForPhone(sessionId: string, text: string, files: { vendor: s
 export function startToSend(session: Session, text: string, attachments: readonly ChatAttachment[], source: 'phone' | 'bot', onSent?: (sent: boolean) => void, stillWanted?: () => boolean): void {
   startedToSend.add(session.id)
   const e = ensure(session)
-  if (e.status === 'exited' && !e.starting) restart(session)
+  if ((e.status === 'exited' || reconnectingTo(session.id)) && !e.starting) restart(session)
   else startHidden(session)
   sendForPhone(session.id, text, { vendor: session.vendor, attachments, source }, (sent) => {
     startedToSend.delete(session.id)
@@ -759,14 +854,14 @@ let inTurnRunning = false
  * started, their conversations continued: the tabs of the panes when the app opens, so a tab behind
  * another runs as the one in front does. One the session host runs still is left running there:
  * its status comes from the main process, and its terminal is made when it is shown (taken up
- * then). One started meanwhile (shown, say) is passed over. The agents wait for their turns
+ * then), but for one still to be asked to go on. One started meanwhile (shown, say) is passed over. The agents wait for their turns
  * (see startTurnFor); the shells, which start quickly, go ahead of them.
  */
 export function startInTurn(sessions: readonly Session[]): void {
   // Each window comes here as it opens: with no session shown in it, it still hears how they all are.
   wireIpc()
   void (async () => {
-    const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).catch(() => false)))
+    const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).then(async (left) => left && !(await window.oyakata.waitsToGoOn(s.id))).catch(() => false)))
     const next = sessions.filter((_, i) => !runs[i])
     inTurn.unshift(...next.filter((s) => s.vendor === 'shell'))
     inTurn.push(...next.filter((s) => s.vendor !== 'shell'))
@@ -774,7 +869,7 @@ export function startInTurn(sessions: readonly Session[]): void {
     inTurnRunning = true
     for (let s = inTurn.shift(); s; s = inTurn.shift()) {
       const e = ensure(s)
-      if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
+      if (e.status !== 'not-started' || e.starting || held.has(s.id) || reconnectingTo(s.id)) continue
       // An agent waits for its turn (see startTurn in the main process); a shell starts quickly.
       if (s.vendor !== 'shell' && !(await startTurnFor(s.id, e))) continue
       if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
@@ -789,10 +884,10 @@ export function startInTurn(sessions: readonly Session[]): void {
  * Starts again the sessions whose terminals ended with the session host as it was restarted (see
  * onHostRestarted), those this window looked after, their conversations continued: one shown at
  * once, as when the app opens, the others in turn (see startInTurn). `working`: those cut off in the
- * middle of a turn, asked to go on. One started again meanwhile (its Restart pressed) is left as it is.
+ * middle of a turn, asked to go on; `background`: those told that what they left in the background stopped. One started again meanwhile (its Restart pressed) is left as it is.
  */
-export function startAgainAfterHostRestart(ids: readonly string[], working: readonly string[]): void {
-  noteInterrupted(working)
+export function startAgainAfterHostRestart(ids: readonly string[], working: readonly string[], background: readonly string[]): void {
+  noteInterrupted(working, background)
   const later: Session[] = []
   for (const id of ids) {
     const session = sessionsSource().find((s) => s.id === id)
@@ -848,12 +943,21 @@ export function onSetupDone(listener: (shellId: string) => void): () => void {
 /** Sessions asked to start unseen while held. One made just now may not be listed yet when it is let go. */
 const heldStarts = new Map<string, Session>()
 
-function release(sessionId: string): void {
+/**
+ * Lets a held session start. The moment its worktree is made it can still be listed as before: as its
+ * New session page, or in the folder it is moved from. It starts where it was asked to, or waits
+ * until it is listed as started: never in the project's own folder in place of its worktree.
+ */
+function release(sessionId: string, until = Date.now() + 10_000): void {
+  const listed = sessionsSource().find((s) => s.id === sessionId)
   const asked = heldStarts.get(sessionId)
+  const session = asked && listed?.cwd !== asked.cwd ? asked : listed?.draft ? undefined : listed
+  if (!session && held.has(sessionId) && Date.now() < until) {
+    setTimeout(() => release(sessionId, until), 20)
+    return
+  }
   heldStarts.delete(sessionId)
-  if (!held.delete(sessionId)) return
-  const session = sessionsSource().find((s) => s.id === sessionId) ?? asked
-  if (session && !session.archived) startHidden(session)
+  if (held.delete(sessionId) && session && !session.archived) startHidden(session)
 }
 
 /**
@@ -874,7 +978,7 @@ export function runSetup(sessionId: string, shellId: string, launch: SetupShell,
   }, 50)
 }
 
-function setupEnded(shellId: string, code: number): void {
+function setupEnded(shellId: string, code: number | null): void {
   const sessionId = setupShells.has(shellId) ? setupSessionOf(shellId) : undefined
   if (!sessionId) return
   if (code !== 0) return noteSetup(sessionId, { ...setupRunOf(sessionId)!, state: 'failed' })
@@ -1009,6 +1113,7 @@ export function restart(session: Session, options: { fresh?: boolean } = {}): vo
   restartsAfterTurn.delete(session.id)
   forgetResumeAgain(session.id)
   const e = ensure(session)
+  if (!options.fresh && reconnectingTo(session.id)) return void reconnectFirst(session, e)
   const d = openHiddenDrawing(session, e)
   window.oyakata.kill(session.id, !options.fresh)
   d.term.reset()
@@ -1062,6 +1167,7 @@ const turnEndLooks = new Map<string, ReturnType<typeof setTimeout>>()
 /**
  * Continues a terminal session's conversation as a chat with no terminal (Claude Code's stream
  * mode): its agent is stopped and waited for first, so only one process writes the conversation.
+ * One held for its new worktree's setup starts once that is done.
  */
 export async function continueInChat(session: Session): Promise<void> {
   const e = ensure(session)
@@ -1069,6 +1175,12 @@ export async function continueInChat(session: Session): Promise<void> {
   const d = openHiddenDrawing(session, e)
   d.term.reset()
   screenChanged(session.id)
+  if (held.has(session.id)) {
+    e.exit = undefined
+    setStatus(session.id, 'not-started')
+    heldStarts.set(session.id, session)
+    return
+  }
   await start(session, e, d)
 }
 

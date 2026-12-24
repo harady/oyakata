@@ -14,6 +14,10 @@ test('a prompt is a person’s unless the app typed it for an agent, or the agen
   assert.equal(isPersonsPrompt('Oyakata が再起動したため、作業が途中で止まりました。止まったところから続けてください。'), false)
   assert.equal(isPersonsPrompt('Oyakata のセッションホストを再起動したため、作業が途中で止まりました。止まったところから続けてください。'), false)
   assert.equal(isPersonsPrompt('親方が再起動したため、作業が途中で止まりました。止まったところから続けてください。'), false)
+  assert.equal(isPersonsPrompt('Oyakata restarted, so the work you had left running in the background stopped, and will not report back.'), false)
+  assert.equal(isPersonsPrompt("Oyakata's session host was restarted, so the work you had left running in the background stopped, and will not report back."), false)
+  assert.equal(isPersonsPrompt('Oyakata が再起動したため、バックグラウンドで動いていた作業も止まりました。'), false)
+  assert.equal(isPersonsPrompt('Oyakata のセッションホストを再起動したため、バックグラウンドで動いていた作業も止まりました。'), false)
   assert.equal(isPersonsPrompt('Oyakata restarted while I was typing. Why?'), true)
   // Sent from a shell session: a person typed it there.
   assert.equal(isPersonsPrompt(sessionMailText({ title: 'Terminal', vendor: 'shell' }, 'Please rebase.')), true)

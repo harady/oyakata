@@ -54,6 +54,8 @@ export const app: Readonly<Record<string, string>> = {
   'Filter and sort': '絞り込み・並べ替え',
   'Workbench first': 'ワークベンチ優先',
   'As arranged': '並べた順',
+  'Collapse all projects': 'プロジェクトをすべて折りたたむ',
+  'Expand all projects': 'プロジェクトをすべて展開',
   'Clear status filter ({status})': '状態の絞り込みを解除（{status}）',
   'Reset to default': 'デフォルトにリセット',
   'Show as': '表示のしかた',

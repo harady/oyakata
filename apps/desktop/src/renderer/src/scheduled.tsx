@@ -29,12 +29,12 @@ import { trustFolderHere } from './terminalPool'
 import { LaunchOptionFields, useAgentCheck } from './agents'
 import { dateLocale, t } from './i18n'
 import { runDetail } from './ownWords'
+import { DAY_NAMES, pad, scheduleWords } from './scheduleWords'
 import { PlusIcon } from './badges'
 import { useBots } from './bots'
 
 type Kind = Schedule['kind']
 const KINDS: Kind[] = ['hourly', 'daily', 'weekdays', 'weekly', 'cron', 'manual']
-const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 /** The agents a task can run: those known well (other CLIs and a plain shell are left out). */
 const AGENTS = VENDORS.filter((v) => !v.extra)
 const RUNS_PER_PAGE = 10
@@ -43,25 +43,6 @@ type LastRunFilter = 'all' | 'started' | 'failed' | 'skipped' | 'never'
 type TaskOrder = 'added' | 'name' | 'last-run'
 const EMPTY_TASKS: { tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> } = { tasks: [], runs: {} }
 
-const pad = (n: number) => String(n).padStart(2, '0')
-
-/** A schedule in words, as the list and the page say it. */
-export function scheduleWords(s: Schedule): string {
-  switch (s.kind) {
-    case 'hourly':
-      return t('Every hour at :{minute}', { minute: pad(s.minute) })
-    case 'daily':
-      return t('Every day at {time}', { time: `${s.hour}:${pad(s.minute)}` })
-    case 'weekdays':
-      return t('Weekdays at {time}', { time: `${s.hour}:${pad(s.minute)}` })
-    case 'weekly':
-      return t('{days} at {time}', { days: s.days.map((d) => t(DAY_NAMES[d]!)).join(', '), time: `${s.hour}:${pad(s.minute)}` })
-    case 'cron':
-      return t('Custom ({expression})', { expression: s.expression })
-    case 'manual':
-      return t('Manual')
-  }
-}
 
 /** When it runs next, in words; or that it does not. */
 function nextWords(task: ScheduledTask): string {
@@ -76,6 +57,8 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   'skipped-running': 'Skipped: the previous run was still going',
   'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
   'skipped-check': 'Skipped by its check before the run',
+  'skipped-limit': 'Skipped: usage limit reached',
+  'skipped-canceled': 'Skipped: canceled while it waited to be sent',
   completed: 'Completed',
   failed: 'Failed',
 }

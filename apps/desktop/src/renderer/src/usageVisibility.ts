@@ -2,7 +2,8 @@ import { useSyncExternalStore } from 'react'
 import { vendorsWith } from '@oyakata/core'
 import { loadItem, saveItem } from './storage'
 
-export const USAGE_VENDORS = vendorsWith('usage')
+/** Those known well, and GitHub Copilot, whose CLI says its use of the month (see main's copilotUsage.ts). */
+export const USAGE_VENDORS = [...vendorsWith('usage'), 'copilot'] as const
 type UsageVendor = (typeof USAGE_VENDORS)[number]
 const visibilityKey = (vendor: UsageVendor) => `oyakata.usageHidden.${vendor}`
 

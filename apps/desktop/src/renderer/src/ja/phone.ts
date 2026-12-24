@@ -60,8 +60,8 @@ export const phone: Readonly<Record<string, string>> = {
   'Tailscale is not installed. Install it on this computer and on the phone, signed in with the same account.':
     'Tailscale がインストールされていません。このコンピューターとスマートフォンにインストールして、同じアカウントでサインインしてください。',
   'Tailscale is not running on this computer. Start it and sign in.': 'このコンピューターで Tailscale が動いていません。起動してサインインしてください。',
-  'Turn on HTTPS certificates in Tailscale’s admin console (DNS, HTTPS Certificates): the phone’s browser needs HTTPS. This computer’s name then appears in public certificate logs.':
-    'Tailscale の管理画面で HTTPS の証明書を有効にしてください（DNS → HTTPS Certificates）。スマートフォンのブラウザーには HTTPS が要ります。有効にすると、このコンピューターの名前が証明書の公開記録に載ります。',
+  'The phone’s browser needs HTTPS. Once it is on, this computer’s name in Tailscale appears in public certificate logs and cannot be taken out again. If your real name or the like is in it, change it first, under Machines in Tailscale’s admin console. Then turn on HTTPS certificates there (DNS, HTTPS Certificates).':
+    'スマートフォンのブラウザーには HTTPS が要ります。有効にすると、このコンピューターの Tailscale での名前が証明書の公開記録に載り、後から消せません。本名などが入っていれば、先に Tailscale の管理画面の Machines で変えてください。そのあと、DNS → HTTPS Certificates で HTTPS の証明書を有効にしてください。',
   'Served in your tailnet at': 'tailnet 内で公開中：',
   'Stop serving': '公開を停止',
   'Serve over Tailscale': 'Tailscale で公開',
@@ -138,6 +138,11 @@ export const phone: Readonly<Record<string, string>> = {
   '{n} more changed lines are not shown.': 'ほかに変更が {n} 行あります（表示していません）。',
   'This file has no such changes any more.': 'このファイルの変更は、もうありません。',
   'The folder could not be read from the computer.': 'コンピューターからフォルダーを読み込めませんでした。',
+  'This session runs on {machine}. Its changes, files and pull request are not shown here. See them on the computer.': 'このセッションは {machine} で動いています。変更・ファイル・PR は、ここでは見られません。コンピューターで確認してください。',
+  'Changes on {machine}': '{machine} の変更',
+  'Files on {machine}': '{machine} のファイル',
+  'To commit, or to see the pull request, use the computer.': 'コミットと PR の確認は、コンピューターで行ってください。',
+  'What a session on another machine changed is committed on the computer.': '接続先の変更は、コンピューターの Oyakata でコミットしてください。',
   'This folder could not be opened.': 'このフォルダーは開けませんでした。もう一度お試しください。',
   'This folder is empty.': 'このフォルダーは空です。',
   'The file could not be read from the computer.': 'コンピューターからファイルを読み込めませんでした。',

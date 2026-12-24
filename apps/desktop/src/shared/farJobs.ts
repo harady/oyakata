@@ -97,6 +97,14 @@ export interface FarChatJob {
   homes: Record<string, string>
 }
 
+/** `usage`: the first line it is given. Each line after it is a request for the usage worker, and each answer a message of its (see src/main/usageBreakdown.ts). */
+export interface FarUsageJob {
+  /** Those of FAR_CHAT_HOMES that are set for the person. */
+  homes: Record<string, string>
+  /** The app's: its days are counted. */
+  timeZone: string
+}
+
 /** `run`: the first line it is given: a program and what it is given, run in a folder there with the person's environment. */
 export interface FarRunJob {
   words: string[]

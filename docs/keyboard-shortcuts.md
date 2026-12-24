@@ -1,6 +1,6 @@
 # Keyboard shortcuts
 
-The app's shortcuts, as the app lists them. The same list drives the key handling and the sheet you open with **Ctrl+/** (the **Keyboard shortcuts** command), so the two never disagree.
+Oyakata's keyboard shortcuts, as the app lists them. The same list drives the key handling and the sheet you open with **Ctrl+/** (the **Keyboard shortcuts** command), so the two never disagree.
 
 ## How the keys work
 

@@ -26,7 +26,6 @@ function downloadStatus(row: BrowserDownload): string {
 
 export function BrowserDownloads(props: { guestId: number }) {
   const [rows, setRows] = useState<BrowserDownload[]>([])
-  const [failed, setFailed] = useState<string | null>(null)
   const { guestId } = props
   useEffect(() => {
     let current = true
@@ -44,9 +43,15 @@ export function BrowserDownloads(props: { guestId: number }) {
       off()
     }
   }, [guestId])
+  return <DownloadRows rows={rows} act={(id, action) => window.oyakata.actOnBrowserDownload(guestId, id, action)} />
+}
+
+/** The downloads of a page of the browser, or of files on other machines (see farDownloads.tsx). `why`: why one stopped, when that is known. */
+export function DownloadRows<Row extends BrowserDownload>({ rows, act: ask, why }: { rows: readonly Row[]; act: (id: string, action: BrowserDownloadAction) => Promise<boolean>; why?: (row: Row) => string | null }) {
+  const [failed, setFailed] = useState<string | null>(null)
   const act = async (id: string, action: BrowserDownloadAction) => {
     setFailed(null)
-    if (!await window.oyakata.actOnBrowserDownload(guestId, id, action).catch(() => false)) setFailed(id)
+    if (!await ask(id, action).catch(() => false)) setFailed(id)
   }
 
   if (!rows.length) return null
@@ -63,6 +68,7 @@ export function BrowserDownloads(props: { guestId: number }) {
             {row.status === 'progressing' && (
               <progress aria-label={t('Download progress for {file}', { file: row.name })} max={row.total > 0 ? row.total : undefined} value={row.total > 0 ? row.received : undefined} />
             )}
+            {why?.(row) && <div className="web-download-error" role="status">{why(row)}</div>}
             {failed === row.id && <div className="web-download-error" role="status">{t('The download action could not be completed.')}</div>}
           </div>
           <div className="web-download-actions">

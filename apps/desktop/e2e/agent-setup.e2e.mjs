@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { chmodSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -44,7 +44,22 @@ const standIn = (name, body) => {
   writeFileSync(file, body)
   return file
 }
-const codexSignedOut = `node "${standIn('codex-signed-out', `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }\n`)}"`
+// Signing in to it fails until `letIn` is there, and writes `signedIn` then.
+const letIn = join(root, 'let-in')
+const signedIn = join(root, 'signed-in')
+const newerCodex = join(root, 'newer-codex')
+const codexSignedOut = `${windows ? `"${process.execPath}"` : 'node'} "${standIn('codex-signed-out', `
+import { existsSync, writeFileSync } from 'node:fs'
+const line = process.argv.slice(2).join(' ')
+if (line === '--version') console.log('codex-cli ' + (existsSync(${JSON.stringify(newerCodex)}) ? '0.126.0' : '0.125.0'))
+if (line === 'login status') { const ok = existsSync(${JSON.stringify(signedIn)}); console.log(ok ? 'Logged in using ChatGPT' : 'Not logged in'); process.exit(ok ? 0 : 1) }
+if (line === 'login') {
+  const ok = existsSync(${JSON.stringify(letIn)})
+  if (ok) writeFileSync(${JSON.stringify(signedIn)}, '')
+  console.log(ok ? 'Successfully signed in' : 'Sign-in failed: no answer')
+  process.exit(ok ? 0 : 1)
+}
+`)}"`
 const brokenHelper = `node "${standIn('helper-missing', "console.log('helper: command not found')")}"`
 const installedVersion = join(root, 'installed-version')
 const ranUpdate = join(root, 'ran-update')
@@ -77,7 +92,7 @@ writeFileSync(
   }),
 )
 
-const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TEST_AGY_RELEASE: '1.2.10' }
+const env = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TEST_AGY_RELEASE: '1.2.10', OYAKATA_TEST_CODEX_RELEASE: '0.180.0' }
 if (windows) {
   // Reproduce a Windows installation with PowerShell last on PATH.
   const key = Object.keys(env).find(name => name.toLowerCase() === 'path')
@@ -89,6 +104,8 @@ try {
   const page = await app.firstWindow({ timeout: 20_000 })
   await page.waitForSelector('.pane .xterm')
   await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const bots = page.locator('.side-section.bots')
+  check('before any agent was started, the Bots group is only its way in', await bots.locator('.bots-new').isVisible() && !(await bots.innerText()).includes('Hide this group'))
   const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
   const next = page.locator('.new-page .agent-next')
   // The terminal in front, its wrapped lines joined.
@@ -105,12 +122,15 @@ try {
   check('a terminal tab opens with the installer typed', await until(async () => (await screen()).endsWith(installLine)), (await screen()).slice(-300))
   await sleep(2000)
   check('and it is not run: Enter is left to the person', (await screen()).endsWith(installLine), (await screen()).slice(-300))
+  const line = page.locator('.setup-next:visible')
+  check('a line above it says to press Enter, and where to go next', (await line.locator('span').innerText()) === 'Press Enter to install Claude Code. When it is done, go back to New session.')
   check('the tab says what it is for', (await page.locator('.pane [role="tab"]', { hasText: 'Install Claude' }).count()) === 1)
 
   install()
   // Age the setup request past the ten-second limit before returning to the page.
   await advancePageTime(page, 10_000)
-  await backToPage()
+  await line.getByRole('button', { name: 'Back to New session' }).click()
+  check('its button goes back to the page', await until(() => page.locator('.new-page').isVisible()))
   const signInButton = next.getByRole('button', { name: 'Sign in', exact: true })
   check('back on the page, it is asked again: installed, it now needs signing in', await until(async () => (await signInButton.count()) === 1), await next.innerText().catch(() => ''))
 
@@ -119,13 +139,63 @@ try {
   await next.getByRole('button', { name: 'Check again' }).waitFor()
   check('a missing helper in the sign-in output cannot block an installed CLI',
     await start.isEnabled() && (await next.innerText()).includes('Could not check'))
+  // Grok's own words with no account.
+  standIn('helper-missing', "console.log('You are not authenticated.\\n\\nDefault model: default\\n\\nAvailable models:\\n  * default (default)')")
+  await next.getByRole('button', { name: 'Check again' }).click()
+  check('a Grok Build that says it is signed out has a Sign in button, and can still be started',
+    await until(async () => (await signInButton.count()) === 1) && (await next.innerText()).includes('in a terminal to sign in') && await start.isEnabled(), await next.innerText().catch(() => ''))
   await agents.getByRole('radio', { name: /Codex/ }).click()
   check('an agent signed out has a Sign in button', await until(async () => (await signInButton.count()) === 1))
   await signInButton.click()
-  const signInLine = `${codexSignedOut} login`
+  // A quoted program is only a text to PowerShell without its `&`.
+  const signInLine = `${windows ? '& ' : ''}${codexSignedOut} login`
   check('a terminal tab opens with the sign-in typed', await until(async () => (await screen()).endsWith(signInLine)), (await screen()).slice(-300))
   await sleep(2000)
+  check('the line is about signing in there', (await line.locator('span').innerText()).startsWith('Press Enter to sign in to Codex.'))
   check('and it is not run either', (await screen()).endsWith(signInLine), (await screen()).slice(-300))
+
+  // The person presses Enter; a sign-in that failed leaves its terminal in the list, to be read.
+  const rows = page.locator('.session', { hasText: 'Sign in to Codex' })
+  const run = async (said) => {
+    await page.locator('.pane .xterm-helper-textarea:visible').first().press('Enter')
+    check(`run by the person, it says: ${said}`, await until(async () => (await screen()).includes(said)), (await screen()).slice(-300))
+    await sleep(1500)
+    await advancePageTime(page, 10_000)
+    await line.getByRole('button', { name: 'Back to New session' }).click()
+  }
+  await run('Sign-in failed: no answer')
+  check('the page asks again, and Sign in is still offered', await until(async () => (await signInButton.count()) === 1))
+  await sleep(2000)
+  check('the terminal whose sign-in failed stays in the list', (await rows.count()) > 0, String(await rows.count()))
+  writeFileSync(letIn, '')
+  await signInButton.click()
+  check('a second terminal has it typed again', await until(async () => (await screen()).endsWith(signInLine)), (await screen()).slice(-300))
+  await run('Successfully signed in')
+  check('signed in, the Sign in button is gone', await until(async () => (await signInButton.count()) === 0))
+  check('and its terminals have left the list', await until(async () => (await rows.count()) === 0), String(await rows.count()))
+  check('a notice says they were archived, with a way back', await until(async () => (await page.locator('.archive-undo').innerText().catch(() => '')).includes('Archived')))
+  const saved = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions
+  check('they are kept as archived, and marked as set-up terminals',
+    await until(() => { const kept = saved().filter((s) => s.title === 'Sign in to Codex'); return kept.length === 2 && kept.every((s) => s.archived && s.setup) }), JSON.stringify(saved().map((s) => [s.title, s.archived, s.setup])))
+  await page.locator('.archive-undo').getByRole('button', { name: 'Undo' }).click()
+  check('Undo brings them back', await until(async () => (await rows.count()) > 0))
+  const back = await rows.count()
+  // Shown again from the list: it starts anew, at the same prompt.
+  await rows.first().click()
+  await until(async () => /[>$%#]$/.test(await screen()))
+  await sleep(1500)
+  await backToPage()
+  await sleep(4000)
+  check('and they stay, back on the page', (await rows.count()) === back && saved().filter((s) => s.title === 'Sign in to Codex').every((s) => !s.archived), String(await rows.count()))
+  check('the terminal with the installer not run is still there', saved().some((s) => s.title === 'Install Claude' && s.setup && !s.archived))
+
+  // A Codex from before its `update` command would send the word to the model.
+  await backToPage()
+  await next.getByRole('button', { name: 'Update', exact: true }).click()
+  const codexInstaller = windows ? 'irm https://chatgpt.com/codex/install.ps1 | iex"' : 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+  check('Update types the installer for a Codex with no update command', await until(async () => (await screen()).endsWith(codexInstaller)), (await screen()).slice(-300))
+  writeFileSync(newerCodex, '')
+  check('and its own command for one that has it', (await page.evaluate(() => window.oyakata.agentUpdate('codex')))?.step === 'update')
 
   await backToPage()
   await agents.getByRole('radio', { name: /Antigravity/ }).click()
@@ -137,6 +207,7 @@ try {
   await update.click()
   check('a newer Antigravity release opens its update command in a terminal',
     await until(async () => (await screen()).endsWith(agy + ' update')))
+  check('an update has no such line', (await line.count()) === 0)
   check('the tab names the update and leaves Enter to the person',
     (await page.locator('.pane [role="tab"]', { hasText: 'Update Antigravity' }).count()) === 1 && !existsSync(ranUpdate))
 

@@ -1,10 +1,11 @@
-.composer-box { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 6px 6px 6px 10px; }
-.composer-box:focus-within { border-color: var(--focus); }
-.composer-box textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; field-sizing: content; min-height: 1.5em; }
+/* .side-box: the box of a side chat, to type in as in the message box. A name of its own, as .composer-box is what finds the message box. */
+:is(.composer-box, .side-box) { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 6px 6px 6px 10px; }
+:is(.composer-box, .side-box):focus-within { border-color: var(--focus); }
+:is(.composer-box, .side-box) textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; field-sizing: content; min-height: 1.5em; }
 /* In a pane it grows with a long message to half the pane's height (see halfPane.ts; no less than on a phone, which has no panes). */
-.pane .composer-box textarea { max-height: max(200px, var(--half-pane, 0px)); }
-.composer-box .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }
-.composer-box .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
+:is(.pane, .right-side) :is(.composer-box, .side-box) textarea { max-height: max(200px, var(--half-pane, 0px)); }
+:is(.composer-box, .side-box) .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }
+:is(.composer-box, .side-box) .send:disabled, .composer-box textarea:disabled { opacity: .45; cursor: default; }
 .composer-box .send.stop { font-size: 11px; }
 .codex-follow-ups { list-style: none; padding: 0; margin: 0 0 4px; }
 .codex-follow-ups li { display: flex; gap: 4px; align-items: center; padding: 3px 0; }
@@ -19,6 +20,11 @@
 .waiting-message .chat-sent-text { flex: 1 1 14ch; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 4.5em; overflow: auto; }
 .waiting-message textarea { flex: 1 1 100%; min-width: 0; min-height: 4.5em; }
 .waiting-message .mini { min-height: 36px; min-width: 40px; }
+/* One that may not have arrived is read whole there too, before it is put back or closed. */
+.phone .chat-sent-card.lost { flex-wrap: wrap; gap: 4px 8px; }
+.phone .chat-sent-card.lost .chat-sent-state { flex: 1 1 100%; }
+.phone .chat-sent-card.lost .chat-sent-text { flex: 1 1 14ch; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 4.5em; overflow: auto; }
+.phone .chat-sent-card.lost .mini { min-height: 36px; min-width: 40px; }
 .waiting-message .primary.mini { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 700; }
 /* The cards keep their height, and scroll past a part of the screen, unless the agent asks for something below them. */
 .composer:has(> .chat-waiting):not(:has(> :is(.approval, .question-card))) { flex-shrink: 0; }
@@ -43,6 +49,8 @@
 /* Short of room, the worktree's name gives way first (the branch often says the same), then the branch; a folder's name keeps 45% of the row, and takes more while there is room. */
 .pane-location > .loc-folder { flex: 1 0 45%; max-width: max-content; }
 .pane-location > .loc-kind { flex-shrink: 0; }
+/* Not shrunk by even a part of a pixel, which would cost it two letters for the ellipsis: only a long one is cut, at 40% of the row. */
+.pane-location > .loc-machine { flex-shrink: 0; max-width: 40%; }
 .pane-location > .loc-tree { flex-shrink: 6; min-width: calc(4ch + 8px); }
 /* A branch with no room for even a few letters is its mark alone: the name wraps below, out of sight. */
 .pane-location > .loc-branch { display: flex; flex-wrap: wrap; column-gap: 4px; align-items: center; height: calc(1lh + 2px); min-width: 19px; }
@@ -55,7 +63,8 @@
 .options-chip:hover, .options-chip[aria-expanded='true'] { background: var(--off-soft); border-color: var(--line); color: var(--ink); }
 .pane[data-vendor] .options-chip.permission-chip { color: var(--muted); }
 /* The next start, beside the permission chip, when it differs from the mode the agent runs in. */
-.chip-note { font-size: 11px; color: var(--muted); white-space: nowrap; align-self: center; }
+/* In a narrow pane the note gives way first, cut short, and the chips keep their names. */
+.chip-note { font-size: 11px; color: var(--muted); white-space: nowrap; align-self: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .options-menu { position: fixed; z-index: 50; width: 260px; max-width: calc(100vw - 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 4px; box-shadow: 0 8px 28px var(--shadow); }
 .options-menu.scrolls { overflow-y: auto; }
 /* Fixed rows stay; the list between them scrolls, so a submenu is never clipped. */

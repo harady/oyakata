@@ -58,7 +58,7 @@ export function Over(props: { title: string; detail?: string; right?: ReactNode;
 
 /** The line above a session's chat, with what it opens. Nothing while the folder has no changes and its branch no open pull request (or it is in no repository). */
 export function PhoneChanges(props: { session: MobileSession }) {
-  const { id, status } = props.session
+  const { id, status, machine } = props.session
   const [changes, setChanges] = useState<MobileChanges | null>(null)
   const [checks, setChecks] = useState<MobileChecks>()
   const [pull, setPull] = useState<MobilePull>()
@@ -105,16 +105,19 @@ export function PhoneChanges(props: { session: MobileSession }) {
     }
   }, [])
   // Looked at when the chat opens, each time its agent starts, stops or asks, and when the page is back.
+  // Another machine is asked only while they are open.
+  const looks = !machine || open
   useEffect(() => {
-    void look()
-  }, [look, status])
+    if (looks) void look()
+  }, [look, looks, status])
   useEffect(() => {
+    if (!looks) return
     const back = () => {
       if (!document.hidden) void look()
     }
     document.addEventListener('visibilitychange', back)
     return () => document.removeEventListener('visibilitychange', back)
-  }, [look])
+  }, [look, looks])
 
   useEffect(() => {
     if (!open) return
@@ -126,10 +129,18 @@ export function PhoneChanges(props: { session: MobileSession }) {
   const files = changes?.total.files ?? 0
   // With no file changed, one still open is worth the line; one merged or closed is only named inside.
   const named = !files && pull && pull.state !== 'merged' && pull.state !== 'closed' ? pull : undefined
-  if (!open && !files && !named) return null
+  if (!open && !files && !named && !machine) return null
   return (
     <>
-      {changes && (!!files || named) && (
+      {machine ? (
+        <button type="button" className="phone-changes" onClick={() => {
+          history.pushState({ changes: id }, '')
+          setOpen(true)
+        }}>
+          <span>{t('Changes on {machine}', { machine })}</span>
+          <span className="phone-changes-open" aria-hidden="true">›</span>
+        </button>
+      ) : changes && (!!files || named) && (
         <button type="button" className="phone-changes" onClick={() => {
           history.pushState({ changes: id }, '')
           setOpen(true)
@@ -147,7 +158,9 @@ export function PhoneChanges(props: { session: MobileSession }) {
         }>
           <div className="phone-files">
             {changes?.untrusted && <p className="phone-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>}
-            {(failed || (changes?.unread && !changes.untrusted)) && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
+            {!changes && !failed && <p className="phone-note" role="status">{t('Loading…')}</p>}
+            {changes?.apart && !failed && <p className="phone-note" role="status">{t('That machine is not connected.')}</p>}
+            {(failed || (changes?.unread && !changes.untrusted && !changes.apart)) && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
             {pull && <PullRequest key={pull.number} pull={pull} checks={checks} sessionId={id} asked={asked} />}
             {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t('No changes')}</p>}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
@@ -159,6 +172,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
             {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit')
               ? <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} note={commitSaid} onNote={setCommitSaid} onDone={() => void look()} />
               : commitSaid && <p className="phone-note" role="status">{commitSaid}</p>}
+            {machine && <p className="phone-note">{t('To commit, or to see the pull request, use the computer.')}</p>}
           </div>
         </Over>
       )}

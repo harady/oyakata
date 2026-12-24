@@ -41,6 +41,8 @@ test('a second session in one of the worktrees works in the others too', () => {
   const moved = { ...found, branch: 'elsewhere' }
   assert.equal(withWorktreesMadeWith(moved, [first]), moved)
   assert.deepEqual(otherProjectFolders(settings, { cwd: web.path, worktree: found }), ['/work/api', '/notes'])
+  // What was set for the project is found by the link it was opened at, for this one too.
+  assert.equal(withWorktreesMadeWith(found, [session('a', web.path, { ...web, openedAt: '/link/web' })]).openedAt, '/link/web')
 })
 
 test('folders in worktrees of one name are told apart by their repositories', () => {
