@@ -232,6 +232,47 @@ const open = async () => {
 }
 const pane = async () => (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-900)
 const chat = () => page.locator('.pane .chat-list').first().innerText()
+// The whole conversation, not only what is drawn: the rows far from the view are not. Read from its top to its end,
+// half a view at a time, each view joined to the rows it shares with the one before, so that a row said twice counts twice.
+const joined = (views) => {
+  let rows = views[0]
+  let start = 0
+  for (const view of views.slice(1)) {
+    // Each view starts no higher than the one before it.
+    const from = rows.findIndex((_, at) => at >= start && view.slice(0, rows.length - at).every((text, i) => text === rows[at + i]))
+    if (from < 0) return null
+    rows = [...rows, ...view.slice(rows.length - from)]
+    start = from
+  }
+  return rows
+}
+const wholeChat = async () => {
+  const views = await page.locator('.pane .chat-list').first().evaluate(async (el) => {
+    const drawn = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const to = async (top) => {
+      el.scrollTop = top
+      el.dispatchEvent(new Event('scroll'))
+      await drawn()
+    }
+    const isSpace = (row) => row.classList.contains('chat-history-space')
+    const rows = () => {
+      const all = [...el.children]
+      const below = all.findLastIndex(isSpace)
+      return (below > 0 ? all.slice(0, below) : all).filter((row) => !isSpace(row)).map((row) => row.innerText)
+    }
+    // The space above is a guess of its height: the top is reached once nothing is left above.
+    for (let i = 0; i < 40 && (i === 0 || el.scrollTop > 0 || (el.firstElementChild && isSpace(el.firstElementChild))); i++) await to(0)
+    const views = [rows()]
+    for (let i = 0; i < 200 && el.scrollTop + el.clientHeight < el.scrollHeight - 1; i++) {
+      await to(el.scrollTop + el.clientHeight / 2)
+      views.push(rows())
+    }
+    await to(el.scrollHeight)
+    return views
+  })
+  // None when it changed while it was read: the caller reads it again.
+  return joined(views)?.join('\n') ?? ''
+}
 const say = async (text) => {
   const box = page.locator('.composer textarea').first()
   await until(() => box.isEnabled())
@@ -344,7 +385,7 @@ try {
   check('what is said there is answered there', await until(async () => (await chat()).includes('Got it: hello there on linux'), 60_000), await pane())
   check('the message sent is in the conversation once, and no longer shown as being sent', await until(async () => (await page.locator('.chat-sent-card').count()) === 0 && (await chat()).split('hello there').length === 3, 15_000), await pane())
   const once = (all) => ['Answered before the move', 'Answered after compacting'].every((text) => all.split(text).length === 2)
-  check('with what came before it, once, also from before it was compacted', await until(async () => once(await chat())), await pane())
+  check('with what came before it, once, also from before it was compacted', await until(async () => once(await wholeChat())), await pane())
 
   if (stall) {
     const card = page.locator('.chat-sent-card')
@@ -381,7 +422,7 @@ try {
 
   await reopen()
   check('from then on it is resumed by its ID', await until(() => startsOf(id).at(-1).resume === id && !startsOf(id).at(-1).fork, 90_000), JSON.stringify(starts()))
-  check('and shows both', await until(async () => (await chat()).includes('Answered before the move') && (await chat()).includes('Got it: hello there'), 60_000), await pane())
+  check('and shows both', await until(async () => (await wholeChat()).includes('Answered before the move') && (await wholeChat()).includes('Got it: hello there'), 60_000), await pane())
   check('the record here is as it was', hereNow() === before)
 
   // Back to this computer, with a commit and a change made there.
@@ -427,7 +468,7 @@ try {
   const backId = session().vendorSessionId
   check('its agent goes on here from the file with the conversation', await until(() => startsHere().some((s) => s.id === backId && s.fork && s.resume.endsWith('conversation.jsonl')), 60_000), JSON.stringify(startsHere()))
   const whole = (all) => ['Answered before the move', 'Answered after compacting', 'Got it: hello there on linux'].every((text) => all.split(text).length === 2)
-  check('all that was said shows, once', await until(async () => whole(await chat()), 60_000), await pane())
+  check('all that was said shows, once', await until(async () => whole(await wholeChat()), 60_000), await pane())
   check('the commit made there is here', git(newTree, 'log', '-1', '--format=%s %D') === 'A commit only there HEAD -> fix-login-2', git(newTree, 'log', '-1', '--format=%s %D'))
   check('its changes are here, still not committed', git(newTree, 'status', '--porcelain') === 'M part/tracked.txt\n?? "part/new file.txt"', git(newTree, 'status', '--porcelain'))
   check('with what was in them', readFileSync(join(newTree, 'part', 'tracked.txt'), 'utf8').replaceAll('\r', '') === 'one\nand more\nand there\n')
@@ -436,10 +477,10 @@ try {
 
   await say('home again')
   check('what is said here is answered here', await until(async () => (await chat()).includes(`Got it: home again on ${process.platform}`), 60_000), await pane())
-  check('with all that came before it, once', await until(async () => whole(await chat())), await pane())
+  check('with all that came before it, once', await until(async () => whole(await wholeChat())), await pane())
   await reopen()
   check('from then on it is resumed by its ID', await until(() => startsHere().filter((s) => s.id === backId).at(-1)?.resume === backId, 90_000), JSON.stringify(startsHere()))
-  check('and still shows it all, once', await until(async () => whole(await chat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
+  check('and still shows it all, once', await until(async () => whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
   check('the file it came in stays while the session names it', kept().length === 1 && kept()[0] === backId, kept().join())
 
   // And there once more: what was said before it was compacted is in the file it came back in.
@@ -450,7 +491,7 @@ try {
   check('it can go there again', await until(() => go.isEnabled(), 90_000), await dialog.innerText())
   await go.click()
   check('and is there', await until(() => session().cwd.startsWith(machine) && session().vendorSessionId !== backId, 120_000), await dialog.innerText().catch(() => ''))
-  check('with all that was said, once', await until(async () => whole(await chat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
+  check('with all that was said, once', await until(async () => whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
 
   // The worktree it left is removed meanwhile: it comes back to a new one of the same repository.
   await atRest()
@@ -462,7 +503,7 @@ try {
   await until(async () => (await dialog.innerText()).includes('The chat is back on this computer'), 120_000)
   check('and no folder is named that is not there', !(await dialog.innerText()).includes('before the move'), await dialog.innerText())
   await dialog.getByRole('button', { name: 'Close' }).click()
-  check('with all that was said, once, here too', await until(async () => isHereNow() && whole(await chat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
+  check('with all that was said, once, here too', await until(async () => isHereNow() && whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
 } catch (err) {
   check('the check ran to its end', false, String(err?.stack ?? err))
   await captureWindow(app, join(shotsDir, 'move-to-machine-failed.png')).catch(() => {})
