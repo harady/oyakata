@@ -57,6 +57,10 @@ const isGoingOn = (sessionId: string) => isWorking(sessionId) || waitsForTrust(s
 /** Gives a bot a task's prompt, as what came in for it (`run`: the run it is, see botRunFailed); false when there is no such bot. */
 let giveBot: (botId: string, taskName: string, prompt: string, run: { taskId: string; at: number }) => boolean = () => false
 let changed: () => void = () => {}
+/** Takes back what a task has waiting for the session it goes on in (see holdTaskPrompt); the sessions it was for. */
+let dropPrompts: (taskId: string) => readonly string[] = () => []
+/** Prompts said not to be sent before the runs were read, as the app starts (see taskPromptNotSent); null once they are. */
+let notSentEarly: Parameters<typeof taskPromptNotSent>[] | null = []
 /** Told when a task that waited for a pull request no longer does (removed, or changed to another pull request). */
 let triggerDropped: (taskId: string) => void = () => {}
 /** Told, once a look, which tasks came due while the app was not running or the computer slept and are not run for it. */
@@ -111,9 +115,9 @@ function save(): void {
  * Starts looking after the scheduled tasks kept in `dataDir`. `start` starts a run's session;
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
  * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted;
- * `missed` is told of the tasks whose time passed with no run for it.
+ * `missed` is told of the tasks whose time passed with no run for it. `drop` takes back a prompt still waiting for its session.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}, drop: typeof dropPrompts = () => []): void {
   file = join(dataDir, 'scheduled-tasks.json')
   notRead = { tasks: [], keys: {} }
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
@@ -122,9 +126,13 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   isWorking = working
   waitsForTrust = waits
   tellMissed = missed
+  dropPrompts = drop
   changed = onChange
   giveBot = give
   triggerDropped = dropped
+  const early = notSentEarly ?? []
+  notSentEarly = null
+  for (const one of early) taskPromptNotSent(...one)
   // Back from sleep: what came due meanwhile is looked at at once.
   // (Loaded when asked, so this file can be run by a test outside the app.)
   void import('electron').then((e) => e.powerMonitor?.on('resume', () => void lookNow()), () => {})
@@ -298,6 +306,29 @@ export function botRunFailed(run: { taskId: string; at: number }, why: string): 
   save()
 }
 
+/** The latest run a task started in a session becomes another: its prompt never reached the agent. */
+function notSent(taskId: string, sessionId: string, to: Pick<ScheduledRun, 'status' | 'detail'>): void {
+  const runs = saved.runs[taskId]
+  const at = runs?.findLastIndex((r) => r.status === 'started' && r.sessionId === sessionId) ?? -1
+  if (at < 0) return
+  saved.runs[taskId] = runs!.map((r, i) => (i === at ? { ...r, detail: undefined, ...to } : r))
+  save()
+}
+
+/** The person takes back a task's prompt that waits for its session. */
+export function cancelWaitingPrompt(taskId: unknown): boolean {
+  if (typeof taskId !== 'string') return false
+  const dropped = dropPrompts(taskId)
+  for (const sessionId of dropped) notSent(taskId, sessionId, { status: 'skipped-canceled' })
+  return dropped.length > 0
+}
+
+/** A task's prompt will not be sent: the session it waited for stopped first, or (`late`) did not run again in time. */
+export function taskPromptNotSent(taskId: string, sessionId: string, late = false): void {
+  if (notSentEarly) return void notSentEarly.push([taskId, sessionId, late])
+  notSent(taskId, sessionId, { status: 'failed', detail: late ? 'It was not started in time' : 'The session stopped before the prompt could be sent' })
+}
+
 /** Runs a task, counted as at work from here until the run is recorded. */
 async function run(task: ScheduledTask, dueAt: number, check = false, trigger?: string): Promise<ScheduledRun | null> {
   starting.add(task.id)
@@ -385,12 +416,15 @@ export function saveScheduledTask(value: unknown, editing = false): ScheduledTas
   if (before?.pullRequest && JSON.stringify(before.pullRequest) !== JSON.stringify(task.pullRequest)) triggerDropped(task.id)
   // The run it waits for belongs to its old schedule: paused, or with another schedule, it is dropped.
   if (!task.enabled || task.schedule.kind === 'manual' || (before && JSON.stringify(before.schedule) !== JSON.stringify(task.schedule))) delete saved.waiting[task.id]
+  // Nor does one that waits for its session go in once the task is paused.
+  if (before?.enabled && !task.enabled) cancelWaitingPrompt(task.id)
   save()
   return task
 }
 
 export function removeScheduledTask(id: unknown): void {
   if (typeof id !== 'string') return
+  dropPrompts(id)
   // Its run may still be at work: it keeps its place until it ends, though the task is gone.
   const last = saved.runs[id]?.findLast((r) => r.status === 'started' && !!r.sessionId && !r.manual)
   if (last?.sessionId && (Date.now() - last.at < SETTLE_MS || isWorking(last.sessionId))) saved.orphans = { ...saved.orphans, [last.sessionId]: last.at }

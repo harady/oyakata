@@ -43,18 +43,35 @@ export function killTree(child: ChildProcess, options: KillTreeOptions = {}): vo
   }
 }
 
+/** Set once `taskkill` was refused here: it takes five seconds to say so, each time. */
+let taskkillRefused = false
+
+/**
+ * Asks ahead, on Windows, whether `taskkill` is refused to this person, so that the first program
+ * to end need not wait for that. It names a number no program has: those are multiples of four.
+ */
+export function askWhetherTaskkillIsRefused(): void {
+  if (process.platform !== 'win32') return
+  const asked = spawnHidden('taskkill', ['/PID', '3'], { stdio: 'ignore' })
+  asked.on('error', () => {})
+  // 128: there is no such program, which is an answer.
+  asked.on('exit', (code) => (taskkillRefused ||= !!code && code !== 128))
+  asked.unref()
+}
+
 /**
  * Ends the programs with these numbers and everything they started, waiting for it (up to 30
  * seconds on Windows). Only for the session host, a process of its own: in the main process the
- * wait would hold the app up.
+ * wait would hold the app up. False when Windows refused it.
  */
-export function killTreesSync(pids: readonly number[]): void {
-  if (!pids.length) return
+export function killTreesSync(pids: readonly number[]): boolean {
+  if (!pids.length) return true
   if (process.platform === 'win32') {
+    if (taskkillRefused && endTreesWithoutTaskkill(pids)) return true
     // Given time to finish: cut short, it would leave an agent running with no app (a busy
     // computer can take long to end a whole tree).
-    spawnSyncHidden('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', timeout: 30_000 })
-    return
+    const ended = spawnSyncHidden('taskkill', ['/F', '/T', ...pids.flatMap((pid) => ['/PID', String(pid)])], { stdio: 'ignore', timeout: 30_000 })
+    return ended.status === 0 || endTreesWithoutTaskkill(pids)
   }
   // What a job control shell ran in the background leads a group of its own, and is no part of
   // the terminal's group: it is found by the session (the terminal) it belongs to.
@@ -68,6 +85,65 @@ export function killTreesSync(pids: readonly number[]): void {
     // Each leads a group of its own (a terminal's process does).
     for (const target of [-pid, pid]) signalOne(target, 'SIGKILL')
   }
+  return true
+}
+
+/**
+ * Ends the programs given and those they started. A number can be another program's by the time it
+ * is used, so each program is opened first, and which one started it, and when, is read from what
+ * was opened, which is also what is ended: those given were started by the program that asks, the
+ * rest by one already found and not before it. It looks again until it finds no more: one that is
+ * ending can have started another meanwhile. What it asks of Windows is declared without Add-Type,
+ * whose compiler takes a while; one that may not be opened is another person's, and passed over.
+ */
+const END_TREES = `$ErrorActionPreference = 'Stop'
+$type = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'Windows'), 'Run').DefineDynamicModule('Windows').DefineType('Windows', 'Public,Class')
+foreach ($call in @(
+  @('OpenProcess', 'kernel32.dll', [IntPtr], @([int], [bool], [int])),
+  @('TerminateProcess', 'kernel32.dll', [bool], @([IntPtr], [int])),
+  @('GetProcessTimes', 'kernel32.dll', [bool], @([IntPtr], [long[]], [long[]], [long[]], [long[]])),
+  @('NtQueryInformationProcess', 'ntdll.dll', [int], @([IntPtr], [int], [long[]], [int], [IntPtr]))
+)) { $type.DefinePInvokeMethod($call[0], $call[1], 'Public,Static,PinvokeImpl', 'Standard', $call[2], [Type[]]$call[3], 'Winapi', 'Auto').SetImplementationFlags('PreserveSig') }
+$windows = $type.CreateType()
+$seen = @{}
+function Open-Program($id, $access) {
+  $held = $windows::OpenProcess($access, $false, $id)
+  if ($held -eq [IntPtr]::Zero) { return }
+  $at = New-Object 'long[]' 1
+  $rest = New-Object 'long[]' 1
+  $about = New-Object 'long[]' 6
+  if ($windows::GetProcessTimes($held, $at, $rest, $rest, $rest) -and $windows::NtQueryInformationProcess($held, 0, $about, 48, [IntPtr]::Zero) -eq 0) { @{ held = $held; by = $about[5]; at = $at[0]; found = $false } }
+}
+$since = (Open-Program ASKS 0x1000).at
+$given = @(GIVEN)
+do {
+  $any = $false
+  foreach ($id in [Diagnostics.Process]::GetProcesses().Id) { if ($id -ne ASKS -and -not $seen.ContainsKey($id)) { $seen[$id] = Open-Program $id 0x1001 } }
+  do {
+    $more = $false
+    foreach ($id in @($seen.Keys)) {
+      $one = $seen[$id]
+      if (-not $one -or $one.found) { continue }
+      $by = $seen[[int]$one.by]
+      $after = if ($given -contains $id) { if ($one.by -eq ASKS) { $since } } elseif ($by -and $by.found) { $by.at }
+      if ($null -eq $after -or $one.at -lt $after) { continue }
+      $one.found = $more = $any = $true
+      [void]$windows::TerminateProcess($one.held, 1)
+    }
+  } while ($more)
+} while ($any)`
+
+/**
+ * The same where `taskkill` is refused: it asks Windows' management service, which turns away a
+ * person who is no administrator and signed in over SSH. Each may still end the programs of their
+ * own. Only for programs this one started. False when it could not be done.
+ */
+export function endTreesWithoutTaskkill(pids: readonly number[]): boolean {
+  const left = pids.filter((pid) => !ended(pid))
+  if (!left.length) return true
+  const script = END_TREES.replaceAll('ASKS', String(process.pid)).replace('GIVEN', left.join(', '))
+  const did = spawnSyncHidden('powershell', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { stdio: 'ignore', timeout: 30_000 })
+  return did.status === 0
 }
 
 /** How long a shell is given to end after it was hung up. */

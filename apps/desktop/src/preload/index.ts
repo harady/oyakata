@@ -284,6 +284,7 @@ const api: OyakataApi = {
   restoreTerminalView: (sessionId) => ipcRenderer.send('pty:restore-view', sessionId),
   kill: (sessionId, again) => ipcRenderer.send('pty:kill', sessionId, again),
   stopProcess: (sessionId, again) => ipcRenderer.invoke('pty:stop', sessionId, again),
+  endProcess: (sessionId) => ipcRenderer.invoke('pty:end', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
   onData: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)

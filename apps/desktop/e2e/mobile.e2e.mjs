@@ -15,7 +15,7 @@ import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createServer, get } from 'node:http'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -370,6 +370,11 @@ try {
   await phoneBox.fill('hello from the phone')
   await phoneBox.press('Enter')
   check('a message sent from the phone reaches the agent, and its answer shows', await until(async () => (await chat.innerText()).includes('Echo: hello from the phone'), 20_000), (await chat.innerText()).slice(-200))
+  // As the computer sends it: a folder dropped on the box there goes as its path, before the words.
+  const record = (type, content) => appendFileSync(join(claudeHome, 'projects', 'e2e-project', conversation + '.jsonl'), JSON.stringify({ uuid: 'folder-' + type, timestamp: new Date().toISOString(), type, message: { role: type, content } }) + '\n')
+  record('user', docsSite + '\nWhat is in this folder?')
+  record('assistant', [{ type: 'text', text: 'Looked in the folder' }])
+  check('a message sent with a folder shows where the folder is', await until(async () => (await chat.innerText()).includes('Looked in the folder') && (await chat.locator('.chat-user').last().innerText()).includes(docsSite), 20_000), (await chat.innerText()).slice(-300))
   {
     // A photo from the phone's library: too big for one frame of the relay, so it is shrunk before it is sent.
     const big = await phone.evaluate(async () => {

@@ -1062,6 +1062,7 @@ const turnEndLooks = new Map<string, ReturnType<typeof setTimeout>>()
 /**
  * Continues a terminal session's conversation as a chat with no terminal (Claude Code's stream
  * mode): its agent is stopped and waited for first, so only one process writes the conversation.
+ * One held for its new worktree's setup starts once that is done.
  */
 export async function continueInChat(session: Session): Promise<void> {
   const e = ensure(session)
@@ -1069,6 +1070,12 @@ export async function continueInChat(session: Session): Promise<void> {
   const d = openHiddenDrawing(session, e)
   d.term.reset()
   screenChanged(session.id)
+  if (held.has(session.id)) {
+    e.exit = undefined
+    setStatus(session.id, 'not-started')
+    heldStarts.set(session.id, session)
+    return
+  }
   await start(session, e, d)
 }
 

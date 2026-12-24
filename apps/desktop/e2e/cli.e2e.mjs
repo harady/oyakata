@@ -45,6 +45,9 @@ execFileSync('git', ['-C', unbornRepo, 'init', '-q', '-b', 'main'])
 writeFileSync(join(unbornRepo, 'initial.txt'), 'initial contents\n')
 const bareRepo = join(userData, 'bare.git')
 const linkedCheckout = join(userData, 'checkout with spaces')
+// The same folders by another name: a link to the one they are in.
+const throughLink = join(userData, 'through-link')
+symlinkSync(userData, throughLink, 'junction')
 const linkedIssue = 'https://github.com/example/app/issues/42'
 const gitBare = (...args) => execFileSync(
   'git',
@@ -169,6 +172,10 @@ writeFileSync(
         id, vendor: 'shell', cwd: linkedCheckout, title: id, createdAt: Date.now() - 600, archived: true,
         worktreeOnBranch: { root: bareRepo, path: linkedCheckout, branch: 'main', githubLink: `${linkedIssue}?source=sidebar` },
       })),
+      {
+        id: 's_link_reference', vendor: 'shell', cwd: linkedCheckout, title: 'Opened through a link', createdAt: Date.now() - 650, archived: true,
+        worktreeOnBranch: { root: join(throughLink, 'bare.git'), path: join(throughLink, 'checkout with spaces'), branch: 'main', githubLink: 'https://github.com/example/app/issues/43' },
+      },
       {
         id: 's_retired_reference', vendor: 'shell', cwd: linkedCheckout, title: 'Retired worktree', createdAt: Date.now() - 700, archived: true,
         worktreeOnBranch: { root: bareRepo, path: linkedCheckout, branch: 'retired', githubLink: 'https://github.com/example/app/issues/98' },
@@ -668,8 +675,9 @@ try {
   check('current resolves that checkout to its branch', linkedCurrent.ok && JSON.parse(linkedCurrent.message).branch === 'main', linkedCurrent.message)
   const references = await post(linkedUrl, { args: ['reference', 'list', '--worktree', 'branch:main', '--json'], cwd: linkedCheckout }).then((r) => r.json())
   const referenceRows = references.ok ? JSON.parse(references.message) : []
-  check('reference list deduplicates saved links on the current branch and omits links from the branch that used this path before', referenceRows.length === 1 &&
+  check('reference list deduplicates saved links on the current branch and omits links from the branch that used this path before', referenceRows.length === 2 &&
     referenceRows[0].url === linkedIssue && referenceRows[0].kind === 'issues' && referenceRows[0].number === '42', references.message)
+  check('reference list has the link of a session whose project was opened through a link', referenceRows[1]?.number === '43', references.message)
   const defaultReferences = await post(linkedUrl, { args: ['reference', 'list', '--json'], cwd: linkedCheckout }).then((r) => r.json())
   check('reference list defaults to the current checkout with the same result', defaultReferences.ok && defaultReferences.message === references.message)
 
