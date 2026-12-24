@@ -65,6 +65,7 @@ import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, resta
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { readProcessUsage } from '../processUsage'
+import { reconnectingNow, reconnectNow, stopReconnecting } from '../machineBack'
 import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
@@ -187,6 +188,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   registerUpdateIpc(ipcMain, { quitAfterFileSaves, restartOnceEnded, hostStays: () => { hostState.left = true }, farHostsStay: () => {
     hostState.farHostsStay = true
+    stopReconnecting()
     leaveMachineHosts()
   }, HOST_END_WAIT_MS })
   // The page asked first whether to stop working agents (see askToQuit).
@@ -352,6 +354,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('session:stop-again', (_e, keys: unknown) => endThemAgain(Array.isArray(keys) ? keys.filter((key): key is string => typeof key === 'string') : []))
   ipcMain.handle('session:usage', (_e, pids: unknown) => readProcessUsage(Array.isArray(pids) ? pids.filter((pid) => Number.isInteger(pid)) : []))
   ipcMain.handle('host:restart', () => restartHostFromApp())
+  ipcMain.handle('machine:reconnecting', () => reconnectingNow())
+  ipcMain.handle('machine:reconnect-now', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? reconnectNow(sessionId) : 'ended'))
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
   ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)

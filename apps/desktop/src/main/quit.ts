@@ -25,6 +25,7 @@ import { holdQuit, quitHeld } from './quitHold'
 import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
+import { stopReconnecting } from './machineBack'
 import { leaveSessionHost, sessionHostRunning, stopMachineHostsAndWait, stopSessionHostAndWait } from './sessionHost'
 import { keepMailForNextStart } from './sessionMail'
 import { stopBotWakes } from './botWakes'
@@ -379,6 +380,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // Windows shutting down is not held up for them.
     if (!quitState.farHostsStopped && !hostState.farHostsStay) {
       quitState.farHostsStopped = true
+      stopReconnecting()
       return waitFor(stopMachineHostsAndWait(quitState.sessionEnds ? 0 : FAR_HOST_END_WAIT_MS))
     }
     // The session host ends first: an update installed on quitting must not find the app's

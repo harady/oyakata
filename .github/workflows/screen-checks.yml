@@ -17,7 +17,7 @@
 # them), the named checks run in WSL or over SSH, and only there.
 #
 # The smallest set (the app starting, one round of a chat with a stand-in agent, one terminal), and the
-# session host on another machine and a folder picked there (far-host, far-folder, far-acp-chat, far-removed-sessions, far-session-new, far-archived-worktrees, move-to-machine and mobile-far-folder, which need Linux), also run on GitHub's Linux machines,
+# session host on another machine and a folder picked there (far-host, far-folder, far-acp-chat, far-reconnect, far-removed-sessions, far-session-new, far-archived-worktrees, move-to-machine and mobile-far-folder, which need Linux), also run on GitHub's Linux machines,
 # under a virtual screen, whenever every check is run and when the label is put on a pull request;
 # `-f linux=true` adds them to a run of only some checks. It is the only look at Linux that the screen
 # checks give.
@@ -267,7 +267,7 @@ jobs:
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '6'
           OYAKATA_E2E_AGAIN: '3'
-        run: xvfb-run -a -s "-screen 0 1440x900x24" node e2e/run-all.mjs launch chat-only terminal far-host far-folder far-acp-chat far-removed-sessions far-session-new far-archived-worktrees move-to-machine mobile-far-folder
+        run: xvfb-run -a -s "-screen 0 1440x900x24" node e2e/run-all.mjs launch chat-only terminal far-host far-folder far-acp-chat far-reconnect far-removed-sessions far-session-new far-archived-worktrees move-to-machine mobile-far-folder
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -445,6 +445,10 @@ jobs:
         if: '!cancelled()'
         working-directory: apps/desktop
         run: node --import ./e2e/appEnd.mjs e2e/far-acp-chat.e2e.mjs far-admin
+      - name: Its connection cut and made again
+        if: '!cancelled()'
+        working-directory: apps/desktop
+        run: node --import ./e2e/appEnd.mjs e2e/far-reconnect.e2e.mjs far-admin
       - name: As an ordinary user, with PowerShell
         if: '!cancelled()'
         working-directory: apps/desktop

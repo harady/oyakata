@@ -213,7 +213,20 @@ The page shows what `ssh` answered. **Try it in a terminal** opens a terminal wi
 
 ## When the connection is lost
 
-The session's pane says that the connection to that machine was lost. **Restart** connects again. A terminal that still runs there is taken up where it is, and a chat goes on with its conversation. A session you remove meanwhile ends there the next time Oyakata connects to that machine.
+Over SSH, Oyakata connects again by itself. Meanwhile the session says **Reconnecting…**, on your phone too, and does not count as ended. Once the machine is back, what still runs there goes on where it is: a terminal, or a chat with Claude Code or Codex in the middle of its turn.
+
+- It tries after 1, 2, 5, 10 and 30 seconds, then every minute, and stops after 10 minutes. **Restart** tries at once.
+- It starts no agent and sends no message again. A session that ended there meanwhile shows **Restart**. So does a chat with any other agent.
+- It stops at once when the machine turns it away, such as for a key it does not take. The session then says what to put right before you press **Restart**. When the machine's host key has changed, neither Oyakata nor **Restart** connects until you have updated the old key in `known_hosts`.
+
+These are not connected again by themselves, as connecting could ask you something, or start what you stopped. **Restart** in one session connects, and the others there come back with it:
+
+- a machine whose SSH settings use `ProxyCommand` or a jump host (`ProxyJump`);
+- a machine you sign in to with a key on a device, such as a security key;
+- a machine whose SSH settings name an `IdentityAgent`, as password managers have you do: it may ask you before it lends a key;
+- a distribution of WSL.
+
+A session you remove meanwhile ends there the next time Oyakata connects to that machine.
 
 A connection can also be held up for a while before it counts as lost. A message sent then says that it is not known yet whether it arrived. It goes on its way when the connection does; if it does not show in the chat within a minute and a half, or the connection is lost first, you can put it back in the box and send it again. Sent again after a minute and a half with the connection still held up, it can arrive twice.
 

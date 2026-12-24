@@ -39,6 +39,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 
 - Choose a project folder or a separate Git worktree to keep changes on different branches apart. See [Git and GitHub](#git-and-github) for setup options.
 - Choose **Folder over SSH or in WSL…** (beta) to work in a folder on another computer, or in a WSL distribution. The agent runs there; see [Working on another machine](another-machine.md).
+- When the connection to a machine over SSH is lost, Oyakata connects again by itself and takes up what still runs there. It starts no agent and sends no message again; see [When the connection is lost](another-machine.md#when-the-connection-is-lost).
 - Start a session on another machine in a worktree of the repository there, an existing one or a new one (beta). Removing the session deletes the one made for it, after the same questions as here; see [Work in a worktree there](another-machine.md#work-in-a-worktree-there).
 - See what changed in a session's folder on another machine in the **Changes** panel (beta), and stage, commit and push it there with that machine's git; see [See what changed there](another-machine.md#see-what-changed-there).
 - See the pull request of a session's branch on another machine, with its checks and comments (beta), read with the `gh` of this computer. Before any of it goes to the agent there, Oyakata asks whether it may; see [See its pull requests](another-machine.md#see-its-pull-requests).

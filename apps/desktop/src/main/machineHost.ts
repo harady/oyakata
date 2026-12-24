@@ -67,8 +67,8 @@ export interface OpenMachineHost {
   run: MachineCommand
 }
 
-/** Starts the connect once, and reads the host's hello. */
-async function openOnce(machine: Machine, command: readonly string[], start: typeof startOn, ms: number): Promise<OpenMachineHost | { error: string }> {
+/** Starts the connect once, and reads the host's hello; or why not, and with it all that was said of it. */
+async function openOnce(machine: Machine, command: readonly string[], start: typeof startOn, ms: number): Promise<OpenMachineHost | { error: string; said?: string }> {
   let run: MachineCommand
   try {
     run = start(machine, command)
@@ -89,7 +89,7 @@ async function openOnce(machine: Machine, command: readonly string[], start: typ
   stream.destroy()
   const ended = await Promise.race([run.ended, new Promise<null>((r) => setTimeout(() => r(null), 1000))])
   const said = errors.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).pop()
-  return { error: said ?? ended?.why ?? 'Its session host did not answer' }
+  return { error: said ?? ended?.why ?? 'Its session host did not answer', said: errors }
 }
 
 /** Why a host there would be replaced, when sessions run in it: they end with it. */
@@ -108,7 +108,7 @@ export interface Replacing {
 export async function openMachineHost(
   machine: Machine, command: readonly string[], own: { fingerprint: string; replace?: boolean },
   start: typeof startOn = startOn, ms = MACHINE_HELLO_MS,
-): Promise<OpenMachineHost | { error: string; replacing?: Replacing }> {
+): Promise<OpenMachineHost | { error: string; said?: string; replacing?: Replacing }> {
   const first = await openOnce(machine, command, start, ms)
   if ('error' in first) return first
   const why = whyReplaced(first.hello, { fingerprint: own.fingerprint, installed: true })
