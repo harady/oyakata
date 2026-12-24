@@ -132,19 +132,38 @@ try {
   rmSync(join(repo, '.env'))
   await screen.getByRole('button', { name: 'Refresh' }).click()
   await until(async () => (await screen.locator('.phone-file').count()) === 1)
+  let arrives = true
   await phone.route('**/api/commit', async (route) => {
-    await route.fetch()
+    if (arrives) await route.fetch()
     await route.abort()
   })
+  await phone.route('**/api/changes*', (route) => route.abort())
   // The box that refused is still open: closed, and opened again.
   await screen.getByRole('button', { name: 'Cancel' }).click()
   await screen.getByRole('button', { name: 'Commit all changes' }).click()
   await screen.getByRole('textbox', { name: 'Commit message' }).fill('Add more')
   await screen.getByRole('button', { name: 'Commit', exact: true }).click()
   check('a commit whose answer is lost is made', await until(async () => git('log', '-1', '--format=%s') === 'Add more'), git('log', '--format=%s'))
+  const statuses = async () => (await screen.getByRole('status').allInnerTexts()).join(' ')
+  await until(async () => (await statuses()).includes('not known'))
+  const lost = await statuses()
+  check('and the screen says it is not known whether it was, not that it failed', lost.includes('not known whether the commit was made') && !lost.includes('could not make'), lost)
+  await phone.unroute('**/api/changes*')
+  await screen.getByRole('button', { name: 'Refresh' }).click()
+  check('connected again, the computer says that it was made', await until(async () => (await statuses()).startsWith('Committed.') && !(await statuses()).includes('not known')), await statuses())
+
+  // One that never arrived, its changes gone another way: that is no commit.
+  writeFileSync(join(repo, 'notes.txt'), 'something else\n')
+  await screen.getByRole('button', { name: 'Refresh' }).click()
+  await screen.getByRole('button', { name: 'Commit all changes' }).click()
+  await screen.getByRole('textbox', { name: 'Commit message' }).fill('Never made')
+  arrives = false
+  await screen.getByRole('button', { name: 'Commit', exact: true }).click()
+  await until(async () => (await statuses()).includes('not known'))
+  git('checkout', '-q', '--', 'notes.txt')
+  await screen.getByRole('button', { name: 'Refresh' }).click()
   await until(async () => (await screen.locator('.phone-commit').count()) === 0)
-  const lost = await screen.getByRole('status').innerText().catch(() => '')
-  check('and the screen says it is not known whether it was, not that it failed', lost.includes('not known whether the commit was made') && !lost.includes('could not'), lost)
+  check('changes gone without a commit are not said to be committed', (await statuses()).includes('not known') && !(await statuses()).includes('Committed.'), await statuses())
   await phone.unroute('**/api/commit')
 } finally {
   await app.close().catch(() => {})

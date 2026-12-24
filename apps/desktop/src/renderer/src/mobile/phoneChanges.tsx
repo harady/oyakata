@@ -23,7 +23,7 @@ import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one (`anew`: see mobileChangesPath); undefined when the computer did not answer. */
 const ask = (sessionId: string, file?: MobileFileAsk, anew?: boolean) =>
-  readFromComputer(mobileChangesPath(sessionId, file, anew)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true; canMake?: true; diff?: MobileFileDiff | null } | undefined>
+  readFromComputer(mobileChangesPath(sessionId, file, anew)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true; canMake?: true; committed?: string; diff?: MobileFileDiff | null } | undefined>
 
 /** The line above a session's chat, with what it opens. Nothing while the folder has no changes and its branch no open pull request (or it is in no repository). */
 export function PhoneChanges(props: { session: MobileSession }) {
@@ -44,6 +44,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
   // That the last commit was made, or that no answer came: kept here, as once all is committed the
   // box that asked is gone. Why one failed stays in the box.
   const [commitSaid, setCommitSaid] = useState<'' | 'made' | 'unanswered'>('')
+  // The stamp of the commit no answer came for: the computer says when that one was made.
+  const lost = useRef('')
   // What is committed and not pushed, and whether there is an address to push it to.
   const [toPush, setToPush] = useState<{ unsent?: number; noOrigin?: true; canMake?: true }>({})
   const [pushing, setPushing] = useState(false)
@@ -74,6 +76,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
         setChanges(answer.changes)
         setToPush({ unsent: answer.unsent, noOrigin: answer.noOrigin, canMake: answer.canMake })
         setChecks(answer.checks)
+        if (answer.committed && answer.committed === lost.current) setCommitSaid((said) => (said === 'unanswered' ? 'made' : said))
         // An older computer names it only with its checks.
         setPull(answer.pull ?? answer.checks)
       }
@@ -144,6 +147,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
   }
   // With no file changed, one still open is worth the line; one merged or closed is only named inside.
   const named = !files && pull && pull.state !== 'merged' && pull.state !== 'closed' ? pull : undefined
+  // Merged, with nothing left to commit or push: that says more than how much was changed.
+  const merged = files && pull?.state === 'merged' && !uncommitted && !toPush.unsent ? pull : undefined
   if (!open && !files && !named && !machine) return null
   return (
     <>
@@ -162,8 +167,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
           setCommitSaid('')
           void look(true)
         }}>
-          <span>{named ? t('Pull request #{number}', { number: String(named.number) }) : t(files === 1 ? '1 changed file' : '{n} changed files', { n: files })}</span>
-          {!!files && <LineCounts {...changes.total} />}
+          <span>{merged ? `${t('Pull request #{number}', { number: String(merged.number) })} ${t(PULL_REQUEST_STATE_LABEL.merged)}` : named ? t('Pull request #{number}', { number: String(named.number) }) : t(files === 1 ? '1 changed file' : '{n} changed files', { n: files })}</span>
+          {!!files && !merged && <LineCounts {...changes.total} />}
           <span className="phone-changes-open" aria-hidden="true">›</span>
         </button>
       )}
@@ -200,7 +205,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
               }} />
             ))}
             {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit')
-              ? <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} note={said} onNote={setCommitSaid} onDone={() => void look()} />
+              ? <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} note={said} onNote={(note, stamp = '') => { lost.current = stamp; setCommitSaid(note) }} onDone={() => void look()} />
               : said && <p className="phone-note" role="status">{said}</p>}
             {commitSaid === 'made' && unsent > 0 && <button type="button" className="phone-new phone-push-next" onClick={openPush}>{t('Push…')}</button>}
             {machine && <p className="phone-note">{t('To commit, or to see the pull request, use the computer.')}</p>}
@@ -226,7 +231,7 @@ const COMMIT_WHY: Record<MobileCommitWhy | 'unanswered', string> = {
 }
 
 /** All that is not committed, as one commit with words the person writes. */
-function CommitBox(props: { sessionId: string; stamp: string; count: number; note: string; onNote: (note: '' | 'made' | 'unanswered') => void; onDone: () => void }) {
+function CommitBox(props: { sessionId: string; stamp: string; count: number; note: string; onNote: (note: '' | 'made' | 'unanswered', lost?: string) => void; onDone: () => void }) {
   const [open, setOpen] = useState(false)
   const [message, setMessage] = useState('')
   const [busy, setBusy] = useState(false)
@@ -250,7 +255,7 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
       setSaid('made')
     } else if (done.why === 'unanswered') {
       // It may have been made: said beside the list too, which shows what is left.
-      setSaid('unanswered')
+      props.onNote('unanswered', props.stamp)
     } else {
       props.onNote('')
       setFailed(done.why === 'git' && done.error ? t(done.error) : t(COMMIT_WHY[done.why]))
@@ -265,8 +270,8 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
         <>
           <p>{t(count === 1 ? 'Commit 1 file as one commit' : 'Commit {n} files as one commit', { n: count })}</p>
           <textarea value={message} rows={3} maxLength={2000} placeholder={t('Commit message')} aria-label={t('Commit message')} disabled={busy} onChange={(e) => setMessage(e.target.value)} />
-          <div className="phone-commit-buttons">
-            <button type="button" className="phone-new" disabled={busy || !message.trim()} onClick={() => void send()}>{busy ? t('Committing…') : t('Commit')}</button>
+          <div className="phone-commit-go">
+            <button type="button" className="phone-new phone-push-go" disabled={busy || !message.trim()} onClick={() => void send()}>{busy ? t('Committing…') : t('Commit')}</button>
             <button type="button" className="phone-new" disabled={busy} onClick={() => setOpen(false)}>{t('Cancel')}</button>
           </div>
         </>

@@ -696,9 +696,10 @@ export async function writePullWords(sessionId: string, stamp: string): Promise<
   return ((await post('/api/new-pull-words', { session: sessionId, stamp })) as MobileNewPullWords | null) ?? { ok: false, error: 'A draft could not be written.' }
 }
 
-/** What a session would push, or null when there is nothing; undefined when the computer did not answer. */
-export async function phonePushOf(sessionId: string): Promise<MobilePush | null | undefined> {
-  return ((await readFromComputer(mobilePushPath(sessionId))) as { push?: MobilePush | null } | undefined)?.push
+/** What a session would push, 'none' when there is nothing, null when it cannot be told; undefined when the computer did not answer. */
+export async function phonePushOf(sessionId: string): Promise<MobilePush | null | 'none' | undefined> {
+  const read = (await readFromComputer(mobilePushPath(sessionId))) as { push?: MobilePush | null; none?: true } | undefined
+  return read?.none ? 'none' : read?.push
 }
 
 /** Pushes what the person was shown (`stamp`). With no answer it may have gone all the same. */

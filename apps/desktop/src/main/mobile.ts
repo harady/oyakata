@@ -153,7 +153,8 @@ export interface MobileHooks {
   /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
   commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
   /** What a session's folder has committed and not pushed, as the person is shown it before they push; null when there is nothing (see phonePush.ts). */
-  push(sessionId: string): Promise<MobilePush | null>
+  /** 'none': there is nothing to push. */
+  push(sessionId: string): Promise<MobilePush | null | 'none'>
   /** Pushes that, when it is still what the phone was shown (`stamp`). */
   pushCommits(sessionId: string, stamp: string): Promise<MobilePushResult>
   /** Whether a push whose answer was lost arrived. */
@@ -733,7 +734,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const asked = body ? body.session : new URL(req.url ?? '/', 'http://phone').searchParams.get('session')
     const stamp = parsePushStamp(body?.stamp)
     if (typeof asked !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(asked) || (req.method === 'POST' && !stamp)) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, stamp ? await hooks.pushCommits(asked, stamp) : { push: await hooks.push(asked) })
+    if (stamp) return send(res, 200, await hooks.pushCommits(asked, stamp))
+    const push = await hooks.push(asked)
+    return send(res, 200, push === 'none' ? { push: null, none: true } : { push })
   }
   if (req.method === 'GET' && url === '/api/new-pull' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
