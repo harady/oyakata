@@ -236,6 +236,8 @@ export const phone: Readonly<Record<string, string>> = {
   'Auto-merge was not changed.': '自動マージは変えていません。',
   'The pull request has new commits. Look at them before merging.': 'プルリクエストに新しいコミットが入りました。中身を見てからマージしてください。',
   'The pull request goes into another branch now. Look at it again before merging.': 'プルリクエストのマージ先が、別のブランチに変わりました。もう一度見てからマージしてください。',
+  'GitHub does not let it merge now. Look at why before merging.': '今は、GitHub がマージを受け付けません。理由を見てからマージしてください。',
+  'A check has not passed since. Look at it again before merging.': 'その後、通っていないチェックが出ました。もう一度見てからマージしてください。',
   'The GitHub account changed. Look at it again before merging.': 'GitHub のアカウントが変わりました。もう一度見てからマージしてください。',
   'Read how it is now': '最新の状態を読む',
   'It is not known whether it was merged.': 'マージされたか分かりません。',

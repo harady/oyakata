@@ -209,6 +209,23 @@ try {
   await sheet.getByRole('button', { name: 'Create a merge commit' }).click()
   check('nor as another account', (await says('The GitHub account changed.')) && writes().length === 0, await text())
   await close()
+  // Held back since, with the same commit: GitHub would let some people merge it all the same.
+  holds()
+  await open()
+  holds({ mergeable_state: 'blocked' })
+  await sheet.getByRole('button', { name: 'Create a merge commit' }).click()
+  check('nor when GitHub holds it back since', (await says('Not merged. GitHub does not let it merge now.')) && writes().length === 0, await text())
+  await sheet.getByRole('button', { name: 'Read how it is now' }).click()
+  check('read again, it says what is missing', (await says('required reviews or checks are missing')) && (await buttons()) === 'Enable auto-merge|Cancel', await buttons())
+  await close()
+  holds()
+  await open()
+  holds({ mergeable_state: 'unstable' })
+  await sheet.getByRole('button', { name: 'Create a merge commit' }).click()
+  check('nor when a check has not passed since', (await says('Not merged. A check has not passed since.')) && writes().length === 0, await text())
+  await sheet.getByRole('button', { name: 'Read how it is now' }).click()
+  check('told of it, it can still be merged', (await says('It can still be merged.')) && (await buttons()) === 'Create a merge commit|Cancel', await buttons())
+  await close()
 
   // Held back: auto-merge.
   holds({ mergeable_state: 'blocked' }, { repo: { ...github.repo, allow_squash_merge: false } })
