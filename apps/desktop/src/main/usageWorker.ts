@@ -65,8 +65,7 @@ async function readAll(homes: AccountHomes): Promise<void> {
   setAccountHomes(homes)
   cache ??= await load(file)
   const now = Date.now()
-  const claudeSessions = new Set<string>()
-  const records = await listUsageRecords({ claude: claudeHomes(), codex: codexHomes(), antigravity: [antigravityHome()] }, now - READ_BACK_MS, claudeSessions)
+  const records = await listUsageRecords({ claude: claudeHomes(), codex: codexHomes(), antigravity: [antigravityHome()] }, now - READ_BACK_MS)
   const due = records.filter((r) => usageRecordChanged(r, cache!.records[r.key]))
   const folders = await antigravityFolders()
   // Those read before the list named them, too.
@@ -77,7 +76,7 @@ async function readAll(homes: AccountHomes): Promise<void> {
   for (const record of due) {
     if (stopped) break
     try {
-      const read = (cache.records[record.key] = await readUsageRecord(record, cache.records[record.key], pace, Date.now(), claudeSessions))
+      const read = (cache.records[record.key] = await readUsageRecord(record, cache.records[record.key], pace))
       if (read.vendor === 'antigravity') read.cwd ??= folders.get(read.session)
     } catch {
       // Gone or unreadable as it was read: left for next time.

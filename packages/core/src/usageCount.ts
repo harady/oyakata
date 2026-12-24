@@ -5,7 +5,7 @@
 // - Claude Code writes a line for each part of a reply (its text, each tool call), each with the
 //   reply's whole usage: a reply is counted once, by its ID. A subagent's replies, in files of their
 //   own, count for the conversation that started it. A conversation copied from another (forked, or
-//   gone back in) starts with the other's replies: they count for the other, while its record is there.
+//   gone back in) starts with the other's replies: they are told apart, and count for the other where it is counted too.
 // - Codex writes, after each request, that request's tokens and its running total for the
 //   conversation, and at times the same count again (only the rate limits changed): a request is
 //   counted when the running total moves.
@@ -108,27 +108,22 @@ export function claudeUsageLine(line: string): { id: string; session?: string; r
  */
 export const CLAUDE_RECENT_REPLIES = 1000
 
-/**
- * Counts each reply of one Claude Code record once, line by line; `recent` carries on from a read before.
- * `elsewhere`: whether a reply of that conversation is counted in another record, that conversation's own.
- */
+/** Counts each reply of one Claude Code record once, line by line; `recent` carries on from a read before. */
 export class ClaudeRecordCounter {
   private readonly recent: string[]
   private readonly known: Set<string>
-  private readonly elsewhere: (session: string) => boolean
-  constructor(recent: readonly string[] = [], elsewhere: (session: string) => boolean = () => false) {
-    this.elsewhere = elsewhere
+  constructor(recent: readonly string[] = []) {
     this.recent = recent.slice(-CLAUDE_RECENT_REPLIES)
     this.known = new Set(this.recent)
   }
-  /** The request on this line, the first time its reply is seen. */
-  line(line: string): UsageRequest | undefined {
+  /** The request on this line, the first time its reply is seen, and the conversation it was made in. */
+  line(line: string): (UsageRequest & { session?: string }) | undefined {
     const reply = claudeUsageLine(line)
-    if (!reply || this.known.has(reply.id) || (reply.session && this.elsewhere(reply.session))) return undefined
+    if (!reply || this.known.has(reply.id)) return undefined
     this.known.add(reply.id)
     this.recent.push(reply.id)
     if (this.recent.length > CLAUDE_RECENT_REPLIES) this.known.delete(this.recent.shift()!)
-    return reply.request
+    return { ...reply.request, ...(reply.session ? { session: reply.session } : {}) }
   }
   /** The reply IDs to carry on with, at the next read of the same record. */
   remembered(): string[] {

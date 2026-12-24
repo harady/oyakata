@@ -41,9 +41,8 @@ function homes() {
 }
 
 async function readAll(h: ReturnType<typeof homes>, cache: UsageReadCache, pace = fast) {
-  const claudeSessions = new Set<string>()
-  for (const file of await listUsageRecords({ claude: [h.claude], codex: [h.codex] }, 0, claudeSessions)) {
-    if (usageRecordChanged(file, cache.records[file.key])) cache.records[file.key] = await readUsageRecord(file, cache.records[file.key], pace, NOW, claudeSessions)
+  for (const file of await listUsageRecords({ claude: [h.claude], codex: [h.codex] }, 0)) {
+    if (usageRecordChanged(file, cache.records[file.key])) cache.records[file.key] = await readUsageRecord(file, cache.records[file.key], pace, NOW)
   }
   return cache
 }
@@ -81,7 +80,7 @@ test('a conversation and its subagents count as one, each reply once', async () 
   }
 })
 
-test('a copied conversation counts only what was said in it, while the first one is there', async () => {
+test('a copied conversation counts only what was said in it, while the first one is counted', async () => {
   const h = homes()
   const [KEEPS, TAKES] = ['22222222-2222-4333-8444-555555555555', '33333333-2222-4333-8444-555555555555']
   const of = (line: string, ids: object) => JSON.stringify({ ...JSON.parse(line), ...ids }) + '\n'
@@ -95,14 +94,17 @@ test('a copied conversation counts only what was said in it, while the first one
     writeFileSync(join(h.project, TAKES + '.jsonl'), of(m1, { sessionId: TAKES, requestSessionId: SESSION }) + of(reply('t', '2026-12-20T11:00:00Z', 4), { sessionId: TAKES }))
     const cache = await readAll(h, emptyUsageCache())
     assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
-    // The first one not changed for a while, and so not listed, is there still.
-    const known = new Set<string>()
-    utimesSync(first, 1, 1)
-    assert.equal((await listUsageRecords({ claude: [h.claude], codex: [] }, 1_000_000, known)).length, 2)
-    assert.ok(known.has(SESSION))
-    // Deleted before the copies are read: what they hold of it is counted, not lost.
+    // What was copied goes into days and out with the rest.
+    tidyUsageCache(cache, NOW + 3 * 24 * 3_600_000)
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
+    // Deleted once it was counted: its count stays, and the copies do not add to it.
     rmSync(first)
-    assert.equal(outputOf(await readAll(h, emptyUsageCache()), KEEPS), 23)
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
+    // Deleted before it was: what a copy holds of it is counted, not lost.
+    const later = await readAll(h, emptyUsageCache())
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(later, s)), [undefined, 23, 14])
+    tidyUsageCache(later, NOW + USAGE_KEEP_MS + 24 * 3_600_000)
+    assert.ok(Object.values(later.records).every((r) => !r.copied))
   } finally {
     h.done()
   }

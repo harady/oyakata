@@ -45,6 +45,9 @@ export interface UsageRecordFile {
 /** Tokens as kept: input, 5-minute and 1-hour cache writes, cache reads, output, web searches, requests. */
 export type KeptTokens = [number, number, number, number, number, number, number]
 
+/** Start of the hour, or of the day once older, in milliseconds → model → tokens. */
+export type UsedByTime = Record<string, Record<string, KeptTokens>>
+
 /** What one record holds, as far as it was read. */
 export interface UsageRecordRead {
   vendor: UsageVendor
@@ -61,8 +64,9 @@ export interface UsageRecordRead {
   lastStep?: number
   /** When it was last used, in milliseconds since the epoch. */
   lastAt?: number
-  /** Start of the hour, or of the day once older, in milliseconds → model → tokens. */
-  used: Record<string, Record<string, KeptTokens>>
+  used: UsedByTime
+  /** Claude Code: what it was copied with from other conversations, by their IDs. Not in `used`. */
+  copied?: Record<string, UsedByTime>
 }
 
 export interface UsageReadCache {
@@ -91,11 +95,8 @@ async function entries(dir: string): Promise<import('node:fs').Dirent[]> {
   }
 }
 
-/**
- * The records changed since `since`, of every folder given, newest first. `claudeSessions` is given the
- * Claude Code conversations there are, those not changed since too (see readUsageRecord).
- */
-export async function listUsageRecords(homes: { claude: readonly string[]; codex: readonly string[]; antigravity?: readonly string[] }, since: number, claudeSessions?: Set<string>): Promise<UsageRecordFile[]> {
+/** The records changed since `since`, of every folder given, newest first. */
+export async function listUsageRecords(homes: { claude: readonly string[]; codex: readonly string[]; antigravity?: readonly string[] }, since: number): Promise<UsageRecordFile[]> {
   const found: UsageRecordFile[] = []
   const add = async (path: string, key: string, vendor: UsageVendor, session: string, packed = false) => {
     try {
@@ -113,7 +114,6 @@ export async function listUsageRecords(homes: { claude: readonly string[]; codex
       for (const e of await entries(dir)) {
         if (e.isFile() && e.name.endsWith('.jsonl')) {
           const session = e.name.slice(0, -'.jsonl'.length)
-          claudeSessions?.add(session)
           await add(join(dir, e.name), `claude:${home}:${folder.name}/${e.name}`, 'claude', session)
         } else if (e.isDirectory()) {
           // A conversation's subagents, each in a record of its own.
@@ -187,10 +187,11 @@ export function usageBucket(at: number, now: number): number {
 const keep = (t: UsageTokens): KeptTokens => [t.input, t.cacheWrite5m, t.cacheWrite1h, t.cacheRead, t.output, t.webSearches, t.calls]
 export const keptTokens = (k: KeptTokens): UsageTokens => ({ input: k[0], cacheWrite5m: k[1], cacheWrite1h: k[2], cacheRead: k[3], output: k[4], webSearches: k[5], calls: k[6] })
 
-function noteRequest(read: UsageRecordRead, request: UsageRequest, now: number): void {
+function noteRequest(read: UsageRecordRead, request: UsageRequest & { session?: string }, now: number): void {
   const at = Date.parse(request.at)
   if (!Number.isFinite(at) || now - at > USAGE_KEEP_MS) return
-  const bucket = (read.used[usageBucket(at, now)] ??= {})
+  const used = request.session && request.session !== read.session ? ((read.copied ??= {})[request.session] ??= {}) : read.used
+  const bucket = (used[usageBucket(at, now)] ??= {})
   const was = bucket[request.model]
   bucket[request.model] = keep(addTokens(was ? keptTokens(was) : noTokens(), request.tokens))
   if (!read.lastAt || at > read.lastAt) read.lastAt = at
@@ -212,16 +213,14 @@ function unpacked(path: string): PassThrough {
 /**
  * Reads a record on from where it was read before (all of it, when it is new or was written anew),
  * at the pace given; the record as now read. Stopped, it is as far as it got.
- * `claudeSessions`: the Claude Code conversations with a record of their own. What a record copied
- * from one of them is left out: it is counted there.
  */
-export async function readUsageRecord(file: UsageRecordFile, before: UsageRecordRead | undefined, pace: UsagePace, now = Date.now(), claudeSessions: ReadonlySet<string> = new Set()): Promise<UsageRecordRead> {
+export async function readUsageRecord(file: UsageRecordFile, before: UsageRecordRead | undefined, pace: UsagePace, now = Date.now()): Promise<UsageRecordRead> {
   // Smaller than it was read: written anew. A packed one is the same record, read on in its unpacked form.
   const fresh = !before || (!file.packed && file.size < before.offset)
   const read: UsageRecordRead = fresh
     ? { vendor: file.vendor, session: file.session, offset: 0, size: 0, mtimeMs: 0, used: {} }
-    : { ...before, used: structuredClone(before.used) }
-  const claude = file.vendor === 'claude' ? new ClaudeRecordCounter(read.recent, (session) => session !== file.session && claudeSessions.has(session)) : null
+    : structuredClone(before)
+  const claude = file.vendor === 'claude' ? new ClaudeRecordCounter(read.recent) : null
   const codex = file.vendor === 'codex' ? new CodexRecordCounter(read.codex) : null
   const antigravity = file.vendor === 'antigravity' ? new AntigravityRecordCounter(read.lastStep) : null
   // Packed: through `pipeline`, so that a record gone before it is read fails the read, not the
@@ -274,21 +273,28 @@ export async function readUsageRecord(file: UsageRecordFile, before: UsageRecord
   return read
 }
 
+function tidied(before: UsedByTime, now: number): UsedByTime {
+  const used: UsedByTime = {}
+  for (const [start, models] of Object.entries(before)) {
+    const at = Number(start)
+    if (now - at > USAGE_KEEP_MS) continue
+    const bucket = (used[usageBucket(at, now)] ??= {})
+    for (const [model, k] of Object.entries(models)) {
+      const was = bucket[model]
+      bucket[model] = was ? keep(addTokens(keptTokens(was), keptTokens(k))) : k
+    }
+  }
+  return used
+}
+
 /** Puts hours older than USAGE_HOURS_MS into their days, and leaves out what is older than USAGE_KEEP_MS and records with nothing left. */
 export function tidyUsageCache(cache: UsageReadCache, now: number): UsageReadCache {
   for (const [key, read] of Object.entries(cache.records)) {
-    const used: UsageRecordRead['used'] = {}
-    for (const [start, models] of Object.entries(read.used)) {
-      const at = Number(start)
-      if (now - at > USAGE_KEEP_MS) continue
-      const bucket = (used[usageBucket(at, now)] ??= {})
-      for (const [model, k] of Object.entries(models)) {
-        const was = bucket[model]
-        bucket[model] = was ? keep(addTokens(keptTokens(was), keptTokens(k))) : k
-      }
-    }
-    read.used = used
-    if (!Object.keys(used).length && now - read.mtimeMs > USAGE_KEEP_MS) delete cache.records[key]
+    read.used = tidied(read.used, now)
+    const copied = Object.entries(read.copied ?? {}).map(([from, used]) => [from, tidied(used, now)] as const).filter(([, used]) => Object.keys(used).length)
+    if (copied.length) read.copied = Object.fromEntries(copied)
+    else delete read.copied
+    if (!copied.length && !Object.keys(read.used).length && now - read.mtimeMs > USAGE_KEEP_MS) delete cache.records[key]
   }
   return cache
 }
@@ -307,11 +313,16 @@ export interface SessionUsage {
 /**
  * What each conversation used from `from` on: each hour or day that starts then or later. Older than
  * two days, only whole days are known, so a time longer than that is to start at the start of a day.
+ * What a conversation was copied with counts for the one it came from; for the copy only when that
+ * one was never read (deleted before, say).
  */
 export function usageBySession(cache: UsageReadCache, from: number): SessionUsage[] {
   const sessions = new Map<string, SessionUsage>()
-  for (const read of Object.values(cache.records)) {
-    for (const [start, models] of Object.entries(read.used)) {
+  const reads = Object.values(cache.records)
+  const claude = new Set(reads.flatMap((read) => (read.vendor === 'claude' ? [read.session] : [])))
+  for (const read of reads) {
+    const copied = Object.entries(read.copied ?? {}).flatMap(([from, used]) => (claude.has(from) ? [] : Object.entries(used)))
+    for (const [start, models] of [...Object.entries(read.used), ...copied]) {
       if (Number(start) < from) continue
       const key = `${read.vendor}:${read.session}`
       let s = sessions.get(key)
