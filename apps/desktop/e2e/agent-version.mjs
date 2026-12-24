@@ -15,7 +15,7 @@ if (!worksOutside()) {
   console.log('::error::The installer of ' + vendor.label + ' does not work: its maker\'s server, or a change in how it is installed.')
   process.exit(2)
 }
-const version = /\d+\.\d+\.\d+\S*/.exec(outside((windows ? '' : 'PATH="$HOME/.local/bin:$PATH" ') + vendor.command + ' --version').stdout ?? '')?.[0] ?? '(version not told)'
+const version = /\d+\.\d+\.\d+\S*/.exec(outside((windows ? '$env:PATH += ";$HOME\\.local\\bin"; ' : 'PATH="$HOME/.local/bin:$PATH" ') + vendor.command + ' --version').stdout ?? '')?.[0] ?? '(version not told)'
 
 const models = await standInModels()
 const put = (parts, content) => { mkdirSync(join(home, parts[0]), { recursive: true }); writeFileSync(join(home, ...parts), content) }
@@ -78,6 +78,20 @@ async function allow(page, command) {
   await yes.click()
 }
 
+/** What the agents ask in a terminal the first time, answered as someone who wants to go on. */
+const QUESTIONS = [
+  [/Trust this folder\?|Do you trust/, /(❯|›|>)\s*(\d\. )?Yes/],
+  [/Set up the Codex agent sandbox/, /(❯|›|>)\s*(\d\. )?Use non-admin sandbox/],
+]
+async function answerQuestions(page) {
+  const text = await terminal(page)
+  const [, wanted] = QUESTIONS.find(([question]) => question.test(text)) ?? []
+  if (!wanted) return
+  await page.locator('.xterm:visible').last().click()
+  await page.keyboard.press(wanted.test(text) ? 'Enter' : 'ArrowDown')
+  await wait(1500)
+}
+
 await withApp('chat', async (page) => {
   await step(page, 'start a chat', async () => {
     await start(page, 'Paint the boat blue', /^Start chat/)
@@ -100,8 +114,12 @@ await withApp('chat', async (page) => {
     await wait(3000)
     await stop(page).click()
     assert(await until(async () => !await stop(page).isVisible(), 20), 'The turn did not stop')
+    // The first message after it can go to the model together with what became of the command.
     await say(page, 'Paint the deck green')
-    await heard(page, 'Paint the deck green')
+    assert(await until(() => models.requests.some((one) => one.agent === agent && JSON.stringify(one.body).includes('Paint the deck green')), 60), 'The message after it did not reach the model')
+    assert(await until(async () => !await stop(page).isVisible(), 30), 'The turn after it did not end')
+    await say(page, 'Paint the hull white')
+    await heard(page, 'Paint the hull white')
   })
 })
 await withApp('opened-again', async (page) => {
@@ -112,7 +130,7 @@ await withApp('opened-again', async (page) => {
   })
   await step(page, 'start in a terminal', async () => {
     await start(page, 'Raise the sail', /Start in the terminal/)
-    const reached = await until(() => sent('Raise the sail'), 60)
+    const reached = await until(async () => { await answerQuestions(page); return sent('Raise the sail') }, 90)
     console.log(await terminal(page))
     assert(reached, 'The message did not reach the model')
     assert(await until(async () => (await terminal(page)).includes('Heard: Raise the sail'), 30), 'The answer is not shown')
