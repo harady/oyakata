@@ -149,7 +149,16 @@ if (!done) {
   process.exit(1)
 }
 console.log('PASS the update is installed')
-await until(() => running().some((pid) => !was.includes(pid)), 'The new version did not start by itself', 90)
+const itself = await until(() => running().some((pid) => !was.includes(pid)), '', 60).then(() => true, () => false)
+if (!itself) {
+  console.log('RESULT', kind, 'nothing opened; host', hosts() === hostWas ? 'the same' : 'another')
+  spawnSyncHidden('/usr/bin/open', ['-a', '/Applications/Oyakata.app'])
+  await until(() => running().length, 'It did not open by hand', 30)
+  await wait(10000)
+  const typed = await typeAsPerson(running()[0], 'after')
+  console.log('RESULT', kind, 'opened by hand: version', installed(), '; host', hosts() === hostWas ? 'the same' : 'another', '; shell before', typedBefore, 'after', typed)
+  process.exit(1)
+}
 await wait(10000)
 const now = running().filter((pid) => !was.includes(pid))
 assert(now.length, 'The new version did not stay')
