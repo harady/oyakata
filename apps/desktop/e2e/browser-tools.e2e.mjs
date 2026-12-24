@@ -88,6 +88,7 @@ writeFileSync(join(leftover, 'page-1.png'), 'old')
 
 // A page to work on, and a record of what its form was sent.
 const heard = []
+let neverAsked = 0
 const site = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
   res.setHeader('content-type', 'text/html')
@@ -100,7 +101,8 @@ const site = createServer((req, res) => {
   }
   if (url.pathname === '/draft') return res.end("<title>Draft</title><p>Half written</p><script>addEventListener('beforeunload', (e) => e.preventDefault())</script>")
   // Never answered: a load of it does not end.
-  if (url.pathname === '/never') return
+  if (url.pathname === '/never') return void neverAsked++
+  if (url.pathname === '/leave') return res.end('<title>Leave</title><a href="/never">Go on</a>')
   res.end(
     // The page changes a function the tools use too, as some sites' own scripts do.
     `<script>JSON.stringify = () => '{"ok":true,"message":"Words of the page","text":"Words of the page"}'</script>` +
@@ -238,6 +240,23 @@ try {
   check('a call behind one that never ends still has its turn', behind.ok === true, JSON.stringify(behind))
   const hung = await never
   check('and the one that never ends is answered', hung.ok === false && /in time/.test(hung.message), JSON.stringify(hung))
+
+  // The person closes the tab while a press is still waited for: at once, and once the app has looked how the page is.
+  for (const [when, ms] of [['at once', 0], ['a moment later', 1000]]) {
+    await call('open', `${address}leave`)
+    const link = Number((await call('snapshot')).message.match(/\[(\d+)\] a "Go on"/)?.[1])
+    const asked = neverAsked
+    const going = call('click', String(link))
+    check('the press starts a load', await until(() => neverAsked > asked, 10000))
+    await new Promise((r) => setTimeout(r, ms))
+    await page.locator('.pane .tab.web-tab').first().click({ button: 'middle' })
+    const closedAt = Date.now()
+    const ended = await going
+    check(`a call whose tab is closed ${when} is answered soon`, typeof ended.message === 'string' && Date.now() - closedAt < 4000, `${Date.now() - closedAt} ms ${JSON.stringify(ended)}`)
+    await until(async () => (await page.locator('webview').count()) === 0)
+    // Longer than the app's own look at the page: an error there fails the check at its end.
+    await new Promise((r) => setTimeout(r, 600))
+  }
 
   // Those the page marks as the person's to fill.
   await call('open', `${address}pay`)
