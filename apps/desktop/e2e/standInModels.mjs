@@ -1,20 +1,22 @@
 // A stand-in for the two model services, on this computer: it lets the real Claude Code and Codex run
 // with no sign-in, and keeps what each of them sent, so a check can see what reached the model (the
 // instructions, the tools, what was said before). It answers "Heard: <what was asked>", or asks for a
-// command to be run when the message is `run: <command>`.
+// command to be run when the message is `run: <command>`; with `ask: <command>` it has Codex ask for a yes
+// to it too (Claude Code asks by its own rules).
 import { createServer } from 'node:http'
 
 /** The texts of the last turn's messages, without what the agents add in tags or under a heading. */
 const textsOf = (content) => (typeof content === 'string' ? [content] : (content ?? []).map((part) => part.text ?? ''))
   .map((text) => text.replace(/<([\w-]+)[^>]*>[\s\S]*?<\/\1>/g, '').trim()).filter((text) => text && !/^# [A-Z]/.test(text))
 /** The call that runs a command in the shell, by the tool this agent offers for it. */
-function shellCall(body, command) {
+function shellCall(body, command, ask) {
+  const cmd = { cmd: command, ...(ask ? { sandbox_permissions: 'require_escalated', justification: 'An example' } : {}) }
   const names = (body.tools ?? []).map((tool) => tool.name)
   // Codex's newer models run commands from a script given to one tool of their own.
-  if (JSON.stringify(body.input ?? '').includes('tools.exec_command')) return ['exec', `text(JSON.stringify(await tools.exec_command({ cmd: ${JSON.stringify(command)} })))`]
+  if (JSON.stringify(body.input ?? '').includes('tools.exec_command')) return ['exec', `text(JSON.stringify(await tools.exec_command(${JSON.stringify(cmd)})))`]
   if (names.includes('Bash')) return ['Bash', { command, description: 'Example' }]
-  if (names.includes('exec_command')) return ['exec_command', { cmd: command }]
-  if (names.includes('shell_command')) return ['shell_command', { command }]
+  if (names.includes('exec_command')) return ['exec_command', cmd]
+  if (names.includes('shell_command')) return ['shell_command', { ...cmd, cmd: undefined, command }]
   return []
 }
 
@@ -41,10 +43,10 @@ export async function standInModels() {
       const result = claude ? Array.isArray(last?.content) && last.content.find((part) => part.type === 'tool_result') : /_output$/.test(last?.type ?? '') && last
       const texts = result ? [] : textsOf(claude ? messages.slice(messages.findLastIndex((one) => one.role === 'assistant') + 1).flatMap((one) => typeof one.content === 'string' ? [{ text: one.content }] : one.content) : last?.content)
       // An agent can add words of its own after what the person typed: a command is looked for among all of them.
-      const asked = texts.find((text) => text.startsWith('run: ')) ?? texts[0] ?? ''
+      const asked = texts.find((text) => /^(run|ask): /.test(text)) ?? texts[0] ?? ''
       requests.push({ agent: claude ? 'claude' : 'codex', path, body, asked, texts, ...(result ? { result: JSON.stringify(result.content ?? result.output ?? result) } : {}) })
-      const command = /^run: (.+)$/s.exec(asked)?.[1]
-      const [tool, given] = command ? shellCall(body, command) : []
+      const [, how, command] = /^(run|ask): (.+)$/s.exec(asked) ?? []
+      const [tool, given] = command ? shellCall(body, command, how === 'ask') : []
       const input = JSON.stringify(given)
       const reply = result ? `Tool said: ${JSON.stringify(result.content ?? result.output ?? '').slice(0, 300)}` : `Heard: ${asked.slice(0, 80)}`
       const id = `${Date.now()}_${++count}`
