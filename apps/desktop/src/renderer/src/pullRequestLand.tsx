@@ -62,10 +62,15 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
   onChanged: (pr: PullRequest) => void
   onClose: () => void
 }) {
-  const look = () => window.oyakata.pullRequestMergeView(root, branch, pr.url)
+  const look = (settled = false) => window.oyakata.pullRequestMergeView(root, branch, pr.url, settled)
   const [view, readAgain, show] = useRead<PullRequestMergeView>(look, { ok: false, error: 'The GitHub request failed.' })
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
+  const open = useRef(false)
+  useEffect(() => {
+    open.current = true
+    return () => { open.current = false }
+  }, [])
   const merge = view?.ok ? view.merge : undefined
   const chosen = merge && (method && merge.methods.includes(method) ? method : merge.methods.find((m) => m === 'merge') ?? merge.methods[0])
   // What the button does: merge now, turn auto-merge on, or off; nothing while something is in the way.
@@ -80,13 +85,16 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
     setError('')
     if (action === 'merge') {
       // The dialog may have been open for long, and GitHub lets some people merge past what holds others back.
-      const now = await look().catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+      const now = await look(true).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+      // Closed meanwhile: nothing was asked of GitHub yet, and nothing is.
+      if (!open.current) return
       const stood = (as: typeof view) => ({ ...as.merge, base: as.merge.base ?? '', failing: as.merge.failing || undefined, login: as.login })
       const changed = now.ok ? pullChangedSince({ act: action, ...stood(view) }, stood(now)) : now.error
       if (changed) {
         if (now.ok) show(now)
         setSending(false)
-        return setError(changed)
+        // Said by the dialog itself, with a button to look again.
+        return setError(now.ok && now.merge.blocker === 'checking' ? '' : changed)
       }
     }
     const reply = await (action === 'merge' ? window.oyakata.mergePullRequest(root, branch, pr.url, chosen!, merge.head)

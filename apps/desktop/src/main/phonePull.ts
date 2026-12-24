@@ -19,8 +19,8 @@ async function pullOf(folder: string | undefined, worktree: { root: string } | u
   return held?.number === number && reviewResource(worktree!.root, number) ? { root: worktree!.root, branch: branch!, held } : null
 }
 
-async function readNow({ root, branch, held }: NonNullable<Awaited<ReturnType<typeof pullOf>>>, checks?: MobileMerge['checks']): Promise<PhonePullAnswer> {
-  const view = await pullRequestMergeView(root, branch, held.url)
+async function readNow({ root, branch, held }: NonNullable<Awaited<ReturnType<typeof pullOf>>>, checks?: MobileMerge['checks'], settled = false): Promise<PhonePullAnswer> {
+  const view = await pullRequestMergeView(root, branch, held.url, settled)
   if (!view.ok) return { error: view.error }
   const pull = mobileMerge(held, view.merge, view.login, checks)
   return pull ? { pull } : { error: 'The GitHub request failed.' }
@@ -39,7 +39,7 @@ export async function phonePull(folder: string | undefined, worktree: { root: st
 export async function phonePullAct(folder: string | undefined, worktree: { root: string } | undefined, asked: MobilePullAsk): Promise<MobilePullDone> {
   const at = await pullOf(folder, worktree, asked.number)
   if (!at) return { ok: false, why: 'changed', error: NOT_SHOWN }
-  const now = await readNow(at)
+  const now = await readNow(at, undefined, asked.act === 'merge')
   if ('error' in now) return { ok: false, why: 'refused', error: now.error }
   // Asked for twice, the second finds it done.
   if (now.pull.merged) return { ok: true, merged: true }
