@@ -6,7 +6,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
-import { remarkWindowsPaths } from './remarkWindowsPaths'
+import { mayNameWindowsPath, remarkWindowsPaths } from './remarkWindowsPaths'
 import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition } from '@oyakata/core'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { ChatLocation } from './chatContexts'
@@ -377,7 +377,8 @@ function MessageTable({ children }: { children: ReactNode }) {
   )
 }
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS_WITH_PATHS = [remarkGfm, remarkMath, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
 
 /**
  * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the
@@ -400,7 +401,7 @@ export function readMarkdown(text: string, keep: boolean): ReactNode {
     readMessages.set(text, kept)
     return kept
   }
-  const read = Markdown({ remarkPlugins: REMARK_PLUGINS, components: MARKDOWN, urlTransform: chatUrl, children: text })
+  const read = Markdown({ remarkPlugins: mayNameWindowsPath(text) ? REMARK_PLUGINS_WITH_PATHS : REMARK_PLUGINS, components: MARKDOWN, urlTransform: chatUrl, children: text })
   if (keep) {
     readMessages.set(text, read)
     if (readMessages.size > MARKDOWN_KEPT) readMessages.delete(readMessages.keys().next().value!)
