@@ -22,6 +22,7 @@ function Asked({ quote, text }: SideAsked) {
 
 function problemWords(problem: SideProblem, session: Session): string {
   if (problem === 'not-ready') return t(session.vendor === 'claude' ? 'Wait for Claude Code to save the conversation, then ask again.' : 'Wait for Codex to save the conversation, then ask again.')
+  if (problem === 'too-long') return t('A side question can have up to 8,000 characters, with its quote. Shorten it, then ask again.')
   if (problem === 'untrusted') return t('This folder is not trusted yet. Start a chat in it and trust it first.')
   if (problem === 'apart') return t('Not connected to {machine}. Open or restart a session there to connect.', { machine: parsePlace(session.cwd)?.machine?.name ?? '' })
   return t(problem === 'stopped' ? 'The side chat stopped.' : 'Could not answer in side chat.')

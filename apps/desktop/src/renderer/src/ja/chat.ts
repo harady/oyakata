@@ -254,6 +254,7 @@ export const chat: Readonly<Record<string, string>> = {
   'Answering in side chat…': 'サイドチャットで回答中…',
   'Wait for Claude Code to save the conversation, then ask again.': 'Claude Code が会話を保存してから、もう一度お試しください。',
   'Wait for Codex to save the conversation, then ask again.': 'Codex が会話を保存してから、もう一度お試しください。',
+  'A side question can have up to 8,000 characters, with its quote. Shorten it, then ask again.': 'サイドチャットの質問は、引用と合わせて 8,000 文字までです。短くしてから、もう一度質問してください。',
   'The side chat stopped.': 'サイドチャットを停止しました。',
   'Could not answer in side chat.': 'サイドチャットで回答できませんでした。もう一度お試しください。',
   '{agent} has no /{name}, so the message was not sent.': '{agent} では /{name} は使えないため、送っていません。',

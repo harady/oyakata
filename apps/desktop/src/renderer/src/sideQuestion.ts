@@ -61,6 +61,9 @@ export const firstLine = (quote: string): string | undefined => quote.split('\n'
 /** What the agent is sent: the quote, then the question. */
 export const sideQuestionText = ({ quote, text }: SideAsked): string => `${formatChatQuote(quote)}${text}`
 
+/** Whether it is longer than the main process takes: what was typed before the quote was added, or after `/btw`, had no limit. */
+export const sideTooLong = (asked: SideAsked): boolean => sideQuestionText(asked).length > SIDE_QUESTION_MAX
+
 /** How long the question may be beside its quote. */
 export const sideTextMax = (quote: string): number => SIDE_QUESTION_MAX - formatChatQuote(quote).length
 
