@@ -52,10 +52,12 @@ import { conversationSearchCommand } from './cliSearch'
 import { farSessionFolder } from './farSessionFolder'
 import { askedOfMachine } from './farSessionParts'
 import { terminalReadCommand } from './terminalRead'
-import { agentWaits, dropTaskPrompts, holdTaskPrompt, sendAppWord, taskPromptHeld, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
+import { agentWaits, dropTaskPrompts, heldTaskPrompts, holdTaskPrompt, sendAppWord, taskPromptHeld, mailCompacting, mailNotTaken, mailOnItsWay, mailStatusChanged, botWatchesRemoved, restoreBotWatches, restoreHeldMail, sessionStarted, sessionsCommand, startSessionMail } from './sessionMail'
 import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
+import { chatNow } from './scheduledChats'
+import { setupScheduleHere } from './scheduleHere'
 import { botRunFailed, endPullRequestWait, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
@@ -526,6 +528,21 @@ app.whenReady().then(async () => {
       noteStatus(sessionId, 'needs-approval', now.status)
     },
   })
+  setupScheduleHere({
+    asked: () => send('schedule-here:changed'),
+    // The person's turn while the command waits, as with a secret.
+    waits: (sessionId, waits) => {
+      const now = statuses.get(sessionId)
+      if (waits) {
+        send('agent:status', sessionId, 'needs-approval', 'hooks')
+        noteStatus(sessionId, now?.status ?? 'working', 'needs-approval')
+      } else if (now) {
+        send('agent:status', sessionId, now.status, now.source)
+        noteStatus(sessionId, 'needs-approval', now.status)
+      }
+    },
+    cleared: () => send('schedule-here:changed'),
+  })
   setupAgentBrowser({
     folder: () => join(app.getPath('userData'), 'agent-browser'),
     openTab: (sessionId, url) => {
@@ -699,7 +716,8 @@ app.whenReady().then(async () => {
   }, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
-  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId) || taskPromptHeld(sessionId), notifyMissedTasks, dropTaskPrompts)
+  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId) || taskPromptHeld(sessionId), notifyMissedTasks, dropTaskPrompts,
+  { now: chatNow, folder: (chat) => sessionById(chat.sessionId)?.cwd, held: (taskId) => heldTaskPrompts().some((p) => p.taskId === taskId) })
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {

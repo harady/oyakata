@@ -12,6 +12,7 @@
 .attachment-named { position: absolute; left: 0; right: 0; bottom: 0; padding: 1px 0; background: rgba(0, 0, 0, .6); color: #fff; font-size: 10px; line-height: 13px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 /* An image of the chat dragged over the message box, which takes it. */
 .chat.taking-image .composer-box { outline: 2px dashed var(--focus); outline-offset: 2px; }
+.attachment-folder { flex: none; margin-right: 5px; opacity: .75; }
 .attachment-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .attachment-remove { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .55); color: #fff; font-size: 12px; line-height: 18px; cursor: pointer; }
 .attachment.pill .attachment-remove { top: 50%; transform: translateY(-50%); }

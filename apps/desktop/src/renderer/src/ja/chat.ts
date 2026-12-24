@@ -165,6 +165,7 @@ export const chat: Readonly<Record<string, string>> = {
   'Attached files': '添付したファイル',
   'This file will only be kept while the app is open.': 'このファイルは、アプリを開いている間だけ添付に残ります。',
   'Some draft attachments could not be saved or removed.': '一部の下書きの添付を保存または削除できませんでした。',
+  'Only its location is sent, not what is in it.': '場所だけを送信します。中身は送信しません。',
   'Sent as its path, not as the picture': '画像ではなく、ファイルの場所で送ります',
   '{count} attached': '添付 {count} 件',
   'Cancel queued message': 'キュー内のメッセージを取り消す',

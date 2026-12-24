@@ -68,7 +68,9 @@ import { LimitHandOff, useHandOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
 import { ImageFileTab, isPictureFile } from './imageFile'
 import { FileEditor, type FileReference } from './fileEditor'
+import type { DocumentNotes } from './documentNotes'
 import { ScheduledPage } from './scheduled'
+import { statusWithCard, useScheduleHereAsks } from './scheduleHereCard'
 import { ItemsPage } from './itemsPage'
 import type { PullRequestsPageProps } from './itemsPullRequests'
 import { matchAppShortcut } from './shortcutChoices'
@@ -199,6 +201,7 @@ type PaneProps = {
   /** The session's folder a file is in. */
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => FileReference | undefined
+  notesOnFile: (path: string) => DocumentNotes | undefined
   /** Quotes text selected in a terminal in the chat last used here; none where there is no chat. */
   quoteTerminal?: (text: string) => void
   /** The pages of the app's browser, by ID (see browser.tsx). */
@@ -254,6 +257,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           jumpArrival={props.jumpArrival}
           folderOfFile={props.folderOfFile}
           referenceFile={props.referenceFile}
+          notesOnFile={props.notesOnFile}
           quoteTerminal={props.quoteTerminal}
           tabs={tabsOf(node).flatMap((id) => props.sessionsById.get(id) ?? [])}
           statusOf={props.statusOf}
@@ -554,6 +558,7 @@ export function Pane(props: {
   jumpArrival: { id: string; count: number } | null
   folderOfFile: (path: string) => string | null
   referenceFile: (path: string) => FileReference | undefined
+  notesOnFile: (path: string) => DocumentNotes | undefined
   quoteTerminal?: (text: string) => void
 }) {
   // A pane just made (split off, or opened) comes in with a short fade; not the ones there at the start.
@@ -583,6 +588,7 @@ export function Pane(props: {
   const auxiliaryPage = auxiliaryTab && isWebTab(auxiliaryTab) ? props.pagesById.get(webTabPage(auxiliaryTab)) : undefined
   const { session } = props
   const tabById = new Map(props.tabs.map((tab) => [tab.id, tab]))
+  const scheduleAsks = useScheduleHereAsks()
   const titlePrefixes = sharedTitlePrefixes(props.tabs.filter(tab => !tab.draft).map(tab => tab.title))
   // The tab shown: a session's, a file's, or a page's.
   const shownFile = props.shownFile
@@ -858,7 +864,7 @@ export function Pane(props: {
     if (isWebTab(id)) return webTab(id, i)
     const tab = tabById.get(id)
     if (!tab) return null
-    const st = props.statusOf(tab.id)
+    const st = statusWithCard(scheduleAsks, tab.id, props.statusOf(tab.id))
     const on = tab.id === shownTab
     const renameFromTitle = on && !tab.draft && tab.vendor === 'claude' && showsChat(tab)
     const prefix = !tab.draft && titlePrefixes.get(tab.title)
@@ -1054,6 +1060,7 @@ export function Pane(props: {
               path={fileTabPath(shownFile)}
               folder={props.folderOfFile(fileTabPath(shownFile))}
               onReference={props.referenceFile(fileTabPath(shownFile))}
+              notes={props.notesOnFile(fileTabPath(shownFile))}
               onEdited={() => props.onKeepFile(shownFile)}
             />
           ) : shownPage && props.pagesById.get(webTabPage(shownPage))?.computer ? (

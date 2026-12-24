@@ -232,6 +232,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
 - A diff at least 600 pixels wide can show its lines before and after side by side, with **◫** above it; a narrower one stays in one column.
 - Added and removed lines are red and green, or blue and orange for those who do not tell red from green apart (**Diff colors** in Settings).
+- Leave notes on a Markdown document as it is previewed, and send them together to the agent: point at a paragraph, a heading, a list item, a code block or a table and press **+** (with some of its text selected, that part is quoted). A note stays with its text when the document changes around it; one whose text was rewritten is listed at the top instead.
 - Leave notes on diff lines and send them together to the agent. You can also ask it to resolve a merge conflict.
 - Resolve a conflict yourself with **Compare and resolve** in Changes: choose a side, or both, at each place in the editor. See [Resolve a merge conflict](chat.md#resolve-a-merge-conflict).
 - When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message. A file that still has conflict markers is asked about before it is staged or committed.
@@ -263,6 +264,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - An agent can run `oyakata pr list` to see the open pull requests of all sessions, whatever repositories they are in, sorted by what each waits for: work, a merge, its agent, or checks and reviewers. See the [command guide](cli.md#files-and-checkouts).
 - A bot's conversation can run `oyakata pr watch <number>` to be woken when the pull request's checks fail, someone reviews or comments, or it is merged or closed. A watch lasts 2 hours unless `--for` says otherwise (up to 7 days), and ends if someone else pushes to the branch.
 - Ask an agent to change a scheduled task ("make it 10 instead of 9"): `oyakata schedule edit` changes only what you name, and the task's history stays.
+- Ask an agent in a chat to go on there at set times ("look at the new reviews here every morning"). A card in the chat shows when, what is sent and until when, and nothing is made until you choose **Create schedule**. Each time the message is sent in that chat, once the agent is free and nothing unsent is in the box. It stops after 30 days, when you archive or remove the chat, when the chat moves to another machine, or when you let the chat do more than when you confirmed.
 - An agent can add `--on-pr <number>` to `oyakata schedule add` (with `--manual` to run only then) so a task also runs when that pull request's checks fail, someone reviews or comments, or it is merged or closed; what came is added to its prompt as written by others, and the wait ends with the pull request (or after 7 days).
 
 ## Names and the `oyakata` command
@@ -338,6 +340,7 @@ A session pairs an agent with a working folder. A workbench brings the sessions 
 - On the phone, the changes screen can commit all that is not committed as one commit, with words you write. Pushing and pull requests stay on the computer.
 - A commit from the phone takes only the files it was shown, as they were then. A list or a file that changed since it was read, more files than a phone lists, or a file that looks like a secret is left for the computer.
 - On the phone, **Files** above a session's chat opens the session's folder to read only: folders, text files (the start of a long one) and pictures. Links, secrets such as `.env` files and keys, and anything outside the folder are not shown, nor are the changed lines of such a file.
+- On the phone, read what changed in the folder of a session on [another machine](another-machine.md), and its files (beta). That machine is asked only once you open them, and while the computer is connected to it.
 - Type `/` for commands, skills and saved quick commands, or `@` for files.
 - For a session without chat, read recent terminal output. On supported versions, tap **Send** to enter a line in the running terminal.
 - Enable notifications to know when an agent needs you even with the page closed. Turn off **Show what it is about** to hide details on the lock screen.

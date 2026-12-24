@@ -604,6 +604,7 @@ const known: Record<string, unknown> = {
   // These are answered on the computer, whatever is open there.
   pendingSecrets: async () => [],
   pendingBrowserAccess: async () => [],
+  scheduleHereAsks: async () => [],
   // Nothing on this phone is attached, opened or looked up on the computer.
   pickFiles: async () => [],
   pathForFile: () => '',
@@ -619,6 +620,7 @@ const known: Record<string, unknown> = {
   imagePreview: async () => null,
   openFile: async () => '',
   fileExists: async () => false,
+  isFolder: async () => false,
   // The phone has no player for a file on the computer (a video in a reply shows its description there; see ChatVideo).
   openMedia: undefined,
   editors: async () => [],

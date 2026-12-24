@@ -1,8 +1,9 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ChatAttachment } from '@oyakata/core'
-import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment, type DraftAttachmentSource } from '../../shared/api'
-import { pickedAttachment, type PendingAttachment } from './attachments'
+import { DRAFT_ATTACHMENT_MAX_BYTES, type DraftAttachment, type DraftAttachmentSource, type RefusedFolder } from '../../shared/api'
+import { folderAttachment, pickedAttachment, type PendingAttachment } from './attachments'
 import { PASTED_IMAGE_TYPES } from './files'
+import { noteGone } from './filesThere'
 
 interface Snapshot {
   files: PendingAttachment[]
@@ -10,6 +11,8 @@ interface Snapshot {
   error: boolean
   /** A pasted file was left out for being over DRAFT_ATTACHMENT_MAX_BYTES. */
   tooLarge: boolean
+  /** A folder was left out, as the session is on another machine. */
+  refusedFolder?: RefusedFolder
 }
 
 /** A file to add: how to get what is saved of it (`too-large` for a pasted one over the limit), and its size when known. */
@@ -77,13 +80,14 @@ class AttachmentDraft {
   }
 
   private async pending(record: DraftAttachment, path = record.path): Promise<PendingAttachment> {
+    if (record.folder) return folderAttachment(record.path, record.name, { id: record.id, path: record.path })
     const file = await pickedAttachment(path)
     return { ...file, name: record.name, image: record.image, draft: { id: record.id, path: record.path }, size: record.size }
   }
 
   private addSources(additions: readonly Addition[]): void {
     // What was left out before is no longer said; what is while others are still read, stays said.
-    if (!this.reading) this.update({ error: false, tooLarge: false })
+    if (!this.reading) this.update({ error: false, tooLarge: false, refusedFolder: undefined })
     this.beginReading()
     this.additions = this.additions.then(async () => {
       await this.start()
@@ -101,6 +105,10 @@ class AttachmentDraft {
         const path = 'path' in source ? source.path : undefined
         if (path && this.state.files.some((file) => file.path === path)) continue
         const record = await window.oyakata.addDraftAttachment(this.sessionId, source)
+        if (record && 'refused' in record) {
+          this.update({ refusedFolder: record })
+          continue
+        }
         const file = record ? await this.pending(record, path) : path ? { ...await pickedAttachment(path), temporary: true, size, ...(named ? { image: false } : {}) } : null
         if (file) {
           const files = this.state.files.filter((existing) => !record || existing.draft?.id !== record.id)
@@ -137,7 +145,7 @@ class AttachmentDraft {
     const ids = new Set(files.map((file) => file.id))
     const saved = files.flatMap((file) => file.draft ? [file.draft.id] : [])
     ++this.changes
-    this.update({ files: this.state.files.filter((file) => !ids.has(file.id) && (!file.draft || !saved.includes(file.draft.id))), error: false, tooLarge: false })
+    this.update({ files: this.state.files.filter((file) => !ids.has(file.id) && (!file.draft || !saved.includes(file.draft.id))), error: false, tooLarge: false, refusedFolder: undefined })
     if (!saved.length) return
     void window.oyakata.removeDraftAttachments(this.sessionId, saved).catch(() => false).then((removed) => {
       if (this.closed) return
@@ -198,6 +206,7 @@ export function useSessionAttachments(sessionId: string, desktop: boolean) {
     loading: state.loading,
     error: state.error,
     tooLarge: state.tooLarge,
+    refusedFolder: state.refusedFolder,
     addFiles: draft?.addFiles ?? (() => {}),
     addPaths: draft?.addPaths ?? (() => {}),
     addNamedImages: draft?.addNamedImages ?? (() => {}),
@@ -225,7 +234,10 @@ export async function sendWithAttachments(
       let path = file.path
       if (file.draft && (file.draft.path === path || !(await window.oyakata.fileExists(path)))) {
         const copy = await window.oyakata.prepareDraftAttachment(sessionId, file.draft.id)
-        if (!copy) return false
+        if (!copy) {
+          if (file.folder) noteGone(sessionId, file.name)
+          return false
+        }
         copies.push(copy.id)
         path = copy.path
       }
