@@ -1,9 +1,9 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
-import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
-import type { TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
+import type { CodexMcpAdd, CodexMcpServer, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, AgentUpdate, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
+import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
 import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
@@ -52,6 +52,23 @@ export interface SessionResourcesSnapshot {
   processes: { id: string; pid: number }[]
   /** The sessions that run on another machine: what they take there is not known here. */
   elsewhere: string[]
+}
+
+/** A session asked to end whose program had not ended after a while (see notStopped.ts). */
+export interface NotStopped {
+  /** Which program, for `stopAgain`. */
+  key: string
+  /** Empty when it is not known. */
+  title: string
+  /** The machine it runs on, by name, when not this computer. */
+  machine?: string
+  pid: number
+  /**
+   * `again`: it can be asked to end again. The session host of an earlier version cannot be asked:
+   * `quit`, on Windows, where its programs end with it; `alone` elsewhere, where they do not.
+   * `apart`: its machine is not connected, so it cannot be told.
+   */
+  state: 'again' | 'quit' | 'alone' | 'apart'
 }
 
 /** What a session takes, with everything it has started. */
@@ -141,6 +158,18 @@ export interface ProjectPreviews {
 /** Why a session on another machine ended: the connection to the session host there went (the machine stopped, the network went). */
 export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
 
+/** Why a session's connection is not made again by itself: how ssh gets to its machine, that it is a distribution of WSL, or how the tries ended. */
+export type NotReconnected = 'jump' | 'proxy' | 'key' | 'agent' | 'wsl' | 'given-up' | 'sign-in' | 'host-key'
+
+/** A session whose connection to its machine went: being made again, or `left` to the person. */
+export interface CutSession {
+  machine: string
+  left?: NotReconnected
+}
+
+/** What became of a session being reconnected once the person asked for it: it runs here again, its machine is still away, or it has ended. */
+export type ReconnectNow = 'back' | 'away' | 'ended'
+
 export type SpawnReply =
   | { ok: true; statusSource: StatusSource; previewUrl?: string }
   /** `replacing`: the session host on another machine is of an earlier version, and replacing it ends the sessions it runs there. */
@@ -199,6 +228,9 @@ export const DRAFT_ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024
 /** The largest file given to an agent on another machine: it is sent whole before the message goes. */
 export const FAR_FILE_MAX_BYTES = 100 * 1024 * 1024
 
+/** The longest list of past conversations there is: with more on the computer, the newest of them. */
+export const HISTORY_MAX = 5000
+
 /** How long a History search in the text of past conversations may read, and how many conversations it finds at most. */
 export const BODY_SEARCH_SECONDS = 15
 export const BODY_MATCH_MAX = 40
@@ -208,6 +240,15 @@ export interface DraftAttachment extends ChatAttachment {
   name: string
   /** Its size in bytes, so the message box can say what will not go as it is. */
   size: number
+  /** A folder: only where it is is kept and sent, and `path` is the folder itself. */
+  folder?: true
+}
+
+/** A folder given to a session on another machine, whose agent could not find it there. */
+export interface RefusedFolder {
+  refused: 'folder'
+  name: string
+  machine: string
 }
 
 /** `named`: an image the agent gets by its path, not as a picture (one of the chat's, in the conversation already). */
@@ -273,12 +314,20 @@ export type UpdateStatus =
   | { kind: 'preparing'; version: string }
   | { kind: 'failed'; message: string }
 
+/** A question of a side chat and its answer, as asked and answered. */
+export interface SideExchange {
+  question: string
+  answer: string
+}
+
+/** `before`: what was said in the side chat so far; with nothing there it starts anew (see sideChats.ts). */
 export interface CodexSideQuestion {
   id: string
   sessionId: string
   threadId: string
   model: string
   question: string
+  before: SideExchange[]
 }
 
 /** A side question to an Antigravity chat (see acpSideQuestion.ts). */
@@ -287,6 +336,7 @@ export interface AcpSideQuestion {
   sessionId: string
   conversationId: string
   question: string
+  before: SideExchange[]
 }
 
 export interface ClaudeSideQuestion {
@@ -295,6 +345,7 @@ export interface ClaudeSideQuestion {
   conversationId: string
   model?: string
   question: string
+  before: SideExchange[]
 }
 
 export type CodexSideReply =
@@ -325,6 +376,12 @@ export type McpListResult = { ok: true; servers: McpServerInfo[] } | { ok: false
 export type StreamMcpOp = { kind: 'status' } | { kind: 'reconnect'; name: string } | { kind: 'toggle'; name: string; enabled: boolean }
 export type StreamMcpResult = { ok: true; servers: LiveMcpServer[] } | { ok: false; error: string }
 export type McpResult = { ok: true } | { ok: false; error: string }
+export type CodexMcpListResult = { ok: true; servers: CodexMcpServer[] } | { ok: false; error: string }
+/** A change to the Codex servers in the person's own settings, which every folder has. */
+export type CodexMcpChange =
+  | { kind: 'add'; server: CodexMcpAdd }
+  | { kind: 'remove' | 'login' | 'logout'; name: string }
+  | { kind: 'switch'; name: string; on: boolean }
 
 export interface MemorySnapshot {
   freeBytes: number
@@ -337,6 +394,10 @@ export interface SessionAnnouncement {
   title: string
   reason: import('@oyakata/core').Attention
 }
+
+/** `failed`: the computer refused the last one. `unsupported`: it has nothing that shows any. */
+export type NotificationHealth = 'ok' | 'failed' | 'unsupported'
+export type NotificationTest = 'sent' | 'failed' | 'unsupported'
 
 export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, MachinesApi, PhoneApi, PullRequestsApi, SettingsFileApi, UsageApi, WorktreesApi {
   projectTools(folder: string): Promise<ProjectTools | null>
@@ -352,6 +413,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   mcpLogin(folder: string, name: string): Promise<McpResult>
   mcpLogout(folder: string, name: string): Promise<McpResult>
   mcpSwitch(folder: string, name: string, enabled: boolean): Promise<McpResult>
+  /** Codex's MCP servers in a folder, as Codex lists them. It starts none of them. */
+  codexMcpList(folder: string): Promise<CodexMcpListResult>
+  codexMcpChange(folder: string, change: CodexMcpChange): Promise<McpResult>
   /** Ask a running chat what fills its context without sending a message. */
   streamContext(sessionId: string): Promise<ClaudeContextBreakdown | null>
   /** Lets a running Claude chat work in one more folder. False when it did not take. */
@@ -439,8 +503,13 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** The workbenches other windows show (each window shows one, and no two the same). */
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
-  agentStatuses(): Promise<[string, SessionStatus][]>
+  agentStatuses(): Promise<[string, SessionStatus, TurnEnd?, number?][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
+  /** The sessions asked to end that have not; told again each time that changes. */
+  notStopped(): Promise<NotStopped[]>
+  onNotStopped(listener: (list: NotStopped[]) => void): () => void
+  /** Asks for these to end again; true once all have, false when one had not after a while. */
+  stopAgain(keys: string[]): Promise<boolean>
   /** What each of these processes takes, with all under it, by process ID; null when it could not be read. Takes a second or two. */
   sessionUsage(pids: number[]): Promise<Record<number, SessionUsage> | null>
   /**
@@ -450,9 +519,19 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   restartSessionHost(): Promise<HostRestartReply>
   /**
    * The session host was restarted: the sessions this window is to start again (those whose
-   * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on.
+   * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on,
+   * and those that waited for work they had left in the background, to tell that it stopped.
    */
-  onHostRestarted(listener: (sessionIds: string[], working: string[]) => void): () => void
+  onHostRestarted(listener: (sessionIds: string[], working: string[], background: string[]) => void): () => void
+  /** The sessions whose connection to their machine went, those being reconnected and those left to the person. */
+  reconnecting(): Promise<Record<string, CutSession>>
+  onReconnecting(listener: (sessions: Record<string, CutSession>) => void): () => void
+  /** Has a session being reconnected tried at once; answers when that try is over. */
+  reconnectNow(sessionId: string): Promise<ReconnectNow>
+  /** The computer has a network again: machines whose connection went are tried at once. */
+  networkBack(): void
+  /** Sessions that run here again after their connection went: each still ran on its machine. */
+  onTakenUp(listener: (sessionIds: string[]) => void): () => void
   detachedTerminalIds(): Promise<string[]>
   onDetachedTerminalIds(listener: (sessionIds: string[]) => void): () => void
   /** Another window set the size of a terminal this one draws too. */
@@ -534,7 +613,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    */
   checkAgent(vendor: VendorId, command: string, force?: boolean, cwd?: string, light?: boolean, account?: string): Promise<AgentCheck>
   /** The newer release of an agent's program than the installed one (its version), or null. */
-  agentUpdate(vendor: VendorId): Promise<string | null>
+  agentUpdate(vendor: VendorId): Promise<AgentUpdate | null>
   /** The person's home folder. */
   homeFolder(): Promise<string>
   /** The permission mode the agent starts in when none is passed to it, in that folder, as its settings set it. */
@@ -560,14 +639,17 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   copyFile(path: string): Promise<string>
   /** Asks where to save a copy of a file (a picture the chat names, say), then saves it; resolves to why it could not, or '' (also when the person cancels). */
   saveCopy(path: string, cwd?: string): Promise<string>
-  /** The sessions that were in the middle of a turn when the app last went away. */
-  workingAtStart(): Promise<string[]>
+  /** The sessions that were in the middle of a turn when the app last went away, or (`background`) waited for work they had left in the background. */
+  workingAtStart(): Promise<{ sessionId: string; background: boolean }[]>
   /**
    * Asked again and again for a session cut off mid-turn, ready to be asked to go on (`shown`: the
    * window shows it): true gives it its turn, decided for every window together (one at a time, a
-   * while apart, with room on the computer, one a window shows first).
+   * while apart, with room on the computer, one a window shows first). `cutOff`: a restart cut it
+   * off; null when the person has turned that off in the settings: it is marked unread, not asked.
    */
-  goOnTurn(sessionId: string, shown: boolean, since?: number): Promise<boolean>
+  goOnTurn(sessionId: string, shown: boolean, since?: number, cutOff?: boolean): Promise<boolean | 'never' | null>
+  /** What a session the session host ran on with was waiting for that turn for when the app went away, and waits for still: its own turn, or only its work in the background, was cut off. */
+  waitsToGoOn(sessionId: string): Promise<'turn' | 'background' | null>
   /**
    * Asked again and again before the next agent of those started in turn starts (`since`: when
    * the window began to wait): true lets it start, decided for every window together (one at a
@@ -594,7 +676,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Saves a pasted image that has no file, and returns where; null when it is not an image this accepts. */
   saveAttachment(data: Uint8Array, mime: string): Promise<string | null>
   draftAttachments(sessionId: string): Promise<DraftAttachment[]>
-  addDraftAttachment(sessionId: string, source: DraftAttachmentSource): Promise<DraftAttachment | null>
+  addDraftAttachment(sessionId: string, source: DraftAttachmentSource): Promise<DraftAttachment | RefusedFolder | null>
   removeDraftAttachments(sessionId: string, ids: string[]): Promise<boolean>
   prepareDraftAttachment(sessionId: string, id: string): Promise<PreparedDraftAttachment | null>
   finishDraftSend(sessionId: string, ids: string[], sent: boolean): Promise<void>
@@ -687,6 +769,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   kill(sessionId: string, again?: boolean): void
   /** As kill, waiting for it: true once it has ended, false if it had not after a few seconds. */
   stopProcess(sessionId: string, again?: boolean): Promise<boolean>
+  /** As stopProcess, for a session that stays open: every window then shows that it has ended, with the way to start it again. */
+  endProcess(sessionId: string): Promise<boolean>
   /**
    * Puts a Claude Code conversation's files back as they were before one of its messages (its
    * session stopped first), by Claude Code's own rewind of files. `output`: what it said.
@@ -694,7 +778,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   rewindClaudeFiles(req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }): Promise<{ ok: boolean; output: string }>
   onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
-  onExit(listener: (sessionId: string, exitCode: number, error?: string, tail?: string) => void): () => void
+  /** `exitCode` is null for a session stopped from the app. */
+  onExit(listener: (sessionId: string, exitCode: number | null, error?: string, tail?: string) => void): () => void
   /**
    * A message from the chat to a stream-mode session. False when it is not running, or, with
    * `onlyAtRest`, when it is at work or has a message it has not begun on.
@@ -735,7 +820,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
-  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean) => void): () => void
+  onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** What a subagent that started is doing, read from its record (see core's subagents). */
   onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void
@@ -743,6 +828,15 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onVendorSession(listener: (sessionId: string, vendorSessionId: string) => void): () => void
   /** Shows the computer's notification for a session (it finished, or needs the user). */
   notify(note: { sessionId: string; title: string; body: string }): void
+  /** Whether the computer showed the last notification, as far as it says. */
+  notificationHealth(): Promise<NotificationHealth>
+  /** Sends one to try, and tells what the computer said of it. */
+  testNotification(): Promise<NotificationTest>
+  /** Opens the computer's own settings for notifications (Windows and macOS). */
+  openNotificationSettings(): void
+  /** Whether the computer refused a notification saying that an agent needs the person, with none shown since; and each change of that. */
+  requestMissed(): Promise<boolean>
+  onRequestMissed(listener: (missed: boolean) => void): () => void
   /** Plays one of the app's notification sounds at a volume in percent, to try it. */
   playNotificationSound(sound: string, volume: number): void
   /** Puts the number of unread sessions on the taskbar button (`overlay` is its picture, a PNG data URL, for Windows). 0 takes it off. */

@@ -1,6 +1,6 @@
 # The `oyakata` command
 
-Every session's terminal has an `oyakata` command on its `PATH`. It lets an agent (or you, in a shell session) work with the other sessions of the app: list them, message them, read what they answered, start new ones, and say what this session is doing. It acts as the session it runs in, so what it may do is never more than that session may do.
+In Oyakata, every session's terminal has an `oyakata` command on its `PATH`. It lets an agent (or you, in a shell session) work with the other sessions of the app: list them, message them, read what they answered, start new ones, and say what this session is doing. It acts as the session it runs in, so what it may do is never more than that session may do.
 
 Run `oyakata help` for the short list, and `oyakata guide` for the guide the agents themselves are given, with examples.
 
@@ -154,6 +154,10 @@ Lists the tasks: when each runs, its agent and folder, its ID, the next time, ho
 oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --prompt "Summarize what changed since yesterday"
 oyakata schedule add --name "New commits" --agent codex --cron "0 */2 * * *" --file review.md --precheck "node has-new-commits.js"
 ```
+
+### `oyakata schedule add --here --name <name> <when> --prompt <text>`
+
+Has the chat that runs it go on at set times: each time the prompt (or that of `--file`) is sent there. It takes no agent, folder or options of its own, and not `--manual`. The person confirms it on a card in the chat first, whatever the permission mode; the command waits for the answer for a minute, and the card stays open after that. Only that chat can pause, remove or run such a task by a command, and none can change or resume it: the person does, on the Scheduled page.
 
 ### `oyakata schedule edit <name or ID> [options]`
 

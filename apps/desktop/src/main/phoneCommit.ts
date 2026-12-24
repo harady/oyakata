@@ -22,6 +22,7 @@ export async function phoneCommit(folder: string | undefined, stamp: string, mes
   if (!repo || (await commitStamp(repo.top, changes.uncommitted, false)) !== stamp) return { ok: false, why: 'changed' }
   if (changes.uncommitted.some((f) => phonePathHidden(f.path) || (f.oldPath && phonePathHidden(f.oldPath)))) return { ok: false, why: 'secret' }
   const paths = [...new Set(changes.uncommitted.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
-  const done = await commitEverything(folder, message, paths)
+  // The phone shows no way to stop a commit: its hooks have the two minutes of other writes.
+  const done = await commitEverything(folder, message, paths, 120_000)
   return done.ok ? { ok: true } : { ok: false, why: 'git', error: done.error }
 }

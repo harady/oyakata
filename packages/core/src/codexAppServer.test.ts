@@ -12,7 +12,9 @@ import {
   codexOwnWritableRoots,
   codexThreadOptions,
   codexThreadPreset,
+  codexThreadActive,
   codexThreadAtRest,
+  codexTurnNamed,
   codexUserInput,
   withCodexWritableRoots,
   nextStatus,
@@ -134,7 +136,11 @@ test('reads commands, their output, subagents and whole messages from items', ()
     { kind: 'subagent', threadId: 't-1', agentThreadId: 't-2', name: 'reviewer', activity: 'started' },
   ])
   assert.deepEqual(item('completed', { type: 'subAgentActivity', id: 'c-2', kind: 'interacted', agentThreadId: 't-2', agentPath: '/root/reviewer' }), [])
-  assert.deepEqual(item('completed', { type: 'agentMessage', id: 'm-1', text: 'hello', phase: 'final_answer' }, 't-2'), [{ kind: 'agent-message', threadId: 't-2', text: 'hello' }])
+  assert.deepEqual(item('completed', { type: 'agentMessage', id: 'm-1', text: 'hello', phase: 'final_answer' }, 't-2'), [{ kind: 'reply-end', threadId: 't-2', itemId: 'm-1' }, { kind: 'agent-message', threadId: 't-2', text: 'hello' }])
+  assert.deepEqual(item('started', { type: 'agentMessage', id: 'm-2', text: '', startedAtMs: 1000 }), [{ kind: 'item-start', threadId: 't-1', itemId: 'm-2' }, { kind: 'reply-start', threadId: 't-1', itemId: 'm-2', at: 1000 }])
+  assert.deepEqual(item('completed', { type: 'plan', id: 'p-1', text: 'Do it' }), [{ kind: 'reply-end', threadId: 't-1', itemId: 'p-1' }])
+  assert.deepEqual(item('started', { type: 'userMessage', id: 'w-1', content: [] }), [{ kind: 'item-start', threadId: 't-1', itemId: 'w-1' }, { kind: 'message-taken', threadId: 't-1', turnId: 'u-1' }])
+  assert.deepEqual(item('completed', { type: 'userMessage', id: 'w-1', content: [] }), [])
   assert.deepEqual(item('started', { type: 'agentMessage', id: 'm-1', text: '' }, 't-2'), [{ kind: 'item-start', threadId: 't-2', itemId: 'm-1' }])
   // A request that failed and is tried again, and one that is not.
   assert.deepEqual(one('{"method":"error","params":{"threadId":"t-1","turnId":"u-1","willRetry":true,"error":{"message":"Reconnecting... 2/5"}}}'), { kind: 'retrying', threadId: 't-1', attempt: 2, max: 5 })
@@ -368,11 +374,15 @@ test('what the app sends', () => {
   ])
 })
 
-test('a change of model, effort or permission goes with the next turn, so the session is not started again', () => {
+test('a change of model, effort, speed or permission goes with the next turn, so the session is not started again', () => {
   assert.deepEqual(codexTurnOverrides({ permission: 'workspace-write' }, { permission: 'full-access' }), { approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } })
   assert.deepEqual(codexTurnOverrides(undefined, { permission: 'read-only' }), { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxPolicy: { type: 'readOnly' } })
   assert.deepEqual(codexTurnOverrides({ model: 'a', effort: 'low' }, { model: 'b', effort: 'high' }), { model: 'b', effort: 'high' })
   assert.deepEqual(codexTurnOverrides({ model: 'a' }, { model: 'a' }), {})
+  assert.deepEqual(codexTurnOverrides({ model: 'a' }, { model: 'a', speed: 'priority' }), { serviceTier: 'priority' })
+  // Fast turned off, or a model with no Fast tier chosen: standard speed, which a turn can ask for.
+  assert.deepEqual(codexTurnOverrides({ model: 'a', speed: 'priority' }, { model: 'b' }), { model: 'b', serviceTier: null })
+  assert.deepEqual(codexTurnOverrides({ speed: 'priority' }, {}), { serviceTier: null })
 })
 
 test('going back to Codex’s own default is not something a turn can ask for', () => {
@@ -383,13 +393,15 @@ test('going back to Codex’s own default is not something a turn can ask for', 
 })
 
 test('only what a turn takes is passed on', () => {
-  assert.deepEqual(cleanCodexTurnOverrides({ model: 'b', effort: 'high', approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess', extra: 1 }, cwd: '/x' }), {
+  assert.deepEqual(cleanCodexTurnOverrides({ model: 'b', effort: 'high', serviceTier: 'priority', approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess', extra: 1 }, cwd: '/x' }), {
     model: 'b',
     effort: 'high',
+    serviceTier: 'priority',
     approvalPolicy: 'never',
     sandboxPolicy: { type: 'dangerFullAccess' },
   })
-  assert.deepEqual(cleanCodexTurnOverrides({ approvalPolicy: 'whatever', sandboxPolicy: { type: 'externalSandbox' }, effort: 'Hi there' }), {})
+  assert.deepEqual(cleanCodexTurnOverrides({ approvalPolicy: 'whatever', sandboxPolicy: { type: 'externalSandbox' }, effort: 'Hi there', serviceTier: 'Fast please' }), {})
+  assert.deepEqual(cleanCodexTurnOverrides({ serviceTier: null }), { serviceTier: null })
   assert.deepEqual(cleanCodexTurnOverrides(null), {})
 })
 
@@ -401,6 +413,32 @@ test('a conversation stopped by an error is at rest, as an idle one is', () => {
   assert.equal(codexThreadAtRest({ type: 'notLoaded' }), false)
   assert.equal(codexThreadAtRest(undefined), false)
   assert.equal(codexThreadAtRest('idle'), false)
+})
+
+test('the turn under way is known by what is done in it, once the word of its start is gone', () => {
+  assert.equal(codexThreadActive({ type: 'active', activeFlags: [] }), true)
+  for (const status of [{ type: 'idle' }, { type: 'notLoaded' }, 'active', undefined]) assert.equal(codexThreadActive(status), false)
+  const named = (method: string, params: object) => codexTurnNamed(JSON.stringify({ method, params }))
+  const at = { threadId: 't', turnId: 'u' }
+  assert.deepEqual(named('item/started', { ...at, item: { type: 'commandExecution', id: 'i' } }), at)
+  assert.deepEqual(named('item/agentMessage/delta', { ...at, itemId: 'i', delta: 'x' }), at)
+  assert.deepEqual(named('item/reasoning/summaryTextDelta', { ...at, itemId: 'i', delta: 'x' }), at)
+  // These can come after the turn, or say no turn.
+  assert.equal(named('item/commandExecution/outputDelta', { ...at, itemId: 'i', delta: 'x' }), null)
+  assert.equal(named('item/completed', { ...at, item: { type: 'commandExecution', id: 'i' } }), null)
+  assert.equal(named('thread/tokenUsage/updated', at), null)
+  assert.equal(named('item/started', { threadId: 't' }), null)
+  assert.equal(codexTurnNamed('{"method":"item/started","params":{"threadId":"t","turn'), null)
+})
+
+test('a permission the requirements do not allow is told apart from other warnings', () => {
+  // As codex-cli 0.180.0 says them.
+  const said = 'Configured value for `approval_policy` is disallowed by requirements; falling back to required value OnRequest. Details: …'
+  const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }))
+  assert.deepEqual(read('configWarning', { summary: said, details: null }), [{ kind: 'permission-refused' }])
+  assert.deepEqual(read('warning', { threadId: 't', message: said }), [{ kind: 'permission-refused' }])
+  assert.deepEqual(read('warning', { threadId: 't', message: 'Something else' }), [])
+  assert.deepEqual(read('configWarning', { summary: 'Configured value for `web_search_mode` is disallowed by requirements; …' }), [])
 })
 
 test('a thread whose workspace requests Codex reviews itself is not the preset that asks the person', () => {

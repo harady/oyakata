@@ -1,5 +1,6 @@
 import type { IpcMain } from 'electron'
-import { appState } from '../appState'
+import { parsePlace } from '@oyakata/core'
+import { appState, sessionById } from '../appState'
 import type { DraftAttachments } from '../draftAttachments'
 import { openWindows } from '../mainContext'
 
@@ -20,8 +21,8 @@ export function registerDraftAttachmentsIpc(ipcMain: IpcMain, draftAttachments: 
   ipcMain.handle('draft-attachments:list', (_e, id: unknown) => hasDraftSession(id) ? draftAttachments.list(id) : [])
   ipcMain.handle('draft-attachments:add', async (e, id: unknown, source: unknown) => {
     if (!hasDraftSession(id)) return null
-    const attachment = await draftAttachments.add(id, source)
-    if (attachment) draftAttachmentsChanged(id, e.sender.id)
+    const attachment = await draftAttachments.add(id, source, parsePlace(sessionById(id)?.cwd ?? '')?.machine?.name)
+    if (attachment && 'id' in attachment) draftAttachmentsChanged(id, e.sender.id)
     return attachment
   })
   ipcMain.handle('draft-attachments:remove', async (e, id: unknown, files: unknown) => {

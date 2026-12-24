@@ -8,14 +8,15 @@
 import { existsSync } from 'node:fs'
 import { basename, normalize } from 'node:path'
 import { isValidVendorSessionId, isWorkedIn, type PullRequestToWorkOn } from '@oyakata/core'
-import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
+import type { CreateWorktreeResult, MakeWorktreeAgainResult, MoveSends, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { archiveRuns, runArchive, type ArchiveEnd } from '../archiveRun'
 import { realChosenPlace } from '../drivePath'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
 import { claudeInOwnWorktree } from '../chatRead'
+import { handOverBytes, readCodexHandOver } from '../codexHandOver'
 import { forgetOut, packOut, readOut, recordBytes, sendsOut, type OutName, type PackAsked, type SendsAsked } from '../moveOut'
-import { lookAtSource } from '../moveSource'
+import { lookAtSource, type SourceLook } from '../moveSource'
 import { tellPlaces } from '../realPlaces'
 import { placesTold } from '../../shared/placesTold'
 import { forgetSent, lookAtTarget, moveIn, takeBackMove, type MoveIn } from '../moveTarget'
@@ -37,6 +38,14 @@ export interface MarkedTree {
   mark: string
   /** Its branch was there already: it is never deleted with the worktree. */
   keepBranch?: true
+}
+
+/** What a conversation there would come back with: `recordBytes`, how long it is, null when there is none; `entered`, Claude is in a worktree it entered by itself. */
+export interface SourceThere {
+  look: SourceLook
+  recordBytes: number | null
+  entered: boolean
+  compacted?: MoveSends['compacted']
 }
 
 const onItsDisks = ({ root, path }: MarkedTree): boolean => isLocalPath(root) && isLocalPath(path)
@@ -104,13 +113,24 @@ export const worktreeCalls = {
   /** What a repository there has of the one a conversation comes from, and the worktree it goes on in (see moveTarget.ts). */
   'worktrees:move-look': (folder: unknown, from: Parameters<typeof lookAtTarget>[1]) => (isLocalPath(folder) ? lookAtTarget(folder, from) : null),
   'worktrees:move-in': async (folder: unknown, given: MoveIn) => (isLocalPath(folder) ? untilHeard(moveIn(folder, given, marked), (made) => takeBackMove(made, given)) : { ok: false, error: 'No folder' }),
+  /** Takes back one the conversation does not go on in after all, when it is still that one. Whether it is gone. */
+  'worktrees:move-take-back': async (tree: MarkedTree, given: Pick<MoveIn, 'branch' | 'commit'>): Promise<boolean> => {
+    if (!onItsDisks(tree) || (await markedWorktree(tree.root, tree.path, tree.mark)) !== 'there') return false
+    await takeBackMove(tree, given)
+    return !existsSync(tree.path)
+  },
   /** The app has heard of one that was just made for it. */
   'worktrees:claim': (_folder: unknown, mark: unknown) => claimWorktree(mark),
   /** Takes back what was sent for a move that failed. */
   'worktrees:move-forget': (_folder: unknown, paths: unknown) => forgetSent(Array.isArray(paths) ? paths : []),
   /** What a conversation there would come back with (see moveOut.ts), and how long it is. */
-  'worktrees:move-source': async (folder: unknown, conversation: unknown, carried: unknown) =>
-    (isLocalPath(folder) && isValidVendorSessionId(conversation) ? { look: await lookAtSource(folder), recordBytes: recordBytes(conversation, typeof carried === 'string' ? carried : undefined), entered: await claudeInOwnWorktree(conversation) } : null),
+  'worktrees:move-source': async (folder: unknown, conversation: unknown, carried: unknown, codex: unknown): Promise<SourceThere | null> => {
+    if (!isLocalPath(folder) || !isValidVendorSessionId(conversation)) return null
+    const look = await lookAtSource(folder)
+    if (codex !== true) return { look, recordBytes: recordBytes(conversation, typeof carried === 'string' ? carried : undefined), entered: await claudeInOwnWorktree(conversation) }
+    const over = await readCodexHandOver(conversation)
+    return { look, recordBytes: over && handOverBytes(over), entered: false, ...(over?.compacted ? { compacted: over.cut ? 'cut' : 'whole' } : {}) }
+  },
   'worktrees:move-sends': (folder: unknown, asked: SendsAsked) => (isLocalPath(folder) && isLocalPath(asked?.top) && Array.isArray(asked.tips) ? sendsOut(asked) : null),
   'worktrees:move-pack': (folder: unknown, asked: PackAsked) => {
     if (!isLocalPath(folder) || !isValidVendorSessionId(asked?.conversation) || !Array.isArray(asked.known)) throw new Error('No folder')

@@ -13,7 +13,11 @@ loadAsBuilt()
 const { sideProgramHere, sideProgramThere } = await import('./main/sideProgram.ts')
 const { runProgram } = await import('./host/farRun.ts')
 const { FAR_ANSWER } = await import('./shared/farJobs.ts')
-const { askClaudeSideQuestion, cancelClaudeSideQuestion } = await import('./main/claudeSideQuestion.ts')
+const { openClaudeSideCopy } = await import('./main/claudeSideQuestion.ts')
+const { openCodexSideCopy } = await import('./main/codexSideQuestion.ts')
+const { openAcpSideCopy } = await import('./main/acpSideQuestion.ts')
+const { askedAnew, askInSideChat, closeSideChat, closeSideChats } = await import('./main/sideChats.ts')
+type SideExchange = import('./shared/api.ts').SideExchange
 type FarProgram = import('./main/farParts.ts').FarProgram
 type StartPiped = import('./shared/pipedProgram.ts').StartPiped
 
@@ -114,19 +118,106 @@ test('a program that is not there ends at once', async () => {
   assert.deepEqual(await run(there(join(folder, 'gone')), [echo], 'x'), { output: '', code: null })
 })
 
-test('a side question to Claude Code is answered there, and can be stopped', async () => {
-  const agent = join(folder, 'agent.cjs')
-  writeFileSync(agent, `let all = ''
-process.stdin.setEncoding('utf8').on('data', (d) => (all += d)).on('end', () => {
-  const asked = all.trim().split('\\n').pop()
-  if (asked === 'wait') setInterval(() => {}, 1000)
-  else console.log(JSON.stringify({ is_error: false, result: asked + ' ' + process.argv.includes('--fork-session') }))
-})`)
+const CONVERSATION = '0b6b4bd8-3a41-4a3c-9a5e-0d3a5f0c1a11'
+/** Stand-ins that say which question of their process it is, and what they were asked. `wait` gets no answer, `fail` a failed one. */
+const AGENTS = {
+  'Claude Code': `
+    const asked = m.message.content[0].text
+    if (/fail$/.test(asked)) return out({ type: 'result', is_error: true, result: 'x' })
+    if (!/wait$/.test(asked)) { out({ type: 'assistant', result: 'no' }); out({ type: 'result', is_error: false, result: ++n + ' ' + asked }) }`,
+  Codex: `
+    if (m.method === 'initialize') out({ id: m.id, result: {} })
+    if (m.method === 'thread/read') out({ id: m.id, result: { thread: { id: m.params.threadId, modelProvider: 'p' } } })
+    if (m.method === 'config/read') out({ id: m.id, result: { config: {} } })
+    if (m.method === 'thread/fork') out({ id: m.id, result: { thread: { id: '0b6b4bd8-3a41-4a3c-9a5e-0d3a5f0c1a22', ephemeral: true }, model: m.params.model, modelProvider: 'p', approvalPolicy: 'never', sandbox: { type: 'readOnly' } } })
+    if (m.method !== 'turn/start') return
+    const asked = m.params.input[0].text
+    const turn = 't' + ++n
+    out({ id: m.id, result: { turn: { id: turn } } })
+    if (/wait$/.test(asked)) return
+    out({ method: 'item/completed', params: { threadId: '0b6b4bd8-3a41-4a3c-9a5e-0d3a5f0c1a22', item: { type: 'agentMessage', text: n + ' ' + asked } } })
+    out({ method: 'turn/completed', params: { threadId: '0b6b4bd8-3a41-4a3c-9a5e-0d3a5f0c1a22', turn: { id: turn, status: /fail$/.test(asked) ? 'failed' : 'completed' } } })`,
+  Antigravity: `
+    const ok = (result) => out({ jsonrpc: '2.0', id: m.id, result })
+    if (m.method === 'session/fork') return ok({ sessionId: 'copy-1' })
+    if (m.method !== 'session/prompt') return m.id !== undefined && ok({ protocolVersion: 1 })
+    const asked = m.params.prompt[0].text
+    if (/wait$/.test(asked)) return
+    if (/fail$/.test(asked)) return out({ jsonrpc: '2.0', id: m.id, error: { code: 1, message: 'x' } })
+    out({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'copy-1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ++n + ' ' + asked } } } })
+    ok({ stopReason: 'end_turn' })`,
+}
+for (const [name, answers] of Object.entries(AGENTS)) {
+  const pids = join(folder, `${name}.pids`)
+  const agent = join(folder, `${name}.cjs`)
+  writeFileSync(pids, '')
+  writeFileSync(agent, `require('node:fs').appendFileSync(${JSON.stringify(pids)}, process.pid + '\\n')
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
+let n = 0
+let rest = ''
+const take = (m) => {${answers}
+}
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  for (let i; (i = rest.indexOf('\\n')) >= 0; ) { const line = rest.slice(0, i); rest = rest.slice(i + 1); if (line.trim()) take(JSON.parse(line)) }
+})
+setInterval(() => {}, 1000)`)
+  const started = (): number[] => readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number)
   const start = there(folder, `${node} "${agent}"`)
-  const ask = (question: string) => askClaudeSideQuestion({ id: 'q', sessionId: 's', conversationId: '0b6b4bd8-3a41-4a3c-9a5e-0d3a5f0c1a11', question }, start)
-  assert.deepEqual(await ask('which été?'), { ok: true, answer: 'which été? true' })
-  const waiting = ask('wait')
-  assert.deepEqual(await ask('another'), { ok: false, error: 'busy' })
-  cancelClaudeSideQuestion('s', 'q')
-  assert.deepEqual(await waiting, { ok: false, error: 'stopped' })
+  const open = () => name === 'Codex' ? openCodexSideCopy({ threadId: CONVERSATION, model: 'm' }, { cwd: folder, start, version: '1' })
+    : name === 'Antigravity' ? openAcpSideCopy(CONVERSATION, { cwd: folder, start, args: [], version: '1' })
+    : openClaudeSideCopy(CONVERSATION, undefined, start)
+  const ask = async (question: string, before: SideExchange[] = [], more: { of?: string; idleMs?: number; answerMs?: number } = {}) => {
+    const reply = await askInSideChat({ id: question, sessionId: name, of: more.of ?? 'c', question, before }, open, more)
+    // Without what the agent is told of how to answer.
+    return reply.ok ? { ok: true, answer: reply.answer.replace(/ Answer only[^\n]*\n\n/, ' ') } : reply
+  }
+  const said = [{ question: 'which été?', answer: 'the first' }]
+
+  test(`${name}: a side chat goes on in one process, and one started anew has another`, async () => {
+    assert.deepEqual(await ask('which été?'), { ok: true, answer: '1 which été?' })
+    assert.deepEqual(await ask('and then?', said), { ok: true, answer: '2 and then?' })
+    assert.equal(started().length, 1)
+    assert.ok(alive(started()[0]!))
+    assert.deepEqual(await ask('something else'), { ok: true, answer: '1 something else' })
+    assert.equal(started().length, 2)
+    assert.ok(await until(() => !alive(started()[0]!)))
+    // Another conversation, or model, is asked in a copy of its own, told what was said.
+    assert.deepEqual(await ask('and now?', said, { of: 'd' }), { ok: true, answer: '1 Said in this side chat before:\n\nQuestion: which été?\nAnswer: the first\n\nThe side question now:\n\nand now?' })
+    closeSideChat(name)
+    assert.ok(await until(() => started().every((pid) => !alive(pid))))
+  })
+
+  test(`${name}: one not asked for a while ends, and the next question is told what was said`, async () => {
+    await ask('which été?', [], { idleMs: 50 })
+    assert.ok(await until(() => !alive(started().at(-1)!)))
+    const reply = await ask('and then?', said)
+    assert.ok(reply.ok && reply.answer.startsWith('1 Said in this side chat before:') && reply.answer.endsWith('and then?'), JSON.stringify(reply))
+    closeSideChats()
+    assert.ok(await until(() => started().every((pid) => !alive(pid))))
+  })
+
+  test(`${name}: a question can be stopped, takes only so long, and may fail; no process is left`, async () => {
+    const waiting = ask('wait')
+    assert.deepEqual(await ask('another'), { ok: false, error: 'busy' })
+    closeSideChat(name, 'not this one')
+    closeSideChat(name, 'wait')
+    assert.deepEqual(await waiting, { ok: false, error: 'stopped' })
+    assert.deepEqual(await ask('wait', [], { answerMs: 1500 }), { ok: false, error: 'stopped' })
+    assert.deepEqual(await ask('fail'), { ok: false, error: 'failed' })
+    assert.deepEqual(await ask('again', said).then((r) => r.ok), true)
+    closeSideChats()
+    assert.ok(await until(() => started().every((pid) => !alive(pid))))
+  })
+}
+
+test('a new copy is told the latest of what was said, and how the last answer begins when that alone is too long', () => {
+  const short = { question: 'first?', answer: 'one' }
+  const long = { question: 'second?', answer: `It begins here. ${'x'.repeat(40_000)}` }
+  const cut = askedAnew('and now?', [short, long])
+  assert.ok(cut.includes('Question: second?\nAnswer: It begins here. x') && cut.includes('[The rest of this answer is left out.]') && cut.endsWith('and now?'))
+  assert.ok(cut.length < 25_000 && !cut.includes('first?'))
+  // An earlier one that does not fit is left out whole.
+  const told = askedAnew('and now?', [long, short])
+  assert.ok(told.includes('first?') && !told.includes('second?') && !told.includes('left out'))
 })

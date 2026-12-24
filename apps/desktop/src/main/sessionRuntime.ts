@@ -7,9 +7,10 @@ import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
+import { openScheduleAsks, releaseScheduleHere } from './scheduleHere'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
-import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
+import { agentsWorkingChanged, appState, isWorkingStatus, noteGoOnTurn, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
@@ -18,7 +19,7 @@ import { streamEnded, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
-import { cancelCodexSideQuestion } from './codexSideQuestion'
+import { closeSideChat } from './sideChats'
 import { folderTrusted, personTrusted, previewTrusted, terminalTrusted, TRUST_FIRST } from './folderTrust'
 import { startsInMadeFolder } from './madeFolders'
 import { foldersRefused, giveFolders } from './givenFolders'
@@ -27,19 +28,22 @@ import { sessionEndedForKeepAwake } from './keepAwake'
 import { botTurnEvent } from './botWakes'
 import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
-import { limitEvent } from './sessionLimits'
+import { limitEvent, limitSeen } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
-import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
+import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostHookKeys, machineHookKeys, runsOnMachine, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
+import { endReturnsOf } from './signInReturns'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
-import { noteStartedThere, timesReplaced } from './machineIdentity'
-import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
+import { farSessionCurrent, meantFor, noteStartedThere, noteTakenUpThere, timesReplaced } from './machineIdentity'
+import { machineEnv, machineHelper, machineProgram, machineSaidWho, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
-import { mailSessionStopped, mailStatusChanged } from './sessionMail'
+import { mailSessionStopped, mailStatusChanged, mailTakenUp } from './sessionMail'
+import { noteSideloadRefused, saysSideloadRefused, SIDELOAD_WORDS_MAX, sideloadRefused } from './claudeSideload.ts'
 import { AGENT_VENDORS, codexGuidePointer, hookSetup, lastContext, lastStatusLine, onStatusLine, removeHookSettings, sessionEnvWithCli, sessionHooksDir, userEnv, withAgentGuide, withFarCodexHooks, withStatusHooks } from './sessionHooks'
 import { quitState } from './quit'
 import { shellFor, withoutShell } from './shellLaunch'
@@ -50,6 +54,9 @@ import { sameFolder, worktreeForSetup } from './worktrees'
 
 /** Junie's own variable: the folder is trusted for this run. https://junie.jetbrains.com/docs/environment-variables.html */
 const JUNIE_TRUST = 'JUNIE_TRUST_PROJECT'
+
+/** Why an agent left running was not taken up, when nothing is wrong: its page starts it at once, loading its conversation. */
+export const STARTED_AGAIN = 'Started again'
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
@@ -114,7 +121,7 @@ export function createSessionRuntime() {
     // it is ended, and the session starts again, loading its conversation, which replays it.
     if (req.stream && acpAgentArgs(req.vendor)) {
       await endLeft(got.terminal)
-      return { ok: false, error: 'Started again' }
+      return { ok: false, error: STARTED_AGAIN }
     }
     // Told to the page again; what the agent was started with stays.
     giveFolders(req, !!req.stream || terminalTakesFolders(req.vendor))
@@ -160,11 +167,13 @@ export function createSessionRuntime() {
 
   /**
    * Why a session does not start on a machine that is reached: its worktree there is gone, which its
-   * pane offers to make again. Not known in time, it is taken to be there, as one here is.
+   * pane offers to make again, or for a chat (`folderToo`), the folder it starts in. A terminal there
+   * says that itself. Not known in time, it is taken to be there, as one here is.
    */
-  async function worktreeGoneThere(req: SpawnRequest, machine: Machine): Promise<Extract<SpawnReply, { ok: false }> | null> {
-    const path = sessionById(req.sessionId)?.worktree?.path
-    if (!path || !isPlaceIn(req.cwd, path)) return null
+  async function folderGoneThere(req: SpawnRequest, machine: Machine, folderToo: boolean): Promise<Extract<SpawnReply, { ok: false }> | null> {
+    const tree = sessionById(req.sessionId)?.worktree?.path
+    const path = tree && isPlaceIn(req.cwd, tree) ? tree : folderToo ? req.cwd : null
+    if (!path) return null
     const late = new Promise<string[]>((done) => setTimeout(() => done([]), 3000).unref())
     // One just reached says nothing of its folders before its environment is known.
     const asked = machineEnv(machine).then(() => missingFarFolders([path])).catch((): string[] => [])
@@ -203,7 +212,8 @@ export function createSessionRuntime() {
 
   /**
    * Starts a session's terminal on another machine, in its session host there (see machineSessions.ts):
-   * the one its host runs for it still, if any; else a new one, in the user's login shell there.
+   * the one its host runs for it still, if any and it is that machine still; else a new one, in the
+   * user's login shell there.
    * Claude Code is given its hooks there, by a host that takes them (see farHooks); else, and for
    * other agents, its status is read from what it prints.
    */
@@ -252,17 +262,33 @@ export function createSessionRuntime() {
       if (cli && !farEnv) made.env = { ...made.env, ...cli }
       const hooked = claudeHooked && hooks ? { env: hooks.env, statusSource: 'hooks' as const } : codex && codexHooked ? { env: codex.env, statusSource: codexHooked.statusSource } : null
       const spawn = hooked ? { ...made, env: { ...made.env, ...hooked.env }, statusSource: hooked.statusSource } : made
-      const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
+      const trusted = async (): Promise<boolean> => stillTrusted() && (req.folderTrusted || (await terminalTrusted(savedSettings(), req.vendor, req.cwd)))
+      // What its host runs still is taken up once that machine has said who it is: only then is this waited for.
+      const runs = runsOnMachine(far.machine, req.sessionId)
+      if (runs) {
+        await machineEnv(far.machine)
+        if (!(await machineSaidWho(machineName(far.machine)))) throw new Error(`${far.machine.name} is not reached`)
+      }
+      // What another machine by the same name says it runs is taken up only on the person's word, as a start is;
+      // where the app does not ask for it (a shell, an agent that asks by itself), it starts anew instead.
+      const current = farSessionCurrent(req.sessionId, machineName(far.machine))
+      if (onTrust && !run && !current && !(await trusted())) return { ok: false, error: FOLDER_NOT_TRUSTED }
+      const found = runs && (current || (onTrust && !run)) ? adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none') : null
       if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
       if (!found && isCustomAgentId(req.vendor) && apiKeysIn(req.command).length) return { ok: false, error: KEY_IN_COMMAND }
-      const gone = found ? null : await worktreeGoneThere(req, far.machine)
+      const gone = found ? null : await folderGoneThere(req, far.machine, false)
       if (gone) return gone
       const replacedBefore = timesReplaced(machineName(far.machine))
       // Its hooks' permission questions are held as a Codex session's are, once it is known to start.
       if (codexHooked) codexSessions.add(req.sessionId)
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
-      if (!found) noteStartedThere(req.sessionId, replacedBefore)
+      if (found) noteTakenUpThere(req.sessionId)
+      else {
+        noteStartedThere(req.sessionId, replacedBefore, onTrust)
+        // Cut off on the machine before: it is not asked to go on on this one, nor after another start of the app.
+        if (meantFor(req.sessionId, machineName(far.machine), 0, true) === 'another') noteGoOnTurn(req.sessionId, true)
+      }
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
@@ -308,7 +334,19 @@ export function createSessionRuntime() {
     try {
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await worktreeGoneThere(req, far.machine)
+      // The one its host there runs for it still (the app was closed, or the connection gone) is taken
+      // up, as a Codex chat there is: a turn under way goes on, rather than being cut off to start again.
+      const found = adoptOnMachine(far.machine, req.sessionId, 'hooks')
+      if (found) {
+        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+          found.kill()
+          return { ok: false, error: 'Stopped before it started' }
+        }
+        noteTakenUpThere(req.sessionId)
+        runTerminal({ ...req, adopt: true, stream: {} }, found, 'hooks')
+        return { ok: true, statusSource: 'hooks' }
+      }
+      const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Moved there with its conversation in a file (see workLocation.ts), which is gone on from only while it
       // has no record of its own there: begun from the file again, what was said there since would be left out.
@@ -376,6 +414,8 @@ export function createSessionRuntime() {
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
     try {
+      const env = await machineEnv(far.machine)
+      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       // The one its host there runs for it still (the app was closed meanwhile) is taken up, as a
       // terminal there is: its thread goes on (see retainedCodexThread), with what it asked asked again.
       const found = adoptOnMachine(far.machine, req.sessionId, 'hooks')
@@ -384,12 +424,11 @@ export function createSessionRuntime() {
           found.kill()
           return { ok: false, error: 'Stopped before it started' }
         }
+        noteTakenUpThere(req.sessionId)
         runTerminal({ ...req, adopt: true }, found, 'hooks')
         return { ok: true, statusSource: 'hooks' }
       }
-      const env = await machineEnv(far.machine)
-      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await worktreeGoneThere(req, far.machine)
+      const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       const program = await machineProgram(far.machine, words)
@@ -451,23 +490,25 @@ export function createSessionRuntime() {
     if (unreached) return unreached
     const stoppedMeanwhile = () => (stops.get(req.sessionId) ?? 0) !== stopped
     try {
+      const env = await machineEnv(far.machine)
+      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       // One its host there runs for it still is not taken up halfway, as here (see adoptSession).
       const left = adoptOnMachine(far.machine, req.sessionId, 'hooks')
       if (left) await endLeft(left)
-      const env = await machineEnv(far.machine)
-      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
-      const gone = await worktreeGoneThere(req, far.machine)
+      const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       // One added in the settings is looked for on any system: the page cannot say before that it is not there.
       const program = await machineProgram(far.machine, commandWords(line.command), own)
       if (stoppedMeanwhile()) return { ok: false, error: 'Stopped before it started' }
+      const replacedBefore = timesReplaced(machineName(far.machine))
       const p = await spawnOnMachine(
         far.machine,
         req.sessionId,
         { file: program.file, args: [...program.args, ...line.args], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...line.env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'acp' },
         'pipe',
       )
+      noteStartedThere(req.sessionId, replacedBefore)
       if (stoppedMeanwhile()) {
         p.kill()
         return { ok: false, error: 'Stopped before it started' }
@@ -628,7 +669,7 @@ export function createSessionRuntime() {
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
-      const streamArgs = [...claudeStreamArgs({ ...stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions }), ...folderArgs('claude', folders)]
+      const streamArgs = [...claudeStreamArgs({ ...stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir && !sideloadRefused() ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions }), ...folderArgs('claude', folders)]
       // Read as it would start: the command's words, then the mode chosen and its settings file
       // (the last --settings and the last mode are the ones that hold).
       if (startForbidden(req, [...commandWords(base), ...streamArgs], req.cwd)) {
@@ -815,19 +856,24 @@ export function createSessionRuntime() {
               (source) => notePrompt(req.sessionId, source),
               retainedCodexThread(req),
             )
-          : streamStarted(req.sessionId, p, page, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId)
+          : streamStarted(req.sessionId, p, page, (payload) => onStatusLine(payload, req.sessionId), req.stream.resume ?? req.stream.sessionId, req.adopt ? undefined : req.stream.options?.permission)
       ptys.set(req.sessionId, p)
       const startedAt = Date.now()
       const stopsAtStart = stops.get(req.sessionId) ?? 0
       exitedSessions.delete(req.sessionId)
       // Started at the page's size; one taken up from the session host is at the size it had.
-      if (req.adopt) terminalSizes.delete(req.sessionId)
+      if (req.adopt) {
+        terminalSizes.delete(req.sessionId)
+        noteRanOn(req.sessionId)
+      }
       else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
       refreshChatFolders()
       endedAgents.delete(req.sessionId)
       markTails.delete(req.sessionId)
+      /** What a Claude Code just started says first: whether it refuses what the app adds (see claudeSideload.ts). */
+      let firstWords: string | null = req.vendor === 'claude' && !req.adopt && !withoutExtras.has(req) ? '' : null
       let replayClaudeTasks = req.adopt && req.vendor === 'claude'
       let replayCodexAsks = req.adopt && req.vendor === 'codex'
       p.onData((data, again, size) => {
@@ -847,10 +893,12 @@ export function createSessionRuntime() {
           }
           return
         }
+        if (!again && firstWords !== null && firstWords.length < SIDELOAD_WORDS_MAX) firstWords += data
         // The agent's shell says it has ended: kept here until the agent is started again.
         if (!again && req.vendor !== 'shell' && ptys.get(req.sessionId) === p && !endedAgents.has(req.sessionId)) {
           const read = readAgentEndedMark(markTails.get(req.sessionId) ?? '', data)
           if (read.seen) {
+            if (firstWords !== null && saysSideloadRefused(firstWords)) return startWithoutExtras(req)
             endedAgents.add(req.sessionId)
             mailSessionStopped(req.sessionId)
             markTails.delete(req.sessionId)
@@ -861,19 +909,27 @@ export function createSessionRuntime() {
       })
       p.onStatus((status) => {
         if (ptys.get(req.sessionId) !== p) return
+        // Only its connection went, and it is being made again: it is shown so, and has not ended.
+        if (status.status === 'exited' && reconnecting(req.sessionId)) return send('agent:status', req.sessionId, 'exited', status.source, false)
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
+        // A chat's stream says which limit it is at before its turn ends, whatever its hook says.
+        if (status.end === 'failed' && limitSeen(req.sessionId)) status = { ...status, end: 'limit' }
         statuses.set(req.sessionId, status)
         // The host reports idle before forwarding the stream result. Its flag covers both
         // failure and interruption: wait for the result to distinguish them.
         const awaitResult = !!(req.stream && req.vendor === 'claude' && status.turnFailed)
-        send('agent:status', req.sessionId, status.status, status.source, awaitResult)
+        send('agent:status', req.sessionId, status.status, status.source, awaitResult, status.end, status.resetsAt)
         mobileChanged()
+        // Only more is known of the turn that ended: it is not over once more.
+        if (before === status.status && status.end) return
         noteWorking(req.sessionId, status.status)
-        noteStatus(req.sessionId, before, status.status)
+        noteStatus(req.sessionId, before, status.status, undefined, status.end)
         // Told once its move is over (see workLocation.ts).
         if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
+        // Stopped from the app, killSession did this; another by its ID may be in its place, whose commands still wait.
+        if (ptys.get(req.sessionId) === p) endReturnsOf(req.sessionId)
         const error = stripVTControlCharacters(acpFailure ?? printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
         codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
@@ -882,16 +938,19 @@ export function createSessionRuntime() {
         else if (streamed) streamEnded(req.sessionId, p)
         // A restart may already have replaced this process; only clean up our own.
         if (ptys.get(req.sessionId) !== p) return
+        if (streamed && firstWords !== null && saysSideloadRefused(error ?? '')) return startWithoutExtras(req)
         // An agent that ended without being asked to: kept for when it is asked about later (its
         // pane shows why only while it is open).
-        if (req.vendor !== 'shell' && !quitState.agreed && (stops.get(req.sessionId) ?? 0) === stopsAtStart) {
+        const again = reconnecting(req.sessionId)
+        keepForReturn(req)
+        if (req.vendor !== 'shell' && !again && !quitState.agreed && (stops.get(req.sessionId) ?? 0) === stopsAtStart) {
           console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}) ended after ${Math.round((Date.now() - startedAt) / 1000)} s, code ${exitCode}${error ? `: ${error}` : ''}`)
         }
         ptys.delete(req.sessionId)
         releaseSecrets(req.sessionId)
         releaseBrowser(req.sessionId)
         // A Codex chat's move opens it again itself (see workLocation.ts).
-        forgetSession(req.sessionId, unconfirmedCodex.has(req.sessionId) && movingSessions.has(req.sessionId))
+        forgetSession(req.sessionId, unconfirmedCodex.has(req.sessionId) && movingSessions.has(req.sessionId), again)
         exitedSessions.add(req.sessionId)
         for (const { win, pageId } of openWindows()) {
           // An attached page may just have released its view while the terminal ended.
@@ -900,10 +959,100 @@ export function createSessionRuntime() {
       })
   }
 
+  /** The starts made again without what the app adds: not made a third time. */
+  const withoutExtras = new WeakSet<SpawnRequest>()
+
+  /** Claude Code refused what the app adds to its command (see claudeSideload.ts): started again without it. */
+  function startWithoutExtras(asked: SpawnRequest): void {
+    const { sessionId } = asked
+    console.warn(`${sessionId}: an administrator's settings refuse the app's guide and tools (disableSideloadFlags): started again without them`)
+    noteSideloadRefused()
+    const req = { ...asked }
+    withoutExtras.add(req)
+    const start = async (): Promise<SpawnReply> => {
+      // A chat's process has ended by now; a terminal's shell is still open.
+      const ended = req.stream ? killSession(sessionId, true) : stopSession(sessionId, true)
+      const stopped = stops.get(sessionId) ?? 0
+      await ended
+      if ((stops.get(sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
+      removeHookSettings(sessionId)
+      const reply = await (req.stream ? startStream(req) : startTerminal(req))
+      if (!reply.ok && (stops.get(sessionId) ?? 0) === stopped) sayEnded(sessionId, reply.error)
+      return reply
+    }
+    const reply = start().catch((err): SpawnReply => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
+    starting.set(sessionId, reply)
+    void reply.finally(() => starting.get(sessionId) === reply && starting.delete(sessionId))
+  }
+
+  /**
+   * Takes up a session of another machine that went on there while the connection was gone, as
+   * adoptSession does one of this computer's.
+   */
+  function takeUpAgain(away: AwaySession): boolean {
+    const { id, req, status, source } = away
+    const far = req?.cwd ? machinePlace(req.cwd) : null
+    if (!req || !far) return false
+    const agentEnded = away.agentEnded || agentEndedOnMachine(far.machine, id)
+    const p = adoptOnMachine(far.machine, id, source)
+    if (!p) return false
+    if (away.claude) claudeSessions.add(id)
+    if (away.codex) codexSessions.add(id)
+    // A turn that ended meanwhile is one that ended, not a session that was just started.
+    if (status && !away.told) {
+      statuses.set(id, { status, source })
+      mailTakenUp(id, status)
+    }
+    const { sessionId, vendor, cwd, cols, rows, folders, conversationId } = req
+    runTerminal({ sessionId, vendor, cwd, command: '', cols, rows, adopt: true, ...(folders ? { folders } : {}), ...(conversationId ? { conversationId } : {}), ...(req.stream ? { stream: {} } : {}) }, p, source)
+    if (agentEnded && !req.stream) endedAgents.add(id)
+    return true
+  }
+  startMachineBack({ takeUp: takeUpAgain, ended: endedAway })
+
   return { adoptSession, startTerminal, startStream, startCodexServer }
 }
 
 export type SessionRuntime = ReturnType<typeof createSessionRuntime>
+
+/** A session cut off from its machine is not waited for any longer: said and done now, as for any that ended. */
+function endedAway({ id, status = 'not-started', source }: AwaySession): void {
+  statuses.delete(id)
+  exitedSessions.add(id)
+  send('agent:status', id, 'exited', source, false)
+  noteStatus(id, status, 'exited')
+  mailStatusChanged(id, 'exited')
+  mailSessionStopped(id)
+  mobileChanged()
+}
+
+/** Tells every window and the phone that a session has ended (`error`: why), when its own exit says nothing. */
+function sayEnded(sessionId: string, error?: string): void {
+  exitedSessions.add(sessionId)
+  send('agent:status', sessionId, 'exited', 'none', false)
+  for (const { win, pageId } of openWindows()) {
+    win.webContents.send('pty:exit', sessionId, null, error, viewers.get(sessionId)?.has(pageId) ? '' : undefined)
+  }
+  mobileChanged()
+}
+
+/**
+ * As stopSession, for a session that stays where it is shown (stopped in the Resource manager): once
+ * it has ended, however long that took, every window and the phone say so, and it can be started
+ * again there. Its own exit says nothing, as it was stopped from the app (see runTerminal).
+ */
+export function endSession(sessionId: string): Promise<boolean> {
+  const tell = (): void => {
+    // Started again meanwhile.
+    if (ptys.has(sessionId) || starting.has(sessionId)) return
+    sayEnded(sessionId)
+  }
+  const p = ptys.get(sessionId)
+  p?.onExit(tell)
+  const stopped = stopSession(sessionId)
+  if (!p) tell()
+  return stopped
+}
 
 /**
  * Whether a session runs, for the oyakata command and the messages it sends: its terminal taken up
@@ -929,7 +1078,7 @@ export function sleepHiddenWorktree(sessionId: string, path: string): string[] {
   const members = state.sessions.filter((s) => !s.archived && s.worktree && projectKey(s.worktree.path, process.platform) === key)
   const openWorkbenches = new Set(openWindows().map((w) => w.workbenchId))
   const openTabs = new Set(state.workbenches.filter((w) => openWorkbenches.has(w.id)).flatMap((w) => sessionsInLayout(w.layout)))
-  const approvals = new Set(pendingApprovals().map((p) => p.sessionId))
+  const approvals = new Set([...pendingApprovals(), ...openScheduleAsks()].map((p) => p.sessionId))
   if (members.some(({ id }) => {
     if (openTabs.has(id) || terminalWindows.has(id) || starting.has(id)) return true
     // An exited agent may still have a shell and an interrupted turn saved for recovery.
@@ -948,14 +1097,15 @@ export function sleepHiddenWorktree(sessionId: string, path: string): string[] {
  * clean-up for both (see runTerminal and killSession), so neither leaves something behind. What was
  * held for it is not delivered, and the senders are told so; with `again`, the app stopped it only
  * to start it again, and that waits for it, unless work was cut off, which nobody will finish.
+ * With `reconnected` it goes on elsewhere, and all of it waits.
  */
-function forgetSession(sessionId: string, again = false): void {
+function forgetSession(sessionId: string, again = false, reconnected = false): void {
   const status = statuses.get(sessionId)?.status
   const cutOff = isWorkingStatus(status) || status === 'background'
   terminalSizes.delete(sessionId)
   statusSources.delete(sessionId)
   if (statuses.delete(sessionId)) agentsWorkingChanged()
-  mailSessionStopped(sessionId, again && !cutOff)
+  mailSessionStopped(sessionId, reconnected || (again && !cutOff))
   endedAgents.delete(sessionId)
   markTails.delete(sessionId)
   claudeSessions.delete(sessionId)
@@ -973,13 +1123,16 @@ function forgetSession(sessionId: string, again = false): void {
 
 /** Stops a session's process and forgets what was kept for it; `again` when it is to start again (see forgetSession). */
 export function killSession(sessionId: string, again = false): void {
-  cancelCodexSideQuestion(sessionId)
+  closeSideChat(sessionId)
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
+  noLongerAway(sessionId)
   ptys.get(sessionId)?.kill()
   // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
   ptys.delete(sessionId)
   releaseSecrets(sessionId)
+  if (!again) releaseScheduleHere(sessionId)
   releaseBrowser(sessionId)
+  endReturnsOf(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId, again)
   forgetSession(sessionId, again)

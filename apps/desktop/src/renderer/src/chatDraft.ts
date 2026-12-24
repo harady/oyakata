@@ -2,7 +2,7 @@
 // reservation of it is still in flight. Added to from outside the chat, too (App).
 
 import { createListeners } from './listeners.ts'
-import { loadJson, saveJson } from './storage.ts'
+import { loadJson, saveItem, saveJson } from './storage.ts'
 
 // Unsent text stays with its session across tabs, views and restarts in this app's local storage.
 const DRAFTS_KEY = 'oyakata.chatDrafts'
@@ -80,6 +80,14 @@ export function saveDraftReply(sessionId: string, excerpt: string): void {
 export function draftText(sessionId: string): string {
   const text = readDrafts()[sessionId]
   return typeof text === 'string' ? text : ''
+}
+
+/** Every session's draft and what it replies to are let go: the phone's page leaves the computer they were for. */
+export function forgetChatDrafts(): void {
+  saveItem(DRAFTS_KEY, null)
+  saveItem(REPLIES_KEY, null)
+  unsavedReplies.clear()
+  draftCarets.clear()
 }
 
 /** A change to a session's saved draft, reflected in the composer that's showing it. */

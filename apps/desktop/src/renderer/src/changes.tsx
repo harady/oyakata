@@ -154,9 +154,10 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
 
 /** Why a folder's changes are not shown, or not all of them. */
 function WhyUnread({ changes, folder }: { changes: BranchChanges; folder: string }) {
+  const gitHint = useMissingGitHint(!!changes.unread && isHere(folder))
   if (changes.untrusted) return <p className="changes-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>
   if (changes.apart) return <p className="changes-note" role="status">{t('Not connected to {machine}. Open or restart a session there to connect.', { machine: parsePlace(folder)?.machine?.name ?? '' })}</p>
-  return changes.unread ? <p className="changes-note" role="alert">{t('The changes could not be read from the computer.')}</p> : null
+  return changes.unread ? <p className="changes-note" role="alert">{gitHint ?? t('The changes could not be read from the computer.')}</p> : null
 }
 
 /** Says a folder is still being read, once that has taken a moment. */
@@ -1022,7 +1023,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
               notes={
                 notes && {
                   onAdd: (line) => setWriting(line),
-                  under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} onDone={() => setWriting(null)} all={notes} group={props.group} file={file.path} />,
+                  under: (line) => <LineNotes line={line} notes={fileNotes} writing={writing} onDone={() => setWriting(null)} all={notes} folder={props.folder} group={props.group} file={file.path} />,
                 }
               }
             />
@@ -1037,7 +1038,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
 }
 
 /** Under a line of the diff: its notes, and the box while one is being written on it. */
-function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing: DiffLine | null; onDone: () => void; all: ChangesNotes; group: ChangeGroup; file: string }) {
+function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing: DiffLine | null; onDone: () => void; all: ChangesNotes; folder: string; group: ChangeGroup; file: string }) {
   const { line } = props
   if (line.newNo === undefined) return null
   const here = props.notes.filter((n) => n.line === line.newNo)
@@ -1051,6 +1052,7 @@ function LineNotes(props: { line: DiffLine; notes: readonly DiffNote[]; writing:
       ))}
       {open && (
         <NoteEditor
+          draftKey={JSON.stringify(['new', props.folder, props.group, props.file, line.newNo])}
           saveLabel={t('Add note')}
           onSave={(body) => {
             props.all.add({ group: props.group, file: props.file, line: line.newNo!, text: line.text, body })

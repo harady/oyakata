@@ -102,7 +102,7 @@ try {
   await removes('a chat', note, box)
   check('a chat: the box has the keyboard again', await box.evaluate((el) => el === document.activeElement))
   await page.keyboard.press(command('Control+;'))
-  const side = pane.locator('.side-question')
+  const side = page.locator('.side-question')
   await side.waitFor()
   note = await tells('a side chat', side, side.locator('textarea'))
   await removes('a side chat', note, side.locator('textarea'))

@@ -8,9 +8,9 @@ import type { TerminalLink } from './chatTerminal'
 import {
   type KeyStep, type ChatAttachment, type TurnSource,
   selectorOpen,
+  continuesAfterRestart,
   codexModelSwitchMenu,
   type CodexModelSwitchMenu,
-  signInCommand,
   signedInShown,
   type Session,
 } from '@oyakata/core'
@@ -18,7 +18,7 @@ import { t } from './i18n'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit } from './usageLimit'
 
-import { entries, inputFreeAt, lastInputAt, composing, firstMessages, held, looksAfter } from './terminalState'
+import { entries, inputFreeAt, lastInputAt, composing, firstMessages, held, looksAfter, settingsSource } from './terminalState'
 import { sendWhenReady } from './terminalFirstMessage'
 import { typeMail, mailNotTypedWhy, mailNotNow } from './terminalMail'
 import { pasteWithoutSending, sendMessage as sendToAgent, SUBMIT_AFTER_MS } from './terminalSend'
@@ -36,7 +36,7 @@ export { typedPath, pasteWithoutSending } from './terminalSend'
 export function sendMessage(id: string, text: string, vendor = '', attachments: readonly ChatAttachment[] = [], source: TurnSource = 'composer') {
   return sendToAgent(id, text, vendor, attachments, source)
 }
-export { statusOf, onStatus } from './terminalStatus'
+export { statusOf, onStatus, limitResetOf, shownStatusOf, useShownStatus, useTurnEnds } from './terminalStatus'
 export { noteShownSessions } from './terminalGoOn'
 export { onScreenChange, holdTerminalSizes, TERMINAL_MENU_EVENT } from './terminalDrawing'
 export { sendWhenReady } from './terminalFirstMessage'
@@ -123,6 +123,19 @@ const TYPE_WAIT_MS = 30_000
 /** How long a new shell's screen stays the same before it is taken to be at its prompt. */
 const PROMPT_STILL_MS = 600
 
+/** The prompt a command was typed at with typeWhenReady, by session. */
+const promptAt = new Map<string, string>()
+const lastLine = (sessionId: string): string => screenLines(sessionId).findLast((line) => line.trim())?.trim() ?? ''
+
+/**
+ * Whether the shell typed into with typeWhenReady shows the same prompt again with nothing after it,
+ * so nothing runs in it. A prompt that changes (one with the time in it) is not recognized: false.
+ */
+export function backAtPrompt(sessionId: string): boolean {
+  const prompt = promptAt.get(sessionId)
+  return !!prompt && entries.get(sessionId)?.status !== 'exited' && lastLine(sessionId) === prompt
+}
+
 /** Types a command at a new shell's prompt and leaves it there: the person presses Enter. */
 export function typeWhenReady(sessionId: string, command: string): void {
   const since = Date.now()
@@ -137,7 +150,11 @@ export function typeWhenReady(sessionId: string, command: string): void {
       seenSince = Date.now()
       return
     }
-    if (Date.now() - seenSince >= PROMPT_STILL_MS && pasteWithoutSending(sessionId, command)) clearInterval(timer)
+    if (Date.now() - seenSince < PROMPT_STILL_MS) return
+    const prompt = lastLine(sessionId)
+    if (!pasteWithoutSending(sessionId, command)) return
+    promptAt.set(sessionId, prompt)
+    clearInterval(timer)
   }, 100)
 }
 
@@ -148,13 +165,11 @@ export function signInHere(session: Session): void {
   if (!selectorOpen(screenLines(session.id))) sendCommand(session.id, '/login')
 }
 
-/** Starts the agent's sign-in in a shell beside it (for a chat with no terminal). */
-export function signInBeside(session: Session, shellId: string, command: string): void {
-  const signIn = signInCommand(session.vendor, command)
-  if (!signIn) return
+/** Starts the agent's sign-in, `line`, in a shell beside it (for a chat with no terminal). */
+export function signInBeside(session: Session, shellId: string, line: string): void {
   startShellWithAccount(shellId, session)
   watchSignIn(session, shellId)
-  sendWhenReady(shellId, signIn)
+  sendWhenReady(shellId, line)
 }
 
 /** Asks a session whose turn failed on the sign-in to go on. */
@@ -277,7 +292,10 @@ export function agreeToStopWork(why: 'quit' | 'update' = 'quit', running: readon
   const n = new Set([...workingByHooks(), ...running]).size
   if (!n) return true
   // Linux: a shell running a command, or an agent read by its activity, is not asked to go on.
-  if (why === 'quit' && running.length) return confirm(n === 1 ? t('1 session is working or running a command. Quit anyway? It stops now.') : t('{n} sessions are working or running a command. Quit anyway? They stop now.', { n }))
+  // Nor is any when the person has turned that off.
+  const goesOn = continuesAfterRestart(settingsSource())
+  if (why === 'quit' && (running.length || !goesOn)) return confirm(n === 1 ? t('1 session is working or running a command. Quit anyway? It stops now.') : t('{n} sessions are working or running a command. Quit anyway? They stop now.', { n }))
+  if (why === 'update' && !goesOn) return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now.') : t('{n} sessions are working. Restart to update anyway? They stop now.', { n }))
   if (why === 'update') return confirm(n === 1 ? t('1 session is working. Restart to update anyway? It stops now, and is asked to go on once Oyakata is back.') : t('{n} sessions are working. Restart to update anyway? They stop now, and are asked to go on once Oyakata is back.', { n }))
   return confirm(n === 1 ? t('1 session is working. Quit anyway? It stops now, and is asked to go on when Oyakata starts again.') : t('{n} sessions are working. Quit anyway? They stop now, and are asked to go on when Oyakata starts again.', { n }))
 }

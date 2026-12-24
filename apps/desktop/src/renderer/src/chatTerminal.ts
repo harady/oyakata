@@ -3,7 +3,7 @@
 // (the phone asks the app to do it). The page sets it once, as it starts.
 
 import type { ChatAttachment, CodexModelSwitchMenu, KeyStep, MobileQuickCommand, PhoneFeature, Session, SessionStatus } from '@oyakata/core'
-import type { CodexSideReply } from '../../shared/api'
+import type { CodexSideReply, SideExchange } from '../../shared/api'
 import type { PendingAttachment } from './attachments'
 import type { WaitingMessages } from './mobile/waitingMessages'
 
@@ -35,8 +35,8 @@ export interface ChatTerminal {
     /** Tells of each that went, to show it as sent; the returned function ends that. */
     onWent(sessionId: string, listener: (text: string) => void): () => void
   }
-  /** Local desktop only: starts or closes a side question without routing it to the terminal. */
-  askCodexSideQuestion?(session: Session, id: string, question: string): Promise<CodexSideReply>
+  /** Local desktop only: asks in a side chat, or stops its answer, without routing it to the terminal. `before`: what was said in it so far. */
+  askCodexSideQuestion?(session: Session, id: string, question: string, before: SideExchange[]): Promise<CodexSideReply>
   cancelCodexSideQuestion?(sessionId: string, id: string): void
   statusOf(sessionId: string): SessionStatus
   /** Esc: stops the agent's turn. */

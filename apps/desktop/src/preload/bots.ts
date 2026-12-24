@@ -19,6 +19,13 @@ export const botsApi: BotsApi = {
     ipcRenderer.on('scheduled:waiting', handler)
     return () => ipcRenderer.removeListener('scheduled:waiting', handler)
   },
+  scheduleHereAsks: () => ipcRenderer.invoke('schedule-here:list'),
+  answerScheduleHere: (id, yes) => ipcRenderer.invoke('schedule-here:answer', id, yes),
+  onScheduleHereChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('schedule-here:changed', handler)
+    return () => ipcRenderer.removeListener('schedule-here:changed', handler)
+  },
   scheduledTasks: () => ipcRenderer.invoke('scheduled:list'),
   items: () => ipcRenderer.invoke('items:list'),
   answerItem: (n, answer, askedAt) => ipcRenderer.invoke('items:answer', n, answer, askedAt),
@@ -40,6 +47,13 @@ export const botsApi: BotsApi = {
   saveScheduledTask: (task, editing) => ipcRenderer.invoke('scheduled:save', task, editing),
   removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
   runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),
+  waitingTaskPrompts: () => ipcRenderer.invoke('scheduled:waiting'),
+  cancelWaitingTaskPrompt: (taskId) => ipcRenderer.invoke('scheduled:cancel-waiting', taskId),
+  onWaitingTaskPromptsChanged: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('scheduled:waiting-changed', handler)
+    return () => ipcRenderer.removeListener('scheduled:waiting-changed', handler)
+  },
   onScheduledChanged: (listener) => {
     const handler = () => listener()
     ipcRenderer.on('scheduled:changed', handler)

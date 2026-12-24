@@ -106,7 +106,7 @@ export function look(): void {
     if (handing.has(session.id) || asked.has(session.id) || e.status === 'working' || e.status === 'needs-approval') continue
     if (!dueSince.has(session.id)) dueSince.set(session.id, now)
     goOnSince.set(session.id, dueSince.get(session.id)!)
-    if (goOnNow(session.id)) goOn(session.id, due === 'early')
+    if (goOnNow(session.id) === true) goOn(session.id, due === 'early')
   }
   if (next !== Infinity) timer = setTimeout(look, Math.min(Math.max(next, 0), LOOK_MAX_MS))
 }
@@ -193,6 +193,10 @@ export function chooseLimitWait(sessionId: string, on: boolean): boolean {
   save(sessionId, on ? { resetsAt: limit.resetsAt!, stoppedAt: limit.stoppedAt, ...(limit.window ? { window: limit.window } : {}) } : undefined)
   return true
 }
+
+/** When the limit a chat is at resets (ms), as its agent says it there. */
+export const useChatLimitReset = (sessionId: string | undefined): number | undefined =>
+  useSyncExternalStore(subscribe, () => (sessionId ? all.get(sessionId)?.resetsAt : undefined))
 
 /** Whether another agent is being given its work now, or which session has it. */
 export const handedOff = (sessionId: string): string | null => (handing.has(sessionId) ? 'now' : (all.get(sessionId)?.handedTo?.id ?? null))

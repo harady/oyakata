@@ -20,7 +20,7 @@ function bench(t: { mock: { method: (object: DateConstructor, name: 'now', value
     },
   })
   const ask = usageAsker(
-    { antigravity: { ...reader('antigravity', false), waitsForPress: () => signedOut }, claude: reader('claude', false), codex: reader('codex', true), grok: reader('grok', true) },
+    { antigravity: { ...reader('antigravity', false), waitsForPress: () => signedOut }, claude: reader('claude', false), codex: reader('codex', true), copilot: reader('copilot', true), grok: reader('grok', true) },
     (vendor) => kept.get(vendor),
     (reading) => kept.set(reading.vendor as AskedVendor, reading.readAt),
   )
@@ -119,7 +119,7 @@ test('each account of an agent is asked, timed and kept on its own', async (t) =
   const asked: (string | undefined)[] = []
   const kept: VendorUsage[] = []
   const reader = { read: async (_command: string, _inFront: () => boolean, account?: string): Promise<VendorUsage | null> => (asked.push(account), { vendor: 'codex', state: 'ok', windows: [], readAt: now }) }
-  const ask = usageAsker({ antigravity: reader, claude: reader, codex: reader, grok: reader }, (_vendor, account) => kept.findLast((r) => r.account === account)?.readAt, (r) => kept.push(r))
+  const ask = usageAsker({ antigravity: reader, claude: reader, codex: reader, copilot: reader, grok: reader }, (_vendor, account) => kept.findLast((r) => r.account === account)?.readAt, (r) => kept.push(r))
   await Promise.all([ask('codex', 'codex', 'onItsOwn', front), ask('codex', 'codex', 'onItsOwn', front, '/work')])
   assert.deepEqual(asked, [undefined, '/work'])
   assert.deepEqual(kept.map((r) => r.account), [undefined, '/work'])

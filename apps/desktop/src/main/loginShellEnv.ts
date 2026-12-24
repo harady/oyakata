@@ -8,13 +8,14 @@
 // for its PATH, and takes its folders first, keeping those it was started with after them. Only
 // the PATH (and what version managers keep with it): the rest of the environment is the app's own. Startup files can take
 // several seconds: the window waits for it a moment at most (see index.ts), and the sessions
-// started after it is read find their CLIs by it. Not on Windows, where programs get the PATH the
-// system keeps.
+// started after it is read find their CLIs by it. On Windows programs get the PATH the system keeps
+// (see windowsPath.ts), and only the folders agents' installers use are added to it.
 
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { killTree, withDeadline } from '../shared/childEnd.ts'
 import { spawnHidden } from '../shared/hiddenChild.ts'
+import { withAddedFolders } from './windowsPath.ts'
 
 /** How long the shell may take to start before the app goes on without its environment. */
 const SHELL_ENV_TIMEOUT_MS = 10_000
@@ -92,16 +93,17 @@ export function mergePath(shell: string, current: string | undefined, delimiter 
 /**
  * Where agents' own installers put the program, in the home folder: most in ~/.local/bin (Claude
  * Code's, Codex's), Kilo Code's and MiMo Code's in one of their own. Some leave the shell's startup
- * file as it was, and only print the line to add to it (Claude Code's, Kilo Code's).
+ * file, or Windows' PATH, as it was, and only print what to add to it (Claude Code's, Kilo Code's).
  */
 const INSTALLERS_FOLDERS = [['.local', 'bin'], ['.kilo', 'bin'], ['.mimocode', 'bin']]
 
 /**
- * `path` with the installers' folders after the rest, those it does not have. On macOS no shell
- * looks in them by itself, and the agent just installed would not be found.
+ * `path` with the installers' folders after the rest, those it does not have. On macOS and Windows
+ * nothing looks in them by itself, and the agent just installed would not be found.
  */
 export function withInstallersFolders(path: string | undefined, home = homedir()): string {
-  return mergePath(path ?? '', INSTALLERS_FOLDERS.map((folder) => join(home, ...folder)).join(':'))
+  const folders = INSTALLERS_FOLDERS.map((folder) => join(home, ...folder))
+  return process.platform === 'win32' ? withAddedFolders(path ?? '', folders.join(';')) : mergePath(path ?? '', folders.join(':'))
 }
 
 /**
@@ -136,12 +138,15 @@ export function renewLoginShellPath(): Promise<void> {
 }
 
 /**
- * Takes the person's shell's PATH as the app's own, once (not on Windows, nor when the app was
+ * Takes the person's shell's PATH as the app's own, once (on Windows only the installers' folders, and not when the app was
  * started from a terminal, which gave it that PATH already). True when the PATH is known.
  */
 export function takeLoginShellEnv(): Promise<boolean> {
   taken ??= (async () => {
-    if (process.platform === 'win32') return true
+    if (process.platform === 'win32') {
+      process.env.PATH = withInstallersFolders(process.env.PATH)
+      return true
+    }
     if (process.env.OYAKATA_SHELL_ENV === '0') return false
     process.env.PATH = withInstallersFolders(process.env.PATH)
     // Started from a terminal: its environment is the shell's already.

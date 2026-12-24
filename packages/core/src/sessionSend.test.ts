@@ -17,6 +17,7 @@ import {
   sessionReadRefusal,
   sessionReadText,
   SESSION_SEND_MESSAGE_MAX,
+  sessionListJson,
   sessionListText,
   sessionMailLostText,
   sessionMailText,
@@ -379,4 +380,18 @@ test('help asked of any command prints the help and does nothing else', () => {
 test('a message waits while the agent works or asks, and goes once it is at rest', () => {
   for (const status of ['waiting', 'running', 'quiet', 'background'] as const) assert.equal(atRest(status), true, status)
   for (const status of ['working', 'needs-approval', 'not-started', 'exited', undefined] as const) assert.equal(atRest(status), false, String(status))
+})
+
+test('the list says why a turn that is over is not simply done, after the status it always gave', () => {
+  const s = state([session('s_l', 'L'), session('s_f', 'F'), session('s_w', 'W'), session('s_b', 'B')])
+  const status = (id: string) => (id === 's_b' ? 'working' as const : 'waiting' as const)
+  const end = (id: string) => (id === 's_l' ? 'limit' as const : id === 's_w' ? 'watching' as const : 'failed' as const)
+  assert.deepEqual(sessionListText(s, 'x', status, end).split('\n').slice(1), [
+    '  "L"  Claude  Done  s_l  s_l  (stopped at its usage limit)',
+    '  "F"  Claude  Done  s_f  s_f  (its last turn failed)',
+    '  "W"  Claude  Done  s_w  s_w  (a monitor goes on in the background)',
+    '  "B"  Claude  Working  s_b  s_b',
+  ])
+  const json = JSON.parse(sessionListJson(s, 'x', status, end)) as { status: string; turnEnd?: string }[]
+  assert.deepEqual(json.map((x) => [x.status, x.turnEnd]), [['waiting', 'limit'], ['waiting', 'failed'], ['waiting', 'watching'], ['working', undefined]])
 })

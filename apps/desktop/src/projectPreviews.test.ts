@@ -152,6 +152,21 @@ test('port selection probes only loopback and gives simultaneous previews distin
   }
 })
 
+test('a port is found when the system keeps every one near the preferred for itself', async (t) => {
+  const kept = (port: number): boolean => port >= 3000 && port < 3100
+  t.mock.method(Server.prototype, 'listen', new Proxy(Server.prototype.listen, {
+    apply(listen, server: Server, args) {
+      if (!kept(args[0]?.port)) return Reflect.apply(listen, server, args)
+      process.nextTick(() => server.emit('error', Object.assign(new Error('listen EACCES'), { code: 'EACCES' })))
+      return server
+    },
+  }))
+  await assert.rejects(reservePreviewPort(3000, false), /port is unavailable/)
+  const { port, release } = await reservePreviewPort(3000, true)
+  release()
+  assert(port > 0 && !kept(port), String(port))
+})
+
 test('a port a server on all addresses answers at is not free', async () => {
   for (const host of ['0.0.0.0', '::']) {
     const server = createServer().listen({ port: 0, host })

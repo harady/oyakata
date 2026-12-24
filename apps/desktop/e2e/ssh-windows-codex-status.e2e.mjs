@@ -115,7 +115,7 @@ try {
   there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
   app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1' } })
   const page = await app.firstWindow({ timeout: 30_000 })
-  check('Codex starts in a terminal there', await until(() => read('hooks.json') !== '', 240_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-400))
+  check('Codex starts in a terminal there', await until(() => read('relays.txt') !== '', 240_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-400))
   const hooks = JSON.parse(read('hooks.json') || '{}')
   check('it is given its hooks, by relays there', ['UserPromptSubmit', 'PermissionRequest', 'Stop'].every((e) => typeof hooks[e] === 'string' && /^[A-Za-z]:/.test(hooks[e]) && hooks[e].endsWith('.cmd')), read('hooks.json'))
   check('and it is given the token in a variable', read('had-token.txt') === 'true', read('had-token.txt'))

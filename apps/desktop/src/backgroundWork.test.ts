@@ -62,3 +62,27 @@ test('a stop that was refused stops nothing, and one that was taken does', () =>
   add(stopping('TaskStop', { task_id: 'b1' }), refused('toolu_stop', 'stopped', false))
   assert.equal(w.pending(), false)
 })
+
+const stop = (...background: { id: string; watch?: true }[]): AgentEvent => ({ name: 'Stop', background }) as AgentEvent
+const saw = (task: string): string =>
+  JSON.stringify({ type: 'queue-operation', content: `<task-notification>\n<task-id>${task}</task-id>\n<summary>Monitor event: "CI"</summary>\n<event>red</event>\n</task-notification>` })
+
+test('work the record does not mark is pending as the turn\'s end lists it, until it is told to have ended', () => {
+  const { work: w, add } = work()
+  w.noted(stop({ id: 'a1' }, { id: 'a2' }))
+  assert.equal(w.pending(), true)
+  add(saw('a1'), ended('toolu_1', 'a1'))
+  assert.equal(w.pending(), true)
+  add(stopping('TaskStop', { task_id: 'a2' }), refused('toolu_stop', 'stopped', false))
+  assert.equal(w.pending(), false)
+})
+
+test('what only watches is not pending, and the next list takes the place of the last', () => {
+  const { work: w } = work()
+  w.noted(stop({ id: 'm1', watch: true }))
+  assert.deepEqual([w.pending(), w.watching()], [false, true])
+  w.noted(stop({ id: 'a1' }))
+  assert.deepEqual([w.pending(), w.watching()], [true, false])
+  w.noted(stop())
+  assert.deepEqual([w.pending(), w.watching()], [false, false])
+})

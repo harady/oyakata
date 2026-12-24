@@ -6,6 +6,7 @@ import { MenuItem, MenuList } from './agents'
 import { openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { openInBrowser } from './browserOpen'
+import { downloadFar } from './farDownload'
 import { farFile } from './farFile'
 import { farLinkText, openFromSession } from './farLinks'
 import { fileAddress, folderName, insidePath } from '@oyakata/core'
@@ -130,6 +131,8 @@ export function TerminalLinkMenu(props: {
   keepUrlMenuOnCopy?: boolean
   onQuickCommands?: () => void
   fileActions?: readonly { label: string; run: () => void }[]
+  /** It is a folder, not a file, as far as is known. */
+  isFolder?: boolean
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
@@ -171,6 +174,8 @@ export function TerminalLinkMenu(props: {
           <MenuItem key={editor.id} label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(link.target, link.cwd, `editor:${editor.id}`, link.position).then(sayWhy))} />
         ))}
         {here && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
+        {/* One of another machine is saved on this computer first. */}
+        {far && !props.isFolder && <MenuItem label={t('Download…')} onPick={pick(() => void downloadFar(far.place))} />}
         {/* To the agent: the file in the chat's message box, as if dropped on it. */}
         {chat && paths && <MenuItem label={t('Attach to chat')} onPick={pick(() => window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId: chat, paths: [paths.full] } })))} />}
         {/* The file itself, to paste in the file manager; beside it, its path as text. */}

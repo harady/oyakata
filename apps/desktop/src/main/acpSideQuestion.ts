@@ -1,52 +1,33 @@
-// A side question to an Antigravity chat (`/btw`): answered in a copy of its conversation, by a
+// The side chat of an Antigravity chat (`/btw`): answered in a copy of its conversation, by a
 // process of its own, so the chat neither waits nor shows it.
 //
 // The process copies the session (`session/fork`), puts the copy in plan mode so nothing is
-// changed, asks, and ends. It is not part of the session host and tells no status. What the agent
+// changed, and asks one question after another. It is not part of the session host and tells no status. What the agent
 // asks permission for is refused. The agent keeps the copy among its conversations.
 
-import { acpCancelLine, acpDeclineLine, acpForkSessionLine, acpInitializeLine, acpPromptLine, acpSetModeLine, isValidVendorSessionId, JsonLineSplitter, parseAcpLine } from '@oyakata/core'
-import type { CodexSideReply } from '../shared/api'
+import { acpCancelLine, acpDeclineLine, acpForkSessionLine, acpInitializeLine, acpPromptLine, acpSetModeLine, JsonLineSplitter, parseAcpLine } from '@oyakata/core'
 import type { StartPiped } from '../shared/pipedProgram'
+import { sideCopy, type SideCopy } from './sideChats'
 
-const TIMEOUT_MS = 120_000
-const MAX_ANSWER = 64 * 1024
-const active = new Map<string, { id: string; stop: AbortController }>()
-
-export function cancelAcpSideQuestion(sessionId: string, id?: string): void {
-  const question = active.get(sessionId)
-  if (question && (id === undefined || id === question.id)) question.stop.abort()
-}
-
-export async function askAcpSideQuestion(
-  req: { id: string; sessionId: string; conversationId: string; question: string },
+export function openAcpSideCopy(
+  conversationId: string,
   { cwd, start, args, version }: { cwd: string; start: StartPiped; args: readonly string[]; version: string },
-): Promise<CodexSideReply> {
-  if (!isValidVendorSessionId(req.conversationId) || !req.question.trim() || req.question.length > 8000) return { ok: false, error: 'not-ready' }
-  if (active.has(req.sessionId)) return { ok: false, error: 'busy' }
-  const stop = new AbortController()
-  active.set(req.sessionId, { id: req.id, stop })
-  const timeout = setTimeout(() => stop.abort(), TIMEOUT_MS)
-  try {
+): SideCopy {
+  return sideCopy((on) => {
     const lines = new JsonLineSplitter()
     const pending = new Map<number | string, (result: unknown, error?: string) => void>()
     let nextId = 1
     let copy: string | undefined
     let asking = false
     let answer = ''
-    let finish!: (result: CodexSideReply) => void
-    const done = new Promise<CodexSideReply>((resolve) => { finish = resolve })
-    const fail = () => finish({ ok: false, error: 'failed' })
-    const abort = () => {
-      if (copy) program.write(acpCancelLine(copy) + '\n')
-      finish({ ok: false, error: 'stopped' })
-    }
+    /** Asked before the copy is there. */
+    let waiting: (() => void) | undefined
     const request = (line: (id: number) => string, then: (result: unknown) => void) => {
       const id = nextId++
-      pending.set(id, (result, error) => (error === undefined ? then(result) : fail()))
+      pending.set(id, (result, error) => (error === undefined ? then(result) : on.failed()))
       program.write(line(id) + '\n')
     }
-    const program = start(args, { ended: fail, output: (data) => {
+    const program = start(args, { ended: () => on.failed(), output: (data) => {
       for (const line of lines.push(data)) {
         for (const event of parseAcpLine(line)) {
           if (event.kind === 'response') {
@@ -55,7 +36,6 @@ export async function askAcpSideQuestion(
             then?.(event.result, event.error)
           } else if (event.kind === 'update' && asking && event.update.type === 'chunk' && event.update.role === 'agent') {
             answer += event.update.text ?? ''
-            if (answer.length > MAX_ANSWER) fail()
           } else if (event.kind === 'permission') {
             program.write(JSON.stringify({ jsonrpc: '2.0', id: event.rpcId, result: { outcome: { outcome: 'cancelled' } } }) + '\n')
           } else if (event.kind === 'unsupported-request') {
@@ -64,34 +44,35 @@ export async function askAcpSideQuestion(
         }
       }
     } })
-    stop.signal.addEventListener('abort', abort, { once: true })
-
     request((id) => acpInitializeLine(id, version), () => {
-      request((id) => acpForkSessionLine(id, req.conversationId, cwd), (result) => {
+      request((id) => acpForkSessionLine(id, conversationId, cwd), (result) => {
         const forked = (result as { sessionId?: unknown } | undefined)?.sessionId
-        if (typeof forked !== 'string' || forked === req.conversationId) return fail()
-        copy = forked
+        if (typeof forked !== 'string' || forked === conversationId) return on.failed()
         // Plan mode, so the answer changes nothing; without it the question is not asked.
         request((id) => acpSetModeLine(id, forked, 'plan'), () => {
-          asking = true
-          request((id) => acpPromptLine(id, forked, `Answer only the following side question using the conversation as context. Do not continue the main task or use tools.\n\n${req.question.trim()}`), () => {
-            finish(answer.trim() ? { ok: true, answer: answer.trim() } : { ok: false, error: 'failed' })
-          })
+          copy = forked
+          waiting?.()
         })
       })
     })
-
-    try {
-      return await done
-    } finally {
-      pending.clear()
-      program.end()
-      program.stop()
+    const ask = (question: string) => {
+      const to = copy
+      if (!to) return void (waiting = () => ask(question))
+      asking = true
+      answer = ''
+      request((id) => acpPromptLine(id, to, `Answer only the following side question using the conversation as context. Do not continue the main task or use tools.\n\n${question}`), () => {
+        asking = false
+        on.answered(answer)
+      })
     }
-  } catch {
-    return { ok: false, error: 'failed' }
-  } finally {
-    clearTimeout(timeout)
-    active.delete(req.sessionId)
-  }
+    return {
+      ask,
+      close: () => {
+        if (copy && asking) program.write(acpCancelLine(copy) + '\n')
+        pending.clear()
+        program.end()
+        program.stop()
+      },
+    }
+  })
 }

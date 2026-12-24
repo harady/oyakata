@@ -1,5 +1,5 @@
 // What is sent to another machine for the session host to run there (src/main/farParts.ts), with a
-// stand-in for the machine. e2e/far-host.e2e.mjs does it whole, on Linux.
+// stand-in for the machine. e2e/far-host.e2e.mjs does it whole, on Linux and macOS.
 
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -39,6 +39,7 @@ function built(dir: string): { scripts: string; ptyDir: string } {
   put('far.js', '"far"')
   put('chat-worker.js', '"chat"')
   put('folder-worker.js', '"folder"')
+  put('usage-worker.js', '"usage"')
   put('chunks/shared.js', '"shared"')
   put('chunks/own.js', '"own"')
   put('index.js', '"the app"')
@@ -48,6 +49,7 @@ function built(dir: string): { scripts: string; ptyDir: string } {
   put('far/node-pty/lib/worker/w.js', '"worker"')
   put('far/node-pty/prebuilds/linux-x64/pty.node', 'x64')
   put('far/node-pty/prebuilds/linux-arm64/pty.node', 'arm64')
+  for (const processor of ['x64', 'arm64']) for (const part of ['pty.node', 'spawn-helper']) put(`far/node-pty/prebuilds/darwin-${processor}/${part}`, `${processor} ${part}`)
   put('far/node-pty-win32/package.json', '{"version":"1.1.0"}')
   put('far/node-pty-win32/LICENSE', 'MIT')
   put('far/node-pty-win32/lib/index.js', '"lib for Windows"')
@@ -75,11 +77,15 @@ test('the code holds the scripts of the host and of its connection, and the part
     'node_modules/node-pty/lib/worker/w.js',
     'node_modules/node-pty/package.json',
     'node_modules/node-pty/prebuilds/linux-x64/pty.node',
+    'usage-worker.js',
   ])
   assert.match(x64.folder, /^code-[0-9a-f]{16}$/)
   const arm64 = farCode(scripts, ptyDir, 'linux-arm64')
   assert.notEqual(arm64.folder, x64.folder)
   assert.equal(arm64.fingerprint, x64.fingerprint)
+  // A Mac's has the program its terminals are started through as well.
+  const mac = farCode(scripts, ptyDir, 'darwin-arm64')
+  assert.deepEqual(Object.keys(mac.files).filter((f) => f.includes('prebuilds')).sort(), ['node_modules/node-pty/prebuilds/darwin-arm64/pty.node', 'node_modules/node-pty/prebuilds/darwin-arm64/spawn-helper'])
   // A change to the connection alone goes to another folder, and leaves the host's own mark.
   writeFileSync(join(scripts, 'chunks', 'own.js'), '"changed"')
   const changed = farCode(scripts, ptyDir, 'linux-x64')
@@ -94,18 +100,19 @@ test('what a machine says of itself, among words of its own', () => {
   assert.equal(m?.has('a'), true)
   assert.equal(m?.has('b'), false)
   assert.equal(readLook('oyakata system: Linux aarch64\r\noyakata home: /root\r\n')?.target, 'linux-arm64')
+  assert.deepEqual(['arm64', 'x86_64'].map((p) => readLook(`oyakata system: Darwin ${p}\noyakata home: /Users/me\n`)?.target), ['darwin-arm64', 'darwin-x64'])
   assert.equal(readLook('This account is not available.'), null)
   // A Windows machine whose shell is one of a Linux's kind: PowerShell is asked instead.
   assert.equal(readLook('oyakata system: MINGW64_NT-10.0 x86_64\noyakata home: /c/Users/me\n'), null)
   const w = readLook('oyakata system: Windows AMD64\r\noyakata home: C:\\Users\\me\r\noyakata tar: C:\\Windows\\System32\\tar.exe\r\noyakata was here\r\n')
   assert.deepEqual([w?.target, w?.home, w?.tar, w?.known], ['win-x64', 'C:\\Users\\me', 'C:\\Windows\\System32\\tar.exe', true])
-  for (const other of ['Darwin arm64', 'Linux armv7l', 'Windows x86', 'Windows AMD64']) {
+  for (const other of ['FreeBSD amd64', 'Linux armv7l', 'Windows x86', 'Windows AMD64']) {
     assert.throws(() => readLook(`oyakata system: ${other}\noyakata home: /home/me\n`), (err) => err instanceof FarError && err.problem === 'system')
   }
 })
 
 const archive = Buffer.from('an archive')
-const node = { version: '1.0.0', sha256: { 'linux-x64': createHash('sha256').update(archive).digest('hex'), 'linux-arm64': '', 'win-x64': createHash('sha256').update(archive).digest('hex'), 'win-arm64': '' } }
+const node = { version: '1.0.0', sha256: { 'linux-x64': createHash('sha256').update(archive).digest('hex'), 'linux-arm64': '', 'darwin-x64': '', 'darwin-arm64': '', 'win-x64': createHash('sha256').update(archive).digest('hex'), 'win-arm64': '' } }
 
 test('Node is downloaded once, and never kept when it is not the file it should be', withFolder(async (dir) => {
   const asked: string[] = []
@@ -220,6 +227,17 @@ test('a Windows machine is given what it does not have without a word its shells
   far.commands.length = 0
   assert.deepEqual(await prepareFar(o), ready)
   assert.equal(far.commands.length, 2)
+}))
+
+test('a Mac gets what it needs as a Linux does', withFolder(async (dir) => {
+  const { scripts, ptyDir } = built(dir)
+  const code = farCode(scripts, ptyDir, 'darwin-arm64')
+  const nodeFolder = `node-v${FAR_NODE.version}-darwin-arm64`
+  const far = machine((command) => (command[2] === LOOK ? { said: `oyakata system: Darwin arm64\noyakata home: /Users/me\noyakata has: ${nodeFolder}\n` } : { said: 'oyakata done\n' }))
+  const ready = await prepareFar({ start: far.start, scripts, ptyDir, cache: join(dir, 'cache'), get: () => Promise.reject(new Error('nothing to download')), id: '0123456789abcdef' })
+  assert.equal(ready.system, 'darwin')
+  assert.deepEqual(ready.helper, [`/Users/me/.oyakata/host/${nodeFolder}/node`, `/Users/me/.oyakata/host/${code.folder}/far.js`])
+  assert.ok(far.commands[0]!.includes(nodeFolder) && far.commands[0]!.includes(code.folder), 'it is asked for what a Mac needs')
 }))
 
 test('nothing is put on a machine for the first time before the person agrees', withFolder(async (dir) => {

@@ -116,7 +116,7 @@ test('a connect that says why it cannot, and ends, is answered with that', async
   writeFileSync(script, `process.stderr.write('There is no distribution with the supplied name.\\n'); process.exit(1)\n`)
   const opened = await openMachineHost({ kind: 'wsl', name: 'Nowhere' }, ['connect'], { fingerprint: 'a' }, (machine, command) =>
     startOn(machine, command, () => spawn(process.execPath, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })), 10_000)
-  assert.deepEqual(opened, { error: 'There is no distribution with the supplied name.' })
+  assert.deepEqual(opened, { error: 'There is no distribution with the supplied name.', said: 'There is no distribution with the supplied name.\n' })
 })
 
 test('what it says on its standard output, as wsl.exe does, is the answer too', async () => {
@@ -124,5 +124,5 @@ test('what it says on its standard output, as wsl.exe does, is the answer too', 
   writeFileSync(script, `process.stdout.write('WSL_E_DISTRO_NOT_FOUND\\r\\n'); process.exit(1)\n`)
   const opened = await openMachineHost({ kind: 'wsl', name: 'Nowhere' }, ['connect'], { fingerprint: 'a' }, (machine, command) =>
     startOn(machine, command, () => spawn(process.execPath, [script], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })), 10_000)
-  assert.deepEqual(opened, { error: 'WSL_E_DISTRO_NOT_FOUND' })
+  assert.deepEqual(opened, { error: 'WSL_E_DISTRO_NOT_FOUND', said: 'WSL_E_DISTRO_NOT_FOUND\r\n' })
 })

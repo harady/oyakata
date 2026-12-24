@@ -1,8 +1,8 @@
 // End-to-end check of a Claude Code chat on a Windows machine reached over SSH: a chat whose folder
 // is there (ssh://<host>/C:/...) starts what npm's `claude.cmd` there starts, in that folder, as
 // the user there; what is sent reaches it, its hooks reach the host there, and its answer shows.
-// Then the app closes and, opened again, shows the conversation read from its file there. Hidden
-// like layout.e2e.mjs.
+// Then the app closes and, opened again, shows the conversation read from its file there.
+// Removed, it is resumed from the History tab. Hidden like layout.e2e.mjs.
 //
 // The machine is this one, through its own OpenSSH server, as a host of ~/.ssh/config (see the
 // `ssh` job in .github/workflows/screen-checks.yml, and far-windows.e2e.mjs, which runs before it
@@ -14,12 +14,13 @@
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
+import { checkHistoryThere } from './farHistory.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const host = process.platform === 'win32' ? process.argv[2] || null : null
@@ -55,18 +56,25 @@ const args = process.argv.slice(2)
 appendFileSync('started.log', JSON.stringify(args) + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 if (args.includes('--no-session-persistence')) {
-  // A side question: it answers once, in the copy it was given, and leaves no record.
-  let question = ''
-  process.stdin.setEncoding('utf8').on('data', (d) => { question += d }).on('end', () => {
-    console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() + ' | ' + process.cwd() + ' | ' + (process.env.USERNAME ?? '-') }))
-    process.exit(0)
-  })
+  // Side questions: it answers them in the copy it was given, and leaves no record.
+  let rest = ''
+  process.stdin.setEncoding('utf8').on('data', (d) => {
+    rest += d
+    for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+      const question = JSON.parse(rest.slice(0, i)).message.content[0].text
+      console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() + ' | ' + process.cwd() + ' | ' + (process.env.USERNAME ?? '-') }))
+    }
+  }).on('end', () => process.exit(0))
   return
 }
 const id = value('--session-id') ?? value('--resume') ?? 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', 'e2e-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
+if (args.includes('--resume') && !existsSync(file)) {
+  console.error('No conversation found with session ID: ' + id)
+  process.exit(1)
+}
 let n = 0
 let last = null
 const record = (o) => {
@@ -215,7 +223,18 @@ try {
   const asides = () => read('started.log').split('\n').filter((line) => line.includes('--no-session-persistence')).map((line) => JSON.parse(line))
   check('from a copy of the conversation, with no tools', asides().length === 1 && asides()[0].includes('--fork-session') && asides()[0][asides()[0].indexOf('--tools') + 1] === '', JSON.stringify(asides()))
   check('and the conversation goes on without it', !(await page.locator('.pane .chat-list').first().innerText()).includes('Side answer'))
-  await side.getByRole('button', { name: 'Close side chat' }).click()
+  await side.locator('textarea').press('Escape')
+  // Text selected in a reply is asked about in the same way, by a copy there.
+  await page.locator('.chat-list .md[data-quotable] p').last().click({ clickCount: 3 })
+  const aside = page.locator('.quote-selection', { hasText: 'Ask in side chat' })
+  check('selecting text in a reply offers Ask in side chat', await until(async () => (await aside.count()) === 1))
+  await aside.click()
+  const asked = side.locator('textarea')
+  check('which opens the side chat with the text quoted', (await until(() => side.locator('.composer-reply').isVisible())) && (await asked.inputValue()) === '')
+  await asked.pressSequentially('and this part?')
+  await asked.press('Enter')
+  check('and it is answered there too', await until(async () => (await side.innerText()).toLowerCase().includes(`Side answer: and this part? | ${folder} | ${user}`.toLowerCase()), 60_000), await side.innerText().catch(() => 'no panel'))
+  await side.locator('textarea').press('Escape')
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
 
   await nameFileInChat(page, check, until)
@@ -240,6 +259,11 @@ try {
     mkdirSync(dirname(join(folder, name)), { recursive: true })
     writeFileSync(join(folder, name), text)
   }, place: `ssh://${host}/${slashed(folder)}`, chat: true })
+  const record = (id) => join(home, '.claude', 'projects', 'e2e-project', `${id}.jsonl`)
+  await checkHistoryThere(page, check, until, {
+    title: 'Chat on Windows', machine: host, said: answer,
+    readRecord: (id) => readFileSync(record(id), 'utf8'), deleteRecord: (id) => rmSync(record(id)),
+  })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)

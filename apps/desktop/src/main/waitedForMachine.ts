@@ -1,0 +1,33 @@
+// What waits for a session on another machine (a message held for it, a word to go on) is for the
+// machine it waited for: not for another that answers to its name when the session starts again.
+
+import { type AppState, isOnMachine, parsePlace } from '@oyakata/core'
+import { appState, noteGoOnTurn, sessionById } from './appState'
+import { machineName } from './farConversations'
+import { goOnTurn } from './goOnTurns'
+import { meantFor } from './machineIdentity'
+import { machineHasSaidWho } from './machineReady'
+import { ptys } from './mainContext'
+
+/** The sessions on the machine of this name (see machineName) that were on the one before: those that do not run there by now. */
+export const sessionsLeftOn = (name: string): string[] =>
+  ((appState() as AppState | null)?.sessions ?? []).filter((s) => isOnMachine(s.cwd, name) && !ptys.has(s.id)).map((s) => s.id)
+
+/** Which machine what has waited since `since` for session `id` was meant for (see meantFor). */
+export function waitedFor(id: string, since: number): 'this' | 'another' | 'unknown' {
+  const machine = parsePlace(sessionById(id)?.cwd ?? '')?.machine
+  if (!machine) return 'this'
+  const name = machineName(machine)
+  return meantFor(id, name, since, machineHasSaidWho(name))
+}
+
+/**
+ * Whether a session cut off mid-turn is given its turn to be asked to go on (see goOnTurn). 'never': it runs
+ * now on another machine than the one it was cut off on, and waits no longer, nor after another start of the app.
+ */
+export function turnToGoOn(id: string, shown: boolean, since?: number): boolean | 'never' {
+  const on = waitedFor(id, since ?? Date.now())
+  const given = on === 'this' && goOnTurn(id, shown, Date.now(), since)
+  noteGoOnTurn(id, given || on === 'another')
+  return on === 'another' ? 'never' : given
+}
