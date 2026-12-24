@@ -44,6 +44,8 @@ import {
   parseMobileAnswer,
   parseItemAnswer,
   parseMobileComment,
+  parseMobileConversation,
+  parseMobileHistoryAsk,
   parseMobileCommit,
   parsePushStamp,
   parseMobileFileAsk,
@@ -66,7 +68,12 @@ import {
   type MobileActivity,
   type MobileComment,
   type MobileFileAsk,
+  type HistoryVendor,
   type MobileFolder,
+  type MobileHistory,
+  type MobileHistoryAsk,
+  type MobilePastDetails,
+  type MobileResume,
   type MobileNewPullAnswer,
   type MobileNewPullAsk,
   type MobileNewPullDone,
@@ -118,6 +125,10 @@ export interface MobileHooks {
   handOffOffers(sessionId: string): Promise<HandOffOffer[]>
   /** What a phone may choose for a new session of an agent in one of the folders it is listed; null when it is not such a one. */
   startOptions(vendor: string, folder: string): Promise<MobileStartOptions | null>
+  /** Past conversations (see phoneHistory.ts): the list or a search of it, what one is about, and going on with it. */
+  history(asked: MobileHistoryAsk): Promise<MobileHistory>
+  pastDetails(vendor: HistoryVendor, id: string): Promise<MobilePastDetails | null>
+  resumePast(vendor: HistoryVendor, id: string, stillPaired: () => boolean): Promise<MobileResume>
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
   /** `machine`: the one `error` speaks of, as {machine}. */
   startSession(start: MobileStart, stillPaired: () => boolean): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }>
@@ -960,6 +971,18 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const start = parseMobileStart(await bodyFrom(device, req, 256 * 1024))
     if (!start) return send(res, 400, { error: 'Not something a phone can start.' })
     return send(res, 200, await hooks.startSession(start, stillPaired))
+  }
+  // By POST, for the word looked for to be in no address.
+  if (req.method === 'POST' && url === '/api/history' && hooks) {
+    const asked = parseMobileHistoryAsk(await bodyFrom(device, req))
+    if (!asked) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.history(asked))
+  }
+  if (req.method === 'POST' && (url === '/api/history-details' || url === '/api/history-resume') && hooks) {
+    const one = parseMobileConversation(await bodyFrom(device, req))
+    if (!one) return send(res, 400, { error: 'Not something a phone can ask.' })
+    if (url === '/api/history-resume') return send(res, 200, await hooks.resumePast(one.vendor, one.id, stillPaired))
+    return send(res, 200, { details: await hooks.pastDetails(one.vendor, one.id) })
   }
   if (req.method === 'POST' && url === '/api/answer' && hooks) {
     const body = (await bodyFrom(device, req, 64 * 1024)) as { id?: unknown; answer?: unknown } | null
