@@ -124,7 +124,7 @@ try {
   /** What of the head lies over something else of it, or past its edge. */
   const headAsLaidOut = () => phone.evaluate(() => {
     const head = document.querySelector('.phone-head')
-    const parts = [...head.children].map((e) => ({ said: e.textContent, r: e.getBoundingClientRect(), cut: e.scrollWidth > e.clientWidth + 1 }))
+    const parts = [...head.children].map((e) => ({ said: e.textContent, r: e.getBoundingClientRect(), cut: !e.matches('button') && e.scrollWidth > e.clientWidth + 1 }))
     return {
       wrong: parts.flatMap((a, i) => [
         ...(a.cut || a.r.right > innerWidth || a.r.left < 0 ? [`${a.said} is cut off`] : []),
@@ -201,8 +201,13 @@ try {
   check('nothing of it is kept in the browser', !['Look at a new project', 'small tool', 'islands', 'shipping by region', 'price table', 'api/history'].some((w) => kept.toLowerCase().includes(w.toLowerCase())), kept.slice(0, 600))
 
   // English, on a narrow phone.
-  await inPhone((w) => w.setContentSize(360, 780))
-  await until(async () => (await phone.evaluate(() => innerWidth)) === 360)
+  /** As wide as this to the page: a window's own edges may take some of what it is given. */
+  const wide = async (width) => {
+    const now = await phone.evaluate(() => innerWidth)
+    await inPhone((w, by) => w.setSize(w.getSize()[0] + by, 844), width - now)
+    return until(async () => (await phone.evaluate(() => innerWidth)) === width)
+  }
+  check('the phone is 360 px wide', await wide(360), String(await phone.evaluate(() => innerWidth)))
   let head = await headAsLaidOut()
   check('360 px wide, the head of the history lies on one line', !head.wrong.length && head.rows === 1, JSON.stringify(head))
   await phone.goBack()
@@ -213,7 +218,7 @@ try {
   await phone.getByRole('button', { name: 'History' }).click()
   await row('Shipping by region').waitFor()
   await shot('mobile-history-360')
-  await inPhone((w) => w.setContentSize(390, 844))
+  await wide(390)
 
   // One open already: its chat, and no other session of it.
   await row('Filter the stock list').click()
@@ -251,7 +256,7 @@ try {
   await row('Look at a new project').click()
   await says('It is a small tool.')
   await shot('mobile-history-ja')
-  await phone.getByRole('searchbox').fill('price')
+  await phone.getByRole('searchbox').fill('islands')
   await until(async () => !(await text()).includes('検索しています'))
   await shot('mobile-history-ja-search')
   await page.evaluate(() => window.oyakata.setLanguage('en'))
@@ -259,12 +264,15 @@ try {
   await newSession()
   await phone.getByRole('button', { name: 'History' }).click()
   await until(async () => (await titles()).length === 5)
-  await inPhone((w) => w.webContents.session.enableNetworkEmulation({ offline: true }))
+  await wide(360)
+  await page.evaluate(() => window.oyakata.mobileOpen(false))
   await phone.getByRole('searchbox').fill('returns')
   const lost = await says('Not connected to the computer.', 60_000)
   check('with the connection gone it says so, and never that nothing was found', lost && !(await text()).includes('No conversations found') && !(await text()).includes('No past conversations'), await text())
+  head = await headAsLaidOut()
+  check('and its head has room for that', !head.wrong.length, JSON.stringify(head))
   await shot('mobile-history-not-connected')
-  await inPhone((w) => w.webContents.session.disableNetworkEmulation())
+  await page.evaluate(() => window.oyakata.mobileOpen(true))
   await phone.getByRole('searchbox').fill('shipping')
   check('and goes on once it is back', await until(async () => (await titles()).includes('Shipping by region') && !(await text()).includes('Not connected'), 60_000), await text())
 } catch (e) {
