@@ -10,6 +10,7 @@ import { existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { usesAcp, type SessionStatus } from '@oyakata/core'
 import type { CutSession, NotReconnected, ReconnectNow, SpawnRequest, StatusSource } from '../shared/api'
+import { sleptThrough } from '../shared/awakeTimer'
 import { execFileHidden } from '../shared/hiddenChild'
 import { sessionById } from './appState'
 import { claudeSessions, codexSessions, endedAgents, ptys, send, starting, statuses, statusSources } from './mainContext'
@@ -136,6 +137,8 @@ function linkOf(line: Line): Reconnect {
 
 async function attempt(line: Line): Promise<ReconnectAnswer> {
   line.refusal = undefined
+  const due = Date.now() + TRY_MS
+  let replaces = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const late = new Promise<ReconnectAnswer>((done) => {
     timer = setTimeout(() => done('refused'), TRY_MS)
@@ -144,9 +147,14 @@ async function attempt(line: Line): Promise<ReconnectAnswer> {
     if (r.ok) return 'connected'
     const said = r.said ?? r.error
     line.refusal = whyRefused(said)
-    return r.replacing ? 'refused' : whyUnreached(said)
+    replaces = !!r.replacing
+    return replaces ? 'refused' : whyUnreached(said)
   })
-  return Promise.race([tried, late]).finally(() => clearTimeout(timer))
+  const answer = await Promise.race([tried, late]).finally(() => clearTimeout(timer))
+  if (answer !== 'refused' || replaces || line.refusal || !sleptThrough(Date.now() - due)) return answer
+  // The computer slept while it was tried, and its time ran out meanwhile: nobody turned it away.
+  line.link.networkBack()
+  return 'unreached'
 }
 
 /** What ssh could ask the person about on the way to `name`, by its own settings; null for nothing, undefined when they cannot be read. */
