@@ -251,9 +251,9 @@ export function ChatView(props: {
   // (sentSettling.ts). The one sent while the session was closed is on its way over the next connection.
   const wasOpen = useRef(false)
   useEffect(() => {
-    if (wasOpen.current && status === 'exited' && overSsh) setSent(connectionEnded)
+    if (wasOpen.current && status === 'exited') setSent(connectionEnded)
     wasOpen.current = status !== 'exited'
-  }, [status, overSsh])
+  }, [status])
   const idle = !busy && !firstWaiting && !queuedByStream
   const due = nextDue(sent, idle)
   useEffect(() => {
@@ -368,14 +368,14 @@ export function ChatView(props: {
     observer.observe(list)
     return () => observer.disconnect()
   }, [listRef])
-  const onSent = (text: string, files: number) => {
+  const onSent = (text: string, files: number, paths?: readonly string[]) => {
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
     // A message of the person's own brings the view back to the latest, wherever they were reading.
     followLatest()
     // Its place taken now, before any key goes to the agent: before what the agent then says of it.
     const order = nextNoted()
     const id = nextSent.current++
-    setSent((list) => [...list, { id, text, files, before, order }])
+    setSent((list) => [...list, { id, text, files, ...(paths?.length ? { paths } : {}), before, order }])
   }
   /** Shows each kept message as sent in queue order; one that does not go shows as not delivered. */
   const showReleased = async (batch: readonly HeldMessage[]) => {
