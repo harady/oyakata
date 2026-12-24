@@ -40,6 +40,12 @@ export function closedTabs(
   return out
 }
 
+/** The closed tabs without those open again (`open`): a workbench brought back from the archive has its tabs as they were. */
+export function stillClosedTabs(list: readonly ClosedTab[], open: readonly string[]): ClosedTab[] {
+  const there = new Set(open)
+  return list.filter((tab) => !there.has(tab.id))
+}
+
 /** The closed tabs with `closed` added at the end: none twice (the newest stays), at most CLOSED_TABS_MAX. */
 export function rememberClosedTabs(list: readonly ClosedTab[], closed: readonly ClosedTab[]): ClosedTab[] {
   const added = closed.filter((tab, i) => closed.findLastIndex((other) => keyOf(other) === keyOf(tab)) === i)

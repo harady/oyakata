@@ -278,7 +278,7 @@ try {
   // ---- What the page tells this app of its sessions, to list them here ----
   let told = null
   check('the page tells its sessions, with only what a row shows', await until(async () => (told = JSON.parse(await inTab('window.oyakataList("")') || 'null'))?.sessions?.some((x) => x.id === 's_build' && x.title === 'Build' && x.status === 'needs-approval'), 20_000)
-    && told.live === true && told.sessions.length === 2 && told.sessions.every((x) => Object.keys(x).every((k) => ['id', 'title', 'projectName', 'vendor', 'status', 'unread', 'since'].includes(k))), JSON.stringify(told))
+    && told.live === true && told.sessions.length === 2 && told.sessions.every((x) => Object.keys(x).every((k) => ['id', 'title', 'projectName', 'vendor', 'status', 'unread', 'forAgent', 'since'].includes(k))), JSON.stringify(told))
   await inTab(`void (window.nextList = window.oyakataList(${JSON.stringify(told.rev)}).then((l) => JSON.parse(l).rev))`)
   check('asked with what it told, it waits for a change', (await inTab('Promise.race([window.nextList, new Promise((r) => setTimeout(() => r("waiting"), 1000))])')) === 'waiting')
   // Listed here under its name: what waits for the person first.
@@ -460,6 +460,33 @@ try {
   await loadTabWith(null)
   await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 30_000)
   check('loaded again, its own list is shown again', await until(async () => (await page.locator('.computer-sessions .session').count()) === 2, 20_000), await sidebarText())
+
+  // ---- The workbench that holds its tab made again, put away and brought back ----
+  const bench = (list, called) => page.locator(`${list} .workbench`, { has: page.locator('.wb-name', { hasText: called }) })
+  // The app was started again since `rows` was made: these are of the page there is now.
+  const listedNow = page.locator('.computer-sessions .session')
+  const inUse = '.workbench-list:not(.archived-workbenches)'
+  const fromMenu = async (row, item) => {
+    await row.click({ button: 'right' })
+    await page.locator('.menu-item, [role="menuitem"]').filter({ hasText: item }).first().click()
+  }
+  const yes = (d) => void d.accept()
+  page.on('dialog', yes)
+  await fromMenu(bench(inUse, 'Main'), /^New one in the same shape/)
+  check('one in the same shape has no tab of it, and its sessions stay listed once', await until(async () => (await page.locator('.pane .new-page').count()) === 1 && (await page.locator('.web-tab').count()) === 0)
+    && bookState().browserPages?.filter((p) => p.computer).length === 1 && (await page.locator('.computer-sessions').count()) === 1 && (await listedNow.count()) === 2, await sidebarText())
+  await fromMenu(bench(inUse, 'Main'), /^Archive workbench/)
+  check('its workbench put away, its sessions leave the sidebar', await until(async () => (await bench(inUse, 'Main').count()) === 0 && (await page.locator('.computer-sessions').count()) === 0), await sidebarText())
+  check('and its page is loaded no more', await until(() => book.evaluate(({ webContents, session }, partition) => !webContents.getAllWebContents().some((w) => w.session === session.fromPartition(partition)), partition)))
+  check('its tab is kept with the workbench', await until(() => bookState().archivedWorkbenches?.[0]?.pages?.some((p) => p.computer)), JSON.stringify(bookState().archivedWorkbenches))
+  const shelf = page.getByRole('region', { name: 'Archived' }).locator('.project-toggle')
+  if ((await shelf.getAttribute('aria-expanded')) !== 'true') await shelf.click()
+  await fromMenu(bench('.archived-workbenches', 'Main'), 'Restore workbench')
+  check('restored, its tab is back and still paired', await until(async () => (await page.locator('.web-tab', { hasText: name }).count()) === 1 && (await inTab("document.querySelectorAll('.phone-session').length")) === 2, 30_000), await text())
+  check('and its sessions are listed again', await until(async () => (await listedNow.count()) === 2 && (await page.locator('.computer-sessions .sessions.unreached').count()) === 0, 20_000), await sidebarText())
+  await listedNow.first().click()
+  check('a row clicked opens its chat there', await until(async () => (await inTab("document.querySelectorAll('.phone-chat').length")) > 0, 10_000), await text())
+  page.off('dialog', yes)
 
   // ---- Removed at home ----
   await homePage.getByRole('button', { name: 'Settings' }).click()

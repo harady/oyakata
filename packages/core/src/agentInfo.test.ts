@@ -100,6 +100,18 @@ test('a change the agent made itself becomes the session’s launch option; a fi
   const first = { model: 'claude-opus-5-5', effort: 'medium', permission: 'bypassPermissions', fast: false }
   assert.equal(followAgentChange({ model: 'opus' }, undefined, first), null)
   assert.equal(followAgentChange({ model: 'opus' }, first, { ...first }), null)
+  // A model chosen in the app: the agent answers with the one it runs, and its replies name that one later.
+  const set = mergeAgentInfo({ ...first, model: 'claude-sonnet-5' }, { modelSet: 'claude-opus-5-4' })
+  assert.equal(followAgentChange({ model: 'opus' }, { ...first, model: 'claude-sonnet-5' }, set), null)
+  assert.equal(followAgentChange({ model: 'opus' }, set, mergeAgentInfo(set, { model: 'claude-sonnet-5' })), null, 'the reply under way')
+  assert.equal(mergeAgentInfo(set, { model: 'claude-sonnet-5' }).modelSet, 'claude-opus-5-4')
+  const ran = mergeAgentInfo(set, { model: 'claude-opus-5-4' })
+  assert.equal(followAgentChange({ model: 'opus' }, set, ran), null, 'an alias stays one')
+  assert.equal(followAgentChange({}, set, ran), null, 'the default stays the default')
+  assert.equal(ran.modelSet, undefined)
+  // One it moves to by itself is followed, then and after.
+  assert.deepEqual(followAgentChange({ model: 'opus' }, set, mergeAgentInfo(set, { model: 'claude-haiku-5' })), { model: 'claude-haiku-5' })
+  assert.deepEqual(followAgentChange({ model: 'opus' }, ran, mergeAgentInfo(ran, { model: 'claude-haiku-5' })), { model: 'claude-haiku-5' })
   assert.deepEqual(followAgentChange({ model: 'opus' }, first, { ...first, permission: 'plan' }), { model: 'opus', permission: 'plan' })
   assert.deepEqual(followAgentChange(undefined, first, { ...first, model: 'claude-sonnet-5', fast: true }), { model: 'claude-sonnet-5', fast: true })
   // A value seen for the first time (the screen before the status line) is not a change.

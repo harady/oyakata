@@ -5,6 +5,7 @@
 import type { AttentionSummary, SessionStatus } from './status.ts'
 
 import { parseRelayInvite } from './relay.ts'
+import { isPersonsTurn } from './yourTurn.ts'
 
 export interface OtherComputer {
   id: string
@@ -53,6 +54,8 @@ export interface ComputerListSession {
   /** Missing for a status this app does not know (from a newer one). */
   status?: SessionStatus
   unread: boolean
+  /** With `unread`: what it finished was a turn another agent asked for, not one of the person's. */
+  forAgent?: true
   /** When it last changed to what it is doing now. */
   since: number
 }
@@ -84,7 +87,7 @@ function listText(value: unknown, max: number): string | null {
 /** A session as a row takes it, or null for one that is not a session. */
 function listRow(s: unknown): ComputerListSession | null {
   if (!s || typeof s !== 'object') return null
-  const { id, title, projectName, vendor, status, unread, since } = s as Record<string, unknown>
+  const { id, title, projectName, vendor, status, unread, forAgent, replyWaits, since } = s as Record<string, unknown>
   if (typeof id !== 'string' || !LIST_ID.test(id) || typeof vendor !== 'string' || !LIST_VENDOR.test(vendor)) return null
   const project = listText(projectName, LIST_TEXT_MAX)
   return {
@@ -92,8 +95,10 @@ function listRow(s: unknown): ComputerListSession | null {
     title: listText(title, LIST_TEXT_MAX) ?? '',
     ...(project ? { projectName: project } : {}),
     vendor,
-    ...(typeof status === 'string' && Object.hasOwn(STATUSES, status) ? { status: status as SessionStatus } : {}),
+    // At rest or not started with its last answer still unread, it is shown as finished, as on that computer.
+    ...(replyWaits === true ? { status: 'waiting' as const } : typeof status === 'string' && Object.hasOwn(STATUSES, status) ? { status: status as SessionStatus } : {}),
     unread: unread === true,
+    ...(unread === true && forAgent === true ? { forAgent: true as const } : {}),
     since: typeof since === 'number' && Number.isFinite(since) && since > 0 ? since : 0,
   }
 }
@@ -135,8 +140,8 @@ export function readComputerListText(text: unknown): ComputerList | null {
   }
 }
 
-/** Waits for the person: asks, or has finished and is not seen yet. */
-const waitsForYou = (s: ComputerListSession) => s.status === 'needs-approval' || (s.unread && s.status !== 'working' && s.status !== 'background')
+/** Waits for the person, as that computer counts it (see phoneTurns); one whose status this app does not know, by its answer alone. */
+const waitsForYou = (s: ComputerListSession) => s.vendor !== 'shell' && isPersonsTurn(s.status ?? 'waiting', s.unread, s.forAgent === true)
 
 /** A computer's sessions as its rows go: those waiting for the person first, the longest waiting at the top; then the rest, the latest first. */
 export function computerListRows(sessions: readonly ComputerListSession[]): ComputerListSession[] {

@@ -211,6 +211,9 @@ export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
 /** Why a chat does not start in this run of the app: its session host could not be started. Starting the chat again does not help. */
 export const HOST_NOT_STARTED = 'Oyakata could not finish getting ready, so chats cannot start. Quit Oyakata completely and open it again.'
 
+/** Why no session starts in this run of the app: whether an earlier one left some running cannot be told, and they would run twice. */
+export const HOST_NOT_KNOWN = 'Oyakata could not read session-host.json, so it cannot tell which sessions are still running and starts none. Restart the computer, then open Oyakata again.'
+
 /** Why a session's connection is not made again by itself: how ssh gets to its machine, that it is a distribution of WSL, or how the tries ended. */
 export type NotReconnected = 'jump' | 'proxy' | 'key' | 'agent' | 'wsl' | 'given-up' | 'sign-in' | 'host-key'
 
@@ -326,6 +329,15 @@ export interface CodexFollowUp {
   /** It was queued before the app was closed, and waits for the person or the end of the next turn. */
   closed?: true
 }
+
+/**
+ * A message for a chat whose agent runs but has not opened its conversation yet (Codex, or an agent
+ * spoken to over ACP): kept until it has, and lost with it if that fails. For a sender with no words
+ * left on screen, who is told whether it went: `refuse` it, for the sender to try again; or answer only
+ * once it is given to the agent, false when that has not come within so many milliseconds (it is not
+ * given then).
+ */
+export type WhileOpening = 'refuse' | number
 
 export type CodexFollowUpEdit =
   | { kind: 'add'; text: string; attachments: readonly ChatAttachment[] }
@@ -855,9 +867,10 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onExit(listener: (sessionId: string, exitCode: number | null, error?: string, tail?: string) => void): () => void
   /**
    * A message from the chat to a stream-mode session. False when it is not running, or, with
-   * `onlyAtRest`, when it is at work or has a message it has not begun on.
+   * `onlyAtRest`, when it is at work or has a message it has not begun on. `whileOpening`: for a chat
+   * whose agent has not opened its conversation yet (see WhileOpening).
    */
-  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: TurnSource, onlyAtRest?: true): Promise<boolean>
+  streamSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: TurnSource, onlyAtRest?: true, whileOpening?: WhileOpening): Promise<boolean>
   codexSideQuestion(req: CodexSideQuestion): Promise<CodexSideReply>
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>

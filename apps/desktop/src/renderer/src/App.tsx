@@ -51,6 +51,7 @@ import {
   closedTabs,
   forgetClosedPages,
   rememberClosedTabs,
+  stillClosedTabs,
   type ClosedTab,
   isWebTab,
   isScheduledTab,
@@ -119,6 +120,7 @@ import {
   setTabPinned,
   setSessionPinned,
   takeOutOfArchive,
+  addWorkbenchLike,
   stampArchived,
   unreadCount,
   withAttentionMarks,
@@ -239,7 +241,7 @@ import { NotStoppedBar } from './notStopped'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
 import { YourTurn } from './yourTurn'
 import { SessionAnnouncements } from './sessionAnnouncements'
-import { itemsMerged, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
+import { itemsMerged, tellMergedFound, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf, pairComputerPage, runInPage } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
@@ -570,8 +572,8 @@ export function App() {
   // One a window now gone had not asked about yet is looked for again.
   useEffect(() => terminals.setSetupLook((id, tree, from) => setUpWorktree(stateRef, update, id, tree, from)), [update])
   const { folderGone, folderBack } = useGoneFolders(state)
-  const { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
-  const { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf } = useLinkedPullRequests(state, pullRequestOf, pullRequestsOf)
+  const { setPulls, pullRequestsRead, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
+  const { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf, linkedPullRequestsRead } = useLinkedPullRequests(state, pullRequestOf, pullRequestsOf)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
   // A chat waiting for its folder to be trusted has not started, but it is the person's turn.
@@ -623,7 +625,7 @@ export function App() {
     const tabs = [...new Set(workbenchesNow.flatMap((w) => panesOf(w.layout).flatMap(tabsOf)))]
     forgetClosedOutside(tabs)
     const closed = closedTabs(kept.seen, tabs, kept.pages)
-    if (closed.length) kept.list = rememberClosedTabs(kept.list, closed)
+    kept.list = stillClosedTabs(closed.length ? rememberClosedTabs(kept.list, closed) : kept.list, tabs)
     noteClosed(closed.map((tab) => tab.id))
     kept.seen = tabs
     kept.pages = browserPagesNow
@@ -1803,6 +1805,8 @@ export function App() {
     const s = sessionsById.get(id)
     return s ? [pullRequestOf(s), ...pullRequestsOf(s).map((o) => o.pr), ...linkedPullRequestsOf(s).map((l) => l.pullRequest)].flatMap((pr) => pr ?? []) : []
   }, (id) => paneProps.statusOf(id) === 'working')
+  // Not before this page has read them: another window may have, and none found here would take the question off the phones.
+  if (pullRequestsRead && linkedPullRequestsRead) tellMergedFound(mergedItems)
   const turnCount = turns.length + itemAsks.length + itemsEnded.length + mergedItems.length + pausedBots.length
 
   showSessionRef.current = (id, highlight = false) => {
@@ -2326,6 +2330,12 @@ export function App() {
             onRemoveMany={(ids) => void removeSelectedWithWorktrees(ids)}
             onRemoveWorkbench={removeWorkbenchWithConfirmation}
             onArchiveWorkbench={(id) => void archiveWorkbenchAsked(id)}
+            onWorkbenchLike={(id) => {
+              update((s) => addWorkbenchLike(s, id, t('Workbench {n}', { n: s.workbenches.length + 1 }), botConversationIds(bots)))
+              setFocusedPaneId(null)
+              // Each page takes the keyboard as it comes, the last one keeping it: it belongs to the pane in use.
+              setTimeout(() => document.querySelector<HTMLTextAreaElement>('.pane.focused .new-page textarea')?.focus(), 0)
+            }}
             onRestoreWorkbench={(id) => { restoreArchivedWorkbench(id); setFocusedPaneId(null) }}
             onRemoveArchivedWorkbench={(id) => void removeArchivedWorkbench(id)}
             onArchive={(ids) => void archiveWithWorktree(ids)}

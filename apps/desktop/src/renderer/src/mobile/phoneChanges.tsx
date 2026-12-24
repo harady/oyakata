@@ -21,9 +21,9 @@ import { PhonePush } from './phonePush'
 import { PhoneWords } from './phoneWords'
 import './phoneChanges.css'
 
-/** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
-const ask = (sessionId: string, file?: MobileFileAsk) =>
-  readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true; canMake?: true; diff?: MobileFileDiff | null } | undefined>
+/** Asks for a session's changes, or with `file` the diff of that one (`anew`: see mobileChangesPath); undefined when the computer did not answer. */
+const ask = (sessionId: string, file?: MobileFileAsk, anew?: boolean) =>
+  readFromComputer(mobileChangesPath(sessionId, file, anew)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; unsent?: number; noOrigin?: true; canMake?: true; diff?: MobileFileDiff | null } | undefined>
 
 /** The line above a session's chat, with what it opens. Nothing while the folder has no changes and its branch no open pull request (or it is in no repository). */
 export function PhoneChanges(props: { session: MobileSession }) {
@@ -48,20 +48,28 @@ export function PhoneChanges(props: { session: MobileSession }) {
   const [toPush, setToPush] = useState<{ unsent?: number; noOrigin?: true; canMake?: true }>({})
   const [pushing, setPushing] = useState(false)
 
-  // One look at a time; asked again meanwhile, one more after it.
-  const turn = useRef({ busy: false, again: false, gone: false })
-  const look = useCallback(async () => {
+  // One look at a time; asked again meanwhile, one more after it. `anew`: after what the computer holds,
+  // the pull request and its checks as they are on GitHub now, which takes longer.
+  const turn = useRef({ busy: false, again: false, anew: false, gone: false })
+  const look = useCallback(async (anew = false) => {
     const now = turn.current
+    now.anew ||= anew && !machine
     if (now.busy) {
       now.again = true
       return
     }
     now.busy = true
     setLooking(true)
+    let anewNext = false
     do {
       now.again = false
-      const answer = await ask(id)
+      const answer = await ask(id, undefined, anewNext)
       if (now.gone) return
+      // GitHub not told of in time is no failure: what the computer holds was just shown.
+      if (anewNext && !answer?.changes) {
+        anewNext = false
+        continue
+      }
       if (answer?.changes) {
         setChanges(answer.changes)
         setToPush({ unsent: answer.unsent, noOrigin: answer.noOrigin, canMake: answer.canMake })
@@ -70,12 +78,14 @@ export function PhoneChanges(props: { session: MobileSession }) {
         setPull(answer.pull ?? answer.checks)
       }
       setFailed(!answer?.changes)
-    } while (now.again)
+      anewNext = now.anew && !!answer?.changes
+      now.anew = false
+    } while (now.again || anewNext)
     now.busy = false
     setLooking(false)
-  }, [id])
+  }, [id, machine])
   useEffect(() => {
-    const mine = { busy: false, again: false, gone: false }
+    const mine = { busy: false, again: false, anew: false, gone: false }
     turn.current = mine
     return () => {
       mine.gone = true
@@ -150,7 +160,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
           history.pushState({ changes: id }, '')
           setOpen(true)
           setCommitSaid('')
-          void look()
+          void look(true)
         }}>
           <span>{named ? t('Pull request #{number}', { number: String(named.number) }) : t(files === 1 ? '1 changed file' : '{n} changed files', { n: files })}</span>
           {!!files && <LineCounts {...changes.total} />}
@@ -159,7 +169,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
       )}
       {open && (
         <Over title={t('Changes')} detail={props.session.title} inert={!!file || !!acting || pushing} right={
-          <button type="button" className="phone-new" disabled={looking} onClick={() => { setAsked((n) => n + 1); setMade(false); void look() }}>{looking ? t('Refreshing…') : t('Refresh')}</button>
+          <button type="button" className="phone-new" disabled={looking} onClick={() => { setAsked((n) => n + 1); setMade(false); void look(true) }}>{looking ? t('Refreshing…') : t('Refresh')}</button>
         }>
           <div className="phone-files">
             {changes?.untrusted && <p className="phone-note" role="status">{t('Some changes are not shown until this folder is trusted. Start a chat in it and trust it.')}</p>}

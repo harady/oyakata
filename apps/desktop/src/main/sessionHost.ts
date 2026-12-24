@@ -27,15 +27,16 @@ import type { Duplex } from 'node:stream'
 import { dirname, join, relative, sep } from 'node:path'
 import * as pty from 'node-pty'
 import { AGENT_ENDED_MARK, type CliReply } from '@oyakata/core'
-import { HOST_NOT_STARTED, MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type TerminalSize } from '../shared/api'
+import { HOST_NOT_KNOWN, HOST_NOT_STARTED, MACHINE_CONNECTION_LOST, type AgentEvent, type StatusSource, type TerminalSize } from '../shared/api'
 import type { PermissionHolder } from '../host/hookServer'
 import { hostFingerprint, ptyVersion, runtimeLabel } from '../shared/hostFingerprint'
 import { whyReplaced } from '../shared/hostRenewal'
 import { openMachineHost, type Replacing } from './machineHost'
 import type { Machine, startOn } from './machineStart'
 import { holdOpen } from './wslHold'
-import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
+import { copyHostFiles, copyOf, hostMayListen, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
+import { readWhenFree } from './fileInPlace'
 import { endAsked, endedNow, endingHostCame, endingHostGone, titleToKeep } from './notStopped'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import { startAsSession } from '../shared/sessionPriority'
@@ -829,12 +830,12 @@ function removeNote(pid: number): void {
 /**
  * Says hello on a socket to the host and resolves with its answer, or null. What the host says after
  * it (a status that changed, a prompt an agent holds) can come in the same piece: it is put back,
- * and the socket waits for whoever goes on with it (see HostConnection).
+ * and the socket waits for whoever goes on with it (see HostConnection). `ms` null: for as long as it is connected.
  */
-function greet(socket: Socket, token: string, ms: number): Promise<Extract<FromHost, { t: 'hello' }> | null> {
+function greet(socket: Socket, token: string, ms: number | null): Promise<Extract<FromHost, { t: 'hello' }> | null> {
   return new Promise((resolve) => {
     let got = ''
-    const stopWaiting = awakeTimeout(() => finish(null), ms)
+    const stopWaiting = ms === null ? () => {} : awakeTimeout(() => finish(null), ms)
     const finish = (answer: Extract<FromHost, { t: 'hello' }> | null) => {
       stopWaiting()
       socket.off('data', onData)
@@ -1002,16 +1003,29 @@ onCpuShare((share) => {
   if (connection && !connection.closed) connection.send({ t: 'cpu', ...share })
 })
 
-/** Connect only when the note names a live process that answers with the same PID. */
-async function connectToNotedHost(info: Partial<HostInfo>) {
+/** Connect only when the note names a live process that answers with the same PID. `reached`: told once something listens where the note says. */
+async function connectToNotedHost(info: Partial<HostInfo>, ms: number | null = HOST_FIND_MS, reached?: (pid: number) => void) {
   const { pid, pipe, token } = info
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 || !alive(pid) || typeof pipe !== 'string' || typeof token !== 'string') return null
   hideInLog(token)
-  const socket = connect(pipe)
-  const hello = await greet(socket, token, HOST_FIND_MS)
-  if (hello?.pid === pid) return { socket, hello }
-  socket.destroy()
-  return null
+  for (;;) {
+    let listens = false
+    const socket = connect(pipe)
+    // Closed again without an answer: a host held up as it was greeted cuts off whoever it has not read in time.
+    socket.once('connect', () => {
+      listens = true
+      reached?.(pid)
+    })
+    // Neither gone nor refused: it has more waiting to connect than it takes.
+    socket.once('error', (err: NodeJS.ErrnoException) => (listens ||= err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED'))
+    const hello = await greet(socket, token, ms)
+    if (hello?.pid === pid) return { socket, hello }
+    socket.destroy()
+    if (ms !== null || hello || !listens || !alive(pid) || hostUnavailable) return null
+    await new Promise((done) => setTimeout(done, 1000))
+    // The app quit meanwhile, or left the host running.
+    if (hostUnavailable) return null
+  }
 }
 
 /** A normal uninstall asks the host to end its sessions before removing the runtime it uses. */
@@ -1039,6 +1053,37 @@ export async function stopSessionHostForUninstall(folder: string, copies: string
 }
 
 /**
+ * The host found by its note that has not answered yet: it listens where only it does, so its process
+ * is its own. It is waited for however long that takes (a computer with much to do), as another one
+ * would run its sessions a second time; one that has stuck is ended by the person (see restartSessionHost).
+ */
+let notAnswering: HostProcess | null = null
+
+/**
+ * The host's note, waited for as long as another program holds it: taken for gone, a host would run
+ * its sessions on with nobody to see them, and they would be started a second time. Whatever is to be
+ * started waits meanwhile, and the windows say so (see noteSlow). It ends when the app quits.
+ * One that cannot be read for another reason (no right to) is not waited for: nothing is started, and
+ * the sessions say why. Null when there is no host: no note, or none that listens.
+ */
+async function noteOnceFree(): Promise<string | null> {
+  for (let said = false; ; said = true) {
+    try {
+      return await readWhenFree(infoFile())
+    } catch (err) {
+      const { code } = err as NodeJS.ErrnoException
+      if (code === 'ENOENT' || hostUnavailable) return null
+      if (code !== 'EBUSY') {
+        if (!(await hostMayListen(dataDir))) return null
+        console.warn(`${HOST_INFO_FILE} could not be read (${code}): no session is started, as some may still run`)
+        throw new Error(HOST_NOT_KNOWN)
+      }
+      if (!said) console.warn(`${HOST_INFO_FILE} is held by another program: no session is started until it can be read`)
+    }
+  }
+}
+
+/**
  * A host left running when the app last went, if there is one that answers. Only a host that
  * proves itself (it knows the token, and gives its process ID) is ever ended: one of another
  * version is asked to stop, with all its terminals, and its sessions start again, resuming their
@@ -1046,14 +1091,19 @@ export async function stopSessionHostForUninstall(folder: string, copies: string
  * program's by now (the computer restarted, say).
  */
 async function findHost(): Promise<HostConnection | null> {
+  const text = await noteOnceFree()
+  if (text === null) return null
   let info: Partial<HostInfo>
   try {
-    info = (JSON.parse(readFileSync(infoFile(), 'utf8')) as Partial<HostInfo> | null) ?? {}
+    info = (JSON.parse(text) as Partial<HostInfo> | null) ?? {}
   } catch {
     return null
   }
   const pid = typeof info.pid === 'number' ? info.pid : 0
-  const answer = await connectToNotedHost(info)
+  const answer = await connectToNotedHost(info, null, () => {
+    if (!hostUnavailable) notAnswering = foundProcess(pid)
+  })
+  notAnswering = null
   if (!answer) {
     removeNote(pid)
     return null
@@ -1224,13 +1274,19 @@ async function host(): Promise<HostConnection | null> {
     connecting = null
     if (c) pruneOnce()
     return c
+  }, (err: unknown) => {
+    // Looked for again with the next start.
+    stopLooking()
+    noteSlow(false)
+    connecting = null
+    throw err
   })
   return connecting
 }
 
 /**
  * Finds a host left running, or starts one, now, so the first terminal need not wait for it.
- * Resolves with the sessions whose terminals a host left running has.
+ * Resolves with the sessions whose terminals a host left running has; fails when that cannot be told.
  */
 export async function prepareSessionHost(): Promise<string[]> {
   const c = await host()
@@ -1352,7 +1408,7 @@ export function foundTerminalPids(): { id: string; pid: number }[] {
 
 /** Whether a host left running runs this session's terminal still, to be taken up. */
 export async function adoptable(id: string): Promise<boolean> {
-  const c = await host()
+  const c = await host().catch(() => null)
   return !!c?.found.has(id)
 }
 
@@ -1418,7 +1474,7 @@ let keptOnly = false
 export async function keepOnlySessions(ids: string[]): Promise<void> {
   if (keptOnly) return
   keptOnly = true
-  const c = await host()
+  const c = await host().catch(() => null)
   if (!c) return
   const wanted = new Set(ids)
   const gone = [...c.found.values()].filter(({ id }) => !wanted.has(id))
@@ -1452,6 +1508,11 @@ export function sessionHostRunning(): boolean {
   return !!lastHost && lastHost.running()
 }
 
+/** Whether a host is there to be ended as the app quits: also one that has not answered yet. None once it is left running (see leaveSessionHost). */
+export function sessionHostToEnd(): boolean {
+  return sessionHostRunning() || !!notAnswering?.running()
+}
+
 /**
  * The app goes and leaves the host running, its terminals with it, for `forMs` (null: while any
  * runs), to be found again when the app starts. Resolves once the host has been told.
@@ -1461,6 +1522,7 @@ export function leaveSessionHost(forMs: number | null): Promise<void> {
   connection = null
   hostProcess = null
   lastHost = null
+  notAnswering = null
   hostUnavailable = true
   return c ? c.leave({ t: 'keep', forMs }, 2000) : Promise.resolve()
 }
@@ -1484,6 +1546,14 @@ export function stopSessionHostAndWait(ms: number): Promise<void> {
  * terminals run in this process, with no host to restart. Not to be asked again while it goes.
  */
 export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) => void): Promise<string[] | null> {
+  // One found that does not answer is ended; what waited for it goes on by itself, on a new one.
+  if (notAnswering) {
+    console.warn('The session host did not answer, and was ended from the app')
+    notAnswering.kill()
+    await connecting?.catch(() => null)
+    beforeEnd([])
+    return []
+  }
   // One starting is let finish first: it is the one ended.
   await connecting?.catch(() => null)
   if (hostUnavailable) return null
@@ -1493,7 +1563,7 @@ export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) 
   beforeEnd(ids)
   // Whatever asks for the host meanwhile (a session started) waits for the new one, rather than
   // finding the one ending by its note and taking it for running.
-  let handOver: (next: HostConnection | null) => void = () => {}
+  let handOver: (next: Promise<HostConnection | null>) => void = () => {}
   connecting = new Promise<HostConnection | null>((done) => {
     handOver = done
   })
@@ -1508,18 +1578,21 @@ export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) 
   } finally {
     // The next one now, so the sessions starting again need not wait for it.
     connecting = null
-    handOver(await host())
+    const next = host()
+    handOver(next)
+    await next.catch(() => null)
   }
   return ids
 }
 
 /** Stops the host and waits for it to end (see stopSessionHostAndWait), leaving the app free to start another. */
 function endHost(ms: number): Promise<void> {
-  const proc = hostProcess ?? lastHost
+  // One lost before may have ended already, while another is waited for.
+  const proc = [hostProcess, notAnswering, lastHost].find((p) => p?.running())
   const asked = connection && !connection.closed ? connection : null
   connection = null
   hostProcess = null
-  if (!proc || !proc.running()) {
+  if (!proc) {
     asked?.stop()
     return Promise.resolve()
   }
