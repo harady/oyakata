@@ -165,6 +165,18 @@ try {
   check('it is no news to who did it', !item(4).doneUnseen)
   check('the computer asks the same', await until(async () => (await onComputer()) === (await counted())), `${await counted()} and ${await onComputer()}`)
 
+  // The computer's page opened again has read no pull request yet: the phone goes on asking meanwhile.
+  await phone.evaluate((title) => {
+    const list = document.querySelector('.phone-turns')
+    const look = () => { if (!document.querySelector('.phone-turns')?.textContent.includes(title)) window.leftPhone = true }
+    new MutationObserver(look).observe(list.parentElement, { childList: true, subtree: true, characterData: true })
+    look()
+  }, TITLES[5])
+  await page.reload()
+  await page.waitForSelector('.pane .xterm')
+  const asksAgain = await until(async () => (await onComputer()) === (await counted()), 40_000)
+  check('the computer’s page opened again, the phone asks all along', asksAgain && !(await phone.evaluate(() => window.leftPhone)), `${await counted()} and ${await onComputer()}`)
+
   // Answered on the computer, it leaves the phone; answered again from a page that still has it, nothing changes.
   await page.locator('.sidebar .side-turn').click()
   const box = page.getByRole('dialog', { name: 'Your turn' })

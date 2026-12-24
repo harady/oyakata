@@ -570,8 +570,8 @@ export function App() {
   // One a window now gone had not asked about yet is looked for again.
   useEffect(() => terminals.setSetupLook((id, tree, from) => setUpWorktree(stateRef, update, id, tree, from)), [update])
   const { folderGone, folderBack } = useGoneFolders(state)
-  const { setPulls, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
-  const { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf } = useLinkedPullRequests(state, pullRequestOf, pullRequestsOf)
+  const { setPulls, pullRequestsRead, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
+  const { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf, linkedPullRequestsRead } = useLinkedPullRequests(state, pullRequestOf, pullRequestsOf)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
   // A chat waiting for its folder to be trusted has not started, but it is the person's turn.
@@ -1803,7 +1803,8 @@ export function App() {
     const s = sessionsById.get(id)
     return s ? [pullRequestOf(s), ...pullRequestsOf(s).map((o) => o.pr), ...linkedPullRequestsOf(s).map((l) => l.pullRequest)].flatMap((pr) => pr ?? []) : []
   }, (id) => paneProps.statusOf(id) === 'working')
-  tellMergedFound(mergedItems)
+  // Not before this page has read them: another window may have, and none found here would take the question off the phones.
+  if (pullRequestsRead && linkedPullRequestsRead) tellMergedFound(mergedItems)
   const turnCount = turns.length + itemAsks.length + itemsEnded.length + mergedItems.length + pausedBots.length
 
   showSessionRef.current = (id, highlight = false) => {
