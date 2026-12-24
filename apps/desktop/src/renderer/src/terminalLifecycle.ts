@@ -390,7 +390,6 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
       // What it said of itself before this page was there (loaded again, or another window's) is not said again: the app kept it.
-      void window.oyakata.readAgentInfo(session.id).then((info) => info && entries.get(session.id) === e && !e.agentEnded && mergeInfo(session.id, info), () => {})
       // The previous renderer could have put a draft in this box. Its unstyled text is ambiguous.
       if (e.vendor === 'claude') e.claudeDraftEdited = true
       refusedForFolder.delete(session.id)
