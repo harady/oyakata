@@ -12,7 +12,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createRequire } from 'node:module'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
@@ -640,20 +640,14 @@ try {
     (await started.locator('.pane .tab.on').innerText()).includes('Resume as the app opens') &&
     launchesOf(coldId).length === 1))
 
-  // One had on another machine, whose session was removed: kept with the state, and listed without
-  // reaching that machine (on Linux, a stand-in for `ssh` notes whether it was run).
+  // One had on another machine, whose session was removed: kept with the state, and listed
+  // (without reaching that machine: see far-removed-sessions.e2e.mjs).
   await runningApp.close()
   runningApp = null
   const FAR = 'Tidy the boat list'
   const withFar = saved()
   withFar.farConversations = [{ id: `far:claude:${farId}`, vendor: 'claude', conversation: farId, cwd: 'ssh://dev-box/work/boats', title: FAR, createdAt: 1, updatedAt: Date.now() }]
   writeFileSync(join(userData, 'state.json'), JSON.stringify(withFar))
-  const reached = join(userData, 'ssh-was-run')
-  if (process.platform === 'linux') {
-    mkdirSync(join(userData, 'bin'))
-    writeFileSync(join(userData, 'bin', 'ssh'), `#!/bin/sh\ntouch '${reached}'\nexit 255\n`, { mode: 0o755 })
-    testEnv.PATH = `${join(userData, 'bin')}${delimiter}${testEnv.PATH}`
-  }
   runningApp = await launch()
   const page3 = await runningApp.firstWindow()
   await page3.waitForSelector('.pane')
@@ -667,7 +661,6 @@ try {
   check('opened, it says where it is', await until(page3, async () => (await farRow.innerText()).includes('This conversation is on dev-box.')), await farRow.innerText())
   await side3.getByRole('searchbox').fill('boat list')
   check('a search finds it by its title', await until(page3, async () => (await side3.locator('.history-row').count()) === 1 && (await farRow.count()) === 1))
-  check('listing it reaches no machine', !existsSync(reached))
 
   // The diagnostic bundle says nothing of it, not even where the log does.
   await runningApp.evaluate((_, title) => console.error('Failed on', title, 'in ssh://dev-box/work/boats'), FAR)
