@@ -279,8 +279,9 @@ const say = async (text) => {
   await box.fill(text)
   await box.press('Enter')
 }
-const reopen = async () => {
+const reopen = async (meanwhile) => {
   await closeApp(app)
+  meanwhile?.()
   app = await launch()
   await open()
 }
@@ -475,12 +476,24 @@ try {
   check('the folder it once left is as it was', leftHere() === wasHere)
   check('and so is the one there', thereNow() === leftThere)
 
+  // The session saved without that file: the file is found again by the conversation it is of.
+  await atRest()
+  const cameIn = session().carried
+  await reopen(() => {
+    const saved = JSON.parse(readFileSync(stateFile, 'utf8'))
+    delete saved.sessions.find((s) => s.id === 's_moves').carried
+    writeFileSync(stateFile, JSON.stringify(saved))
+  })
+  check('saved without the file it came back in, it still goes on from it', await until(() => startsHere().filter((s) => s.id === backId && s.fork).length === 2, 90_000), JSON.stringify(startsHere()))
+  check('and shows all that was said, once', await until(async () => whole(await wholeChat()), 60_000), await pane())
+
   await say('home again')
   check('what is said here is answered here', await until(async () => (await chat()).includes(`Got it: home again on ${process.platform}`), 60_000), await pane())
   check('with all that came before it, once', await until(async () => whole(await wholeChat())), await pane())
   await reopen()
   check('from then on it is resumed by its ID', await until(() => startsHere().filter((s) => s.id === backId).at(-1)?.resume === backId, 90_000), JSON.stringify(startsHere()))
   check('and still shows it all, once', await until(async () => whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
+  check('the session names that file again', !!cameIn && session().carried === cameIn, JSON.stringify([cameIn, session().carried]))
   check('the file it came in stays while the session names it', kept().length === 1 && kept()[0] === backId, kept().join())
 
   // And there once more: what was said before it was compacted is in the file it came back in.
