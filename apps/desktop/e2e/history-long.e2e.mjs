@@ -80,6 +80,13 @@ try {
   check('a search finds the oldest by its title, with no Show more pressed', await until(page, () => only(`Review change ${COUNT - 1}`), 30_000), `${await count()} rows`)
   await search.fill(OLDEST)
   check('and by the words said in it', await until(page, () => only(OLDEST), 30_000), `${await count()} rows`)
+  // One that finds them all lists a batch of them, and more when asked.
+  await search.fill('Review change')
+  const batch = await until(page, async () => (await count()) > first) ? await count() : 0
+  await page.waitForTimeout(1500)
+  check('a search that finds thousands lists some of them', batch > 0 && (await count()) === 250, `${await count()} rows`)
+  await page.evaluate(() => document.querySelector('.right-side .history-more')?.click())
+  check('and more with Show more', await until(page, async () => (await count()) === 500), `${await count()} rows`)
   await search.fill('')
   check('without the search the list is as short as before', await until(page, async () => (await count()) === first), `${await count()} rows`)
   await page.keyboard.press('Control+Shift+J')

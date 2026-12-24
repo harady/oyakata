@@ -66,6 +66,8 @@ export function HistoryView(props: {
   // then every conversation: one half a year old is found as the newest are. Without the search, the
   // list is again as long as Show more made it.
   const [given, setGiven] = useState(0)
+  // How many of those a search found are listed: a letter may find thousands, and drawing them all stops the page.
+  const [foundShown, setFoundShown] = useState(HISTORY_STEP)
   const typed = query.trim() !== ''
   const batch = Math.max(limit, HISTORY_STEP)
   const wanted = !typed ? limit : given >= HISTORY_MAX || (given >= batch && list?.more) ? HISTORY_MAX : batch
@@ -117,13 +119,16 @@ export function HistoryView(props: {
   useEffect(() => load(false), [load])
   const folders = scope === 'all' ? null : scope === 'project' ? (props.projectFolder ? [props.projectFolder] : []) : props.workbenchFolders
   const foldersKey = folders === null ? '*' : folders.join('\n')
-  const shown = useMemo(
-    () => (list ? withFarConversations(list.conversations, props.far) : [])
+  // Without a search, no more than Show more asked for: the longer list a search had goes at once.
+  const more = !!list && (list.more || (!typed && list.conversations.length > limit))
+  const matching = useMemo(
+    () => (list ? withFarConversations(typed ? list.conversations : list.conversations.slice(0, limit), props.far) : [])
       .filter((c) => vendors.includes(c.vendor) && pastConversationIn(c, folders) && (pastConversationMatches(c, query) || snippets?.has(c.file) === true))
       .sort((a, b) => b[sort] - a[sort]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, props.far, foldersKey, query, sort, vendors, snippets],
+    [list, limit, typed, props.far, foldersKey, query, sort, vendors, snippets],
   )
+  const shown = useMemo(() => (typed ? matching.slice(0, foundShown) : matching), [matching, typed, foundShown])
   const now = Date.now()
   // Runs of scheduled tasks are one group of rows (a row a task), unless a search is looking for them.
   const grouped = query.trim() === ''
@@ -175,7 +180,7 @@ export function HistoryView(props: {
           placeholder={t('Search conversations')}
           aria-label={t('Search conversations')}
           spellCheck={false}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => { setQuery(e.target.value); setFoundShown(HISTORY_STEP) }}
         />
         <ChipMenu className="mini history-options" label="⋯" title={t('History options')} ariaLabel={t('History options')} below>
           {(close) => (
@@ -210,7 +215,7 @@ export function HistoryView(props: {
           </button>
         ))}
       </div>
-      {sort === 'createdAt' && list?.more && <p className="history-sort-note">{t('Sorted by creation date within the conversations loaded so far.')}</p>}
+      {sort === 'createdAt' && more && <p className="history-sort-note">{t('Sorted by creation date within the conversations loaded so far.')}</p>}
       {searchNote && <p className="history-sort-note history-search-note" role="status">{searchNote}</p>}
       <ul className="history-list" aria-label={t('Past conversations')} aria-busy={loading}>
         {tasks.length > 0 && (
@@ -265,14 +270,14 @@ export function HistoryView(props: {
               ? t('Select an agent in History options.')
               : scope === 'project' && !props.projectFolder && !query.trim()
               ? t('Open a session to see the conversations of its project.')
-              : list.more
+              : more
                 ? typed ? t('Reading past conversations…') : t('No matching conversations in the history loaded so far.')
                 : query.trim() ? t('No conversations found.') : t('No past conversations here.')}
           </p>
         )
       )}
-      {list?.more && !typed && (
-        <button className="history-more" onClick={() => setLimit((n) => n < HISTORY_STEP ? HISTORY_STEP : n + HISTORY_STEP)}>
+      {(typed ? matching.length > shown.length : more) && (
+        <button className="history-more" onClick={() => typed ? setFoundShown((n) => n + HISTORY_STEP) : setLimit((n) => n < HISTORY_STEP ? HISTORY_STEP : n + HISTORY_STEP)}>
           {t('Show more')}
         </button>
       )}
