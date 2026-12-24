@@ -177,7 +177,8 @@ if (windowsHost) {
   writeFileSync(join(home, 'bin', 'codex'), '#!/bin/sh\nexec node "$HOME/bin/codex-stand-in.mjs" "$@"\n', { mode: 0o755 })
   writeFileSync(join(binHere, 'codex'), `#!/bin/sh\nexec node '${join(binHere, 'codex-stand-in.mjs')}' "$@"\n`, { mode: 0o755 })
   writeFileSync(join(binHere, 'claude'), `#!/bin/sh\nexec node '${join(binHere, 'claude-stand-in.mjs')}' "$@"\n`, { mode: 0o755 })
-  writeFileSync(join(binHere, 'ssh'), `#!/bin/sh\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR CODEX_HOME\nexport HOME='${home}'\ncd && exec node '${join(binHere, 'line.mjs')}' "$last"\n`, { mode: 0o755 })
+  // Its settings name nothing that could ask, so the app connects again by itself.
+  writeFileSync(join(binHere, 'ssh'), `#!/bin/sh\nif [ "$1" = -G ]; then printf 'user me\\nhostname dev-box\\nidentityfile ~/.ssh/id_ed25519\\n'; exit 0; fi\nfor last; do :; done\nunset CLAUDE_CONFIG_DIR CODEX_HOME\nexport HOME='${home}'\ncd && exec node '${join(binHere, 'line.mjs')}' "$last"\n`, { mode: 0o755 })
   // Apart from what runs there, as ssh is: ended, that goes on and finds its input and output closed.
   const lines = join(root, 'lines')
   mkdirSync(lines)
