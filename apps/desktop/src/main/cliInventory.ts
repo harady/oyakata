@@ -4,8 +4,7 @@ import {
   type AppState, type CliInventoryRequest, type CliReply, type Session,
 } from '@oyakata/core'
 import type { WorktreeList } from '../shared/api'
-import { checkoutByPath, currentCheckout, selectCheckout } from './cliWorktrees'
-import { realPlace } from './drivePath'
+import { currentCheckout, selectCheckout } from './cliWorktrees'
 import { canStart } from './hiddenRun'
 import { isLocalPath } from './pathChecks'
 import { listRepositoryCheckouts, sameFolder } from './worktrees'
@@ -47,14 +46,13 @@ async function repositories(state: AppState, json: boolean): Promise<CliReply> {
 async function references(repo: WorktreeList, sessions: Session[], from: string, selector: string, json: boolean): Promise<CliReply> {
   const checkout = await selectCheckout(from, repo.worktrees, selector)
   if (!checkout) return { ok: false, message: "oyakata: no matching checkout in this session's Git repository" }
-  // A session keeps its worktree by the path its project was opened with, which may go through a link.
-  const isRoot = async (root: string) => sameFolder(root, repo.root) || sameFolder(await realPlace(root).catch(() => root), await realPlace(repo.root).catch(() => repo.root))
-  const unique = new Map<string, NonNullable<ReturnType<typeof githubWorkItem>>>()
-  for (const { draft, worktree: tree } of sessions) {
-    const link = githubWorkItem(tree?.githubLink)
-    if (draft || !tree || !link || tree.branch !== checkout.branch || !isLocalPath(tree.root) || !isLocalPath(tree.path)) continue
-    if ((await isRoot(tree.root)) && (await checkoutByPath(repo.worktrees, tree.path)) === checkout) unique.set(link.url.toLowerCase(), link)
-  }
+  const links = sessions.flatMap((session) => {
+    const tree = session.worktree
+    if (session.draft || !tree || tree.branch !== checkout.branch || !sameFolder(tree.root, repo.root) || !sameFolder(tree.path, checkout.path)) return []
+    const link = githubWorkItem(tree.githubLink)
+    return link ? [link] : []
+  })
+  const unique = new Map(links.map((link) => [link.url.toLowerCase(), link]))
   return listing([...unique.values()], json, (link) => link.url, 'No saved links for this checkout')
 }
 

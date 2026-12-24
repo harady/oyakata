@@ -9,7 +9,7 @@ type Checkout = WorktreeList['worktrees'][number]
 
 const display = (checkout: Checkout) => `${checkout.branch || '(detached)'}\t${checkout.path.replace(/[\r\n\t]/g, (mark) => JSON.stringify(mark).slice(1, -1))}`
 
-export async function checkoutByPath(checkouts: Checkout[], path: string): Promise<Checkout | undefined> {
+async function checkoutByPath(checkouts: Checkout[], path: string): Promise<Checkout | undefined> {
   if (isNetworkPath(path)) return
   const exact = checkouts.find((entry) => sameFolder(entry.path, path))
   if (exact) return exact
