@@ -161,13 +161,33 @@ test('a list that goes with its last item keeps what another window added to it,
   }
 })
 
-test('a list whose last item goes is not in the state any more; the sessions and the workbenches always are', () => {
+test('a list whose last item goes is not in the state any more; the sessions always are', () => {
   for (const list of ['diffNotes', 'browserPages', 'pageNotes', 'farConversations', 'archivedWorkbenches'] as const) {
     const before = { ...base, [list]: [{ id: 'x1' }] }
     assert.deepEqual(applyStatePatch(before, diffState(before, base)!), base, list)
   }
-  const bare = { ...base, sessions: [], workbenches: [] }
+  const bare = { ...base, sessions: [] }
   assert.deepEqual(applyStatePatch(base, diffState(base, bare)!), bare)
+})
+
+test('two windows each take one of the last two workbenches away at once: one stays, the same everywhere', () => {
+  const two = { ...base, workbenches: [{ id: 'wb1', name: 'Main' }, { id: 'wb2', name: 'Docs' }] }
+  const main = new Main(two)
+  const a = main.open()
+  const b = main.open()
+  a.shown = { ...a.shown, workbenches: a.shown.workbenches.filter((w) => w.id !== 'wb1') }
+  b.shown = { ...b.shown, workbenches: b.shown.workbenches.filter((w) => w.id !== 'wb2') }
+  const fromA = a.follower.sending(a.shown)!
+  const fromB = b.follower.sending(b.shown)!
+  main.take(a, fromA)
+  main.take(b, fromB)
+  for (const w of [a, b]) for (const heard of w.inbox.splice(0)) heard()
+  assert.deepEqual(main.state.workbenches, [{ id: 'wb2', name: 'Docs' }])
+  assert.deepEqual(a.shown.workbenches, main.state.workbenches)
+  assert.deepEqual(b.shown.workbenches, main.state.workbenches)
+  // The last one replaced by another in one change goes.
+  const other = { ...base, workbenches: [{ id: 'wb3', name: 'New' }] }
+  assert.deepEqual(applyStatePatch(base, diffState(base, other)!), other)
 })
 
 test('a list left empty and none at all are the same: nothing to send', () => {
