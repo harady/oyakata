@@ -21,8 +21,9 @@ const WHY: Record<MobilePushWhy | 'unknown', [string, string?]> = {
 
 type Step = 'reading' | 'unread' | 'look' | 'sending' | 'unknown' | 'asking' | 'sent' | MobilePushWhy
 
-export function PhonePush(props: { sessionId: string; title: string; uncommitted: number }) {
-  const { sessionId } = props
+/** `onSent`: they are on origin. `onMakePull`: a pull request can be made of them now. */
+export function PhonePush(props: { sessionId: string; title: string; uncommitted: number; onSent: () => void; onMakePull?: () => void }) {
+  const { sessionId, onMakePull } = props
   const [push, setPush] = useState<MobilePush | null>(null)
   const [step, setStep] = useState<Step>('reading')
   // Read back from origin after an answer was lost: said over what is still to send.
@@ -44,6 +45,12 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
   useEffect(() => {
     void read()
   }, [read])
+  const sent = step === 'sent'
+  const tellSent = useRef(props.onSent)
+  tellSent.current = props.onSent
+  useEffect(() => {
+    if (sent) tellSent.current()
+  }, [sent])
 
   const send = async () => {
     if (!push || step !== 'look') return
@@ -99,6 +106,7 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
         )}
         {(step === 'changed' || step === 'unread' || step === 'busy') && <button type="button" className="phone-new phone-push-go" onClick={() => void read()}>{t('Read it again')}</button>}
         {unsure && <button type="button" className="phone-new phone-push-go" disabled={step === 'asking'} onClick={() => void askOrigin()}>{step === 'asking' ? t('Checking…') : t('Check whether it arrived')}</button>}
+        {sent && onMakePull && <button type="button" className="phone-new phone-push-go" onClick={onMakePull}>{t('Create pull request…')}</button>}
         {looking || step === 'changed' ? back(t('Cancel')) : step !== 'reading' && back(t('Back to changes'))}
       </div>
     </Over>

@@ -16,6 +16,8 @@ const file = join(folder, 'queued-messages.json')
 after(() => rmSync(folder, { recursive: true, force: true }))
 
 const gone = new Set<number>()
+/** Whether the app quits, its agents stopped already. */
+let quitting = false
 const startApp = () => startQueuedMessages(file, (id) => gone.has(id))
 const saved = () => readFileSync(file, 'utf8')
 /** What the agents were handed, and how each session is now. */
@@ -35,7 +37,7 @@ async function openPage(id = ++pages): Promise<Page & { id: number }> {
     statusOf: (s: string) => statuses.get(s) ?? 'not-started',
     sendMessage: async (_s: string, text: string, _vendor: string, files: { path: string }[] = []) => { sent.push(text); sentFiles.push(files.map((f) => f.path)); savedAsSent.push(saved()); return true },
   } as never)
-  page.setQueueKeeper({ keep: (s, messages, pause) => keepQueued(s, id, messages, pause), take: (ids, anew) => takeQueuedWithFiles(ids, id, anew) })
+  page.setQueueKeeper({ keep: (s, messages, pause) => keepQueued(s, id, messages, pause, quitting), take: (ids, anew) => takeQueuedWithFiles(ids, id, anew) })
   return { ...page, id }
 }
 const settled = () => new Promise((done) => setTimeout(done, 5))
@@ -158,6 +160,29 @@ test('a first message left is sent only where its agent ran on, and is given bac
   page.keepFirstMessage('b', null)
   assert.doesNotMatch(saved(), /first/)
   assert.deepEqual(texts(page, 'b'), ['queued after it'])
+})
+
+test('a first message given up as its agent is stopped by the app quitting stays for the next start', async () => {
+  startApp()
+  const page = await openPage()
+  await page.takeLeftQueues(['a'])
+  page.keepFirstMessage('a', { text: 'the first', vendor: 'codex' })
+  page.holdMessage('a', 'one', 'codex')
+  page.holdMessage('a', 'two', 'codex')
+  quitting = true
+  try {
+    page.keepFirstMessage('a', null)
+    // What the person cancels meanwhile goes all the same.
+    page.dropHeld('a', page.heldOf('a')[0]!.id)
+  } finally {
+    quitting = false
+  }
+  const texts = () => (JSON.parse(saved()).a?.messages ?? []).map((m: { text: string }) => m.text)
+  assert.deepEqual(texts(), ['the first', 'two'])
+  // Given up while the app stays, it goes.
+  page.keepFirstMessage('a', { text: 'the first', vendor: 'codex' })
+  page.keepFirstMessage('a', null)
+  assert.deepEqual(texts(), ['two'])
 })
 
 test('a first message whose window alone went goes as it would have, and once', async () => {

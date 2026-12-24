@@ -197,12 +197,20 @@ try {
   check('and are marked sent', await until(() => notes().length === 5 && notes().every((n) => typeof n.sentAt === 'number')))
   check('a sent note whose text is gone is folded away', await until(async () => (await gone.count()) === 0 && (await preview().locator('.document-notes-gone summary').innerText().catch(() => '')) === '1 earlier note (its text has changed)'))
 
-  // Kept over a restart, and not among the notes on changes.
+  // Kept over a restart, and not among the notes on changes. One left unfinished too.
+  const listed = block('li li', 'only after a warning')
+  await listed.hover()
+  await plus(listed).click()
+  await preview().getByRole('textbox', { name: 'Note' }).fill('Not finished yet')
+  await page.waitForTimeout(500)
   await app.close()
   await start()
   await page.locator('.pane .file-editor').waitFor({ timeout: 30_000 })
   await page.getByRole('button', { name: 'Preview', exact: true }).click()
   check('the notes are there again after a restart', await until(async () => (await preview().locator('.diff-note', { hasText: 'Which flags?' }).count()) === 1))
+  const unfinished = preview().getByRole('textbox', { name: 'Note' })
+  check('and the one left unfinished', await until(async () => (await unfinished.inputValue()) === 'Not finished yet'))
+  await unfinished.press('Escape')
   await page.locator('.file-editor .notes-bar').getByRole('button', { name: 'Send again' }).click()
   await page.getByRole('menu', { name: 'Send notes to' }).locator('.menu-item', { hasText: 'Delete all notes' }).click()
   check('Delete all notes takes them away', await until(async () => !notes().length && (await page.locator('.file-editor .notes-bar').count()) === 0))

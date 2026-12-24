@@ -4,15 +4,18 @@
 
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
+import { createInitialState, otherProjectFolders, setRepositoryPreference, type AppSettings } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 
 process.env.OYAKATA_TRUST_ALL_FOLDERS = '1'
-loadAsBuilt({ './appState': 'export const savedSettings = () => undefined' })
+const kept: { settings?: AppSettings } = {}
+Object.assign(globalThis, { kept })
+loadAsBuilt({ './appState': 'export const savedSettings = () => globalThis.kept.settings' })
 const { makeFresh, planFresh } = await import('./main/moveToNewWorktree.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-fresh-')))
@@ -125,6 +128,35 @@ test('a file saved after the look stops it, and nothing is left of what was made
   assert.deepEqual(everything(root), before)
   assert.equal(refs(root), refsBefore)
   assert.equal(worktrees(root), treesBefore)
+})
+
+test('in a project opened through a link, the other folders of the project are still given, one in the repository as it is in the worktree', async () => {
+  const { root } = repository()
+  write(root, { 'lib/part.txt': 'one\n' })
+  git(root, 'add', 'lib')
+  git(root, 'commit', '-qm', 'lib', '--', 'lib')
+  const link = join(base, 'link')
+  symlinkSync(root, link, 'junction')
+  const opened = join(link, 'app')
+  const docs = join(base, 'docs')
+  kept.settings = setRepositoryPreference(createInitialState(), opened, { folders: [docs, join(link, 'lib')] }, process.platform).settings
+  try {
+    const session = { cwd: opened, vendorSessionId: 'v' }
+    assert.deepEqual(otherProjectFolders(kept.settings, session), [docs, join(link, 'lib')])
+    const { plan, fresh } = await planned(session, 'changes')
+    assert.deepEqual([plan.from.cwd, plan.from.branch, plan.from.dirty], [opened, 'main', true])
+    const made = await makeFresh(session, plan, fresh)
+    assert.ok(made.ok, JSON.stringify(made))
+    assert.deepEqual(otherProjectFolders(kept.settings, { cwd: made.cwd, worktree: made.tree }), [docs, join(made.tree.path, 'lib')])
+    // From there to one more.
+    const next = { cwd: made.cwd, vendorSessionId: 'v', worktree: made.tree }
+    const again = await planned(next, 'conversation')
+    const second = await makeFresh(next, again.plan, again.fresh)
+    assert.ok(second.ok, JSON.stringify(second))
+    assert.deepEqual(otherProjectFolders(kept.settings, { cwd: second.cwd, worktree: second.tree }), [docs, join(second.tree.path, 'lib')])
+  } finally {
+    delete kept.settings
+  }
 })
 
 test('taken back, it is gone with its branch; with something written in it since, it stays', async () => {

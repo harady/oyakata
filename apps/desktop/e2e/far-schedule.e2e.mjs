@@ -1,7 +1,7 @@
 // End-to-end check of a scheduled task whose folder is on another machine: due while that machine is
 // out of reach, its run waits, and its page says so with a way to connect; once the machine is
 // reached, it starts there, once, and its agent is told its permission mode. Then a new task is given
-// another folder there. Hidden like layout.e2e.mjs.
+// another folder there, and one with news of its pull request waits and starts in the same way. Hidden like layout.e2e.mjs.
 //
 // The other machine is this one, with another home folder, behind a stand-in for `ssh` (as for
 // far-folder.e2e.mjs), so it is checked on Linux only. Node is downloaded from nodejs.org.
@@ -9,6 +9,7 @@
 //   pnpm build && pnpm e2e far-schedule
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -83,9 +84,10 @@ try {
   check('the person connects to that machine', connected.ok, JSON.stringify(connected))
   check('the app closes by itself', await closeApp(app, 'first'))
 
-  // A task that was due an hour ago at most, and a machine that does not answer.
+  // A task that was due five minutes ago (so its next time does not come during the check), and a machine that does not answer.
+  const hourly = `${new Date(Date.now() - 5 * 60_000).getMinutes()} * * * *`
   const created = Date.now() - 2 * 60 * 60_000
-  writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks: [{ id: 'far', name: 'Look there', enabled: true, schedule: { kind: 'cron', expression: '0 * * * *' }, vendor: 'claude', cwd: place, prompt: 'Look around', createdAt: created }], runs: {}, checkedAt: { far: created } }))
+  writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks: [{ id: 'far', name: 'Look there', enabled: true, schedule: { kind: 'cron', expression: hourly }, vendor: 'claude', cwd: place, prompt: 'Look around', createdAt: created }], runs: {}, checkedAt: { far: created } }))
   writeFileSync(down, '')
   app = await launch()
   page = await app.firstWindow({ timeout: 40_000 })
@@ -142,15 +144,46 @@ try {
   check('trusted, it is saved with it', await until(async () => (await saved())?.cwd === `ssh://dev-box${tools}`), JSON.stringify(await saved()))
   check('the app closes by itself', await closeApp(app, 'second'))
 
+  // News of a pull request came for a task while the machine was away; nobody looks at the pull request again for two minutes.
+  const cameAt = Date.now() - 10 * 60_000
+  const pulls = join(root, 'pulls.json')
+  writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'A change', url: 'https://github.com/o/r/pull/7', headRefOid: 'a'.repeat(40), state: 'OPEN', isDraft: false, updatedAt: '2026-01-01T00:00:00Z', statusCheckRollup: [], comments: [] }]))
+  writeFileSync(join(userData, 'pull-request-watches.json'), JSON.stringify({ version: 2, watches: [{ id: 'w1', root, number: 7, by: 'task:far', signals: ['checks'], until: Date.now() + 60 * 60_000, createdAt: cameAt, memory: { started: true, head: 'a'.repeat(40) }, held: [{ kind: 'checks', names: ['lint'], links: [] }, { kind: 'checks', names: ['unit'], links: [] }] }] }))
+  writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks: [{ id: 'far', name: 'Fix it there', enabled: true, schedule: { kind: 'manual' }, pullRequest: { number: 7 }, vendor: 'claude', cwd: place, prompt: 'Look around', createdAt: created }], runs: {}, checkedAt: { far: created }, news: { far: cameAt }, apart: { far: { since: cameAt, triedAt: cameAt } } }))
+  writeFileSync(down, '')
+  rmSync(join(there, 'started.txt'))
+  env.OYAKATA_E2E_WATCHED_PULL_REQUESTS = pulls
+  app = await launch()
+  page = await app.firstWindow({ timeout: 40_000 })
+  await page.locator('.sidebar').getByRole('button', { name: 'Scheduled', exact: true }).click()
+  await page.locator('.scheduled-item', { hasText: 'Fix it there' }).click()
+  const waits = page.locator('.scheduled-apart')
+  check('news of a pull request waits for the machine, and the page says so', await until(async () => /^Could not connect to dev-box, so the .+ run is waiting\./.test(await waits.innerText())))
+  await captureWindow(app, join(shotsDir, 'far-schedule-news.png')).catch(() => {})
+  rmSync(down)
+  await waits.getByRole('button', { name: 'Connect' }).click()
+  check('reached, it starts there for the news', await until(async () => (await runs()).at(-1)?.status === 'started', 60_000), JSON.stringify(await runs()))
+  await page.waitForTimeout(6_000)
+  check('once, for all of it', (await runs()).map((r) => r.detail).join() === 'Pull request #7', JSON.stringify(await runs()))
+  check('and nothing is left waiting', (await waits.count()) === 0 && !JSON.parse(readFileSync(join(userData, 'pull-request-watches.json'), 'utf8')).watches[0]?.held)
+  delete env.OYAKATA_E2E_WATCHED_PULL_REQUESTS
+  check('the app closes by itself', await closeApp(app, 'third'))
+  rmSync(join(userData, 'pull-request-watches.json'))
+
   // Another machine answers to the name by the next time: what was trusted there was the one before.
+  // Beside it, a task here waits for a pull request with no watch kept, as earlier versions left it.
+  const repository = join(root, 'repository')
+  execFileSync('git', ['init', '-q', repository])
   const known = join(userData, 'machines-known.json')
   const words = JSON.parse(readFileSync(known, 'utf8'))
   check('which machine it was is kept', typeof words['ssh:dev-box'] === 'string', JSON.stringify(Object.keys(words)))
   writeFileSync(known, JSON.stringify({ ...words, 'ssh:dev-box': 'another' }))
-  writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks: [{ id: 'far', name: 'Look there', enabled: true, schedule: { kind: 'cron', expression: '0 * * * *' }, vendor: 'shell', cwd: place, prompt: 'echo ran > "$HOME/ran.txt"', createdAt: created }], runs: {}, checkedAt: { far: created } }))
+  writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks: [{ id: 'far', name: 'Look there', enabled: true, schedule: { kind: 'cron', expression: hourly }, vendor: 'shell', cwd: place, prompt: 'echo ran > "$HOME/ran.txt"', createdAt: created }, { id: 'here', name: 'Wait here', enabled: true, schedule: { kind: 'manual' }, pullRequest: { number: 8, signals: ['checks'] }, vendor: 'claude', cwd: repository, prompt: 'Look around', createdAt: created }], runs: {}, checkedAt: { far: created } }))
   const before = sessions().length
   app = await launch()
   page = await app.firstWindow({ timeout: 40_000 })
+  const watch = () => JSON.parse(readFileSync(join(userData, 'pull-request-watches.json'), 'utf8')).watches[0]
+  check('the task here is watched for again', await until(() => watch().by === 'task:here' && watch().number === 8 && watch().root === repository && watch().signals.join() === 'checks'))
   check('its run does not start', await until(async () => (await runs()).at(-1)?.status === 'failed', 60_000), JSON.stringify(await runs()))
   check('as the folder is not trusted on it', /^the folder is not trusted on dev-box/.test((await runs()).at(-1)?.detail), JSON.stringify(await runs()))
   await page.waitForTimeout(5_000)
