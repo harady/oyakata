@@ -190,9 +190,12 @@ try {
   check('the terminal with the installer not run is still there', saved().some((s) => s.title === 'Install Claude' && s.setup && !s.archived))
 
   // Signed out, and in again in a terminal moved to a window of its own: it is looked at there.
+  // An agent found ready is not asked again by the page, so the check asks while another terminal is in front.
+  const other = page.locator('.session', { hasText: 'Install Claude' }).first()
   rmSync(signedIn)
-  await rows.first().click()
-  await advancePageTime(page, 10_000)
+  await other.click()
+  await page.waitForSelector('.new-page', { state: 'hidden' })
+  await page.evaluate((command) => window.oyakata.checkAgent('codex', command, true), codexSignedOut)
   await backToPage()
   check('signed out again, the Sign in button is back', await until(async () => (await signInButton.count()) === 1))
   await signInButton.click()
@@ -206,7 +209,8 @@ try {
   await own.locator('.pane .xterm-helper-textarea').first().press('Enter')
   check('signed in from there', await until(async () => (await ownScreen()).includes('Successfully signed in')), (await ownScreen()).slice(-300))
   await sleep(1500)
-  await rows.first().click()
+  await other.click()
+  await page.waitForSelector('.new-page', { state: 'hidden' })
   await advancePageTime(page, 10_000)
   await backToPage()
   check('the page finds it signed in', await until(async () => (await signInButton.count()) === 0))
