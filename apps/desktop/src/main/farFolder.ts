@@ -14,6 +14,7 @@ import { eachLine, FAR_ANSWER } from '../shared/farJobs'
 import { FILE_PIECE_ANSWER_MAX, type FarAllowed, type FarFolderJob, type FarFolderMessage, type FarFolderRequest, type FarResult } from '../shared/farFolderJobs'
 import { machineName, type Machine } from './farConversations'
 import type { FarProgram, FarReady, StartFar } from './farParts'
+import { workerRest } from './workerRest'
 
 /** `apart`: that machine is not reached now, or was cut off before it answered. */
 export type FarAnswer<T> = { ok: true; value: T } | { ok: false; why: 'apart' } | { ok: false; why: 'failed'; message: string }
@@ -23,8 +24,6 @@ const APART = { ok: false, why: 'apart' } as const
 const QUIET_MS = 30_000
 /** With nothing asked for this long the worker is ended; the next question starts it again. */
 const REST_MS = 5 * 60_000
-/** Ended this often in a row without an answer, it is not started until the machine is reached anew. */
-const FAILURES_MAX = 5
 
 /** Starts the worker on a machine made ready, with the person's environment there. */
 export function startFarFolder(start: StartFar, far: Pick<FarReady, 'helper'>, env: Record<string, string>): FarProgram {
@@ -73,7 +72,10 @@ class FarFolders {
   private readonly asked = new Map<number, { text: string; max: number; done: (answer: FarAnswer<unknown>) => void }>()
   /** What the worker running was last told may be asked about. */
   private toldAllowed = ''
+  /** The worker ended this many times in a row without an answer. */
   private failures = 0
+  /** Set while it rests after that (see workerRest): not started till then, or till the machine is reached anew. */
+  private resting: ReturnType<typeof setTimeout> | undefined
   /** Whether the worker running has answered anything. */
   private answered = false
   private timer: ReturnType<typeof setTimeout> | undefined
@@ -96,6 +98,8 @@ class FarFolders {
 
   reached(): void {
     this.failures = 0
+    clearTimeout(this.resting)
+    this.resting = undefined
   }
 
   /** Ends it; whatever was asked is answered at once. */
@@ -115,7 +119,7 @@ class FarFolders {
 
   private started(): boolean {
     if (this.program) return true
-    if (this.failures >= FAILURES_MAX) return false
+    if (this.resting) return false
     const program = startWorker(this.machine)
     if (!program) return false
     this.program = program
@@ -146,8 +150,15 @@ class FarFolders {
     if (!answered) this.failures++
     console.warn(`The folder worker on another machine (${this.machine.kind}) stopped (${why})`)
     this.stop()
-    // What is shown is looked at again, once: a worker that never answered is not started over and over.
-    if (answered) tellToLook(this.machine)
+    // What is shown is looked at again, once: a worker that never answered is not started over and over, but after a rest.
+    if (answered) return tellToLook(this.machine)
+    const rest = workerRest(this.failures)
+    if (!rest) return
+    this.resting = setTimeout(() => {
+      this.resting = undefined
+      if (watchedOn(this.machine)) tellToLook(this.machine)
+    }, rest)
+    this.resting.unref()
   }
 
   private received(message: FarFolderMessage): void {
