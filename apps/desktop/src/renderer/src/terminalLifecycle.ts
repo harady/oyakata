@@ -42,16 +42,19 @@ import {
   childrenAfter,
   describeChild,
   accountEnv,
+  chatPastes,
   type ChatAttachment,
 } from '@oyakata/core'
-import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected, type SideExchange } from '../../shared/api'
+import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected, type QueuedMessage, type SideExchange } from '../../shared/api'
 import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { heldOf, noteQueueState, queueRanOn, releaseHeld, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { heldOf, keepFirstMessage, noteQueueState, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { addToChatDraft } from './chatDraft'
+import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
 import { noteSetup, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -59,7 +62,7 @@ import { entries, currentPool, poolElement, settingsSource, sessionsSource, know
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
-import { waitingFirstMessage } from './firstMessages'
+import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
 import { dropGoOnWaiting, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
@@ -193,6 +196,7 @@ function wireIpc(): void {
   window.oyakata.onVendorSession((id, vendorSessionId) => emitVendorSession(id, vendorSessionId))
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
   setQueueKeeper({ keep: (id, messages, pause) => window.oyakata.keepQueued(id, messages, pause), take: (ids, anew) => window.oyakata.takeQueued(ids, anew) })
+  setFirstTaker(takeFirstMessage)
   // Said at once that this page is new: loaded again, it has nothing of what it kept before.
   void takeLeftQueues([])
   window.oyakata.onOwnedTerminals((ids) => {
@@ -541,6 +545,25 @@ function untilAtWork(session: Session, cut: GoOnCause, then: () => void): void {
     stop()
     if (status === 'working') then()
   })
+}
+
+/**
+ * A first message a page now gone had not sent yet. Its agent ran on, waiting (for the folder to be
+ * trusted, say): it goes as it would have. Started again since (`anew`), it is given back to the
+ * person to send: in the chat's message box, or in the agent's own.
+ */
+function takeFirstMessage(id: string, m: QueuedMessage, anew: boolean): void {
+  const chat = sessionsSource().find((s) => s.id === id)?.view === 'chat'
+  const attachments = m.attachments ?? []
+  if (anew && (chat || entries.get(id)?.stream)) {
+    keepFirstMessage(id, null)
+    // The chat shows it as not delivered, to put back in the box.
+    if (restoredSentCards(id).some((c) => c.text === m.text)) return
+    addToChatDraft(id, chatPastes(m.vendor, m.text, attachments).join('\n'))
+    firstMessageNotSent(id, m.text)
+    return
+  }
+  sendWhenReady(id, m.text, undefined, { vendor: m.vendor, attachments, source: 'composer' }, undefined, Infinity, anew ? 'box' : 'send')
 }
 
 /** Asks a session in a terminal to go on once its agent is ready and its turn to be asked has come. */
