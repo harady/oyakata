@@ -1,6 +1,6 @@
 # Searching past conversations
 
-**History** lists the Claude Code and Codex conversations you have had, and searches inside what was said, not only the titles.
+**History** lists the conversations you have had with Claude Code, Codex, Grok Build and Antigravity, and searches inside what was said, not only the titles. Those of [OpenCode and Kimi Code](#opencode-and-kimi-code) are listed too, with less to do on them.
 
 ![The History tab with a search for "onboarding" and the match with the words around it](images/history-search.png)
 
@@ -11,9 +11,11 @@
 
 An agent can search them too, with [`oyakata search`](cli.md#oyakata-search-words-options).
 
-A conversation no session holds can also be removed from here: Claude Code conversations go to the Trash, Codex conversations are deleted permanently.
+A Claude Code or Codex conversation that no session holds can also be removed from here: Claude Code conversations go to the Trash, Codex conversations are deleted permanently. Those of other agents cannot be removed here.
 
-Conversations of OpenCode and Kimi Code are listed too, once you have started a session of that agent in Oyakata. They can be resumed, but not searched by what was said; see the notes in [Supported agents](agents.md#the-agents).
+## OpenCode and Kimi Code
+
+Their conversations are listed once you have started a session of that agent in Oyakata. They can be resumed and found by their title, but not searched by what was said, previewed or removed. Which ones each agent lists is in [Supported agents](agents.md#the-agents). The conversations of other agents are not listed.
 
 ## Conversations started in other apps
 
