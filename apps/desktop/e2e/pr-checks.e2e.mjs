@@ -627,8 +627,52 @@ try {
   await merge.getByRole('alert').getByText(/new commits/).waitFor()
   check('the merge asks for the shown commit and the chosen way, and a branch that moved is not merged',
     JSON.stringify(landWrites().at(-1)) === JSON.stringify({ merge: 'repos/example/app/pulls/7', method: 'merge', head: HEAD }) && await merge.isVisible())
-  landFixture()
+  // Held back, or a check not passed, since the dialog was opened: GitHub would let some people merge it all the same.
+  const asked = landWrites().length
+  landFixture({ pull: landPull({ mergeable_state: 'unstable' }) })
   await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  await merge.getByRole('alert').getByText(/A check has not passed since/).waitFor()
+  check('a check that has not passed since is told first', landWrites().length === asked && await merge.getByText('A check failed. It can still be merged.').isVisible())
+  landFixture({ pull: landPull({ mergeable_state: 'blocked' }) })
+  await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  await merge.getByRole('alert').getByText(/GitHub does not let it merge now/).waitFor()
+  check('one held back since is not merged, and the dialog says what is missing',
+    landWrites().length === asked && await merge.getByText('GitHub is not letting it merge yet: required reviews or checks are missing.').isVisible())
+  await page.keyboard.press('Escape')
+  // Closed while it looks again: taken back, as nothing was asked of GitHub yet.
+  landFixture()
+  await app.evaluate(({ ipcMain }) => {
+    const real = ipcMain._invokeHandlers.get('pr:merge-view')
+    ipcMain.removeHandler('pr:merge-view')
+    ipcMain.handle('pr:merge-view', async (...args) => {
+      if (args[4]) {
+        globalThis.looks = 'began'
+        await new Promise((done) => { globalThis.lookOn = done })
+      }
+      const view = await real(...args)
+      if (args[4]) globalThis.looks = 'done'
+      return view
+    })
+  })
+  const looks = () => app.evaluate(() => globalThis.looks)
+  await openMerge()
+  await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  await until(page, async () => await looks() === 'began')
+  await page.keyboard.press('Escape')
+  await until(page, async () => !await merge.isVisible())
+  await app.evaluate(() => globalThis.lookOn())
+  await until(page, async () => await looks() === 'done')
+  await page.waitForTimeout(500)
+  check('closed while it looks again, it is not merged', landWrites().length === asked)
+  // GitHub works it out anew as it is asked: a moment, not a refusal.
+  await openMerge()
+  await merge.getByRole('button', { name: 'Create a merge commit' }).waitFor()
+  landFixture({ pull: landPull({ mergeable_state: 'unknown' }) })
+  await merge.getByRole('button', { name: 'Create a merge commit' }).click()
+  await until(page, async () => await looks() === 'began')
+  await app.evaluate(() => globalThis.lookOn())
+  await page.waitForTimeout(300)
+  landFixture()
   check('merging closes the dialog', await until(page, async () => !await merge.isVisible()))
   await openRowMenu()
   check('then the pull request shows as merged, with nothing left to merge or close',

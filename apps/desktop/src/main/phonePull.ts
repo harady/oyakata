@@ -1,10 +1,12 @@
-// Merging the pull request of a session's branch from the phone. It is read anew for the phone's
+// Merging and reviewing the pull request of a session's branch from the phone. It is read anew for the phone's
 // screen, and again before it is merged; the merge goes the way the computer's own goes (see
 // pullRequestMerge.ts), as the account the person was shown.
 
-import { mobileChecks, mobileMerge, pullChangedSince, type MobileMerge, type MobilePullAsk, type MobilePullDone } from '@oyakata/core'
+import { mobileChecks, mobileMerge, pullChangedSince, type MobileMerge, type MobilePullAsk, type MobilePullDone, type MobileReviewAsk } from '@oyakata/core'
+import type { PullRequestReviewSent } from '../shared/api'
 import { checkedOutBranch } from './changes'
 import { autoMergePullRequest, mergePullRequest, pullRequestChanging, pullRequestMergeView } from './pullRequestMerge'
+import { submitPullRequestReview } from './pullRequestReview'
 import { heldPullRequest, pullRequestChecks, reviewResource } from './pullRequests'
 
 export type PhonePullAnswer = { pull: MobileMerge } | { error: string }
@@ -19,8 +21,8 @@ async function pullOf(folder: string | undefined, worktree: { root: string } | u
   return held?.number === number && reviewResource(worktree!.root, number) ? { root: worktree!.root, branch: branch!, held } : null
 }
 
-async function readNow({ root, branch, held }: NonNullable<Awaited<ReturnType<typeof pullOf>>>, checks?: MobileMerge['checks']): Promise<PhonePullAnswer> {
-  const view = await pullRequestMergeView(root, branch, held.url)
+async function readNow({ root, branch, held }: NonNullable<Awaited<ReturnType<typeof pullOf>>>, checks?: MobileMerge['checks'], settled = false): Promise<PhonePullAnswer> {
+  const view = await pullRequestMergeView(root, branch, held.url, settled)
   if (!view.ok) return { error: view.error }
   const pull = mobileMerge(held, view.merge, view.login, checks)
   return pull ? { pull } : { error: 'The GitHub request failed.' }
@@ -39,7 +41,7 @@ export async function phonePull(folder: string | undefined, worktree: { root: st
 export async function phonePullAct(folder: string | undefined, worktree: { root: string } | undefined, asked: MobilePullAsk): Promise<MobilePullDone> {
   const at = await pullOf(folder, worktree, asked.number)
   if (!at) return { ok: false, why: 'changed', error: NOT_SHOWN }
-  const now = await readNow(at)
+  const now = await readNow(at, undefined, asked.act === 'merge')
   if ('error' in now) return { ok: false, why: 'refused', error: now.error }
   // Asked for twice, the second finds it done.
   if (now.pull.merged) return { ok: true, merged: true }
@@ -52,4 +54,9 @@ export async function phonePullAct(folder: string | undefined, worktree: { root:
     : await autoMergePullRequest(at.root, at.branch, at.held.url, act === 'auto-on' ? method : null, head, login)
   if (done.ok) return { ok: true, merged: done.pullRequest.state === 'merged' }
   return { ok: false, why: done.why === 'moved' ? 'changed' : done.why ?? 'refused', error: done.error }
+}
+
+export async function phoneReview(folder: string | undefined, worktree: { root: string } | undefined, { number, login, review, again }: MobileReviewAsk): Promise<PullRequestReviewSent> {
+  const at = await pullOf(folder, worktree, number)
+  return at ? submitPullRequestReview(at.root, number, at.held.url, login, review, { again: !!again }) : { ok: false, error: NOT_SHOWN }
 }

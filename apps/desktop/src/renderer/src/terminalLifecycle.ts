@@ -52,7 +52,7 @@ import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { heldOf, keepFirstMessage, noteQueueState, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addToChatDraft } from './chatDraft'
 import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
@@ -78,6 +78,8 @@ const clearedListeners = new Set<(sessionId: string) => void>()
 let wired = false
 
 function queueTurnEnded(id: string, failed: boolean): void {
+  // The turn it was stopped in: one begun since has taken the pause away.
+  if (queuePause(id) === 'stopped') return
   const changed = noteQueueState(id, failed ? 'failed' : undefined)
   // Esc can report idle before the result or cancellation hook. A hidden chat will
   // have no render or further status change to release its queue.
@@ -1370,7 +1372,7 @@ function forgetTerminal(sessionId: string): void {
   forgetGoOn(sessionId)
   forgetResumeAgain(sessionId)
   forgetUsageLimit(sessionId, false)
-  if (!heldOf(sessionId).length) noteQueueState(sessionId, undefined)
+  pauseStopped(sessionId)
   entered.delete(sessionId)
   setChildren(sessionId, NO_CHILDREN)
   if (e) {

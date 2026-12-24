@@ -50,6 +50,7 @@ const replies = new Set<string>()
 const yourTurnAt = new Map<string, number>()
 /** The agents whose conversations say when each line was written, so an earlier answer can be read. */
 const TIMED: readonly VendorId[] = ['claude', 'codex', 'antigravity']
+const UNDER_WAY: readonly SessionStatus[] = ['working', 'needs-approval', 'background']
 const lastActive = new Map<string, number>()
 const lastNotified = new Map<string, number>()
 const pendingAnnouncements = new Map<string, Attention>()
@@ -72,6 +73,8 @@ let hooks: {
   /** The marks changed: the window is told, and the state written. */
   changed: () => void
   language: () => 'en' | 'ja'
+  /** Whether the app is quitting, and ends the sessions with it: a turn cut off by that is still under way for the next start. */
+  leaving?: () => boolean
 } | null = null
 
 export function startAttention(h: NonNullable<typeof hooks>): void {
@@ -206,7 +209,7 @@ function queueAnnouncement(id: string, reason: Attention): void {
 
 /** `asks`: what it needs the person for, where the note says so: to trust its folder, before it starts. */
 export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust', end?: TurnEnd): void {
-  if (!hooks) return
+  if (!hooks || (after === 'exited' && UNDER_WAY.includes(before) && hooks.leaving?.())) return
   if (before !== after) pendingAnnouncements.delete(sessionId)
   let changed = false
   // A host first reports what was already on screen. An idle prompt as the process opens
@@ -216,6 +219,8 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     lastActive.set(sessionId, Date.now())
     changed = true
   }
+  // An earlier answer the person had replied to waits for them no more, though the reply was cut off.
+  if (after === 'exited' && delegated.pendingIds().includes(sessionId) && replies.delete(sessionId)) yourTurnAt.delete(sessionId)
   const personal = delegated.finished(sessionId, before, after)
   const reason = personal && before === 'not-started' ? 'finished' : attentionFrom(before, after)
   if (personal || after === 'exited') changed = true
