@@ -399,16 +399,46 @@ test('a task changed or removed while its repository is looked for is not watche
   }
 })
 
-test('one watched again whose pull request is over or cannot be read starts nothing', async () => {
+test('one watched again whose pull request is over starts nothing', async () => {
   const over = setup()
   await over.watches.watchTasksAgain(() => [waitingTask], async () => '/r')
   over.state.next = new Map([[7, read({ state: 'merged' })]])
   await over.watches.look()
   assert.deepEqual([over.watches.all().length, over.woken.length], [0, 0])
-  const unread = setup()
-  await unread.watches.watchTasksAgain(() => [waitingTask], async () => '/r')
-  for (let i = 0; i < 8; i++) await unread.watches.look()
-  assert.deepEqual([unread.watches.all().length, unread.woken.length], [0, 0])
+})
+
+test('one watched again that cannot be read keeps its week through restarts, then ends, saying so', async () => {
+  let now = 1_000_000
+  const woken: string[] = []
+  const ended: string[] = []
+  let tasks = [waitingTask]
+  const file = join(mkdtempSync(join(tmpdir(), 'oyakata-prw-')), 'pr-watches.json')
+  const start = async () => {
+    const watches = new PullRequestWatches({
+      now: () => now,
+      read: async () => new Map(),
+      wake: (_by, text) => { woken.push(text); return true },
+      ended: (w, why) => { ended.push(`${w.by} ${why}`); tasks = [] },
+    })
+    watches.restore(file, () => true)
+    await watches.watchTasksAgain(() => tasks, async () => '/r')
+    for (let i = 0; i < 10; i++) await watches.look()
+    watches.stop()
+    return watches.all().map((w) => w.until)
+  }
+  const [until] = await start()
+  for (let restart = 0; restart < 2; restart++) {
+    now += 2 * 24 * 60 * 60_000
+    assert.deepEqual(await start(), [until])
+  }
+  assert.deepEqual([woken, ended], [[], []])
+  now = until!
+  assert.deepEqual(await start(), [])
+  assert.deepEqual(ended, ['task:t1 expired'])
+  assert.equal(woken.length, 1)
+  assert.match(woken[0]!, /has ended: its time is up/)
+  // Nothing waits any more: the next start begins no new week.
+  assert.deepEqual(await start(), [])
 })
 
 test('the watches of tasks an earlier version kept begin anew; those of bots go on; reading writes nothing', async () => {

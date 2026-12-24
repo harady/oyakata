@@ -333,17 +333,13 @@ export class PullRequestWatches {
     let events: PullRequestEvent[] = []
     if (!read) {
       end = this.deps.online?.() === false ? undefined : noteReadFailure(w.memory)
+      // A task's that began anew and was not read since is tried until its time is up: to end sooner would start an agent just after an update.
+      if (end && !w.memory.started && taskOfWatcher(w.by)) end = undefined
       if (!end && now >= w.until) end = 'expired'
     } else {
       const look = lookAtWatch(w, w.memory, read.snapshot, now)
       events = look.events
       end = look.end
-    }
-    // A task's that was never read since it began anew: nothing to tell of it. The task goes on waiting, and is watched again from the next start.
-    if (end === 'read-failures' && !w.memory.started && taskOfWatcher(w.by)) {
-      this.list = this.list.filter((x) => x !== w)
-      this.folds.delete(w.id)
-      return
     }
     const page = read?.url ?? `${w.root} #${w.number}`
     const pr = { number: w.number, url: read?.url ?? page, ...(read?.title ? { title: read.title } : {}) }
