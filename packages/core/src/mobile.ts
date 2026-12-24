@@ -18,6 +18,7 @@ import type { SessionStatus, TurnEnd } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey, sameProjects, type SameProjects } from './projects.ts'
 import { cleanStartingPoint, folderToTrust, projectFolder } from './worktrees.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
+import type { MobileItemEnded, MobileItemMerged } from './mobileItems.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import type { SessionLimit } from './limitWait.ts'
 import { DENIAL_REASON_MAX, type ApprovalAnswer } from './approval.ts'
@@ -240,6 +241,9 @@ export interface MobileSnapshot {
   /** The items a bot did for the person, done and not yet seen (see items.ts), the first done first, up to MOBILE_DONE_LISTED, and the rest by number and when each was done (read one by one, /api/item-done); absent when there are none. */
   done?: MobileItemDone[]
   doneRest?: { n: number; at: number }[]
+  /** The items that ended with others to come after them (one done and not yet seen is in `done` too), and those whose pull requests were merged; absent when there are none. */
+  ended?: MobileItemEnded[]
+  merged?: MobileItemMerged[]
 }
 
 /** An item a bot did for the person, done and not yet seen: in Your turn until marked read. */
@@ -319,7 +323,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'start-once', 'message-waits', 'usage-limit', 'read-elsewhere', 'git-push', 'pull-merge', 'pull-review', 'new-pull', 'history'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'start-once', 'message-waits', 'usage-limit', 'read-elsewhere', 'git-push', 'pull-merge', 'pull-review', 'new-pull', 'history', 'items-next'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -371,6 +375,8 @@ export interface MobileStart {
   from?: string
   /** What was chosen of the model, effort and permission mode (see mobileStart.ts); the rest is as the app starts it. */
   launch?: Pick<LaunchOptions, 'model' | 'effort' | 'permission'>
+  /** The item it is started from (its number): the session is linked to it. */
+  item?: number
 }
 
 /** What a phone chose of the options, or null when any of it is not such a choice: it is refused, never started with less than was asked. */
@@ -395,6 +401,7 @@ export function parseMobileStart(raw: unknown): MobileStart | null {
   const launch = startLaunch(a.launch)
   const from = a.worktree === true && a.from !== undefined ? cleanStartingPoint(a.from) : undefined
   if (!launch || (a.worktree === true && a.from !== undefined && !from)) return null
+  if (a.item !== undefined && !(typeof a.item === 'number' && Number.isInteger(a.item))) return null
   return {
     vendor: a.vendor as VendorId,
     folder: a.folder,
@@ -402,6 +409,7 @@ export function parseMobileStart(raw: unknown): MobileStart | null {
     ...(a.worktree === true ? { worktree: true as const } : {}),
     ...(from ? { from } : {}),
     ...(Object.keys(launch).length ? { launch } : {}),
+    ...(typeof a.item === 'number' ? { item: a.item } : {}),
   }
 }
 

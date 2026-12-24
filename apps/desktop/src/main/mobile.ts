@@ -50,6 +50,8 @@ import {
   parsePushStamp,
   parseMobileFileAsk,
   parseMobilePathAsk,
+  mobileItemsOnlyEnded,
+  parseMobileItemAct,
   parseMobileStart,
   parsePushSubscription,
   phoneHostAllowed,
@@ -82,6 +84,8 @@ import {
   type MobilePushArrived,
   type MobilePushResult,
   type MobileSnapshot,
+  type MobileItemAct,
+  type MobileItemActed,
   type MobileItemDone,
   type MobileStart,
   type MobileStartOptions,
@@ -121,6 +125,8 @@ export interface MobileHooks {
   itemSeen(n: number, at: number): boolean
   /** Item n, done for the person and not yet seen (and, given `at`, still that ending), how it ended in full; null when it is not. */
   itemDone(n: number, at?: number): MobileItemDone | null
+  /** The person's answer to what comes after an item, or to whether its merged pull requests make it done. */
+  itemAct(act: MobileItemAct): MobileItemActed
   agentMissing(vendor: MobileStart['vendor']): Promise<boolean>
   /** The agents that can take over a chat its usage limit stopped, with how much of theirs is used; none when it cannot be handed off. */
   handOffOffers(sessionId: string): Promise<HandOffOffer[]>
@@ -153,7 +159,7 @@ export interface MobileHooks {
    */
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
-  changes(sessionId: string, file: MobileFileAsk | undefined, phone: string): Promise<PhoneChangesAnswer>
+  changes(sessionId: string, file: MobileFileAsk | undefined, phone: string, anew: boolean): Promise<PhoneChangesAnswer>
   /** The description, comments and reviews of the pull request of a session's branch, to read (see phoneChanges.ts). */
   prActivity(sessionId: string): Promise<MobileActivity | null>
   /** Words the person wrote on that pull request, posted to GitHub as the account they were shown. */
@@ -774,7 +780,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = query.get('session') ?? ''
     const file = parseMobileFileAsk(query)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, await hooks.changes(sessionId, file, device.id))
+    return send(res, 200, await hooks.changes(sessionId, file, device.id, query.get('pull') === 'anew'))
   }
   if (req.method === 'GET' && url === '/api/pr-activity' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
@@ -970,6 +976,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const item = hooks.itemDone(body.n, typeof body.at === 'number' ? body.at : undefined)
     return send(res, 200, item ? { ok: true, item } : { ok: false })
   }
+  if (req.method === 'POST' && url === '/api/item-act' && hooks) {
+    const act = parseMobileItemAct(await bodyFrom(device, req, 256 * 1024))
+    if (!act) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, hooks.itemAct(act))
+  }
   if (req.method === 'POST' && url === '/api/new' && hooks) {
     const body = await bodyFrom(device, req, 256 * 1024)
     const start = parseMobileStart(body)
@@ -1148,7 +1159,7 @@ const PUSH_SUBJECT = 'https://github.com/harady/oyakata'
 
 /** The phone's "Your turn" total, including questions that have no session notification. */
 function badgeCount(snapshot: MobileSnapshot): number {
-  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0) + (snapshot.done?.length ?? 0) + (snapshot.doneRest?.length ?? 0)
+  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0) + (snapshot.done?.length ?? 0) + (snapshot.doneRest?.length ?? 0) + mobileItemsOnlyEnded(snapshot).length + (snapshot.merged?.length ?? 0)
 }
 
 /**

@@ -76,14 +76,14 @@ export function mobileFileDiff(patch: RecordedPatch): MobileFileDiff {
   return { lines, added: patch.added, removed: patch.removed, unsent: Math.max(0, patch.added + patch.removed - lines.filter(isChange).length) }
 }
 
-/** Where a phone asks for a session's changes, or for the diff of one file of them. */
-export function mobileChangesPath(sessionId: string, file?: MobileFileAsk): string {
+/** Where a phone asks for a session's changes, or for the diff of one file of them; `anew`: with the pull request read of GitHub again first. */
+export function mobileChangesPath(sessionId: string, file?: MobileFileAsk, anew?: boolean): string {
   const query = new URLSearchParams({ session: sessionId })
   if (file) {
     query.set('group', file.group)
     query.set('path', file.path)
     if (file.oldPath) query.set('from', file.oldPath)
-  }
+  } else if (anew) query.set('pull', 'anew')
   return `/api/changes?${query}`
 }
 
