@@ -12,8 +12,12 @@ function chat(startedIn?: string) {
   const terminal = { pid: 1, write: (line: string) => void wrote.push(JSON.parse(line)), statusHook: () => {} } as unknown as Terminal
   const feed = streamStarted('s', terminal, (channel, _id, said) => {
     if (channel === 'stream:event' && (said as { kind: string }).kind === 'option-refused') refused.push(said)
-    if (channel === 'agent:info') modes.push((said as { permission?: string }).permission)
-  }, (payload) => models.push((payload as { model?: { id: string } }).model?.id), undefined, startedIn)
+    if (channel === 'agent:info') {
+      const { permission, modelSet } = said as { permission?: string; modelSet?: string }
+      if (modelSet) models.push(modelSet)
+      else modes.push(permission)
+    }
+  }, () => {}, undefined, startedIn)
   const answer = (subtype: string, response: object) => {
     const id = wrote.findLast((w) => w.request.subtype === subtype)!.request_id
     feed(JSON.stringify({ type: 'control_response', response: { request_id: id, ...response } }) + '\n')
