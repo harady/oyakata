@@ -40,7 +40,7 @@ function openSignIn(address: string, sessionId: string, back: { machine: string;
     .then((way) => {
       asked.delete(key)
       if (way === 'ready' || way === 'none') return open(address)
-      if (way === 'in-use') return alert(t('The page was not opened. Signing in returns to port {port} of {machine}, and that port is in use on this computer.', back))
+      if (way === 'in-use') return alert(t('The page was not opened. Signing in returns to port {port} of {machine}, and that port is in use on this computer. Quit the app that uses it, then open the page again.', back))
       alert(t('Port {port} of {machine} could not be opened here: {error}', { ...back, error: t(way.error) }))
     })
 }
