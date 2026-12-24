@@ -32,7 +32,7 @@ export interface ChangesNotes {
 }
 
 /** The box a note is written in. Ctrl+Enter keeps it; Esc leaves it (and never reaches a terminal). */
-export function NoteEditor(props: { initial?: string; saveLabel: string; label?: string; placeholder?: string; onChange?: (body: string) => void; onSave: (body: string) => void; onCancel: () => void }) {
+export function NoteEditor(props: { initial?: string; quote?: string; saveLabel: string; label?: string; placeholder?: string; onChange?: (body: string) => void; onSave: (body: string) => void; onCancel: () => void }) {
   const [body, setBody] = useState(props.initial ?? '')
   const ref = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -53,6 +53,7 @@ export function NoteEditor(props: { initial?: string; saveLabel: string; label?:
   }
   return (
     <span className="diff-note editing">
+      {props.quote && <span className="diff-note-quote">{props.quote}</span>}
       <textarea ref={ref} value={body} rows={3} placeholder={props.placeholder ?? t('A note for the agent')} aria-label={props.label ?? t('Note')} onChange={(e) => {
         setBody(e.target.value)
         props.onChange?.(e.target.value)
@@ -69,10 +70,17 @@ export function NoteEditor(props: { initial?: string; saveLabel: string; label?:
   )
 }
 
-/** A note as it shows under its line: what it says, whether it was sent; to edit or take away. */
-export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (body: string) => void; onResolve: (resolved: boolean) => void; onRemove: () => void }) {
-  const { note } = props
-  const [editing, setEditing] = useState(false)
+/**
+ * A note as it shows under its line: what it says, whether it was sent; to edit or take away.
+ * `edits` keeps what is being changed, by note, where the card may be drawn anew meanwhile.
+ */
+export function NoteCard(props: { note: DiffNote; showLine?: boolean; edits?: Map<string, string>; onEdit: (body: string) => void; onResolve: (resolved: boolean) => void; onRemove: () => void }) {
+  const { note, edits } = props
+  const [editing, setEditing] = useState(edits?.has(note.id) ?? false)
+  const editDone = () => {
+    edits?.delete(note.id)
+    setEditing(false)
+  }
   if (note.resolved) return (
     <details className="diff-note sent">
       <summary>{props.showLine ? t('Resolved note on line {n}', { n: note.line }) : t('Resolved note')}</summary>
@@ -83,13 +91,15 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (b
   if (editing)
     return (
       <NoteEditor
-        initial={note.body}
+        initial={edits?.get(note.id) ?? note.body}
+        quote={note.quote}
         saveLabel={t('Save')}
+        onChange={(body) => edits?.set(note.id, body)}
         onSave={(body) => {
           props.onEdit(body)
-          setEditing(false)
+          editDone()
         }}
-        onCancel={() => setEditing(false)}
+        onCancel={editDone}
       />
     )
   return (
@@ -98,7 +108,10 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (b
         {props.showLine && <span className="diff-note-line">{t('Line {n}', { n: note.line })}</span>}
         {note.sentAt !== undefined && <span className="diff-note-sent">{t('Sent')}</span>}
         <span className="diff-note-tools">
-          <button type="button" className="mini" onClick={() => setEditing(true)}>
+          <button type="button" className="mini" onClick={() => {
+            edits?.set(note.id, note.body)
+            setEditing(true)
+          }}>
             {t('Edit')}
           </button>
           <button type="button" className="mini" onClick={() => props.onResolve(true)}>{t('Resolve note')}</button>
@@ -107,7 +120,7 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (b
           </button>
         </span>
       </span>
-      {props.showLine && note.text.trim() && <span className="diff-note-quote">{note.text.trim()}</span>}
+      {(note.quote ?? (props.showLine && note.text.trim())) && <span className="diff-note-quote">{note.quote ?? note.text.trim()}</span>}
       <span className="diff-note-body">{note.body}</span>
     </span>
   )
@@ -118,7 +131,7 @@ export function NoteCard(props: { note: DiffNote; showLine?: boolean; onEdit: (b
  * them in one message to a session working in the folder (its menu lists those sessions, then
  * copying the notes and deleting them).
  */
-export function NotesBar(props: { notes: ChangesNotes }) {
+export function NotesBar(props: { notes: Pick<ChangesNotes, 'notes' | 'targets' | 'send' | 'copy' | 'remove'> }) {
   const { notes, targets } = props.notes
   const open = notes.filter(canSendDiffNote)
   const unsent = open.filter((n) => n.sentAt === undefined)

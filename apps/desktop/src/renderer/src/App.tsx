@@ -83,6 +83,10 @@ import {
   removePageNotes,
   type PageNote,
   diffNotesOf,
+  documentNotesMessage,
+  documentNotesOf,
+  addDocumentNote,
+  notesInFolder,
   diffNoteTargets,
   editDiffNote,
   markDiffNotesSent,
@@ -188,6 +192,7 @@ import {
   focusedPaneOf,
   noteFocusedPane,
   type AppState,
+  type DiffNote,
   type DropSide,
   type LayoutNode,
   type ChatAttachment,
@@ -251,6 +256,7 @@ import { ALL_FOLDERS, RightSidebar, sideWidth, toggleSide, toggleSideTab, useSid
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
 import { formattingChanges } from './editorFormat'
+import type { DocumentNotes } from './documentNotes'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
 import { pullRequestTask } from './itemsPullRequests'
@@ -1119,35 +1125,52 @@ export function App() {
     send: deliverNotes,
   }
   // Notes on the folder's changes, for an agent: kept with the state, sent together as one message.
+  const notesIn = (folder: string) => ({
+    targets: diffNoteTargets(state, folder, shownSession?.id ?? null, (s) => otherProjectFolders(state.settings, s).includes(folder)).map((s) => ({
+      id: s.id,
+      title: s.title,
+      vendor: s.vendor,
+      status: statuses[s.id] ?? terminals.statusOf(s.id),
+    })),
+    edit: (id: string, body: string) => update((s) => editDiffNote(s, id, body)),
+    resolve: (id: string, resolved: boolean) => update((s) => setDiffNoteResolved(s, id, resolved)),
+    remove: (ids: readonly string[]) => update((s) => removeDiffNotes(s, ids)),
+    send: async (targetId: string, ids: readonly string[], message: (notes: readonly DiffNote[]) => string = diffNotesMessage) => {
+      const chosen = new Set(ids)
+      const notes = notesInFolder(stateRef.current ?? state, folder).filter((n) => chosen.has(n.id) && canSendDiffNote(n))
+      if (!notes.length) return false
+      const target = stateRef.current?.sessions.find((s) => s.id === targetId)
+      const said = message(notes)
+      const sent = await deliverNotes(targetId, target ? aboutFolder(target, folder, said) : said)
+      if (sent) update((s) => markDiffNotesSent(s, notes.map((n) => n.id)))
+      return sent
+    },
+    copy: (ids: readonly string[], message: (notes: readonly DiffNote[]) => string = diffNotesMessage) => {
+      const chosen = new Set(ids)
+      window.oyakata.copyText(message(notesInFolder(state, folder).filter((n) => chosen.has(n.id))))
+    },
+  })
   const sideNotes = sideFolder
     ? {
+        ...notesIn(sideFolder),
         notes: diffNotesOf(state, sideFolder),
-        targets: diffNoteTargets(state, sideFolder, shownSession?.id ?? null, (s) => otherProjectFolders(state.settings, s).includes(sideFolder)).map((s) => ({
-          id: s.id,
-          title: s.title,
-          vendor: s.vendor,
-          status: statuses[s.id] ?? terminals.statusOf(s.id),
-        })),
         add: (note: Omit<Parameters<typeof addDiffNote>[1], 'folder'>) => update((s) => addDiffNote(s, { ...note, folder: sideFolder })),
-        edit: (id: string, body: string) => update((s) => editDiffNote(s, id, body)),
-        resolve: (id: string, resolved: boolean) => update((s) => setDiffNoteResolved(s, id, resolved)),
-        remove: (ids: readonly string[]) => update((s) => removeDiffNotes(s, ids)),
-        send: async (targetId: string, ids: readonly string[]) => {
-          const chosen = new Set(ids)
-          const notes = diffNotesOf(stateRef.current ?? state, sideFolder).filter((n) => chosen.has(n.id) && canSendDiffNote(n))
-          if (!notes.length) return false
-          const target = stateRef.current?.sessions.find((s) => s.id === targetId)
-          const said = diffNotesMessage(notes)
-          const sent = await deliverNotes(targetId, target ? aboutFolder(target, sideFolder, said) : said)
-          if (sent) update((s) => markDiffNotesSent(s, notes.map((n) => n.id)))
-          return sent
-        },
-        copy: (ids: readonly string[]) => {
-          const chosen = new Set(ids)
-          window.oyakata.copyText(diffNotesMessage(diffNotesOf(state, sideFolder).filter((n) => chosen.has(n.id))))
-        },
       }
     : undefined
+  /** Notes on a document in a session's folder (see documentNotes.tsx). */
+  const notesOnFile = (path: string): DocumentNotes | undefined => {
+    const folder = /\.(?:md|markdown|mdown|mkd)$/i.test(path) ? folderOfFile(path) : null
+    const file = folder ? pathsOf(path, folder).relative?.replaceAll('\\', '/') : null
+    if (!folder || !file) return undefined
+    const kept = notesIn(folder)
+    return {
+      ...kept,
+      notes: documentNotesOf(state, folder, file),
+      add: (note) => update((s) => addDocumentNote(s, { ...note, folder, file })),
+      send: (targetId, ids, lineOf) => kept.send(targetId, ids, (notes) => documentNotesMessage(notes, lineOf)),
+      copy: (ids, lineOf) => kept.copy(ids, (notes) => documentNotesMessage(notes, lineOf)),
+    }
+  }
   const previewHtmlBeside = (path: string, sessionId?: string) => {
     const tab = htmlPreviewTabId(path)
     const holder = paneHolding(wb.layout, tab)
@@ -1688,6 +1711,7 @@ export function App() {
     jumpArrival,
     folderOfFile,
     referenceFile,
+    notesOnFile,
     quoteTerminal,
     pagesById,
     recentLocalPages: wb.recentLocalPages,

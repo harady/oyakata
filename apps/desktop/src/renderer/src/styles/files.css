@@ -55,6 +55,15 @@
 @container (max-width: 560px) {
   .file-preview .md-outline { position: static; flex: 1 1 100%; max-height: 9em; border-right: 0; border-bottom: 1px solid var(--line); padding: 0 0 6px; }
 }
+.file-preview .note-block { position: relative; }
+.file-preview .note-block > .diff-note-add { inset-inline-start: -17px; }
+.file-preview li.note-block > .diff-note-add { inset-inline-start: -38px; }
+.file-preview .note-block:hover:not(:has(.note-block:hover)) > .diff-note-add { opacity: 1; }
+.file-preview .diff-notes { margin: 2px 0 10px; line-height: 1.45; user-select: none; }
+.file-preview .diff-notes .diff-note-quote { font-family: inherit; }
+.file-preview .document-notes-gone { margin: 0 0 14px; }
+.file-preview .document-notes-gone p { margin: 0 0 4px; font-weight: 700; }
+.file-preview .document-notes-gone summary { cursor: pointer; color: var(--muted); }
 .file-preview .front-matter { margin: 0 0 12px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--muted); }
 .file-preview .front-matter summary { cursor: pointer; font-size: 12px; }
 .file-preview .front-matter pre { margin: 6px 0 0; font-size: 12px; }
