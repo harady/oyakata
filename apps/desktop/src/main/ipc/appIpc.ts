@@ -495,6 +495,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       return false
     }
   })
+  ipcMain.handle('file:is-folder', async (_e, path: unknown) => isFullPath(path) && stat(path).then((found) => found.isDirectory(), () => false))
   // An image the chat names, to show in the app: a data URL, or null when it is not there,
   // not an image the app shows, or too large (it is then opened as any other file).
   ipcMain.handle('file:image', (_e, path: unknown, cwd: unknown) => {

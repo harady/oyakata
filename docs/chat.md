@@ -36,6 +36,7 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 ## Attach files and images
 
 - Drop files or images anywhere on the chat, or paste them into the box. Choose **＋ › Add files or photos…** to pick them from a dialog.
+- Drop or paste a folder to tell the agent where it is. Only its location goes in the message, not what is in it, and it gives the agent no new permission: whether it may read a folder outside its own is asked or refused as usual. To let a session work in one more folder, choose **＋ › Add working folder…** instead.
 - Attached files wait in the box with your draft until you send. They are kept if you switch to another session and back.
 - Press an attached file to look at it before you send: a picture opens over the app, and a text file in the session's folder opens in an editor tab. Other files open as a file the chat names does. On the New session page, only pictures open.
 - Pasting 32 KB or more of text attaches it as a file (`pasted.txt`) instead of filling the box. Press **Ctrl+Shift+V** to paste it as ordinary text instead.
