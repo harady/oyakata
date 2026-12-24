@@ -3,6 +3,7 @@
 // beside text selected in a reply.
 
 import { acpForksChat, formatChatQuote, runsChatOnly, usesAcp, type Session } from '@oyakata/core'
+import { SIDE_QUESTION_MAX, sideQuestionFits } from '../../shared/sideQuestionLength.ts'
 
 export const SIDE_QUESTION_EVENT = 'oyakata:side-question'
 
@@ -37,8 +38,6 @@ export function hasSideQuestion(session: Session, canAsk: boolean): boolean {
   return session.vendor === 'codex' || (session.vendor === 'claude' && runsChatOnly(session))
 }
 
-/** The longest question the main process takes, with its quote (see main/*SideQuestion.ts). */
-const SIDE_QUESTION_MAX = 8000
 /** The most of it a quote takes: the rest is for the question. */
 const SIDE_QUOTE_MAX = 6000
 
@@ -60,6 +59,9 @@ export const firstLine = (quote: string): string | undefined => quote.split('\n'
 
 /** What the agent is sent: the quote, then the question. */
 export const sideQuestionText = ({ quote, text }: SideAsked): string => `${formatChatQuote(quote)}${text}`
+
+/** Whether it is longer than the main process takes: what was typed before the quote was added, or after `/btw`, had no limit. */
+export const sideTooLong = (asked: SideAsked): boolean => !sideQuestionFits(sideQuestionText(asked))
 
 /** How long the question may be beside its quote. */
 export const sideTextMax = (quote: string): number => SIDE_QUESTION_MAX - formatChatQuote(quote).length

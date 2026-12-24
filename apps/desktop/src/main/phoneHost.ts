@@ -29,6 +29,7 @@ import { askPlaces, knownPlace } from './realPlaces'
 import { isLocalPath } from './pathChecks'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
+import { phonePush, phonePushArrived, pushFromPhone } from './phonePush'
 import { phoneCommit } from './phoneCommit'
 import { phonePull, phonePullAct } from './phonePull'
 import { changesElsewhere, fileElsewhere, folderElsewhere, isElsewhere } from './phoneElsewhere'
@@ -214,6 +215,12 @@ export function noteItemsToldBefore(): void {
   for (const item of itemsDoneUnseen(allItems())) pushedAsks.add(doneKey(item))
 }
 
+/** The folder a phone may push from: of a session of this computer that has started and is not put away. */
+function pushedFrom(sessionId: string): string | undefined {
+  const session = sessionById(sessionId)
+  return session && !session.archived && !session.draft && !isElsewhere(session) ? session.cwd : undefined
+}
+
 /** Starts the phone's page, and the way in through a relay, where they are on. */
 export function startPhone({ phoneTerminal, recentOutput }: {
   /** Whether a session is one whose terminal screen a phone may see, and type a line in. */
@@ -338,6 +345,9 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         if (isElsewhere(session)) return { ok: false, why: 'git', error: 'What a session on another machine changed is committed on the computer.' }
         return session && !session.archived && !session.draft ? phoneCommit(session.cwd, stamp, message) : { ok: false, why: 'none' }
       },
+      push: async (sessionId) => phonePush(pushedFrom(sessionId)),
+      pushCommits: async (sessionId, stamp) => pushFromPhone(pushedFrom(sessionId), stamp),
+      pushArrived: async (sessionId, stamp) => phonePushArrived(pushedFrom(sessionId), stamp),
       readFolder: async (sessionId, path, phone) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return folderElsewhere(() => sessionById(sessionId), phone, path)

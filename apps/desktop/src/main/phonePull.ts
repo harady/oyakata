@@ -1,10 +1,11 @@
 // Merging the pull request of a session's branch from the phone. It is read anew for the phone's
 // screen, and again before it is merged; the merge goes the way the computer's own goes (see
-// pullRequests.ts), as the account the person was shown.
+// pullRequestMerge.ts), as the account the person was shown.
 
 import { mobileChecks, mobileMerge, pullChangedSince, type MobileMerge, type MobilePullAsk, type MobilePullDone } from '@oyakata/core'
 import { checkedOutBranch } from './changes'
-import { autoMergePullRequest, heldPullRequest, mergePullRequest, pullRequestChanging, pullRequestChecks, pullRequestMergeView, reviewResource } from './pullRequests'
+import { autoMergePullRequest, mergePullRequest, pullRequestChanging, pullRequestMergeView } from './pullRequestMerge'
+import { heldPullRequest, pullRequestChecks, reviewResource } from './pullRequests'
 
 export type PhonePullAnswer = { pull: MobileMerge } | { error: string }
 

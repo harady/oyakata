@@ -5,11 +5,9 @@ import { useEffect, useState } from 'react'
 import { t } from '../i18n'
 import { loadItem, saveItem } from '../storage'
 import { installApp, installWay, onInstallChanged } from './pageInstall'
+import { PUSH_OFFERED_KEY, TOKEN_KEY } from './phoneKeeps'
 import { ownPhoneName, tellPhoneName } from './phoneName'
 import { inAppTab, notesSayWhat, pushState, setNotesSayWhat, turnPushOff, turnPushOn, type PushState } from './pagePush'
-
-const TOKEN_KEY = 'oyakata-phone-token'
-const OFFERED_KEY = 'oyakata-phone-push-offered'
 
 /** Notes on this phone while the page is closed (see pagePush.ts): where they stand, and on or off. */
 function usePush() {
@@ -36,14 +34,14 @@ function usePush() {
 /** Asked once, at the top of the list: the settings are where it is changed afterwards. */
 export function PushOffer(props: { onShown: (shown: boolean) => void }) {
   const { state, busy, change } = usePush()
-  const [done, setDone] = useState(() => loadItem(OFFERED_KEY) === '1')
+  const [done, setDone] = useState(() => loadItem(PUSH_OFFERED_KEY) === '1')
   const shown = !done && state === 'off'
   // Until it is known whether notes can come here, nothing else is offered either.
   const unknown = !done && state === null
   useEffect(() => props.onShown(shown || unknown), [shown, unknown])
   if (!shown) return null
   const answer = (on: boolean) => {
-    saveItem(OFFERED_KEY, '1')
+    saveItem(PUSH_OFFERED_KEY, '1')
     // The browser's own question comes from this tap.
     if (on) void change(true).finally(() => setDone(true))
     else setDone(true)
