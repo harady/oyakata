@@ -6,6 +6,10 @@ on:
       cases:
         description: The cases to walk, as JSON
         required: true
+      script:
+        default: install-walk
+      parallel:
+        default: '6'
 
 permissions:
   contents: read
@@ -48,6 +52,7 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      max-parallel: ${{ fromJSON(inputs.parallel) }}
       matrix:
         case: ${{ fromJSON(inputs.cases) }}
     env:
@@ -55,6 +60,9 @@ jobs:
       WAY: ${{ matrix.case.way }}
       VERSION: ${{ matrix.case.version }}
       DO_NOT_TRACK: '1'
+      SCRIPT: ${{ inputs.script }}
+      NODE: ${{ matrix.case.node }}
+      TWICE: ${{ matrix.case.twice }}
     defaults:
       run:
         shell: bash
@@ -114,9 +122,9 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = Linux ]; then
             command -v xvfb-run || { sudo apt-get update -q; sudo apt-get install -yq xvfb; }
-            xvfb-run -a -s "-screen 0 1440x900x24" node --experimental-strip-types apps/desktop/e2e/install-walk.mjs
+            xvfb-run -a -s "-screen 0 1440x900x24" node --experimental-strip-types "apps/desktop/e2e/$SCRIPT.mjs"
           else
-            node --experimental-strip-types apps/desktop/e2e/install-walk.mjs
+            node --experimental-strip-types "apps/desktop/e2e/$SCRIPT.mjs"
           fi
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
