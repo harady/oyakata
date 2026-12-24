@@ -48,13 +48,21 @@ const shown = async (page, wanted) => {
   for (let i = 0; i < 50 && (await tab.innerText()).trim() !== wanted; i++) await page.waitForTimeout(100)
   return (await tab.innerText()).trim()
 }
-/** Shows a session, and loads the page again right behind it: asked for before the click is answered. */
+/**
+ * Shows a session, and loads the page again before the change is sent: the page's short waits are made
+ * long first, as the load could else come after them.
+ */
 const showAndReload = async (page, title) => {
-  const clicked = page.evaluate((name) => {
+  const chosen = await page.evaluate(async (name) => {
+    const wait = window.setTimeout
+    window.setTimeout = (run, ms, ...args) => wait(run, ms === 50 ? 60_000 : ms, ...args)
     const row = [...document.querySelectorAll('.sidebar .session .s-title')].find((e) => e.textContent.trim() === name)
     row.click()
-  }, title).catch(() => {}) // its answer goes with the page
-  await Promise.all([clicked, page.reload()])
+    await new Promise((done) => wait(done, 300))
+    return document.querySelector('.pane [role="tab"][aria-selected="true"] .tab-title')?.textContent.trim()
+  }, title)
+  check('another is chosen, and shown', chosen === title, chosen)
+  await page.reload()
 }
 
 let { app, page } = await start()
