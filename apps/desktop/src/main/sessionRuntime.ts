@@ -9,7 +9,7 @@ import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
 import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approvals'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
-import { agentsWorkingChanged, appState, isWorkingStatus, noteGoOnTurn, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
+import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, saveWorking, sessionAccountFolder, sessionById } from './appState'
 import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
@@ -278,7 +278,7 @@ export function createSessionRuntime() {
       else {
         noteStartedThere(req.sessionId, replacedBefore, onTrust)
         // Cut off on the machine before: it is not asked to go on on this one, nor after another start of the app.
-        if (meantFor(req.sessionId, machineName(far.machine), 0, true) === 'another') noteGoOnTurn(req.sessionId, true)
+        if (meantFor(req.sessionId, machineName(far.machine), 0, true) === 'another') saveWorking()
       }
       if ((stops.get(req.sessionId) ?? 0) !== stopped) {
         p.kill()
@@ -841,10 +841,7 @@ export function createSessionRuntime() {
       const stopsAtStart = stops.get(req.sessionId) ?? 0
       exitedSessions.delete(req.sessionId)
       // Started at the page's size; one taken up from the session host is at the size it had.
-      if (req.adopt) {
-        terminalSizes.delete(req.sessionId)
-        noteRanOn(req.sessionId)
-      }
+      if (req.adopt) terminalSizes.delete(req.sessionId)
       else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)

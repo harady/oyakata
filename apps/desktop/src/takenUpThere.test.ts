@@ -41,7 +41,7 @@ const terminal = `(name) => {
 loadAsBuilt({
   ...idle,
   electron: `export const app = { getVersion: () => '0', getPath: () => ${JSON.stringify(dir)} }`,
-  './appState': besides('./appState', { savedSettings: '() => ({})', noteGoOnTurn: `(id, done) => { there.did.push('waits no longer: ' + done) }` }),
+  './appState': besides('./appState', { savedSettings: '() => ({})', saveWorking: `() => { there.did.push('waits no longer') }` }),
   './folderTrust': besides('./folderTrust', { terminalTrusted: 'async () => false' }),
   './machineReady': besides('./machineReady', {
     readyMachine: 'async () => ({ ok: true })',
@@ -130,7 +130,7 @@ for (const vendor of ['claude', 'codex', 'shell'] as const) {
     const before = Date.now()
     const got = await start(vendor, false, 'two')
     assert.equal(got.answer.ok, true, JSON.stringify(got.answer))
-    assert.deepEqual(got.did, ['started', 'waits no longer: true'])
+    assert.deepEqual(got.did, ['started', 'waits no longer'])
     const on = `ssh:${got.name}`
     assert.equal(farSessionCurrent(got.name, on), true)
     assert.equal(meantFor(got.name, on, before, true), 'another')
@@ -147,7 +147,7 @@ for (const vendor of ['claude', 'codex', 'shell'] as const) {
     startAgain()
     const got = await start(vendor, false, 'two', true, name)
     assert.equal(got.answer.ok, true, JSON.stringify(got.answer))
-    assert.deepEqual(got.did, ['started', 'waits no longer: true'])
+    assert.deepEqual(got.did, ['started', 'waits no longer'])
     assert.equal(meantFor(name, `ssh:${name}`, before, true), 'another')
     // Started there now, it is taken up from then on.
     startAgain()

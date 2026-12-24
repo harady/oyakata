@@ -2,7 +2,7 @@
 // machine it waited for: not for another that answers to its name when the session starts again.
 
 import { type AppState, isOnMachine, parsePlace } from '@oyakata/core'
-import { appState, noteGoOnTurn, sessionById } from './appState'
+import { appState, saveWorking, sessionById } from './appState'
 import { machineName } from './farConversations'
 import { goOnTurn } from './goOnTurns'
 import { meantFor } from './machineIdentity'
@@ -27,7 +27,8 @@ export function waitedFor(id: string, since: number): 'this' | 'another' | 'unkn
  */
 export function turnToGoOn(id: string, shown: boolean, since?: number): boolean | 'never' {
   const on = waitedFor(id, since ?? Date.now())
-  const given = on === 'this' && goOnTurn(id, shown, Date.now(), since)
-  noteGoOnTurn(id, given || on === 'another')
-  return on === 'another' ? 'never' : given
+  if (on !== 'another') return on === 'this' && goOnTurn(id, shown, Date.now(), since)
+  // Off the list the last run of the app left, which another start of it would read again.
+  saveWorking()
+  return 'never'
 }

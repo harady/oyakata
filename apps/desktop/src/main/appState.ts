@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { mkdir, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, stateVerdict, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, machineKey, type AppSettings, type AppState, type Session, type SessionStatus } from '@oyakata/core'
@@ -260,49 +260,6 @@ export function isWorkingStatus(status: SessionStatus | undefined): boolean {
 // once on every change, so the list outlives a quit or a crash: each is asked to continue when it
 // is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
 export const workingNow = new Set<string>()
-/**
- * Those cut off when the app last went away and not asked to go on yet: true for one that runs
- * again and waits for its turn to be asked (see goOnTurns.ts). They stay in the file until they are
- * asked, or work without it, so that the app going away again meanwhile (an update, say) does not
- * lose them.
- */
-let cutOff: Map<string, boolean> | undefined
-const workingFile = () => join(app.getPath('userData'), 'working-sessions.json')
-function cutOffSessions(): Map<string, boolean> {
-  if (cutOff) return cutOff
-  cutOff = new Map()
-  try {
-    // One that waited is an object: an earlier version reads the names alone.
-    const list: unknown = JSON.parse(readFileSync(workingFile(), 'utf8'))
-    for (const one of Array.isArray(list) ? list : []) {
-      if (typeof one === 'string') cutOff.set(one, false)
-      else if (one && typeof one.waits === 'string') cutOff.set(one.waits, true)
-    }
-  } catch {
-    // None: nothing was cut off.
-  }
-  return cutOff
-}
-/** The sessions to ask to go on as they are resumed. */
-export const cutOffNow = (): string[] => [...cutOffSessions().keys()]
-/** Whether a session that runs already waits to be asked to go on. */
-export const waitsToGoOn = (sessionId: string): boolean => cutOffSessions().get(sessionId) === true
-/**
- * A session asked for its turn to be asked to go on: it waits on, or was given it. Only one cut off
- * is kept: a chat waiting for its usage limit asks for the same turns (its choice is saved with the
- * session), and one that got to work without it may still ask.
- */
-export function noteGoOnTurn(sessionId: string, given: boolean): void {
-  const waits = cutOffSessions().get(sessionId)
-  if (waits === undefined || (waits && !given)) return
-  if (given) cutOffSessions().delete(sessionId)
-  else cutOffSessions().set(sessionId, true)
-  saveWorking()
-}
-/** A session found running in the session host as the app came back: it was not cut off. */
-export function noteRanOn(sessionId: string): void {
-  if (cutOffSessions().get(sessionId) === false) noteGoOnTurn(sessionId, true)
-}
 const workStartedListeners = new Set<(sessionId: string) => void>()
 /** Tells `listener` each time a session's agent starts a turn (it was not at work before). */
 export function onWorkStarted(listener: (sessionId: string) => void): void {
@@ -310,10 +267,7 @@ export function onWorkStarted(listener: (sessionId: string) => void): void {
 }
 export function noteWorking(sessionId: string, status: SessionStatus): void {
   const started = isWorkingStatus(status) && !workingNow.has(sessionId)
-  if (isWorkingStatus(status)) {
-    workingNow.add(sessionId)
-    cutOffSessions().delete(sessionId)
-  }
+  if (isWorkingStatus(status)) workingNow.add(sessionId)
   else if (status !== 'exited') workingNow.delete(sessionId)
   else return agentsWorkingChanged()
   saveWorking()
@@ -325,18 +279,16 @@ export function noteWorkingState(state: unknown): void {
   if (!Array.isArray(sessions)) return
   const listed = new Set(sessions.flatMap((s) => (s && typeof s.id === 'string' && s.archived !== true ? [s.id as string] : [])))
   let changed = false
-  for (const kept of [workingNow, cutOffSessions()]) {
-    for (const id of [...kept.keys()]) {
-      if (listed.has(id)) continue
-      kept.delete(id)
-      changed = true
-    }
+  for (const id of [...workingNow]) {
+    if (listed.has(id)) continue
+    workingNow.delete(id)
+    changed = true
   }
   if (changed) saveWorking()
 }
 export function saveWorking(): void {
   try {
-    writeFileInPlaceSync(workingFile(), JSON.stringify([...workingNow, ...[...cutOffSessions()].flatMap(([id, waits]) => (workingNow.has(id) ? [] : [waits ? { waits: id } : id]))]))
+    writeFileInPlaceSync(join(app.getPath('userData'), 'working-sessions.json'), JSON.stringify([...workingNow]))
   } catch {
     // Without the file, a turn cut off by a restart is simply not continued.
   }
