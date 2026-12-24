@@ -126,7 +126,8 @@ try {
   await mark('Music page').click()
   check('pressing the mark mutes that tab', await until(async () => (await isMuted(music)) === true && (await label('Music page')) === 'Unmute tab'))
   check('only that tab', (await isMuted(docs)) === false && (await label('Docs page')) === null)
-  check('the tab shown stays', (await tab('Docs page').getAttribute('aria-selected')) === 'true')
+  const tabs = await win.locator('.pane .tab.web-tab').evaluateAll((all) => all.map((one) => [one.textContent, one.getAttribute('aria-selected')]))
+  check('the tab shown stays', tabs.some(([text, selected]) => text.includes('Docs page') && selected === 'true'), JSON.stringify({ tabs, saved: saved().browserPages }))
   await shot('browser-sound-2-muted.png')
 
   await pause(music)
