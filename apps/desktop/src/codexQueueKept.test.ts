@@ -177,7 +177,7 @@ test('one whose file is gone keeps them all back, and goes without it when the p
   assert.ok(codex.editCodexFollowUp('s', { kind: 'send', id: shown()[0]!.id }))
   await settled()
   assert.equal(turns.length, 2)
-  assert.ok(turns[1]!.includes('look') && turns[1]!.includes('here.png') && !turns[1]!.includes('away.png'), turns[1])
+  assert.ok(turns[1]!.includes('look') && turns[1]!.includes('here.png') && !turns[1]!.includes('away.png'), turns[1]!)
   assert.equal(kept(), undefined)
   p.end()
 })
