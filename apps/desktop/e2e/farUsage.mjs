@@ -1,6 +1,6 @@
 // What a session on another machine used, in the usage breakdown (for far-acp-chat.e2e.mjs): counted
 // there while that machine is connected, shown as counted last while it is not, and gone with the
-// last session there. On a Windows machine it says that it is not counted.
+// last session there.
 
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -16,7 +16,7 @@ const reply = (id, sessionId, output, cwd) =>
 export function writeUsageRecords({ claudeHere, homeThere, makeThere, writeThere, slash }) {
   const there = [homeThere, '.claude', 'projects', 'work'].join(slash)
   makeThere(there)
-  writeThere([there, `${THERE}.jsonl`].join(slash), reply('m1', THERE, 2_000_000, '/work/far docs'))
+  writeThere([there, `${THERE}.jsonl`].join(slash), reply('m1', THERE, 2_000_000, slash === '\\' ? 'C:\\work\\far docs' : '/work/far docs'))
   mkdirSync(join(claudeHere, 'projects', 'work'), { recursive: true })
   writeFileSync(join(claudeHere, 'projects', 'work', `${MOVED}.jsonl`), reply('m1', THERE, 2_000_000, '/work/far docs') + reply('m2', MOVED, 1_000_000, '/work/here'))
 }
@@ -42,12 +42,14 @@ export async function checkUsageThere({ app, page, check, until, name, windowsTh
   const kept = join(userData, 'usage-elsewhere.json')
   let said = await breakdown(page)
   await captureWindow(app, join(shotsDir, 'far-usage.png')).catch(() => {})
-  if (windowsThere) return check('a Windows machine is said not to be counted', said.machines === `${name}: not counted yet`, JSON.stringify(said))
   const counted = (s) => s.total.startsWith('Total $60 ') && s.rows.join() === `far docs / ${name},here` && new RegExp(`^${name.replace(/[()]/g, '\\$&')}: counted `).test(s.machines)
   check('what was used there is counted, once, and says where', counted(said), JSON.stringify(said))
-  const id = readFileSync(join(userData, 'far-id'), 'utf8').trim()
-  const mode = modeThere(`${homeThere}/.oyakata/data/${id}/usage-by-session.json`)
-  check('what is kept there is for that account alone', mode === '600', mode)
+  // On Windows it is in the person's own folder, which other accounts cannot open.
+  if (!windowsThere) {
+    const id = readFileSync(join(userData, 'far-id'), 'utf8').trim()
+    const mode = modeThere(`${homeThere}/.oyakata/data/${id}/usage-by-session.json`)
+    check('what is kept there is for that account alone', mode === '600', mode)
+  }
   if (process.platform !== 'win32') check('and here', (statSync(kept).mode & 0o777) === 0o600)
 
   const apart = await restart((state) => ({ ...state, workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: null } }], activeWorkbenchId: 'wb_main' }))

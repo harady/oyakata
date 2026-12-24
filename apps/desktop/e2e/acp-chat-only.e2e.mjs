@@ -266,7 +266,7 @@ try {
   const aside = page.locator('.quote-selection', { hasText: 'Ask in side chat' })
   check('selecting text in a reply offers Ask in side chat', await until(async () => (await aside.count()) === 1))
   await aside.click()
-  check('which opens the side chat with the text quoted', await until(async () => (await side.locator('textarea').inputValue().catch(() => '')).startsWith('> ')))
+  check('which opens the side chat with the text quoted', (await until(() => side.locator('.composer-reply').isVisible())) && (await side.locator('textarea').inputValue()) === '')
   await side.getByRole('button', { name: 'Close side chat' }).click()
   // /btw asks a side question in a copy of the conversation, in plan mode, and the chat does not show it.
   await box.fill('/btw what is this about?')

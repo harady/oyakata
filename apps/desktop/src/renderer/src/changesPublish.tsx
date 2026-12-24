@@ -1,10 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { elapsedText } from './chatFormat'
 import { commandKey, isHere } from '@oyakata/core'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { t } from './i18n'
 import { nextStep, type NextStep } from './publishNext'
 
 type PublishAction = 'commit' | 'push' | 'pr' | 'repository'
+/** A push is said to take a while once it has run this long. */
+const PROGRESS_AFTER_S = 5
+
 const TEXT = {
   commit: { open: 'Commit…', title: 'Commit staged changes', submit: 'Commit', done: 'Commit created.' },
   push: { open: 'Push…', title: 'Push branch to origin', submit: 'Push to origin', done: 'Branch pushed to origin.' },
@@ -161,6 +165,11 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
   const [error, setError] = useState('')
   const [detail, setDetail] = useState('')
   const [busy, setBusy] = useState(false)
+  // A push runs as long as its hooks do: while it runs, its button stops it.
+  const [stopping, setStopping] = useState(false)
+  const stopAsked = useRef(false)
+  // A push that takes a while says for how long, and what its hooks last wrote.
+  const [progress, setProgress] = useState<{ seconds: number; last: string } | null>(null)
   useEffect(() => {
     dialog.current?.showModal()
     let live = true
@@ -241,11 +250,33 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     : null
   const history = state?.history
   const canRewrite = history && (history.kind === 'lease' || !!state?.staged.length || !!message.trim())
+  const pushing = action === 'push' || (confirming && history?.kind === 'lease')
+  useEffect(() => {
+    setProgress(null)
+    if (!busy || !pushing) return
+    let live = true
+    const read = () => void window.oyakata.changesPushProgress(folder).then((now) => live && setProgress(now), () => {})
+    const timer = setInterval(read, 2000)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
+  }, [busy, pushing, folder])
+  const stopPush = async () => {
+    setStopping(true)
+    stopAsked.current = true
+    if (!await window.oyakata.stopChangesPush(folder).catch(() => false)) {
+      setStopping(false)
+      stopAsked.current = false
+    }
+  }
   const submit = async () => {
     if (busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
     setError('')
     setDetail('')
     setBusy(true)
+    setStopping(false)
+    stopAsked.current = false
     try {
       const result = confirming && history ? await window.oyakata.confirmHistoryChange(folder, history, message)
         : action === 'commit' && state.commitRevision ? await window.oyakata.commitStagedChanges(folder, state.commitRevision, message)
@@ -258,6 +289,11 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         setError(result?.error ?? 'The Git operation failed.')
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
+        // Stopped part way, the branch is read again before it is pushed again.
+        if (stopAsked.current) {
+          const now = await window.oyakata.changesPublishState(folder, 'push').catch(() => null)
+          if (now) setState(now)
+        }
         // The list may be another by now, or all of it staged (a hook refused the commit): shown as it is before it is pressed again.
         if (everything && !confirming) {
           const now = await window.oyakata.changesPublishState(folder, 'commit').catch(() => null)
@@ -348,6 +384,10 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
             onChange={(event) => setDraft({ ...draft, body: event.currentTarget.value })} />
         </label>
       </>}
+      {busy && pushing && progress && progress.seconds >= PROGRESS_AFTER_S && <div role="status">
+        <p>{t('Pushing for {time}. Git and its hooks are still at work.', { time: elapsedText(progress.seconds) })}</p>
+        {progress.last && <p><bdi>{progress.last}</bdi></p>}
+      </div>}
       {error && <div className="changes-publish-error" role="alert">
         <p>{t(error)}</p>
         {detail && <pre>{detail}</pre>}
@@ -357,6 +397,8 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         <button ref={cancel} type="button" className="mini" disabled={busy} onClick={onClose}>{t(action === 'repository' && error && !repository ? 'Close' : 'Cancel')}</button>
         {action === 'repository' ? repository && <button type="button" className="primary" disabled={!canSubmit || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : TEXT.repository.submit)}
+        </button> : busy && pushing ? <button key="stop" type="button" className="primary" disabled={stopping} onClick={() => void stopPush()}>
+          {t(stopping ? 'Stopping…' : 'Stop push')}
         </button> : confirming ? <button key="rewrite" type="button" className="mini" disabled={!canRewrite || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : action === 'commit' ? 'Amend last commit' : 'Force push with lease')}
         </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : TEXT[action].submit)}</button>}
