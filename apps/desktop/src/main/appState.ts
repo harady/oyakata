@@ -259,53 +259,65 @@ export function isWorkingStatus(status: SessionStatus | undefined): boolean {
   return status === 'working' || status === 'needs-approval'
 }
 
-// Sessions whose agent is in the middle of a turn (working, waiting for an answer, or working in
-// the background alone does not count: its turn is over, and it is not asked to go on), written at
+// Sessions whose agent is in the middle of a turn (working, or waiting for an answer), written at
 // once on every change, so the list outlives a quit or a crash: each is asked to continue when it
 // is resumed. One whose agent exits as the app closes stays on it; one put away or removed goes.
 export const workingNow = new Set<string>()
 /**
- * Those cut off when the app last went away and not asked to go on yet: true for one that runs
- * again and waits for its turn to be asked (see goOnTurns.ts). They stay in the file until they are
- * asked, or work without it, so that the app going away again meanwhile (an update, say) does not
- * lose them.
+ * Likewise those whose turn is over and that wait for work they left in the background: it stops
+ * with them, and nothing would wake them any more, so they are told when they are resumed. Not one
+ * that only watches for something, which may go on for ever (its status is done).
  */
-let cutOff: Map<string, boolean> | undefined
+export const backgroundNow = new Set<string>()
+/**
+ * Those cut off when the app last went away and not asked to go on yet. `background`: only what it
+ * left in the background was. `waits`: it runs again, and waits for its turn to be asked (see
+ * goOnTurns.ts). They stay in the file until they are asked, or work without it, so that the app
+ * going away again meanwhile (an update, say) does not lose them.
+ */
+interface CutOff { background: boolean; waits: boolean }
+let cutOff: Map<string, CutOff> | undefined
 const workingFile = () => join(app.getPath('userData'), 'working-sessions.json')
-function cutOffSessions(): Map<string, boolean> {
+function cutOffSessions(): Map<string, CutOff> {
   if (cutOff) return cutOff
   cutOff = new Map()
   try {
-    // One that waited is an object: an earlier version reads the names alone.
+    // Any but one cut off mid-turn is an object: an earlier version reads the names alone.
     const list: unknown = JSON.parse(readFileSync(workingFile(), 'utf8'))
     for (const one of Array.isArray(list) ? list : []) {
-      if (typeof one === 'string') cutOff.set(one, false)
-      else if (one && typeof one.waits === 'string') cutOff.set(one.waits, true)
+      if (typeof one === 'string') cutOff.set(one, { background: false, waits: false })
+      else if (one && typeof one.waits === 'string') cutOff.set(one.waits, { background: false, waits: true })
+      else if (one && typeof one.background === 'string') cutOff.set(one.background, { background: true, waits: one.waits === true })
     }
   } catch {
     // None: nothing was cut off.
   }
   return cutOff
 }
-/** The sessions to ask to go on as they are resumed. */
-export const cutOffNow = (): string[] => [...cutOffSessions().keys()]
-/** Whether a session that runs already waits to be asked to go on. */
-export const waitsToGoOn = (sessionId: string): boolean => cutOffSessions().get(sessionId) === true
+/** The sessions to ask to go on as they are resumed, and those of them to tell only of their work in the background. */
+export function cutOffNow(): { sessionId: string; background: boolean }[] {
+  return [...cutOffSessions()].map(([sessionId, { background }]) => ({ sessionId, background }))
+}
+/** What a session that runs already waits to be asked to go on for; null when it does not wait. */
+export function waitsToGoOn(sessionId: string): 'turn' | 'background' | null {
+  const cut = cutOffSessions().get(sessionId)
+  return cut?.waits ? (cut.background ? 'background' : 'turn') : null
+}
 /**
  * A session asked for its turn to be asked to go on: it waits on, or was given it. Only one cut off
  * is kept: a chat waiting for its usage limit asks for the same turns (its choice is saved with the
  * session), and one that got to work without it may still ask.
  */
 export function noteGoOnTurn(sessionId: string, given: boolean): void {
-  const waits = cutOffSessions().get(sessionId)
-  if (waits === undefined || (waits && !given)) return
+  const cut = cutOffSessions().get(sessionId)
+  if (!cut || (cut.waits && !given)) return
   if (given) cutOffSessions().delete(sessionId)
-  else cutOffSessions().set(sessionId, true)
+  else cut.waits = true
   saveWorking()
 }
 /** A session found running in the session host as the app came back: it was not cut off. */
 export function noteRanOn(sessionId: string): void {
-  if (cutOffSessions().get(sessionId) === false) noteGoOnTurn(sessionId, true)
+  if (cutOffSessions().get(sessionId)?.waits === false) noteGoOnTurn(sessionId, true)
 }
 const workStartedListeners = new Set<(sessionId: string) => void>()
 /** Tells `listener` each time a session's agent starts a turn (it was not at work before). */
@@ -314,12 +326,14 @@ export function onWorkStarted(listener: (sessionId: string) => void): void {
 }
 export function noteWorking(sessionId: string, status: SessionStatus): void {
   const started = isWorkingStatus(status) && !workingNow.has(sessionId)
+  if (status === 'exited') return agentsWorkingChanged()
   if (isWorkingStatus(status)) {
     workingNow.add(sessionId)
     cutOffSessions().delete(sessionId)
   }
-  else if (status !== 'exited') workingNow.delete(sessionId)
-  else return agentsWorkingChanged()
+  else workingNow.delete(sessionId)
+  if (status === 'background') backgroundNow.add(sessionId)
+  else backgroundNow.delete(sessionId)
   saveWorking()
   agentsWorkingChanged()
   if (started) for (const listener of workStartedListeners) listener(sessionId)
@@ -329,7 +343,7 @@ export function noteWorkingState(state: unknown): void {
   if (!Array.isArray(sessions)) return
   const listed = new Set(sessions.flatMap((s) => (s && typeof s.id === 'string' && s.archived !== true ? [s.id as string] : [])))
   let changed = false
-  for (const kept of [workingNow, cutOffSessions()]) {
+  for (const kept of [workingNow, backgroundNow, cutOffSessions()]) {
     for (const id of [...kept.keys()]) {
       if (listed.has(id)) continue
       kept.delete(id)
@@ -340,7 +354,9 @@ export function noteWorkingState(state: unknown): void {
 }
 export function saveWorking(): void {
   try {
-    writeFileInPlaceSync(workingFile(), JSON.stringify([...workingNow, ...[...cutOffSessions()].flatMap(([id, waits]) => (workingNow.has(id) ? [] : [waits ? { waits: id } : id]))]))
+    const waiting = [...cutOffSessions()].flatMap(([id, { background, waits }]) =>
+      workingNow.has(id) || backgroundNow.has(id) ? [] : [background ? { background: id, waits } : waits ? { waits: id } : id])
+    writeFileInPlaceSync(workingFile(), JSON.stringify([...workingNow, ...[...backgroundNow].map((id) => ({ background: id })), ...waiting]))
   } catch {
     // Without the file, a turn cut off by a restart is simply not continued.
   }

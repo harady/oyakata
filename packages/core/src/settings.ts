@@ -366,7 +366,7 @@ export interface AppSettings {
   compactIdleClaude?: false
   /** A chat its usage limit stops goes on by itself once that is lifted (see limitWait.ts). Off unless turned on. */
   continueLimitedChats?: true
-  /** Agents a restart cut off mid-turn are asked to go on. Missing means yes; only `false` is stored. */
+  /** Agents a restart cut off are asked to go on, and told of background work it stopped. Missing means yes; only `false` is stored. */
   continueAfterRestart?: false
   /** A Claude Code chat offers its predicted next message in the empty box. Missing means yes; only `false` is stored. */
   claudePromptSuggestions?: false
@@ -459,7 +459,7 @@ export function continuesLimitedChats(settings: AppSettings | undefined): boolea
   return settings?.continueLimitedChats === true
 }
 
-/** Whether agents a restart cut off mid-turn are asked to go on (on unless turned off). */
+/** Whether agents a restart cut off are asked to go on, and told of background work it stopped (on unless turned off). */
 export function continuesAfterRestart(settings: AppSettings | undefined): boolean {
   return settings?.continueAfterRestart !== false
 }

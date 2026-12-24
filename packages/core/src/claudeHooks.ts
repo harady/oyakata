@@ -143,8 +143,8 @@ function backgroundTasks(list: readonly unknown[]): BackgroundTask[] {
 /** The blocks an agent puts into its own conversation as if prompted: a background task's end, another agent's words. */
 const AGENTS_OWN_BLOCK = /^<(task-notification|cross-session-message|agent-message|teammate-message|system-reminder)[\s>]/
 
-/** What the app asks of a session it cut off as it restarted (see terminalSend.ts): no one's own words, whoever's the work was. */
-const GO_ON_REQUEST = /^(?:Oyakata restarted|Oyakata's session host was restarted) while you were working, so your work stopped partway\.|^(?:Oyakata|親方)\s?(?:が|のセッションホストを)\s?再起動したため、作業が途中で止まりました。/
+/** What the app asks of a session it cut off as it restarted, or tells one whose background work stopped then (see terminalSend.ts): no one's own words, whoever's the work was. */
+const GO_ON_REQUEST = /^(?:Oyakata restarted|Oyakata's session host was restarted)(?: while you were working, so your work stopped partway\.|, so the work you had left running in the background stopped)|^(?:Oyakata|親方)\s?(?:が|のセッションホストを)\s?再起動したため、(?:作業が途中で止まりました。|バックグラウンドで動いていた作業も止まりました。)/
 
 /**
  * Whether what was submitted to an agent is a person's own words: not what the app typed in for

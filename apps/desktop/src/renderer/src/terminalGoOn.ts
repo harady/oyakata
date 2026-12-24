@@ -4,12 +4,13 @@ import type { GoOnCause } from './terminalTypes'
 
 // Sessions whose agent was in the middle of a turn when the app went away (quit, update,
 // crash), or when the session host was restarted from the app: each is asked once to continue when
-// it is resumed, told what was restarted. The main process keeps the list of the first from the
+// it is resumed, told what was restarted. One that waited for work it had left in the background is
+// told once that this stopped: it would wait for ever. The main process keeps the list of the first from the
 // statuses, and keeps the computer awake while agents work.
 let interruptedAtStart: Promise<Map<string, GoOnCause>> | null = null
 const interrupted = () =>
   (interruptedAtStart ??= window.oyakata.workingAtStart().then(
-    (ids) => new Map<string, GoOnCause>(ids.map((id) => [id, 'app'])),
+    (cut) => new Map<string, GoOnCause>(cut.map(({ sessionId, background }) => [sessionId, background ? 'app-background' : 'app'])),
     () => new Map<string, GoOnCause>(),
   ))
 /** What cut a session's turn short when it last stopped, if anything did; told once per session. */
@@ -88,11 +89,13 @@ export function interruptedStill(id: string, cause: GoOnCause): void {
 /**
  * Sessions cut off in the middle of a turn as the session host was restarted: each is asked once to
  * go on when it is resumed, as one cut off by the app going away is, told the session host was.
+ * `background`: those that waited for work they had left in the background.
  */
-export function noteInterrupted(ids: readonly string[]): void {
-  if (!ids.length) return
+export function noteInterrupted(ids: readonly string[], background: readonly string[]): void {
+  if (!ids.length && !background.length) return
   void interrupted().then((cut) => {
     for (const id of ids) cut.set(id, 'host')
+    for (const id of background) cut.set(id, 'host-background')
   })
 }
 

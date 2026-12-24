@@ -519,9 +519,10 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   restartSessionHost(): Promise<HostRestartReply>
   /**
    * The session host was restarted: the sessions this window is to start again (those whose
-   * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on.
+   * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on,
+   * and those that waited for work they had left in the background, to tell that it stopped.
    */
-  onHostRestarted(listener: (sessionIds: string[], working: string[]) => void): () => void
+  onHostRestarted(listener: (sessionIds: string[], working: string[], background: string[]) => void): () => void
   /** The sessions whose connection to their machine went, those being reconnected and those left to the person. */
   reconnecting(): Promise<Record<string, CutSession>>
   onReconnecting(listener: (sessions: Record<string, CutSession>) => void): () => void
@@ -638,8 +639,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   copyFile(path: string): Promise<string>
   /** Asks where to save a copy of a file (a picture the chat names, say), then saves it; resolves to why it could not, or '' (also when the person cancels). */
   saveCopy(path: string, cwd?: string): Promise<string>
-  /** The sessions that were in the middle of a turn when the app last went away. */
-  workingAtStart(): Promise<string[]>
+  /** The sessions that were in the middle of a turn when the app last went away, or (`background`) waited for work they had left in the background. */
+  workingAtStart(): Promise<{ sessionId: string; background: boolean }[]>
   /**
    * Asked again and again for a session cut off mid-turn, ready to be asked to go on (`shown`: the
    * window shows it): true gives it its turn, decided for every window together (one at a time, a
@@ -647,8 +648,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * off; null when the person has turned that off in the settings: it is marked unread, not asked.
    */
   goOnTurn(sessionId: string, shown: boolean, since?: number, cutOff?: boolean): Promise<boolean | null>
-  /** Whether a session the session host ran on with was waiting for that turn when the app went away, and waits for it still. */
-  waitsToGoOn(sessionId: string): Promise<boolean>
+  /** What a session the session host ran on with was waiting for that turn for when the app went away, and waits for still: its own turn, or only its work in the background, was cut off. */
+  waitsToGoOn(sessionId: string): Promise<'turn' | 'background' | null>
   /**
    * Asked again and again before the next agent of those started in turn starts (`since`: when
    * the window began to wait): true lets it start, decided for every window together (one at a

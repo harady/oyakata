@@ -68,8 +68,11 @@ export interface Entry {
   goingOn?: GoOnCause
 }
 
-/** What cut a session off in the middle of a turn: the app going away, or the session host restarted from the app. */
-export type GoOnCause = 'app' | 'host'
+/**
+ * What cut a session off in the middle of a turn: the app going away, or the session host restarted
+ * from the app. `-background`: its turn was over, and only the work it had left in the background was cut off.
+ */
+export type GoOnCause = 'app' | 'host' | 'app-background' | 'host-background'
 
 export type StatusListener = (sessionId: string, status: SessionStatus) => void
 
