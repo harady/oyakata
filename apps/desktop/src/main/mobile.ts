@@ -50,6 +50,8 @@ import {
   parsePushStamp,
   parseMobileFileAsk,
   parseMobilePathAsk,
+  mobileItemsOnlyEnded,
+  parseMobileItemAct,
   parseMobileStart,
   parsePushSubscription,
   phoneHostAllowed,
@@ -82,6 +84,8 @@ import {
   type MobilePushArrived,
   type MobilePushResult,
   type MobileSnapshot,
+  type MobileItemAct,
+  type MobileItemActed,
   type MobileItemDone,
   type MobileStart,
   type MobileStartOptions,
@@ -120,6 +124,8 @@ export interface MobileHooks {
   itemSeen(n: number, at: number): boolean
   /** Item n, done for the person and not yet seen (and, given `at`, still that ending), how it ended in full; null when it is not. */
   itemDone(n: number, at?: number): MobileItemDone | null
+  /** The person's answer to what comes after an item, or to whether its merged pull requests make it done. */
+  itemAct(act: MobileItemAct): MobileItemActed
   agentMissing(vendor: MobileStart['vendor']): Promise<boolean>
   /** The agents that can take over a chat its usage limit stopped, with how much of theirs is used; none when it cannot be handed off. */
   handOffOffers(sessionId: string): Promise<HandOffOffer[]>
@@ -967,6 +973,11 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const item = hooks.itemDone(body.n, typeof body.at === 'number' ? body.at : undefined)
     return send(res, 200, item ? { ok: true, item } : { ok: false })
   }
+  if (req.method === 'POST' && url === '/api/item-act' && hooks) {
+    const act = parseMobileItemAct(await bodyFrom(device, req, 256 * 1024))
+    if (!act) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, hooks.itemAct(act))
+  }
   if (req.method === 'POST' && url === '/api/new' && hooks) {
     const start = parseMobileStart(await bodyFrom(device, req, 256 * 1024))
     if (!start) return send(res, 400, { error: 'Not something a phone can start.' })
@@ -1136,7 +1147,7 @@ const PUSH_SUBJECT = 'https://github.com/harady/oyakata'
 
 /** The phone's "Your turn" total, including questions that have no session notification. */
 function badgeCount(snapshot: MobileSnapshot): number {
-  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0) + (snapshot.done?.length ?? 0) + (snapshot.doneRest?.length ?? 0)
+  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0) + (snapshot.done?.length ?? 0) + (snapshot.doneRest?.length ?? 0) + mobileItemsOnlyEnded(snapshot).length + (snapshot.merged?.length ?? 0)
 }
 
 /**

@@ -66,9 +66,23 @@ export function itemsMerged(all: readonly Item[], pullRequestsOf: (sessionId: st
   })
 }
 
+let toldMerged = ''
+/** Tells the main process which items are asked so, when that changed, for the phones to ask too: the pull requests are read here. */
+export function tellMergedFound(merged: readonly ItemMerged[]): void {
+  const found = merged.map(({ item, pullRequests }) => ({ n: item.n, pullRequests: pullRequests.map(({ number, title, url }) => ({ number, title: title ?? '', url })) }))
+  const said = JSON.stringify(found)
+  if (said === toldMerged) return
+  toldMerged = said
+  window.oyakata.itemsMergedFound(found)
+}
+
 /** Marks an item done as the person, asking first while a session it links to is at work. Why it could not be, null once it is, or undefined when the person said no. */
 export const finishItem = (n: number): Promise<string | null | undefined> =>
-  closeItem((anyway) => window.oyakata.finishItem(n, anyway), 'A session linked to this item is at work now, and is not stopped. Mark the item done anyway?')
+  finishWith((anyway) => window.oyakata.finishItem(n, anyway))
+
+/** The same, marked done by `finish` (a phone asks the computer to). */
+export const finishWith = (finish: (anyway?: boolean) => ReturnType<typeof window.oyakata.finishItem>): Promise<string | null | undefined> =>
+  closeItem(finish, 'A session linked to this item is at work now, and is not stopped. Mark the item done anyway?')
 
 /** Cancels an item as the person, asking in the same way. */
 export const cancelItem = (n: number): Promise<string | null | undefined> =>
