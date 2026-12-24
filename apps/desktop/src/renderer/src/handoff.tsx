@@ -5,7 +5,7 @@
 // usage limit stopped offers the same where it says so (LimitHandOff).
 
 import { useEffect, useRef, useState } from 'react'
-import { handoffPrompt, hasChatView, isHere, machineKey, parsePlace, reduceChat, usageForTakingOver, vendorById, VENDORS, type ChatItem, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
+import { agentsFound, handoffPrompt, handOffOffers, handOffTargets, hasChatView, isHere, machineKey, parsePlace, reduceChat, vendorById, type ChatItem, type HandOffOffer, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList } from './agents'
 import { t } from './i18n'
 
@@ -24,11 +24,6 @@ export async function buildHandoff(session: Session): Promise<string | null> {
   // Nothing to pass on (its file gone, its chat no longer running): no brief, and no session opened for one.
   if (!source.items.length) return null
   return handoffPrompt({ from: vendorById(session.vendor).label, items: source.items, transcriptPath: source.path, cwd: session.cwd })
-}
-
-/** The agents a conversation can be handed to: those known well, which read a brief; the others are started from the New session page. */
-export function handOffTargets(vendor: VendorId) {
-  return VENDORS.filter((v) => v.id !== 'shell' && !v.extra && v.id !== vendor)
 }
 
 /** What was found on other machines, by machine and agent: asking there takes a second or two. */
@@ -50,8 +45,7 @@ export function useHandOffTargets(session: Session | null, commandFor: (vendor: 
     let live = true
     const tell = (list: VendorId[]) => live && setFound({ key, vendors: list })
     if (isHere(place)) {
-      const first = (command: string) => command.trim().split(/\s+/)[0] ?? ''
-      void window.oyakata.findAgents(asked.map(([, command]) => command)).then((names) => tell(asked.flatMap(([v, command]) => (names.includes(first(command)) ? [v] : []))), () => {})
+      void window.oyakata.findAgents(asked.map(([, command]) => command)).then((names) => tell(agentsFound(asked, names)), () => {})
     } else {
       const machine = parsePlace(place)?.machine
       if (!machine) return
@@ -93,32 +87,54 @@ export function LimitHandOff(props: { session: Session; commandFor: (vendor: Ven
   }, [])
   if (!targets?.length) return null
   return (
-    <ChipMenu className="limit-hand-off" label={t('Hand off…')} title={t('Hand off to')} disabled={busy} onOpen={readUsage} below minRoomBelow={260}>
+    <HandOffMenu
+      offers={handOffOffers(targets, usage, isHere(session.cwd), Date.now())}
+      goesOn={!!session.limitWait}
+      disabled={busy}
+      onOpen={readUsage}
+      onPick={(v) => {
+        setBusy(true)
+        void props.onHandOff(v).finally(() => live.current && setBusy(false))
+      }}
+    />
+  )
+}
+
+/** The button and its list of agents, on the computer and on a phone. */
+export function HandOffMenu(props: {
+  offers: readonly HandOffOffer[]
+  /** The chat was to go on by itself, which a hand-off ends. */
+  goesOn: boolean
+  disabled: boolean
+  /** The list lies over the page from its foot, as on a phone. */
+  sheet?: boolean
+  onOpen: () => void
+  onPick: (vendor: VendorId) => void
+}) {
+  return (
+    <ChipMenu className="limit-hand-off" label={t('Hand off…')} title={t('Hand off to')} disabled={props.disabled} onOpen={props.onOpen} below minRoomBelow={260}>
       {(close) => (
         <>
+          {/* A tap beside the sheet only closes it. */}
+          {props.sheet && <div className="menu-shade" onClick={() => close()} />}
+          {props.sheet && <p className="menu-title">{t('Hand off to')}</p>}
           <MenuList>
-            {targets.map((v) => {
-              // Usage is read for the sign-ins of this computer; another machine's may be others.
-              const used = isHere(session.cwd) ? usageForTakingOver(usage.find((u) => u.vendor === v && !u.account), Date.now()) : null
-              const full = used !== null && used.usedPercent >= 100
-              return (
-                <MenuItem
-                  key={v}
-                  label={vendorById(v).label}
-                  hint={full ? t('At its limit') : used ? t('{label} · {percent}% used', { label: used.label.split(' · ').map((part) => t(part)).join(' · '), percent: Math.round(used.usedPercent) }) : undefined}
-                  unavailable={full}
-                  onPick={() => {
-                    close()
-                    setBusy(true)
-                    void props.onHandOff(v).finally(() => live.current && setBusy(false))
-                  }}
-                />
-              )
-            })}
+            {props.offers.map(({ vendor, used, full }) => (
+              <MenuItem
+                key={vendor}
+                label={vendorById(vendor).label}
+                hint={full ? t('At its limit') : used ? t('{label} · {percent}% used', { label: used.label.split(' · ').map((part) => t(part)).join(' · '), percent: used.percent }) : undefined}
+                unavailable={full}
+                onPick={() => {
+                  close()
+                  props.onPick(vendor)
+                }}
+              />
+            ))}
           </MenuList>
           <p className="menu-note">
             {t('The conversation so far is passed to a new session in the same folder. It counts toward the usage of the agent you choose.')}
-            {session.limitWait ? ' ' + t('This chat will then not continue automatically.') : ''}
+            {props.goesOn ? ' ' + t('This chat will then not continue automatically.') : ''}
           </p>
         </>
       )}

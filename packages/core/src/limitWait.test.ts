@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { AFTER_RESET_MS, LIMIT_OVERDUE_MS, limitHasRoom, limitWaitNow, parseLimitWait, setLimitWait, type LimitWait } from './limitWait.ts'
-import { createInitialState, markCleared, parseState, savedState, setVendorSessionId, type AppState, type Session, type VendorUsage } from './index.ts'
+import { AFTER_RESET_MS, LIMIT_OVERDUE_MS, limitAfter, limitHasRoom, limitWaitNow, parseLimitWait, parseSessionLimit, setLimitWait, type LimitWait } from './limitWait.ts'
+import { createInitialState, markCleared, mobileLimit, parseState, savedState, setVendorSessionId, type AppState, type Session, type VendorUsage } from './index.ts'
 
 const HOUR = 3600_000
 const stoppedAt = 1_800_000_000_000
@@ -64,4 +64,34 @@ test('the choice is saved with the session, and goes with its conversation', () 
   assert.equal(setVendorSessionId(waiting, 's1', '3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f').sessions[0]!.limitWait, undefined)
   assert.equal(parseLimitWait({ resetsAt: 'soon', stoppedAt }), undefined)
   assert.equal(parseLimitWait(null), undefined)
+})
+
+test('what a chat says of its limit is kept until the limit is lifted or a reply begins', () => {
+  const hit = { kind: 'rate-limit', status: 'rejected', window: 'five_hour', resetsAt: 9_000, windows: [] } as const
+  const at = limitAfter(undefined, hit, 5_000)!
+  assert.deepEqual(at, { stoppedAt: 5_000, window: 'five_hour', resetsAt: 9_000 })
+  const handed = { ...at, handedTo: { id: 's2', vendor: 'codex' as const } }
+  assert.equal(limitAfter(handed, hit, 6_000), handed, 'the same one said again')
+  assert.deepEqual(limitAfter(handed, { ...hit, resetsAt: 20_000 }, 10_000), { stoppedAt: 10_000, window: 'five_hour', resetsAt: 20_000 })
+  assert.equal(limitAfter(at, { ...hit, status: 'allowed' }, 6_000), undefined)
+  assert.equal(limitAfter(at, { kind: 'message-start' } as Parameters<typeof limitAfter>[1], 6_000), undefined)
+})
+
+test('a window’s word of a limit is checked', () => {
+  const whole = { stoppedAt: 5, window: 'seven_day', resetsAt: 9, overdue: true, handedTo: { id: 's2', vendor: 'codex' } }
+  assert.deepEqual(parseSessionLimit(whole), whole)
+  assert.deepEqual(parseSessionLimit({ stoppedAt: 5, window: 'A b', resetsAt: 'soon', handedTo: { id: 3 } }), { stoppedAt: 5 })
+  assert.equal(parseSessionLimit({ resetsAt: 9 }), undefined)
+  assert.equal(parseSessionLimit(null), undefined)
+})
+
+test('a phone is told of the limit seen, else of the one saved, and of who took over only while that one is there', () => {
+  const session: Session = { id: 's1', vendor: 'claude', cwd: '/tmp/a', title: 'A', createdAt: 1, chatOnly: true, vendorSessionId: '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d' }
+  const none = () => false
+  assert.equal(mobileLimit(session, undefined, none), undefined)
+  assert.deepEqual(mobileLimit({ ...session, limitWait: wait }, undefined, none), { ...(wait.window ? { window: wait.window } : {}), resetsAt: wait.resetsAt, goesOn: true, canHandOff: true })
+  const seen = { stoppedAt: 5, handedTo: { id: 's2', vendor: 'codex' as const } }
+  assert.deepEqual(mobileLimit(session, seen, none), { canHandOff: true })
+  assert.deepEqual(mobileLimit(session, seen, (id) => id === 's2'), { canHandOff: true, handedTo: seen.handedTo })
+  assert.deepEqual(mobileLimit({ ...session, vendorSessionId: undefined }, seen, none), {}, 'with no conversation yet there is nothing to hand off')
 })

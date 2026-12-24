@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about the phone's page, its pairing and the ways to reach it.
 
-import type { MailNotNow, MobileAct, SessionCommandAct, SessionMailAct } from '@oyakata/core'
+import type { MailNotNow, MobileAct, SessionCommandAct, SessionLimit, SessionMailAct } from '@oyakata/core'
 
 /** The phone's page: open or not, and on which port of this computer (see main/mobile.ts). */
 export interface MobileStatus {
@@ -70,6 +70,8 @@ export interface PhoneApi {
   phoneActDone(n: number, ok: boolean | 'unsure', why?: MailNotNow): void
   /** The message a phone started a session with did not go: its agent ended, or was not ready in time. */
   phoneMessageNotSent(sessionId: string): void
+  /** The usage limit a chat is at as this window has it, for the phones; null once it has none. */
+  limitSaid(sessionId: string, limit: SessionLimit | null): void
   /** Called when a phone has asked this window for something (see phoneActs). */
   onPhoneActsWaiting(listener: () => void): () => void
   mobileStatus(): Promise<MobileStatus>
