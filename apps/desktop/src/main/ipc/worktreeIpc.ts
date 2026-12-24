@@ -13,6 +13,7 @@ import { repositoryToAgree } from '../farRepositories'
 import { checkFarArchived, cleanFarArchived, createFarWorktree, farRepositoryRoot, farStartingPoints, farWorktreeHasChanges, farWorktreeLinks, farWorktreeOf, farWorktreeState, listFarWorktrees, madeFarWorktree, makeFarWorktreeAgain, removeFarWorktree } from '../farWorktrees'
 import { programOnPath } from '../hiddenRun'
 import { takeLoginShellEnv } from '../loginShellEnv'
+import { gitOnlyOffersTools } from '../macGit'
 import { allowRepoSetup, readRepoSetup } from '../repoSetup'
 import { reachForFolder } from '../machineReady'
 import { realPlaces, tellPlaces } from '../realPlaces'
@@ -28,7 +29,7 @@ import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequ
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Only a definite miss can explain an empty result. No extra Git process.
   ipcMain.handle('git:missing', async () => (await takeLoginShellEnv()) &&
-    programOnPath('git', process.platform, process.env.PATH, '.EXE;.COM') === false)
+    (gitOnlyOffersTools() || programOnPath('git', process.platform, process.env.PATH, '.EXE;.COM') === false))
   /** Reads something of the worktrees of a folder's repository: on this computer, or on the machine the folder is on. */
   const read = <T>(here: (folder: string) => Promise<T>, there: (folder: string) => Promise<T>) => (e: IpcMainInvokeEvent, folder: unknown): Promise<T> | null => {
     if (!isFar(folder)) return isFullPath(folder) ? here(folder) : null

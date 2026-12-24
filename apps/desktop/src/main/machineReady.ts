@@ -13,6 +13,7 @@ import { setStartFarWorker, chatMachineReached } from './chatWatch'
 import { startFarChat } from './farChat'
 import { farFoldersReached, setStartFarFolder, startFarFolder } from './farFolder'
 import { machineName } from './farConversations'
+import { setStartFarUsage, startFarUsage } from './usageElsewhere'
 import { FarError, farId, prepareFar, type FarProgress, type FarReady, type StartFar } from './farParts'
 import { farEnv, farProgram, farProgramProblem, keepFarFilesOf, putFarFiles, tidyFar, type FarSaid } from './farSession'
 import type { FarFile } from '../shared/farJobs'
@@ -112,6 +113,12 @@ setStartFarWorker((machine) => {
 setStartFarFolder((machine) => {
   const r = reached.get(machineName(machine))
   return r?.env && askedAtThis(r) ? startFarFolder(r.start, r.far, r.env) : null
+})
+
+// And what counts what its conversations used, while the usage breakdown is open. Not on a Windows yet.
+setStartFarUsage((machine) => {
+  const r = reached.get(machineName(machine))
+  return r?.env && askedAtThis(r) && r.far.system !== 'win32' ? startFarUsage(r.start, r.far, r.env) : null
 })
 
 /** What waited for `machine` to be reached goes on: its chats, and the panels that show folders there. */

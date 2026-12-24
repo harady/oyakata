@@ -200,19 +200,18 @@ try {
   await new Promise((r) => setTimeout(r, 3000))
   check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))
 
-  // The usage breakdown counts the records on this computer: what was used there is not in it, as its
-  // note says. Asked for as its dialog does: the usage bar has nothing to open it from here.
+  // The usage breakdown counts what was used there, too. Asked for as its dialog does: the usage bar has nothing to open it from here.
   const counted = await page.evaluate(async () => {
     window.oyakata.openUsageBreakdown()
     let answer = null
-    for (let i = 0; i < 60 && (!answer || answer.progress.reading); i++) {
+    for (let i = 0; i < 60 && (!answer || answer.progress.reading || !answer.machines.some((m) => m.countedAt)); i++) {
       await new Promise((r) => setTimeout(r, 500))
       answer = await window.oyakata.usageBreakdown(Date.now() - 24 * 3_600_000)
     }
     window.oyakata.closeUsageBreakdown()
     return answer
   })
-  check('what it used there is not in the usage breakdown', counted?.progress.reading === false && !counted.conversations.some((c) => c.sessionId === 's_chat' || 'claude-stand-in' in c.models), JSON.stringify(counted))
+  check('what it used there is in the usage breakdown', counted?.conversations.find((c) => c.sessionId === 's_chat')?.models['claude-stand-in']?.output > 0, JSON.stringify(counted))
 
   const readThere = (name) => {
     try {

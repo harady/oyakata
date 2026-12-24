@@ -8,7 +8,8 @@ Your phone does not connect to a server of ours. Oyakata keeps running on your c
 
 - Oyakata running on the computer. It is the computer that does the work; the phone only shows it.
 - Tailscale on the computer and on the phone (Google Play or the App Store), both signed in with the same account.
-- **HTTPS Certificates** turned on, once, in Tailscale's admin console (under **DNS**). The phone's browser needs HTTPS to open the page. This makes the computer's name appear in public certificate logs, as [Privacy](privacy.md#the-phone-page) says.
+- A look at the computer's name in Tailscale first. If it holds your real name or anything else private, change it under **Machines** in Tailscale's admin console before the next step, which puts it into public certificate logs for good. Only the name is published: nobody gets access to the computer by it.
+- **HTTPS Certificates** turned on, once, in the same admin console (under **DNS**). The phone's browser needs HTTPS to open the page. See [Privacy](privacy.md#the-phone-page).
 
 ## Connect
 

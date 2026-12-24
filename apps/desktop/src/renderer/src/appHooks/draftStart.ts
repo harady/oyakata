@@ -8,7 +8,7 @@ import { t } from '../i18n'
 import { worktreeProblem } from '../ownWords'
 import { makeWorktree, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
-import { newSessionItem, newSessionPullRequest } from '../newSessionKept'
+import { newSessionItem, newSessionLink, newSessionPullRequest } from '../newSessionKept'
 import { noteEmptySubmodules, noteOlderBase, noteUnlinkedItem } from '../worktreeSetupBar'
 
 /**
@@ -122,8 +122,10 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
     }
     // For a pull request the page chose the worktree, not the person: the next session is offered what the folder had.
     const keptWorktree = (s: AppState) => (newSessionPullRequest(session.id) ? s : rememberWorktree(s, session.cwd, useWorktree))
+    // A link's page asks more than the person chose to be asked: that is not what their next one is to do.
+    const keptStart = (s: AppState) => (newSessionLink(session.id) ? s : rememberStart(s, session.vendor, session.cwd, { ...pinned, permission: chosenPermission }))
     // What was picked here is what the next new session offers: the model, effort and permission mode for the agent (a folder's own remembered mode comes first), its account, and the worktree for the folder.
-    update((s) => rememberAccount(keptWorktree(rememberStart(startDraft(s, session.id, { message, view, worktree }), session.vendor, session.cwd, { ...pinned, permission: chosenPermission })), session.vendor, session.account))
+    update((s) => rememberAccount(keptWorktree(keptStart(startDraft(s, session.id, { message, view, worktree }))), session.vendor, session.account))
     if (session.launch?.model) window.oyakata.rememberModel(session.vendor, session.launch.model)
     // Before the pane draws the session, so one that waits for it does not start first.
     if (useWorktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, session.cwd)

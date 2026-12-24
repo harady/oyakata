@@ -75,7 +75,6 @@
 .wc-pr-title { margin: 0 0 0 70px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wc-hint.wc-error { color: var(--warn); }
 .menu-item:disabled, .menu-item[aria-disabled='true'] { opacity: .45; cursor: default; background: transparent; }
-.session .status { flex: 0 0 auto; }
 
 /* Tabs in a pane */
 .pane-head.tabbed { padding: 0 8px 0 0; align-items: stretch; }
