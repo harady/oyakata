@@ -2,7 +2,7 @@
 // sessions, its folder and agent chosen. Nothing of the conversations is copied, nor what was open
 // beside them (files, web pages), which was about the job they were for.
 
-import { lastAccount } from './accounts.ts'
+import { lastAccount, sameAccountFolder, vendorAccounts, type VendorAccount } from './accounts.ts'
 import { newId } from './ids.ts'
 import { NEW_SESSION_TITLE, nextWorkbenchColor, setActiveWorkbench, type AppState, type Session, type Workbench } from './index.ts'
 import { cleanLaunchOptions } from './launch.ts'
@@ -17,11 +17,17 @@ export function shapedSessions(state: AppState, id: string, skip: ReadonlySet<st
   return panesOf(w.layout).flatMap(tabsOf).flatMap((tab) => (skip.has(tab) ? [] : state.sessions.filter((s) => s.id === tab)))
 }
 
+/** The account a session ran with; the last one chosen, as for any new session, once it is off the settings. */
+function accountLike(state: AppState, s: Session): VendorAccount | undefined {
+  if (!s.account) return undefined
+  return vendorAccounts(state.settings, s.vendor).find((a) => sameAccountFolder(a.folder, s.account?.folder)) ?? lastAccount(state.settings, s.vendor)
+}
+
 /** The page a session like this one is started from: in its project, in a worktree of its own when it had one. */
 function pageLike(state: AppState, s: Session, now: number): Session {
   const cwd = folderToTrust(s)
   const launch = s.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(newSessionDefaults(state.settings, s.vendor, cwd)))
-  const account = lastAccount(state.settings, s.vendor)
+  const account = accountLike(state, s)
   const useWorktree = s.draft ? s.useWorktree : (!!s.worktree && !s.worktree.existing) || worktreeRemembered(state.settings, cwd)
   return {
     id: newId('s'), vendor: s.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: now, draft: true,

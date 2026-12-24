@@ -56,6 +56,24 @@ test('the new one has the panes, folders and agents of the other, and none of it
   assert.equal(new Set(ids).size, ids.length)
 })
 
+test('each page keeps the account of its session, not the one chosen last', () => {
+  const work = { name: 'Work', folder: '/accounts/work' }
+  const home = { name: 'Home', folder: '/accounts/home' }
+  const gone = { name: 'Gone', folder: '/accounts/gone' }
+  const base = start()
+  const state: AppState = {
+    ...base,
+    settings: { ...base.settings, accounts: { claude: [work, home] }, lastAccounts: { claude: home.folder } },
+    sessions: base.sessions.map((s) => (s.id === 'app' ? { ...s, account: work } : s.id === 'bot' ? { ...s, account: gone } : s)),
+  }
+  const pages = addWorkbenchLike(state, 'wb_sale', 'Workbench 3').sessions.slice(state.sessions.length)
+  const accounts = new Map(pages.map((s) => [s.cwd, s.account?.name]))
+  assert.equal(accounts.get('/work/app'), 'Work')
+  // One on the usual account stays on it; an account taken off the settings gives way to the last one chosen.
+  assert.equal(accounts.get('/work/site/docs'), undefined)
+  assert.equal(accounts.get('/work/bot'), 'Home')
+})
+
 test('one with no session of its own has no shape to make anew', () => {
   const state = start()
   assert.equal(addWorkbenchLike(state, 'wb_main', 'New'), state)
