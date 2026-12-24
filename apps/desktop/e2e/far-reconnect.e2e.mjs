@@ -239,13 +239,16 @@ try {
     }
     if (n === 4) process.kill(endsPid, 'SIGKILL')
     if (away) rmSync(down)
-    check(`cut ${n}: they come back by themselves`, await until(async () => (await reconnecting()) === 0 && (await box.isEnabled()) && !(await restarts(chat)) && !(await restarts(shell)), 40_000), await said())
+    const back = async () => (await reconnecting()) === 0 && (await box.isEnabled()) && !(await restarts(chat)) && !(await restarts(shell))
+    // Cut again and again within a minute, the waits grow (see machineReconnect.ts): Restart then tries at once.
+    if (n > 3 && !(await until(back, 4_000))) await shell.getByRole('button', { name: 'Restart', exact: true }).click().catch(() => {})
+    check(`cut ${n}: they come back${n > 3 ? '' : ' by themselves'}`, await until(back), await said())
     check(`cut ${n}: the answer shows`, await until(async () => (await chat.innerText()).includes(`Answer to hello ${n}.`)), await said())
     check(`cut ${n}: the message arrived once`, received(`hello ${n}`) === 1, read(join(folder('chat'), 'received.log')))
     check(`cut ${n}: the same agent runs`, starts() === 1, read(join(folder('chat'), 'started.log')))
     check(`cut ${n}: and the same shell`, (await pidOf(shell, `again${n}`)) === shellPid, await said())
     if (n < 4) check(`cut ${n}: and the other`, (await pidOf(ends, `other${n}`)) === endsPid, await said())
-    if (n === 4) check('one that ended meanwhile is not started, and offers Restart', (await until(async () => (await restarts(ends)) === 1)) && (await screen(ends)).replace(/\s+/g, ' ').includes('Restart connects again.'), await said())
+    if (n === 4) check('one that ended meanwhile is not started, and offers Restart', (await until(async () => (await restarts(ends)) === 1)) && (await screen(ends)).replace(/\s+/g, '').includes('Restartconnectsagain.'), await said())
   }
   check('nothing was started in place of the one that ended', (await restarts(ends)) === 1 && !alive(endsPid), await said())
   check('the connections did not add up', await until(() => connections('connect').length === atFirst), `${atFirst} at first, now ${connections('connect').length}`)
