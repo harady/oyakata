@@ -6,7 +6,7 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, apartTryAfterMs, isHere, isOnMachine, lastLine, machineKey, decideDue, nextDue, parseTask, parsePlace, pastCatchUp, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, apartTryAfterMs, isHere, isOnMachine, lastLine, machineKey, decideDue, nextDue, parseTask, parsePlace, pastCatchUp, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type PullRequestSignal, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
 import { botFolderNow } from './botFolders'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
@@ -696,6 +696,11 @@ function goingOn(task: ScheduledTask): boolean {
 /** Whether a task exists (a pull request is watched for it only while it does). */
 export function scheduledTaskExists(id: string): boolean {
   return saved.tasks.some((t) => t.id === id)
+}
+
+/** The tasks in folders here that wait for a pull request, paused ones too: their watch goes on for when they are resumed. */
+export function tasksWaitingForPullRequest(): { id: string; cwd: string; number: number; signals?: PullRequestSignal[] }[] {
+  return saved.tasks.flatMap((t) => (t.pullRequest && isHere(t.cwd) ? [{ id: t.id, cwd: t.cwd, ...t.pullRequest }] : []))
 }
 
 /**

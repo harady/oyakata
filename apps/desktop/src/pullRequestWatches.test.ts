@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PullRequestWatches, headOfOurs, parseWatch, sessionOfWatcher, sessionWatcher, taskOfWatcher, taskWatcher, WATCH_LOOK_MS, WATCHES_PER_BOT, type WatchRead } from './main/pullRequestWatches.ts'
@@ -365,4 +365,65 @@ test('auto-fix for a session asks about a conflict once for a head, also after a
   await second.watches.look()
   assert.deepEqual(second.said, ['s_1:conflict'])
   second.watches.stop()
+})
+
+const waitingTask = { id: 't1', cwd: '/r/sub', number: 7, signals: ['checks' as const] }
+
+test('a task whose watch was lost is watched again, from its pull request as it is now', async () => {
+  const { watches, woken, state, file, tick } = setup()
+  await watches.watchTasksAgain(() => [waitingTask, { id: 't2', cwd: '/none', number: 8 }], async (folder) => (folder === '/r/sub' ? '/r' : null))
+  assert.deepEqual(watches.all().map((w) => [w.by, w.root, w.number, w.signals]), [['task:t1', '/r', 7, ['checks']]])
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).watches.length, 1)
+  // Failing already: not news.
+  state.next = new Map([[7, read({ checks: fail('1') })]])
+  await watches.look()
+  assert.equal(woken.length, 0)
+  tick()
+  state.next = new Map([[7, read({ checks: fail('2') })]])
+  await watches.look()
+  assert.deepEqual(woken.map((w) => w.by), ['task:t1'])
+  // Watched already: left as it is.
+  const [kept] = watches.all()
+  await watches.watchTasksAgain(() => [waitingTask], async () => '/r')
+  assert.deepEqual([watches.all().length, watches.all()[0]], [1, kept])
+  watches.stop()
+})
+
+test('a task changed or removed while its repository is looked for is not watched again', async () => {
+  for (const later of [[], [{ ...waitingTask, number: 9 }], [{ ...waitingTask, cwd: '/other' }]]) {
+    const { watches } = setup()
+    let tasks = [waitingTask]
+    await watches.watchTasksAgain(() => tasks, async () => { tasks = later; return '/r' })
+    assert.equal(watches.all().length, 0)
+    watches.stop()
+  }
+})
+
+test('one watched again whose pull request is over or cannot be read starts nothing', async () => {
+  const over = setup()
+  await over.watches.watchTasksAgain(() => [waitingTask], async () => '/r')
+  over.state.next = new Map([[7, read({ state: 'merged' })]])
+  await over.watches.look()
+  assert.deepEqual([over.watches.all().length, over.woken.length], [0, 0])
+  const unread = setup()
+  await unread.watches.watchTasksAgain(() => [waitingTask], async () => '/r')
+  for (let i = 0; i < 8; i++) await unread.watches.look()
+  assert.deepEqual([unread.watches.all().length, unread.woken.length], [0, 0])
+})
+
+test('the watches of tasks an earlier version kept begin anew; those of bots go on; reading writes nothing', async () => {
+  for (const version of [1, 2]) {
+    const { watches, woken, state, file } = setup()
+    const memory = { started: true, head: 'h0' }
+    const held = [{ kind: 'checks', names: ['old'], links: [] }]
+    const text = JSON.stringify({ version, watches: ['task:t1', 'bot_b1'].map((by, i) => ({ id: `w${i}`, root: '/r', number: 7, by, signals: ['checks'], until: i ? 9_000_000 : 1, createdAt: 1, memory, held })) })
+    writeFileSync(file, text)
+    watches.restore(file, () => true)
+    assert.equal(readFileSync(file, 'utf8'), text)
+    state.next = new Map([[7, read({ checks: fail('1') })]])
+    await watches.look()
+    assert.deepEqual([...new Set(woken.map((w) => w.by))], version === 1 ? ['bot_b1'] : ['task:t1', 'bot_b1'])
+    assert.equal(watches.all().some((w) => w.by === 'task:t1'), version === 1)
+    watches.stop()
+  }
 })

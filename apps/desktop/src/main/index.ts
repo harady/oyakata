@@ -62,7 +62,7 @@ import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { chatNow } from './scheduledChats'
 import { setupScheduleHere } from './scheduleHere'
-import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, wakeTaskForPullRequest } from './scheduledTasks'
+import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
@@ -799,7 +799,7 @@ app.whenReady().then(async () => {
   // After the tasks: the watch of a task not loaded yet would be dropped.
   startPullRequestWatches(join(app.getPath('userData'), 'pull-request-watches.json'), (id) => listBots().some((b) => b.id === id),
     (botId, text) => tellBot(botId, { kind: 'pull-request', fromTitle: 'Pull request', text }),
-    { exists: scheduledTaskExists, wake: wakeTaskForPullRequest, ended: endPullRequestWait },
+    { exists: scheduledTaskExists, waiting: tasksWaitingForPullRequest, wake: wakeTaskForPullRequest, ended: endPullRequestWait },
     {
       alive: (id) => { const state = appState() as AppState | null; return state ? state.sessions.some((s) => s.id === id && !s.archived && !s.draft) : undefined },
       waits: agentWaits,
