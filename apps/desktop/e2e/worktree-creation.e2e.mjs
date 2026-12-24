@@ -29,7 +29,9 @@ writeFileSync(standIn, `import { appendFileSync } from 'node:fs'\nappendFileSync
 const agentFile = join(userData, 'agent.txt')
 const agent = join(userData, 'agent.mjs')
 writeFileSync(agent, `import { appendFileSync } from 'node:fs'
-if (process.argv.includes('--version')) { console.log('2.1.333 (Claude Code)'); process.exit(0) }
+if (process.argv.includes('--version')) console.log('2.1.333 (Claude Code)')
+// Only a session is given settings: the app also asks the command about itself.
+if (!process.argv.includes('--settings')) process.exit(0)
 const note = (what) => appendFileSync(${JSON.stringify(agentFile)}, JSON.stringify(what) + '\\n')
 const chat = process.argv.includes('stream-json')
 note({ folder: process.cwd(), chat })
@@ -84,6 +86,8 @@ try {
   assert.equal(await command.inputValue(), 'echo retry-ready')
   assert.match(await page.getByRole('alert').innerText(), /try-once-more is taken/i)
   console.log('PASS A failed worktree is reachable from the sidebar with its original input')
+  assert.deepEqual(readFileSync(startsFile, 'utf8').split('\n').filter(Boolean).map((folder) => resolve(folder)), [resolve(repo)])
+  console.log('PASS Nothing was started for it in the project folder: only the shell that was there runs')
   const shot = async (name) => {
     const image = await app.evaluate(async ({ BrowserWindow }) => {
       const contents = BrowserWindow.getAllWindows()[0].webContents
