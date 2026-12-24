@@ -73,6 +73,7 @@ const WORDS = {
 
 export function reportLines(rounds, versions) {
   const { same, sincePrevious, sinceFixed, verdict } = judge(rounds)
+  const [previous, candidate, fixed] = [versions.previous, versions.candidate, versions.fixed].map((ref) => ref.replace(/^([0-9a-f]{7})[0-9a-f]{33}$/, '$1'))
   const signed = (value) => `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
   const row = (label, { change, low, high }) => `| ${label} | ${signed(change)} | ${signed(low)} to ${signed(high)} |`
   return [
@@ -82,9 +83,9 @@ export function reportLines(rounds, versions) {
     '',
     '| Compared | Change | 95% range |',
     '| --- | ---: | ---: |',
-    row(`${versions.previous} with itself`, same),
-    row(`${versions.previous} to ${versions.candidate}`, sincePrevious),
-    row(`${versions.fixed} to ${versions.candidate}`, sinceFixed),
+    row(`${previous} with itself`, same),
+    row(`${previous} to ${candidate}`, sincePrevious),
+    row(`${fixed} to ${candidate}`, sinceFixed),
     '',
     `${rounds.length} rounds of ${SECONDS} seconds for each version.`,
   ]
