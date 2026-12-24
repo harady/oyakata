@@ -3,7 +3,7 @@
 // Electron's, so that it can run wherever the folder is (see files.ts for the app's own use of it).
 // Only the folders of the app's own sessions are looked at, never through a link that leads out.
 
-import { opendir, readdir, readFile, realpath, stat } from 'node:fs/promises'
+import { open, opendir, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { insidePath, isNetworkPath, mayHoldSecrets, sortEntries, type FolderEntry, type FolderListing, type ImageFile, type OutsideText, type TextFile } from '@oyakata/core'
@@ -13,6 +13,7 @@ import { LeadsElsewhere, realInside, realPlace } from './drivePath'
 import { isLocalPath, sessionPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
 import type { FolderTextSearch } from '../shared/api'
+import { FILE_PIECE_BYTES, type FilePiece, type FilePieceProblem } from '../shared/farFolderJobs'
 
 /** Most rows one folder shows; a bigger one says there are more. */
 const ENTRIES_MAX = 5000
@@ -86,6 +87,34 @@ async function whyNotInSession(path: unknown): Promise<'outside' | 'unreadable'>
     return staysInsideFolder(relative(root, real)) ? 'unreadable' : 'outside'
   } catch (error) {
     return error instanceof LeadsElsewhere ? 'outside' : 'unreadable'
+  }
+}
+
+/** A piece of a file of a session's folder, whatever is in it, from `at`: for its download (see farDownload.ts). `word`: the file it is to be, as the first piece said. */
+export async function filePiece(path: unknown, at: unknown, word: unknown): Promise<FilePiece | { error: FilePieceProblem }> {
+  if (!Number.isSafeInteger(at) || (at as number) < 0) return { error: 'unreadable' }
+  const real = await fileInSession(path)
+  if (!real) return { error: await whyNotInSession(path) }
+  const file = await open(real, 'r').catch(() => null)
+  if (!file) return { error: 'unreadable' }
+  try {
+    const now = await file.stat({ bigint: true })
+    if (!now.isFile()) return { error: 'unreadable' }
+    const itsWord = `${now.dev}:${now.ino}`
+    const size = Number(now.size)
+    if (typeof word === 'string' && (word !== itsWord || size <= (at as number))) return { error: 'changed' }
+    const buffer = Buffer.alloc(Math.min(FILE_PIECE_BYTES, Math.max(0, size - (at as number))))
+    let read = 0
+    while (read < buffer.length) {
+      const { bytesRead } = await file.read(buffer, read, buffer.length - read, (at as number) + read)
+      if (!bytesRead) return { error: 'changed' }
+      read += bytesRead
+    }
+    return { word: itsWord, size, data: buffer.toString('base64') }
+  } catch {
+    return { error: 'unreadable' }
+  } finally {
+    await file.close()
   }
 }
 

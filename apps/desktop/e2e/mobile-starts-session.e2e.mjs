@@ -199,6 +199,13 @@ try {
   check('and one sent while it starts comes after', await until(async () => (await chat.innerText()).includes('Echo: third words'), 20_000))
   const order = await chat.innerText()
   check('not before', order.indexOf('Echo: second words') < order.indexOf('Echo: third words'), order.replace(/\s+/g, ' ').slice(-200))
+
+  // Stopped on the computer, in the Resource manager.
+  await page.evaluate(() => window.oyakata.endProcess('s_build'))
+  check('stopped on the computer, the chat says a message starts it', await until(async () => (await phone.locator('.composer-note').innerText()).includes('Your message starts it again'), 20_000), (await phone.locator('.phone-chat').innerText()).replace(/\s+/g, ' '))
+  await box.fill('fourth words')
+  await box.press('Enter')
+  check('and a message does, in the same conversation', await until(async () => (await chat.innerText()).includes('Echo: fourth words'), 40_000) && (await chat.innerText()).includes('Said earlier'), (await chat.innerText()).replace(/\s+/g, ' ').slice(-200))
   await phone.goBack()
 
   // A session started on the phone: its first message is there while the agent starts.

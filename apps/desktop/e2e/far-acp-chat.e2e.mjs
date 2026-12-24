@@ -283,6 +283,18 @@ try {
   await captureWindow(app, join(shotsDir, 'far-acp-chat-side.png')).catch(() => {})
   await side.getByRole('button', { name: 'Close side chat' }).click()
   await box.fill('')
+  // Text selected in a reply is asked about in the same way, by a copy there.
+  await page.locator('.chat-list .md[data-quotable] p').last().click({ clickCount: 3 })
+  const aside = page.locator('.quote-selection', { hasText: 'Ask in side chat' })
+  check('selecting text in a reply offers Ask in side chat', await until(async () => (await aside.count()) === 1), await shown())
+  await aside.click()
+  const asked = side.locator('textarea')
+  check('which opens the side chat with the text quoted', await until(async () => (await asked.inputValue().catch(() => '')).startsWith('> ')), await shown())
+  await asked.press('Control+End')
+  await asked.pressSequentially('and this part?')
+  await asked.press('Enter')
+  check('and it is answered there too', await until(async () => (await side.innerText()).toLowerCase().includes(answer('and this part?').replace('got it:', 'beside it:')), 60_000), await shown())
+  await side.getByRole('button', { name: 'Close side chat' }).click()
 
   const all = read('sent.log')
   // As WSL names it: /mnt/c/...

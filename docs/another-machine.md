@@ -113,6 +113,8 @@ Edit a text file as you would one here: it is saved on that machine, by itself o
 
 Right-click the list to make, rename or delete a file or folder, as here. What you delete there is gone for good: it does not go to a trash, and Oyakata says so before it asks. Files cannot be dropped into the list there, nor images into a Markdown file. PDF, sound and video files, and previews of web pages, are not shown.
 
+To have a file on this computer, right-click it and choose **Download…**, or use the button its tab shows when it cannot be opened, and pick where it goes. How it goes on shows below the list, up to three files at once from one machine. It gets its name only once it is whole: if you cancel it, the connection is lost or you quit Oyakata, nothing of it is left. Files are downloaded one by one, not a folder as a whole.
+
 ## See what changed there
 
 The **Changes** panel shows what changed in a session's folder there, as it does for one here: the files, their diffs and images, and the comparison with a branch or a commit. A note on a line goes to the agent there. The changes are read on that machine, with the git installed there, and only while it is connected.
@@ -172,7 +174,6 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 - The changes, the files and the pull request of a session there are not shown on a phone, nor in the tab of [another computer](phone.md#open-it-on-another-computer). A line above the chat says so; see them on the computer Oyakata runs on.
 - The Changes panel does not open a file there, so **Compare and resolve** is not offered for a merge conflict. **Ask agent to resolve conflicts** is there. To open a file, use the **Files** panel.
 - **Inline Git blame** in the editor.
-- **Ask in side chat** beside selected text is not shown in a chat there. `/btw` works.
 - A chat waiting for a usage limit goes on at the reset time. When the limit is lifted sooner, only chats on this computer go on early.
 - Files dragged from this computer cannot be dropped into the Files panel there.
 - On a Windows machine where you are not an administrator, sessions left running there by Oyakata 0.2.7 or earlier keep that version's way of ending: an agent can run on after you stop or remove its session. Once Oyakata connects while no session runs there, or that machine restarts, this no longer applies.

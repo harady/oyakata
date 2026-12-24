@@ -19,6 +19,7 @@ import { processHasChild, runningBeyondHooks } from './quitBusy'
 import { stopKeepAwake } from './keepAwake'
 import { type AppWindow, closesToTray, hiddenWindow, openWindows, ptys, say, statuses } from './mainContext'
 import { stopMobile } from './mobile'
+import { stopFarDownloads } from './farDownload'
 import { holdQuit, quitHeld } from './quitHold'
 import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
@@ -300,6 +301,9 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // Begun while something else was waited for: the app was agreed to quit, and its windows are still there.
     const saves = quitState.sessionEnds ? null : savingFiles()
     if (saves) return waitFor(saves)
+    // Nothing half downloaded is left behind.
+    const downloads = quitState.sessionEnds ? null : stopFarDownloads()
+    if (downloads) return waitFor(downloads)
     // Before the sessions stop, or are left to the host: what is held for them waits for the next start.
     keepMailForNextStart()
     // No bot is woken as the app goes: what is kept for them waits for the next start.
@@ -425,8 +429,8 @@ function tellSessionsRunOn(): void {
   if (existsSync(told)) return
   const title = 'Oyakata'
   const body = say(
-    'The sessions keep running after the window closes. To stop them, open Oyakata, then ⋯ → File → Quit completely.',
-    'ウィンドウを閉じても、セッションは動き続けます。止めるときは Oyakata を開き、⋯ → ファイル → 完全に終了',
+    'The sessions keep running after the window closes. To stop them, open Oyakata, then ☰ → File → Quit completely.',
+    'ウィンドウを閉じても、セッションは動き続けます。止めるときは Oyakata を開き、☰ → ファイル → 完全に終了',
   )
   // A check is shown nothing: it sees the note that it was said.
   if (!hiddenWindow && Notification.isSupported()) new Notification({ title, body }).show()

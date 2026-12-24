@@ -413,7 +413,7 @@ export function App() {
   }, anyFirstMessageWaiting())), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
-  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean; fileActions?: readonly { label: string; run: () => void }[] } | null>(null)
+  const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean; fileActions?: readonly { label: string; run: () => void }[]; isFolder?: boolean } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
   // A preview belongs to the conversation that launched the shell, in this window only.
   const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
@@ -2295,7 +2295,10 @@ export function App() {
         onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
       {workLocationSession && <WorkLocationDialog session={workLocationSession} projects={projectsToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)}
         there={machinesToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)} sentTo={state.settings?.conversationMachines ?? []} onSent={(machine) => update((s) => noteConversationSent(s, machine))}
-        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd, goesOn) => {
+        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onMade={({ tree, emptySubmodules }) => {
+          noteEmptySubmodules(workLocationSession.id, emptySubmodules)
+          setUpWorktree(stateRef, update, workLocationSession.id, tree, workLocationSession.cwd)
+        }} onRestart={async (cwd, goesOn) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
         if (now && !now.archived) await terminals.continueInChat({ ...now, cwd, ...goesOn })
       }} />}

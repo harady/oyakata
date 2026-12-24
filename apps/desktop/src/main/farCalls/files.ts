@@ -8,7 +8,7 @@ import { isProtectedFile, type SavedFile } from '@oyakata/core'
 import { folderOk, sessionFolderHolding } from '../changes'
 import { replaceFile } from '../fileInPlace.ts'
 import { createFolderEntry, deleteFolderEntry, renameFolderEntry } from '../folderEntry'
-import { documentImage, fileInSession, folderEntries, folderStatus, namedFile, readTextFile, searchFolderText, sessionImage } from '../readFiles'
+import { documentImage, fileInSession, filePiece, folderEntries, folderStatus, namedFile, readTextFile, searchFolderText, sessionImage } from '../readFiles'
 import { noteShown, unwatchShown, watchShown } from '../shownFolders'
 import { writeTextFile } from '../writeFiles'
 
@@ -25,6 +25,7 @@ export const fileCalls = {
     if (folder) noteShown(folder, relative(folder, dirname(path as string)).split(sep).join('/'))
     return read
   },
+  'files:piece': (_tell: () => void, path: unknown, at: unknown, word: unknown) => filePiece(path, at, word),
   /** Never without the text it is to have now: a save that comes late would write over a newer one. */
   'files:write': async (_tell: () => void, path: unknown, text: unknown, expected: unknown, anew: unknown): Promise<SavedFile> => {
     if (typeof path !== 'string' || (typeof expected !== 'string' && anew !== true)) return { error: 'failed' }

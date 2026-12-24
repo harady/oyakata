@@ -6,6 +6,7 @@
 import type { WebContents } from 'electron'
 import { isHere, parsePlace, placeText, type FolderApart, type FolderListing, type ImageFile, type Machine, type SavedFile, type TextFile } from '@oyakata/core'
 import type { CreateFolderEntryReply, FolderTextSearch, RenameFolderEntryReply } from '../shared/api'
+import type { FilePiece, FilePieceProblem } from '../shared/farFolderJobs'
 import type { fileCalls } from './farCalls/files'
 import { machineName } from './farConversations'
 import { askFar } from './farFolder'
@@ -94,6 +95,12 @@ export async function farSearch(folder: unknown, sub: unknown, query: unknown): 
   const found = orNull<FolderTextSearch>(await ask(folder, 'files:find-text', (path) => [path, sub, query]))
   const machine = found && parsePlace(folder as string)!.machine
   return found && { ...found, matches: found.matches.map((m) => ({ ...m, path: placeText(machine, m.path) })) }
+}
+
+/** A piece of a file there, for its download. */
+export async function farPiece(place: string, at: number, word: string | null): Promise<FilePiece | { error: FilePieceProblem | 'apart' }> {
+  const piece = await ask(place, 'files:piece', (path) => [path, at, word])
+  return piece === APART ? { error: 'apart' } : ((piece as FilePiece | { error: FilePieceProblem } | null) ?? { error: 'unreadable' })
 }
 
 export const farDocumentImage = async (document: unknown, ref: unknown): Promise<string | null> => orNull(await ask(document, 'files:document-image', (path) => [path, ref]))

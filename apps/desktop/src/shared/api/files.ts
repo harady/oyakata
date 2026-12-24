@@ -1,6 +1,7 @@
 // The part of the bridge (see ../api.ts) that is about files and folders, and their previews.
 
 import type { CopiedIn, FolderApart, FolderListing, ImageFile, OutsideText, RecordedPatch, SavedFile, TextFile } from '@oyakata/core'
+import type { BrowserDownloadAction, FarDownload, FarDownloadProblem } from './browser'
 import type { FileConflict } from './git'
 
 export interface FileContentMatch {
@@ -104,6 +105,11 @@ export interface FilesApi {
   trashFolderEntry(folder: string, path: string): Promise<boolean>
   /** Deletes the entry at `path` of a folder on another machine for good; `apart` as in CreateFolderEntryReply. */
   deleteFarEntry(folder: string, path: string): Promise<'deleted' | 'failed' | 'apart'>
+  /** Asks the person where a file on another machine goes, and starts saving it there; why it did not start, or null. */
+  downloadFar(place: string): Promise<FarDownloadProblem | null>
+  farDownloads(): Promise<FarDownload[]>
+  onFarDownloads(cb: (rows: FarDownload[]) => void): () => void
+  actOnFarDownload(id: string, action: BrowserDownloadAction): Promise<boolean>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
   /**
    * Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same).

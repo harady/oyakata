@@ -147,7 +147,7 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         threadId = m.params.threadId
         file = rollout(threadId)
       }
-      if (m.method === 'thread/resume' && m.params.cwd === ${JSON.stringify(destination)} && existsSync(${JSON.stringify(badResume)})) {
+      if (m.method === 'thread/resume' && m.params.cwd !== ${JSON.stringify(work)} && existsSync(${JSON.stringify(badResume)})) {
         await new Promise((r) => setTimeout(r, 350))
         out({ id: m.id, result: { thread: { id: threadId, cwd: ${JSON.stringify(work)} } } })
       } else {
@@ -1105,7 +1105,27 @@ try {
     resumes().at(-1)?.processCwd === elsewhere && resumes().at(-1)?.params.cwd === elsewhere, JSON.stringify(away))
   const home = await moveTo(work)
   check('and comes back when moved again', home?.ok && currentChat()?.cwd === work && !currentChat()?.existingWorktree && resumes().at(-1)?.processCwd === work, JSON.stringify(home))
+
+  // To a new worktree, with that change.
+  const toFresh = () => page.evaluate(async (folder) => {
+    const plan = await window.oyakata.workLocationPlan('s_codex', folder, 'changes')
+    return plan && window.oyakata.changeWorkLocation('s_codex', folder, plan.revision, undefined, 'changes')
+  }, work)
+  const checkouts = () => git(local, 'worktree', 'list')
+  const checkoutsBefore = checkouts()
+  writeFileSync(badResume, '')
+  const notFresh = await toFresh()
+  check('a new worktree Codex does not open in is taken away again', notFresh?.ok === false && !notFresh.left && checkouts() === checkoutsBefore && currentChat()?.cwd === work && resumes().at(-1)?.processCwd === work, JSON.stringify(notFresh))
+  rmSync(badResume)
+  const isFresh = await toFresh()
+  check('the thread goes on in a new worktree', isFresh?.ok && isFresh.left === work && currentChat()?.cwd === isFresh.cwd && currentChat()?.worktree?.path === isFresh.made.tree.path && resumes().at(-1)?.processCwd === isFresh.cwd && resumes().at(-1)?.params.threadId === THREAD, JSON.stringify(isFresh))
+  check('with the change, which is still where it was too', readFileSync(join(isFresh.cwd, 'left-behind.txt'), 'utf8').trim() === 'not committed' && existsSync(leftBehind))
+  rmSync(join(isFresh.cwd, 'left-behind.txt'))
   rmSync(leftBehind)
+  const homeAgain = await moveTo(local)
+  check('and comes back from there', homeAgain?.ok && currentChat()?.cwd === work && !currentChat()?.worktree, JSON.stringify(homeAgain))
+  // Only one worktree is left to choose, as before.
+  git(local, 'worktree', 'remove', '--force', isFresh.made.tree.path)
 
   await box.fill('late start answer')
   await box.press('Enter')

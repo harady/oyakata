@@ -180,6 +180,7 @@ export const chat: Readonly<Record<string, string>> = {
   'Line numbers': '行番号',
   'Line numbers are not known for this change': 'この変更の行番号は分かりません',
   'Wrap long lines': '長い行を折り返す',
+  'Before and after side by side': '変更前と変更後を左右に並べて表示',
   'Changed {n} files': '{n} 件のファイルを変更',
   'Open {path}': '{path} を開く',
   '1 step': '作業 1 件',
