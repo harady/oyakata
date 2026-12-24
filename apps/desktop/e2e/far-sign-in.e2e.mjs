@@ -183,6 +183,16 @@ const server = require('node:http').createServer((req, res) => {
   check('free again, it opens', await until(() => asked.join() === 'first,third', 60_000), await state())
   letGo()
   check('and ends there', await until(async () => got() === 'first third '), await state())
+  check('that port is closed again', await until(async () => !(await answers(BACK)), 40_000))
+
+  // Its session is closed from the app while the page waits: the port goes at once, not after its ten minutes.
+  await signIn('fourth')
+  check('once more it opens', await until(() => asked.join() === 'first,third,fourth', 60_000), await state())
+  check('with its port', await answers(BACK))
+  const row = window.locator('.session-row', { hasText: 'There' }).first()
+  await row.hover()
+  await row.locator('.s-remove').click()
+  check('closed from the app, the session takes the port with it', await until(async () => !(await answers(BACK)), 10_000), await state())
 } catch (error) {
   check('the check runs to its end', false, error instanceof Error ? `${error.stack} ${error.stderr ?? ''}` : String(error))
 } finally {
