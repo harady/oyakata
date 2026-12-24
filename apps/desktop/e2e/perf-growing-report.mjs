@@ -30,7 +30,7 @@ function t95(degrees) {
 
 const mean = (values) => values.reduce((sum, value) => sum + value, 0) / values.length
 
-/** How much more `to` uses than `from` in percent, with its 95% range, from the difference within each round. */
+/** How much more `to` uses than `from` in percent, with its 95% range, from the difference within each of `rounds` (or of computers: see perComputer). */
 export function difference(rounds, from, to) {
   const level = (round, names) => mean(names.map((name) => Math.log(round[name])))
   const changes = rounds.map((round) => level(round, to) - level(round, from))
@@ -41,34 +41,48 @@ export function difference(rounds, from, to) {
   return { change, low, high }
 }
 
-/** The rounds of all `computers`, each with a reading above zero of each version; throws when any is missing or too many. */
+/** The rounds of all `computers`, each with its computer and a reading above zero of each version; throws when any is missing or too many. */
 export function completeRounds(readings, computers) {
   const rounds = new Map()
   for (const { computer, round, name, cpu } of readings) {
     const key = `${computer}/${round}`
-    const got = rounds.get(key) ?? {}
+    const got = rounds.get(key) ?? { computer }
     if (name in got) throw new Error(`Computer ${computer} has two readings of "${name}" in round ${round}.`)
     if (!ORDERS[0].includes(name) || !(cpu > 0)) throw new Error(`Computer ${computer} has a reading that says nothing in round ${round}: ${name} ${cpu}.`)
     rounds.set(key, { ...got, [name]: cpu })
   }
-  const whole = [...rounds.values()].filter((round) => Object.keys(round).length === ORDERS[0].length)
+  const whole = [...rounds.values()].filter((round) => ORDERS[0].every((name) => name in round))
   const wanted = computers * ROUNDS
   if (rounds.size !== wanted || whole.length !== wanted) throw new Error(`Expected ${wanted} whole rounds, but there are ${whole.length} of ${rounds.size}. Measure all of it again.`)
   return whole
 }
 
+/**
+ * One reading of each version for each computer, the average of its rounds. Rounds on the same computer
+ * are not independent, so the range must come from how much the computers differ, not from all the rounds.
+ */
+export function perComputer(rounds) {
+  return [...new Set(rounds.map(({ computer }) => computer))].map((computer) => {
+    const own = rounds.filter((round) => round.computer === computer)
+    return Object.fromEntries(ORDERS[0].map((name) => [name, Math.exp(mean(own.map((round) => Math.log(round[name]))))]))
+  })
+}
+
 export function judge(rounds) {
-  const same = difference(rounds, ['previous'], ['again'])
-  const sincePrevious = difference(rounds, ['previous', 'again'], ['candidate'])
-  const sinceFixed = difference(rounds, ['fixed'], ['candidate'])
-  const verdict = same.low > 0 || same.high < 0 ? 'measure-again' : [sincePrevious, sinceFixed].some(({ low }) => low > LOOK_AT) ? 'look' : 'fine'
+  const computers = perComputer(rounds)
+  const same = difference(computers, ['previous'], ['again'])
+  const sincePrevious = difference(computers, ['previous', 'again'], ['candidate'])
+  const sinceFixed = difference(computers, ['fixed'], ['candidate'])
+  const low = Math.max(sincePrevious.low, sinceFixed.low)
+  const verdict = same.low > 0 || same.high < 0 ? 'measure-again' : low > LOOK_AT ? 'look' : low > 0 ? 'grew' : 'fine'
   return { same, sincePrevious, sinceFixed, verdict }
 }
 
 const WORDS = {
   'measure-again': '**Measure again.** The same version measured twice differs by more than chance, so the other lines say nothing. Measure all of it again from the start; do not add to it.',
   look: `**Stop and look.** Even the low end of a range is above +${LOOK_AT}%.`,
-  fine: `**No growth found.** The low end of neither range is above +${LOOK_AT}%.`,
+  grew: `**Grew a little.** The low end of a range is above 0, but of none above +${LOOK_AT}%. This does not hold up a release; look for the cause after.`,
+  fine: '**No growth found.** The low end of neither range is above 0.',
 }
 
 export function reportLines(rounds, versions) {
@@ -87,7 +101,7 @@ export function reportLines(rounds, versions) {
     row(`${previous} to ${candidate}`, sincePrevious),
     row(`${fixed} to ${candidate}`, sinceFixed),
     '',
-    `${rounds.length} rounds of ${SECONDS} seconds for each version.`,
+    `${perComputer(rounds).length} computers, each with ${ROUNDS} rounds of ${SECONDS} seconds for each version. The ranges come from the average of each computer.`,
   ]
 }
 
