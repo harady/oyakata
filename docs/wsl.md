@@ -35,7 +35,7 @@ pnpm install
 pnpm dev
 ```
 
-The Linux build is in beta; [What differs from Windows](install-and-update.md#what-differs-from-windows) lists what it does otherwise. Its settings and sessions are separate from the Windows app's.
+[What differs from Windows](install-and-update.md#what-differs-from-windows) lists what the Linux build does otherwise. Its settings and sessions are separate from the Windows app's.
 
 ## Choosing
 

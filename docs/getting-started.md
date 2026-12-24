@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from the installer to your first conversation with an agent. It assumes Windows; on Linux (beta), install as in [Install and update](install-and-update.md#linux-beta), then go on from step 2.
+This page takes you from the installer to your first conversation with an agent. It assumes Windows; on Linux, install as in [Install and update](install-and-update.md#linux), then go on from step 2.
 
 ## 1. Install Oyakata
 
