@@ -356,6 +356,14 @@ async function reconnectFirst(session: Session, e: Entry): Promise<void> {
   if (got === 'ended' && entries.get(session.id) === e) restart(session)
 }
 
+/** Which machine the next start of a session is for (see SpawnRequest.replacedSeen). */
+const seenReplaced = new Map<string, number>()
+function machineSeen(sessionId: string): { replacedSeen?: number } {
+  const replacedSeen = seenReplaced.get(sessionId)
+  seenReplaced.delete(sessionId)
+  return replacedSeen === undefined ? {} : { replacedSeen }
+}
+
 /** The terminals that say they wait for the session host: the line goes once it has started. */
 const saysSlow = new Set<Drawing>()
 
@@ -516,6 +524,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
     ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
     ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
+    ...machineSeen(session.id),
     takenVendorSessionIds: knownVendorSessions()
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
@@ -668,6 +677,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     freshStart: !plan.resumed,
     folderTrusted: saidTrusted(session.cwd),
     ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
+    ...machineSeen(session.id),
   })
   if (res.ok) {
     // Kept only once it started: a start refused (the folder is not trusted yet, say) leaves no
@@ -864,9 +874,11 @@ export function openTerminalWindow(session: Session): void {
 /**
  * Starts a session that is not shown (a tab behind another), in the hidden pool, so it runs
  * and takes its first message at once. Also prepares a released view for a background action.
+ * `replacedSeen`: see SpawnRequest, for this start of it only.
  */
-export function startHidden(session: Session): void {
+export function startHidden(session: Session, replacedSeen?: number): void {
   const e = ensure(session)
+  if (replacedSeen !== undefined && e.status === 'not-started' && !e.starting) seenReplaced.set(session.id, replacedSeen)
   const d = openHiddenDrawing(session, e)
   restoreDrawing(session.id, e, d)
   if (held.has(session.id)) heldStarts.set(session.id, session)

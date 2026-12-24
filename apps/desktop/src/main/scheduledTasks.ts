@@ -60,7 +60,7 @@ let saved: Saved = { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
  * runs, for going back to that version.
  */
 let notRead: { tasks: unknown[]; keys: Record<string, unknown> } = { tasks: [], keys: {} }
-let startRun: (task: ScheduledTask) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
+let startRun: (task: ScheduledTask, replacedSeen?: number) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
 /** Whether a session waits for the person to trust its folder: its run is not over, but nothing of it runs. */
 let waitsForTrust: (sessionId: string) => boolean = () => false
@@ -74,8 +74,13 @@ export interface ChatParts {
   folder(chat: ScheduledChat): string | undefined
   /** Whether a prompt of this task waits for its chat. */
   held(taskId: string): boolean
+  /** Whether the session a task goes on in (reuseSession) may do more now than the task itself would start with. */
+  looser?(sessionId: string, task: ScheduledTask): boolean | Promise<boolean>
 }
-const NO_CHATS: ChatParts = { now: () => 'gone', folder: () => undefined, held: () => false }
+const NO_CHATS: ChatParts = { now: () => 'gone', folder: () => undefined, held: () => false, looser: () => false }
+
+/** What a run of a task that goes on in its session says when it does not, that session being looser now (as a chat's pause says it). */
+export const REUSED_LOOSER = 'Paused: its session may do more now than this task starts with'
 let chats = NO_CHATS
 let changed: () => void = () => {}
 /** Takes back what a task has waiting for the session it goes on in (see holdTaskPrompt); the sessions it was for. */
@@ -104,6 +109,8 @@ export interface FarTaskParts {
   reach: (task: ScheduledTask) => Promise<{ why: string; apart: boolean } | null>
   /** Why nothing is started there though the folder was reached: the person does not trust it now. Null when they do. */
   untrusted: (task: ScheduledTask) => string | null
+  /** How often another machine had answered to its machine's name (see timesReplaced): read with `untrusted`, its run starts on that one only. */
+  replacedSeen: (task: ScheduledTask) => number | undefined
   /** Told of a task whose run, due at `dueAt`, starts to wait for its machine. */
   waits: (task: ScheduledTask, dueAt: number) => void
   /** Told of a task whose run was not started for `untrusted`: once, till one starts again. */
@@ -111,7 +118,7 @@ export interface FarTaskParts {
   /** A machine was reached, or refused a run: the news held for its tasks is to be given again now. */
   giveNews: () => void
 }
-const NO_FAR: FarTaskParts = { reach: async () => null, untrusted: () => null, waits: () => {}, stopped: () => {}, giveNews: () => {} }
+const NO_FAR: FarTaskParts = { reach: async () => null, untrusted: () => null, replacedSeen: () => undefined, waits: () => {}, stopped: () => {}, giveNews: () => {} }
 let far = NO_FAR
 /** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
 let stopping = false
@@ -575,7 +582,8 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
     }
   }
   // One the schedule asked for had its machine reached before (see reachForWaiting).
-  const unreached = isHere(task.cwd) ? null : reachedLately(task.id) ? untrustedNow(task) : await far.reach(task).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err) }))
+  const unreached = isHere(task.cwd) ? null : (reachedLately(task.id) ? null : await far.reach(task).catch((err: unknown) => ({ why: err instanceof Error ? err.message : String(err) }))) ?? untrustedNow(task)
+  const replacedSeen = isHere(task.cwd) ? undefined : far.replacedSeen(task)
   if (unreached) {
     tellStopped(task, unreached.why)
     const record: ScheduledRun = { taskId: task.id, dueAt, at: Date.now(), status: 'failed', detail: unreached.why, ...(check || trigger ? {} : { manual: true }) }
@@ -588,7 +596,22 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
   try {
     // Going on in the previous run's session (the page starts a new one when it is gone).
     const previous = task.chat ? task.chat.sessionId : task.reuseSession ? saved.runs[task.id]?.findLast((r) => r.status === 'started' && !!r.sessionId)?.sessionId : undefined
-    started = await startRun(previous ? { ...task, continueSessionId: previous } : task)
+    // Its session may do more now (the person changed its mode since): the prompt is not sent there,
+    // as a chat's task pauses then; the person looks first.
+    if (!task.chat && previous && (await chats.looser?.(previous, task))) {
+      const id = task.id
+      // Removed or paused meanwhile.
+      if (!saved.tasks.some((x) => x.id === id && (x.enabled || !check))) return null
+      saved.tasks = saved.tasks.map((t) => (t.id === id ? { ...t, enabled: false } : t))
+      notWaiting(id)
+      noNews(id)
+      // What an earlier run left waiting for that session is let go too.
+      cancelWaitingPrompt(id)
+      const paused: ScheduledRun = { taskId: id, dueAt, at: Date.now(), status: 'failed', detail: REUSED_LOOSER, ...(check || trigger ? {} : { manual: true }) }
+      saved.runs[id] = addRuns(saved.runs[id] ?? [], [paused])
+      return paused
+    }
+    started = await startRun(previous ? { ...task, continueSessionId: previous } : task, replacedSeen)
   } catch (err) {
     started = { ok: false, error: err instanceof Error ? err.message : String(err) }
   }

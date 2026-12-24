@@ -238,6 +238,11 @@ export interface SpawnRequest {
   folderTrusted?: boolean
   /** On another machine: its session host, of an earlier version, is replaced first, the sessions it runs ending (the person agreed). */
   replaceHost?: boolean
+  /**
+   * On another machine: how often another one had answered to its name (see timesReplaced) when the folder
+   * was looked for there. It starts on that machine only, not on one that has taken the name since.
+   */
+  replacedSeen?: number
   /** The other folders of its project, for its agent to work in too. Those not there, or not trusted, are left out. */
   folders?: string[]
   /** Command to start inside the user's shell. Empty starts a plain shell. */

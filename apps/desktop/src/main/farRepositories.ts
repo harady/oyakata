@@ -8,12 +8,11 @@
 // to be sent is of another repository. What is asked about is the repository in the pull request's own
 // address, as GitHub gave it, not what the machine says.
 
-import { readFileSync } from 'node:fs'
 import { isOnMachine, parsePlace, projectKey, pullRequestRepository } from '@oyakata/core'
 import type { RepositoryToAgree } from '../shared/api/pullRequests'
 import { isFar } from './farFiles'
 import { farGithubName } from './farWorktrees'
-import { renameSyncInTime, writeWholeSync } from './fileInPlace'
+import { readInTime, writeFileInPlaceSync } from './fileInPlace'
 import { asGithubName } from './githubName'
 
 const FRESH_MS = 60_000
@@ -43,22 +42,28 @@ export function farRepositoryName(root: string): Promise<string | null | undefin
 let file = ''
 /** The repository agreed to for each folder there, by its key. */
 let agreed = new Map<string, string>()
+/** What is in the file is not what is known here: it could not be read, or not written. */
+let differs = false
 
 export function startFarRepositories(at: string): void {
   file = at
+  differs = false
   try {
-    const raw: unknown = JSON.parse(readFileSync(at, 'utf8'))
+    const raw: unknown = JSON.parse(readInTime(at))
     agreed = new Map(raw && typeof raw === 'object' ? Object.entries(raw).filter((e): e is [string, string] => asGithubName(e[1]) !== null) : [])
-  } catch {
+  } catch (err) {
     agreed = new Map()
+    differs = (err as NodeJS.ErrnoException).code !== 'ENOENT'
   }
 }
 
 function keep(): void {
   try {
-    writeWholeSync(`${file}.tmp`, JSON.stringify(Object.fromEntries(agreed), null, 2))
-    renameSyncInTime(`${file}.tmp`, file)
+    // No copy of the one before: nothing taken out may come back.
+    writeFileInPlaceSync(file, JSON.stringify(Object.fromEntries(agreed), null, 2), { backup: false })
+    differs = false
   } catch {
+    differs = true
     // Kept in memory; written with the next change.
   }
 }
@@ -85,12 +90,13 @@ export function repositoryToAgree(root: string, url: string, yes?: unknown): Rep
   return { repository, machine: place?.machine?.name ?? '', path: place?.path ?? root, ...(before ? { before } : {}) }
 }
 
-/** Another machine answers to the name of this one (see machineIdentity.ts): nothing agreed to or said before holds. */
-export function forgetRepositoriesOn(machine: string): void {
+/** Another machine answers to the name of this one (see machineIdentity.ts): nothing agreed to or said before holds. False when the file could not be made to say so. */
+export function forgetRepositoriesOn(machine: string): boolean {
   const on = (root: string): boolean => isOnMachine(root, machine)
   for (const root of names.keys()) if (on(root)) names.delete(root)
   const left = [...agreed].filter(([root]) => !on(root))
-  if (left.length === agreed.size) return
+  if (left.length === agreed.size && !differs) return true
   agreed = new Map(left)
   keep()
+  return !differs
 }
