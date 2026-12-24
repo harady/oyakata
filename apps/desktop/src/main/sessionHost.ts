@@ -36,7 +36,7 @@ import type { Machine, startOn } from './machineStart'
 import { holdOpen } from './wslHold'
 import { copyHostFiles, copyOf, hostPipePath, pruneHostFiles, pruneHostSockets, runtimeFolder, type HostRuntime } from './hostFiles'
 import { hideInLog } from './appLog'
-import { readWhenFree } from './fileInPlace'
+import { isBusy, readWhenFree } from './fileInPlace'
 import { endAsked, endedNow, endingHostCame, endingHostGone, titleToKeep } from './notStopped'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import { startAsSession } from '../shared/sessionPriority'
@@ -1040,6 +1040,22 @@ export async function stopSessionHostForUninstall(folder: string, copies: string
 }
 
 /**
+ * The host's note, waited for as long as another program holds it: taken for gone, a host would run
+ * its sessions on with nobody to see them, and they would be started a second time. Whatever is to be
+ * started waits meanwhile, and the windows say so (see noteSlow). It ends when the app quits.
+ */
+async function noteOnceFree(): Promise<string> {
+  for (let said = false; ; said = true) {
+    try {
+      return await readWhenFree(infoFile())
+    } catch (err) {
+      if (!isBusy(err) || hostUnavailable) throw err
+      if (!said) console.warn("The session host's note is held by another program: nothing is started until it can be read")
+    }
+  }
+}
+
+/**
  * A host left running when the app last went, if there is one that answers. Only a host that
  * proves itself (it knows the token, and gives its process ID) is ever ended: one of another
  * version is asked to stop, with all its terminals, and its sessions start again, resuming their
@@ -1049,8 +1065,7 @@ export async function stopSessionHostForUninstall(folder: string, copies: string
 async function findHost(): Promise<HostConnection | null> {
   let info: Partial<HostInfo>
   try {
-    // Held by another program for a moment, it is waited for: a host not found runs its sessions on with nobody to see them, and they are started a second time.
-    info = (JSON.parse(await readWhenFree(infoFile())) as Partial<HostInfo> | null) ?? {}
+    info = (JSON.parse(await noteOnceFree()) as Partial<HostInfo> | null) ?? {}
   } catch {
     return null
   }

@@ -40,7 +40,7 @@ async function hold(file: string, ms: number): Promise<void> {
   await new Promise((done) => p.stdout.once('data', done))
 }
 
-test('the host left running is found, not taken for gone', { skip }, async () => {
+test('the host left running is found, however long its note is held, with the app going on meanwhile', { skip }, async () => {
   const { initSessionHost, prepareSessionHost } = await import('./main/sessionHost.ts')
   const { HOST_PROTOCOL } = await import('./shared/hostProtocol.ts')
   const pipe = `\\\\.\\pipe\\oyakata-test-${process.pid}`
@@ -55,11 +55,20 @@ test('the host left running is found, not taken for gone', { skip }, async () =>
   writeFileSync(note, JSON.stringify({ pid: process.pid, pipe, protocol: HOST_PROTOCOL, token: 'a'.repeat(64) }))
   // No script to start another one with.
   initSessionHost({ dataDir: dir, script: join(dir, 'none.js'), runtime: null, home: '', ptyDir: dir, linkRuntime: false, installed: false })
-  await hold(note, 500)
+  // Longer than a file is waited for elsewhere.
+  await hold(note, 6000)
+  let last = performance.now()
+  let stood = 0
+  const beat = setInterval(() => {
+    stood = Math.max(stood, performance.now() - last)
+    last = performance.now()
+  }, 10)
   const found = await prepareSessionHost()
+  clearInterval(beat)
   for (const socket of sockets) socket.destroy()
   server.close()
   assert.deepEqual({ greeted: sockets.length, found }, { greeted: 1, found: ['s_1'] })
+  assert.ok(stood < 500, `the app stood still for ${Math.round(stood)} ms`)
 })
 
 test('what a terminal printed before is there', { skip }, async () => {
@@ -70,7 +79,7 @@ test('what a terminal printed before is there', { skip }, async () => {
   mkdirSync(join(dir, 'terminal-history'))
   writeFileSync(file, JSON.stringify({ text: 'said earlier', savedAt: 1 }))
   await hold(file, 400)
-  assert.equal(takeTerminalHistory('s_1', 24)?.text, 'said earlier')
+  assert.equal((await takeTerminalHistory('s_1', 24))?.text, 'said earlier')
 })
 
 test("this app's name on other machines stays", { skip }, async () => {
