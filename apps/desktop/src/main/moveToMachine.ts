@@ -16,8 +16,8 @@ import { machineKey, parsePlace, placeText, vendorCommand, worktreeOptions, type
 import { FAR_FILE_MAX_BYTES, type MoveProblem, type WorkLocationPlan, type WorkLocationResult } from '../shared/api'
 import { savedSettings } from './appState'
 import { conversationFile, openConversation } from './chatRead'
-import { codexItemsOn } from './chatWatch'
-import { handOverBytes, handOverToCodex, readCodexHandOver, takesHandOver } from './codexHandOver'
+import { codexOverOn } from './chatWatch'
+import { handOverToCodex, takesHandOver } from './codexHandOver'
 import { farAgents, putFarFile } from './farSession'
 import { farMoveTarget, forgetSentTo, moveInFar, takeBackFar } from './farWorktrees'
 import { filesCleared, machineEnv, machineParts, machineSide, reachForFolder } from './machineReady'
@@ -84,9 +84,9 @@ async function wholeRecord(record: string, folder: string): Promise<string> {
 
 /** What Codex is given of a conversation. Throws when there is no record of it, or too much of it. */
 async function itemsOf(conversation: string): Promise<CodexItem[]> {
-  const over = await readCodexHandOver(conversation)
-  if (!over) throw new Error('The conversation was not found here.')
-  if (handOverBytes(over) > FAR_FILE_MAX_BYTES) throw new Error('What is to be sent is larger than 100 MB.')
+  const over = await codexOverOn(null, conversation, true)
+  if (!over?.items) throw new Error('The conversation was not found here.')
+  if (over.bytes > FAR_FILE_MAX_BYTES) throw new Error('What is to be sent is larger than 100 MB.')
   return over.items
 }
 
@@ -106,9 +106,10 @@ export async function planThere(session: Moving, target: string): Promise<PlanTh
     const [found, agent, over] = await Promise.all([
       farMoveTarget(target, { first: source.first, recent: source.recent, branch: source.branch }),
       agentThere(machine, vendor, folder),
-      vendor === 'codex' ? readCodexHandOver(session.vendorSessionId) : null,
+      vendor === 'codex' ? codexOverOn(null, session.vendorSessionId) : null,
     ])
-    const recordBytes = over ? handOverBytes(over) : wholeBytes(record)
+    if (vendor === 'codex' && !over) return null
+    const recordBytes = over ? over.bytes : wholeBytes(record)
     if (!found) return blockedBy('no-repository-there')
     const root = placeText(machine, found.root)
     if (!found.same) return blockedBy('other-repository', root)
@@ -151,7 +152,7 @@ async function giveToCodex(machine: Machine, cwd: string, items: readonly CodexI
   let saved = true
   try {
     const thread = await handOverToCodex(await codexOn(machine, folder), { cwd: folder, items, version: app.getVersion() }, async (thread) => {
-      const there = await codexItemsOn(machine, thread)
+      const there = (await codexOverOn(machine, thread))?.count
       if (there !== items.length) throw new Error(`it holds ${there ?? 'an unknown number'} of ${items.length} entries`)
       return (saved = await keepAs(thread))
     })

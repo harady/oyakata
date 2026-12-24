@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { codexHandOver, parseCodexRolloutLine } from './index.ts'
+import { codexHandOver, parseCodexRolloutLine, reduceChat, unansweredSinceHandOver } from './index.ts'
 
 const at = (second: number) => `2026-01-01T00:00:0${second}.000Z`
 const line = (payload: object, second = 0) => JSON.stringify({ timestamp: at(second), type: 'response_item', payload })
@@ -66,6 +66,25 @@ test('what was taken back does not go along', () => {
   const back = (turns: number) => JSON.stringify({ type: 'event_msg', payload: { type: 'thread_rolled_back', num_turns: turns } })
   assert.deepEqual(words(user('one'), agent('1'), user('two'), agent('2'), user('three'), back(2), user('four')), ['one', '1', 'four'])
   assert.deepEqual(words(user('one'), back(3)), [])
+  // Back to before a compaction, with what the turn went on with after it.
+  assert.deepEqual(words(user('one'), agent('1'), user('two'), agent('2'), compacted, agent('still 2'), back(1)), ['one', '1'])
+  assert.deepEqual(words(user('one'), agent('1'), user('two'), compacted, user('three'), agent('3'), back(2)), ['one', '1'])
+})
+
+test('a conversation handed over that only got errors since is told from one that was answered', () => {
+  const event = (payload: object) => JSON.stringify({ timestamp: at(9), type: 'event_msg', payload })
+  const turn = '01a2a620-0d98-7002-bc07-d78b53378eea'
+  const said = (text: string) => user(text).replace('"id":"msg_u",', '')
+  const refused = [event({ type: 'task_started', turn_id: turn }), said('go on'), event({ type: 'task_complete', turn_id: turn, error: { message: 'The model is not available.' } })]
+  const told = (...lines: string[]) => unansweredSinceHandOver(reduceChat([], lines.flatMap((l, n) => parseCodexRolloutLine(l, `@${n}`)), { firstUserIn: null }))
+  const before = [said('one'), agent('1')]
+  assert.equal(told(...before), false)
+  // Only waited for: nothing was refused yet, the first time or after a refusal.
+  assert.equal(told(...before, ...refused.slice(0, 2)), false)
+  assert.equal(told(...before, ...refused, said('and now')), false)
+  assert.equal(told(...before, ...refused), true)
+  assert.equal(told(...before, ...refused, ...refused.map((l) => l.replace(turn, turn.replace('01a2', '01a3')))), true)
+  assert.equal(told(...before, event({ type: 'task_started', turn_id: turn }), said('go on'), agent('yes').replace('msg_a', 'msg_b'), ...refused), false)
 })
 
 test('given to another conversation, it is the same when that one is read, with the time each message was written', () => {
