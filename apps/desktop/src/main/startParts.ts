@@ -4,14 +4,43 @@ import { app } from 'electron'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { allowsSkippingPermissions, claudeWordsSkipPermissions, acpLoadMode, acpSessionConfig, acpSessionMode, isValidVendorSessionId } from '@oyakata/core'
-import type { SpawnRequest, StatusSource } from '../shared/api'
+import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import type { AcpStart } from './acpSessions'
 import { savedSettings } from './appState'
 import type { CodexServerStart } from './codexAppServerSessions'
+import { folderTrusted } from './folderTrust'
+import { startsInMadeFolder } from './madeFolders'
+import { stops } from './mainContext'
 import type { Terminal } from './sessionHost'
 
 /** Follows a session's process once it runs, to its end (see createSessionRuntime). */
 export type RunTerminal = (req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart?: CodexServerStart | null, acpStart?: AcpStart | null, codexReady?: (error?: string) => void) => void
+
+type NotStarted = Extract<SpawnReply, { ok: false }>
+
+export const STOPPED_FIRST: NotStarted = { ok: false, error: 'Stopped before it started' }
+
+/** Why a start that threw did not start. */
+export const notStarted = (err: unknown): NotStarted => ({ ok: false, error: err instanceof Error ? err.message : String(err) })
+
+/** Whether session `id` is stopped from now on. Asked for before anything is waited for, so that a stop meanwhile counts. */
+export function stopsFromNow(id: string) {
+  const before = stops.get(id) ?? 0
+  const stopped = (): boolean => (stops.get(id) ?? 0) !== before
+  return {
+    stopped,
+    /** The same, ending what started meanwhile (`p`) if it is: it does not run. */
+    ends(p: Terminal): boolean {
+      if (!stopped()) return false
+      p.kill()
+      return true
+    },
+  }
+}
+
+/** Whether a chat may start in its folder here: `env` says where the agent keeps its own record of folders. */
+export const chatFolderTrusted = async (req: SpawnRequest, env?: Record<string, string>): Promise<boolean> =>
+  !!req.folderTrusted || startsInMadeFolder(req.cwd) || (await folderTrusted(savedSettings(), req.vendor, req.cwd, env))
 
 /** Ends an agent that was left running, and waits for it to end, up to a limit. */
 export function endLeft(p: Terminal): Promise<void> {

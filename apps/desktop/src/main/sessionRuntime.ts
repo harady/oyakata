@@ -20,7 +20,7 @@ import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { closeSideChat } from './sideChats'
-import { folderTrusted, personTrusted, previewTrusted, terminalTrusted, TRUST_FIRST } from './folderTrust'
+import { personTrusted, previewTrusted, terminalTrusted, TRUST_FIRST } from './folderTrust'
 import { startsInMadeFolder } from './madeFolders'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
@@ -45,7 +45,7 @@ import { noteTerminalOutput } from './terminalHistory'
 import { terminalOutput } from './viewers'
 import { sameFolder, worktreeForSetup } from './worktrees'
 import { createStartsOnMachine } from './startOnMachine'
-import { endLeft, startForbidden, acpStartOf, codexStreamProblem } from './startParts'
+import { acpStartOf, chatFolderTrusted, codexStreamProblem, endLeft, notStarted, startForbidden, STOPPED_FIRST, stopsFromNow } from './startParts'
 
 /** Junie's own variable: the folder is trusted for this run. https://junie.jetbrains.com/docs/environment-variables.html */
 const JUNIE_TRUST = 'JUNIE_TRUST_PROJECT'
@@ -83,7 +83,7 @@ export function createSessionRuntime() {
 
   /** Takes up the terminal a session host left running for the session, as it runs. */
   async function adoptSession(req: SpawnRequest): Promise<SpawnReply> {
-    const stopped = stops.get(req.sessionId) ?? 0
+    const stop = stopsFromNow(req.sessionId)
     // Its hooks post to the session host's endpoint, which outlived the app: they reach it still.
     const viaHost = !!hostHookKeys() && process.env.OYAKATA_STATUS_SOURCE !== 'activity'
     const fallbackSource: StatusSource = !AGENT_VENDORS.has(req.vendor) ? 'none' : viaHost && (req.vendor === 'claude' || req.vendor === 'codex') ? 'hooks' : 'activity'
@@ -95,10 +95,7 @@ export function createSessionRuntime() {
       await stopCodexProcess(got.terminal)
       return { ok: false, error: 'The saved conversation is in a different folder' }
     }
-    if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-      got.terminal.kill()
-      return { ok: false, error: 'Stopped before it started' }
-    }
+    if (stop.ends(got.terminal)) return STOPPED_FIRST
     // An ACP agent is not taken up halfway (what was asked and said before is not known here):
     // it is ended, and the session starts again, loading its conversation, which replays it.
     if (req.stream && acpAgentArgs(req.vendor)) {
@@ -123,7 +120,7 @@ export function createSessionRuntime() {
     if (!req.cwd || !isHere(req.cwd) || !existsSync(req.cwd)) return { ok: false, error: `The folder is not there: ${req.cwd}` }
     const cwd = req.cwd
     // Read before anything is waited for, so a stop asked meanwhile counts.
-    const stopped = stops.get(req.sessionId) ?? 0
+    const stop = stopsFromNow(req.sessionId)
     if (!req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, cwd)) && !startsInMadeFolder(cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
     noteAgentStarted(req.vendor)
     // Its settings files are written once the old ones have been cleared away, with the addresses
@@ -169,9 +166,9 @@ export function createSessionRuntime() {
         reservation = await reservePreviewPort(preview.port, preview.autoPort)
         env.PORT = String(reservation.port)
         previewUrl = previewAddress(preview, reservation.port)
-        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
+        if (stop.stopped()) {
           reservation.release()
-          return { ok: false, error: 'Stopped before it started' }
+          return STOPPED_FIRST
         }
       }
       const direct = req.vendor === 'shell' ? null : await withoutShell(command, env, told)
@@ -188,10 +185,7 @@ export function createSessionRuntime() {
       })
       if (reservation) p.onExit(reservation.release)
       // Stopped while it started: it does not run.
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
+      if (stop.ends(p)) return STOPPED_FIRST
       runTerminal(req, p, statusSource)
       if (req.vendor === 'codex' && req.findVendorSession) {
         watchCodexSession(
@@ -204,7 +198,7 @@ export function createSessionRuntime() {
     } catch (err) {
       reservation?.release()
       removeHookSettings(req.sessionId)
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return notStarted(err)
     }
   }
 
@@ -228,8 +222,8 @@ export function createSessionRuntime() {
     // So the folder is asked about first: it starts once Claude Code's own record (only read) or
     // the user here says it is trusted.
     // Read before anything is waited for, so a stop asked meanwhile counts.
-    const stopped = stops.get(req.sessionId) ?? 0
-    if (!req.folderTrusted && !startsInMadeFolder(req.cwd) && !(await folderTrusted(savedSettings(), 'claude', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    const stop = stopsFromNow(req.sessionId)
+    if (!(await chatFolderTrusted(req, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     // Come back from another machine with its conversation in a file: as in startStreamOnMachine.
     const { carried, resume } = req.stream
     const stream = carried && resume && !claudeWrote(resume) ? claudeCarriedStart({ ...req.stream, carried }) : req.stream
@@ -262,16 +256,13 @@ export function createSessionRuntime() {
         env: { ...(folders.length ? CLAUDE_FOLDERS_MEMORY_ENV : {}), ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)), ...CLAUDE_FILE_CHECKPOINTS_ENV },
         statusSource,
       })
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
+      if (stop.ends(p)) return STOPPED_FIRST
       runTerminal(req, p, statusSource)
       return { ok: true, statusSource }
     } catch (err) {
       removeHookSettings(req.sessionId)
       claudeSessions.delete(req.sessionId)
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return notStarted(err)
     }
   }
 
@@ -287,10 +278,10 @@ export function createSessionRuntime() {
     const beforeTurn = req.stream?.beforeTurn
     const env = { ...process.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     // Read before anything is waited for, so a stop asked meanwhile counts.
-    const stopped = stops.get(req.sessionId) ?? 0
+    const stop = stopsFromNow(req.sessionId)
     // `codex app-server` does not ask about a folder as Codex's terminal does, so the folder is asked
     // about first: it starts once Codex's own record (only read) or the user here knows it.
-    if (!req.folderTrusted && !startsInMadeFolder(req.cwd) && !(await folderTrusted(savedSettings(), 'codex', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    if (!(await chatFolderTrusted(req, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     try {
       const p = await spawnPipe(req.sessionId, {
         ...pipeCommand(base, env, { args: ['app-server'], cwd: req.cwd }),
@@ -301,10 +292,7 @@ export function createSessionRuntime() {
         statusSource: 'hooks',
         protocol: 'codex-app-server',
       })
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
+      if (stop.ends(p)) return STOPPED_FIRST
       if (!ready) unconfirmedCodex.delete(req.sessionId)
       const pointer = codexGuidePointer(req.cwd, userEnv(req.env).CODEX_HOME)
       // A bot's conversation: the folders it works in, written in as its own folder is. A project's others too.
@@ -322,7 +310,7 @@ export function createSessionRuntime() {
       }, null, ready)
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return notStarted(err)
     }
   }
 
@@ -336,9 +324,9 @@ export function createSessionRuntime() {
     const agentEnv = { ...line.env, ...userEnv(req.env), ...sessionEnvWithCli(req.sessionId, userEnv(req.env)) }
     const env = { ...process.env, ...agentEnv }
     // Read before anything is waited for, so a stop asked meanwhile counts.
-    const stopped = stops.get(req.sessionId) ?? 0
+    const stop = stopsFromNow(req.sessionId)
     // Asked about in the same way for every agent, whatever its own ACP server does.
-    if (!req.folderTrusted && !startsInMadeFolder(req.cwd) && !(await folderTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    if (!(await chatFolderTrusted(req))) return { ok: false, error: FOLDER_NOT_TRUSTED }
     try {
       const p = await spawnPipe(req.sessionId, {
         ...pipeCommand(line.command, env, { args: line.args, cwd: req.cwd }),
@@ -349,16 +337,13 @@ export function createSessionRuntime() {
         statusSource: 'hooks',
         protocol: 'acp',
       })
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
+      if (stop.ends(p)) return STOPPED_FIRST
       const fork = req.stream?.fork
       if (fork !== undefined && (!isValidVendorSessionId(fork) || req.stream?.resume)) return { ok: false, error: 'Invalid conversation to fork' }
       runTerminal(req, p, 'hooks', null, { ...acpStartOf(req, req.cwd), folders: giveFolders(req, true) })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return notStarted(err)
     }
   }
 

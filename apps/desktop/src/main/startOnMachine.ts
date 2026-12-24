@@ -7,8 +7,8 @@ import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { savedSettings, sessionById } from './appState'
 import { claudeWroteOn } from './chatWatch'
 import { terminalTrusted } from './folderTrust'
-import { codexSessions, stops, unconfirmedCodex } from './mainContext'
-import { adoptOnMachine, machineHookKeys, spawnOnMachine } from './sessionHost'
+import { codexSessions, unconfirmedCodex } from './mainContext'
+import { adoptOnMachine, machineHookKeys, spawnOnMachine, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
@@ -16,8 +16,9 @@ import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIde
 import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
+import type { HostSpawn } from '../shared/hostProtocol'
 import { userEnv, withFarCodexHooks } from './sessionHooks'
-import { acpStartOf, codexStreamProblem, endLeft, type RunTerminal, startForbidden } from './startParts'
+import { acpStartOf, codexStreamProblem, endLeft, notStarted, type RunTerminal, startForbidden, STOPPED_FIRST, stopsFromNow } from './startParts'
 
 /** What starts sessions on another machine; `runTerminal` follows each once it runs. */
 export function createStartsOnMachine(runTerminal: RunTerminal) {
@@ -91,11 +92,11 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
   async function startOnMachine(req: SpawnRequest, far: { machine: Machine; path: string }): Promise<SpawnReply> {
     // Read as it would start there, as a chat's is.
     if (req.vendor !== 'shell' && req.command.trim() && startForbidden(req, commandWords(req.command), req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
-    const stopped = stops.get(req.sessionId) ?? 0
+    const stop = stopsFromNow(req.sessionId)
     const stillTrusted = trustThere(far.machine)
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
-    if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
+    if (stop.stopped()) return STOPPED_FIRST
     try {
       let command = req.vendor === 'shell' ? '' : req.command
       // A setup command runs only in the worktree the app made for it.
@@ -147,14 +148,11 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       if (codexHooked) codexSessions.add(req.sessionId)
       const p = found ?? (await spawnOnMachine(far.machine, req.sessionId, spawn))
       if (!found) noteStartedThere(req.sessionId, replacedBefore)
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
+      if (stop.ends(p)) return STOPPED_FIRST
       runTerminal(found ? { ...req, adopt: true } : req, p, spawn.statusSource ?? 'none')
       return { ok: true, statusSource: spawn.statusSource ?? 'none' }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return notStarted(err)
     }
   }
 
@@ -165,6 +163,25 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
   function trustThere(machine: Machine): () => boolean {
     const before = timesReplaced(machineName(machine))
     return () => process.env.OYAKATA_TRUST_ALL_FOLDERS === '1' || timesReplaced(machineName(machine)) === before
+  }
+
+  /** Whether the person said here that a chat's folder on another machine is trusted: the agent's own record is there, and not read. */
+  const saidTrusted = (req: SpawnRequest): boolean => process.env.OYAKATA_TRUST_ALL_FOLDERS === '1' || !!req.folderTrusted || folderTrustedHere(savedSettings(), req.cwd)
+
+  /** A chat its host there runs still goes on here, unless it was stopped meanwhile. */
+  function goesOnThere(req: SpawnRequest, p: Terminal, stop: ReturnType<typeof stopsFromNow>): SpawnReply {
+    if (stop.ends(p)) return STOPPED_FIRST
+    runTerminal({ ...req, adopt: true }, p, 'hooks')
+    return { ok: true, statusSource: 'hooks' }
+  }
+
+  /** Starts a chat's agent there; null when it was stopped before that or meanwhile. `noted`: as started there (see noteStartedThere). */
+  async function startThere(req: SpawnRequest, machine: Machine, stop: ReturnType<typeof stopsFromNow>, spawn: HostSpawn, noted = true): Promise<Terminal | null> {
+    if (stop.stopped()) return null
+    const replacedBefore = timesReplaced(machineName(machine))
+    const p = await spawnOnMachine(machine, req.sessionId, spawn, 'pipe')
+    if (noted) noteStartedThere(req.sessionId, replacedBefore)
+    return stop.ends(p) ? null : p
   }
 
   /**
@@ -178,14 +195,14 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
     if (acpAgentArgs(req.vendor)) return startAcpOnMachine(req, far)
     if (req.vendor !== 'claude') return { ok: false, error: 'This agent does not run as a chat' }
     // Claude Code's own record of the folders trusted is there, and not read: the folder is asked about here.
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    if (!saidTrusted(req)) return { ok: false, error: FOLDER_NOT_TRUSTED }
     const words = commandWords(req.command.trim() || 'claude')
     let stream: ClaudeStreamStart = req.stream
     // Nothing that holds a path of this computer (settings, MCP, the guide), nor what only some
     // versions take: its version there is not asked.
     const plainArgs = claudeStreamArgs({ ...req.stream, showThinking: false, promptSuggestions: false })
     if (startForbidden(req, [...words, ...plainArgs], req.cwd)) return { ok: false, error: SKIPPING_NOT_ALLOWED }
-    const stopped = stops.get(req.sessionId) ?? 0
+    const stop = stopsFromNow(req.sessionId)
     const stillTrusted = trustThere(far.machine)
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
@@ -195,14 +212,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       // The one its host there runs for it still (the app was closed, or the connection gone) is taken
       // up, as a Codex chat there is: a turn under way goes on, rather than being cut off to start again.
       const found = adoptOnMachine(far.machine, req.sessionId, 'hooks')
-      if (found) {
-        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-          found.kill()
-          return { ok: false, error: 'Stopped before it started' }
-        }
-        runTerminal({ ...req, adopt: true, stream: {} }, found, 'hooks')
-        return { ok: true, statusSource: 'hooks' }
-      }
+      if (found) return goesOnThere({ ...req, stream: {} }, found, stop)
       const gone = await folderGoneThere(req, far.machine, true)
       if (gone) return gone
       // Moved there with its conversation in a file (see workLocation.ts), which is gone on from only while it
@@ -234,23 +244,12 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       }
       const statusSource: StatusSource = settingsFile ? 'hooks' : 'activity'
       const streamArgs = claudeStreamArgs({ ...stream, ...(settingsFile ? { settingsFile } : {}), showThinking: false, promptSuggestions: false })
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
-      const replacedBefore = timesReplaced(machineName(far.machine))
-      const p = await spawnOnMachine(
-        far.machine,
-        req.sessionId,
-        { file: program.file, args: [...program.args, ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...(cli ? withFarCliPath({ ...env, ...cli }, cli[CLI_BIN_VAR]!, machineSystem(far.machine) === 'win32' ? ';' : ':') : env), ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV, ...(settingsFile && hooks ? hooks.env : {}) }, statusSource },
-        'pipe',
-      )
-      noteStartedThere(req.sessionId, replacedBefore)
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
+      const p = await startThere(req, far.machine, stop, { file: program.file, args: [...program.args, ...streamArgs], cols: 0, rows: 0, cwd: far.path, env: { ...(cli ? withFarCliPath({ ...env, ...cli }, cli[CLI_BIN_VAR]!, machineSystem(far.machine) === 'win32' ? ';' : ':') : env), ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV, ...(settingsFile && hooks ? hooks.env : {}) }, statusSource })
+      if (!p) return STOPPED_FIRST
       runTerminal(req, p, statusSource)
       return { ok: true, statusSource }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return notStarted(err)
     }
   }
 
@@ -264,9 +263,9 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
     const wrong = codexStreamProblem(req)
     if (wrong) return wrong
     // Codex's own record of the folders it knows is there, and not read: the folder is asked about here.
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    if (!saidTrusted(req)) return { ok: false, error: FOLDER_NOT_TRUSTED }
     const words = commandWords(req.command.trim() || 'codex')
-    const stopped = stops.get(req.sessionId) ?? 0
+    const stop = stopsFromNow(req.sessionId)
     const stillTrusted = trustThere(far.machine)
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
@@ -274,14 +273,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       // The one its host there runs for it still (the app was closed meanwhile) is taken up, as a
       // terminal there is: its thread goes on (see retainedCodexThread), with what it asked asked again.
       const found = adoptOnMachine(far.machine, req.sessionId, 'hooks')
-      if (found) {
-        if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-          found.kill()
-          return { ok: false, error: 'Stopped before it started' }
-        }
-        runTerminal({ ...req, adopt: true }, found, 'hooks')
-        return { ok: true, statusSource: 'hooks' }
-      }
+      if (found) return goesOnThere(req, found, stop)
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const gone = await folderGoneThere(req, far.machine, true)
@@ -295,19 +287,8 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       // Where the command cannot be put there (a full disk, say), the chat starts without it.
       const folder = keys && helper ? await putMachineFiles(far.machine, req.sessionId, farCliFiles()).catch(() => null) : null
       const cli = keys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(keys).cliEndpoint(req.sessionId), folder, helper, windows, home: env.USERPROFILE }) : null
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
-      const replacedBefore = timesReplaced(machineName(far.machine))
-      const p = await spawnOnMachine(
-        far.machine,
-        req.sessionId,
-        { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...(cli ? withFarCliPath({ ...env, ...cli }, cli[CLI_BIN_VAR]!, windows ? ';' : ':') : env), ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' },
-        'pipe',
-      )
-      noteStartedThere(req.sessionId, replacedBefore)
-      if ((stops.get(req.sessionId) ?? 0) !== stopped) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
+      const p = await startThere(req, far.machine, stop, { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...(cli ? withFarCliPath({ ...env, ...cli }, cli[CLI_BIN_VAR]!, windows ? ';' : ':') : env), ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' })
+      if (!p) return STOPPED_FIRST
       unconfirmedCodex.delete(req.sessionId)
       runTerminal(req, p, 'hooks', {
         cwd: far.path,
@@ -320,7 +301,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return notStarted(err)
     }
   }
 
@@ -339,12 +320,11 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
     const { resume, fork } = req.stream ?? {}
     if (fork !== undefined && (!isValidVendorSessionId(fork) || resume)) return { ok: false, error: 'Invalid conversation to fork' }
     // The agent's own record of the folders trusted is there, and not read: the folder is asked about here.
-    if (process.env.OYAKATA_TRUST_ALL_FOLDERS !== '1' && !req.folderTrusted && !folderTrustedHere(savedSettings(), req.cwd)) return { ok: false, error: FOLDER_NOT_TRUSTED }
-    const stopped = stops.get(req.sessionId) ?? 0
+    if (!saidTrusted(req)) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    const stop = stopsFromNow(req.sessionId)
     const stillTrusted = trustThere(far.machine)
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
-    const stoppedMeanwhile = () => (stops.get(req.sessionId) ?? 0) !== stopped
     try {
       // One its host there runs for it still is not taken up halfway, as here (see adoptSession).
       const left = adoptOnMachine(far.machine, req.sessionId, 'hooks')
@@ -356,21 +336,12 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.
       // One added in the settings is looked for on any system: the page cannot say before that it is not there.
       const program = await machineProgram(far.machine, commandWords(line.command), own)
-      if (stoppedMeanwhile()) return { ok: false, error: 'Stopped before it started' }
-      const p = await spawnOnMachine(
-        far.machine,
-        req.sessionId,
-        { file: program.file, args: [...program.args, ...line.args], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...line.env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'acp' },
-        'pipe',
-      )
-      if (stoppedMeanwhile()) {
-        p.kill()
-        return { ok: false, error: 'Stopped before it started' }
-      }
+      const p = await startThere(req, far.machine, stop, { file: program.file, args: [...program.args, ...line.args], cols: 0, rows: 0, cwd: far.path, env: { ...env, ...line.env, ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'acp' }, false)
+      if (!p) return STOPPED_FIRST
       runTerminal(req, p, 'hooks', null, { ...acpStartOf(req, far.path), far: true })
       return { ok: true, statusSource: 'hooks' }
     } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+      return notStarted(err)
     }
   }
 
