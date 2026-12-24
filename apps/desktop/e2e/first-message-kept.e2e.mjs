@@ -188,9 +188,19 @@ const quit = async ({ proc, browser, page }) => {
   let { app, page } = await start()
   try {
     await startFirst(page, data)
+    // The window goes a while after the agent has ended, as when hosts on other machines are waited for.
+    await app.evaluate(({ app: main, BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        w.once('close', (e) => {
+          e.preventDefault()
+          setTimeout(() => main.quit(), 2000)
+        })
+      }
+    })
   } finally {
     await closeApp(app)
   }
+  check('closed after its agent ended, the app keeps the message', kept(data).includes(MESSAGE), kept(data))
   ;({ app, page } = await start())
   try {
     check('started again, the agent asks once more', await asks(page), await screen(page))
@@ -228,6 +238,7 @@ const quit = async ({ proc, browser, page }) => {
     const page = await app.firstWindow()
     const box = page.locator('.chat .composer-box textarea')
     check('in a chat, the message is in its box', await until(async () => (await box.inputValue({ timeout: 1000 })) === MESSAGE, 40_000), await box.inputValue({ timeout: 1000 }).catch((err) => String(err)))
+    check('which says why it did not go', await until(async () => (await page.locator('.chat .composer').innerText()).includes('Not sent yet, because Oyakata was closed.')), await page.locator('.chat .composer').innerText())
     check('and its agent runs', await until(() => read(data, 'started.log') !== ''))
     await sleep(3000)
     check('which is not sent it by itself', read(data, 'received.log') === '' && !kept(data).includes(MESSAGE), `${read(data, 'received.log')} ${kept(data)}`)

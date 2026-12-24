@@ -52,6 +52,7 @@ import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } fr
 import { botOfSession } from './bots'
 import { CodexTasks } from './codexTasks'
 import { givenFoldersOf } from './givenFolders'
+import { keepCodexQueue, leftCodexQueue } from './queuedMessages'
 import type { OnceOpen } from './sentOnceOpen'
 import type { Terminal } from './sessionHost'
 import { sameFolder } from './worktrees'
@@ -130,6 +131,10 @@ interface CodexSession {
   advanceFollowUps: boolean
   /** One of them is being edited: none goes by itself until that is done. */
   followUpsHeld?: boolean
+  /** They were queued before the app was closed, and no turn has begun since (see CodexFollowUp). */
+  followUpsClosed: boolean
+  /** How the conversation's last turn ended, as far as seen, for what was queued as this app took the chat up. */
+  lastEnd?: string
   reportFollowUps: () => void
   /** Claim the turn at dispatch. The returned function rolls back a rejected request. */
   submitted: (source: unknown) => (() => void) | undefined
@@ -207,6 +212,7 @@ export function codexServerStarted(
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const approvalIds = new Map<string | number, string>()
   let refusedSaid = false
+  const left = leftCodexQueue(sessionId)
   const s: CodexSession = {
     p,
     adopted: start === null,
@@ -237,9 +243,14 @@ export function codexServerStarted(
     effort: start?.options?.effort ?? null,
     speed: start?.options?.speed,
     report,
-    followUps: [],
-    nextFollowUp: 1,
+    followUps: left.messages.map(({ text, attachments = [] }, i) => {
+      const gone = attachments.map((a) => a.path).filter((path) => left.gone.includes(path))
+      return { id: i + 1, text, attachments, ...(gone.length ? { gone } : {}) }
+    }),
+    nextFollowUp: left.messages.length + 1,
     advanceFollowUps: false,
+    // One that ran on goes on with them, unless its last turn turns out not to have ended well (see below).
+    followUpsClosed: left.closed && !retained,
     reportFollowUps,
     submitted,
     tasks: new CodexTasks((method, params, then) => quietRequest(method, params, then), (list) => page('stream:tasks', sessionId, list)),
@@ -255,6 +266,7 @@ export function codexServerStarted(
   sessions.get(sessionId)?.tasks.end()
   sessions.set(sessionId, s)
   if (s.threadId) s.tasks.setThread(s.threadId)
+  if (s.followUps.length) reportFollowUps()
   const write = (line: string) => p.write(line + '\n')
   const request = (method: string, params: Record<string, unknown>, then: (result: unknown, error?: string) => void) => {
     const id = s.nextId++
@@ -275,7 +287,9 @@ export function codexServerStarted(
     page('stream:event', sessionId, event)
   }
   function reportFollowUps(): void {
-    page('codex:follow-ups-changed', sessionId, s.followUps)
+    // Its process ended: what it waited with is kept for the next one.
+    if (sessions.get(sessionId) === s) keepFollowUps(sessionId, s)
+    page('codex:follow-ups-changed', sessionId, shownFollowUps(s))
   }
   /** Reads the user's own writable folders; a Codex that does not answer in time is taken to have none. */
   function readOwnRoots(cwd: string, then: () => void): void {
@@ -400,6 +414,15 @@ export function codexServerStarted(
     s.recoverThread = () => recovering ??= readThread(sessionId, s, retained.id, retained.cwd).then((now) => {
       // In a turn that is known, it takes messages as one opened here does. In one that is not, it waits for its end.
       if ((now === 'idle' || (now === 'active' && s.turnId)) && !s.threadOpened) opened(retained.id)
+      // Its turn ended before this app took it up: what was queued goes now, or waits for the person.
+      if (s.turnId || now === 'active' || !s.followUps.length || s.startingTurn || sessions.get(sessionId) !== s) return
+      if (now === 'idle' && s.lastEnd === 'completed') {
+        s.advanceFollowUps = true
+        advanceFollowUps(sessionId, s)
+      } else if (left.closed && !s.followUpsClosed) {
+        s.followUpsClosed = true
+        reportFollowUps()
+      }
     }).finally(() => { recovering = undefined })
     void s.recoverThread()
   }
@@ -420,6 +443,7 @@ export function codexServerStarted(
         else if (event.kind === 'turn-start' && !event.subagent) turn = line
         else if (event.kind === 'turn-end' && !event.subagent) {
           turn = null
+          s.lastEnd = event.status
           compacting = false
         } else if (event.kind === 'compacting' && (event.threadId ?? retained?.id) === retained?.id) compacting = event.on
       }
@@ -521,6 +545,7 @@ export function codexServerStarted(
             if (!s.threadId || event.threadId === s.threadId) releaseSession(sessionId)
             if (s.reviewTurnId === event.turnId) s.reviewTurnId = undefined
             if (s.startingTurn) s.startingTurn.endedTurnId = event.turnId
+            s.lastEnd = event.status
             if (!s.threadOpened) void s.recoverThread?.()
             if (event.threadId === s.threadId && !compacted) {
               s.advanceFollowUps = event.status === 'completed'
@@ -683,7 +708,23 @@ export function codexStopTask(sessionId: string, id: string) {
 }
 
 export function codexFollowUps(sessionId: string): CodexFollowUp[] {
-  return sessions.get(sessionId)?.followUps ?? []
+  const s = sessions.get(sessionId)
+  return s ? shownFollowUps(s) : []
+}
+
+const shownFollowUps = (s: CodexSession): CodexFollowUp[] => (s.followUpsClosed ? s.followUps.map((f) => ({ ...f, closed: true })) : s.followUps)
+
+function keepFollowUps(sessionId: string, s: CodexSession): void {
+  keepCodexQueue(sessionId, s.followUps.map(({ text, attachments }) => ({ text, vendor: 'codex', ...(attachments.length ? { attachments } : {}) })), s.followUpsClosed)
+}
+
+/** The person sends them although files of theirs are gone: without those, and one that was nothing else not at all. */
+function withoutGoneFiles(s: CodexSession): void {
+  s.followUps = s.followUps.flatMap(({ gone, ...item }) => {
+    if (!gone) return [item]
+    const attachments = item.attachments.filter((a) => !gone.includes(a.path))
+    return item.text.trim() || attachments.length ? [{ ...item, attachments }] : []
+  })
 }
 
 export function codexGoalOf(sessionId: string): AgentGoal | null {
@@ -758,7 +799,17 @@ export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): b
   const at = s.followUps.findIndex(({ id }) => id === edit.id)
   const item = s.followUps[at]
   if (!item) return false
-  if (edit.kind === 'send') return sendFollowUp(sessionId, s, at)
+  if (edit.kind === 'send') {
+    if (!canSendFollowUp(sessionId, s)) return false
+    withoutGoneFiles(s)
+    const now = s.followUps.findIndex(({ id }) => id === edit.id)
+    // It was nothing but a file that is gone: the one after it goes.
+    if (now < 0 && !s.followUps[at]) {
+      s.reportFollowUps()
+      return true
+    }
+    return sendFollowUp(sessionId, s, now < 0 ? at : now)
+  }
   if (edit.kind === 'delete') s.followUps.splice(at, 1)
   else if (edit.kind === 'edit') {
     if (!edit.text.trim() && !item.attachments.length) return false
@@ -774,13 +825,20 @@ export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): b
 }
 
 function advanceFollowUps(sessionId: string, s: CodexSession): void {
-  if (s.advanceFollowUps && !s.followUpsHeld && !s.turnId && s.followUps.length) sendFollowUp(sessionId, s, 0)
+  if (s.advanceFollowUps && !s.followUpsHeld && !s.turnId && s.followUps.length && !s.followUps.some((f) => f.gone)) sendFollowUp(sessionId, s, 0)
+}
+
+function canSendFollowUp(sessionId: string, s: CodexSession): boolean {
+  return !s.startingTurn && !s.reviewTurnId && !s.queued.length && !s.compaction && !pendingApprovals().some((request) => request.sessionId === sessionId)
 }
 
 function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
-  if (s.startingTurn || s.reviewTurnId || s.queued.length || s.compaction || pendingApprovals().some((request) => request.sessionId === sessionId)) return false
+  if (!canSendFollowUp(sessionId, s)) return false
   const [item] = s.followUps.splice(at, 1)
   if (!item) return false
+  // Out of what is kept before it goes: closed in this moment, it may not arrive, but never goes twice.
+  s.followUpsClosed = false
+  keepFollowUps(sessionId, s)
   const restore = () => {
     if (sessions.get(sessionId) !== s) return
     s.advanceFollowUps = false
@@ -943,6 +1001,10 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
   const collaborationMode = s.mode && model ? { mode: s.mode, settings: { model, reasoning_effort: effort, developer_instructions: null } } : undefined
   const params = { ...overrides, threadId: s.threadId, input, collaborationMode }
   s.advanceFollowUps = false
+  if (s.followUpsClosed) {
+    s.followUpsClosed = false
+    s.reportFollowUps()
+  }
   const chosen = s.nextTurn
   s.nextTurn = {}
   startTurn(sessionId, s, 'turn/start', params, source, (result, error) => {

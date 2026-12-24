@@ -55,7 +55,7 @@ export async function checkChangesThere(page, check, until, git, { shot = async 
   await side.locator('[data-publish-action="commit"]').click()
   await dialog.getByLabel('Commit message').fill('Committed from here')
   await shot('commit')
-  check('a draft by an agent is not offered', (await dialog.getByRole('button', { name: 'Write a draft' }).count()) === 0)
+  check('a draft by an agent is not offered', (await dialog.getByRole('button', { name: 'Generate with AI' }).count()) === 0)
   await dialog.getByRole('button', { name: 'Commit', exact: true }).click()
   check('it is committed there', await until(() => git('log', '-1', '--format=%s').trim() === 'Committed from here', 30_000), await said())
   check('and only what was staged', await until(async () => (await row('a.txt').count()) === 0 && (await row('new.txt').count()) === 1, 30_000), (await text()).slice(0, 800))
