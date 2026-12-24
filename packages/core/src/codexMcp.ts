@@ -60,9 +60,12 @@ function plainAddress(address: string): string {
     if (!url.username && !url.password && !url.search && !url.hash) return address
     return `${url.protocol}//${url.host}${url.pathname}${url.search ? '?…' : ''}`
   } catch {
-    return address.replace(/[?#].*$/s, '?…')
+    return address.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1').replace(/[?#].*$/s, '?…')
   }
 }
+
+/** A command line with each address in it made plain. */
+const plainCommand = (line: string): string => line.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s"']+/gi, plainAddress)
 
 /** The servers in the output of `codex mcp list --json`, or null when it is no such list. Its values of variables and headers stop here. */
 export function parseCodexMcpList(output: string, read: unknown): CodexMcpServer[] | null {
@@ -78,7 +81,7 @@ export function parseCodexMcpList(output: string, read: unknown): CodexMcpServer
     const auth = text(row.auth_status)
     return [{
       name,
-      target: plainAddress(text(transport.url)) || [text(transport.command), ...args].join(' '),
+      target: plainAddress(text(transport.url)) || plainCommand([text(transport.command), ...args].join(' ')),
       on: row.enabled !== false,
       ...(auth === 'not_logged_in' ? { signedIn: false } : auth === 'o_auth' || auth === 'oauth' ? { signedIn: true } : {}),
       ...(places.get(name) ?? { from: 'other' as const }),
