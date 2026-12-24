@@ -139,6 +139,17 @@ try {
   await sheet.getByRole('button', { name: 'Back to changes' }).click()
   check('back on the list, there is nothing to push', await until(async () => (await sheet.count()) === 0 && (await list.count()) === 1 && (await list.getByRole('button', { name: 'Push…' }).count()) === 0))
 
+  // Pushed on the computer while the list still offers it.
+  commit('more.txt', 'Say more')
+  await refresh()
+  await until(async () => (await list.getByRole('button', { name: 'Push…' }).count()) === 1)
+  git('push', '-q', 'origin', 'HEAD')
+  await list.getByRole('button', { name: 'Push…' }).click()
+  check('with nothing left to push it says so, and leads back', (await says('There is nothing to push.')) && (await sheet.locator('.phone-to-push').getByRole('button').allInnerTexts()).join('|') === 'Back to changes', await said())
+  await shot('phone-push-3-nothing.png')
+  await sheet.getByRole('button', { name: 'Back to changes' }).click()
+  await until(async () => (await sheet.count()) === 0)
+
   // Committed on the phone: the next step is right there, and still asks first.
   writeFileSync(join(repo, 'list.txt'), 'List every run\n')
   await refresh()

@@ -292,6 +292,17 @@ try {
   await shot('mobile-merge-7-merged.png')
   await sheet.getByRole('button', { name: 'Back to the changes' }).click()
   check('in the changes it is merged too, with nothing left to press', await until(async () => (await pr.innerText()).includes('Merged') && (await pr.getByRole('button', { name: 'Merge…' }).count()) === 0), await list.innerText())
+  writeFileSync(join(repo, 'page.html'), '<h1>Home</h1>\n')
+  git('add', 'page.html')
+  git('commit', '-q', '-m', 'Write the page')
+  await list.getByRole('button', { name: 'Refresh' }).click()
+  await until(async () => (await list.locator('.phone-file').count()) === 1)
+  await phone.evaluate(() => history.back())
+  await until(async () => (await list.count()) === 0)
+  check('and so says the line over the chat, which leads there still', (await bar.innerText()).replace(/\s+/g, ' ').trim() === 'Pull request #7 Merged ›', await bar.innerText())
+  await shot('mobile-merge-9-line.png')
+  await bar.click()
+  await list.waitFor()
 
   // The folder is on another branch now, and nothing goes wrong. It has no checks.
   git('switch', '-q', '-c', 'feature/another')
