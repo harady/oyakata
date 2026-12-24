@@ -184,6 +184,10 @@ import {
   pruneDrafts,
   recentFolders,
   recentFoldersHere,
+  mainFoldersThere,
+  toldPermission,
+  launchToStart,
+  unattendedDefaults,
   updateDraft,
   followUpsOf,
   sendsWithModifierEnter,
@@ -1416,6 +1420,17 @@ export function App() {
     sessionsById,
     folders,
     scheduledFolders: recentFoldersHere(state.sessions),
+    scheduledFoldersThere: mainFoldersThere(state.sessions),
+    toldThere: (vendor: VendorId, folder: string) => toldPermission(vendor, launchToStart(state.settings, vendor, unattendedDefaults(state.settings, vendor, folder), undefined))?.permission,
+    // The same as onDraftTerminal, beside a page that is no session's.
+    onPageTerminal: async (paneId: string, title: string, line: string) => {
+      const id = newId('s')
+      const cwd = await window.oyakata.homeFolder()
+      const shell: Session = { id, vendor: 'shell', cwd, title, createdAt: Date.now(), setup: true }
+      update((s) => updateLayout({ ...s, sessions: [...s.sessions, shell] }, s.activeWorkbenchId, (layout) => setPaneSession(layout, paneId, id)))
+      terminals.typeWhenReady(id, line)
+      setTimeout(() => terminals.focusSession(id), 0)
+    },
     onNewHere: (paneId: string) => openNew({ paneId }),
     onNewLike: (paneId: string, s: Session) => openNew({ paneId, cwd: s.cwd || undefined, vendor: s.vendor }),
     onAskAgent: (s: Session, message: string) => draftForAgent(s, message),
@@ -1767,7 +1782,8 @@ export function App() {
   showSessionRef.current = (id, highlight = false) => {
     // A notification about an item's question names no session: it opens Your turn, where the question is.
     if (id.startsWith('item:')) return setOverlay('turn')
-    // One about scheduled tasks that did not run opens those.
+    // One about scheduled tasks that did not run opens those; about one that waits, that one.
+    if (id.startsWith('scheduled:task:')) return openScheduled(id.slice('scheduled:task:'.length))
     if (id.startsWith('scheduled:')) return openScheduled()
     // A folder the app was opened with: its New session page. Nothing starts there by itself.
     if (id.startsWith('folder:')) return openNew({ cwd: id.slice('folder:'.length), apart: true })

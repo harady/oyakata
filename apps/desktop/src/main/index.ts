@@ -47,7 +47,7 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
+import { delegated, noteStatus, notifyMissedTasks, notifyTaskApart, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { pullRequestListCommand } from './cliPullRequest'
@@ -801,7 +801,7 @@ app.whenReady().then(async () => {
   async (task) => {
     const found = await farSessionFolder(task.cwd, task.vendor, parseState(appState()), askedOfMachine)
     return 'error' in found ? { why: found.error.replace(/^oyakata: /, ''), apart: found.why === 'apart' } : null
-  })
+  }, notifyTaskApart)
   onMachineKnown((machine) => scheduledMachineReached(machineKey(placeText(machine, '/'))!))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.

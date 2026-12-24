@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskWaits, seen, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskWaits, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -308,4 +308,14 @@ test('a turn its limit or an error ended is told as such, not as finished', () =
     noteStatus(id, 'working', 'waiting', undefined, id.slice(2) as 'limit' | 'failed' | 'watching')
   }
   assert.deepEqual(told, ['T - Claude reached its limit', 'T - Claude failed', 'T - Claude finished', 'T - Claude が上限で停止しました', 'T - Claude が失敗しました'])
+})
+
+test('a scheduled run that waits for its machine is told of by that machine, and opens its task', () => {
+  const told: string[] = []
+  startAttention({ looking: () => false, changed: () => {}, language: () => 'ja', notify: (note) => told.push(`${note.sessionId} ${note.title} | ${note.body}`), sound: () => told.push('sound') })
+  noteState({ sessions: [], settings: { repositoryPreferences: [{ folder: 'ssh://box/code/quiet', muted: true }] } })
+  const at = new Date(2026, 0, 5, 7, 0).getTime()
+  notifyTaskApart({ id: 't_1', name: 'Look', cwd: 'ssh://box/code/api' }, at)
+  notifyTaskApart({ id: 't_2', name: 'Quiet', cwd: 'ssh://box/code/quiet' }, at)
+  assert.deepEqual(told, ['scheduled:task:t_1 Look - box に接続できません | 7:00 の実行は、つながりしだい始めます'])
 })

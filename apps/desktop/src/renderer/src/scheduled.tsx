@@ -9,10 +9,13 @@ import {
   folderName,
   worktreeLabel,
   hasLaunchOptions,
+  isHere,
   lastRunGivenToBot,
   newId,
   nextDue,
   parseCron,
+  parsePlace,
+  placeText,
   SCHEDULED_CATCH_UP_MAX_MINUTES,
   VENDORS,
   type LaunchOptions,
@@ -21,9 +24,9 @@ import {
   type ScheduledTask,
   type VendorId,
 } from '@oyakata/core'
-import type { WorktreeList } from '../../shared/api'
-import { notHereText } from './farFolder'
-import { FolderTrustPath } from './folderTrustPath'
+import type { MachineConnected, WorktreeList } from '../../shared/api'
+import { FarFolder, farFolderLabel, machineProblemText, notInWslText, wslFolder, type WslFolder } from './farFolder'
+import { FolderTrustPath, trustWords } from './folderTrustPath'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { trustFolderHere } from './terminalPool'
 import { LaunchOptionFields, useAgentCheck } from './agents'
@@ -32,6 +35,7 @@ import { runDetail } from './ownWords'
 import { DAY_NAMES, pad, scheduleWords } from './scheduleWords'
 import { PlusIcon } from './badges'
 import { useBots } from './bots'
+import { machineOf } from './moveSends'
 
 type Kind = Schedule['kind']
 const KINDS: Kind[] = ['hourly', 'daily', 'weekdays', 'weekly', 'cron', 'manual']
@@ -41,8 +45,9 @@ const RUNS_PER_PAGE = 10
 type TaskStatusFilter = 'all' | 'enabled' | 'paused'
 type LastRunFilter = 'all' | 'started' | 'failed' | 'skipped' | 'never'
 type TaskOrder = 'added' | 'name' | 'last-run'
-const EMPTY_TASKS: { tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> } = { tasks: [], runs: {} }
-
+const EMPTY_TASKS: Awaited<ReturnType<typeof window.oyakata.scheduledTasks>> = { tasks: [], runs: {}, apart: {} }
+/** The entry of the folder list that picks one on another machine: no folder is written so. */
+const PICK_FAR = '?'
 
 /** When it runs next, in words; or that it does not. */
 function nextWords(task: ScheduledTask): string {
@@ -57,7 +62,7 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   'skipped-running': 'Skipped: the previous run was still going',
   'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
   'skipped-check': 'Skipped by its check before the run',
-  'skipped-apart': 'Skipped: its machine could not be reached',
+  'skipped-apart': 'Skipped: could not connect to {machine}',
   'skipped-limit': 'Skipped: usage limit reached',
   'skipped-canceled': 'Skipped: canceled while it waited to be sent',
   completed: 'Completed',
@@ -69,15 +74,42 @@ function lastRunWords(run: ScheduledRun): string {
   return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString(dateLocale()) })
 }
 
+/** A task's run waits for its machine: said above the task, with a way to connect now. */
+function ApartNote({ cwd, dueAt }: { cwd: string; dueAt: number }) {
+  const machine = parsePlace(cwd)?.machine
+  const [connecting, setConnecting] = useState(false)
+  const [problem, setProblem] = useState('')
+  if (!machine) return null
+  const connect = async () => {
+    setProblem('')
+    setConnecting(true)
+    const answer = await window.oyakata.connectMachine(machine, false).catch((err: unknown): MachineConnected => ({ ok: false, problem: 'unreachable', message: String(err) }))
+    setConnecting(false)
+    // Connected, the run starts by itself, and this goes with the wait.
+    if (!answer.ok) setProblem(machineProblemText(machine.name, answer))
+  }
+  return (
+    <>
+      <div className="composer-note scheduled-apart" role="status">
+        {t('Could not connect to {machine}, so the {time} run is waiting. It starts once connected.', { machine: machine.name, time: new Date(dueAt).toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' }) })}
+        <button type="button" className="primary" disabled={connecting} onClick={() => void connect()}>{t(connecting ? 'Connecting…' : 'Connect')}</button>
+      </div>
+      {problem && <p className="scheduled-problem" role="alert">{problem}</p>}
+    </>
+  )
+}
+
 /** A new task's starting values: this folder, the first agent, every weekday at 9:00. */
 function blankTask(cwd: string): ScheduledTask {
   return { id: newId('t'), name: '', enabled: true, schedule: { kind: 'weekdays', hour: 9, minute: 0 }, vendor: 'claude', cwd, prompt: '', createdAt: Date.now() }
 }
 
 /** A task's model, effort and permission mode: the fields a new session has, as typed here and cleaned when saved. */
-function TaskLaunchFields(props: { vendor: VendorId; command: string; cwd: string; value: LaunchOptions; onChange: (value: LaunchOptions) => void }) {
-  const { check } = useAgentCheck(props.vendor, props.command, props.cwd || undefined)
-  return <LaunchOptionFields vendor={props.vendor} check={check} value={props.value} onChange={props.onChange} />
+function TaskLaunchFields(props: { vendor: VendorId; command: string; cwd: string; startsIn?: string; value: LaunchOptions; onChange: (value: LaunchOptions) => void }) {
+  const { check } = useAgentCheck(props.vendor, props.command, isHere(props.cwd) && props.cwd ? props.cwd : undefined)
+  // What the agent on another machine is set to is not known here: this computer's own is not it.
+  const known = check && !isHere(props.cwd) ? { ...check, defaults: {} } : check
+  return <LaunchOptionFields vendor={props.vendor} check={known} startsIn={props.startsIn} value={props.value} onChange={props.onChange} />
 }
 
 function useScheduledList() {
@@ -122,6 +154,12 @@ export function ScheduledTaskLinks(props: { chosen: string | null; onChoose: (id
 
 export function ScheduledPage(props: {
   folders: string[]
+  /** Folders sessions were started in on other machines. */
+  foldersThere: string[]
+  /** The permission mode an agent is told in a folder on another machine when the task has none (see toldPermission). */
+  toldThere: (vendor: VendorId, folder: string) => string | undefined
+  /** Opens a terminal with a command typed, which the person enters. */
+  onTerminal: (title: string, line: string) => void
   chosen: string | null
   onChoose: (id: string | null) => void
   onOpenSession: (sessionId: string) => void
@@ -145,11 +183,14 @@ export function ScheduledPage(props: {
   const [history, setHistory] = useState<{ taskId: string; limit: number }>()
   // The task chosen (from the sidebar or the list) is the one edited; "new" starts a blank one.
   const saved = list.tasks.find((x) => x.id === props.chosen) ?? null
-  const agent = useMissingAgent(saved?.vendor, saved ? props.commandFor(saved.vendor) : '')
+  // One on another machine is looked for there, as its run starts.
+  const agent = useMissingAgent(saved && isHere(saved.cwd) ? saved.vendor : undefined, saved ? props.commandFor(saved.vendor) : '')
+  const [picksFar, setPicksFar] = useState<WslFolder | boolean>(false)
   useEffect(() => {
     if (props.chosen === 'new') setDraft((d) => (d && !list.tasks.some((x) => x.id === d.id) ? d : blankTask(props.folders[0] ?? '')))
     else setDraft(saved)
     setProblem('')
+    setPicksFar(false)
     // Not again when the saved list changes under an edit in progress.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.chosen, saved?.id])
@@ -170,7 +211,15 @@ export function ScheduledPage(props: {
   const existingWorktrees = checkoutList?.worktrees ?? []
   const existingPaths = new Set(existingWorktrees.map((tree) => tree.path))
   const folders = [...new Set([draftFolder, checkoutList?.root ?? '', ...props.folders])]
-    .filter((folder) => folder && !existingPaths.has(folder))
+    .filter((folder) => folder && isHere(folder) && !existingPaths.has(folder))
+  const there = draftFolder && !isHere(draftFolder) ? machineOf(draftFolder) : null
+  /** Those on other machines, by machine. */
+  const farFolders = new Map<string, string[]>()
+  for (const folder of new Set([draftFolder, checkoutList?.root ?? '', ...props.foldersThere])) {
+    const machine = folder && !existingPaths.has(folder) ? machineOf(folder)?.label : undefined
+    if (machine) farFolders.set(machine, [...(farFolders.get(machine) ?? []), folder])
+  }
+  const waitsSince = saved ? list.apart[saved.id] : undefined
   const runs = draft ? (list.runs[draft.id] ?? []).slice().reverse() : []
   const botWork = draft?.botId ? bots.find((b) => b.id === draft.botId)?.workSessionId : undefined
   const lastGiven = botWork && props.hasSession(botWork) ? lastRunGivenToBot(runs) : undefined
@@ -210,9 +259,12 @@ export function ScheduledPage(props: {
   const otherFolder = async () => {
     const folder = await window.oyakata.pickFolder()
     if (!folder) return
-    const why = notHereText(folder)
-    setProblem(why ?? '')
-    if (!why) change({ cwd: folder })
+    const wsl = await wslFolder(folder)
+    setProblem(typeof wsl === 'string' ? notInWslText(wsl) : '')
+    if (typeof wsl === 'string') return
+    if (wsl) return setPicksFar(wsl)
+    setPicksFar(false)
+    change({ cwd: folder })
   }
   const changeSchedule = (s: Schedule) => change({ schedule: s })
   const s = draft?.schedule
@@ -239,13 +291,16 @@ export function ScheduledPage(props: {
       return setProblem(t('Enter catch-up minutes from 1 to {max}, or leave blank for one week.', { max: SCHEDULED_CATCH_UP_MAX_MINUTES }))
     }
     if (trusted) trustFolderHere(trusted)
-    const asks = trusted ? null : await window.oyakata.scheduledTaskTrust(draft)
+    // Neither its check nor a run in the background is offered on another machine: they would run here.
+    const task = there ? { ...draft, precheck: undefined, background: undefined } : draft
+    const asks = trusted ? null : await window.oyakata.scheduledTaskTrust(task)
     setTrust(asks ? { folder: asks, draft } : null)
     if (asks) return setProblem('')
     // Whether it is paused is changed by Pause and Resume, not by saving the rest.
     // Looked at again now: the earlier look may not have ended (or was for another folder).
-    const repository = draft.worktree ? (await window.oyakata.listWorktrees(draft.cwd).catch(() => null)) !== null : false
-    const done = await window.oyakata.saveScheduledTask({ ...draft, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved)
+    // On a machine that is not connected now it is not known; the run says so then.
+    const repository = draft.worktree ? !!there || (await window.oyakata.listWorktrees(draft.cwd).catch(() => null)) !== null : false
+    const done = await window.oyakata.saveScheduledTask({ ...task, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved)
     if (!done) return setProblem(t('It could not be saved.'))
     setProblem('')
     props.onChoose(done.id)
@@ -326,6 +381,7 @@ export function ScheduledPage(props: {
       </nav>
       {draft ? (
         <section className="scheduled-edit" aria-label={isNew ? t('New task') : draft.name}>
+          {saved && waitsSince !== undefined && <ApartNote key={saved.id} cwd={saved.cwd} dueAt={waitsSince} />}
           <label>
             {t('Name')}
             <input value={draft.name} placeholder={t('Morning check')} onChange={(e) => change({ name: e.target.value })} />
@@ -357,7 +413,7 @@ export function ScheduledPage(props: {
             </label>
           </div>
           {hasLaunchOptions(draft.vendor) && !draft.botId && (
-            <TaskLaunchFields vendor={draft.vendor} command={props.commandFor(draft.vendor)} cwd={draft.cwd} value={draft.launch ?? {}} onChange={(launch) => change({ launch })} />
+            <TaskLaunchFields vendor={draft.vendor} command={props.commandFor(draft.vendor)} cwd={draft.cwd} startsIn={there ? props.toldThere(draft.vendor, draft.cwd) : undefined} value={draft.launch ?? {}} onChange={(launch) => change({ launch })} />
           )}
           {draft.botId ? (
             <p className="scheduled-empty">{t('The bot is given this when it is due, and wakes as for anything that comes in for it. Its own limits apply.')}</p>
@@ -367,6 +423,8 @@ export function ScheduledPage(props: {
               {t('Folder')}
               <select value={draft.cwd} onChange={(e) => {
                 const cwd = e.target.value
+                setPicksFar(cwd === PICK_FAR)
+                if (cwd === PICK_FAR) return
                 change(existingPaths.has(cwd) ? { cwd, worktree: undefined } : { cwd })
               }}>
                 {!draft.cwd && <option value="">{t('Choose a folder…')}</option>}
@@ -375,17 +433,38 @@ export function ScheduledPage(props: {
                     {folderName(f)}
                   </option>
                 ))}
+                {[...farFolders].map(([machine, those]) => (
+                  <optgroup key={machine} label={machine}>
+                    {those.map((f) => (
+                      // The one chosen is all the closed list shows: its machine is named with it.
+                      <option key={f} value={f} title={f}>{f === draft.cwd ? `${folderName(f)} — ${machineOf(f)!.name}` : folderName(f)}</option>
+                    ))}
+                  </optgroup>
+                ))}
                 {!!existingWorktrees.length && (
                   <optgroup label={t('Existing worktrees')}>
                     {existingWorktrees.map((tree) => <option key={tree.path} value={tree.path} title={tree.path}>{tree.branch || worktreeLabel(tree)}</option>)}
                   </optgroup>
                 )}
+                <option value={PICK_FAR}>{farFolderLabel()}</option>
               </select>
             </label>
             <button onClick={() => void otherFolder()}>{t('Other folder…')}</button>
           </div>
           )}
-          {draft.vendor === 'shell' && (
+          {picksFar && !draft.botId && (
+            <FarFolder
+              key={picksFar === true ? '' : placeText(picksFar.machine, picksFar.path)}
+              start={picksFar === true ? undefined : picksFar}
+              onClose={() => setPicksFar(false)}
+              onDone={(cwd) => {
+                setPicksFar(false)
+                change({ cwd })
+              }}
+              onTerminal={props.onTerminal}
+            />
+          )}
+          {draft.vendor === 'shell' && !there && (
           <label className="check">
             <input type="checkbox" checked={draft.background === true} onChange={(e) => change({ background: e.target.checked || undefined, ...(e.target.checked ? { worktree: undefined } : {}) })} />
             {t('Run in the background, without a tab')}
@@ -397,13 +476,13 @@ export function ScheduledPage(props: {
             {t('Go on in the previous run\'s session')}
           </label>
           )}
-          {draft.background !== true && draft.reuseSession !== true && !draft.botId && (checkoutList !== null || draft.worktree === true) && (
+          {(draft.background !== true || there) && draft.reuseSession !== true && !draft.botId && (checkoutList !== null || draft.worktree === true) && (
           <label className="check">
             <input type="checkbox" checked={draft.worktree === true} onChange={(e) => change({ worktree: e.target.checked || undefined })} />
             {t('Each run in a new worktree')}
           </label>
           )}
-          {draft.schedule.kind !== 'manual' && (
+          {draft.schedule.kind !== 'manual' && !there && (
             <label>
               {t('Check before each run')}
               <input
@@ -474,7 +553,7 @@ export function ScheduledPage(props: {
             <div className="composer-note folder-trust" role="alertdialog" aria-label={t('Trust this folder?')}>
               <strong>{t('Do you trust the files in this folder?')}</strong>
               <FolderTrustPath folder={trust.folder} />
-              <span>{t('This scheduled task runs a command in this folder. Trust it only if you know where it came from.')}</span>
+              <span>{there && draft.vendor !== 'shell' ? trustWords(draft.vendor) : t('This scheduled task runs a command in this folder. Trust it only if you know where it came from.')}</span>
               <span className="folder-trust-answers">
                 <button type="button" className="mini" onClick={() => setTrust(null)}>{t('Cancel')}</button>
                 <button type="button" className="primary" onClick={() => void save(trust.folder)}>{t('Trust and save')}</button>
@@ -497,15 +576,21 @@ export function ScheduledPage(props: {
           {!isNew && (
             <section className="scheduled-runs" aria-label={t('Runs')}>
               <h3>{t('Runs')}</h3>
-              {!runs.length && <p className="hint">{t('None yet.')}</p>}
+              {!runs.length && waitsSince === undefined && <p className="hint">{t('None yet.')}</p>}
               <ul>
+                {waitsSince !== undefined && saved && (
+                  <li>
+                    <span className="sr-when">{new Date(waitsSince).toLocaleString(dateLocale())}</span>
+                    <span className="sr-what">{t('Waiting: could not connect to {machine}', { machine: machineOf(saved.cwd)?.name ?? '' })}</span>
+                  </li>
+                )}
                 {runs.slice(0, runLimit).map((r) => (
                   // A run its own check held back is working as set: its reason (the check's exit code) is on hover, not in the line.
                   <li key={`${r.dueAt}-${r.at}-${r.status}`} className={r.status} title={r.status === 'skipped-check' && r.detail ? runDetail(r.detail, t) : undefined}>
                     <span className="sr-when">{new Date(r.dueAt).toLocaleString(dateLocale())}</span>
                     <span className="sr-what">
-                      {t(RUN_WORDS[r.status])}
-                      {r.detail && r.status !== 'skipped-check' ? ` (${runDetail(r.detail, t)})` : ''}
+                      {t(RUN_WORDS[r.status], { machine: r.detail ?? '' })}
+                      {r.detail && r.status !== 'skipped-check' && r.status !== 'skipped-apart' ? ` (${runDetail(r.detail, t)})` : ''}
                     </span>
                     {r.sessionId && (
                       <button className="link-button" onClick={() => props.onOpenSession(r.sessionId!)}>

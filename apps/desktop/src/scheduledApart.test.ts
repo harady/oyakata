@@ -22,9 +22,10 @@ async function setup(answers: Record<string, No>, over: Record<string, Record<st
   writeFileSync(join(dir, 'scheduled-tasks.json'), JSON.stringify({ tasks: ids.map(task), runs: {}, checkedAt: Object.fromEntries(ids.map((id) => [id, due - 1000])), waiting: {}, ...more }))
   const asked: string[] = []
   const started: string[] = []
-  startScheduledTasks(dir, async (t) => (started.push(t.id), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, async (t) => (asked.push(t.id), answers[t.id]!))
+  const told: [string, number][] = []
+  startScheduledTasks(dir, async (t) => (started.push(t.id), { ok: true, sessionId: `s-${t.id}` }), () => false, () => {}, undefined, undefined, undefined, undefined, undefined, undefined, async (t) => (asked.push(t.id), answers[t.id]!), (t, at) => told.push([t.id, at]))
   await settled()
-  return { asked, started, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
+  return { asked, started, told, answers, kept: () => JSON.parse(readFileSync(join(dir, 'scheduled-tasks.json'), 'utf8')) }
 }
 const runs = (id: string) => (scheduledTasks().runs[id] ?? []).map((r) => r.status)
 const APART: No = { why: 'could not connect', apart: true }
@@ -57,15 +58,20 @@ test('one that is not waits, and holds up no other; reached for something else, 
 })
 
 test('at a later time only the later run waits, and past its time none does', async () => {
-  const { started } = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 90 } })
+  const { started, told } = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 90 } })
+  assert.deepEqual(scheduledTasks().apart, { 'box-1': due })
   await lookNow(due + HOUR + 1000)
   await settled()
   assert.deepEqual(runs('box-1'), ['skipped-apart'])
   assert.equal(scheduledTasks().runs['box-1']![0]!.dueAt, due)
+  assert.equal(scheduledTasks().runs['box-1']![0]!.detail, 'box')
+  assert.deepEqual(scheduledTasks().apart, { 'box-1': due + HOUR })
   // Two hours on, the one of an hour ago is replaced; that of now waits.
   await lookNow(due + 2 * HOUR + 1000)
   await settled()
   assert.deepEqual(scheduledTasks().runs['box-1']!.map((r) => r.dueAt), [due, due + HOUR])
+  // The person is told as it starts to wait, not again for the runs after it.
+  assert.deepEqual(told, [['box-1', due]])
   assert.equal(started.length, 0)
   stopScheduledTasks()
   const once = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 5, schedule: { kind: 'cron', expression: '0 0 1 1 *' } } }, { waiting: { 'box-1': Date.now() - 10 * 60_000 }, apart: { 'box-1': { since: 1, triedAt: Date.now() } } })
@@ -103,4 +109,19 @@ test('the app opened again tries at once', async () => {
   await settled()
   assert.deepEqual([asked, started], [['box-1'], ['box-1']])
   stopScheduledTasks()
+})
+
+test('with nothing else reaching the machine, it is tried again by itself', async () => {
+  process.env.OYAKATA_SCHEDULED_APART_TRY_MS = '60'
+  try {
+    const { asked, started, answers } = await setup({ 'box-1': APART })
+    assert.deepEqual([asked.length, started.length], [1, 0])
+    answers['box-1'] = null
+    // The look comes two seconds after the time at the soonest.
+    for (let i = 0; i < 300 && !started.length; i++) await settled()
+    assert.deepEqual(started, ['box-1'])
+  } finally {
+    process.env.OYAKATA_SCHEDULED_APART_TRY_MS = '3600000'
+    stopScheduledTasks()
+  }
 })

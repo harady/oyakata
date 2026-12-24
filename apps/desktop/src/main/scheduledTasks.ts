@@ -6,7 +6,7 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, apartTryAfterMs, isHere, isOnMachine, lastLine, machineKey, decideDue, nextDue, parseTask, pastCatchUp, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, apartTryAfterMs, isHere, isOnMachine, lastLine, machineKey, decideDue, nextDue, parseTask, parsePlace, pastCatchUp, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
 import { botFolderNow } from './botFolders'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
@@ -96,6 +96,8 @@ const reachedAt = new Map<string, number>()
 /** Asks for a task's folder on another machine: null when a run can start in it, else why not (`apart`: it may another time). */
 export type ReachFolder = (task: ScheduledTask) => Promise<{ why: string; apart: boolean } | null>
 let reachFolder: ReachFolder = async () => null
+/** Told of a task whose run, due at `dueAt`, starts to wait for its machine. */
+let tellApart: (task: ScheduledTask, dueAt: number) => void = () => {}
 /** The app is quitting: no run is started, and one whose check or command is cut short by it is not recorded. */
 let stopping = false
 /** What the look going on found due, and the run it is at now (its check, or its start). */
@@ -143,9 +145,10 @@ function save(): void {
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
  * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted;
  * `missed` is told of the tasks whose time passed with no run for it. `drop` takes back a prompt still waiting for its session;
- * `inChats` tells of the chats some go on in; `reach` asks for a folder on another machine.
+ * `inChats` tells of the chats some go on in; `reach` asks for a folder on another machine, and
+ * `apart` is told once of a run that waits for one.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}, drop: typeof dropPrompts = () => [], inChats: ChatParts = NO_CHATS, reach: ReachFolder = async () => null): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}, drop: typeof dropPrompts = () => [], inChats: ChatParts = NO_CHATS, reach: ReachFolder = async () => null, apart: typeof tellApart = () => {}): void {
   file = join(dataDir, 'scheduled-tasks.json')
   notRead = { tasks: [], keys: {} }
   saved = existsSync(file) ? load(dataDir) : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
@@ -160,6 +163,7 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   giveBot = give
   triggerDropped = dropped
   reachFolder = reach
+  tellApart = apart
   reachedAt.clear()
   tryApartNow()
   const early = notSentEarly ?? []
@@ -228,7 +232,7 @@ export async function lookNow(now = Date.now()): Promise<void> {
       // The one that waits for its machine gives way to a later one, and does not wait past its time.
       const held = saved.apart?.[task.id] && saved.waiting[task.id]
       if (held !== undefined && (decision.run !== null || pastCatchUp(task, held, now))) {
-        saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [{ taskId: task.id, dueAt: held, at: now, status: 'skipped-apart' }])
+        saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [{ taskId: task.id, dueAt: held, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
         if (decision.run === null) notWaiting(task.id)
         // It is due: its machine is tried again, but not at every turn of a task due every minute.
         else if (now - saved.apart![task.id]!.triedAt >= apartTryAfterMs(0, 0)) saved.apart![task.id]!.triedAt = 0
@@ -305,6 +309,8 @@ function reachForWaiting(): void {
       if (stopping || dueAt === undefined || !saved.tasks.includes(task)) return void setTimer()
       if (no?.apart) {
         const now = Date.now()
+        // Told once, however long it waits, and though a later run takes its place meanwhile.
+        if (!saved.apart?.[id]) tellApart(task, dueAt)
         saved.apart = { ...saved.apart, [id]: { since: saved.apart?.[id]?.since ?? now, triedAt: now } }
       } else {
         if (saved.apart) delete saved.apart[id]
@@ -544,8 +550,10 @@ async function start(task: ScheduledTask, dueAt: number, check = false, trigger?
   return record
 }
 
-export function scheduledTasks(): { tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]> } {
-  return { tasks: saved.tasks, runs: saved.runs }
+/** `apart`: the tasks with a run that waits for its machine to be reached, and when that run was due. */
+export function scheduledTasks(): { tasks: ScheduledTask[]; runs: Record<string, ScheduledRun[]>; apart: Record<string, number> } {
+  const apart = Object.keys(saved.apart ?? {}).filter((id) => saved.waiting[id] !== undefined)
+  return { tasks: saved.tasks, runs: saved.runs, apart: Object.fromEntries(apart.map((id) => [id, saved.waiting[id]!])) }
 }
 
 /**
