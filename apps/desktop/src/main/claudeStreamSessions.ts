@@ -155,6 +155,9 @@ export function streamStarted(
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
   p.write(claudeInitializeLine(`hello-${randomBytes(6).toString('hex')}`) + '\n')
+  const again = toGiveAgain.get(sessionId) ?? []
+  toGiveAgain.delete(sessionId)
+  for (const message of again) give(s, message)
   return (data, tasksOnly) => {
     if (sessions.get(sessionId) !== s) return
     // Taken up from the session host: how full its window is, and its model, would be said with the next reply only.
@@ -295,8 +298,7 @@ export function streamStillAsks(sessionId: string): void {
   if (ask) s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: ask.agentId })
 }
 
-/** Its process ended. What it asked is let go of. */
-/** Its process ended: what it was given and never read, as it had said nothing yet. */
+/** Its process ended, and what it asked is let go of. Returns what it was given and never read, as it had said nothing yet. */
 export function streamEnded(sessionId: string, p: Terminal): GivenMessage[] {
   const s = sessions.get(sessionId)
   if (s?.p !== p) return []
@@ -358,10 +360,15 @@ function give(s: StreamSession, message: GivenMessage): void {
   s.unheard?.push(message)
 }
 
-/** Gives a session started again what the one before it was given and never read (see streamEnded). */
+const toGiveAgain = new Map<string, readonly GivenMessage[]>()
+
+/**
+ * What a session about to be started again is given as it starts, before anything sent to it since:
+ * what the one before it was given and never read (see streamEnded). None takes it back.
+ */
 export function streamGiveAgain(sessionId: string, messages: readonly GivenMessage[]): void {
-  const s = sessions.get(sessionId)
-  if (s) for (const message of messages) give(s, message)
+  if (messages.length) toGiveAgain.set(sessionId, messages)
+  else toGiveAgain.delete(sessionId)
 }
 
 /** Whether a message written to it is still to be worked through, its turn not begun yet included. */

@@ -958,9 +958,9 @@ export function createSessionRuntime() {
       await ended
       if ((stops.get(sessionId) ?? 0) !== stopped) return { ok: false, error: 'Stopped before it started' }
       removeHookSettings(sessionId)
-      const reply = await (req.stream ? startStream(req) : startTerminal(req))
-      if (reply.ok) streamGiveAgain(sessionId, unheard)
-      else if ((stops.get(sessionId) ?? 0) === stopped) sayEnded(sessionId, reply.error)
+      streamGiveAgain(sessionId, unheard)
+      const reply = await (req.stream ? startStream(req) : startTerminal(req)).finally(() => streamGiveAgain(sessionId, []))
+      if (!reply.ok && (stops.get(sessionId) ?? 0) === stopped) sayEnded(sessionId, reply.error)
       return reply
     }
     const reply = start().catch((err): SpawnReply => ({ ok: false, error: err instanceof Error ? err.message : String(err) }))
