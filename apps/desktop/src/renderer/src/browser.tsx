@@ -4,7 +4,8 @@
 // that is made once and never moved in the page: a pane showing a page's tab holds only its place
 // (BrowserSlot), and the page is laid over that place. So switching tabs, splitting a pane or
 // moving a tab never loads a page again, and the app's menus and dialogs still show above it. A
-// hidden page stays live until closed or released by Memory Saver. What a page
+// hidden page stays live until closed or released by Memory Saver, or until another workbench is
+// shown while it holds nothing the person would lose. What a page
 // may do is kept apart from the app by the main process (main/browser.ts).
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
@@ -388,7 +389,7 @@ export function profileOf(page: BrowserPage, profiles: readonly BrowserProfile[]
  * Every page of the window, each laid over its place when its tab is shown, hidden (and kept)
  * when not. `onChange` is told where a page went and its title, to keep with the state.
  */
-export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; idleHours?: number; profiles?: readonly BrowserProfile[]; defaultZoom?: number; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }) {
+export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?: readonly BrowserPage[]; outOfSight: readonly string[]; idleHours?: number; profiles?: readonly BrowserProfile[]; defaultZoom?: number; cleanUserAgent: boolean; onChange: (pageId: string, change: PageChange) => void }) {
   const [rects, setRects] = useState<Map<string, Rect>>(new Map())
   const measure = useCallback(() => {
     const next = new Map<string, Rect>()
@@ -419,7 +420,8 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     changed()
   }), [])
   // A page let go of (its tab closed) is forgotten.
-  const ids = props.pages.map((p) => p.id).join('\n')
+  const pages = usePagesKept(props.pages, props.openPages, props.outOfSight)
+  const ids = pages.map((p) => p.id).join('\n')
   useEffect(() => {
     const open = new Set(ids.split('\n'))
     for (const id of [...navs.keys()]) if (!open.has(id)) navs.delete(id)
@@ -440,11 +442,46 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
   }, [props.openPages])
   return (
     <div className="web-layer">
-      {props.pages.map((p) => (
+      {pages.map((p) => (
         <PageFrame key={p.id} page={p} idleHours={p.computer ? 0 : props.idleHours ?? DEFAULT_BROWSER_IDLE_HOURS} partition={p.computer ? computerPartition(p.computer) : browserPartition(profileOf(p, props.profiles))} rect={rects.get(p.id) ?? null} defaultZoom={startZoom} cleanUserAgent={props.cleanUserAgent && !p.computer} onChange={props.onChange} />
       ))}
     </div>
   )
+}
+
+const NO_PAGES: readonly BrowserPage[] = []
+/**
+ * The pages to keep loaded: those given (of the workbench shown), and those that were among them and
+ * hold something the person would lose, such as what they wrote or a video partway through. The others
+ * are let go as another workbench is shown, and load again there: keeping all would cost their memory.
+ * In the state's order whatever is shown: a page that changes places among the others loads again.
+ */
+function usePagesKept(given: readonly BrowserPage[], open: readonly BrowserPage[] = NO_PAGES, outOfSight: readonly string[]): readonly BrowserPage[] {
+  const shown = new Set(given.map((p) => p.id))
+  const shownKey = [...shown].join('\n')
+  const [was, setWas] = useState({ key: shownKey, ids: [...shown] })
+  const [kept, setKept] = useState<readonly string[]>([])
+  // One closed, or in another window now, is not kept here.
+  // Another computer's pages are kept by a rule of their own (computerPagesKept).
+  const mayStay = new Set(open.filter((p) => !p.computer && outOfSight.includes(p.id)).map((p) => p.id))
+  // While drawing, so that a page is not let go before it was asked about.
+  if (was.key !== shownKey) {
+    setWas({ key: shownKey, ids: [...shown] })
+    setKept([...new Set([...kept, ...was.ids])].filter((id) => !shown.has(id) && mayStay.has(id)))
+  }
+  const keptKey = kept.join('\n')
+  // All are asked again each time another workbench is shown: a video may have ended since.
+  useEffect(() => {
+    let over = false
+    for (const id of keptKey ? keptKey.split('\n') : []) {
+      const guest = attached.get(id)
+      void (guest === undefined ? Promise.resolve(false) : window.oyakata.browserPageInUse(guest).catch(() => false)).then((inUse) => {
+        if (!inUse && !over) setKept((now) => now.filter((other) => other !== id))
+      })
+    }
+    return () => { over = true }
+  }, [keptKey, shownKey])
+  return open.filter((p) => shown.has(p.id) || (kept.includes(p.id) && mayStay.has(p.id)))
 }
 
 function same(a: Map<string, Rect>, b: Map<string, Rect>): boolean {
