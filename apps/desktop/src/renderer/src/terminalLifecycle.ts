@@ -433,6 +433,8 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
       // The mark may be long gone from what is drawn again: ask the app, which has kept it.
       if (session.vendor !== 'shell' && await window.oyakata.agentEnded(session.id).catch(() => false)) e.agentEnded = true
       e.statusSource = res.statusSource
+      // What it said of itself before this page was there (loaded again, or another window's) is not said again: the app kept it.
+      void window.oyakata.readAgentInfo(session.id).then((info) => info && entries.get(session.id) === e && !e.agentEnded && mergeInfo(session.id, info), () => {})
       if (session.vendor === 'shell') takenUp.set(session.id, null)
       // The agent does not wait: only its setup's own terminal is gone on with.
       else if (session.worktree) void mayStart(session)
