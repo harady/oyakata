@@ -134,7 +134,7 @@ const server = require('node:http').createServer((req, res) => {
     await window.keyboard.type(`'${process.execPath}' ~/sign-in.js ${name}`)
     await window.keyboard.press('Enter')
     const line = window.locator('.pane .xterm-rows > div', { hasText: new RegExp(`OPEN http.*state=${name}`) }).last()
-    await line.waitFor({ timeout: 30_000 })
+    if (!(await until(async () => (await line.count()) > 0))) throw new Error(`no link: ${await state()}`)
     // A few characters into the address.
     const start = await line.evaluate((el) => {
       const range = document.createRange()
