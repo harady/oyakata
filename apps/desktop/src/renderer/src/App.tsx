@@ -73,6 +73,7 @@ import {
   webTabId,
   webTabPage,
   webTabsIn,
+  computerChatOpen,
   type BrowserPage,
   addDiffNote,
   canSendDiffNote,
@@ -235,7 +236,7 @@ import { YourTurn } from './yourTurn'
 import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsOf, useItemAsks, useItems, useItemsDone } from './items'
 import { ConversationVisits } from './conversationVisits'
-import { BrowserLayer, guestIdOf, pairComputerPage } from './browser'
+import { BrowserLayer, guestIdOf, pairComputerPage, runInPage } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
@@ -2239,6 +2240,14 @@ export function App() {
             onShowDraft={(id) => showSessionRef.current(id)}
             elsewhere={elsewhere}
             onGoTo={goTo}
+            onOpenComputerChat={(pageId, sessionId) => {
+              // Its tab comes to the front, where it is, and its page opens that chat.
+              const tab = webTabId(pageId)
+              const holder = state.workbenches.find((w) => webTabsIn(w.layout).includes(tab))
+              if (holder) goTo(tab, holder.id)
+              const open = computerChatOpen(sessionId)
+              if (open) void runInPage(pageId, open)
+            }}
             onDropFiles={(id, files, workbenchId) => {
               attachDroppedFiles(id, files)
               if (workbenchId) goTo(id, workbenchId)

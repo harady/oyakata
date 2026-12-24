@@ -113,6 +113,9 @@ export function computerListAsk(rev: string | null): string {
   return `typeof window.oyakataList === 'function' ? window.oyakataList(${JSON.stringify(since)}) : null`
 }
 
+/** What opens a listed session's chat in its computer's page (#chat= there), or null for an ID that is not one. */
+export const computerChatOpen = (id: string): string | null => (LIST_ID.test(id) ? `location.hash = ${JSON.stringify(`#chat=${id}`)}` : null)
+
 // The scheme, the host and the port, then the computer's own ID where a relay stands between
 // (several computers can be behind one address).
 const ID = /^(https?)_([a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?)_(\d{1,5})(?:_([A-Za-z0-9_-]{8,64}))?$/
