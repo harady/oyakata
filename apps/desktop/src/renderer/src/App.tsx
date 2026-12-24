@@ -7,6 +7,8 @@ import {
   moveTabToWindow,
   shellBeside,
   setupLine,
+  signInCommand,
+  windowsTerminalLine,
   type SetupStep,
   setupLaunch,
   shellLaunch,
@@ -374,9 +376,12 @@ export function App() {
   const [showSettings, setShowSettingsRaw] = useState(false)
   // Opened from a project's menu, the settings show that project's repository preferences.
   const [settingsFolder, setSettingsFolder] = useState<string>()
+  /** Opened for an agent that was not found, they show its command. */
+  const [settingsAgent, setSettingsAgent] = useState<VendorId>()
   const setShowSettings = useCallback((show: boolean) => {
     setShowSettingsRaw(show)
     setSettingsFolder(undefined)
+    setSettingsAgent(undefined)
   }, [])
   const bots = useBots()
   const botWakes = useBotWakes()
@@ -905,6 +910,8 @@ export function App() {
   /** A tab of the browser's, not of another computer. */
   const isBrowserTab = (id: string) => isWebTab(id) && !pagesById.get(webTabPage(id))?.computer
   const shownPages = webTabsIn(wb.layout).flatMap((id) => pagesById.get(webTabPage(id)) ?? [])
+  /** The pages in the workbenches no window shows. */
+  const pagesOutOfSight = state.workbenches.filter((w) => w.id !== wb.id && !elsewhere.has(w.id)).flatMap((w) => webTabsIn(w.layout).map(webTabPage))
   const focusedId = activePane.id
   // One pane at a time has the keyboard, so it is the only one that can fill the workbench: gone
   // to another (a session opened elsewhere, a split), all are shown again.
@@ -1457,19 +1464,25 @@ export function App() {
     onDraftSetup: async (session: Session, step: SetupStep) => {
       // On another machine the terminal is there, by the agent's usual name: a command set in the settings is of this computer.
       const there = session.cwd !== '' && !isHere(session.cwd)
-      const line = setupLine(session.vendor, step, placePlatform(session.cwd, window.oyakata.platform), there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
-      if (!line) return
+      const wanted = setupLine(session.vendor, step, placePlatform(session.cwd, window.oyakata.platform), there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
+      if (!wanted) return
+      const onWindows = !there && window.oyakata.platform === 'win32'
+      const { line, windowsShell: itsShell } = onWindows ? windowsTerminalLine(wanted) : { line: wanted }
       const cwd = session.cwd || (await window.oyakata.homeFolder())
       const id = newId('s')
       const agent = vendorById(session.vendor).label
       const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
       const title = titles[step]
       // The Windows installers are PowerShell commands, whatever shell is set.
-      const windowsShell = step === 'install' && !there && window.oyakata.platform === 'win32' ? ('powershell' as const) : undefined
+      const windowsShell = step === 'install' && onWindows ? ('powershell' as const) : itsShell
       terminals.startShellWithAccount(id, session)
       update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true })?.state ?? s)
       terminals.typeWhenReady(id, line)
       setTimeout(() => terminals.focusSession(id), 0)
+    },
+    onAgentSettings: (vendor: VendorId) => {
+      setShowSettings(true)
+      setSettingsAgent(vendor)
     },
     // A command to reach another machine, in a terminal tab beside the page: typed, never entered.
     onDraftTerminal: async (session: Session, title: string, line: string) => {
@@ -1583,10 +1596,13 @@ export function App() {
         setTimeout(() => terminals.focusSession(session.id), 0)
         return
       }
+      const wanted = signInCommand(session.vendor, vendorCommand(state.settings, session.vendor))
+      if (!wanted) return
+      const { line, windowsShell } = window.oyakata.platform === 'win32' && isHere(session.cwd) ? windowsTerminalLine(wanted) : { line: wanted }
       const id = newId('s')
       const title = t('Sign in to {agent}', { agent: vendorById(session.vendor).label })
-      update((s) => shellBeside(s, session.id, { title, id })?.state ?? s)
-      terminals.signInBeside(session, id, vendorCommand(state.settings, session.vendor))
+      update((s) => shellBeside(s, session.id, { title, id, windowsShell })?.state ?? s)
+      terminals.signInBeside(session, id, line)
     },
     // Back to before one of its messages. Its files first, where asked (by Claude Code itself, the
     // session stopped meanwhile); then its conversation: it goes on in a copy up to there, with
@@ -2174,6 +2190,7 @@ export function App() {
         showSettings={showSettings}
         setShowSettings={setShowSettings}
         settingsFolder={settingsFolder}
+        settingsAgent={settingsAgent}
         workbench={{ name: wb.name, color: wb.color }}
         onNewSession={() => openNew()}
         onJump={() => setOverlay('jump')}
@@ -2317,7 +2334,7 @@ export function App() {
             draftSessionId={sideFolder && (shownSession?.vendor === 'claude' || shownSession?.vendor === 'codex') ? shownSession.id : undefined}
           />
         </ErrorBoundary>}
-        <BrowserLayer pages={[...shownPages.filter((p) => !p.computer), ...computerPagesKept(state, elsewhere)]} openPages={state.browserPages} idleHours={state.settings?.browserIdleHours} profiles={state.settings?.browserProfiles} defaultZoom={state.settings?.browserDefaultZoom} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, { pdfView, ...change }) => update((s) => { const next = setBrowserPage(s, id, change); return pdfView ? setBrowserPageView(next, id, pdfView) : next })} />
+        <BrowserLayer pages={[...shownPages.filter((p) => !p.computer), ...computerPagesKept(state, elsewhere)]} openPages={state.browserPages} outOfSight={pagesOutOfSight} idleHours={state.settings?.browserIdleHours} profiles={state.settings?.browserProfiles} defaultZoom={state.settings?.browserDefaultZoom} cleanUserAgent={state.settings?.cleanBrowserUserAgent === true} onChange={(id, { pdfView, ...change }) => update((s) => { const next = setBrowserPage(s, id, change); return pdfView ? setBrowserPageView(next, id, pdfView) : next })} />
       </div>
       <UsageBar state={state} update={update} bots={bots} onOpenSession={(id) => showSessionRef.current(id)} />
       <ImageViewer />

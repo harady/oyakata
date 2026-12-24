@@ -118,6 +118,8 @@ export function NewSessionPage(props: {
   onStartTogether: (others: readonly VendorId[], message: string, attachments: readonly PendingAttachment[], choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   onToggleWorktree: (on: boolean) => void
   onSetup: (step: SetupStep) => void
+  /** Opens the settings where the chosen agent's command is set. */
+  onAgentSettings: () => void
   /** Opens a terminal beside the page with a command typed, which the person enters. */
   onTerminal: (title: string, line: string) => void
 }) {
@@ -462,8 +464,10 @@ export function NewSessionPage(props: {
               account={account}
               missing={missing}
               checking={checkingAgain.has(session.vendor)}
+              checkedAgain={!!checkedAgain[session.vendor]}
               onCheckAgain={checkAgain}
               onSetup={props.onSetup}
+              onSettings={props.onAgentSettings}
             />}
             {/* Other well-known agents not found here, out of the way: a long list would only be in the way. */}
             {missingExtras.length > 0 && (
@@ -1156,7 +1160,7 @@ const READINESS_NOTE: Record<AgentReadiness, () => string> = {
  * with the vendor's own page. The app runs none of it: the person signs in or installs in their
  * own terminal. An agent whose check gave no answer can be checked again, and has the guide too.
  */
-function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; missing: boolean; checking: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void }) {
+function AgentNextStep(props: { vendor: VendorId; command: string; account?: string; missing: boolean; checking: boolean; checkedAgain: boolean; onCheckAgain: () => void; onSetup: (step: SetupStep) => void; onSettings: () => void }) {
   const { check, reread } = useAgentCheck(props.vendor, props.command, undefined, true, props.account)
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
@@ -1194,7 +1198,13 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
     return () => window.removeEventListener('focus', onFocus)
   }, [askable, checking, onCheckAgain])
   if (props.missing) {
-    return <MissingAgentNote vendor={props.vendor} onInstall={() => setUp('install')} checking={checking} onCheck={onCheckAgain} />
+    // Looked for again after Install or Check again was pressed, and still not found: it may be
+    // installed where the app does not look.
+    const checkAgain = () => {
+      setupAsked.set(props.vendor, Date.now())
+      onCheckAgain()
+    }
+    return <MissingAgentNote vendor={props.vendor} onInstall={() => setUp('install')} checking={checking} onCheck={checkAgain} onSettings={settingUp && props.checkedAgain ? props.onSettings : undefined} />
   }
   // Only its program was looked at so far: nothing is said until it is asked (see the effect that does).
   if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
@@ -1285,7 +1295,7 @@ function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vend
   )
 }
 
-/** The agents whose setup was started from this page, and when each was last asked about. */
+/** The agents whose setup was started, or which were checked again, from this page, and when each was last asked about. */
 const setupAsked = new Map<VendorId, number>()
 
 /** One agent in the list, with whether it can be started now, in words. */

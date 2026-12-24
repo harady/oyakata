@@ -129,7 +129,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const mid = 'msg_' + n
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
-    record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+    record({ type: 'assistant', message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
     // What it says of its plan's usage: that of the sign-in there.
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', resetsAt: Math.floor(Date.now() / 1000) + 3600, unifiedWindows: { five_hour: { utilization: 0.93, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } })
@@ -195,6 +195,20 @@ try {
   const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
   await new Promise((r) => setTimeout(r, 3000))
   check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))
+
+  // The usage breakdown counts the records on this computer: what was used there is not in it, as its
+  // note says. Asked for as its dialog does: the usage bar has nothing to open it from here.
+  const counted = await page.evaluate(async () => {
+    window.oyakata.openUsageBreakdown()
+    let answer = null
+    for (let i = 0; i < 60 && (!answer || answer.progress.reading); i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      answer = await window.oyakata.usageBreakdown(Date.now() - 24 * 3_600_000)
+    }
+    window.oyakata.closeUsageBreakdown()
+    return answer
+  })
+  check('what it used there is not in the usage breakdown', counted?.progress.reading === false && !counted.conversations.some((c) => c.sessionId === 's_chat' || 'claude-stand-in' in c.models), JSON.stringify(counted))
 
   const readThere = (name) => {
     try {

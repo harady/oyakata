@@ -447,6 +447,8 @@ export const sessions: Readonly<Record<string, string>> = {
   'Opens a terminal with the command typed. You press Enter.': 'コマンドを入力した状態のターミナルを開きます。Enter はご自分で押してください。',
   'Run {command} in a terminal to sign in.': 'ターミナルで {command} を実行して、サインインしてください。',
   'Sign in to {program} in a terminal.': 'ターミナルで {program} にサインインしてください。',
+  '{program} is still not found. If it is installed, enter its full path in Settings.':
+    '{program} がまだ見つかりません。インストール済みの場合は、設定で実行ファイルのフルパスを入力してください。',
   '{program} is not installed here.': 'このコンピューターに {program} がインストールされていません。インストールしてから、もう一度確認してください。',
   'Could not check {program}.': '{program} が使えるか確認できませんでした。',
   '{program} did not answer in time.': '{program} が時間内に応答しませんでした。もう一度確認してください。',
