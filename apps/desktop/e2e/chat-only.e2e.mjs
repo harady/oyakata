@@ -89,14 +89,15 @@ if (args.includes('--rewind-files')) {
   process.exit(0)
 }
 if (args.includes('--no-session-persistence')) {
-  // A side question: it answers once, in the copy it was given, and leaves no record.
-  let question = ''
-  process.stdin.setEncoding('utf8')
-  process.stdin.on('data', (d) => { question += d })
-  process.stdin.on('end', () => {
-    console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() + (question.includes('\\n> ') ? ' (lines quoted: ' + question.split('\\n').filter((l) => l.startsWith('>')).length + ')' : '') }))
-    process.exit(0)
-  })
+  // Side questions: it answers them in the copy it was given, and leaves no record.
+  let rest = ''
+  process.stdin.setEncoding('utf8').on('data', (d) => {
+    rest += d
+    for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+      const question = JSON.parse(rest.slice(0, i)).message.content[0].text
+      console.log(JSON.stringify({ type: 'result', is_error: false, result: 'Side answer: ' + question.trim().split('\\n').pop() + (question.includes('\\n> ') ? ' (lines quoted: ' + question.split('\\n').filter((l) => l.startsWith('>')).length + ')' : '') }))
+    }
+  }).on('end', () => process.exit(0))
 } else if (!args.includes('-p')) {
   // Started in a terminal (Continue in terminal): it only says how it was started.
   console.log('terminal claude ' + args.join(' '))
@@ -1346,7 +1347,7 @@ await page.evaluate(() => {
   await box.fill('/btw which file was it?')
   await box.press('Enter')
   const sidePanel = page.locator('section.side-question')
-  check('a side question is answered in a panel above the box', await until(async () => (await sidePanel.innerText().catch(() => '')).includes('Side answer: which file was it?')), await sidePanel.innerText().catch(() => 'no panel'))
+  check('a side question is answered at the right', await until(async () => (await sidePanel.innerText().catch(() => '')).includes('Side answer: which file was it?')), await sidePanel.innerText().catch(() => 'no panel'))
   const sideLaunch = launches().find((a) => a.includes('--no-session-persistence'))
   check('from a copy of the conversation with no tools, saved nowhere', !!sideLaunch && sideLaunch[sideLaunch.indexOf('--resume') + 1] === sideConversation && sideLaunch.includes('--fork-session') && sideLaunch[sideLaunch.indexOf('--tools') + 1] === '', JSON.stringify(sideLaunch))
   check('and the conversation is not changed', readFileSync(sideFile, 'utf8') === recordsBeforeSide && (await page.locator('.chat-user').count()) === userMessagesBeforeSide)
@@ -1360,16 +1361,12 @@ await page.evaluate(() => {
   await sideTyping.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End')
   await sideTyping.pressSequentially('What does this part mean?')
   await captureWindow(app, join(shotsDir, 'side-chat-quote.png'))
-  const paneWidth = (width) => page.locator('.pane').first().evaluate((el, width) => { el.style.maxWidth = width }, width)
-  await paneWidth('360px')
-  await captureWindow(app, join(shotsDir, 'side-chat-quote-360.png'))
-  await paneWidth('')
   const quoteRow = sidePanel.locator('.composer-reply')
   check('a part quoted in a side chat is one line over its box', (await quoteRow.innerText().catch(() => '')).includes('Line 1 of') && (await quoteRow.evaluate((el) => el.offsetHeight).catch(() => 99)) < 34, await sidePanel.innerText())
   check('and the box holds only what is typed', (await sideTyping.inputValue()) === 'What does this part mean?', await sideTyping.inputValue())
-  const lookOf = (el) => { const s = getComputedStyle(el); return [s.fontFamily, s.fontSize, s.lineHeight, s.maxHeight, s.resize, el.closest('form, .composer-box').querySelector('.send').innerText].join('|') }
+  const lookOf = (el) => { const s = getComputedStyle(el); return [s.fontFamily, s.fontSize, s.lineHeight, s.resize, el.closest('form, .composer-box').querySelector('.send').innerText].join('|') }
   const looks = [await sideTyping.evaluate(lookOf), await messageBox.evaluate(lookOf)]
-  check('which looks and grows as the message box does', looks[0] === looks[1], looks.join(' and '))
+  check('which looks as the message box does', looks[0] === looks[1], looks.join(' and '))
   const oneLine = await sideTyping.evaluate((el) => el.offsetHeight)
   await sideTyping.fill(Array.from({ length: 6 }, (_, i) => `typed ${i}`).join('\n'))
   const sixLines = await sideTyping.evaluate((el) => ({ height: el.offsetHeight, hidden: el.scrollHeight - el.clientHeight }))
@@ -1386,29 +1383,25 @@ await page.evaluate(() => {
   await sideTyping.press('Enter')
   check('asked, the box is empty for the next question', (await until(async () => (await sideTyping.inputValue()) === '')) && (await quoteRow.count()) === 0)
   check('the agent gets the quote before the question', await until(async () => (await sidePanel.innerText()).includes('Side answer: What does this part mean? (lines quoted: 12)')), await sidePanel.innerText())
-  check('and what was asked stays over the answer', (await sidePanel.locator('.side-asked').innerText()).includes('What does this part mean?') && (await sidePanel.locator('.side-asked-quote').innerText()).includes('Line 1 of'), await sidePanel.innerText())
+  check('and what was asked stays over the answer', (await sidePanel.locator('.side-asked').last().innerText()).includes('What does this part mean?') && (await sidePanel.locator('.side-asked-quote').last().innerText()).includes('Line 1 of'), await sidePanel.innerText())
   await captureWindow(app, join(shotsDir, 'side-chat-answer.png'))
-  await paneWidth('360px')
-  await captureWindow(app, join(shotsDir, 'side-chat-answer-360.png'))
-  await paneWidth('')
-  // A second question: the panel steps back to the first answer, copies one, and puts one in the message box.
+  // Another question goes to the same copy; each answer can be copied, or put in the message box.
   const sideBox = sidePanel.getByRole('textbox', { name: 'Ask a side question' })
   await sideBox.fill('and the other one?')
   await sideBox.press('Enter')
-  check('a second answer is given in the same panel', await until(async () => (await sidePanel.innerText().catch(() => '')).includes('Side answer: and the other one?')), await sidePanel.innerText().catch(() => 'no panel'))
-  check('the panel shows which answer it is', (await sidePanel.locator('.side-pager').innerText()).replace(/[\s‹›]+/g, '') === '3/3', await sidePanel.locator('.side-pager').innerText().catch(() => 'no pager'))
-  await sidePanel.getByRole('button', { name: 'Previous answer' }).click()
-  await sidePanel.getByRole('button', { name: 'Previous answer' }).click()
-  check('Previous answer shows the first one with its question', (await sidePanel.innerText()).includes('Side answer: which file was it?') && (await sidePanel.innerText()).includes('which file was it?'))
-  check('an answer can be copied', (await sidePanel.getByRole('button', { name: 'Copy answer' }).count()) === 1)
+  check('the next answer is given under the ones before', (await until(async () => (await sidePanel.innerText().catch(() => '')).includes('Side answer: and the other one?'))) && (await sidePanel.innerText()).includes('Side answer: which file was it?'), await sidePanel.innerText().catch(() => 'no panel'))
+  check('by the same copy', launches().filter((a) => a.includes('--no-session-persistence')).length === 1)
+  check('each answer can be copied', (await sidePanel.getByRole('button', { name: 'Copy answer' }).count()) === 3)
   await messageBox.fill('')
-  await sidePanel.getByRole('button', { name: 'Put in the message box' }).click()
-  check('Put in the message box closes the panel and quotes the question and answer in the box', (await until(async () => (await sidePanel.count()) === 0)) && (await messageBox.inputValue()).startsWith('> which file was it?') && (await messageBox.inputValue()).includes('Side answer: which file was it?'), await messageBox.inputValue())
+  await sidePanel.getByRole('button', { name: 'Put in the message box' }).first().click()
+  check('Put in the message box quotes the question and answer in the box', (await until(async () => (await messageBox.inputValue()).startsWith('> which file was it?'))) && (await messageBox.inputValue()).includes('Side answer: which file was it?'), await messageBox.inputValue())
   await messageBox.fill('')
+  await sideBox.press('Escape')
+  check('Escape closes the side chat', await until(async () => (await sidePanel.count()) === 0))
   await page.keyboard.press(process.platform === 'darwin' ? 'Meta+;' : 'Control+;')
-  check('Ctrl+; opens the panel again, with the earlier answers kept', (await until(async () => (await sidePanel.count()) === 1)) && (await sidePanel.locator('.side-pager').count()) === 1)
-  await sidePanel.getByRole('button', { name: 'Close side chat' }).click()
-  check('closing it takes the panel away', await until(async () => (await sidePanel.count()) === 0))
+  check('Ctrl+; opens it again, with the earlier answers kept', await until(async () => (await sidePanel.locator('.side-exchange').count()) === 3))
+  await sideBox.press('Escape')
+  await until(async () => (await sidePanel.count()) === 0)
 
   // /mcp: how its MCP servers stand in this chat, and turning one off and on, and connecting one again.
   const controlsLog = () => readFileSync(join(userData, 'controls.log'), 'utf8')
@@ -1417,7 +1410,7 @@ await page.evaluate(() => {
   const mcpPanel = page.locator('section.mcp-panel')
   const mcpRow = (name) => mcpPanel.locator('.mcp-rows li', { has: page.getByText(name, { exact: true }) })
   check('/mcp shows how each of its servers stands', await until(async () => (await mcpRow('docs-tool').innerText().catch(() => '')).includes('Connected') && (await mcpRow('notes-tool').innerText().catch(() => '')).includes('Sign-in needed') && (await mcpRow('build-tool').innerText().catch(() => '')).includes('spawn failed')))
-  // Not by how many messages are drawn: the list draws those near what is in view, and the pane's width was changed above.
+  // Not by how many messages are drawn: the list draws those near what is in view, and the pane's width changes with the side chat.
   check('and does not go to the agent as a message', readFileSync(sideFile, 'utf8') === recordsBeforeSide && (await page.locator('.chat-user', { hasText: '/mcp' }).count()) === 0, (await page.locator('.chat-user').allInnerTexts()).join(' | '))
   check('a server that needs sign-in offers it', (await mcpRow('notes-tool').getByRole('button', { name: 'Sign in' }).count()) === 1)
   await page.screenshot({ path: join(shotsDir, 'chat-only-mcp.png') })

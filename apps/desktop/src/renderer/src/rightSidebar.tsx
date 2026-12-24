@@ -1,5 +1,5 @@
 // The sidebar at the window's right: the files and the changes of the folder of the pane in use,
-// and the agents' past conversations.
+// the agents' past conversations, and the side chat of the pane's session once it has one.
 // Opened and closed from the top bar; closed, nothing of it shows and nothing of it runs. Whether
 // it is open, its tab and its width are view preferences of this window, like the left sidebar's.
 
@@ -10,14 +10,17 @@ import { onDownloadStarted } from './farDownload'
 import { FarDownloads } from './farDownloads'
 import { FileTree } from './fileTree'
 import { HistoryView } from './history'
-import type { FarConversation, FileLinkPosition, PastConversation, VendorId } from '@oyakata/core'
+import type { FarConversation, FileLinkPosition, PastConversation, Session, VendorId } from '@oyakata/core'
 import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
+import { SideChat } from './sideChat'
+import { leaveSideChat, setSideChatPlace, useSideChat } from './sideChats'
+import { putInMessageBox } from './sideQuestion'
 import * as terminals from './terminalPool'
 import { loadJson, saveJson } from './storage'
 import { createListeners } from './listeners'
 
-export type SideTab = 'files' | 'changes' | 'history'
+export type SideTab = 'files' | 'changes' | 'history' | 'chat'
 
 export interface SideFolder {
   path: string
@@ -41,14 +44,20 @@ let leftWidth = 0
 interface Side {
   open: boolean
   tab: SideTab
+  /** Its tab other than a side chat's: shown for a session that has none. */
+  other: Exclude<SideTab, 'chat'>
   width: number
 }
 
 function load(): Side {
   const raw = (loadJson(KEY) ?? {}) as Partial<Side>
+  // Side chats end with the app: it opens on another tab.
+  const last = raw.tab === 'chat' ? raw.other : raw.tab
+  const tab = last === 'changes' || last === 'history' ? last : 'files'
   return {
     open: raw.open === true,
-    tab: raw.tab === 'changes' || raw.tab === 'history' ? raw.tab : 'files',
+    tab,
+    other: tab,
     width: typeof raw.width === 'number' && raw.width > 0 ? raw.width : WIDTH_DEFAULT,
   }
 }
@@ -57,7 +66,7 @@ let side = load()
 const { subscribe, tell } = createListeners()
 
 function set(next: Partial<Side>, keep = true): void {
-  side = { ...side, ...next }
+  side = { ...side, ...next, ...(next.tab && next.tab !== 'chat' ? { other: next.tab } : {}) }
   tell()
   if (!keep) return
   saveJson(KEY, side)
@@ -69,12 +78,33 @@ export function useSide(): Side {
 
 /** Opens or closes the sidebar, on the tab it had. */
 export function toggleSide(): void {
+  openedForChat = false
   set({ open: !side.open })
 }
 
 /** Opens the sidebar on a tab; closes it when it was open on that tab already. */
 export function toggleSideTab(tab: SideTab): void {
   set(side.open && side.tab === tab ? { open: false } : { open: true, tab })
+}
+
+/** The least a side chat is shown in here: with less room, it is over the message box. */
+const CHAT_MIN = 260
+/** The sidebar was closed when a side chat opened it: it closes with that. */
+let openedForChat = false
+
+setSideChatPlace(() => {
+  if (window.innerWidth - leftWidth - MIDDLE_MIN < CHAT_MIN) return false
+  if (!side.open) openedForChat = true
+  set({ open: true, tab: 'chat', width: Math.max(side.width, CHAT_MIN) })
+  return true
+})
+
+/** Escape in the side chat: the sidebar is as it was before, and the message box has the keyboard. */
+function closeSideChat(sessionId: string): void {
+  set(openedForChat ? { open: false, tab: side.other } : { tab: side.other })
+  openedForChat = false
+  leaveSideChat(sessionId)
+  putInMessageBox(sessionId)
 }
 
 // A download shows how it goes on below the files.
@@ -161,8 +191,14 @@ export function RightSidebar(props: {
   reviewSessionId?: string
   /** The session whose agent can write a draft of a commit message or a pull request's text. */
   draftSessionId?: string
+  /** The session shown, for its side chat. */
+  session?: Session
 }) {
-  const s = useSide()
+  const chat = useSideChat(props.session)
+  const kept = useSide()
+  // Beside a session with no side chat, the tab there was before.
+  const s = kept.tab === 'chat' && !chat ? { ...kept, tab: kept.other } : kept
+  const tabs: SideTab[] = chat ? ['files', 'changes', 'history', 'chat'] : ['files', 'changes', 'history']
   const { folder } = props
   // Files are one folder's; only the changes can be all of them.
   const several = !!folder && !!props.folders && props.folders.length > 1
@@ -188,14 +224,16 @@ export function RightSidebar(props: {
         </button>
       </header>
       <div className="right-side-tabs" role="tablist">
-        {(['files', 'changes', 'history'] as const).map((tab) => (
-          <button key={tab} role="tab" aria-selected={s.tab === tab} className={s.tab === tab ? 'on' : ''} onClick={() => set({ tab })}>
-            {tab === 'files' ? t('Files') : tab === 'changes' ? t('Changes') : t('History')}
+        {tabs.map((tab) => (
+          <button key={tab} role="tab" aria-selected={s.tab === tab} className={s.tab === tab ? 'on' : ''} onClick={() => { openedForChat = false; set({ tab }) }}>
+            {tab === 'files' ? t('Files') : tab === 'changes' ? t('Changes') : tab === 'chat' ? t('Side chat') : t('History')}
           </button>
         ))}
       </div>
       <div className="right-side-body" role="tabpanel">
-        {s.tab === 'history' ? (
+        {s.tab === 'chat' && props.session ? (
+          <SideChat session={props.session} onClose={() => closeSideChat(props.session!.id)} />
+        ) : s.tab === 'history' ? (
           <HistoryView {...props.history} />
         ) : !folder ? (
           <p className="changes-none">{t('Open a session to see its files')}</p>

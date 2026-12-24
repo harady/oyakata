@@ -573,23 +573,23 @@ export function claudeStreamArgs(start: ClaudeStreamStart): string[] {
 }
 
 /**
- * Arguments to answer one side question: a copy of the conversation, given no tools, MCP servers or
- * slash commands and saved nowhere, that takes its question on standard input and answers once.
+ * Arguments to answer side questions: a copy of the conversation, given no tools, MCP servers or
+ * slash commands and saved nowhere, that takes one question after another on standard input.
  */
 export function claudeSideQuestionArgs(conversation: string, model?: string): string[] {
-  const args = ['-p', '--output-format', 'json', '--resume', conversation, '--fork-session', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--disable-slash-commands', '--max-turns', '1']
+  const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--resume', conversation, '--fork-session', '--no-session-persistence', '--tools', '', '--strict-mcp-config', '--disable-slash-commands']
   if (isValidOptionValue(model)) args.push('--model', model)
   return args
 }
 
-/** What `claude -p --output-format json` printed for a side question: the answer, or nothing usable. */
-export function claudeSideAnswer(output: string): { ok: true; answer: string } | { ok: false; error: 'failed' } {
+/** What a line a copy printed says of its side question: the answer, that there is none, or nothing (null: it goes on). */
+export function claudeSideAnswer(line: string): { ok: true; answer: string } | { ok: false } | null {
   let value: unknown
-  try { value = JSON.parse(output) } catch { return { ok: false, error: 'failed' } }
+  try { value = JSON.parse(line) } catch { return null }
   const result = value && typeof value === 'object' ? value as Record<string, unknown> : {}
+  if (result.type !== 'result') return null
   const answer = typeof result.result === 'string' ? result.result.trim() : ''
-  if (result.is_error === true || !answer || answer.length > 64 * 1024) return { ok: false, error: 'failed' }
-  return { ok: true, answer }
+  return result.is_error === true || !answer ? { ok: false } : { ok: true, answer }
 }
 
 const IMAGE_DATA_URL = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)$/

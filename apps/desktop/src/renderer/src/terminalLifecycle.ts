@@ -44,7 +44,7 @@ import {
   accountEnv,
   type ChatAttachment,
 } from '@oyakata/core'
-import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected } from '../../shared/api'
+import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type NotReconnected, type SideExchange } from '../../shared/api'
 import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
@@ -481,13 +481,13 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
   }
 }
 
-export function askCodexSideQuestion(session: Session, id: string, question: string) {
+export function askCodexSideQuestion(session: Session, id: string, question: string, before: SideExchange[]) {
   const model = infoOf(session.id)?.model ?? session.launch?.model
-  if (usesAcp(session)) return window.oyakata.acpSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', question })
-  if (session.vendor === 'claude') return window.oyakata.claudeSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', ...(model ? { model } : {}), question })
+  if (usesAcp(session)) return window.oyakata.acpSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', question, before })
+  if (session.vendor === 'claude') return window.oyakata.claudeSideQuestion({ id, sessionId: session.id, conversationId: session.vendorSessionId ?? '', ...(model ? { model } : {}), question, before })
   return window.oyakata.codexSideQuestion({
     id, sessionId: session.id, threadId: session.vendorSessionId ?? '',
-    model: infoOf(session.id)?.model ?? session.launch?.model ?? '', question,
+    model: infoOf(session.id)?.model ?? session.launch?.model ?? '', question, before,
   })
 }
 

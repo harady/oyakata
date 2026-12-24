@@ -36,6 +36,7 @@ import { saveTerminalHistoryNow } from './terminalHistory'
 import { stopTray } from './tray'
 import { stopUpdater } from './updater'
 import { showWindow } from './windowManager'
+import { closeSideChats } from './sideChats'
 
 /**
  * Quitting stops every agent. When one is working (as its hooks say), the page asks once
@@ -337,6 +338,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     stopPullRequestWatches()
     // A bot looking around stops, and what it would suggest is dropped.
     stopLookArounds()
+    closeSideChats()
     stopMemoryTidies()
     // A write of the state still on its way finishes first, so the one made as the app quits is
     // the last (an earlier one put in place after it would undo what came since). What is not

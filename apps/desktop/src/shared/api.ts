@@ -314,12 +314,20 @@ export type UpdateStatus =
   | { kind: 'preparing'; version: string }
   | { kind: 'failed'; message: string }
 
+/** A question of a side chat and its answer, as asked and answered. */
+export interface SideExchange {
+  question: string
+  answer: string
+}
+
+/** `before`: what was said in the side chat so far; with nothing there it starts anew (see sideChats.ts). */
 export interface CodexSideQuestion {
   id: string
   sessionId: string
   threadId: string
   model: string
   question: string
+  before: SideExchange[]
 }
 
 /** A side question to an Antigravity chat (see acpSideQuestion.ts). */
@@ -328,6 +336,7 @@ export interface AcpSideQuestion {
   sessionId: string
   conversationId: string
   question: string
+  before: SideExchange[]
 }
 
 export interface ClaudeSideQuestion {
@@ -336,6 +345,7 @@ export interface ClaudeSideQuestion {
   conversationId: string
   model?: string
   question: string
+  before: SideExchange[]
 }
 
 export type CodexSideReply =
