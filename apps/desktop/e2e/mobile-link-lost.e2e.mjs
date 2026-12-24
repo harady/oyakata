@@ -324,11 +324,25 @@ try {
   check('a rejected code gets a safe pairing hint', (await advice('Could not pair this phone.', 'Scan a new pairing code on the computer.')) < Infinity)
   check('pairing details stay off the page and out of the address', !(await phone.locator('body').innerText()).includes('private pairing details') && !new URL(phone.url()).hash)
 
+  // Another tab, still with the first computer.
+  const opensTab = phoneApp.waitForEvent('window')
+  await phoneApp.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 391, height: 844, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    void w.loadURL(url)
+  }, new URL('/', phone.url()).href)
+  const tab = await opensTab
+  await until(async () => (await tab.locator('.phone-lost').count()) === 1)
+  await tab.evaluate(() => {
+    window.before = true
+    localStorage.setItem('oyakata.sentCards', JSON.stringify({ s_left: [{ text: 'Words left' }] }))
+  })
   await openLink()
   await question.getByRole('button', { name: 'Pair with the other computer' }).click()
   check('agreed to, the phone pairs with the other computer', (await until(async () => (await phone.evaluate(() => localStorage.getItem('oyakata-phone-token'))) === 'token-of-the-other-computer')) < Infinity)
   check('its first request is to pair, with the code in the link', other.asked[0]?.p === '/api/pair' && other.asked[0].b.includes('code-of-the-other'), other.asked[0]?.p)
   check('what it held for its own computer is never sent there', (await until(async () => other.asked.length > 1)) < Infinity && !!ownToken && !JSON.stringify(other.asked).includes(ownToken))
+  check('nothing said to the first computer is left on the phone', await phone.evaluate(() => localStorage.getItem('oyakata.sentCards') === null))
+  check('a tab still with the first computer goes to the other one, and forgets nothing of it', (await until(() => tab.evaluate(() => window.before === undefined))) < Infinity && (await tab.evaluate(() => localStorage.getItem('oyakata-phone-token'))) === 'token-of-the-other-computer')
   other.close()
 
   check('nothing on the page failed', errors.length === 0, errors.join(' / '))

@@ -2,7 +2,7 @@
 // there. e2e/far-acp-chat.e2e.mjs does it with the real one.
 
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
@@ -19,7 +19,9 @@ const until = async (is: () => boolean) => {
   for (let i = 0; i < 100 && !is(); i++) await wait()
   assert.ok(is())
 }
-const USED = [{ vendor: 'claude', session: 'one', cwd: '/home/me/app', lastAt: 5, used: { 0: { m: [0, 0, 0, 0, 3, 0, 1] } } }]
+const TOKENS = { m: [0, 0, 0, 0, 3, 0, 1] }
+const daysAgo = (n: number) => Date.now() - n * 24 * 3_600_000
+const USED = [{ vendor: 'claude', session: 'one', cwd: '/home/me/app', lastAt: 5, used: { [daysAgo(1)]: TOKENS } }]
 
 function standIn() {
   const input = new PassThrough()
@@ -107,6 +109,18 @@ test('it is counted there once an opening, only while that machine is connected,
     assert.equal(JSON.parse(readFileSync(file, 'utf8')).version, 1)
     noteUsageMachines([{ cwd: '/here' }])
     assert.deepEqual(usedElsewhere(), {})
+    await until(() => !existsSync(file))
+
+    // Not connected for months: what is older than 90 days by now goes, from the file too.
+    const old = { ...USED[0]!, session: 'old', used: { [daysAgo(95)]: TOKENS } }
+    const partly = { ...USED[0]!, session: 'partly', used: { [daysAgo(95)]: TOKENS, [daysAgo(80)]: TOKENS }, copied: { old: old.used } }
+    writeFileSync(file, JSON.stringify({ version: 1, machines: { 'ssh:box': { at: daysAgo(79), used: [old, partly] } } }))
+    startUsageElsewhere(file)
+    noteUsageMachines([box])
+    const left = usedElsewhere()['ssh:box']!
+    assert.deepEqual(left.map((c) => [c.session, Object.keys(c.used).length, c.copied]), [['partly', 1, undefined]])
+    await until(() => !readFileSync(file, 'utf8').includes('"old"'))
+    noteUsageMachines([])
     await until(() => !existsSync(file))
 
     // Another machine under the same name: nothing of the one before.
