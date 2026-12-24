@@ -62,7 +62,13 @@ const child = app.process()
 const win = await app.firstWindow()
 const questions = questionsOf(win)
 const until = async (fn, timeout = 15_000) => {
-  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) if (await fn()) return true
+  for (const end = Date.now() + timeout; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) {
+    try {
+      if (await fn()) return true
+    } catch {
+      // The page was loading another document as it was read: read again.
+    }
+  }
   return false
 }
 /** Runs a script in the tab's page (not the other tab's), as a person's doing. */
