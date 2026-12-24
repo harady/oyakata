@@ -1,0 +1,51 @@
+name: New session time
+# Times opening a new terminal session, old and new version in turn on the same computer.
+# "same" compares the old version with itself, to show how much the numbers move by chance.
+on:
+  push:
+    branches: [trial/new-session-time]
+permissions:
+  contents: read
+jobs:
+  time:
+    name: ${{ matrix.pair }} ${{ matrix.computer }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        computer: [1, 2, 3, 4, 5, 6, 7, 8]
+        pair: [versions, same]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: d6ed9c6ab4edaf7760bed64571d551368b053a9b, path: old, persist-credentials: false }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { ref: "${{ matrix.pair == 'same' && 'd6ed9c6ab4edaf7760bed64571d551368b053a9b' || '6bb85102cb2cb885da28a1245387cf57180e3f61' }}", path: new, persist-credentials: false }
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+        with: { package_json_file: new/package.json }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 22 }
+      - run: |
+          for t in old new; do (cd $t && git rev-parse HEAD && pnpm install --frozen-lockfile >/dev/null && cd apps/desktop && node -e "require('electron')" && cd ../.. && OYAKATA_E2E_TURN=0 pnpm build >/dev/null); done
+          cat > edit.mjs <<'EOF'
+          import { readFileSync, writeFileSync } from 'node:fs'
+          for (const t of ['old', 'new']) {
+            const f = `${t}/apps/desktop/e2e/perf.mjs`
+            const s = readFileSync('new/apps/desktop/e2e/perf.mjs', 'utf8').replaceAll('\r\n', '\n')
+            if (s.includes('NEWSESSION')) { writeFileSync(f, s); continue }
+            const at = "    // Each process's memory, and the CPU time it has used so far"
+            if (!s.includes(at)) throw new Error('no place')
+            const done = s.replace(at, "    {\n      const first = page.locator('.pane').first()\n      const t0 = performance.now(), at = []\n      const mark = () => at.push(Math.round(performance.now() - t0))\n      await first.getByRole('button', { name: 'New session in this pane' }).click({ force: true })\n      const go = first.getByRole('button', { name: 'Start in the terminal' })\n      await go.waitFor(); mark()\n      await go.click(); mark()\n      await first.locator('.tab.on').filter({ hasText: 'Claude · work' }).waitFor({ timeout: 30_000 }); mark()\n      await first.locator('.xterm-rows').getByText(/stand-in agent screen line/).first().waitFor({ timeout: 30_000 }); mark()\n      console.log('NEWSESSION page,pressed,tab,screen ' + at.join(','))\n      await app.close()\n      process.exit(0)\n    }\n" + at)
+            writeFileSync(f, done)
+            if (t === 'old') writeFileSync('new/apps/desktop/e2e/perf.mjs', done)
+          }
+          EOF
+          node edit.mjs
+      - run: |
+          for i in 1 2 3 4 5 6; do
+            order="old new"; [ $(( (i + ${{ matrix.computer }}) % 2 )) = 0 ] && order="new old"
+            for t in $order; do echo "$t $( (cd $t/apps/desktop && OYAKATA_E2E_TURN=0 node e2e/perf.mjs --sample 2>&1) | grep -E 'NEWSESSION|Error' | head -2 | tr '\n' ' ')"; done
+          done
