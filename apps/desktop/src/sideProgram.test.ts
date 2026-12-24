@@ -16,7 +16,7 @@ const { FAR_ANSWER } = await import('./shared/farJobs.ts')
 const { openClaudeSideCopy } = await import('./main/claudeSideQuestion.ts')
 const { openCodexSideCopy } = await import('./main/codexSideQuestion.ts')
 const { openAcpSideCopy } = await import('./main/acpSideQuestion.ts')
-const { askInSideChat, closeSideChat, closeSideChats } = await import('./main/sideChats.ts')
+const { askedAnew, askInSideChat, closeSideChat, closeSideChats } = await import('./main/sideChats.ts')
 type SideExchange = import('./shared/api.ts').SideExchange
 type FarProgram = import('./main/farParts.ts').FarProgram
 type StartPiped = import('./shared/pipedProgram.ts').StartPiped
@@ -210,3 +210,14 @@ setInterval(() => {}, 1000)`)
     assert.ok(await until(() => started().every((pid) => !alive(pid))))
   })
 }
+
+test('a new copy is told the latest of what was said, and how the last answer begins when that alone is too long', () => {
+  const short = { question: 'first?', answer: 'one' }
+  const long = { question: 'second?', answer: `It begins here. ${'x'.repeat(40_000)}` }
+  const cut = askedAnew('and now?', [short, long])
+  assert.ok(cut.includes('Question: second?\nAnswer: It begins here. x') && cut.includes('[The rest of this answer is left out.]') && cut.endsWith('and now?'))
+  assert.ok(cut.length < 25_000 && !cut.includes('first?'))
+  // An earlier one that does not fit is left out whole.
+  const told = askedAnew('and now?', [long, short])
+  assert.ok(told.includes('first?') && !told.includes('second?') && !told.includes('left out'))
+})
