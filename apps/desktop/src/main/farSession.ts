@@ -115,7 +115,11 @@ export async function putFarFiles(start: StartFar, far: FarHome, sessionId: stri
 export async function putFarFile(start: StartFar, far: FarHome, sessionId: string, file: { path: string; name: string; bytes: number }, quietMs = QUIET_MS): Promise<string> {
   if (!PLAIN_NAME.test(sessionId)) throw new Error(`Not a file's name: ${sessionId}`)
   const folder = `${far.data}/sessions/${sessionId}/attached-${randomBytes(4).toString('hex')}`
-  return (await ask(start, far, ['file', folder, Buffer.from(file.name).toString('base64url'), String(file.bytes)], undefined, quietMs, createReadStream(file.path))) as string
+  const at = await ask(start, far, ['file', folder, Buffer.from(file.name).toString('base64url'), String(file.bytes)], undefined, quietMs, createReadStream(file.path))
+  // Written there with that system's separators.
+  const plain = (path: string): string => posix.normalize(path.replaceAll('\\', '/'))
+  if (typeof at !== 'string' || plain(at) !== plain(`${folder}/${file.name}`)) throw new Error('The file was not put where it was to go')
+  return at
 }
 
 /** Removes the files there of every session but these: those that ended while the app was away too. */

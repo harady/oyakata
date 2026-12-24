@@ -302,6 +302,7 @@ test('what the state says carries nothing a person typed', () => {
   const typed: AppState = {
     ...state,
     sessions: [{ id: 's_private', vendor: 'claude', cwd: 'C:/private', title: 'private title', createdAt: 1 }],
+    farConversations: [{ id: 'far:claude:private', vendor: 'claude', conversation: 'private', cwd: 'ssh://private/work', title: 'private title', createdAt: 1, updatedAt: 1 }],
     settings: { defaultVendor: 'custom:private' as never, commands: { claude: 'private command' }, shell: 'private shell' },
   }
   const said = settingFacts(typed)

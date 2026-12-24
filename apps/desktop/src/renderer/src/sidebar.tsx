@@ -14,6 +14,7 @@ import {
   folderName,
   listedSessions,
   setSessionPinned,
+  setSessionGithubLink,
   setSessionPullRequest,
   unlinkPullRequest,
   setSessionFolded,
@@ -93,7 +94,7 @@ import { useDetachedWorktreePaths } from './gitHead'
 import { knownPlace, useSameProjects } from './sameProjects'
 import { ScheduledTaskLinks } from './scheduled'
 import { BotFace, botStopText, useBotWakes } from './bots'
-import { resetTimeText } from './usageLimit'
+import { resetTimeText } from './limitBand'
 import { SubagentDialog } from './subagentDialog'
 import type { RepositoryPullRequest } from './appHooks/usePullRequests'
 import { RowPullRequests } from './rowPullRequests'
@@ -1685,6 +1686,8 @@ function SidebarLists(props: {
           autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          workItem={menuSession.worktree?.githubLink}
+          onUnlinkWorkItem={() => props.update((st) => setSessionGithubLink(st, menuSession.id, null))}
           // Only a session that knows its branch has a pull request to tie.
           onLinkPullRequest={!menuSession.archived && menuSession.worktree?.branch ? () => setLinkPull({ sessionId: menuSession.id, root: menuSession.worktree!.root, from: rowMenu.keyboardFrom ?? rowMenu.from }) : undefined}
           onUnlinkPullRequest={menuSession.worktree?.pullRequest ? () => props.update((st) => setSessionPullRequest(st, menuSession.id, null)) : undefined}
@@ -1723,8 +1726,8 @@ function SidebarLists(props: {
           projectPulls.from?.focus()
         }} />}
       {linkPull && <LinkPullRequestDialog root={linkPull.root}
-        onLinked={(pr) => {
-          props.update((st) => setSessionPullRequest(st, linkPull.sessionId, pr.number))
+        onLinked={(found) => {
+          props.update((st) => ('issue' in found ? setSessionGithubLink(st, linkPull.sessionId, found.issue) : setSessionPullRequest(st, linkPull.sessionId, found.pullRequest.number)))
           setLinkPull(null)
           linkPull.from?.focus()
         }}

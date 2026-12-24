@@ -118,7 +118,7 @@ export type ClaudeStreamEvent =
    */
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. The context request distinguishes the full window from the compaction threshold. */
-  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[]; model?: string
+  | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; backgrounded?: boolean; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[]; model?: string
       /** The permission mode it runs in, as its answer to the hello names it (checked with 2.1.353), as one of its permission choices. */
       permissionMode?: string }
   /**
@@ -292,6 +292,8 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
     const flagDirectories = isRecord(r.response) && Array.isArray(r.response.sources) ? flagSettingsDirectories(r.response.sources) : undefined
     // The model a set_model request now runs: an alias is read by the version that runs, so it can be an older one.
     const model = isRecord(r.response) ? str(r.response.model) : undefined
+    // Whether a task was moved to the background (see claudeBackgroundTaskLine).
+    const backgrounded = isRecord(r.response) && typeof r.response.backgrounded === 'boolean' ? r.response.backgrounded : undefined
     const answered: ClaudeStreamEvent[] = [{
       kind: 'control-response', requestId, ok: true,
       ...(fullWindow || breakdown ? { fullWindow: size } : {}),
@@ -301,6 +303,7 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
       ...(permissionMode ? { permissionMode } : {}),
       ...(flagDirectories ? { flagDirectories } : {}),
       ...(model ? { model } : {}),
+      ...(backgrounded !== undefined ? { backgrounded } : {}),
     }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
     return [...answered, ...open]
@@ -605,7 +608,8 @@ const controlLine = (requestId: string, request: Record<string, unknown>): strin
   JSON.stringify({ type: 'control_request', request_id: requestId, request })
 
 /** Says hello; Claude Code answers with the commands, models and account it has. */
-export const claudeInitializeLine = (requestId: string): string => controlLine(requestId, { subtype: 'initialize' })
+// It says it shows a Stop for each background task (see ChatTasks): a Stop of the turn then leaves them running.
+export const claudeInitializeLine = (requestId: string): string => controlLine(requestId, { subtype: 'initialize', perTaskStopAffordance: true })
 /** Stops the turn, as Esc does in the terminal. */
 export const claudeInterruptLine = (requestId: string): string => controlLine(requestId, { subtype: 'interrupt' })
 /** Asks how full the context is, as /context does. */

@@ -12,6 +12,7 @@ import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
+import { claudeWrote } from './chatRead'
 import { claudeWroteOn, refreshChatFolders } from './chatWatch'
 import { streamEnded, streamStarted } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
@@ -26,9 +27,10 @@ import { sessionEndedForKeepAwake } from './keepAwake'
 import { botTurnEvent } from './botWakes'
 import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
+import { limitEvent } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
-import { projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
+import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
 import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
@@ -534,6 +536,7 @@ export function createSessionRuntime() {
       }
     }
     let reservation: Awaited<ReturnType<typeof reservePreviewPort>> | undefined
+    let previewUrl: string | undefined
     try {
       let launchCwd = cwd
       let launch: { file: string; args: string[] } | undefined
@@ -548,6 +551,7 @@ export function createSessionRuntime() {
         launch = wordsCommand([executable, ...preview.args], { ...process.env, ...env })
         reservation = await reservePreviewPort(preview.port, preview.autoPort)
         env.PORT = String(reservation.port)
+        previewUrl = previewAddress(preview, reservation.port)
         if ((stops.get(req.sessionId) ?? 0) !== stopped) {
           reservation.release()
           return { ok: false, error: 'Stopped before it started' }
@@ -579,7 +583,7 @@ export function createSessionRuntime() {
           (vendorSessionId) => send('agent:vendor-session', req.sessionId, vendorSessionId),
         )
       }
-      return { ok: true, statusSource, ...(reservation ? { previewUrl: `http://localhost:${reservation.port}` } : {}) }
+      return { ok: true, statusSource, ...(previewUrl ? { previewUrl } : {}) }
     } catch (err) {
       reservation?.release()
       removeHookSettings(req.sessionId)
@@ -609,6 +613,9 @@ export function createSessionRuntime() {
     // Read before anything is waited for, so a stop asked meanwhile counts.
     const stopped = stops.get(req.sessionId) ?? 0
     if (!req.folderTrusted && !startsInMadeFolder(req.cwd) && !(await folderTrusted(savedSettings(), 'claude', req.cwd, userEnv(req.env)))) return { ok: false, error: FOLDER_NOT_TRUSTED }
+    // Come back from another machine with its conversation in a file: as in startStreamOnMachine.
+    const { carried, resume } = req.stream
+    const stream = carried && resume && !claudeWrote(resume) ? claudeCarriedStart({ ...req.stream, carried }) : req.stream
     const base = req.command.trim() || 'claude'
     const folders = giveFolders(req, true)
     const { statusSource, settingsFile, mcpConfigFile } = withStatusHooks({ ...req, command: base })
@@ -621,7 +628,7 @@ export function createSessionRuntime() {
       const showThinking = claudeShowsThinking(version)
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
-      const streamArgs = [...claudeStreamArgs({ ...req.stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions }), ...folderArgs('claude', folders)]
+      const streamArgs = [...claudeStreamArgs({ ...stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions }), ...folderArgs('claude', folders)]
       // Read as it would start: the command's words, then the mode chosen and its settings file
       // (the last --settings and the last mode are the ones that hold).
       if (startForbidden(req, [...commandWords(base), ...streamArgs], req.cwd)) {
@@ -759,7 +766,10 @@ export function createSessionRuntime() {
       let acpFailure: string | undefined
       // What a chat's stream says goes to the pages; how a turn the app gave a bot ended is noted here too.
       const page = (channel: string, ...args: unknown[]): void => {
-        if (channel === 'stream:event') botTurnEvent(args[0] as string, args[1] as ClaudeStreamEvent)
+        if (channel === 'stream:event') {
+          botTurnEvent(args[0] as string, args[1] as ClaudeStreamEvent)
+          limitEvent(args[0] as string, args[1] as ClaudeStreamEvent)
+        }
         send(channel, ...args)
       }
       const streamed = !req.stream

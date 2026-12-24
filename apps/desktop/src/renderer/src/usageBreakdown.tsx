@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { usageBreakdown, USAGE_PRICES_DATE, type UsageBreakdownAnswer, type UsageGroupBy } from '@oyakata/core'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { agoText } from './usage'
 
 type Period = '24h' | '7d' | '30d'
@@ -213,7 +213,7 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
           {t("Antigravity's prices are not published, so its use is counted in tokens only. Grok Build is not counted: its records do not keep what each request used.")}
         </p>
         <p className="usage-breakdown-foot">
-          {t('Not a subscription bill: what the same use would cost on the API, at the public prices of {date}.', { date: new Date(USAGE_PRICES_DATE + 'T00:00:00').toLocaleDateString() })}
+          {t('Not a subscription bill: what the same use would cost on the API, at the public prices of {date}.', { date: new Date(USAGE_PRICES_DATE + 'T00:00:00').toLocaleDateString(dateLocale()) })}
         </p>
       </section>
     </div>

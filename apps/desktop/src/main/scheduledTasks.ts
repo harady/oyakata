@@ -59,6 +59,8 @@ let giveBot: (botId: string, taskName: string, prompt: string, run: { taskId: st
 let changed: () => void = () => {}
 /** Told when a task that waited for a pull request no longer does (removed, or changed to another pull request). */
 let triggerDropped: (taskId: string) => void = () => {}
+/** Told, once a look, which tasks came due while the app was not running or the computer slept and are not run for it. */
+let tellMissed: (tasks: readonly ScheduledTask[]) => void = () => {}
 let timer: ReturnType<typeof setTimeout> | null = null
 let looking = false
 /** Background runs at work (their tasks): there is no session to ask. */
@@ -108,9 +110,10 @@ function save(): void {
 /**
  * Starts looking after the scheduled tasks kept in `dataDir`. `start` starts a run's session;
  * `working` says whether a session's agent is still at work (a run still going); `onChange` is told
- * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted.
+ * when the tasks or their runs change; `waits` says whether a session waits for its folder to be trusted;
+ * `missed` is told of the tasks whose time passed with no run for it.
  */
-export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false): void {
+export function startScheduledTasks(dataDir: string, start: typeof startRun, working: typeof isWorking, onChange: () => void, give: typeof giveBot = () => false, dropped: typeof triggerDropped = () => {}, waits: typeof waitsForTrust = () => false, missed: typeof tellMissed = () => {}): void {
   file = join(dataDir, 'scheduled-tasks.json')
   notRead = { tasks: [], keys: {} }
   saved = existsSync(file) ? load() : { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
@@ -118,6 +121,7 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   startRun = start
   isWorking = working
   waitsForTrust = waits
+  tellMissed = missed
   changed = onChange
   giveBot = give
   triggerDropped = dropped
@@ -167,6 +171,7 @@ export async function lookNow(now = Date.now()): Promise<void> {
   if (looking || !file || stopping) return
   looking = true
   dueNow = new Map()
+  const missed: ScheduledTask[] = []
   try {
     for (const task of saved.tasks) {
       const since = saved.checkedAt[task.id] ?? task.createdAt
@@ -175,6 +180,8 @@ export async function lookNow(now = Date.now()): Promise<void> {
       // Never back: a clock set back does not make the times since then due again.
       saved.checkedAt[task.id] = Math.max(since, now)
       if (decision.skipped.length) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], decision.skipped)
+      // One that runs now for the latest time makes up for those before it; one skipped for a run still going is at work.
+      if (decision.skipped.at(-1)?.status === 'skipped-missed' && decision.run === null) missed.push(task)
       // Its latest due time replaces an older one still waiting.
       if (decision.run !== null) {
         saved.waiting[task.id] = decision.run
@@ -184,6 +191,8 @@ export async function lookNow(now = Date.now()): Promise<void> {
     await startWaiting()
     // With no task, nothing is written (nor is any timer set).
     if (saved.tasks.length) save()
+    // Saved first: what was told of is not looked at again at the next start.
+    if (missed.length && !stopping) tellMissed(missed)
   } finally {
     looking = false
   }

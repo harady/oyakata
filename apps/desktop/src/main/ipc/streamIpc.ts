@@ -6,7 +6,7 @@ import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
 import { appState, savedSettings } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
-import { streamAddDirectory, streamAtRest, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { streamAddDirectory, streamAtRest, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { askClaudeSideQuestion, cancelClaudeSideQuestion } from '../claudeSideQuestion'
 import { askAcpSideQuestion, cancelAcpSideQuestion } from '../acpSideQuestion'
@@ -17,6 +17,7 @@ import type { StartPiped } from '../../shared/pipedProgram'
 import { movingSessions, ptys, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
 import { chatKind } from '../sessionKind'
+import { notePersonStopped, notePersonWrote } from '../personStopped'
 
 /**
  * Where the copy of a session's conversation that answers a side question runs: beside it, on this
@@ -38,6 +39,9 @@ async function sideOf(session: Session): Promise<{ cwd: string; start: StartPipe
   return { cwd: session.cwd, start: sideProgramHere(command, session.cwd, all) }
 }
 
+/** What a person sends, as against what the app sends for others (mail, a schedule, a bot, Auto-fix). */
+const PERSON_SOURCES: ReadonlySet<string> = new Set(['composer', 'terminal', 'phone', 'answer'])
+
 export function registerStreamIpc(ipcMain: IpcMain): void {
   const cleanChatAttachments = (attachments: unknown): ChatAttachment[] => {
     const files = Array.isArray(attachments)
@@ -55,6 +59,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const codex = kind === 'codex'
     // Asked here, as it is sent: a message from another window or the phone may have come just before.
     if (onlyAtRest === true && (acp || !(codex ? codexServerAtRest(sessionId) : streamAtRest(sessionId)))) return false
+    if (PERSON_SOURCES.has(source as string)) notePersonWrote(sessionId)
     if (codex) return codexServerSend(sessionId, text, clean, source)
     const sent = acp ? acpSend(sessionId, text, clean, source) : streamSend(sessionId, text, clean)
     if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
@@ -62,6 +67,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => {
     if (typeof sessionId !== 'string') return false
+    notePersonStopped(sessionId)
     const kind = chatKind(sessionId)
     return kind === 'acp' ? acpCancel(sessionId) : kind === 'codex' ? codexServerInterrupt(sessionId) : streamInterrupt(sessionId)
   })
@@ -73,6 +79,9 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   ipcMain.handle('stream:stop-task', (_e, sessionId: unknown, taskId: unknown) =>
     typeof sessionId === 'string' && typeof taskId === 'string' &&
     (chatKind(sessionId) === 'codex' ? codexStopTask(sessionId, taskId) : streamStopTask(sessionId, taskId)))
+  // Claude Code's only: Codex has no such request.
+  ipcMain.handle('stream:background-task', (_e, sessionId: unknown, toolUseId: unknown) =>
+    typeof sessionId === 'string' && typeof toolUseId === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(toolUseId) && chatKind(sessionId) === 'stream' && streamBackgroundTask(sessionId, toolUseId))
   ipcMain.handle('stream:set-options', (_e, sessionId: unknown, change: unknown) => {
     if (typeof sessionId !== 'string' || !change || typeof change !== 'object') return { ok: false }
     const c = change as { model?: unknown; permission?: unknown }
