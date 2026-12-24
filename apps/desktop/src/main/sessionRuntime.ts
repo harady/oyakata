@@ -805,6 +805,10 @@ export function createSessionRuntime() {
    */
   function runTerminal(req: SpawnRequest, p: Terminal, statusSource: StatusSource, codexStart: CodexServerStart | null = null, acpStart: AcpStart | null = null, codexReady?: (error?: string) => void): void {
       let acpFailure: string | undefined
+      // What the process before said as it went is not this one's: only the folders given for this start are.
+      const folders = agentInfoSaid.get(req.sessionId)?.folders
+      agentInfoSaid.delete(req.sessionId)
+      if (folders) agentInfoSaid.set(req.sessionId, { folders })
       // What a chat's stream says goes to the pages; how a turn the app gave a bot ended is noted here too.
       const page = (channel: string, ...args: unknown[]): void => {
         if (channel === 'stream:event') {
