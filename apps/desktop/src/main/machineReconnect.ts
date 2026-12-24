@@ -154,13 +154,15 @@ export function whyUnreached(said: string): 'unreached' | 'refused' {
  * Whether connecting may ask the person something, by what `ssh -G <machine>` says of it: a command of
  * the person's own that leads there may open a page to sign in, and a key on a device waits to be
  * touched. ssh names the usual files of such keys whether or not they are there, so `there` is asked (`~`
- * is the home folder). A jump host is not among these: with SSH_ASKPASS_REQUIRE=never its ssh asks nothing either.
+ * is the home folder). A jump host is reached by an ssh of its own, which BatchMode does not reach: on Windows
+ * it waits, unseen, for a passphrase or a yes, and ends in the words of a machine that is away.
  */
 export function mayAsk(settings: string, there: (file: string) => boolean): boolean {
   return settings.split(/\r?\n/).some((line) => {
     const [, name = '', value = ''] = /^(\S+)\s+(.*)$/.exec(line.trim()) ?? []
     switch (name.toLowerCase()) {
       case 'proxycommand':
+      case 'proxyjump':
         return value !== '' && value.toLowerCase() !== 'none'
       case 'identityfile':
         return /_sk$/i.test(value) && there(value)
