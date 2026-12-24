@@ -615,7 +615,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {inFolder ?? standIn(request.summary, t)}</span>}
         </span>}
       </div>
-      {detail && <pre className="approval-detail">{detail}</pre>}
+      {detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detail}</pre>}
       {reason !== null ? (
         <div className="approval-reason" onKeyDown={(event) => {
           if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.keyCode === 229) return
