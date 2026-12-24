@@ -535,11 +535,11 @@ async function withoutUnsaidConversation(session: Session, command: string): Pro
 }
 
 /**
- * Hears whether a session to be told only of its work in the background gets to work before that
- * (someone wrote to it, or its agent looked into it by itself): then it is not told any more.
+ * Hears whether a session waiting for its turn to be asked to go on gets to work before that
+ * (someone wrote to it, in its terminal too, or its agent went on by itself): then it is not asked,
+ * as the main process has it (see noteWorking in main/appState.ts).
  */
-function untilAtWork(session: Session, cut: GoOnCause, then: () => void): void {
-  if (cut !== 'app-background' && cut !== 'host-background') return
+function untilAtWork(session: Session, then: () => void): void {
   const stop = onStatus((id, status) => {
     if (id !== session.id || (status !== 'working' && status !== 'exited')) return
     stop()
@@ -570,14 +570,14 @@ function takeFirstMessage(id: string, m: QueuedMessage, anew: boolean): void {
 function goOnWhenReady(session: Session, cut: GoOnCause): void {
   goOnSince.set(session.id, Date.now())
   sendWhenReady(session.id, goOnWords(cut), undefined, { vendor: session.vendor, attachments: [], source: 'restart' }, () => goOnNow(session.id, () => dropGoOnWaiting(session.id)))
-  untilAtWork(session, cut, () => dropGoOnWaiting(session.id))
+  untilAtWork(session, () => dropGoOnWaiting(session.id))
 }
 
 /** Asks a chat to go on once its turn to be asked has come, while it runs. */
 function goOnInTurn(session: Session, e: Entry, cut: GoOnCause): void {
   goOnSince.set(session.id, Date.now())
   let atWork = false
-  untilAtWork(session, cut, () => (atWork = true))
+  untilAtWork(session, () => (atWork = true))
   const timer = setInterval(() => {
     const now = entries.get(session.id)
     if (now === e && now.status !== 'exited' && !atWork) {
