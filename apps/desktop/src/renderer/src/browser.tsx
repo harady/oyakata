@@ -216,14 +216,14 @@ function applyFit(pageId: string): void {
 }
 
 /**
- * A page of a host left the pages shown (hidden, closed or gone to another site): the shrunk pages of that host
- * still shown go back to the shrink they need without it.
+ * A page of a host left the pages shown (hidden, closed or gone to another site): the pages of that host still
+ * shown go back to the zoom they need without it (a page that needs no shrink, to its own zoom).
  */
 function refitAfterLeaving(host: string | null, partition: string | null | undefined): void {
   if (host === null) return
   setTimeout(() => {
     for (const [id, view] of views) {
-      if (!fitFactors.has(id) || !ready.has(id) || zoomHost(id) !== host || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
+      if (!ready.has(id) || zoomHost(id) !== host || view.getAttribute('partition') !== partition || !shownPageView(id)) continue
       applyFit(id)
     }
   })
