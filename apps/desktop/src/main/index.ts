@@ -34,6 +34,7 @@ import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
 import { startFarDownloads } from './farDownload'
 import { machineSaidWho } from './machineReady'
+import { sessionsLeftOn, waitedFor } from './waitedForMachine'
 import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, givenOwnTools, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -387,7 +388,7 @@ app.whenReady().then(async () => {
     keepState(next)
     writeStateNow()
     sendStatePatch({ set: { settings: next.settings } })
-  })
+  }, sessionsLeftOn)
   startMadeFolders(join(app.getPath('userData'), 'folders-made.json'))
   startFarDownloads(join(app.getPath('userData'), 'downloads-unfinished.json'))
   protocol.registerSource(APP_SCHEME, {
@@ -518,6 +519,7 @@ app.whenReady().then(async () => {
       turnEnd: (id) => statuses.get(id)?.end,
       agentEnded: agentEndedHere,
       exited: (id) => exitedSessions.has(id),
+      meantFor: waitedFor,
       type: (id, text, scheduled) => actInWindow(id, { kind: 'mail', text, ...(scheduled ? { scheduled: true as const } : {}) }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
       taskPromptsChanged: () => send('scheduled:waiting-changed'),
       taskPromptWaits: notifyTaskWaits,
