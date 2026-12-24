@@ -30,33 +30,36 @@ registerHooks({
     return { format: 'module', source: outputText, shortCircuit: true }
   },
 })
-const { initSessionHost, leaveSessionHost, prepareSessionHost, restartSessionHost } = await import('./main/sessionHost.ts')
+const { endFound, initSessionHost, leaveSessionHost, prepareSessionHost, restartSessionHost } = await import('./main/sessionHost.ts')
 const { HOST_PROTOCOL } = await import('./shared/hostProtocol.ts')
 
 const script = join(dir, 'host.mjs')
-writeFileSync(script, `import { createServer } from 'node:net'
-const [pipe, ms, cutOff] = process.argv.slice(2)
+writeFileSync(script, `import { appendFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+const [pipe, ms, cutOff, got] = process.argv.slice(2)
 let cut = Number(cutOff)
 createServer((socket) => {
   socket.on('error', () => {})
   if (cut-- > 0) return void setTimeout(() => socket.destroy(), 100)
+  socket.on('data', (data) => appendFileSync(got, data))
   if (Number(ms)) socket.once('data', () => setTimeout(() => socket.write(JSON.stringify({ t: 'hello', pid: process.pid, protocol: ${HOST_PROTOCOL}, terminals: [{ id: 's_1', pid: 7 }], keepsStatus: true, reads: true, fingerprint: '' }) + '\\n'), Number(ms)))
 }).listen(pipe, () => console.log('ready'))
 `)
 
 /** A host left running that answers after `ms`, or never (0). It closes the first `cutOff` connections unanswered. */
-async function left(name: string, ms: number, cutOff = 0, init = initSessionHost): Promise<{ p: ChildProcess; note: string }> {
+async function left(name: string, ms: number, cutOff = 0, init = initSessionHost): Promise<{ p: ChildProcess; note: string; got: () => { t: string }[] }> {
   const data = join(dir, name)
   mkdirSync(data)
   const pipe = hostPipePath(`oyakata-late-${process.pid}-${name}`, data)
-  const p = spawn(process.execPath, [script, pipe, String(ms), String(cutOff)], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
+  const told = join(data, 'told')
+  const p = spawn(process.execPath, [script, pipe, String(ms), String(cutOff), told], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true })
   programs.push(p)
   await new Promise((done) => p.stdout!.once('data', done))
   const note = join(data, 'session-host.json')
   writeFileSync(note, JSON.stringify({ pid: p.pid, pipe, protocol: HOST_PROTOCOL, token: 'a'.repeat(64) }))
   // No script to start another one with.
   init({ dataDir: data, script: join(dir, 'none.js'), runtime: null, home: '', ptyDir: dir, linkRuntime: false, installed: false })
-  return { p, note }
+  return { p, note, got: () => (existsSync(told) ? readFileSync(told, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as { t: string }) : []) }
 }
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
@@ -70,6 +73,18 @@ test('one that answers late is taken up', async () => {
 test('one that closes the connection without an answer, and runs on, is tried again', async () => {
   const { p } = await left('cut', 10, 2)
   assert.deepEqual(await prepareSessionHost(), ['s_1'])
+  p.kill()
+  await wait(500)
+})
+
+test('a session ended before it answers is ended there once it does', async () => {
+  const { p, got } = await left('ended', 1500)
+  const found = prepareSessionHost()
+  await wait(500)
+  endFound('s_1')
+  assert.deepEqual(await found, [])
+  await wait(300)
+  assert.deepEqual(got().filter((m) => m.t === 'kill').map((m) => ({ ...m })), [{ t: 'kill', id: 's_1' }])
   p.kill()
   await wait(500)
 })
@@ -98,9 +113,9 @@ test('one that has not answered ends as the app quits', async () => {
   const ended = new Promise((done) => p.once('exit', done))
   const found = app.prepareSessionHost()
   await wait(1000)
-  assert.equal(app.sessionHostToEnd(), true)
+  assert.equal(app.sessionHostRunning(), true)
   await app.stopSessionHostAndWait(2000)
-  assert.deepEqual([app.sessionHostToEnd(), existsSync(note)], [false, false])
+  assert.deepEqual([app.sessionHostRunning(), existsSync(note)], [false, false])
   await ended
   await found
 })
@@ -108,12 +123,22 @@ test('one that has not answered ends as the app quits', async () => {
 test('one that has not answered is not ended by an app that leaves it running', async () => {
   const app = await another('leaves')
   // It closes each connection unanswered, so it is connected to again and again.
-  const { p } = await left('leaves', 0, 1000, app.initSessionHost)
+  const { p, note } = await left('leaves', 0, 1000, app.initSessionHost)
   const found = app.prepareSessionHost()
   await wait(500)
-  assert.equal(app.sessionHostToEnd(), true)
+  assert.equal(app.sessionHostRunning(), true)
   await app.leaveSessionHost(null)
   await found
-  assert.equal(app.sessionHostToEnd(), false)
-  assert.equal(p.exitCode ?? p.signalCode, null)
+  assert.equal(app.sessionHostRunning(), false)
+  assert.deepEqual([p.exitCode ?? p.signalCode, existsSync(note)], [null, true])
+})
+
+test('one that has not answered is told to stay by an app that leaves it, behind the hello', async () => {
+  const app = await another('stays')
+  const { note, got } = await left('stays', 0, 0, app.initSessionHost)
+  void app.prepareSessionHost()
+  await wait(1000)
+  await app.leaveSessionHost(60_000)
+  await wait(500)
+  assert.deepEqual([got().map((m) => m.t), existsSync(note)], [['hello', 'keep'], true])
 })

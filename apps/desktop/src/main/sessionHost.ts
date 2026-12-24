@@ -621,17 +621,22 @@ class HostConnection {
   leave(message: ToHost, ms: number): Promise<void> {
     if (this.closed) return Promise.resolve()
     this.left = true
-    return new Promise((done) => {
-      const timer = setTimeout(() => {
-        this.socket.destroy()
-        done()
-      }, ms)
-      this.socket.end(messageLine(message), () => {
-        clearTimeout(timer)
-        done()
-      })
-    })
+    return endWith(this.socket, message, ms)
   }
+}
+
+/** Sends a last message on a socket and closes it once it has gone out (or after `ms`). */
+function endWith(socket: Duplex, message: ToHost, ms: number): Promise<void> {
+  return new Promise((done) => {
+    const timer = setTimeout(() => {
+      socket.destroy()
+      done()
+    }, ms)
+    socket.end(messageLine(message), () => {
+      clearTimeout(timer)
+      done()
+    })
+  })
 }
 
 /**
@@ -1004,7 +1009,7 @@ onCpuShare((share) => {
 })
 
 /** Connect only when the note names a live process that answers with the same PID. `reached`: told once something listens where the note says. */
-async function connectToNotedHost(info: Partial<HostInfo>, ms: number | null = HOST_FIND_MS, reached?: (pid: number) => void) {
+async function connectToNotedHost(info: Partial<HostInfo>, ms: number | null = HOST_FIND_MS, reached?: (pid: number, socket: Socket) => void) {
   const { pid, pipe, token } = info
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 0 || !alive(pid) || typeof pipe !== 'string' || typeof token !== 'string') return null
   hideInLog(token)
@@ -1014,7 +1019,7 @@ async function connectToNotedHost(info: Partial<HostInfo>, ms: number | null = H
     // Closed again without an answer: a host held up as it was greeted cuts off whoever it has not read in time.
     socket.once('connect', () => {
       listens = true
-      reached?.(pid)
+      reached?.(pid, socket)
     })
     // Neither gone nor refused: it has more waiting to connect than it takes.
     socket.once('error', (err: NodeJS.ErrnoException) => (listens ||= err.code !== 'ENOENT' && err.code !== 'ECONNREFUSED'))
@@ -1057,7 +1062,9 @@ export async function stopSessionHostForUninstall(folder: string, copies: string
  * is its own. It is waited for however long that takes (a computer with much to do), as another one
  * would run its sessions a second time; one that has stuck is ended by the person (see restartSessionHost).
  */
-let notAnswering: HostProcess | null = null
+let notAnswering: (HostProcess & { socket: Socket }) | null = null
+/** The sessions ended while a host left running had not answered yet: ended there as soon as it does. */
+const endOnceFound = new Set<string>()
 
 /**
  * The host's note, waited for as long as another program holds it: taken for gone, a host would run
@@ -1100,10 +1107,12 @@ async function findHost(): Promise<HostConnection | null> {
     return null
   }
   const pid = typeof info.pid === 'number' ? info.pid : 0
-  const answer = await connectToNotedHost(info, null, () => {
-    if (!hostUnavailable) notAnswering = foundProcess(pid)
+  const answer = await connectToNotedHost(info, null, (_, socket) => {
+    if (!hostUnavailable) notAnswering = { ...foundProcess(pid), socket }
   })
   notAnswering = null
+  // The app goes: the host was ended, or told to stay for the next one, which finds it by its note.
+  if (hostUnavailable) return null
   if (!answer) {
     removeNote(pid)
     return null
@@ -1272,6 +1281,9 @@ async function host(): Promise<HostConnection | null> {
     noteSlow(false)
     connection = c
     connecting = null
+    // Before whatever waits for the host takes up or starts a session.
+    if (c) for (const id of endOnceFound) endFoundOn(c, id)
+    endOnceFound.clear()
     if (c) pruneOnce()
     return c
   }, (err: unknown) => {
@@ -1428,10 +1440,15 @@ export async function adoptTerminal(id: string, source: StatusSource): Promise<{
  */
 export function endFound(id: string, again = false): void {
   if (connection && !connection.closed) endFoundOn(connection, id)
+  // Whether a host left running runs it is not known yet: ended once it is.
+  else if (connecting) endOnceFound.add(id)
   if (again) return
   sessionsThere.set(id, 'removed')
   for (const c of machineHosts.values()) endFoundOn(c, id)
 }
+
+/** Resolves once the host is found or started; null when that is not being waited for. */
+export const hostAwaited = (): Promise<void> | null => connecting?.then(() => {}, () => {}) ?? null
 
 /** What this run of the app did last with a session: had it run on another machine, or ended it. */
 const sessionsThere = new Map<string, 'running' | 'removed'>()
@@ -1503,28 +1520,29 @@ function outsideApp(exe: string): boolean {
   return !a.startsWith(b)
 }
 
-/** Whether the host's process is still there (asked to stop, it takes a moment to end). */
+/**
+ * Whether a host's process is there, to be ended or left running as the app goes: also one that has not
+ * answered yet, and one asked to stop until it has ended. None once it is left (see leaveSessionHost).
+ */
 export function sessionHostRunning(): boolean {
-  return !!lastHost && lastHost.running()
-}
-
-/** Whether a host is there to be ended as the app quits: also one that has not answered yet. None once it is left running (see leaveSessionHost). */
-export function sessionHostToEnd(): boolean {
-  return sessionHostRunning() || !!notAnswering?.running()
+  return !!lastHost?.running() || !!notAnswering?.running()
 }
 
 /**
  * The app goes and leaves the host running, its terminals with it, for `forMs` (null: while any
- * runs), to be found again when the app starts. Resolves once the host has been told.
+ * runs), to be found again when the app starts. Resolves once the host has been told. One that has not
+ * answered yet reads it behind the hello: with nothing said, it would end as it finds the app gone.
  */
 export function leaveSessionHost(forMs: number | null): Promise<void> {
   const c = connection && !connection.closed ? connection : null
+  const waited = notAnswering?.socket
   connection = null
   hostProcess = null
   lastHost = null
   notAnswering = null
   hostUnavailable = true
-  return c ? c.leave({ t: 'keep', forMs }, 2000) : Promise.resolve()
+  if (c) return c.leave({ t: 'keep', forMs }, 2000)
+  return waited && !waited.destroyed ? endWith(waited, { t: 'keep', forMs }, 2000) : Promise.resolve()
 }
 
 /**

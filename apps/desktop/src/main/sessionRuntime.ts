@@ -34,7 +34,7 @@ import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewStart } from './previewStart'
 import { previewAddress, projectPreviewLaunch } from './projectPreviews'
 import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
-import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
+import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostAwaited, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { endReturnsOf } from './signInReturns'
 import { machinePlace } from './machineSessions'
 import { mailSessionStopped, mailStatusChanged, mailTakenUp } from './sessionMail'
@@ -731,7 +731,7 @@ export function killSession(sessionId: string, again = false): void {
 
 /**
  * Stops a session's process and waits for it: true once it has ended (or there was none), false
- * if it had not after 5 s. `again` as in killSession.
+ * if it had not after 5 s, or while a host left running has not said what it runs. `again` as in killSession.
  */
 export function stopSession(sessionId: string, again = false): Promise<boolean> {
   const p = ptys.get(sessionId)
@@ -748,7 +748,7 @@ export function stopSession(sessionId: string, again = false): Promise<boolean> 
       ),
     )
   }
-  const exit = ending.get(sessionId)
+  const exit = ending.get(sessionId) ?? hostAwaited()
   killSession(sessionId, again)
   if (!exit) return Promise.resolve(true)
   return Promise.race([exit.then(() => true), new Promise<boolean>((done) => setTimeout(() => done(false), 5000))])

@@ -27,7 +27,7 @@ import { setRelay } from './relay'
 import { stopScheduledTasks } from './scheduledTasks'
 import { hooksDir, hookSetup, removeQuietly } from './sessionHooks'
 import { stopReconnecting } from './machineBack'
-import { leaveSessionHost, sessionHostRunning, sessionHostToEnd, stopMachineHostsAndWait, stopSessionHostAndWait } from './sessionHost'
+import { leaveSessionHost, sessionHostRunning, stopMachineHostsAndWait, stopSessionHostAndWait } from './sessionHost'
 import { keepMailForNextStart } from './sessionMail'
 import { stopBotWakes } from './botWakes'
 import { stopPullRequestWatches } from './pullRequestWatching'
@@ -395,7 +395,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     }
     // The session host ends first: an update installed on quitting must not find the app's
     // files held by it. Quitting goes on once it has ended (or after a few seconds).
-    if (sessionHostToEnd()) return waitFor(stopSessionHostAndWait(HOST_END_WAIT_MS))
+    if (sessionHostRunning()) return waitFor(stopSessionHostAndWait(HOST_END_WAIT_MS))
     writeStateNow()
     saveTerminalHistoryNow()
     stopTray()
