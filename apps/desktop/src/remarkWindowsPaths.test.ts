@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { remarkWindowsPaths } from './renderer/src/remarkWindowsPaths.ts'
+import { videoPath } from './renderer/src/videoPath.ts'
 
 const drawn = (text: string, plugins = [remarkGfm, remarkWindowsPaths]) =>
   renderToStaticMarkup(createElement(Markdown, { remarkPlugins: plugins, urlTransform: (url: string) => url, children: text }))
@@ -24,6 +25,7 @@ test('a Windows path keeps each of its backslashes', () => {
     assert.equal(words(`(${path}`), `(${path}`)
   }
   assert.equal(words('**C:\\a\\.b**'), '<strong>C:\\a\\.b</strong>')
+  assert.equal(words('~~C:\\a\\.b~~ and ~~old C:\\PROGRA~1\\x~~'), '<del>C:\\a\\.b</del> and <del>old C:\\PROGRA~1\\x</del>')
   assert.equal(words('(C:\\a\\.b), then *this*'), '(C:\\a\\.b), then <em>this</em>')
   assert.equal(words('C:\\a\\.b and D:\\c\\.d'), 'C:\\a\\.b and D:\\c\\.d')
   assert.ok(drawn('| at |\n| - |\n| C:\\a\\.b |').includes('<td>C:\\a\\.b</td>'))
@@ -42,6 +44,11 @@ test('elsewhere a backslash escapes as before, and so does one of a doubled pair
     'line\\\nnext',
   ]) assert.equal(drawn(text), drawn(text, [remarkGfm]), text)
   assert.equal(words('C:\\\\Users\\\\me\\\\.claude'), 'C:\\Users\\me\\.claude')
+})
+
+test('a video named by a Windows path is that file', () => {
+  assert.ok(drawn('![a](C:\\Users\\me\\.claude\\_a.mp4)').includes('<img src="C:%5CUsers%5Cme%5C.claude%5C_a.mp4" alt="a"/>'))
+  assert.equal(videoPath('C:%5CUsers%5Cme%5C.claude%5C_a.mp4'), 'C:\\Users\\me\\.claude\\_a.mp4')
 })
 
 test('a link to a Windows path leads to that path', () => {

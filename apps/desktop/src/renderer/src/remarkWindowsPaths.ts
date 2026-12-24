@@ -15,6 +15,7 @@ type Tokenize = (effects: Effects, ok: State, nok: State) => State
 
 const BACKSLASH = 92
 const SPACE = 32
+const TILDE = 126
 const isLetter = (code: Code) => code !== null && ((code >= 65 && code <= 90) || (code >= 97 && code <= 122))
 const isAnyOf = (signs: string) => (code: Code) => code !== null && code > 0 && signs.includes(String.fromCharCode(code))
 /** What no name holds: the end of the text or line, a space, and the signs Windows refuses. */
@@ -40,6 +41,18 @@ const moreOfName: { partial: true; tokenize: Tokenize } = {
   },
 }
 
+/** Two tildes end a path that is struck out. One may be part of a name, as in C:\PROGRA~1. */
+const struckOut: { partial: true; tokenize: Tokenize } = {
+  partial: true,
+  tokenize(effects, ok, nok) {
+    return (code) => {
+      effects.enter('data')
+      effects.consume(code)
+      return (next) => (next === TILDE ? ok(next) : nok(next))
+    }
+  },
+}
+
 const drivePath = {
   name: 'drivePath',
   add: 'before',
@@ -56,19 +69,19 @@ const drivePath = {
       effects.consume(code)
       return name
     }
-    const space: State = (code) => {
+    const inName: State = (code) => {
       effects.consume(code)
       return name
     }
     const name: State = (code) => {
+      if (code === TILDE) return effects.check(struckOut, end, inName)(code)
       if (code === BACKSLASH) {
         effects.consume(code)
         return separator
       }
-      if (code === SPACE) return effects.check(moreOfName, space, end)(code)
+      if (code === SPACE) return effects.check(moreOfName, inName, end)(code)
       if (endsName(code) || endsWords(code)) return end(code)
-      effects.consume(code)
-      return name
+      return inName(code)
     }
     const root: State = (code) => {
       if (code !== BACKSLASH) return nok(code)
@@ -100,11 +113,11 @@ interface MdNode {
 export function remarkWindowsPaths(this: { data: () => object }) {
   const data = this.data() as { micromarkExtensions?: object[] }
   ;(data.micromarkExtensions ??= []).push({ text: Object.fromEntries(LETTERS.map((code) => [code, drivePath])) })
-  // Where a link leads is read apart from the words: it is taken as it was written.
+  // Where a link leads, or an image (a video) is, is read apart from the words: it is taken as it was written.
   return (tree: MdNode, file: unknown) => {
     const text = String(file)
     const visit = (node: MdNode): void => {
-      if (node.type === 'link' && node.url && /^[A-Za-z]:\\/.test(node.url)) {
+      if ((node.type === 'link' || node.type === 'image') && node.url && /^[A-Za-z]:\\/.test(node.url)) {
         const written = /\]\(<?([A-Za-z]:\\[^<>\n]*?)>?\)$/.exec(text.slice(node.position?.start.offset, node.position?.end.offset))?.[1]
         if (written && !written.includes('\\\\') && !/\s["']/.test(written)) node.url = written
       }
