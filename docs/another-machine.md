@@ -170,6 +170,9 @@ On Linux and in WSL, the agent a terminal runs has the command, and the commands
 - `oyakata session new` starts a session there when a session on this computer runs it (see [cli.md](cli.md)). Schedules and bots start sessions on this computer only. So a folder in WSL chosen for one is refused, as it is for a session whose folder is gone.
 - A phone starts a session only in a folder there that you trusted and used before, and not in a new worktree. If the computer cannot be reached then, nothing is started and the phone says so.
 - The changes, the files and the pull request of a session there are not shown on a phone, nor in the tab of [another computer](phone.md#open-it-on-another-computer). A line above the chat says so; see them on the computer Oyakata runs on.
+- The Changes panel does not open a file there, so **Compare and resolve** is not offered for a merge conflict. **Ask agent to resolve conflicts** is there. To open a file, use the **Files** panel.
+- **Inline Git blame** in the editor, and **Ask in side chat** beside selected text. `/btw` works there.
+- A chat waiting for a usage limit goes on at the reset time. When the limit is lifted sooner, only chats on this computer go on early.
 - Files dragged from this computer cannot be dropped into the Files panel there.
 - A new worktree there goes in the repository's `.claude/worktrees` folder, whatever folder the settings name.
 - The list that `#` opens in a message, of a repository's issues and pull requests, is for folders on this computer.
