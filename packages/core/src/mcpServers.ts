@@ -1,13 +1,15 @@
 // Claude Code's MCP servers, read from and changed through its own `claude mcp` commands.
 // The app never writes the CLI's settings files for these: it builds the arguments for the CLI.
 
+import { plainCommandLine } from './plainCommand.ts'
+
 export type McpServerState = 'connected' | 'needs-auth' | 'failed' | 'pending' | 'not-checked' | 'disabled' | 'not-configured' | 'unknown'
 export type McpScope = 'local' | 'project' | 'user'
 export type McpTransport = 'stdio' | 'http' | 'sse'
 
 export interface McpServerRow {
   name: string
-  /** The command line or URL the server is started or reached with. */
+  /** The command line or URL the server is started or reached with, without the values of what is named as a secret. */
   target: string
   state: McpServerState
   /** The CLI's own words after the state sign, for a failure or a note. */
@@ -47,7 +49,7 @@ export function parseMcpList(output: string): McpServerRow[] {
     const colon = head.indexOf(': ')
     if (colon <= 0) continue
     const name = head.slice(0, colon).trim()
-    const target = head.slice(colon + 2).trim().replace(/\s*\((?:HTTP|SSE|stdio)\)$/i, '')
+    const target = plainCommandLine(head.slice(colon + 2).trim().replace(/\s*\((?:HTTP|SSE|stdio)\)$/i, ''))
     const tail = line.slice(cut + 3).replace(/^[^A-Za-z]+/, '').trim()
     if (!name || !tail) continue
     rows.push({ name, target, state: stateOf(tail), detail: tail })

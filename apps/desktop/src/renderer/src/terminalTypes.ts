@@ -91,11 +91,15 @@ export interface FirstMessage {
   attachments: readonly ChatAttachment[]
   lastOutputAt: number
   since: number
+  /** Put in the agent's box for the person to read over, not sent: its agent was started again since it was written. */
+  toBox?: boolean
   /** Said in the terminal that it waits for a selector to be answered. */
   toldWaiting?: boolean
   /** When the selector was seen gone, after it was answered. */
   selectorClosedAt?: number
   /** Sent only when its turn has come (a go-on): it holds nothing else back while it waits (see blocksMail). */
   waitsForTurn?: boolean
+  /** For a terminal taken up as it ran, its screen drawn again before this began to wait (see drawnAt). */
+  takenUp?: boolean
   timer: ReturnType<typeof setInterval>
 }

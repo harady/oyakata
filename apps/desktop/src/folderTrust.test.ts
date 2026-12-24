@@ -10,7 +10,7 @@ import { after, beforeEach, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { folderTrusted, noteTrustSettings, personTrusted, placeToKeep, repositoryTrusted, setPlaceKeeper, trustedHereNow } = await import('./main/folderTrust.ts')
+const { farTaskAsksAbout, folderTrusted, noteTrustSettings, personTrusted, placeToKeep, repositoryTrusted, setPlaceKeeper, trustedHereNow } = await import('./main/folderTrust.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-trust-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -200,4 +200,15 @@ test('the servers a folder sets up are not started by a look at them until it is
   assert.ok(!existsSync(ran))
   await mcpList(strange, { ...agent, settings: { commands: {}, trustedFolders: [strange] } })
   assert.ok(existsSync(ran))
+})
+
+test('a task on another machine is asked about till its folder is trusted; one of this computer is not here', () => {
+  noteTrustSettings({ commands: {}, trustedFolders: ['ssh://box/home/me/api'] })
+  assert.equal(farTaskAsksAbout({ cwd: 'ssh://box/home/me/tools' }), 'ssh://box/home/me/tools')
+  assert.equal(farTaskAsksAbout({ cwd: 'ssh://other/home/me/api' }), 'ssh://other/home/me/api')
+  assert.equal(farTaskAsksAbout({ cwd: 'ssh://box/home/me/api' }), null)
+  // Taken back, or another machine has the name now (see index.ts), it is asked about again.
+  noteTrustSettings({ commands: {} })
+  assert.equal(farTaskAsksAbout({ cwd: 'ssh://box/home/me/api' }), 'ssh://box/home/me/api')
+  assert.equal(farTaskAsksAbout({ cwd: '/home/me/tools' }), null)
 })

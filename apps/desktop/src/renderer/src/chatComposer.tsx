@@ -37,7 +37,7 @@ import {
   type Session,
   type SessionStatus,
 } from '@oyakata/core'
-import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type RefusedFolder } from '../../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, HOST_NOT_STARTED, type CodexFollowUpEdit, type RefusedFolder } from '../../shared/api'
 import * as approvals from './approvals'
 import { ApiKeyNote } from './apiKeyNote'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
@@ -56,6 +56,7 @@ import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chat
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
+import { hostSlowWords, useHostSlow } from './hostSlow'
 import { reconnectingWords, useReconnecting } from './reconnecting'
 import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
@@ -72,7 +73,7 @@ import { McpPanel } from './mcpPanel'
 import { SideChat } from './sideChat'
 import { askSideChat, leaveSideChat, openSideChat } from './sideChats'
 import { firstLine, MESSAGE_BOX_EVENT, SIDE_QUESTION_EVENT, type MessageBoxRequest, type SideQuestionRequest } from './sideQuestion'
-import { changeHeld, heldOf, keepWhileChanging, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
+import { changeHeld, heldOf, keepWhileChanging, queueMissing, releaseByHand, releaseFirstOnly, useQueuePaused, type HeldMessage } from './heldMessages'
 import { cancelLimitContinuation } from './usageLimit'
 import { QueuedMessageRows } from './queuedMessageRows'
 import { WaitingMessageRows } from './waitingMessageRows'
@@ -144,7 +145,7 @@ export function Composer(props: {
   status: SessionStatus
   sent: readonly SentMessage[]
   previousPrompt: () => string
-  onSent: (text: string, files: number) => void
+  onSent: (text: string, files: number, paths?: readonly string[]) => void
   /** Takes a message off the list of those not shown yet. */
   onDropSent: (id: number) => void
   /** Messages kept back while the agent works (Claude Code cannot take one back once it has it). */
@@ -216,6 +217,7 @@ export function Composer(props: {
     })
   }, [session.id])
   const reconnecting = useReconnecting(session.id)
+  const hostSlow = useHostSlow(session.cwd)
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const openElsewhere = !!stoppedError && saysOpenElsewhere(session.vendor, stoppedError)
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
@@ -711,8 +713,10 @@ export function Composer(props: {
     if (replying) setReply('')
     let accepted = false
     let waits = false
+    let paths: string[] = []
     try {
       accepted = await sendWithAttachments(session.id, attachments, async (prepared) => {
+        paths = prepared.map((a) => a.path)
         const sent = await chatTerminal().sendMessage(session.id, outgoing, session.vendor, prepared)
         waits = sent === 'waits'
         return sent !== false
@@ -736,7 +740,7 @@ export function Composer(props: {
       dropPromptSuggestion(session.id)
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (!claudeSideDraft && (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length))) {
-        props.onSent(outgoing.trim(), attachments.length)
+        props.onSent(outgoing.trim(), attachments.length, chatTerminal().remote ? undefined : paths)
       }
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()
@@ -915,7 +919,8 @@ export function Composer(props: {
   // A message that did not arrive goes back into the box, after anything typed since.
   const putBack = (m: SentMessage) => {
     typedInBox(session.id)
-    setText(text.trim() ? `${text}\n${m.text}` : m.text)
+    if (m.text) setText(text.trim() ? `${text}\n${m.text}` : m.text)
+    if (m.paths?.length) props.onAddPaths(m.paths)
     props.onDropSent(m.id)
     ref.current?.focus()
   }
@@ -1024,18 +1029,19 @@ export function Composer(props: {
         <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(session.vendor)} onTrust={() => chatTerminal().trustFolderAndStart?.(session)} />
       )}
       {reconnecting && <div className="composer-note composer-stopped" role="status">{reconnectingWords(reconnecting)}</div>}
-      {!reconnecting && !props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
+      {hostSlow && !running && !props.agentMissing && !chatTerminal().needsFolderTrust?.(session.id) && <div className="composer-note" role="status">{hostSlowWords()}</div>}
+      {!hostSlow && !reconnecting && !props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
-            {t(openElsewhere
+            {t(stoppedError === HOST_NOT_STARTED ? HOST_NOT_STARTED : openElsewhere
               ? 'This conversation is open somewhere else, such as in another app or a terminal. Close it there, then click Restart above the chat, or continue in a copy.'
               : status === 'exited' && !chatTerminal().remote
                 ? '{agent} is not running. Click Restart above the chat.'
                 : '{agent} is not running', { agent: label })}
           </span>
           {openElsewhere && props.onContinueInCopy && <button type="button" className="primary" onClick={props.onContinueInCopy}>{t('Continue in a copy')}</button>}
-          {stoppedError && !openElsewhere && <pre className="composer-error">{whyNotStarted(stoppedError, t)}</pre>}
+          {stoppedError && !openElsewhere && stoppedError !== HOST_NOT_STARTED && <pre className="composer-error">{whyNotStarted(stoppedError, t)}</pre>}
         </div>
       )}
       {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
@@ -1046,7 +1052,7 @@ export function Composer(props: {
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {queuePaused && (props.held.length > 0 || followUps.length > 0) && (
         <div className="composer-note ask" role="status">
-          <span>{t('Queue paused because the last turn failed.')}</span>
+          <span>{queuePaused === 'files' ? t('Queue paused because attached files are gone: {files}. Resume sends the messages without them.', { files: queueMissing(session.id).map((p) => p.split(/[\\/]/).pop()).join(', ') }) : queuePaused === 'closed' ? t('Queue paused because Oyakata was closed.') : t('Queue paused because the last turn failed.')}</span>
           <button type="button" className="mini" disabled={!running || working || compacting || status === 'needs-approval'}
             onClick={() => {
               if (codex && followUps[0]) void editFollowUp({ kind: 'send', id: followUps[0].id })

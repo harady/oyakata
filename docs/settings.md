@@ -103,6 +103,8 @@ For each project that has a session, a command that runs in a terminal in each n
 | **The command** | The command to run. | Empty (no command) |
 | **Start the agent after setup** | Waits for the command to finish before the agent starts. Off, the agent starts right away and may run tests before the setup has finished. Needs a command. | Off |
 
+An agent that waits for the command still waits after Oyakata was closed or restarted. If the command ran on meanwhile, the agent starts as it ends. If it was closed too, the pane says so: run it again, or start the agent anyway.
+
 A repository can carry the command itself, so everyone who works in it shares it. Put an `oyakata.yaml` at the top of the repository:
 
 ```yaml

@@ -68,12 +68,12 @@ export class DraftAttachments {
     return join(this.userData, sent ? 'sent-draft-attachments' : 'draft-attachments', key)
   }
 
-  private async files(dir: string, now: number) {
+  private async files(dir: string, now: number, wanted: (path: string) => boolean = () => false) {
     const files = []
     for (const id of await directories(dir)) {
       if (!FILE_ID.test(id) && !TEMP_ID.test(id)) continue
       const file = FILE_ID.test(id) ? await savedFile(dir, id) : null
-      if (file && now - file.savedAt < KEEP_MS) files.push(file)
+      if (file && (now - file.savedAt < KEEP_MS || wanted(file.path))) files.push(file)
       else await rm(join(dir, id), { recursive: true, force: true }).catch(() => {})
     }
     return files.sort((a, b) => a.savedAt - b.savedAt)
@@ -190,7 +190,8 @@ export class DraftAttachments {
     })
   }
 
-  prune(): Promise<void> {
+  /** Removes copies older than a week, but those still `wanted`. */
+  prune(wanted: (path: string) => boolean = () => false): Promise<void> {
     return this.run(async () => {
       const now = Date.now()
       for (const name of ['draft-attachments', 'sent-draft-attachments']) {
@@ -198,7 +199,7 @@ export class DraftAttachments {
         for (const key of await directories(root)) {
           if (!SESSION_KEY.test(key)) continue
           const dir = join(root, key)
-          if (!(await this.files(dir, now)).length) await rm(dir, { recursive: true, force: true }).catch(() => {})
+          if (!(await this.files(dir, now, wanted)).length) await rm(dir, { recursive: true, force: true }).catch(() => {})
         }
       }
     })

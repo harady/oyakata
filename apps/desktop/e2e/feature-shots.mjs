@@ -4,10 +4,12 @@
 //
 //   pnpm build && node e2e/feature-shots.mjs [folder for the pictures] [en|ja|both] [scene ...]
 //
-// The scenes:
+// The scenes (a film has 30 pictures a second unless said otherwise):
 //   many    sessions side by side, writing at the same time: a still, and the frames of a film (10 a second)
 //   pair    Claude Code and Codex on one project: one reviewed the change, the other is fixing what it found
 //   benches three workbenches, switched between while every agent goes on, and a question answered: a film, and a still of each
+//   handback a change sent back by the review once, fixed, and passed, in one workbench: a film, and stills of it
+//   setup   a folder opened, two agents side by side, the workbench named, and another one switched to: a film
 //   item    a session started from an item: the item, then the New session page with its words
 //   phone   the phone's page: Your turn, and an answer to a comment on a pull request
 //   far     a chat on another machine, and the changes made there. It needs a Windows machine reached over
@@ -17,14 +19,18 @@
 // All of them, in both languages, on GitHub's machines (the pictures are kept with the run for a week, where anyone can see them):
 //
 //   gh workflow run screen-checks.yml --ref <branch> -f pictures=true
+//
+// Only some of them, by name: -f checks="handback setup" as well.
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { BENCHES } from './featureBenches.mjs'
+import { HANDBACK } from './featureHandback.mjs'
+import { SETUP } from './featureSetup.mjs'
 import { claudeStandIn, codexStandIn, grokStandIn } from './featureStandIns.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
@@ -170,7 +176,7 @@ const patch = (before, after) => [{ oldStart: 1, oldLines: before.length, newSta
 /** One for each scene in each language, as the one before may still be held. */
 const PLAIN = ['projects', 'code', 'dev', 'repos', 'src', 'apps', 'sites', 'web', 'work-1', 'work-2', 'work-3', 'work-4', 'mine', 'shop', 'team', 'home']
 let opened = 0
-async function open(lang, { stories = {}, sessions, workbenches, settings = {}, env = {}, size = [1416, 908], scale = 2, sidebar = 270, prepare }) {
+async function open(lang, { stories = {}, sessions, workbenches, settings = {}, env = {}, size = [1416, 908], scale = 2, sidebar = 270, prepare, filmed }) {
   const userData = tempFolder()
   const homes = { CLAUDE_CONFIG_DIR: 'claude', CODEX_HOME: 'codex', GROK_HOME: 'grok', OYAKATA_ANTIGRAVITY_HOME: 'antigravity', COPILOT_HOME: 'copilot' }
   for (const [name, folder] of Object.entries(homes)) mkdirSync((homes[name] = join(userData, folder)), { recursive: true })
@@ -190,7 +196,7 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
   const projects = process.env.GITHUB_ACTIONS === 'true' && process.platform === 'win32' ? `C:\\${PLAIN[opened++]}` : join(userData, 'projects')
   const at = Date.now() - 3 * 3600_000
   const made = (typeof sessions === 'function' ? sessions(projects) : sessions).map((s, i) => ({ createdAt: at + i * 60_000, view: 'chat', chatOnly: true, ...s }))
-  writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions: made, workbenches, activeWorkbenchId: workbenches[0].id, settings: { theme: 'light', commands, ...settings } }))
+  writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions: made, workbenches, activeWorkbenchId: workbenches[0].id, settings: { theme: 'light', commands, ...(typeof settings === 'function' ? settings(projects) : settings) } }))
   const extra = prepare?.({ userData, projects }) ?? {}
   // Nothing of the computer this runs on: neither what an agent around it set, nor a real account's keys.
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !/^(CLAUDE_CODE_|ANTHROPIC_|OPENAI_|XAI_|GROK_|GH_|GITHUB_TOKEN|OYAKATA_)/.test(k)))
@@ -208,6 +214,11 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
     }, [...size, scale])
     await fit()
     await page.evaluate((width) => localStorage.setItem('oyakata.sidebarWidth', String(width)), sidebar)
+    if (filmed) {
+      // The page's clock moves with the film (see filmer), as a frame takes longer to make than to show.
+      await page.addInitScript(() => { window.filmFrame = window.requestAnimationFrame.bind(window) })
+      await page.clock.install({ time: Date.now() })
+    }
     await page.reload()
     await page.locator('.sidebar').waitFor()
     // The app gives a hidden window its usual size once it is first drawn, which may come after the one asked for here.
@@ -216,6 +227,18 @@ async function open(lang, { stories = {}, sessions, workbenches, settings = {}, 
       if (await page.evaluate(([w, h]) => Math.abs(innerWidth - w) <= 20 && Math.abs(innerHeight - h) <= 20, size)) return ++right >= 10
       right = 0
       await fit()
+      return false
+    })
+    // A window is made some points larger than asked for, so what is asked for makes up for it.
+    let ask = filmed
+    if (filmed) await until('the picture at its size', async () => {
+      const got = await app.evaluate(async ({ BrowserWindow }) => (await BrowserWindow.getAllWindows()[0].webContents.capturePage()).getSize())
+      if (got.width === filmed[0] && got.height === filmed[1]) return ++right >= 14
+      right = 0
+      ask = [ask[0] + filmed[0] - got.width, ask[1] + filmed[1] - got.height]
+      console.log(`The picture is ${got.width} x ${got.height}: asking for ${ask.join(' x ')}`)
+      await app.evaluate(({ BrowserWindow }, ask) => BrowserWindow.getAllWindows()[0].setContentSize(...ask), ask)
+      await sleep(1200)
       return false
     })
     // No mark of a build from source: the installed app has none.
@@ -259,13 +282,40 @@ async function take(app, file, { phone = false, settle = 700 } = {}) {
     const all = BrowserWindow.getAllWindows()
     const contents = (phone ? all.find((w) => w.webContents.getURL().startsWith('http:')) : all.find((w) => !w.webContents.getURL().startsWith('http:'))).webContents
     contents.invalidate()
-    await Promise.race([contents.executeJavaScript('new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())))'), new Promise((done) => setTimeout(done, 400))])
+    await Promise.race([contents.executeJavaScript('new Promise((done) => { const frame = window.filmFrame ?? requestAnimationFrame; frame(() => frame(() => done())) })'), new Promise((done) => setTimeout(done, 400))])
     return (await contents.capturePage()).toPNG().toString('base64')
   }, phone)
   mkdirSync(dirname(file), { recursive: true })
   writeFileSync(file, Buffer.from(png, 'base64'))
 }
 const picture = (lang, name) => join(out, `${name}-${lang}.png`)
+
+/** Pictures for each tick of the story's clock (a tenth of a second), so 30 a second. */
+const PER_TICK = 3
+/** Takes the frames of a film, one after another: the story, the page's clock and its animations all go on by one frame's time. */
+async function filmer(scene, frames) {
+  const { app, page } = scene
+  const from = Date.now() + 1000
+  await page.clock.pauseAt(from)
+  writeFileSync(join(scene.userData, 'clock-from'), String(from))
+  let count = 0
+  return async (settle = 60) => {
+    const now = Math.round((count * 100) / PER_TICK)
+    scene.tick(count / PER_TICK)
+    await page.clock.runFor(Math.round(((count + 1) * 100) / PER_TICK) - now)
+    await sleep(settle)
+    await page.evaluate((now) => {
+      const began = (window.filmBegan ??= new WeakMap())
+      for (const a of document.getAnimations()) {
+        if (!began.has(a)) began.set(a, now)
+        const at = now - began.get(a)
+        if (at >= a.effect.getComputedTiming().endTime) a.finish()
+        else { a.pause(); a.currentTime = at }
+      }
+    }, now)
+    await take(app, join(frames, `${String(count++).padStart(4, '0')}.png`), { settle: 0 })
+  }
+}
 
 const TICKS = 120
 const SCENES = {
@@ -374,6 +424,7 @@ const SCENES = {
       size: [1568, 882],
       sidebar: 276,
       scale: 1920 / 1568,
+      filmed: [1920, 1080],
       prepare: ({ projects }) => { for (const s of all) repository(join(projects, s.project), { 'README.md': `# ${s.project}\n` }) },
       sessions: (projects) => all.map((s) => ({ id: s.id, vendor: s.vendor, cwd: join(projects, s.project), title: s.title, ...(s.vendor === 'codex' ? { launch: { model: 'gpt-6.2-sol' } } : {}) })),
       workbenches: benches.map((b, i) => ({ id: `wb_${i}`, name: b.name, layout: i === 1 ? two(i) : row(i) })),
@@ -412,25 +463,223 @@ const SCENES = {
       const stills = { 30: 'benches-1', 125: 'benches-2', 180: 'benches-3' }
       const frames = join(out, `benches-${lang}-frames`)
       let to = from
-      for (let n = 0; n <= END; n++) {
-        scene.tick(n)
+      const shoot = await filmer(scene, frames)
+      for (let f = 0; f <= END * PER_TICK; f++) {
+        const n = f / PER_TICK
         const next = presses.find(([at]) => at >= n)
         if (next && next[0] - n <= MOVE) {
           if (next[0] - n === MOVE) to = await middle(next[1]())
           const part = 1 - (next[0] - n) / MOVE
           const eased = part * part * (3 - 2 * part)
-          await pointTo(from.map((v, i) => v + (to[i] - v) * eased))
+          const at = from.map((v, i) => v + (to[i] - v) * eased)
+          await pointTo(at)
+          await page.mouse.move(...at)
           if (next[0] === n) {
             await next[1]().click()
             from = to
           }
         }
-        await take(scene.app, join(frames, `${String(n).padStart(4, '0')}.png`), { settle: next?.[0] === n ? 500 : 120 })
+        await shoot(next?.[0] === n ? 400 : 60)
         if (stills[n]) await take(scene.app, picture(lang, stills[n]))
       }
-      film(frames, join(out, `benches-${lang}.mp4`))
+      film(frames, join(out, `benches-${lang}.mp4`), 10 * PER_TICK)
     } finally {
       await closeApp(scene.app)
+    }
+  },
+
+  async handback(lang) {
+    const w = HANDBACK[lang]
+    const END = 318
+    const file = 'src/favorites/move.ts'
+    const over = (text, from, to) => ({ type: text, at: from, rate: [...text].length / (to - from) })
+    const sent = (to) => ({ run: `oyakata session send --to "${to}" --file message.md`, says: `Sent to "${to}"` })
+    const scene = await open(lang, {
+      stories: {
+        s_lead: [
+          [{ read: 'docs/favorites.md' }, sent(w.one), sent(w.two), { say: w.split }],
+          [{ pause: 200, at: 284 }, over(w.end, 286, 308), { hold: true, at: END + 20 }],
+        ],
+        s_one: [
+          [{ read: file }, { edit: file, at: 5, patch: patch(['  return list'], ['  const next = [...list]', '  next.splice(to, 0, ...next.splice(from, 1))', '  return next']) }, { run: 'pnpm test favorites', at: 14, says: '9 passed' }, over(w.oneDone, 18, 54), { ...sent(w.review), at: 58 }],
+          [{ read: file, at: 172 }, { edit: file, at: 178, patch: patch(['  onCancel()'], ['  onCancel(() => setList(before))']) }, over(w.fixing, 182, 208), { run: 'pnpm test favorites', at: 214, says: '10 passed' }, over(w.fixed, 217, 230), { ...sent(w.review), at: 234 }],
+        ],
+        s_two: [[{ read: 'src/favorites/order.ts' }, over(w.twoFirst, 4, 50), { edit: 'src/favorites/order.ts', at: 62, patch: '-old\n+new' }, over(w.twoNext, 78, 140), { run: 'pnpm test order', at: 160, says: '7 passed' }, over(w.twoLast, 196, 262), { edit: 'src/favorites/order.test.ts', at: 280, patch: '-old\n+new' }, { hold: true }]],
+        s_review: [
+          [{ run: 'git diff main', at: 72, says: '2 files changed' }, { read: file, at: 80 }, { run: 'pnpm test favorites', at: 88, says: '9 passed' }, over(w.found, 94, 150), { ...sent(w.one), at: 156 }],
+          [{ run: 'pnpm test favorites', at: 246, says: '10 passed' }, over(w.pass, 250, 268), { ...sent(w.lead), at: 272 }],
+        ],
+      },
+      size: [1568, 882],
+      sidebar: 276,
+      scale: 1920 / 1568,
+      filmed: [1920, 1080],
+      prepare: ({ projects }) => { for (const name of ['recipe-app', 'recipe-api']) repository(join(projects, name), { 'README.md': `# ${name}\n` }) },
+      sessions: (projects) => [
+        { id: 's_lead', vendor: 'claude', cwd: join(projects, 'recipe-app'), title: w.lead },
+        { id: 's_one', vendor: 'claude', cwd: join(projects, 'recipe-app'), title: w.one },
+        { id: 's_two', vendor: 'codex', cwd: join(projects, 'recipe-api'), title: w.two, launch: { model: 'gpt-6.2-sol' } },
+        { id: 's_review', vendor: 'claude', cwd: join(projects, 'recipe-app'), title: w.review },
+      ],
+      workbenches: [{ id: 'wb_app', name: w.bench, layout: split('sp', 'column', split('sp_1', 'row', pane('p_1', 's_lead'), pane('p_2', 's_one')), split('sp_2', 'row', pane('p_3', 's_two'), pane('p_4', 's_review'))) }],
+    })
+    try {
+      const started = (id) => until(`${id} running`, () => existsSync(join(scene.userData, `where-${id}`)), 90_000)
+      for (const id of ['s_lead', 's_one', 's_review']) await started(id)
+      await until(`the box of ${w.two}`, () => scene.paneOf(w.two).locator('.composer textarea').isEnabled(), 90_000)
+      await scene.say(w.lead, w.asked)
+      await until('the parts given out', () => scene.paneOf(w.lead).getByText(w.split.slice(0, 8)).first().isVisible())
+      const mail = (from, to, text) => scene.oyakata(from, 'session', 'send', '--to', to, text)
+      for (const [to, text] of [[w.one, w.toOne], [w.two, w.toTwo]]) {
+        console.log((await mail('s_lead', to, text)).message ?? 'sent')
+        await until(`the message in ${to}`, () => scene.paneOf(to).getByText(text.slice(0, 10)).first().isVisible(), 60_000)
+      }
+      await scene.named()
+      await sleep(3000)
+      await scene.rest()
+      const frames = join(out, `handback-${lang}-frames`)
+      // What the agents' commands above send, by the app's own command.
+      const mails = { 60: ['s_one', w.review, w.ask], 158: ['s_review', w.one, w.back], 236: ['s_one', w.review, w.again], 274: ['s_review', w.lead, w.passed] }
+      const stills = { 40: 1, 110: 2, 152: 3, 168: 4, 212: 5, 262: 6, 316: 7 }
+      const shoot = await filmer(scene, frames)
+      for (let f = 0; f <= END * PER_TICK; f++) {
+        const n = f / PER_TICK
+        if (mails[n]) await mail(...mails[n])
+        await shoot(mails[n] ? 400 : 60)
+        if (stills[n]) await take(scene.app, picture(lang, `handback-${stills[n]}`))
+      }
+      film(frames, join(out, `handback-${lang}.mp4`), 10 * PER_TICK)
+    } catch (err) {
+      console.log('Shown:', await scene.page.locator('.pane').allInnerTexts().catch(() => []))
+      await take(scene.app, picture(lang, 'handback-stopped')).catch(() => {})
+      throw err
+    } finally {
+      await closeApp(scene.app)
+    }
+  },
+
+  async setup(lang) {
+    const t = inApp(lang)
+    const w = SETUP[lang]
+    const END = 352
+    const other = BENCHES[lang][1]
+    const theirs = other.sessions.map((s, k) => ({ ...s, id: `s_${k}` }))
+    const over = (text, from, to) => ({ type: text, at: from, rate: [...text].length / (to - from) })
+    const change = (s, at) => ({ edit: s.file, patch: s.vendor === 'codex' ? '-old\n+new' : patch(['old'], ['new']), at })
+    const scene = await open(lang, {
+      stories: {
+        ...Object.fromEntries(theirs.map((s, k) => [s.id, [[{ read: s.file }, change(s), { say: s.answered }], [{ read: s.file }, over(s.first, 250 + k * 8, 300 + k * 6), change(s, 304 + k * 6), over(s.then, 310 + k * 6, END + 20), { hold: true }]]])),
+        'new claude': [[{ read: 'src/favorites/list.tsx', at: 128 }, over(w.oneFirst, 134, 196), { edit: 'src/favorites/list.tsx', at: 206, patch: patch(['  return list'], ['  const next = [...list]', '  next.splice(to, 0, ...next.splice(from, 1))', '  return next']) }, over(w.oneNext, 240, 345), { hold: true }]],
+        'new codex': [[{ read: 'src/search/index.ts', at: 204 }, over(w.twoFirst, 210, 270), { edit: 'src/search/index.ts', at: 278, patch: '-old\n+new' }, over(w.twoNext, 284, END + 10), { hold: true }]],
+      },
+      size: [1568, 882],
+      sidebar: 276,
+      scale: 1920 / 1568,
+      filmed: [1920, 1080],
+      // The folder opened here is asked about, as any is the first time; those of the other workbench were before.
+      env: { OYAKATA_TRUST_ALL_FOLDERS: '' },
+      settings: (projects) => ({ trustedFolders: theirs.map((s) => join(projects, s.project)) }),
+      prepare: ({ projects }) => { for (const name of ['recipe-app', ...theirs.map((s) => s.project)]) repository(join(projects, name), { 'README.md': `# ${name}\n` }) },
+      sessions: (projects) => theirs.map((s) => ({ id: s.id, vendor: s.vendor, cwd: join(projects, s.project), title: s.title, ...(s.vendor === 'codex' ? { launch: { model: 'gpt-6.2-sol' } } : {}) })),
+      workbenches: [
+        { id: 'wb_other', name: other.name, layout: split('sp', 'row', pane('p_0', 's_0'), split('sq', 'column', pane('p_1', 's_1'), pane('p_2', 's_2'))) },
+        { id: 'wb_new', name: w.before, layout: pane('p_new', null) },
+      ],
+    })
+    const { app, page, projects } = scene
+    try {
+      const bench = (name) => page.locator('.sidebar .workbench-list li', { hasText: name }).first()
+      for (const s of theirs) await scene.say(s.title, s.asked)
+      for (const s of theirs) await until(`the answer of ${s.title}`, () => scene.paneOf(s.title).getByText(s.answered.slice(0, 10)).first().isVisible())
+      for (const s of theirs) await scene.say(s.title, s.now)
+      for (const s of theirs) await until(`the words sent to ${s.title}`, () => scene.paneOf(s.title).getByText(s.now.slice(0, 10)).first().isVisible())
+      await scene.named()
+      await bench(w.before).click()
+      // The window that picks a folder is the system's own, and in no picture: it answers at once.
+      await app.evaluate(({ dialog }, folder) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] }) }, join(projects, 'recipe-app'))
+      await sleep(3000)
+      await scene.rest()
+      await page.evaluate(() => {
+        const at = document.createElement('div')
+        at.id = 'film-pointer'
+        at.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))'
+        at.innerHTML = '<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 2l15 11.5-7 .9 4 7.2-3 1.6-3.9-7.3L4 21z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>'
+        document.body.append(at)
+      })
+      const pointTo = ([x, y]) => page.evaluate(([x, y]) => { document.getElementById('film-pointer').style.transform = `translate(${x - 4}px, ${y - 2}px)` }, [x, y])
+      const middle = async (what) => {
+        const [x, y, width, height] = await what.evaluate((el) => { el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return [r.left, r.top, r.width, r.height] })
+        return [x + Math.min(width / 2, 90), y + height / 2]
+      }
+      const frames = join(out, `setup-${lang}-frames`)
+      let from = [820, 560]
+      await pointTo(from)
+      const shoot = await filmer(scene, frames)
+      /** Waits for the app without a frame, its clock hardly moving: a program that starts is not waited for in the film. */
+      const shown = (what, fn) => until(what, async () => { await page.clock.runFor(5); return fn() }, 60_000)
+      const box = () => page.locator('.new-page .composer-box textarea')
+      const type = (text, tick, each) => [...text].map((letter, i) => [tick + Math.floor(i * each * PER_TICK) / PER_TICK, null, () => page.keyboard.insertText(letter)])
+      const newPage = () => page.locator('.new-page')
+      const pick = (label) => newPage().locator('.pick-item', { hasText: label }).first()
+      const tab = () => page.locator('.tab', { hasText: w.two.slice(0, 6) }).first()
+      const acts = [
+        [22, () => page.locator('.sidebar').getByRole('button', { name: t('New session') }).first(), async (at) => { await page.mouse.click(...at()); await shown('the New session page', () => newPage().isVisible()) }],
+        [44, () => pick(t('Choose a folder…')), async (at) => { await page.mouse.click(...at()); await shown('the folder chosen', () => newPage().locator('.pick-item[aria-checked="true"]', { hasText: 'recipe-app' }).isVisible()) }],
+        [62, box, async (at) => page.mouse.click(...at())],
+        ...type(w.one, 66, lang === 'ja' ? 0.8 : 0.4),
+        [96, null, async () => { await page.keyboard.press('Enter'); await shown('the question of trust', () => page.getByRole('button', { name: t('Trust this folder') }).isVisible()) }],
+        [118, () => page.getByRole('button', { name: t('Trust this folder') }), async (at) => { await page.mouse.click(...at()); await shown('the first session', async () => !(await page.getByRole('button', { name: t('Trust this folder') }).isVisible()) && page.locator('.pane').getByText(w.one.slice(0, 10)).first().isVisible()) }],
+        [140, () => page.locator('.sidebar').getByRole('button', { name: t('New session') }).first(), async (at) => { await page.mouse.click(...at()); await shown('the New session page once more', () => newPage().isVisible()) }],
+        [156, () => pick('Codex'), async (at) => page.mouse.click(...at())],
+        [168, box, async (at) => page.mouse.click(...at())],
+        ...type(w.two, 170, lang === 'ja' ? 0.8 : 0.45),
+        [194, null, async () => { await page.keyboard.press('Enter'); await shown('the second session', async () => (await tab().count()) > 0 && !(await newPage().isVisible())) }],
+        // The tab is taken to the right edge, where it opens a pane of its own.
+        [212, tab, async (at) => { await page.mouse.move(...at()); await page.mouse.down() }],
+        [230, async () => { const r = await page.locator('.pane').first().evaluate((el) => { const r = el.getBoundingClientRect(); return [r.right - 40, r.top + r.height / 2] }); return r }, async () => { await page.mouse.up(); await shown('two panes', async () => (await page.locator('.pane').count()) === 2) }],
+        [250, () => bench(w.before).locator('.workbench'), async (at) => { await page.mouse.dblclick(...at()); await shown('the box of the name', () => page.locator('.wb-edit').isVisible()); await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A') }],
+        ...type(w.name, 258, lang === 'ja' ? 1.6 : 1.2),
+        [276, null, () => page.keyboard.press('Enter')],
+        [296, () => bench(other.name).locator('.workbench'), async (at) => page.mouse.click(...at())],
+        [326, () => bench(w.name).locator('.workbench'), async (at) => page.mouse.click(...at())],
+      ].sort((a, b) => a[0] - b[0])
+      const stills = { 50: 1, 104: 2, 200: 3, 224: 4, 246: 5, 268: 6, 312: 7, 345: 8 }
+      const MOVE = 13
+      const moves = acts.filter(([, where]) => where)
+      let to = from
+      let begun = null
+      for (let f = 0; f <= END * PER_TICK; f++) {
+        const n = f / PER_TICK
+        const next = moves.find(([at]) => at >= n)
+        if (next && next[0] - n <= MOVE) {
+          if (begun !== next) {
+            begun = next
+            const where = await next[1]()
+            to = Array.isArray(where) ? where : await middle(where)
+          }
+          const part = 1 - (next[0] - n) / MOVE
+          const eased = part * part * (3 - 2 * part)
+          const at = from.map((v, i) => v + (to[i] - v) * eased)
+          await pointTo(at)
+          await page.mouse.move(...at)
+        }
+        let acted = false
+        for (const [at, where, act] of acts) {
+          if (Math.abs(at - n) > 0.001) continue
+          await act(() => to)
+          acted ||= !!where
+          if (where) from = to
+        }
+        await shoot(acted ? 300 : 60)
+        if (stills[n]) await take(app, picture(lang, `setup-${stills[n]}`))
+      }
+      film(frames, join(out, `setup-${lang}.mp4`), 10 * PER_TICK)
+    } catch (err) {
+      console.log('Shown:', await page.locator('.sidebar, .pane').allInnerTexts().catch(() => []))
+      await take(app, picture(lang, 'setup-stopped')).catch(() => {})
+      throw err
+    } finally {
+      await closeApp(app)
     }
   },
 
@@ -627,9 +876,10 @@ const SCENES = {
 }
 
 /** The frames as a film, where there is ffmpeg. Without it they are left as they are. */
-function film(frames, file) {
-  const made = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', '10', '-i', join(frames, '%04d.png'), '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p', file], { encoding: 'utf8', windowsHide: true })
-  console.log(made.status === 0 ? `Wrote ${file}` : `No film (${made.error?.message ?? made.stderr.trim()}); the frames are in ${frames}, 10 a second`)
+function film(frames, file, perSecond = 10) {
+  const made = spawnSync('ffmpeg', ['-y', '-loglevel', 'error', '-framerate', String(perSecond), '-i', join(frames, '%04d.png'), '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-crf', '18', '-pix_fmt', 'yuv420p', file], { encoding: 'utf8', windowsHide: true })
+  console.log(made.status === 0 ? `Wrote ${file}` : `No film (${made.error?.message ?? made.stderr.trim()}); the frames are in ${frames}, ${perSecond} a second`)
+  if (made.status === 0 && perSecond > 10) rmSync(frames, { recursive: true, force: true })
 }
 
 let failed = 0
@@ -637,7 +887,16 @@ for (const name of asked) if (!SCENES[name]) throw new Error(`No such scene: ${n
 for (const lang of languages) {
   for (const name of asked.length ? asked : Object.keys(SCENES)) {
     try {
-      await SCENES[name](lang, WORDS[lang])
+      // A film is made anew when an agent was slow to take its message.
+      for (let left = name === 'handback' ? 2 : 0; ; left--) {
+        try {
+          await SCENES[name](lang, WORDS[lang])
+          break
+        } catch (err) {
+          if (!left) throw err
+          console.log(`Once more: ${name}, ${lang} (${err.message})`)
+        }
+      }
       console.log(`Done: ${name}, ${lang}`)
     } catch (err) {
       failed++
