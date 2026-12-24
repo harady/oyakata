@@ -263,6 +263,7 @@ import { formattingChanges } from './editorFormat'
 import type { DocumentNotes } from './documentNotes'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
+import { itemFirstMessage } from './itemFirstMessage'
 import { pullRequestTask } from './itemsPullRequests'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { linkLaunch, openSessionLink } from './appHooks/openSessionLink'
@@ -271,6 +272,7 @@ import { keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequ
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
 import { anyFirstMessageWaiting } from './firstMessages'
+import { anyQueueGoing } from './heldMessages'
 import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
 import { askToRemove, canStopCommandPreview, closeTabsAsking, countBadge, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
@@ -431,7 +433,7 @@ export function App() {
     chats: keptChatViews(),
     visits: visits.snapshot(),
     focusedPaneId,
-  }, anyFirstMessageWaiting())), [focusedPaneId, visits])
+  }, anyFirstMessageWaiting() || anyQueueGoing())), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean; fileActions?: readonly { label: string; run: () => void }[]; isFolder?: boolean } | null>(null)
@@ -1306,7 +1308,7 @@ export function App() {
     if (item && opened.session.id === id) {
       saveNewSessionItem(id, item.n)
       // A shell would run it.
-      if (vendor !== 'shell') saveNewSessionText(id, item.goal ? `${item.title}\n\n${item.goal}` : item.title)
+      if (vendor !== 'shell') saveNewSessionText(id, itemFirstMessage(item, sessionsById))
     }
     if (pullRequest && opened.session.id === id) {
       saveNewSessionPullRequest(id, pullRequest)
@@ -2247,7 +2249,6 @@ export function App() {
             onNew={(cwd) => openNew({ cwd })}
             onScheduled={openScheduled}
             onItems={openItems}
-            hasOpenPullRequest={hasOpenPullRequest}
             turns={turnCount}
             onYourTurn={() => setOverlay('turn')}
             shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}

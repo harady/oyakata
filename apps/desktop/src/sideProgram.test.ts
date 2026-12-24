@@ -188,6 +188,16 @@ setInterval(() => {}, 1000)`)
     assert.ok(await until(() => started().every((pid) => !alive(pid))))
   })
 
+  test(`${name}: a copy that answered other questions than those shown is not gone on with`, async () => {
+    await ask('which été?')
+    // Begun anew in another window: that copy knows nothing of what this one shows.
+    await ask('something else')
+    const reply = await ask('and then?', said)
+    assert.ok(reply.ok && reply.answer.startsWith('1 Said in this side chat before:') && reply.answer.includes('the first'), JSON.stringify(reply))
+    closeSideChats()
+    assert.ok(await until(() => started().every((pid) => !alive(pid))))
+  })
+
   test(`${name}: one not asked for a while ends, and the next question is told what was said`, async () => {
     await ask('which été?', [], { idleMs: 50 })
     assert.ok(await until(() => !alive(started().at(-1)!)))

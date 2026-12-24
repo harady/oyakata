@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { beforeEach, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
+type Answer = { ok: false; error: string; said?: string }
 const there = {
   sent: [] as [string, unknown][],
   statuses: new Map<string, { status: string }>(),
@@ -15,7 +16,7 @@ const there = {
   connection: null as object | null,
   replaced: 0,
   /** What the next tries answer; none left, the machine is there. */
-  answers: [] as { ok: false; error: string; said?: string }[],
+  answers: [] as (Answer | Promise<Answer>)[],
   tries: 0,
   settings: 'user me\n',
   /** Run as the machine is asked who it is, between its being reached and its sessions being taken up. */
@@ -38,7 +39,7 @@ export const onMachineReached = (listener) => { there.reached = listener }
 export const reachQuietly = async (machine) => {
   there.tries++
   const answer = there.answers.shift()
-  if (answer) return answer
+  if (answer) return await answer
   there.connection = {}
   there.reached(machine)
   return { ok: true }
@@ -178,6 +179,46 @@ test('waking tries no machine that turned the app away, or that may ask', async 
   back.networkIsBack()
   await settle()
   assert.deepEqual([there.tries, took], [1, []])
+})
+
+test('a try the computer slept through turns nobody away', async () => {
+  let ends = (_: Answer): void => {}
+  there.answers = [new Promise<Answer>((done) => (ends = done))]
+  await cut(box, 'a')
+  await until(() => there.tries === 1)
+  const now = Date.now
+  try {
+    // Shut for an hour while the machine was asked: its time to answer is long over on waking.
+    Date.now = () => now() + 60 * 60_000
+    ends({ ok: false, error: 'Its session host did not answer' })
+    await until(() => took.length === 1)
+  } finally {
+    Date.now = now
+  }
+  assert.deepEqual([there.tries, took, ended], [2, ['a'], []])
+})
+
+test('turned away in a try the computer slept through, it is not tried again', async () => {
+  for (const said of ['Host key verification failed.', 'me@box: Permission denied (publickey).']) {
+    let ends = (_: Answer): void => {}
+    there.answers = [new Promise<Answer>((done) => (ends = done))]
+    there.tries = 0
+    await cut(box, 'a')
+    await until(() => there.tries === 1)
+    const now = Date.now
+    try {
+      Date.now = () => now() + 60 * 60_000
+      ends({ ok: false, error: said })
+      await until(() => ended.length === 1)
+      back.networkIsBack()
+      await settle()
+    } finally {
+      Date.now = now
+    }
+    assert.deepEqual([said, there.tries, took, ended], [said, 1, [], ['a']])
+    back.noLongerAway('a')
+    ended = []
+  }
 })
 
 test('nothing is taken up on another machine that answers to the name', async () => {

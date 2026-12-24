@@ -69,6 +69,7 @@ import { macSignInText, useOnMac } from './onMac'
 const noLookup = async (): Promise<boolean> => false
 import { keepNewSession, keptNewSession, newSessionItem, newSessionLink, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
 import { useItems } from './items'
+import { withoutItemDone } from './itemFirstMessage'
 import { TOGETHER_MAX } from './togetherLayout'
 import { untrustedNote } from './worktreeSetupBar'
 import type { StartingPoints, WorktreeList } from '../../shared/api'
@@ -646,6 +647,7 @@ export function NewSessionPage(props: {
             <span>{t('Will be linked to item #{n}: {title}', { n: item.n, title: item.title })}</span>
             <button type="button" className="mini" onClick={() => {
               saveNewSessionItem(session.id, null)
+              setText(withoutItemDone(text, item.n))
               setItemNumber(undefined)
               ref.current?.focus()
             }}>{t('Do not link')}</button>
