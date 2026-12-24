@@ -34,7 +34,7 @@
 # another machine that is a Mac (`-f mac=true`).
 #
 # `-f pictures=true` runs no check: it takes the pictures of features for the home page, the README and
-# articles, in English and Japanese, with made-up data.
+# articles, and those of the guides (e2e/doc-shots.mjs), in English and Japanese, with made-up data.
 #
 # Each group's summary says what failed, and what was unsteady (failed, and passed when run once
 # more). The pictures the checks take are kept with the run for a week. Both are public.
@@ -623,6 +623,15 @@ jobs:
           OYAKATA_E2E_TURN: '0'
           OYAKATA_SHOTS_FAR: build-server
         run: node --experimental-strip-types e2e/feature-shots.mjs ../../.scratch/features
+      - name: Take the pictures of the guides, in English and in Japanese
+        if: always()
+        working-directory: apps/desktop
+        env:
+          OYAKATA_E2E_TURN: '0'
+        shell: bash
+        run: |
+          node --experimental-strip-types e2e/doc-shots.mjs ../../.scratch/features/guides/en en
+          node --experimental-strip-types e2e/doc-shots.mjs ../../.scratch/features/guides/ja ja
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

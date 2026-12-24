@@ -75,7 +75,7 @@ export function StatusBadge(props: { status: SessionStatus; session?: string; sh
       <span className="st-icon" aria-hidden="true" ref={mark}>
         {STATUS_ICON[status]}
       </span>
-      {t(label)}
+      <span className="st-word">{t(label)}</span>
     </span>
   )
 }
@@ -98,7 +98,7 @@ export function PullRequestBadge(props: { pr: PullRequest | undefined; autoFix?:
     <span className={`s-pr pr-${pr.state}`} title={label} aria-label={label}>
       {/* In place of the icon, not beside it: a narrow row has no width to spare, and its title would lose it. */}
       {fixes ? <WrenchIcon className="pr-auto-fix" /> : <PullRequestIcon merged={pr.state === 'merged'} />}
-      #{pr.number}
+      <span className="s-pr-number">#{pr.number}</span>
       {pr.review && (
         <span className={`pr-review pr-review-${pr.review}`} aria-hidden="true">
           {pr.review === 'approved' ? '✓' : '±'}

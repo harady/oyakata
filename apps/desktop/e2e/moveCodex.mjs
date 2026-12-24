@@ -2,7 +2,8 @@
 // starts with, and what must hold as it goes on on the other machine. No real agent is started: the
 // stand-in answers the app-server's requests, and keeps its records, as Codex does.
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { captureWindow } from './captureWindow.mjs'
 
@@ -212,7 +213,25 @@ export async function checkCodexMove({ app, page, check, until, title, session, 
   check('it can come back', await until(() => fetchIt.isEnabled(), 90_000), await dialog.innerText())
   check('what comes of it is listed', (await dialog.innerText()).includes('What was said and run in this conversation ('), await dialog.innerText())
   await captureWindow(app, join(shotsDir, 'move-codex-back-dialog.png')).catch(() => {})
+
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8', windowsHide: true })
+  const treesHere = () => git('worktree', 'list') + git('for-each-ref', '--format=%(refname) %(objectname)')
+  const treesHereBefore = treesHere()
+  writeFileSync(join(codexHere, 'refuses'), '')
   await fetchIt.click()
+  check('one that Codex here does not take says so', await until(async () => (await dialog.getByRole('alert').allInnerTexts()).join().includes('Codex here did not take the conversation'), 120_000), await dialog.innerText())
+  check('its worktree, its branch and the conversation begun here are taken back', treesHere() === treesHereBefore && recordsHere().length === 1, `${treesHere()}\n${recordsHere().join('\n')}`)
+  check('and the chat goes on there', session().cwd === now.cwd && session().vendorSessionId === now.vendorSessionId && !!session().movedFrom && thereNow() === leftThere, JSON.stringify(session()))
+  rmSync(join(codexHere, 'refuses'))
+  await atRest()
+  await until(() => fetchIt.isEnabled(), 90_000)
+  // As on the way there: it is started again after the move that failed.
+  for (const end = Date.now() + 60_000; ; ) {
+    await fetchIt.click()
+    await page.waitForTimeout(500)
+    const refused = (await fetchIt.count()) === 1 && (await dialog.getByRole('alert').allInnerTexts()).some((text) => text.includes('Wait for Codex to finish'))
+    if (!refused || Date.now() > end) break
+  }
   check('once back, the Codex chat says so', await until(async () => (await dialog.innerText()).includes('The chat is back on this computer'), 120_000), await dialog.innerText().catch(() => ''))
   await dialog.getByRole('button', { name: 'Close' }).click()
   const back = session()

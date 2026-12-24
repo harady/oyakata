@@ -222,6 +222,16 @@ export const PERMISSION_LEVELS: Readonly<Record<string, number>> = {
 export const VENDOR_DEFAULT_PERMISSION: Partial<Record<VendorId, string>> = { claude: 'manual', grok: 'default', codex: 'workspace-write', antigravity: 'auto' }
 
 /**
+ * The mode in which an agent asks the person before each edit and command, for a message someone else
+ * wrote; for an agent with none, the one that lets it do the least. Undefined when it has no modes here.
+ */
+export function askingPermission(vendor: VendorId): string | undefined {
+  const modes = permissionChoices(vendor)
+  const level = (p: PermissionChoice) => PERMISSION_LEVELS[p.id] ?? 4
+  return (modes.find((p) => level(p) === 1) ?? [...modes].sort((a, b) => level(a) - level(b))[0])?.id
+}
+
+/**
  * Whether a permission mode (undefined: the agent's own default) lets the session do no more
  * than the one a person chose for it (`chosenPermission`; none chosen is the agent's default).
  * A mode not known is taken as more.

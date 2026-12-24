@@ -207,6 +207,7 @@ function settled(page: WebContents, first = false): Promise<void> {
   return new Promise((resolve) => {
     const done = () => {
       clearTimeout(timer)
+      clearTimeout(quiet)
       page.removeListener('did-stop-loading', done)
       page.removeListener('destroyed', done)
       resolve()
@@ -215,7 +216,7 @@ function settled(page: WebContents, first = false): Promise<void> {
     page.on('did-stop-loading', done)
     page.on('destroyed', done)
     // A click may only start a load a moment later.
-    if (!first) setTimeout(() => !page.isLoading() && done(), 400)
+    const quiet = first ? undefined : setTimeout(() => (page.isDestroyed() || !page.isLoading()) && done(), 400)
   })
 }
 

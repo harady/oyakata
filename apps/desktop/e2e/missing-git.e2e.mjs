@@ -1,6 +1,6 @@
 // A real repository is not clean just because the app cannot run Git.
 import assert from 'node:assert/strict'
-import { writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { _electron as electron } from 'playwright-core'
@@ -12,11 +12,18 @@ const data = tempFolder()
 const repo = join(data, 'sample')
 assert.equal(spawnSyncHidden('git', ['init', '-q', '-b', 'main', repo]).status, 0)
 writeFileSync(join(repo, 'untracked.txt'), 'Example')
+// A folder that is no repository itself, but holds some.
+const several = join(data, 'several')
+for (const name of ['first', 'second']) {
+  mkdirSync(join(several, name), { recursive: true })
+  assert.equal(spawnSyncHidden('git', ['init', '-q', '-b', 'main', join(several, name)]).status, 0)
+}
 const shell = join(data, 'shell.mjs')
 writeFileSync(shell, "process.stdout.write('Ready\\r\\n'); process.stdin.resume()\n")
 writeFileSync(join(data, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true,
-  sessions: [{ id: 's_sample', vendor: 'shell', cwd: repo, title: 'Sample', createdAt: 1 }],
+  sessions: [{ id: 's_sample', vendor: 'shell', cwd: repo, title: 'Sample', createdAt: 1 },
+    { id: 's_several', vendor: 'shell', cwd: several, title: 'Several', createdAt: 2 }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_sample' } }],
   activeWorkbenchId: 'wb_main',
   settings: { defaultVendor: 'shell', shell: '"' + process.execPath + '" "' + shell + '"' },
@@ -43,6 +50,10 @@ try {
   await panel.getByText(/Git was not found.*quit Oyakata completely/).waitFor()
   assert.doesNotMatch(await panel.innerText(), /No changes|no base branch|ENOENT/i)
   console.log('PASS Changes explains why it cannot read the repository')
+  await page.locator('.sidebar').getByText('Several', { exact: true }).click()
+  await panel.getByText(/Git was not found/).nth(1).waitFor()
+  assert.doesNotMatch(await panel.innerText(), /could not be read|No changes/)
+  console.log('PASS Changes of a folder that holds repositories says it for each')
   await page.getByRole('button', { name: 'New session', exact: true }).click()
   const draft = page.locator('.new-page')
   await draft.locator('.pick-item[title]', { hasText: 'sample' }).click()
