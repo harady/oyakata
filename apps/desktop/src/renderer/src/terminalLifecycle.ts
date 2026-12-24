@@ -115,6 +115,7 @@ function wireIpc(): void {
     setChildren(id, NO_CHILDREN)
   })
   let heardReconnecting = false
+  window.addEventListener('online', () => window.oyakata.networkBack())
   window.oyakata.onReconnecting((sessions) => {
     heardReconnecting = true
     for (const id of reconnectingIds()) if (!sessions[id] || sessions[id].left) notReconnected(id, sessions[id]?.left)
