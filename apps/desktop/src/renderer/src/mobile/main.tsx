@@ -33,6 +33,7 @@ import { ReconnectingBadge } from '../reconnectingBadge'
 import { PhoneChanges } from './phoneChanges'
 import { phoneChangesShown } from './phoneOver'
 import { PhoneFiles } from './phoneFolder'
+import { PhoneHistory } from './phoneHistory'
 import { PhoneLimit } from './phoneLimit'
 import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions } from './phoneStartOptions'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
@@ -438,7 +439,7 @@ function App() {
   const lost = (linkShown: boolean) => off && phase.kind === 'live' && <LinkLost failure={phase.failure} shown={phase.snapshot !== null} linkShown={linkShown} />
   const stopStarting = () => { setStarting(false); setStartingItem(undefined) }
   if (starting && phase.kind === 'live' && phase.snapshot) {
-    return <NewSession off={off} choices={phase.snapshot.start} link={<>{link}{lost(true)}</>} from={startingItem} onBack={() => stopStarting()} onStarted={(id) => { stopStarting(); show(id) }} />
+    return <NewSession off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => stopStarting()} onStarted={(id) => { stopStarting(); show(id) }} onResumed={(id) => { stopStarting(); showInstead(id) }} />
   }
   if (settings && phase.kind === 'live' && !opened) {
     return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
@@ -959,7 +960,7 @@ async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boole
  * and the first message. The rest (model, permission, branch) is what a new session has on the
  * computer by default, unless chosen under Options: the app starts it as it starts a scheduled run.
  */
-function NewSession(props: { off: boolean; choices: MobileStartChoices; from?: MobileItemNext; link: React.ReactNode; onBack: () => void; onStarted: (id: string) => void }) {
+function NewSession(props: { off: boolean; connected: boolean; choices: MobileStartChoices; from?: MobileItemNext; link: React.ReactNode; lost: React.ReactNode; onBack: () => void; onStarted: (id: string) => void; onResumed: (id: string) => void }) {
   const { agents, elsewhere = [] } = props.choices
   const folders = [...props.choices.folders, ...elsewhere.map((f) => ({ path: f.path, name: `${f.name} · ${f.machine}`, git: undefined }))]
   const [vendor, setVendor] = useState(agents[0]?.id ?? '')
@@ -972,6 +973,13 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; from?: M
   const [options, setOptions] = useState(NOTHING_CHOSEN)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // Past conversations, over this page: what is written here stays. The phone's back leaves them.
+  const [past, setPast] = useState(false)
+  useEffect(() => {
+    const back = () => setPast(false)
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [])
   const chosen = agents.find((a) => a.id === vendor)?.id
   // For a folder on another machine, the agent there is looked for as it starts.
   const agent = useMissingAgent(elsewhere.some((f) => f.path === folder) ? undefined : chosen, '', missingOnComputer)
@@ -985,12 +993,15 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; from?: M
     if (result.ok) props.onStarted(result.sessionId)
     else setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
   }
+  if (past) return <PhoneHistory connected={props.connected} link={<>{props.link}{props.lost}</>} onBack={() => history.back()} onOpen={props.onResumed} />
   return (
     <div className="phone">
       <header className="phone-head">
         <button className="phone-back" onClick={props.onBack} aria-label={t('Back')}>‹</button>
         <span className="phone-chat-title">{t('New session')}</span>
         {props.link}
+        {phoneHas('history') && <button type="button" className="phone-new" disabled={props.off} onClick={() => { history.pushState({ past: true }, ''); setPast(true) }}>{t('History')}</button>}
+        {props.lost}
       </header>
       {folders.length === 0 ? <p className="phone-note">{t('Start a session on the computer first; its folder shows here.')}</p> : (
         <form className="phone-new-form" onSubmit={(e) => { e.preventDefault(); if (ready) void start() }}>

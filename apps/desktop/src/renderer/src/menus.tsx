@@ -146,6 +146,8 @@ export function WorkbenchRowMenu(props: {
   /** Put to sleep already. */
   asleep: boolean
   onSleep: () => void
+  /** Making a new one in its shape; not offered for one with no session. */
+  onSameShape?: () => void
   /** Putting it away whole, and how many sessions that stops; not offered for one that cannot be. */
   archive?: { sessions: number; run: () => void }
   /** Putting it behind "Show more" (or back in the list), its sessions running as before; not offered for one asleep, which is behind it already. */
@@ -182,6 +184,9 @@ export function WorkbenchRowMenu(props: {
           !props.here && <MenuItem label={t('Open in new window')} onPick={pick(props.onOpen)} />
         )}
         <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        {props.onSameShape && (
+          <MenuItem label={t('New one in the same shape')} detail={t('Copies its panes, folders and agents. The conversations start anew.')} onPick={pick(props.onSameShape)} />
+        )}
         <MenuSub label={t('Move to group')}>
           {props.groups.names.map((name) => (
             <MenuItem key={name} label={name} checked={props.groups.current === name} onPick={pick(() => props.groups.onPick(name))} />

@@ -203,7 +203,7 @@ export function YourTurn(props: {
                     status={item.status}
                     since={item.since}
                     autoFocus
-                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer'))}
+                    send={async (text) => (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer', ANSWER_WAIT_MS))}
                     ready={() => void takeUp(session)}
                     // A chat with no terminal has none to show; its row's Open goes to it.
                     onShowTerminal={runsChatOnly(session) ? undefined : () => props.onOpen(item)}
@@ -222,6 +222,9 @@ export function YourTurn(props: {
     </Overlay>
   )
 }
+
+/** How long an answer waits for a chat to open its conversation, before it is told as not sent (and is not sent after). */
+const ANSWER_WAIT_MS = 90_000
 
 const leaveForLater = (n: number): Promise<string | null> =>
   window.oyakata.leaveItemForLater(n).then((left) => (left.ok ? null : left.error), () => 'It could not be saved.')
@@ -257,7 +260,7 @@ function MergedRow(props: { of: ItemMerged; ago: string; expanded: boolean; onPi
 export async function answerOnComputer(n: number, askedAt: number, asker: Session | undefined, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
   const kept = await window.oyakata.answerItem(n, given, askedAt)
   if (!kept.ok) return kept
-  const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor, [], 'answer')))().catch(() => false) : false
+  const sent = asker ? await (async () => (await takeUp(asker)) && (await terminals.sendMessage(asker.id, kept.message, asker.vendor, [], 'answer', ANSWER_WAIT_MS)))().catch(() => false) : false
   window.oyakata.itemAnswerSent(n, sent)
   return { ok: true, sent }
 }
