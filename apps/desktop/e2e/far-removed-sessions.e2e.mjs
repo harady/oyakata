@@ -172,6 +172,14 @@ try {
   await page.waitForTimeout(3000)
   if (!existsSync(join(there, '.oyakata', 'host'))) await again()
   check('its parts are put there again, and the session starts', await until(() => shellIn('kept') && shellIn('kept') !== first.kept, 60_000), `${said()} ${(await pane1.innerText()).slice(-400)}`)
+
+  // Stopped in the Resource manager, and still shown.
+  await page.evaluate(() => window.oyakata.endProcess('s_kept'))
+  check('stopped, it ends there', await until(() => !shellIn('kept')), said())
+  const restart = pane1.getByRole('button', { name: 'Restart', exact: true })
+  check('and can be started again where it is shown', await until(() => restart.isVisible()), (await pane1.innerText()).slice(-400))
+  await restart.click()
+  check('which starts it there', await until(() => shellIn('kept'), 60_000), said())
 } finally {
   check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
   try {

@@ -1,5 +1,6 @@
 // End-to-end check of what the Resource manager says of each session: the memory and processor time
-// it takes with all it has started, the heaviest first, and Stop for one session alone.
+// it takes with all it has started, the heaviest first, and Stop for one session alone. One stopped
+// says so where it is shown, a terminal or a chat, and starts again there, its conversation continued.
 //
 // No real agent is started: Claude Code is a stand-in. The heavy one starts a program that holds
 // memory and keeps a processor busy for part of the time, as a build or a server of an agent does.
@@ -35,19 +36,48 @@ writeFileSync(${JSON.stringify(buildPid)}, String(process.pid))
 setInterval(() => { const end = Date.now() + 100; while (Date.now() < end) held[0]++ }, 200)
 `)
 const agent = join(userData, 'agent.mjs')
+const startsFile = join(userData, 'starts.jsonl')
+const conversations = join(userData, 'projects', 'e2e')
+mkdirSync(conversations, { recursive: true })
 writeFileSync(agent, `
 import { spawn } from 'node:child_process'
+import { appendFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 if (args[0] === 'auth') process.exit(0)
 if (args.length === 1 && args[0] === '--version') { console.log('2.1.333 (Claude Code)'); process.exit(0) }
-console.log('stand-in ready')
+const value = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
+const id = value('--resume') ?? value('--session-id')
+appendFileSync(${JSON.stringify(startsFile)}, JSON.stringify({ who: process.cwd().split(/[\\\\/]/).pop(), id, resumed: args.includes('--resume') }) + '\\n')
+// As a chat: what is said is kept in the conversation's file, and answered.
+if (args.includes('stream-json')) {
+  const out = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
+  const keep = (o) => appendFileSync(${JSON.stringify(conversations)} + '/' + id + '.jsonl', JSON.stringify({ sessionId: id, timestamp: new Date().toISOString(), ...o }) + '\\n')
+  out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+  let rest = ''
+  process.stdin.setEncoding('utf8').on('data', (d) => {
+    rest += d
+    for (let i; (i = rest.indexOf('\\n')) >= 0; ) {
+      const m = JSON.parse(rest.slice(0, i))
+      rest = rest.slice(i + 1)
+      if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+      if (m.type !== 'user') continue
+      const text = typeof m.message.content === 'string' ? m.message.content : m.message.content.map((c) => c.text ?? '').join('')
+      const n = process.pid + '-' + Date.now()
+      keep({ type: 'user', uuid: 'u' + n, message: { role: 'user', content: text } })
+      const message = { id: 'm' + n, role: 'assistant', content: [{ type: 'text', text: 'Heard: ' + text }] }
+      keep({ type: 'assistant', uuid: 'a' + n, message })
+      out({ type: 'assistant', parent_tool_use_id: null, message })
+      out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+    }
+  })
+} else console.log('stand-in ready')
 if (process.cwd().endsWith('frontend')) spawn(process.execPath, [${JSON.stringify(build)}], { stdio: 'ignore', windowsHide: true })
 setInterval(() => {}, 1000)
 `)
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true,
   sessions: [
-    { id: 's_docs', vendor: 'claude', cwd: docs, title: 'Write the guide', createdAt: 1 },
+    { id: 's_docs', vendor: 'claude', cwd: docs, title: 'Write the guide', createdAt: 1, view: 'chat', chatOnly: true },
     { id: 's_web', vendor: 'claude', cwd: web, title: 'Build the page', createdAt: 2 },
     { id: 's_far', vendor: 'claude', cwd: 'ssh://dev-box/home/me/api', title: 'Fix the API', createdAt: 3 },
   ],
@@ -81,9 +111,12 @@ try {
     ipcMain.removeHandler('session:resources')
     ipcMain.handle('session:resources', async (...args) => ({ ...(await own(...args)), elsewhere: ['s_far'] }))
   })
-  await page.getByRole('button', { name: language === 'ja' ? 'メニュー' : 'Menu', exact: true }).click()
-  await page.getByRole('menuitem', { name: language === 'ja' ? '表示' : 'View', exact: true }).click()
-  await page.getByRole('menuitem', { name: language === 'ja' ? 'リソースマネージャー…' : 'Resource manager…' }).click()
+  const openManager = async () => {
+    await page.getByRole('button', { name: language === 'ja' ? 'メニュー' : 'Menu', exact: true }).click()
+    await page.getByRole('menuitem', { name: language === 'ja' ? '表示' : 'View', exact: true }).click()
+    await page.getByRole('menuitem', { name: language === 'ja' ? 'リソースマネージャー…' : 'Resource manager…' }).click()
+  }
+  await openManager()
   const resources = page.locator('dialog.session-resources')
   const rows = () => resources.locator('tbody tr').evaluateAll((all) => all.map((row) => [...row.cells].map((cell) => cell.innerText.replace(/\s+/g, ' ').trim())))
   check('each session is listed with what it takes', await until(async () => (await rows()).filter((row) => /^[\d.,]+ [MG]iB$/.test(row[2])).length === 2), JSON.stringify(await rows()))
@@ -109,6 +142,35 @@ try {
     check('with the build it started', await until(() => !alive(pid)))
     check('and the list is read again without it', await until(async () => (await rows()).map((row) => row[0].split(' ').slice(0, 2).join(' ')).join() === 'Write the,Fix the'), JSON.stringify(await rows()))
     check('nothing is said to be left running', !(await resources.getByRole('alert').count()))
+
+    // Where it is shown, it says that it ended, and starts again.
+    const startsOf = (who) => readFileSync(startsFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((s) => s.who === who)
+    const row = (name) => page.locator('.sidebar .session', { hasText: name })
+    const pane = (n) => page.locator('.pane').nth(n)
+    const again = (n) => pane(n).getByRole('button', { name: 'Restart', exact: true })
+    check('the list of sessions says it ended, the other goes on', await until(async () => (await row('Build the page').innerText()).includes('Exited')) && !(await row('Write the guide').innerText()).includes('Exited'), await row('Build the page').innerText())
+    await resources.getByRole('button', { name: 'Close' }).click()
+    check('its terminal offers to start it again', await until(async () => (await again(1).count()) === 1), await pane(1).innerText())
+    await again(1).click()
+    check('started there, it runs again', await until(async () => (await running()) === 's_docs,s_web' && startsOf('frontend').length === 2), await running())
+
+    // All of them, a chat too: its next message continues the conversation.
+    const box = pane(0).locator('.composer textarea')
+    await box.fill('First words')
+    await box.press('Enter')
+    check('a chat answers', await until(async () => (await pane(0).innerText()).includes('Heard: First words')), await pane(0).innerText())
+    await openManager()
+    await resources.getByRole('button', { name: 'Stop all' }).click()
+    check('Stop all ends both, and both say so', await until(async () => (await running()) === '' && (await row('Build the page').innerText()).includes('Exited') && (await row('Write the guide').innerText()).includes('Exited')), `${await running()} ${await page.locator('.sidebar').innerText()}`)
+    await resources.getByRole('button', { name: 'Close' }).click()
+    await captureWindow(app, join(shotsDir, 'session-usage-stopped.png'))
+    check('the terminal offers to start again', await until(async () => (await again(1).count()) === 1), await pane(1).innerText())
+    check('and the chat too', await until(async () => (await again(0).count()) === 1), await pane(0).innerText())
+    await again(0).click()
+    check('the chat starts again with its conversation', await until(() => { const all = startsOf('docs'); return all.length === 2 && all[1].resumed && all[1].id === all[0].id }), JSON.stringify(startsOf('docs')))
+    await box.fill('Second words')
+    await box.press('Enter')
+    check('and goes on with it', await until(async () => { const text = await pane(0).innerText(); return text.includes('Heard: First words') && text.includes('Heard: Second words') }), await pane(0).innerText())
   }
 } finally {
   check('the app closes', await closeApp(app, 'usage'))
