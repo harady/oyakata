@@ -26,6 +26,7 @@ import { TRUST_FIRST } from './folderTrust'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
 import { ignoredOnlyHere } from './ignoredFiles'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
+import { gitOnlyOffersTools } from './macGit'
 import { isInRealDirectory } from './realDirectory'
 import { readingBeforeTrust, readsFiles } from './repoFilters'
 import { submodulesOf, submoduleWork, type Submodule } from './submodules'
@@ -126,6 +127,7 @@ export async function git(cwd: string, args: string[], timeout = 20_000, input?:
 }
 
 function runGit(cwd: string, args: string[], timeout: number, input: string | undefined, run: GitRun): Promise<GitResult> {
+  if (gitOnlyOffersTools()) return Promise.resolve({ ok: false, out: '', err: 'Git was not found' })
   return new Promise<GitResult>((done) => {
     const child = execFileHidden(
       'git',
