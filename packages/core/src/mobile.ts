@@ -7,7 +7,7 @@
 //
 // This is what the page is sent, and the rules the app holds it to.
 
-import { turnSince } from './yourTurn.ts'
+import { statusWithReply, turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
 import { mobileThreads, type MobileThread } from './pullRequestComments.ts'
@@ -490,7 +490,7 @@ function machineNamed(cwd: string): { machine?: string } {
  * by more than one path, listed as one as in the sidebar.
  */
 export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }, endOf: (sessionId: string) => TurnEnd | undefined = () => undefined): MobileSnapshot {
-  const statusOf = (id: string): SessionStatus => (waitsForTrust(id) ? 'needs-approval' : statusSaid(id))
+  const statusOf = (s: Session): SessionStatus => (waitsForTrust(s.id) ? 'needs-approval' : statusWithReply(s, statusSaid(s.id)))
   const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
     .sort((a, b) => (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))
@@ -511,12 +511,12 @@ export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) 
         ...(isOverSsh(s.cwd) ? { overSsh: true as const } : {}),
         ...machineNamed(s.cwd),
         ...projects.get(listedFolder(s)),
-        status: statusOf(s.id),
-        ...(statusOf(s.id) === 'waiting' && endOf(s.id) ? { turnEnd: endOf(s.id) } : {}),
+        status: statusOf(s),
+        ...(statusOf(s) === 'waiting' && endOf(s.id) ? { turnEnd: endOf(s.id) } : {}),
         ...(waitsForTrust(s.id) ? { trustFolder: folderToTrust(s) } : {}),
         unread: Boolean(s.unread),
         ...(s.unread && !s.personReply ? { forAgent: true as const } : {}),
-        since: turnSince(s, statusOf(s.id)),
+        since: turnSince(s, statusOf(s)),
         hasChat: hasChatView(s.vendor),
         ...(s.vendorSessionId ? { vendorSessionId: s.vendorSessionId } : {}),
       }),

@@ -32,6 +32,7 @@ import {
   acpAnnouncesOptions,
   rewindConversation,
   STATUS_LABEL,
+  statusWithReply,
   folderToTrust,
   vendorById,
   type AppState,
@@ -873,7 +874,7 @@ export function Pane(props: {
     if (isWebTab(id)) return webTab(id, i)
     const tab = tabById.get(id)
     if (!tab) return null
-    const st = statusWithCard(scheduleAsks, tab.id, props.statusOf(tab.id))
+    const st = statusWithCard(scheduleAsks, tab.id, statusWithReply(tab, props.statusOf(tab.id)))
     const on = tab.id === shownTab
     const renameFromTitle = on && !tab.draft && tab.vendor === 'claude' && showsChat(tab)
     const prefix = !tab.draft && titlePrefixes.get(tab.title)

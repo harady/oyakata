@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import type { AppState, Session } from './index.ts'
 import type { SessionStatus } from './status.ts'
 import { mobileSnapshot, type MobileSession } from './mobile.ts'
-import { isPersonsTurn, phoneMayMarkRead, phoneTurns, yourTurnItems } from './yourTurn.ts'
+import { isPersonsTurn, phoneMayMarkRead, phoneTurns, statusWithReply, yourTurnItems } from './yourTurn.ts'
 
 const session = (id: string, more: Partial<Session> = {}): Session => ({ id, vendor: 'claude', title: id, cwd: '/work/api', createdAt: 1, ...more }) as Session
 
@@ -51,6 +51,24 @@ test('a turn another agent asked for is left out, here and on a phone', () => {
   const statusOf = (id: string) => statuses[id] ?? 'not-started'
   assert.deepEqual(yourTurnItems(state, statusOf).map((i) => i.session.id), ['mine', 'asking'])
   assert.deepEqual(phoneTurns(mobileSnapshot(state, statusOf, 'en').sessions).map((s) => s.id), ['mine', 'asking'])
+})
+
+test('an unread answer still waits once its agent was started again, here and on a phone', () => {
+  const sessions = [
+    session('answered', { unread: true, personReply: true, yourTurnAt: 10 }),
+    // It was asking when the computer went off: nobody is there to be answered any more.
+    session('asked', { unread: true }),
+    session('theirs', { unread: true, unreadForAgent: true }),
+    session('read'),
+    session('shell', { vendor: 'shell', unread: true, personReply: true }),
+  ]
+  const shown = (id: string, status: SessionStatus) => statusWithReply(sessions.find((s) => s.id === id)!, status)
+  assert.deepEqual(sessions.map((s) => shown(s.id, 'running')), ['waiting', 'running', 'running', 'running', 'running'])
+  // At work again, it is not the person's turn; one stopped or put to sleep is left as it is.
+  for (const status of ['working', 'background', 'needs-approval', 'exited', 'not-started'] as const) assert.equal(shown('answered', status), status)
+  const state = stateOf(sessions)
+  assert.deepEqual(yourTurnItems(state, (id) => shown(id, 'running')).map((i) => [i.session.id, i.since]), [['answered', 10]])
+  assert.deepEqual(phoneTurns(mobileSnapshot(state, () => 'running', 'en').sessions).map((s) => [s.id, s.since]), [['answered', 10]])
 })
 
 test('a phone marks only the finished turn it was shown as read', () => {

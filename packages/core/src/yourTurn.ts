@@ -21,6 +21,16 @@ export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent =
 }
 
 /**
+ * The status the lists show of a session. One whose agent was started again (the computer was off, or
+ * the app was quit) has said nothing yet, though the last answer to the person may still be unread:
+ * that is as it was before, a finished turn that waits for them. Only what is shown: the agent itself
+ * is at rest and can be sent to. What it asked before it ended is gone with it, and is not a reply.
+ */
+export function statusWithReply(session: Pick<Session, 'vendor' | 'unread' | 'personReply'>, status: SessionStatus): SessionStatus {
+  return status === 'running' && session.unread && session.personReply && session.vendor !== 'shell' ? 'waiting' : status
+}
+
+/**
  * The time "Your turn" goes by for a session: when the turn of the person's they have not looked at
  * ended, if the app kept that, else when it last changed. A question waits from when it was asked.
  */
