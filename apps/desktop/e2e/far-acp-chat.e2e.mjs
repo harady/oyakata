@@ -218,12 +218,12 @@ const sent = () => read('sent.log').split('\n').filter(Boolean).map((l) => JSON.
 const launch = (more = {}) => electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...process.env, ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', ...more } })
 const answer = (said) => `Got it: ${said} | ${folder} | ${distribution ? 'linux' : process.platform}`.toLowerCase()
 
-/** Cuts the connection to the session host there, on Linux: its programs run on this machine. */
+/** Cuts the connection to the session host there, on Linux and macOS: its programs run on this machine. */
 const cut = () => {
-  for (const id of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+  for (const line of execFileSync('ps', ['-A', '-ww', '-o', 'pid=,args='], { encoding: 'utf8' }).split('\n')) {
+    if (!line.includes(`${homeThere}/.oyakata/host/`) || !line.includes('connect.js')) continue
     try {
-      const words = readFileSync(`/proc/${id}/cmdline`, 'utf8')
-      if (words.includes(`${homeThere}/.oyakata/host/`) && words.includes('connect.js')) process.kill(Number(id), 'SIGKILL')
+      process.kill(parseInt(line, 10), 'SIGKILL')
     } catch {
       // Ended meanwhile.
     }
