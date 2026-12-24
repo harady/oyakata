@@ -263,6 +263,7 @@ import { formattingChanges } from './editorFormat'
 import type { DocumentNotes } from './documentNotes'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
 import type { DraftWorktreeAttempt } from './newSession'
+import { itemFirstMessage } from './itemFirstMessage'
 import { pullRequestTask } from './itemsPullRequests'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { linkLaunch, openSessionLink } from './appHooks/openSessionLink'
@@ -1307,7 +1308,7 @@ export function App() {
     if (item && opened.session.id === id) {
       saveNewSessionItem(id, item.n)
       // A shell would run it.
-      if (vendor !== 'shell') saveNewSessionText(id, item.goal ? `${item.title}\n\n${item.goal}` : item.title)
+      if (vendor !== 'shell') saveNewSessionText(id, itemFirstMessage(item, sessionsById))
     }
     if (pullRequest && opened.session.id === id) {
       saveNewSessionPullRequest(id, pullRequest)
@@ -2248,7 +2249,6 @@ export function App() {
             onNew={(cwd) => openNew({ cwd })}
             onScheduled={openScheduled}
             onItems={openItems}
-            hasOpenPullRequest={hasOpenPullRequest}
             turns={turnCount}
             onYourTurn={() => setOverlay('turn')}
             shownSessionIds={new Set(panesOf(wb.layout).flatMap((p) => (p.sessionId ? [p.sessionId] : [])))}
