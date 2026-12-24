@@ -11,12 +11,13 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
 import { command } from './commandKey.mjs'
+import { codexStandIn } from './featureStandIns.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -35,7 +36,8 @@ const t = (text) => {
   return ja[text]
 }
 
-// What is typed, answered and named, in each language.
+// What is typed, answered and named, in each language. `places`: the project and the agent of a session
+// of the workbenches guide, where they are not the frontend and Claude Code.
 const w = {
   en: {
     api: 'Release: API', apiAsk: 'Bump the API version to 2.3.', apiSay: 'The version is 2.3 now, and the changelog has its entry.',
@@ -43,18 +45,19 @@ const w = {
     fix: 'Fix: login timeout', fixAsk: 'Why does the login time out after a minute?', fixSay: 'The session cookie is set to expire after 60 seconds. It should be 60 minutes.',
     tests: 'Tests: login', testsAsk: 'Add a test for the login timeout.', testsSay: 'Added one test. It fails now, and passes with the fix.', testsEnd: 'passes with the fix',
     docs: 'Docs: setup', docsAsk: 'Update the setup steps.', docsSay: 'The steps now match the current install.', docsEnd: 'match the current install',
-    release: 'Release', bugs: 'Bug triage', docsBench: 'Docs', main: 'Main',
+    release: 'Release', bugs: 'Bug triage', docsBench: 'Docs', main: 'Main', places: {},
     readme: 'Readme', readmeAsk: 'Tidy up the readme.', readmeSay: 'Done: the headings are in order now.', readmeEnd: 'headings are in order',
     summary: 'Summary', summaryAsk: 'Summarize the roadmap.', summaryMore: 'Also check the tests', draft: 'Existing draft', log: 'A line of a long log.\n',
     todos: [['Read the roadmap', 'Reading the roadmap'], ['Draft the summary', 'Drafting the summary'], ['Check the links', 'Checking the links']], writing: 'Drafting the summary. ',
   },
   ja: {
-    api: 'リリース：API', apiAsk: 'API の版を 2.3 に上げて。', apiSay: '版を 2.3 にして、変更履歴にも書き足しました。',
-    web: 'リリース：Web', webAsk: '2.3 の Web のビルドを確かめて。', webSay: 'ビルドは通りました。警告はありません。', webEnd: '警告はありません。',
-    fix: '修正：ログインの時間切れ', fixAsk: 'ログインが 1 分で切れるのはなぜ？', fixSay: 'セッションの Cookie の期限が 60 秒になっています。60 分にするのが正しいです。',
-    tests: 'テスト：ログイン', testsAsk: 'ログインの時間切れのテストを足して。', testsSay: 'テストを 1 つ足しました。今は失敗し、修正を入れると通ります。', testsEnd: '修正を入れると通ります',
-    docs: '説明書：セットアップ', docsAsk: 'セットアップの手順を今の形に直して。', docsSay: '手順を、今のインストールに合わせました。', docsEnd: '今のインストールに合わせました',
-    release: 'リリース', bugs: '不具合の対応', docsBench: '説明書', main: 'メイン',
+    api: 'アプリ：通知の設定', apiAsk: '通知のオンとオフを、設定の画面に足して。', apiSay: '設定の画面に足しました。最初はオンです。',
+    web: 'サーバー：朝の通知', webAsk: '毎朝 8 時に、その日の予定を通知で送って。', webSay: '毎朝 8 時に送る形にしました。テストも通っています。', webEnd: 'テストも通っています。',
+    fix: 'ゲーム：ジャンプ', fixAsk: 'ジャンプがふわふわする。もう少し速く落ちるようにして。', fixSay: '落ちる速さを 1.4 倍にしました。着地も前よりはっきりします。',
+    tests: 'ゲーム：3 面の敵', testsAsk: '3 面が難しすぎる。少しやさしくして。', testsSay: '敵を 2 体に減らし、休める足場を 1 つ足しました。', testsEnd: '休める足場を 1 つ足しました',
+    docs: '次の動画の台本', docsAsk: '次の動画の台本を、3 分に縮めて。', docsSay: '3 分に縮めました。つかみは最初の 10 秒に収めています。', docsEnd: '最初の 10 秒に収めています',
+    release: 'アプリの開発', bugs: 'ゲームの開発', docsBench: 'YouTube チャンネル', main: 'メイン',
+    places: { s_api: { project: 'todo-app' }, s_web: { project: 'todo-server', vendor: 'codex' }, s_fix: { project: 'jump-game' }, s_tests: { project: 'jump-game', vendor: 'codex' }, s_docs: { project: 'youtube' } },
     readme: 'README', readmeAsk: 'README を整えて。', readmeSay: '見出しの順をそろえました。', readmeEnd: '見出しの順をそろえました',
     summary: 'まとめ', summaryAsk: 'ロードマップをまとめて。', summaryMore: 'テストも確認して', draft: 'このログを見て', log: '長いログの 1 行。\n',
     todos: [['ロードマップを読む', 'ロードマップを読んでいます'], ['まとめを書く', 'まとめを書いています'], ['リンクを確かめる', 'リンクを確かめています']], writing: 'まとめを書いています。',
@@ -118,8 +121,8 @@ process.stdin.setEncoding('utf8').on('data', async (d) => {
 })
 `
 
-// Codex: installed, not signed in.
-const standInCodex = `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }
+// Codex: installed, not signed in, but in a scene that has a Codex chat.
+const codexSignedOut = `if (process.argv.slice(2).join(' ') === 'login status') { console.log('Not logged in'); process.exit(1) }
 console.log('codex-cli 0.173.0')
 `
 
@@ -127,18 +130,34 @@ console.log('codex-cli 0.173.0')
 async function withApp({ sessions, workbenches, size, settings = {} }, take) {
   const userData = tempFolder('doc-shots-')
   const claudeConfig = join(userData, 'claude-config')
-  const project = join(userData, 'projects', 'frontend')
-  mkdirSync(project, { recursive: true })
+  const folderOf = (name = 'frontend') => join(userData, 'projects', name)
+  for (const s of sessions) mkdirSync(folderOf(s.project), { recursive: true })
   const history = join(claudeConfig, 'projects', 'sample')
   mkdirSync(history, { recursive: true })
   writeFileSync(join(userData, 'fake-claude.mjs'), standInClaude)
-  writeFileSync(join(userData, 'fake-codex.mjs'), standInCodex)
+  const codexChats = join(userData, 'codex-home', 'sessions', '2026', '12', '08')
+  mkdirSync(codexChats, { recursive: true })
+  writeFileSync(join(userData, 'fake-codex.mjs'), sessions.some((s) => s.vendor === 'codex') ? codexStandIn({ stories: {}, clock: join(userData, 'clock') }) : codexSignedOut)
   const command = (name) => (process.platform === 'win32' ? `node "${join(userData, name)}"` : `node '${join(userData, name)}'`)
 
   const at = Date.now() - 3_600_000
-  const saved = sessions.map(({ id, title, ask, answer }, n) => {
-    const session = { id, vendor: 'claude', cwd: project, title, createdAt: at + n * 60_000, view: 'chat', chatOnly: true }
+  const saved = sessions.map(({ id, title, ask, answer, project, vendor = 'claude' }, n) => {
+    const session = { id, vendor, cwd: folderOf(project), title, createdAt: at + n * 60_000, view: 'chat', chatOnly: true }
     if (!ask) return session
+    if (vendor === 'codex') {
+      // The ID the stand-in gives this session's conversation, which it goes on with.
+      const h = createHash('md5').update(`thread ${id}`).digest('hex')
+      const thread = `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
+      const line = (type, payload) => JSON.stringify({ timestamp: new Date(at + n * 60_000).toISOString(), type, payload })
+      writeFileSync(join(codexChats, `rollout-2026-12-08T09-00-00-${thread}.jsonl`), [
+        line('session_meta', { id: thread, cwd: session.cwd, originator: 'codex_cli_rs', cli_version: '0.173.0' }),
+        line('event_msg', { type: 'task_started', turn_id: 'turn-1' }),
+        line('response_item', { type: 'message', role: 'user', id: 'u-1', content: [{ type: 'input_text', text: ask }] }),
+        line('response_item', { type: 'message', role: 'assistant', id: 'a-1', content: [{ type: 'output_text', text: answer }] }),
+        line('event_msg', { type: 'task_complete', turn_id: 'turn-1' }),
+      ].join('\n') + '\n')
+      return { ...session, vendorSessionId: thread }
+    }
     const vendorSessionId = randomUUID()
     const lines = [
       { type: 'user', uuid: `${id}-u`, message: { role: 'user', content: ask } },
@@ -221,7 +240,7 @@ try {
       { id: 's_fix', title: w.fix, ask: w.fixAsk, answer: w.fixSay },
       { id: 's_tests', title: w.tests, ask: w.testsAsk, answer: w.testsSay },
       { id: 's_docs', title: w.docs, ask: w.docsAsk, answer: w.docsSay },
-    ],
+    ].map((s) => ({ ...s, ...w.places[s.id] })),
     workbenches: [
       { id: 'wb_release', name: w.release, color: 'orange', layout: sideBySide('sp1', pane('p1', 's_api'), pane('p2', 's_web')) },
       { id: 'wb_bugs', name: w.bugs, color: 'blue', layout: sideBySide('sp2', pane('p3', 's_fix'), pane('p4', 's_tests')) },
@@ -237,7 +256,7 @@ try {
     await until('the bug triage chats', async () => (await page.getByText(w.testsEnd).count()) > 0)
     await row(w.release).click()
     await until('the release chats', async () => (await page.getByText(w.webEnd).count()) > 0)
-    await until('the usage line', async () => (await page.getByText(t('Not signed in')).count()) > 0)
+    if (!w.places.s_web) await until('the usage line', async () => (await page.getByText(t('Not signed in')).count()) > 0)
     await atRest(page)
     await shot('workbenches-sidebar.png')
     await row(w.bugs).click()
