@@ -28,7 +28,7 @@ jobs:
             gh release view "v$v" --repo harady/oyakata --json assets,isDraft > "$v.json"
             jq -r '"v'"$v"' draft: \(.isDraft)"' "$v.json"
             for name in "Oyakata-Setup-$v.exe" "Oyakata-$v-arm64.dmg" "Oyakata-$v-amd64.deb"; do
-              jq -e --arg n "$name" 'any(.assets[]; .name == $n)' "$v.json" > /dev/null || { echo "$name is not there yet"; continue; }
+              jq -e --arg n "$name" 'any(.assets[]; .name == $n)' "$v.json" > /dev/null || { echo "$name is not there yet"; exit 1; }
               gh release download "v$v" --repo harady/oyakata --pattern "$name" --dir files
               want=$(jq -r --arg n "$name" '.assets[]|select(.name==$n).digest' "$v.json")
               got="sha256:$(sha256sum "files/$name" | cut -d' ' -f1)"
