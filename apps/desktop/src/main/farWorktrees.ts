@@ -7,13 +7,12 @@
 // this computer (see Made in worktrees.ts), whose older versions drop what is not a path here. Only
 // those are looked into and deleted, each with the mark it carries there (worktreeMark.ts).
 
-import { readFileSync } from 'node:fs'
 import { machineKey, parsePlace, placePlatform, placeText, projectKey, type AppSettings, type Machine, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { CreateWorktreeResult, MakeWorktreeAgainResult, RemoveWorktreeResult, StartingPoints, WorktreeList, WorktreeState } from '../shared/api'
 import type { ArchiveRunning } from './archiveRun'
 import type { Bases, MarkedTree, PullRequestThere, SourceThere, worktreeCalls } from './farCalls/worktrees'
 import { askMachine, type FarAnswer } from './farFolder'
-import { renameSyncInTime, writeWholeSync } from './fileInPlace'
+import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { fetchPacked } from './moveBack'
 import type { PackAsked, Packed, SendsAsked, SendsOut } from './moveOut'
 import type { MoveSource } from './moveSource'
@@ -33,7 +32,7 @@ let made: MarkedTree[] = []
 export function startFarWorktrees(file: string): void {
   madeFile = file
   try {
-    const raw: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    const raw = readJsonKeepingUnreadable(file)
     made = Array.isArray(raw)
       ? raw.filter((m): m is MarkedTree => !!m && [m.root, m.path, m.branch, m.mark].every((v) => typeof v === 'string') && !!parsePlace(m.root)?.machine && !!parsePlace(m.path)?.machine)
       : []
@@ -46,10 +45,9 @@ function setMade(now: MarkedTree[]): void {
   made = now
   if (!madeFile) return
   try {
-    writeWholeSync(`${madeFile}.tmp`, JSON.stringify(made, null, 2))
-    renameSyncInTime(`${madeFile}.tmp`, madeFile)
+    writeFileInPlaceSync(madeFile, JSON.stringify(made, null, 2))
   } catch {
-    // Kept in memory; written with the next change.
+    // Kept in memory; written with the next change, or not in this run where the file could not be read.
   }
 }
 

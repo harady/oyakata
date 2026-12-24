@@ -1,20 +1,53 @@
 // Looks for a word inside the text of past conversations, for the History search. A record can be
 // hundreds of MB, so a file is read in blocks and never whole, a line is parsed only when the
 // word is in it, and the search can be stopped between blocks (a newer search, or a time limit).
+// The word is looked for in the bytes as they are, in one buffer for the whole search: made into
+// text first, thousands of files leave tens of MB of it behind for as long as the worker lives.
 
 import { open } from 'node:fs/promises'
-import { StringDecoder } from 'node:string_decoder'
 import { isCodexInjected } from '@oyakata/core'
 import { BODY_MATCH_MAX, BODY_SEARCH_SECONDS } from '../shared/api.ts'
 
 const BLOCK = 4 * 1024 * 1024
+/** How much of a block is looked through at once: V8 keeps larger strings apart, and gives their memory back late. */
+const PIECE = 64 * 1024
 /** A line longer than this (an image, a huge tool result) is passed over. */
 const LINE_MAX = 1024 * 1024
+/** The most bytes a line of LINE_MAX characters takes. */
+const LINE_BYTES = 3 * LINE_MAX
+const NEWLINE = 10
 const SNIPPET_SIDE = 40
 
 /** The longest stretch of the word that JSON writes as it is (a quote or a backslash is escaped there). */
 function plainPart(needle: string): string {
   return needle.split(/["\\]/).reduce((a, b) => (b.length > a.length ? b : a), '')
+}
+
+const upper = (code: number): number => {
+  const up = String.fromCharCode(code).toUpperCase()
+  return up.length === 1 && !(code >= 0x80 && up.charCodeAt(0) < 0x80) ? up.charCodeAt(0) : code
+}
+/** The bytes of a character, each as an escape of a regular expression. */
+const bytesOf = (text: string): string => [...Buffer.from(text, 'utf8')].map((b) => `\\x${b.toString(16).padStart(2, '0')}`).join('')
+
+/** The last one made: a search asks for it anew for each file. */
+let made: { plain: string; finder: RegExp } | null = null
+/**
+ * Finds `plain` in UTF-8 bytes read as Latin-1, case apart as the `i` of a regular expression is:
+ * the other cases of a letter outside ASCII are bytes of their own, and are listed. It may also find
+ * bytes that only look alike (`i` takes 0xE3 for 0xC3); the line is then looked at as text.
+ */
+function byteFinder(plain: string): RegExp {
+  if (made?.plain === plain) return made.finder
+  const cased = new Map<number, string[]>()
+  for (const c of plain) if (c.length === 1 && c > '\x7f') cased.set(upper(c.charCodeAt(0)), [])
+  if (cased.size) for (let code = 0x80; code < 0x10000; code++) cased.get(upper(code))?.push(bytesOf(String.fromCharCode(code)))
+  const parts = [...plain].map((c) => {
+    const forms = c.length === 1 && c > '\x7f' ? cased.get(upper(c.charCodeAt(0)))! : []
+    return forms.length > 1 ? `(?:${forms.join('|')})` : bytesOf(c)
+  })
+  made = { plain, finder: new RegExp(parts.join(''), 'gi') }
+  return made.finder
 }
 
 /**
@@ -91,11 +124,19 @@ function snippetInLine(line: string, lower: string): string | null {
   return null
 }
 
+/** What the files of a search are read into: a block, with the start of a line cut off at the end of the one before. */
+export interface SearchBuffer {
+  bytes: Buffer
+}
+const searchBuffer = (): SearchBuffer => ({ bytes: Buffer.allocUnsafeSlow(BLOCK) })
+/** The buffer of a search that ended, for the next: one for each letter typed would be let go of late. */
+let spare: SearchBuffer | null = null
+
 /**
  * A snippet around the first place `word` is in the text of a conversation's file (not in its
  * field names), or null: not there, `stop()` said so, or the file could not be read.
  */
-export async function searchConversationFile(file: string, word: string, stop: () => boolean): Promise<string | null> {
+export async function searchConversationFile(file: string, word: string, stop: () => boolean, into = searchBuffer()): Promise<string | null> {
   const lower = word.trim().toLowerCase()
   const plain = plainPart(lower)
   if (!lower || !plain) return null
@@ -103,42 +144,58 @@ export async function searchConversationFile(file: string, word: string, stop: (
   if (!handle) return null
   try {
     const size = (await handle.stat()).size
-    const decoder = new StringDecoder('utf8')
-    const block = Buffer.alloc(BLOCK)
-    let carry = ''
+    const finder = byteFinder(plain)
+    let carry = 0
     for (let at = 0; at < size; ) {
       if (stop()) return null
-      const { bytesRead } = await handle.read(block, 0, BLOCK, at)
+      // The start of a long line leaves little room: a larger buffer, for the rest of the search.
+      if (into.bytes.length - carry < BLOCK / 2) {
+        const larger = Buffer.allocUnsafeSlow(carry + BLOCK)
+        into.bytes.copy(larger, 0, 0, carry)
+        into.bytes = larger
+      }
+      const { bytes } = into
+      const { bytesRead } = await handle.read(bytes, carry, bytes.length - carry, at)
       if (bytesRead <= 0) break
       at += bytesRead
-      const text = carry + decoder.write(block.subarray(0, bytesRead))
+      const filled = carry + bytesRead
       // Lines are whole up to the last newline; the rest waits for the next block (or the end).
-      const end = at >= size ? text.length : text.lastIndexOf('\n') + 1
-      carry = text.slice(end)
-      if (carry.length > LINE_MAX) carry = ''
-      const whole = text.slice(0, end)
-      // Looked for in the text as it is, case apart: lower-casing the block first would move every
-      // position after a letter that grows when lower-cased (a capital dotted I), and the loop below
-      // would then find the same place again for ever.
-      const finder = new RegExp(plain.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi')
-      for (let from = 0; ; ) {
-        finder.lastIndex = from
-        const hit = finder.exec(whole)?.index ?? -1
-        if (hit < 0) break
-        const start = whole.lastIndexOf('\n', hit) + 1
-        const stopAt = whole.indexOf('\n', hit)
-        const lineEnd = stopAt < 0 ? whole.length : stopAt
-        if (lineEnd - start <= LINE_MAX) {
-          const found = snippetInLine(whole.slice(start, lineEnd), lower)
-          if (found) return found
-        }
-        from = lineEnd + 1
-      }
+      const end = at >= size ? filled : bytes.subarray(0, filled).lastIndexOf(NEWLINE) + 1
+      const found = snippetInLines(bytes.subarray(0, end), finder, lower)
+      if (found) return found
+      carry = filled - end > LINE_BYTES ? 0 : filled - end
+      bytes.copyWithin(0, filled - carry, filled)
     }
     return null
   } finally {
     await handle.close()
   }
+}
+
+/** A snippet of the first line of `lines` (whole ones) with the word in what was said. */
+function snippetInLines(lines: Buffer, finder: RegExp, lower: string): string | null {
+  for (let from = 0; from < lines.length; ) {
+    // Whole lines, as many as fit in a piece, or one longer than that.
+    let to = Math.min(from + PIECE, lines.length)
+    if (to < lines.length) {
+      const last = lines.lastIndexOf(NEWLINE, to - 1)
+      const next = last >= from ? last : lines.indexOf(NEWLINE, to)
+      to = next < 0 ? lines.length : next + 1
+    }
+    const piece = to - from > LINE_BYTES ? '' : lines.toString('latin1', from, to)
+    finder.lastIndex = 0
+    for (let hit = finder.exec(piece); hit; hit = finder.exec(piece)) {
+      const start = piece.lastIndexOf('\n', hit.index) + 1
+      const newline = piece.indexOf('\n', hit.index)
+      const stopAt = newline < 0 ? piece.length : newline
+      const line = lines.toString('utf8', from + start, from + stopAt)
+      const found = line.length <= LINE_MAX ? snippetInLine(line, lower) : null
+      if (found) return found
+      finder.lastIndex = stopAt + 1
+    }
+    from = to
+  }
+  return null
 }
 
 export interface BodyMatch {
@@ -156,12 +213,18 @@ export async function searchFiles(files: readonly string[], word: string, max: n
   const stop = () => superseded() || Date.now() > until
   const matches: BodyMatch[] = []
   const partial = () => ({ matches, complete: false, ...(superseded() ? {} : { stopped: matches.length >= max ? 'matches' as const : 'time' as const }) })
-  for (const file of files) {
-    if (stop() || matches.length >= max) return partial()
-    const snippet = await searchConversationFile(file, word, stop)
-    if (snippet) matches.push({ file, snippet })
+  const buffer = spare ?? searchBuffer()
+  spare = null
+  try {
+    for (const file of files) {
+      if (stop() || matches.length >= max) return partial()
+      const snippet = await searchConversationFile(file, word, stop, buffer)
+      if (snippet) matches.push({ file, snippet })
+    }
+    return stop() ? partial() : { matches, complete: true }
+  } finally {
+    spare = buffer
   }
-  return stop() ? partial() : { matches, complete: true }
 }
 
 let current = 0
