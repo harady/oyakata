@@ -1179,6 +1179,12 @@ export function machineHookKeys(machine: Machine): HostHooks | null {
   return c && !c.closed ? c.hooks : null
 }
 
+/** The connection `machine` is reached by now, the same one as long as it lasts; null without one. */
+export function machineConnection(machine: Machine): object | null {
+  const c = machineHosts.get(`${machine.kind}:${machine.name}`)
+  return c && !c.closed ? c : null
+}
+
 /** Whether the host on another machine is reached now: its connection was made and has not closed. */
 export function machineReachedNow(machine: Machine): boolean {
   const c = machineHosts.get(`${machine.kind}:${machine.name}`)

@@ -35,7 +35,7 @@ import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, m
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
-import { noteStartedThere, timesReplaced } from './machineIdentity'
+import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIdentity'
 import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
@@ -252,6 +252,9 @@ export function createSessionRuntime() {
       if (cli && !farEnv) made.env = { ...made.env, ...cli }
       const hooked = claudeHooked && hooks ? { env: hooks.env, statusSource: 'hooks' as const } : codex && codexHooked ? { env: codex.env, statusSource: codexHooked.statusSource } : null
       const spawn = hooked ? { ...made, env: { ...made.env, ...hooked.env }, statusSource: hooked.statusSource } : made
+      const trusted = async (): Promise<boolean> => stillTrusted() && (req.folderTrusted || (await terminalTrusted(savedSettings(), req.vendor, req.cwd)))
+      // What another machine by the same name says it runs is taken up only on the person's word, as a start is.
+      if (onTrust && !run && !farSessionCurrent(req.sessionId, machineName(far.machine)) && !(await trusted())) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
