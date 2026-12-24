@@ -43,6 +43,37 @@ async function shell(page, line, prints) {
   await page.keyboard.press('Enter')
   await until(async () => (await rows.innerText()).includes(prints), 'The shell did not print ' + prints + ': ' + (await rows.innerText()).slice(-500), 30)
 }
+const picture = (name) => spawnSyncHidden('/usr/sbin/screencapture', ['-x', join(root, 'shots', name + '.png')])
+// As a person would, with the system's own mouse and keyboard. The first try presses nothing, only types.
+async function typeAsPerson(pid, name) {
+  const file = join(work, name + '.txt')
+  for (let i = 1; i <= 4 && !existsSync(file); i++) {
+    const r = spawnSyncHidden('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
+      ObjC.import('CoreGraphics')
+      const events = Application('System Events')
+      const one = events.processes.whose({ unixId: ${pid} })[0]
+      one.frontmost = true
+      delay(1)
+      const [x, y] = one.windows[0].position(), [w, h] = one.windows[0].size()
+      if (${i} > 1) {
+        const at = $.CGPointMake(x + w * 0.6, y + h * 0.5)
+        for (const kind of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) {
+          $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), kind, at, $.kCGMouseButtonLeft))
+          delay(0.2)
+        }
+      }
+      delay(1)
+      events.keystroke('echo $$ $kept > ${name}.txt')
+      delay(1)
+      events.keyCode(36)
+      JSON.stringify({ front: events.processes.whose({ frontmost: true })[0].name(), window: [x, y, w, h] })
+    `], { encoding: 'utf8' })
+    await wait(4000)
+    console.log(name, 'try', i, i > 1 ? 'pressed first' : 'only typed', (r.stdout + r.stderr).trim())
+    picture(name + '-' + i)
+  }
+  return existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
+}
 writeFileSync(join(data, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true, settings: { trustedFolders: [work], updateChannel: 'latest' },
   sessions: [{ id: 's_shell', vendor: 'shell', title: 'Shell here', cwd: work, createdAt: 1 }],
@@ -53,6 +84,7 @@ assert.notEqual(from, to)
 console.log(from, 'to become', to)
 const first = await open(9301)
 await shell(first.page, "kept=before; echo $$ $kept > before.txt; echo set''-$kept", 'set-before')
+const typedBefore = await typeAsPerson(running()[0], 'control')
 await first.page.evaluate(() => window.oyakata.checkForUpdates())
 let status
 await until(async () => (status = await first.page.evaluate(() => window.oyakata.updateStatus())).kind === 'ready', 'not ready', 300).catch(() => { throw Error('No update became ready: ' + JSON.stringify(status)) })
@@ -72,23 +104,13 @@ assert(now.length, 'The new version did not stay')
 console.log('PASS the new version starts by itself and stays')
 if (keeps) { assert(hostWas && hosts() === hostWas, 'The sessions were ended: ' + hostWas + ' now ' + hosts()); console.log('PASS the sessions run on') }
 console.log('signature:', spawnSyncHidden('/usr/sbin/spctl', ['-a', '-vv', '/Applications/Oyakata.app'], { encoding: 'utf8' }).stderr.trim())
-// Typed as a person would, into the window that came back by itself: nothing is closed or attached to in between.
-const script = (...lines) => { const r = spawnSyncHidden('/usr/bin/osascript', lines.flatMap((line) => ['-e', line]), { encoding: 'utf8' }); return (r.stdout + r.stderr).trim() }
-const picture = (name) => spawnSyncHidden('/usr/sbin/screencapture', ['-x', join(root, 'shots', name + '.png')])
-const process1 = `first process whose unix id is ${now[0]}`
-console.log('window:', script(`tell application "System Events" to tell (${process1})`, 'set frontmost to true', 'delay 2', 'return {position of window 1, size of window 1}', 'end tell'))
-picture('2-back')
-const after = join(work, 'after.txt')
-for (let i = 1; i <= 3 && !existsSync(after); i++) {
-  console.log('typed', i, script(`tell application "System Events" to tell (${process1})`, 'set frontmost to true', 'set {x, y} to position of window 1', 'set {w, h} to size of window 1', 'click at {x + (w * 0.6) as integer, y + (h * 0.5) as integer}', 'delay 1', `keystroke "echo $$ $kept > after.txt; echo still-$kept"`, 'delay 1', 'key code 36', 'end tell'))
-  await wait(5000)
-  picture('3-typed-' + i)
-}
-assert(existsSync(after), 'Nothing typed reached the shell')
-const [was1, now1] = ['before.txt', 'after.txt'].map((name) => readFileSync(join(work, name), 'utf8').trim())
-console.log('before:', was1, 'after:', now1)
-assert.equal(now1, was1)
-assert(/^\d+ before$/.test(now1))
+// Nothing is closed or attached to between the update and the typing.
+const typedAfter = await typeAsPerson(now[0], 'after')
 assert.deepEqual(running().filter((pid) => !was.includes(pid)), now, 'The app was started again in between')
+console.log('before the update:', typedBefore, '| after it:', typedAfter)
+assert(typedBefore, 'Typing did not work before the update either: the way of typing is at fault')
+assert(typedAfter, 'Nothing typed reached the shell after the update')
+assert(/^\d+ before$/.test(typedAfter))
+assert.equal(typedAfter, typedBefore)
 console.log('PASS the same shell takes what is typed after the update')
 process.exit(0)
