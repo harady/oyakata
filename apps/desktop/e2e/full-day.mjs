@@ -95,6 +95,8 @@ async function visit(label, use, { leave = false } = {}) {
           log(`FAIL ${name}: ${String(error?.message ?? error).slice(0, 700)}`)
           await t.shot(`STOPPED ${name}`)
           log('  ON SCREEN:', (await t.text().catch(() => '')).replace(/\s*\n\s*/g, ' | ').slice(-1800))
+          log('  SESSIONS:', state().sessions.map((s) => `${s.title} [${s.id}, ${s.vendor}${s.vendorSessionId ? ', it has a conversation' : ''}, made ${Math.round((Date.now() - s.createdAt) / 1000)} s ago]`).join(' ; '))
+          log('  RUNNING:', run('/bin/ps', ['-axo', 'pid,ppid,etime,stat,args']).split('\n').filter((l) => /claude|codex|\bgit\b/i.test(l) && !/full-day/.test(l)).map((l) => l.trim().slice(0, 170)).join('\n    '))
           return false
         }
       },
@@ -210,10 +212,10 @@ await visit('morning', async (t) => {
     await t.start('shell', 'site', '')
     await t.must(async () => /[$%>#]\s*$/.test(await t.terminal()), 'a prompt')
     await t.start('claude', 'shop', 'Sand the deck', { worktree: true })
-    await t.must(() => t.heard('Sand the deck'), 'the answer', 120)
+    await t.must(() => state().sessions.some((s) => s.worktree), 'a session with a worktree in the saved state')
     const tree = state().sessions.find((s) => s.worktree)
-    assert(tree, 'No session with a worktree in the saved state')
     chats.tree = tree.id
+    await t.must(() => t.heard('Sand the deck'), 'the answer', 120)
     return `${tree.worktree.path.replace(home, '~')}; workbenches: ${state().workbenches.map((w) => w.name).join(', ')}`
   })
   log('SIDEBAR:', (await page.locator('.sidebar').innerText()).replace(/\s*\n\s*/g, ' | '))
