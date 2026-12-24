@@ -367,6 +367,23 @@ export function setLaunchOptions(state: AppState, sessionId: string, options: La
   }
 }
 
+/**
+ * Puts back the permission a session had `before` a person chose one that was refused, unless
+ * another was chosen since. What else was chosen with it stays.
+ */
+export function takeBackPermission(state: AppState, before: Session, refused: string | undefined): AppState {
+  return {
+    ...state,
+    sessions: state.sessions.map((s): Session => {
+      if (s.id !== before.id || s.launch?.permission !== refused) return s
+      const { launch, chosenPermission: _chosen, ...rest } = s
+      const { permission: _refused, ...options } = launch ?? {}
+      const kept = cleanLaunchOptions({ ...options, ...(before.launch?.permission ? { permission: before.launch.permission } : {}) })
+      return { ...rest, ...(kept ? { launch: kept } : {}), ...(before.chosenPermission ? { chosenPermission: before.chosenPermission } : {}) }
+    }),
+  }
+}
+
 // --- Signed-out detection ---------------------------------------------------
 
 export type SignInState = 'signed-in' | 'signed-out' | 'unknown'

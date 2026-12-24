@@ -235,6 +235,29 @@ test('the end of the person\'s turn is kept while unread, whatever another agent
 })
 
 
+test('an answer replied to waits no more once that turn is cut off; quitting leaves the turn under way', () => {
+  let leaving = false
+  startAttention({ looking: () => false, notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en', leaving: () => leaving })
+  const ids = ['ended', 'quit', 'rest']
+  noteState({ sessions: ids.map((id) => ({ id: `cut-${id}`, title: id, vendor: 'claude', cwd: '/fixture' })) })
+  for (const id of ids) {
+    notePrompt(`cut-${id}`, 'composer')
+    noteStatus(`cut-${id}`, 'working', 'waiting')
+  }
+  const marked = (key: 'unread' | 'personReplies' | 'personPending') => (attentionMarks()[key] ?? []).filter((id) => id.startsWith('cut-'))
+  assert.equal(marked('personReplies').length, 3)
+  for (const id of ['ended', 'quit']) {
+    notePrompt(`cut-${id}`, 'answer')
+    noteStatus(`cut-${id}`, 'waiting', 'working')
+  }
+  noteStatus('cut-ended', 'working', 'exited')
+  leaving = true
+  for (const id of ['quit', 'rest']) noteStatus(`cut-${id}`, id === 'quit' ? 'working' : 'waiting', 'exited')
+  assert.equal(marked('unread').length, 3)
+  assert.deepEqual(marked('personReplies'), ['cut-quit', 'cut-rest'])
+  assert.deepEqual(marked('personPending'), ['cut-quit'])
+})
+
 test('scheduled tasks that did not run are told of once for all of them, by name when it is one', () => {
   const told: string[] = []
   startAttention({ looking: () => false, changed: () => {}, language: () => 'en', notify: (note) => told.push(`${note.sessionId} ${note.title}`), sound: () => told.push('sound') })

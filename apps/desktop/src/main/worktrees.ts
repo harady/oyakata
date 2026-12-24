@@ -163,10 +163,11 @@ async function handoffLocation(path: string, cwd: string): Promise<WorkLocation 
   return { path, cwd, branch: branch === '(detached)' ? null : branch, commit, dirty: lines.some((line) => !line.startsWith('# ')) }
 }
 
-/** Where a folder is, with what it has checked out when it is in a repository. */
+/** Where a folder is, with what it has checked out when it is in a repository; also one opened through a link, which git tells by its real place. */
 export async function placeNow(cwd: string): Promise<WorkLocation> {
-  const top = await git(cwd, ['rev-parse', '--show-toplevel'], 5000)
-  const found = top.ok ? await handoffLocation(await onItsDrive(cwd, normalize(top.out.trim())), cwd) : null
+  const real = await realChosenPlace(cwd).catch(() => cwd)
+  const top = await git(real, ['rev-parse', '--show-toplevel'], 5000)
+  const found = top.ok ? await handoffLocation(await onItsDrive(real, normalize(top.out.trim())), real) : null
   return { ...(found ?? { branch: null, commit: null, dirty: false }), path: cwd, cwd }
 }
 

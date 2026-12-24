@@ -30,16 +30,31 @@ export function noteQueueState(sessionId: string, state: 'pending' | 'failed' | 
   if (paused.get(sessionId) === state) return false
   // Whatever its turns come to, only the person can say what to do without the file.
   if (paused.get(sessionId) === 'files' && heldOf(sessionId).length) return false
+  // What is still heard of the turn it was stopped in changes nothing.
+  if (paused.get(sessionId) === 'stopped' && state && heldOf(sessionId).length) return false
   if (state) paused.set(sessionId, state)
   else paused.delete(sessionId)
-  if (state === 'failed') {
-    firstOnlyUntil.delete(sessionId)
-    byHandUntil.delete(sessionId)
-    afterFirst.delete(sessionId)
-  }
+  if (state === 'failed') forgetHandingOver(sessionId)
   if (heldOf(sessionId).length) keepBeside(sessionId)
   listeners.tell()
   return true
+}
+
+/** What was to go at the end of its turn, and how, goes no more. */
+function forgetHandingOver(sessionId: string): void {
+  firstOnlyUntil.delete(sessionId)
+  byHandUntil.delete(sessionId)
+  afterFirst.delete(sessionId)
+}
+
+/** The session is stopped (archived, say): brought back, it is not sent what was written for the turn that ended with it. */
+export function pauseStopped(sessionId: string): void {
+  if (!heldOf(sessionId).length) return void noteQueueState(sessionId, undefined)
+  if (paused.get(sessionId) === 'files') return
+  paused.set(sessionId, 'stopped')
+  forgetHandingOver(sessionId)
+  keepBeside(sessionId)
+  listeners.tell()
 }
 
 /** Why the messages kept for a session are not handed over by themselves; null when they are. */
