@@ -48,6 +48,8 @@ const file = join(dir, 'rollout-2026-12-24T09-00-00-${THREAD}.jsonl')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 const record = (type, payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\\n')
 let turn = null
+// As Codex does, a turn that names no model runs with the one the thread last took.
+let current = 'plain-model'
 let held = null
 const finish = (id, text) => {
   out({ method: 'item/completed', params: { threadId: '${THREAD}', turnId: id, item: { type: 'agentMessage', id: 'm-' + id, text, phase: 'final_answer' } } })
@@ -88,7 +90,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ id: m.id, result: { turn: { id, status: 'inProgress' } } })
       out({ method: 'turn/started', params: { threadId: '${THREAD}', turn: { id, status: 'inProgress' } } })
       record('event_msg', { type: 'task_started', turn_id: id })
-      record('turn_context', { model: m.params.model ?? 'plain-model' })
+      if (m.params.model) current = m.params.model
+      record('turn_context', { model: current })
       record('response_item', { type: 'message', role: 'user', id: 'u-' + id, content: [{ type: 'input_text', text }] })
       if (text === 'slow') {
         held = setInterval(() => {
@@ -143,6 +146,8 @@ try {
   page.setDefaultTimeout(20000)
   await page.waitForSelector('.chat', { timeout: 40000 })
   const chip = page.locator('.pane .model-chip')
+  // A turn of 50 ms may end before its stop button shows: its answer is what says it ended.
+  const answered = (text) => until(async () => (await page.locator('.pane').first().innerText()).includes(text))
   const chipText = async () => (await chip.innerText()).replace(/\s+/g, ' ').trim()
   const notes = async () => (await page.locator('.pane .chip-note').allInnerTexts()).map((s) => s.trim())
   check('the chat starts on its model', await until(async () => /Plain Model/.test(await chipText())), await chipText().catch(() => ''))
@@ -208,13 +213,13 @@ try {
   await box.press('Enter')
   check('the next turn takes the model, effort and speed chosen', await until(() => turnOf('after')?.params.model === 'quick-model' &&
     turnOf('after')?.params.effort === 'high' && turnOf('after')?.params.serviceTier === 'priority'), JSON.stringify(turnOf('after')?.params))
-  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+  await answered('Got it: after')
   check('then the chip names them, with nothing beside it', await until(async () => /Quick Model.*High.*Fast/i.test(await chipText()) &&
     !(await notes()).some((n) => n.startsWith('Next turn'))), `${await chipText()} ${JSON.stringify(await notes())}`)
   await box.fill('later')
   await box.press('Enter')
   check('and only that turn carries them (Codex keeps them for the turns after)', await until(() => turnOf('later') && !('model' in turnOf('later').params) && !('serviceTier' in turnOf('later').params)), JSON.stringify(turnOf('later')?.params))
-  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+  await answered('Got it: later')
   // Mid-turn again, a model with no Fast tier: it waits for the next turn too, with no restart asked.
   let asked = false
   page.on('dialog', (dialog) => {
