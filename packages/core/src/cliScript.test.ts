@@ -37,7 +37,7 @@ function run(env: Record<string, string>, args = ['session', 'list']): Promise<{
   const script = join(dir, CLI_SCRIPT_NAME)
   writeFileSync(script, CLI_SCRIPT)
   return new Promise((resolve) => {
-    const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, OYAKATA_SESSION_ID: 's1', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
+    const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, OYAKATA_SESSION_ID: 's1', OYAKATA_CLI_PORT_FILE: '', ...env }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     let out = ''
     let err = ''
     child.stdout.on('data', (d) => (out += d))
