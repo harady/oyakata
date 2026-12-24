@@ -167,7 +167,8 @@ async function walk({ steps: given, seed, until }) {
   const launch = async () => {
     app = await electron.launch({
       executablePath: electronPath, args: [appDir],
-      env: { ...process.env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: world.userData, CLAUDE_CONFIG_DIR: join(world.userData, 'claude-config') },
+      // Its folders are made up: trusted, as the checks have them, so that a chat takes a message.
+      env: { ...process.env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', OYAKATA_USER_DATA: world.userData, CLAUDE_CONFIG_DIR: join(world.userData, 'claude-config') },
     })
     app.process().once('exit', (code, signal) => {
       if (app && !app.closing) problems.push(`the app ended by itself (${signal ?? code})`)
@@ -223,7 +224,7 @@ async function walk({ steps: given, seed, until }) {
         const { pane, session } = panes[step.at % panes.length]
         const box = pane.locator('.composer textarea')
         const text = `walk message ${step.n} for ${session.title}`
-        await box.fill(text)
+        await box.fill(text, { timeout: 5000 })
         await box.press('Enter')
         // Taken by the box: sent, queued or put into the turn. Each is to reach the agent.
         const taken = await waitFor(async () => (await box.inputValue()) === '', 5000)
@@ -234,7 +235,7 @@ async function walk({ steps: given, seed, until }) {
         const panes = await chatPanes()
         if (!panes.length) return 'no chat shown'
         const { pane, session } = panes[step.at % panes.length]
-        await pane.locator('.composer textarea').focus()
+        await pane.locator('.composer textarea').focus({ timeout: 5000 })
         await page.keyboard.press('Escape')
         return `Esc in ${session.title}`
       }
