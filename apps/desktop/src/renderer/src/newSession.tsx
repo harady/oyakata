@@ -60,6 +60,7 @@ import { FolderTrustQuestion, trustWords } from './folderTrustPath'
 import { currentLanguage, t } from './i18n'
 import { useSendWithModifierEnter } from './sendKeyChoice'
 import { MissingAgentNote, useMissingAgent, missingMessage } from './missingAgent'
+import { macSignInText, useOnMac } from './onMac'
 
 /** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
 const noLookup = async (): Promise<boolean> => false
@@ -1267,12 +1268,14 @@ function FarAgentNote(props: { machine: Machine; system: 'linux' | 'win32'; vend
     // The machine by its name: the object is made anew each time the page draws.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [machine.kind, machine.name, vendor])
+  const onMac = useOnMac(needs === 'sign-in' ? machine : null)
   if (!needs) return null
   const { name } = machine
   const agent = vendorById(vendor).label
   return (
     <p className="agent-next" role="note">
       {needs === 'install' ? t('{agent} is not installed on {name}.', { agent, name }) : t('{agent} is not signed in on {name}.', { agent, name })}{' '}
+      {onMac && <>{macSignInText()} </>}
       {setupLine(vendor, needs, props.system, vendorById(vendor).command) && (
         <button type="button" className="mini" title={t('Opens a terminal on {name} with the command typed. You press Enter.', { name })} onClick={() => props.onSetup(needs)}>
           {needs === 'install' ? t('Install') : t('Sign in')}

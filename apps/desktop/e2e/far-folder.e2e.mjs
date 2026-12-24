@@ -14,7 +14,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -60,7 +60,8 @@ let startVast
 const home = join(root, 'home')
 const there = join(root, 'there')
 const bin = join(root, 'bin')
-for (const folder of [saves, join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+for (const folder of [saves, join(home, '.ssh'), join(there, 'work', 'my app'), join(there, 'work', 'docs'), join(there, 'kept'), join(there, 'bin'), bin]) mkdirSync(folder, { recursive: true })
+if (linux) chmodSync(join(there, 'kept'), 0)
 if (linux) changedRepository((name, text) => writeFileSync(join(there, 'work', 'my app', name), text), gitIn(join(there, 'work', 'my app')), join(there, 'pushed.git'))
 writeFileSync(join(home, '.ssh', 'config'), 'Host dev-box away\n  User me\nHost *.example.com\n  User other\n')
 // Opened on a Mac, the app takes its PATH from the person's shell, whose startup files there put the system's own first.
@@ -157,12 +158,19 @@ try {
     check('a path typed is not taken before it is opened', await use.isDisabled())
     await path.press('Enter')
     check('one that is not there says so', await until(async () => /no such folder/.test(await panel.locator('.clone-error').innerText())))
+    const wrong = panel.locator('.clone-error')
+    await path.fill(join(there, 'kept'))
+    await path.press('Enter')
+    check('one that may not be opened says so, and on a Mac how to allow it', await until(async () => /cannot be opened/.test(await wrong.innerText()) && /Allow full disk access/.test(await wrong.innerText()) === (process.platform === 'darwin')), await wrong.innerText())
+    chmodSync(join(there, 'kept'), 0o700)
+    await shot('kept')
     await panel.getByRole('button', { name: /^my app/ }).click()
     await until(async () => (await path.inputValue()) === join(there, 'work', 'my app'))
     await use.click()
     const chosen = draft.getByRole('radio', { name: /^my app/ })
     check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && /dev-box/.test(await chosen.innerText()), await draft.innerText())
     check('what the agent needs there is said', await until(async () => /Claude is not signed in on dev-box/.test(await draft.innerText()), 40_000), await draft.innerText())
+    if (process.platform === 'darwin') check('and, of a Mac, that a sign-in on its own screen may not count', await until(async () => /may not work over SSH/.test(await draft.innerText())), await draft.innerText())
     await shot('chosen')
 
     await draft.getByRole('radio', { name: /^Shell/ }).click()
