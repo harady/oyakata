@@ -173,6 +173,9 @@
 .st-working, .st-background { background: var(--work-soft); color: var(--work); }
 .st-needs-approval { background: var(--ask); color: var(--on-accent); }
 .st-waiting, .st-quiet { background: var(--done-soft); color: var(--done); }
+/* Over, but not done: stopped at the plan's limit, or by an error. */
+.st-limit { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.st-failed { background: var(--ask-soft); color: var(--ask); }
 .st-exited, .st-not-started { background: var(--off-soft); color: var(--off); }
 /* A session whose worktree was taken away outside the app. */
 .st-gone { background: var(--off-soft); color: var(--off); }
@@ -180,4 +183,6 @@
 .wb-badge { font-size: 11px; font-weight: 800; padding: 0 6px; border-radius: 999px; white-space: nowrap; }
 .wb-badge.needs-approval { background: var(--ask); color: var(--on-accent); }
 .wb-badge.waiting { background: var(--done-soft); color: var(--done); }
+.wb-badge.limit { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.wb-badge.failed { background: var(--ask-soft); color: var(--ask); }
 

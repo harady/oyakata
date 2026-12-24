@@ -10,7 +10,7 @@
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type TurnSource, type VendorId } from '@oyakata/core'
+import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type TurnEnd, type TurnSource, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
 import { messagesFrom } from './messagesFrom.ts'
@@ -203,7 +203,7 @@ function queueAnnouncement(id: string, reason: Attention): void {
 }
 
 /** `asks`: what it needs the person for, where the note says so: to trust its folder, before it starts. */
-export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust'): void {
+export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust', end?: TurnEnd): void {
   if (!hooks) return
   if (before !== after) pendingAnnouncements.delete(sessionId)
   let changed = false
@@ -231,13 +231,13 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     if (personal || reason === 'needs-you') {
       // A newly attached session can report a request that was already there.
       if (before !== 'not-started' && session.vendor !== 'shell') queueAnnouncement(sessionId, reason)
-      notifyOf(sessionId, session, reason, asks)
+      notifyOf(sessionId, session, reason, asks, end)
     }
   }
   if (changed) hooks.changed()
 }
 
-function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, asks?: 'trust'): void {
+function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, asks?: 'trust', end?: TurnEnd): void {
   const delivery = notificationDelivery(settings, reason)
   if (!hooks || delivery === 'unread' || projectMuted(settings, session, process.platform, knownPlace)) return
   const now = Date.now()
@@ -245,7 +245,9 @@ function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, a
   lastNotified.set(sessionId, now)
   const ja = hooks.language() === 'ja'
   const agent = vendorById(session.vendor).label
-  const what = reason === 'finished' ? (ja ? `${agent} が終わりました` : `${agent} finished`) : ja ? `${agent} が返事を待っています` : `${agent} needs you`
+  const what = reason === 'finished' && end === 'limit' ? (ja ? `${agent} が上限で停止しました` : `${agent} reached its limit`)
+    : reason === 'finished' && end === 'failed' ? (ja ? `${agent} が失敗しました` : `${agent} failed`)
+    : reason === 'finished' ? (ja ? `${agent} が終わりました` : `${agent} finished`) : ja ? `${agent} が返事を待っています` : `${agent} needs you`
   const folder = basename(session.cwd) || session.cwd
   const note = asks === 'trust' && reason === 'needs-you'
     // The whole path, as the question names it: which folder it is decides the answer.

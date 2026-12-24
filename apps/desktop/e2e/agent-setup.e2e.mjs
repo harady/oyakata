@@ -89,6 +89,8 @@ try {
   const page = await app.firstWindow({ timeout: 20_000 })
   await page.waitForSelector('.pane .xterm')
   await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const bots = page.locator('.side-section.bots')
+  check('before any agent was started, the Bots group is only its way in', await bots.locator('.bots-new').isVisible() && !(await bots.innerText()).includes('Hide this group'))
   const agents = page.locator('.new-page').getByRole('radiogroup', { name: 'Agent' })
   const next = page.locator('.new-page .agent-next')
   // The terminal in front, its wrapped lines joined.
@@ -105,12 +107,15 @@ try {
   check('a terminal tab opens with the installer typed', await until(async () => (await screen()).endsWith(installLine)), (await screen()).slice(-300))
   await sleep(2000)
   check('and it is not run: Enter is left to the person', (await screen()).endsWith(installLine), (await screen()).slice(-300))
+  const line = page.locator('.setup-next:visible')
+  check('a line above it says to press Enter, and where to go next', (await line.locator('span').innerText()) === 'Press Enter to install Claude Code. When it is done, go back to New session.')
   check('the tab says what it is for', (await page.locator('.pane [role="tab"]', { hasText: 'Install Claude' }).count()) === 1)
 
   install()
   // Age the setup request past the ten-second limit before returning to the page.
   await advancePageTime(page, 10_000)
-  await backToPage()
+  await line.getByRole('button', { name: 'Back to New session' }).click()
+  check('its button goes back to the page', await until(() => page.locator('.new-page').isVisible()))
   const signInButton = next.getByRole('button', { name: 'Sign in', exact: true })
   check('back on the page, it is asked again: installed, it now needs signing in', await until(async () => (await signInButton.count()) === 1), await next.innerText().catch(() => ''))
 
@@ -126,6 +131,7 @@ try {
   const signInLine = `${windows ? '& ' : ''}${codexSignedOut} login`
   check('a terminal tab opens with the sign-in typed', await until(async () => (await screen()).endsWith(signInLine)), (await screen()).slice(-300))
   await sleep(2000)
+  check('the line is about signing in there', (await line.locator('span').innerText()).startsWith('Press Enter to sign in to Codex.'))
   check('and it is not run either', (await screen()).endsWith(signInLine), (await screen()).slice(-300))
 
   await backToPage()
@@ -138,6 +144,7 @@ try {
   await update.click()
   check('a newer Antigravity release opens its update command in a terminal',
     await until(async () => (await screen()).endsWith(agy + ' update')))
+  check('an update has no such line', (await line.count()) === 0)
   check('the tab names the update and leaves Enter to the person',
     (await page.locator('.pane [role="tab"]', { hasText: 'Update Antigravity' }).count()) === 1 && !existsSync(ranUpdate))
 

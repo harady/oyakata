@@ -78,6 +78,7 @@ import {
   type SessionWatchRequest,
   type SessionSendRequest,
   type SessionStatus,
+  type TurnEnd,
   type SessionCompactRequest,
   type VendorId,
 } from '@oyakata/core'
@@ -95,6 +96,8 @@ export interface MailParts {
   state(): AppState | null
   /** A session's status where it runs; undefined when it is not running. */
   status(sessionId: string): SessionStatus | undefined
+  /** What is to be said of its last turn beside that it is over, for the lists. */
+  turnEnd?(sessionId: string): TurnEnd | undefined
   /** Whether the session's agent has ended, its shell left open (see AGENT_ENDED_MARK). */
   agentEnded(sessionId: string): boolean
   /** Whether a session that is not running ended by itself or could not start, for the lists. */
@@ -416,10 +419,11 @@ function listSessions(callerId: string, request: SessionListRequest, onMachine?:
   if (!state) return { ok: false, message: 'oyakata: the app is still loading' }
   // Listed as its page shows it. Only listed: what is held or sent goes by whether it runs.
   const status = (id: string) => parts?.status(id) ?? (parts?.exited?.(id) ? 'exited' : undefined)
+  const end = (id: string) => parts?.turnEnd?.(id)
   const json = request.json === true
   if (request.what === 'workbenches') return { ok: true, message: workbenchListText(state, json, parts?.shownWorkbenches?.()) }
   if (request.what === 'status') return { ok: true, message: appStatusText(state, status, json) }
-  return { ok: true, message: json ? sessionListJson(state, callerId, status) : sessionListText(state, callerId, status) }
+  return { ok: true, message: json ? sessionListJson(state, callerId, status, end) : sessionListText(state, callerId, status, end) }
 }
 
 /** What a command that would hold something is answered once the app is going: what is held was written already, for the next start. */

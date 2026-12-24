@@ -35,7 +35,7 @@ let pass: UsagePass | null = null
 async function load(path: string): Promise<UsageReadCache> {
   try {
     const kept = JSON.parse(await readFile(path, 'utf8')) as UsageReadCache
-    if (kept?.version === 1 && kept.records && typeof kept.records === 'object') return kept
+    if (kept?.version === 2 && kept.records && typeof kept.records === 'object') return kept
   } catch {
     // None yet, or not readable: counted again.
   }
