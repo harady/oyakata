@@ -95,11 +95,13 @@ interface StreamSession {
   /** The chat's approval for each thing it asked and still waits for, by its request. */
   asked: Map<string, { approvalId: string; agentId?: string }>
   /** What it asked of the browser tools and the card of the site is to answer, by its request. */
-  browserAsked: Map<string, { drop: () => void; agentId?: string }>
+  browserAsked: Map<string, { drop: () => void; shown: () => boolean; agentId?: string }>
+  /** The one of those that the session was said to need the person for, past its turn's end. */
+  toldOfCard?: string
 }
 
-/** Finds out whether the person allows a use of the browser tab: null, or why not. `drop`: nobody waits for it any more. */
-export type BrowserAsk = (sessionId: string, command: BrowserCommand) => { answer: Promise<string | null>; drop: () => void }
+/** Finds out whether the person allows a use of the browser tab: null, or why not. `drop`: nobody waits for it any more. `shown`: the card is open now. */
+export type BrowserAsk = (sessionId: string, command: BrowserCommand) => { answer: Promise<string | null>; drop: () => void; shown: () => boolean }
 let browserAsk: BrowserAsk | null = null
 let hasOwnTools: (sessionId: string) => boolean = () => false
 /** `given`: whether the app gave the session its tools. Without them, a server of that name is another one. */
@@ -277,13 +279,21 @@ export function streamStarted(
 
 function askBrowser(sessionId: string, s: StreamSession, requestId: string, command: BrowserCommand | { ok: false; message: string }, input: Record<string, unknown>, agentId?: string): void {
   if ('ok' in command) return void s.p.write(claudeDenyLine(requestId, command.message) + '\n')
-  const { answer, drop } = browserAsk!(sessionId, command)
-  s.browserAsked.set(requestId, { drop, ...(agentId ? { agentId } : {}) })
+  const { answer, drop, shown } = browserAsk!(sessionId, command)
+  s.browserAsked.set(requestId, { drop, shown, ...(agentId ? { agentId } : {}) })
   const say = (no: string | null) => {
     if (!s.browserAsked.delete(requestId) || sessions.get(sessionId) !== s) return
+    cardOver(s, requestId)
     s.p.write((no === null ? claudeAllowLine(requestId, input) : claudeDenyLine(requestId, no)) + '\n')
   }
   answer.then(say, () => say('The browser tab could not be looked at.'))
+}
+
+/** The session was said to need the person for this card (see streamStillAsks): no longer. */
+function cardOver(s: StreamSession, requestId: string): void {
+  if (s.toldOfCard !== requestId) return
+  s.toldOfCard = undefined
+  if (!s.asked.size) s.p.approvalAnswered()
 }
 
 /** Nobody waits for this one any more. `tell`: it ended with no answer, which Claude Code is told; one it took back is past answering. */
@@ -292,17 +302,23 @@ function dropBrowserAsk(s: StreamSession, requestId: string, tell = false): void
   if (!ask) return
   s.browserAsked.delete(requestId)
   ask.drop()
+  cardOver(s, requestId)
   if (tell) s.p.write(claudeDenyLine(requestId, CLAUDE_NOT_ANSWERED) + '\n')
 }
 
 /**
  * The session's turn ended. If a subagent in the background still asks something, the session needs
- * the person, not "done". Said both when the stream and when its hook tells of the end: they arrive apart.
+ * the person, not "done". Said both when the stream and when its hook tells of the end: they arrive apart;
+ * and once another thing it asked was answered, as the card of a site may still be open.
  */
 export function streamStillAsks(sessionId: string): void {
   const s = sessions.get(sessionId)
   const ask = s && [...s.asked.values()].find((a) => a.agentId)
-  if (ask) s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: ask.agentId })
+  if (ask) return s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: ask.agentId })
+  const card = s && [...s.browserAsked].find(([, a]) => a.agentId && a.shown())
+  if (!card) return
+  s.toldOfCard = card[0]
+  s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: card[1].agentId })
 }
 
 /** Its process ended, and what it asked is let go of. Returns what it was given and never read, as it had said nothing yet. */

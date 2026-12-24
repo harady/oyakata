@@ -26,6 +26,7 @@ import {
   planLaunch,
   sameLaunchOptions,
   setLaunchOptions,
+  takeBackPermission,
   setVendorCommand,
   signInCheckArgs,
   startLaunchOptions,
@@ -200,6 +201,17 @@ test('launch options can be changed and cleared', () => {
   assert.deepEqual(set.sessions[0]!.launch, { model: 'opus', effort: 'max' })
   const cleared = setLaunchOptions(set, s.id, {})
   assert.equal('launch' in cleared.sessions[0]!, false)
+})
+
+test('a permission that was refused gives way to the one before it, and nothing else does', () => {
+  const { state, session: s } = addSession(createInitialState(), { vendor: 'codex', cwd: '/w', launch: { permission: 'default' } })
+  const before = state.sessions[0]!
+  const chosen = setLaunchOptions(state, s.id, { model: 'm', permission: 'full-access' }, true)
+  const back = takeBackPermission(chosen, before, 'full-access').sessions[0]!
+  assert.deepEqual([back.launch, back.chosenPermission], [{ model: 'm', permission: 'default' }, before.chosenPermission])
+  // Another one was chosen since.
+  const since = setLaunchOptions(chosen, s.id, { permission: 'read-only' }, true)
+  assert.deepEqual(takeBackPermission(since, before, 'full-access'), since)
 })
 
 test('permission modes become each vendor’s own flags', () => {

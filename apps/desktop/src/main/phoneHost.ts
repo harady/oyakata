@@ -40,7 +40,7 @@ import { appState, savedSettings, sessionById } from './appState'
 import { lastAnswer } from './sessionRead'
 import { discoveredCommands, folderFiles } from './composerSources'
 import { acpCommands } from './acpSessions'
-import { streamCommands } from './claudeStreamSessions'
+import { streamCommands, streamStillAsks } from './claudeStreamSessions'
 
 /** A test run's Tailscale, as OYAKATA_TEST_TAILSCALE gives it (JSON); none when it gives nothing. */
 function testTailscaleState(): TailscaleState {
@@ -383,7 +383,10 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         const asked = pendingApprovals().find((r) => r.id === id)
         const ok = answerApproval(id, answer)
         // Answered from the phone: the session's status takes it, as from the app's chat.
-        if (ok && asked && !pendingApprovals().some((r) => r.sessionId === asked.sessionId)) ptys.get(asked.sessionId)?.approvalAnswered()
+        if (ok && asked && !pendingApprovals().some((r) => r.sessionId === asked.sessionId)) {
+          ptys.get(asked.sessionId)?.approvalAnswered()
+          streamStillAsks(asked.sessionId)
+        }
         return ok
       },
       chatsShown: (deviceId, ids) => {

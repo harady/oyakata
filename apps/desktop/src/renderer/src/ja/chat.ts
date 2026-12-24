@@ -13,6 +13,7 @@ export const chat: Readonly<Record<string, string>> = {
   'Queued follow-ups': 'キュー内のフォローアップ',
   'Queue paused because the last turn failed.': '前回のターンが失敗したため、キューを一時停止しました。［再開］を押すと、続きを送ります。',
   'Queue paused because attached files are gone: {files}. Resume sends the messages without them.': '添付したファイルが見つからないため、キューを一時停止しました：{files}。［再開］を押すと、そのファイルを付けずに送ります。',
+  'Queue paused because the session was stopped.': 'セッションを停止したため、キューを一時停止しました。［再開］を押すと、続きを送ります。',
   'Queue paused because Oyakata was closed.': 'Oyakata が終了したため、キューを一時停止しました。［再開］を押すと、続きを送ります。',
   'Edit queued message': 'キュー内のメッセージを編集',
   'Move queued message up': 'キュー内のメッセージを上へ',
