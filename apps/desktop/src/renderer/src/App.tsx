@@ -2295,7 +2295,10 @@ export function App() {
         onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
       {workLocationSession && <WorkLocationDialog session={workLocationSession} projects={projectsToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)}
         there={machinesToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)} sentTo={state.settings?.conversationMachines ?? []} onSent={(machine) => update((s) => noteConversationSent(s, machine))}
-        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd, goesOn) => {
+        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onMade={({ tree, emptySubmodules }) => {
+          noteEmptySubmodules(workLocationSession.id, emptySubmodules)
+          setUpWorktree(stateRef, update, workLocationSession.id, tree, workLocationSession.cwd)
+        }} onRestart={async (cwd, goesOn) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
         if (now && !now.archived) await terminals.continueInChat({ ...now, cwd, ...goesOn })
       }} />}
