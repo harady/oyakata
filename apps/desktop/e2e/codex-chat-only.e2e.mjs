@@ -1037,6 +1037,10 @@ try {
   check('and only that one carries it (Codex keeps it for the turns after)', await until(() => laterTurn() && !('approvalPolicy' in laterTurn().params)), JSON.stringify(laterTurn()?.params))
   await settled(page)
   await page.screenshot({ path: join(shotsDir, 'codex-chat-only.png') })
+  await page.reload()
+  check('what was cut short is where it was once the page is opened again', await until(async () =>
+    /slow[^]*Thinking for a long while[^]*after[^]*The first half of a long[^]*go another way[^]*Changed course\./.test(await page.locator('.chat-list').innerText())),
+    (await page.locator('.chat-list').innerText().catch(() => '')).slice(-600))
 
   const currentChat = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_codex')
   const menu = page.locator('.tab-menu')
