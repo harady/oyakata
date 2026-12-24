@@ -256,7 +256,9 @@ async function walk({ steps: given, seed, until }) {
   const twoSince = new Map()
   const titleOf = async (pane) => {
     const tab = pane.locator('[role="tab"][aria-selected="true"]').first()
-    const title = (await tab.count()) ? await tab.getAttribute('title') : await pane.locator('.tab-title').first().innerText().catch(() => '')
+    // An empty pane has neither: not waited for, as an element that is not there would be (30 seconds).
+    const named = pane.locator('.tab-title').first()
+    const title = (await tab.count()) ? await tab.getAttribute('title', { timeout: 1000 }).catch(() => '') : (await named.count()) ? await named.innerText({ timeout: 1000 }).catch(() => '') : ''
     return (title ?? '').split('\n')[0].trim()
   }
   const sessionTitled = (title) => world.sessions.find((s) => s.title === title)
