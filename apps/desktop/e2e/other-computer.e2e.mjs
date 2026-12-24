@@ -278,7 +278,7 @@ try {
   // ---- What the page tells this app of its sessions, to list them here ----
   let told = null
   check('the page tells its sessions, with only what a row shows', await until(async () => (told = JSON.parse(await inTab('window.oyakataList("")') || 'null'))?.sessions?.some((x) => x.id === 's_build' && x.title === 'Build' && x.status === 'needs-approval'), 20_000)
-    && told.live === true && told.sessions.length === 2 && told.sessions.every((x) => Object.keys(x).every((k) => ['id', 'title', 'projectName', 'vendor', 'status', 'unread', 'since'].includes(k))), JSON.stringify(told))
+    && told.live === true && told.sessions.length === 2 && told.sessions.every((x) => Object.keys(x).every((k) => ['id', 'title', 'projectName', 'vendor', 'status', 'unread', 'forAgent', 'since'].includes(k))), JSON.stringify(told))
   await inTab(`void (window.nextList = window.oyakataList(${JSON.stringify(told.rev)}).then((l) => JSON.parse(l).rev))`)
   check('asked with what it told, it waits for a change', (await inTab('Promise.race([window.nextList, new Promise((r) => setTimeout(() => r("waiting"), 1000))])')) === 'waiting')
   // Listed here under its name: what waits for the person first.

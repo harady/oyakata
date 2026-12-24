@@ -362,6 +362,18 @@ export function readInTime(file: string): string {
   }
 }
 
+/** As readInTime, without holding up the thread, and for as long as renameInTime waits. */
+export async function readWhenFree(file: string): Promise<string> {
+  for (let tries = 0; ; tries++) {
+    try {
+      return await readFile(file, 'utf8')
+    } catch (err) {
+      if (!isBusy(err) || tries >= TRIES) throw err
+      await new Promise((r) => setTimeout(r, 20 * 2 ** tries))
+    }
+  }
+}
+
 /** A name for a damaged file that does not replace one put aside before. */
 function asideName(file: string): string {
   const first = `${file}.unreadable`

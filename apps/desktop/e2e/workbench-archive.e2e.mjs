@@ -208,6 +208,36 @@ try {
       await app.close()
     }
   }
+  // What came back with its workbench is not among the closed tabs any more: the one closed before is.
+  {
+    const data = tempFolder()
+    writeFileSync(join(data, 'state.json'), JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [session('s_main', 'Main work'), session('s_side', 'Side work'), session('s_job', 'Job work')],
+      workbenches: [
+        { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_side', tabs: ['s_main', 's_side'] } },
+        { id: 'wb_job', name: 'Job', layout: { kind: 'pane', id: 'p_2', sessionId: 's_job', tabs: ['s_job', 'web:w_job'] } },
+      ],
+      browserPages: [{ id: 'w_job', url: 'http://127.0.0.1:9/job', title: 'Job page' }],
+      activeWorkbenchId: 'wb_main',
+    }))
+    const { app, page } = await launch(data, { OYAKATA_KEEP_SESSIONS: '0' })
+    questionsOf(page)
+    try {
+      const tabs = () => page.locator('.pane .tab-title').allInnerTexts()
+      await page.locator('.pane .tab', { hasText: 'Side work' }).getByRole('button', { name: /^Close tab/ }).click()
+      await until(async () => (await tabs()).join() === 'Main work')
+      await archive(page, 'Job')
+      await until(async () => (await row(page, 'Job').count()) === 0)
+      await page.locator('.archive-undo').getByRole('button', { name: 'Undo' }).click()
+      await until(async () => (await row(page, 'Job').count()) === 1)
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+T' : 'Control+Shift+T')
+      check('after Undo, the tab opened again is the one closed before, not a page that is open', await until(async () => (await tabs()).join() === 'Main work,Side work'), (await tabs()).join())
+    } finally {
+      await app.close()
+    }
+  }
   // Two years of jobs in the archive: opening it stays quick.
   {
     const data = tempFolder()

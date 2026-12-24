@@ -3,6 +3,7 @@
 
 import { useSyncExternalStore } from 'react'
 import { parsePlace } from '@oyakata/core'
+import { HOST_NOT_KNOWN, HOST_NOT_STARTED } from '../../shared/api'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 
@@ -19,5 +20,8 @@ export function setHostSlow(now: boolean): void {
 
 /** Whether a session in this folder waits so. One on another machine runs on the host there. */
 export const useHostSlow = (cwd: string): boolean => useSyncExternalStore(subscribe, hostSlow) && !parsePlace(cwd)?.machine
+
+/** Whether a session did not start for want of the session host: starting it again does not help. */
+export const wantsHost = (error: string | undefined): error is string => error === HOST_NOT_STARTED || error === HOST_NOT_KNOWN
 
 export const hostSlowWords = (): string => t('Oyakata is taking longer than usual to get ready. Please wait.')
