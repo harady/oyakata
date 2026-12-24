@@ -48,8 +48,8 @@
 /* Short of room, the worktree's name gives way first (the branch often says the same), then the branch; a folder's name keeps 45% of the row, and takes more while there is room. */
 .pane-location > .loc-folder { flex: 1 0 45%; max-width: max-content; }
 .pane-location > .loc-kind { flex-shrink: 0; }
-/* Not shrunk by even a part of a pixel, which would cost it two letters for the ellipsis: only a long one is cut, at a third of the row. */
-.pane-location > .loc-machine { flex-shrink: 0; max-width: 33%; }
+/* Not shrunk by even a part of a pixel, which would cost it two letters for the ellipsis: only a long one is cut, at 40% of the row. */
+.pane-location > .loc-machine { flex-shrink: 0; max-width: 40%; }
 .pane-location > .loc-tree { flex-shrink: 6; min-width: calc(4ch + 8px); }
 /* A branch with no room for even a few letters is its mark alone: the name wraps below, out of sight. */
 .pane-location > .loc-branch { display: flex; flex-wrap: wrap; column-gap: 4px; align-items: center; height: calc(1lh + 2px); min-width: 19px; }
