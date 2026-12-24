@@ -454,11 +454,11 @@ export function createSessionRuntime() {
     if (unreached) return unreached
     const stoppedMeanwhile = () => (stops.get(req.sessionId) ?? 0) !== stopped
     try {
+      const env = await machineEnv(far.machine)
+      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       // One its host there runs for it still is not taken up halfway, as here (see adoptSession).
       const left = adoptOnMachine(far.machine, req.sessionId, 'hooks')
       if (left) await endLeft(left)
-      const env = await machineEnv(far.machine)
-      if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const gone = await worktreeGoneThere(req, far.machine)
       if (gone) return gone
       // Started without a shell: on Windows, what npm's `.cmd` starts is found there.

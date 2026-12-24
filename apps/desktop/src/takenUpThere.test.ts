@@ -70,11 +70,13 @@ async function start(vendor: VendorId, chat: boolean, word: string) {
   return { answer, did: there.did }
 }
 
-// Codex's terminal asks by itself: this one is of an agent whose folder the app asks about.
+// Codex's terminal asks by itself: this one is of an agent whose folder the app asks about. A chat over ACP
+// is not taken up halfway: what runs there is ended, and it starts again.
 const CASES: [VendorId, boolean, string[]][] = [
   ['claude', true, ['taken up']],
   ['codex', true, ['taken up']],
   ['goose', false, ['taken up']],
+  ['grok', true, ['taken up', 'ended', 'started']],
 ]
 for (const [vendor, chat, did] of CASES) {
   const what = `${vendor}, ${chat ? 'a chat' : 'a terminal'}`
