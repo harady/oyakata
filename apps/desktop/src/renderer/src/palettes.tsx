@@ -35,6 +35,7 @@ import {
   type ShortcutGroup,
   type ShortcutId,
   type ShortcutKeyChoices,
+  withFarConversations,
 } from '@oyakata/core'
 import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../shared/api'
 import { AgentMark, STATUS_ICON } from './agentMark'
@@ -514,7 +515,7 @@ export function JumpPalette(props: {
       live = false
     }
   }, [searchWorktrees, conversations])
-  const past = searchWorktrees ? (conversations ?? []).filter((c) => {
+  const past = searchWorktrees ? withFarConversations(conversations ?? [], props.state.farConversations).filter((c) => {
     const cwd = projectKey(c.cwd, platform)
     return matchesProject(projectByCwd.get(cwd) ?? cwd) && !props.inApp.has(conversationKey(c.vendor, c.id)) && pastConversationMatches(c, query)
   }).slice(0, PAST_IN_PALETTE) : []

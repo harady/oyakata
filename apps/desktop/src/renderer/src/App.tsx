@@ -204,7 +204,7 @@ import {
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
-import { formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { handingOff, look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
@@ -1814,6 +1814,8 @@ export function App() {
     workbenchFolders: shownProjects,
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
+    far: state.farConversations,
+    onForgetFar: (c: PastConversation) => update((s) => forgetFarConversation(s, c.file)),
     onResume: (c: PastConversation, view?: 'terminal') => void resumeConversation(c, view),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }

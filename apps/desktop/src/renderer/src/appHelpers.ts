@@ -20,6 +20,8 @@ import {
   type Session,
   type SessionWorktree,
   type Workbench,
+  isHere,
+  leavesFarConversation,
 } from '@oyakata/core'
 import { forgetFileEdits, hasFileEdits, needsFileChoice, pendingFileSaves } from './editorDocument'
 import { t } from './i18n'
@@ -107,7 +109,8 @@ function conversationNote(session: Session, folderGoes: boolean): string | null 
   const has = conversationOf(session)
   if (!has) return null
   // The History tab resumes one it lists while its folder is there.
-  const resumable = !folderGoes && isHistoryVendor(session.vendor)
+  // On another machine it knows only those whose ID it has (see farConversations.ts).
+  const resumable = !folderGoes && isHistoryVendor(session.vendor) && (isHere(session.cwd) || leavesFarConversation(session))
   if (has === 'maybe') return resumable ? t('Any conversation record is kept: you can resume it from the History tab.') : t('Any conversation record is kept.')
   return resumable ? t('Its conversation is kept: you can resume it from the History tab.') : t('Its conversation is kept.')
 }

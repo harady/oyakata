@@ -8,7 +8,7 @@ import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
 import { AllChanges, ChangesView } from './changes'
 import { FileTree } from './fileTree'
 import { HistoryView } from './history'
-import type { FileLinkPosition, PastConversation, VendorId } from '@oyakata/core'
+import type { FarConversation, FileLinkPosition, PastConversation, VendorId } from '@oyakata/core'
 import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
@@ -117,6 +117,7 @@ export function RightSidebar(props: {
   /** For the History tab (see HistoryView). */
   history: {
     workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>
+    far?: readonly FarConversation[]; onForgetFar: (c: PastConversation) => void
     onResume: (c: PastConversation, view?: 'terminal') => void; commandFor: (vendor: VendorId) => string
   }
   /** Notes on the folder's changes, for an agent (the Changes tab). */
