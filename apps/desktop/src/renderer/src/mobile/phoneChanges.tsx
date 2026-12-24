@@ -104,7 +104,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
         setPushing(false)
         setCommitSaid('')
         void look()
-      } else if (file) setFile(null)
+      } else if (acting) setActing(null)
+      else if (file) setFile(null)
       else setOpen(false)
     }
     window.addEventListener('popstate', back)

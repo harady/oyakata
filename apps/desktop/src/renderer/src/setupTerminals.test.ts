@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { doneSetups, noteSetup, settleSetup, setupOf } from './setupTerminals.ts'
+import { pane, type AppState } from '@oyakata/core'
+import { doneSetups, noteSetup, sessionsInSight, settleSetup, setupOf } from './setupTerminals.ts'
 
 const page = { id: 'p', vendor: 'codex' as const, cwd: '/w/web' }
 
@@ -22,6 +23,13 @@ test('an agent ready on another machine, or for another account, says nothing of
   // Another folder there, or none chosen here, is the same machine.
   assert.deepEqual(doneSetups({ ...page, id: 'q', cwd: 'ssh://dev-box/work/site' }, 'ready'), ['there'])
   assert.deepEqual(doneSetups({ ...page, id: 'q', cwd: '', account: work }, 'ready'), ['for-work'])
+})
+
+test('a terminal in a window of its own is in sight', () => {
+  const workbenches = [{ id: 'here', name: 'Here', layout: pane('page') }, { id: 'its-window', name: 'Install', layout: pane('install') }, { id: 'behind', name: 'Behind', layout: pane('other') }] as AppState['workbenches']
+  const state = { workbenches, activeWorkbenchId: 'here' }
+  assert.deepEqual([...sessionsInSight(state, new Set(['its-window']))], ['page', 'install'])
+  assert.deepEqual([...sessionsInSight(state, new Set())], ['page'])
 })
 
 test('one archived already is not named again, and still has its line', () => {
