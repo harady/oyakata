@@ -318,7 +318,8 @@ async function walk({ steps: given, seed, until }) {
    * Whether a chat's chips say what it runs with: until its agent has said, they say they are
    * checking. A chat not started shows what was chosen, with no "…", so its agent must run too.
    */
-  const settled = (chip) => !chip.endsWith('…')
+  // Until it has named its model, one with none chosen shows "Default model".
+  const settled = (chip) => !chip.endsWith('…') && !chip.startsWith('Default model')
   const agentsRunning = () => new Set(running().filter(Boolean).map((agent) => agent.session))
   /** Quits and opens again, then says what did not come back as it was, and how many chats it compared. */
   const restartAndCompare = async () => {
