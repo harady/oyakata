@@ -104,11 +104,14 @@ try {
   app = null
   check('both run on without the app', alive(host) && alive(starts()[0]))
 
-  held = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${note}','Open','Read','None');[Console]::Out.WriteLine('held');Start-Sleep -Milliseconds ${HELD_MS};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  held = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${note}','Open','Read','None');[Console]::Out.WriteLine('held');Start-Sleep -Milliseconds ${HELD_MS};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  let said = ''
+  for (const out of [held.stdout, held.stderr]) out.on('data', (d) => (said += d))
   let free = false
   held.once('exit', () => (free = true))
-  await new Promise((done) => held.stdout.once('data', done))
-  check('no one can read the note', !read(note))
+  await until(() => free || said.includes('held'))
+  await sleep(300)
+  check('no one can read the note', !read(note), said)
   app = await launch()
   check('the window is there while the note is held', await until(async () => (await app.page.locator('.sidebar .session', { hasText: 'Agent' }).count()) === 1) && !free)
   await until(() => free)
