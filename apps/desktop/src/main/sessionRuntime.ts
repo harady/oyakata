@@ -28,7 +28,7 @@ import { sessionEndedForKeepAwake } from './keepAwake'
 import { botTurnEvent } from './botWakes'
 import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
-import { limitEvent, limitSeen } from './sessionLimits'
+import { endWithLimit, limitEvent } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
@@ -895,7 +895,8 @@ export function createSessionRuntime() {
         if (status.status === 'exited' && reconnecting(req.sessionId)) return send('agent:status', req.sessionId, 'exited', status.source, false)
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
         // A chat's stream says which limit it is at before its turn ends, whatever its hook says.
-        if (status.end === 'failed' && limitSeen(req.sessionId)) status = { ...status, end: 'limit' }
+        const end = endWithLimit(req.sessionId, status.end)
+        if (end !== status.end) status = { ...status, end }
         statuses.set(req.sessionId, status)
         // The host reports idle before forwarding the stream result. Its flag covers both
         // failure and interruption: wait for the result to distinguish them.
