@@ -14,7 +14,9 @@ import type { ArchiveRunning } from './archiveRun'
 import type { Bases, MarkedTree, PullRequestThere, worktreeCalls } from './farCalls/worktrees'
 import { askMachine, type FarAnswer } from './farFolder'
 import { renameSyncInTime, writeWholeSync } from './fileInPlace'
-import type { MoveSource } from './moveSource'
+import { fetchPacked } from './moveBack'
+import type { PackAsked, Packed, SendsAsked, SendsOut } from './moveOut'
+import type { MoveSource, SourceLook } from './moveSource'
 import type { MoveIn, MoveTarget } from './moveTarget'
 import type { CleanupKeptReason, WorktreeOptions } from './worktrees'
 
@@ -136,6 +138,28 @@ export async function moveInFar(folder: string, given: MoveIn): Promise<CreateWo
   return noteMade(folder, await askMachine<MadeThere>(folder, 'worktrees:move-in', (path) => [path, given]))
 }
 
+/** What a conversation there would come back with (see moveOut.ts); null when it could not be looked at. */
+export const farMoveSource = (folder: string, conversation: string, carried?: string): Promise<{ look: SourceLook; recordBytes: number | null; entered: boolean } | null> => ask(folder, 'worktrees:move-source', conversation, carried)
+
+/** Which commits of it would come (see sendsOut in moveOut.ts); null when that could not be told. */
+export const farMoveSends = (folder: string, asked: SendsAsked): Promise<SendsOut | null> => ask<SendsOut>(folder, 'worktrees:move-sends', asked)
+
+/** Has it got ready there and fetches it into `into`, an empty folder of the app's; throws when it did not all come. */
+export async function fetchFromFar(folder: string, asked: PackAsked, into: string): Promise<{ record: string; bundle: string | null; changes: string | null }> {
+  const said = async <T>(call: `worktrees:move-${string}`, ...more: unknown[]): Promise<T> => {
+    const answer = await askMachine<T>(folder, call, (path) => [path, ...more])
+    if (answer.ok) return answer.value
+    throw new Error(answer.why === 'apart' ? APART : answer.message)
+  }
+  const packed = await said<Packed>('worktrees:move-pack', asked)
+  try {
+    return { ...(await fetchPacked(packed, into, (name, at) => said<string>('worktrees:move-read', asked.id, name, at))), changes: packed.changes }
+  } finally {
+    // Not told of it, it goes with the worker there.
+    await said('worktrees:move-done', asked.id).catch(() => {})
+  }
+}
+
 /** Takes back the files sent there for a move that failed; false when that machine could not be asked. */
 export const forgetSentTo = async (folder: string, paths: string[]): Promise<boolean> => (await askMachine(folder, 'worktrees:move-forget', (path) => [path, paths])).ok
 
@@ -201,10 +225,10 @@ export function runFarArchive(tree: MarkedTree, command: string, timeoutMs: numb
   return { ended, stop: () => void askMachine(tree.root, 'worktrees:archive-stop', () => [there(tree)]) }
 }
 
-/** What deleting one the app made would lose. */
-export async function farWorktreeState(tree: MarkedTree): Promise<WorktreeState> {
+/** What deleting one the app made would lose. `used`, here and below: the folders of the other sessions. */
+export async function farWorktreeState(tree: MarkedTree, used: readonly string[]): Promise<WorktreeState> {
   const none: WorktreeState = { changes: [], ignored: [], unmerged: null }
-  const answer = await askMachine<WorktreeState>(tree.root, 'worktrees:state', () => [there(tree)])
+  const answer = await askMachine<WorktreeState>(tree.root, 'worktrees:state', () => [there(tree), onTheMachineOf(tree, used)])
   if (answer.ok) return answer.value
   return answer.why === 'apart' ? { ...none, kept: 'apart' } : { ...none, unread: true }
 }
@@ -219,7 +243,7 @@ const onTheMachineOf = (tree: MarkedTree, places: readonly string[]): string[] =
 
 /**
  * Whether an archived session's worktree there can go, as one here is checked (see
- * checkArchivedWorktree); null when it is gone already. `used`: the folders of the other sessions.
+ * checkArchivedWorktree); null when it is gone already.
  */
 export async function checkFarArchived(tree: MarkedTree, used: readonly string[]): Promise<{ head: string } | { reason: CleanupKeptReason } | null | 'apart'> {
   const answer = await askMachine<{ head: string } | { reason: CleanupKeptReason } | null>(tree.root, 'worktrees:archived', () => [there(tree), onTheMachineOf(tree, used)])
@@ -235,8 +259,8 @@ export async function cleanFarArchived(tree: MarkedTree, used: readonly string[]
   return answer.value
 }
 
-export async function removeFarWorktree(tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }): Promise<RemoveWorktreeResult> {
-  const answer = await askMachine<RemoveWorktreeResult>(tree.root, 'worktrees:remove', () => [there(tree), options])
+export async function removeFarWorktree(tree: MarkedTree, options: { discardChanges: boolean; dropBranch: boolean }, used: readonly string[]): Promise<RemoveWorktreeResult> {
+  const answer = await askMachine<RemoveWorktreeResult>(tree.root, 'worktrees:remove', () => [there(tree), options, onTheMachineOf(tree, used)])
   if (!answer.ok) return { ok: false, reason: 'error', error: answer.why === 'apart' ? CUT_OFF : answer.message }
   if (answer.value.ok) setMade(made.filter((m) => m !== tree))
   return answer.value

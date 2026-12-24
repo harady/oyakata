@@ -318,9 +318,10 @@ function BackgroundButton(props: { toolId: string }) {
   }, [])
   if (!sessionId || !shown) return null
   // In a slot of no height: the row is as high with it as without it, whatever the font.
-  if (state === 'failed') return <span className="tool-background-slot"><span className="tool-background failed" role="alert">{t('Could not move it to the background.')}</span></span>
   return (
     <span className="tool-background-slot">
+    {/* Said before the button, which stays to be pressed again. */}
+    {state === 'failed' && <span className="tool-background-failed" role="alert">{t('Could not move it to the background.')}</span>}
     <button
       type="button"
       className="mini tool-background"

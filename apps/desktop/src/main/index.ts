@@ -6,6 +6,7 @@ import { APP_HOST, APP_SCHEME } from './ipcSender'
 import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
 import { lookForPageStorage } from './pageStorage'
+import { startCarriedFiles, sweepCarriedFiles } from './carriedFiles'
 import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
@@ -41,7 +42,7 @@ import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, startAttention } from './attention'
+import { delegated, noteStatus, notifyMissedTasks, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { inventoryCommand } from './cliInventory'
 import { pullRequestListCommand } from './cliPullRequest'
@@ -317,6 +318,7 @@ app.whenReady().then(async () => {
   // A shell slow to start does not hold the window long; what starts after it is read uses its PATH.
   await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
+  startCarriedFiles(join(app.getPath('userData'), 'carried'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
   startFarRepositories(join(app.getPath('userData'), 'repositories-agreed.json'))
@@ -576,6 +578,8 @@ app.whenReady().then(async () => {
       sweepSecrets((name) => known.has(name))
     }
     sweepSecretFiles()
+    const named = stateNamingSessions()
+    if (named) void sweepCarriedFiles(named.sessions)
     setInterval(sweepSecretFiles, 60 * 60_000).unref()
     // No session host to run the hooks' endpoint: the app runs its own.
     if (hostHookKeys()) return
@@ -681,7 +685,7 @@ app.whenReady().then(async () => {
   startScheduledTasks(app.getPath('userData'), startScheduledRun, (sessionId) => workingNow.has(sessionId), () => {
     send('scheduled:changed')
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
-  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId))
+  (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId), notifyMissedTasks)
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {

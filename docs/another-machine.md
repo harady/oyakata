@@ -37,10 +37,10 @@ If the agent is not installed or not signed in there, the page says so and offer
 
 What a session there needs, such as the address of a proxy or the folder of an SDK, is set on that machine:
 
-- **On Linux and in WSL**, in the file your login shell reads, as `export NAME=value`: `~/.profile` for bash (`~/.bash_profile` when there is one), `~/.zprofile` for zsh.
+- **On Linux and in WSL**, in the file your login shell reads, as `export NAME=value`: `~/.profile` for bash (`~/.bash_profile` when there is one), `~/.zprofile` for zsh. bash reads `~/.bashrc` for this only where that file runs it, as Ubuntu's does.
 - **On Windows**, for your user, with Windows' own **Edit environment variables for your account**.
 
-A terminal on Linux or in WSL reads that file each time, so the next session has a change. For chats, and for every session on a Windows machine, Oyakata reads the variables once, when it first connects: quit Oyakata and open it again after a change. A chat that ran on meanwhile has the change once you restart it.
+A terminal on Linux or in WSL reads that file each time, so the next session has a change. For chats, and for every session on a Windows machine, Oyakata reads the variables once, when it first connects: quit Oyakata and open it again after a change. A chat that kept running there while Oyakata was closed has the change once you restart that chat.
 
 ## Work in a worktree there
 
@@ -50,7 +50,7 @@ What you trust counts for that machine. When another one answers to the same nam
 
 The setup command of the project, from the settings or the repository's `oyakata.yaml`, runs in the new worktree in your own shell on that machine, and the archive command runs there before the worktree is deleted. One that the repository carries is shown and asked about first, as here.
 
-Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where.
+Removing the session deletes the worktree made for it, with the same questions as here about what would be lost. When Oyakata cannot connect to that machine, you can remove the session alone; the worktree stays there, and Oyakata says where. It also stays when another session there works in it, by any path to it, or when that cannot be told.
 
 When the worktree of a session is no longer there, its pane says so instead of starting elsewhere. **Recreate it** makes the worktree again on that machine, on its branch.
 
@@ -84,7 +84,26 @@ It is not moved, and Oyakata says why, when:
 - the record or the changes are larger than 100 MB;
 - Claude Code is not installed or not signed in there.
 
-After the move, the chat cannot be taken back to before a message sent here together with its files, and the records of its subagents are not there. A chat cannot be moved back to this computer yet. The original conversation is still in the history here.
+After the move, the chat cannot be taken back to before a message sent here together with its files, and the records of its subagents are not there. The original conversation is still in the history here.
+
+### Move it back to this computer
+
+A chat you moved there can come back, with what was done there. One you began there stays there.
+
+1. Right-click the chat's tab and choose **Change working location…**. The project it left is chosen already; you can choose another folder of the same repository.
+2. Read what is fetched and what is not, and choose **Fetch and move**.
+
+It always comes back to a new worktree. The folder it once left is not touched, even when nothing changed in it since, and the one on the other machine stays as it is too: Oyakata says where both are once the chat is back. When a folder here has the chat's branch checked out, or that branch has commits of its own here, the new worktree gets one with a number after it, such as `fix-login-2`.
+
+The commits that are not here yet come along, and so do the uncommitted changes, still uncommitted. Files Git ignores there do not. The same limits hold as on the way there, with the merge, the submodule and the Git LFS file looked for there. A move that fails takes back what it made here, and the chat goes on there.
+
+When you no longer need the folders it was in, tidy them up yourself, after a look at whether something was changed there since:
+
+- The worktree on the other machine: run `git worktree remove <folder>` in the repository there. Git refuses while it has uncommitted changes; `--force` deletes them with it.
+- The folder here, when it is a worktree: the same, in the repository here. When it is the project's own folder, keep it, and discard the old changes in the **Changes** panel.
+- A branch left over: `git branch -d <branch>` deletes it only when nothing in it would be lost.
+
+The conversation is shown whole, from before it first left. For this Oyakata keeps the record it came back with, at most 100 MB, in its own data on this computer. It is removed when Oyakata next starts after you removed the session.
 
 ## See the files there
 

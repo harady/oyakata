@@ -7,13 +7,13 @@
 // No key or sign-in goes along: Claude Code there uses its own.
 
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { machineKey, parsePlace, placeText, worktreeOptions, type AgentReadiness, type Machine, type Session } from '@oyakata/core'
+import { machineKey, parsePlace, placeText, worktreeOptions, type AgentReadiness, type Machine, type MovedFrom, type Session } from '@oyakata/core'
 import { FAR_FILE_MAX_BYTES, type MoveProblem, type WorkLocationPlan, type WorkLocationResult } from '../shared/api'
 import { savedSettings } from './appState'
-import { conversationFile } from './chatRead'
+import { conversationFile, openConversation } from './chatRead'
 import { farAgents, putFarFile } from './farSession'
 import { farMoveTarget, forgetSentTo, moveInFar } from './farWorktrees'
 import { filesCleared, machineEnv, machineParts, reachForFolder } from './machineReady'
@@ -46,6 +46,30 @@ async function claudeThere(machine: Machine): Promise<AgentReadiness | undefined
   return claude
 }
 
+/** How long a conversation is with what is in the file it came back here in (see Session.carried), before its own record starts. */
+function wholeBytes(record: string): number {
+  const parts = openConversation('claude', record)
+  try {
+    return parts.size
+  } finally {
+    parts.close()
+  }
+}
+
+/** The file to send: the record itself, or one written in `folder` when what comes before it is in another. */
+async function wholeRecord(record: string, folder: string): Promise<string> {
+  const parts = openConversation('claude', record)
+  try {
+    if (parts.size === (await stat(record)).size) return record
+    if (parts.size > FAR_FILE_MAX_BYTES) throw new Error('What is to be sent is larger than 100 MB.')
+    const whole = join(folder, 'conversation.jsonl')
+    await writeFile(whole, parts.read(0, parts.size), { mode: 0o600 })
+    return whole
+  } finally {
+    parts.close()
+  }
+}
+
 /** How the session would go to the repository at `target`, a place on another machine. Null when that cannot be told. */
 export async function planThere(session: Moving, target: string): Promise<PlanThere | null> {
   const machine = parsePlace(target)?.machine
@@ -61,7 +85,7 @@ export async function planThere(session: Moving, target: string): Promise<PlanTh
     const [found, agent, recordBytes] = await Promise.all([
       farMoveTarget(target, { first: source.first, recent: source.recent, branch: source.branch }),
       claudeThere(machine),
-      stat(record).then((info) => info.size),
+      wholeBytes(record),
     ])
     if (!found) return blockedBy('no-repository-there')
     const root = placeText(machine, found.root)
@@ -107,6 +131,7 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
   try {
     folder = await mkdtemp(join(tmpdir(), 'oyakata-move-'))
     const packed = await packSource(source, known, id, folder)
+    const whole = await wholeRecord(record, folder)
     const send = async (path: string, name: string): Promise<string> => {
       const bytes = (await stat(path)).size
       if (bytes > FAR_FILE_MAX_BYTES) throw new Error('What is to be sent is larger than 100 MB.')
@@ -116,7 +141,7 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
     }
     // One begun before this session was on its way would take its files away.
     await filesCleared(machine)
-    const sending = [send(record, 'conversation.jsonl'), packed.file ? send(packed.file, 'move.bundle') : null] as const
+    const sending = [send(whole, 'conversation.jsonl'), packed.file ? send(packed.file, 'move.bundle') : null] as const
     // Both to their end: one that comes there after the other failed is taken back too.
     await Promise.allSettled(sending)
     const [carried, bundle] = await Promise.all(sending)
@@ -128,6 +153,13 @@ export async function moveThere(session: Moving, plan: PlanThere, there: There, 
       {
         cwd: made.cwd,
         carried,
+        movedFrom: {
+          cwd: session.cwd,
+          commit: source.commit,
+          ...(source.branch ? { branch: source.branch } : {}),
+          ...(packed.tree ? { tree: packed.tree } : {}),
+          ...(session.worktree ? { worktree: session.worktree } : {}),
+        } satisfies MovedFrom,
         // It goes on in a copy with a number of its own; the conversation here keeps its own.
         vendorSessionId: id,
         earlierVendorSessionIds: [...(session.earlierVendorSessionIds ?? []).filter((v) => v !== session.vendorSessionId), session.vendorSessionId].slice(-20),

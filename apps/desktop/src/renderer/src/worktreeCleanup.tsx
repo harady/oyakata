@@ -3,7 +3,7 @@ import { ARCHIVED_WORKTREE_DAYS, CLEANUP_DAY_CHOICES, parsePlace, type Machine }
 import type { ArchivedWorktreeCandidate, ArchivedWorktreesApart, KeptArchivedWorktree, MachineConnected, WorktreeCleanupRecord } from '../../shared/api'
 import { askArchiveCommand, runArchiveCommand } from './archiveCommandDialog'
 import { machineProblemText } from './farFolder'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 
 const KEPT_REASON = {
   changes: 'Has changes not committed',
@@ -160,7 +160,7 @@ export function WorktreeCleanup({ onClose }: { onClose: () => void }) {
               <li key={`${item.at}-${index}`}>
                 <span>
                   <strong>{item.title || item.branch}</strong>
-                  <small>{new Date(item.at).toLocaleString()} · {t(item.removed ? 'Removed' : 'Kept')} · {item.branch}{item.branchDeleted ? ` · ${t('Branch deleted')}` : ''}</small>
+                  <small>{new Date(item.at).toLocaleString(dateLocale())} · {t(item.removed ? 'Removed' : 'Kept')} · {item.branch}{item.branchDeleted ? ` · ${t('Branch deleted')}` : ''}</small>
                 </span>
               </li>
             ))}
