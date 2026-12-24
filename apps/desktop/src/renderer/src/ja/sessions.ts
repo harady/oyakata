@@ -101,6 +101,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Working in background': '裏で作業中',
   'In background': '裏で作業中',
   'Limit reached': '上限で停止',
+  'Limit reached. It resets at {time}.': '上限で停止。{time} にリセットされます。',
   Exited: '終了',
   'Not running': '実行していません',
   Today: '今日',

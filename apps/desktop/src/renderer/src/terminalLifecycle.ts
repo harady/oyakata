@@ -114,8 +114,8 @@ function wireIpc(): void {
   })
   // Each session's status, as where its process runs keeps it: from its agent's hooks, its
   // output and the keys sent to it (see shared/statusTracker.ts). Nothing here decides it.
-  window.oyakata.onAgentStatus((id, status, source, awaitResult, end) => {
-    noteTurnEnd(id, end)
+  window.oyakata.onAgentStatus((id, status, source, awaitResult, end, resetsAt) => {
+    noteTurnEnd(id, end, resetsAt)
     if (awaitResult) noteQueueState(id, 'pending')
     const e = entries.get(id)
     if (!e) return setStatusElsewhere(id, status)
@@ -178,8 +178,8 @@ function wireIpc(): void {
   window.oyakata.onAgentInfo((id, info) => entries.has(id) && !entries.get(id)?.agentEnded && mergeInfo(id, info))
   window.oyakata.onOwnedTerminals((ids) => setOwnedTerminals(ids))
   void window.oyakata.agentStatuses().then((list) => {
-    for (const [id, status, end] of list) {
-      noteTurnEnd(id, end)
+    for (const [id, status, end, resetsAt] of list) {
+      noteTurnEnd(id, end, resetsAt)
       setStatusElsewhere(id, status)
     }
   })

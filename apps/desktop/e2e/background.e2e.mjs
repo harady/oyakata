@@ -69,7 +69,7 @@ setInterval(async () => {
   const ends = {
     subagent: ['Stop', { background_tasks: [{ id: 'a1', type: 'subagent', status: 'running', description: 'Read the docs' }] }],
     monitor: ['Stop', { background_tasks: [{ id: 'm1', type: 'monitor', status: 'running', description: 'CI' }] }],
-    limit: ['StopFailure', { error: 'rate_limit', last_assistant_message: "You've hit your session limit · resets 3pm" }],
+    limit: ['StopFailure', { error: 'rate_limit', last_assistant_message: "You've hit your session limit · resets " + (new Date().getHours() % 12 || 12) + ':' + String(new Date().getMinutes()).padStart(2, '0') + (new Date().getHours() < 12 ? 'am' : 'pm') }],
     busy: ['StopFailure', { error: 'rate_limit', last_assistant_message: 'API Error: Rate limit reached' }],
     fine: ['Stop', { background_tasks: [] }],
   }
@@ -191,14 +191,20 @@ try {
     check(`${what}: it is told, "${title}"`, await until(async () => (await told()).length > before && (await told()).at(-1).endsWith(title)), JSON.stringify(await told()))
     await shot(`background-2-${what}`)
   }
+  const workbench = () => page.locator('.sidebar .workbench .wb-badge').first().innerText()
   await ended('monitor', 'In background', 'finished')
+  check('its workbench counts it as done', (await workbench()) === '✓ 1', await workbench())
   check('the tab says so too', (await tab()) === 'Working in background', await tab())
   check('and the computer may sleep: nothing is at work', (await awake()).active === false, JSON.stringify(await awake()))
   await ended('limit', 'Limit reached', 'reached its limit')
-  check('the tab says so too', (await tab()) === 'Limit reached', await tab())
+  check('the tab says so too', /^Limit reached\. It resets at \w+ \d+:\d\d [AP]M\.$/.test(await tab()), await tab())
+  check('with when it resets, on the row too', (await page.locator('.sidebar .session', { hasText: 'Agent' }).locator('.status').getAttribute('title')) === (await tab()))
+  check('and its workbench does not count it as done', (await workbench()) === '! 1', await workbench())
   // Refused for a moment is not the plan's limit.
   await ended('busy', 'Failed', 'failed')
+  check('nor one that failed', (await workbench()) === '! 1', await workbench())
   await ended('fine', 'Done', 'finished')
+  check('one that went through is done there again', (await workbench()) === '✓ 1', await workbench())
 } finally {
   await app.close().catch(() => {})
 }

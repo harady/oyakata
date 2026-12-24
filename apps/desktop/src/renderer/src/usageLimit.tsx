@@ -195,6 +195,10 @@ export function chooseLimitWait(sessionId: string, on: boolean): boolean {
 }
 
 /** Whether another agent is being given its work now, or which session has it. */
+/** When the limit a chat is at resets (ms), as its agent says it there. */
+export const useChatLimitReset = (sessionId: string | undefined): number | undefined =>
+  useSyncExternalStore(subscribe, () => (sessionId ? all.get(sessionId)?.resetsAt : undefined))
+
 export const handedOff = (sessionId: string): string | null => (handing.has(sessionId) ? 'now' : (all.get(sessionId)?.handedTo?.id ?? null))
 
 /** Resuming the queue by hand replaces a continuation scheduled for this limit. */

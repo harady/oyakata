@@ -110,6 +110,8 @@ export interface AgentHookEvent {
   error?: string
   /** With `StopFailure`: what stopped it is surely the plan's usage limit, not a passing one. */
   usageLimit?: true
+  /** With `usageLimit`: when it resets (ms), when that is known. */
+  limitResetsAt?: number
   /** Claude Code's `Stop` lists the work that goes on in the background; missing when it does not say. */
   background?: BackgroundTask[]
   /** Claude Code's hooks name the permission mode the session is in (`default`, `acceptEdits`, `plan`…). */
@@ -226,19 +228,37 @@ export function needsAttention(status: SessionStatus): boolean {
 export interface AttentionSummary {
   needsApproval: number
   waiting: number
+  /** Of those waiting, the worst that a last turn ended with; none when all are simply done. */
+  worst?: 'failed' | 'limit'
+}
+
+/** The two together. */
+export function addAttention(a: AttentionSummary, b: AttentionSummary): AttentionSummary {
+  const worst = a.worst === 'failed' || b.worst === 'failed' ? 'failed' : (a.worst ?? b.worst)
+  return { needsApproval: a.needsApproval + b.needsApproval, waiting: a.waiting + b.waiting, ...(worst ? { worst } : {}) }
+}
+
+/** Counts the sessions that need the user. */
+export function attentionOf(
+  sessionIds: readonly string[],
+  statusOf: (sessionId: string) => SessionStatus,
+  endOf: (sessionId: string) => TurnEnd | undefined = () => undefined,
+): AttentionSummary {
+  return sessionIds.reduce<AttentionSummary>((sum, id) => {
+    const status = statusOf(id)
+    if (status === 'needs-approval') return addAttention(sum, { needsApproval: 1, waiting: 0 })
+    if (status !== 'waiting' && status !== 'quiet') return sum
+    const shown = shownStatus(status, endOf(id))
+    return addAttention(sum, { needsApproval: 0, waiting: 1, ...(shown === 'failed' || shown === 'limit' ? { worst: shown } : {}) })
+  }, { needsApproval: 0, waiting: 0 })
 }
 
 /** Counts the sessions shown in a workbench that need the user. */
 export function workbenchAttention(
   workbench: Workbench,
   statusOf: (sessionId: string) => SessionStatus,
+  endOf?: (sessionId: string) => TurnEnd | undefined,
 ): AttentionSummary {
-  const summary: AttentionSummary = { needsApproval: 0, waiting: 0 }
-  for (const id of sessionsInLayout(workbench.layout)) {
-    const s = statusOf(id)
-    if (s === 'needs-approval') summary.needsApproval++
-    else if (s === 'waiting' || s === 'quiet') summary.waiting++
-  }
-  return summary
+  return attentionOf(sessionsInLayout(workbench.layout), statusOf, endOf)
 }
 

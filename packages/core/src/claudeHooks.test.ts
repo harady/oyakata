@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { claudeSettingsArg, parseClaudeHookPayload, withUserClaudeSettings, commandWords } from './index.ts'
+import { claudeSettingsArg, limitResetIn, parseClaudeHookPayload, withUserClaudeSettings, commandWords } from './index.ts'
 
 test('the last --settings of a Claude Code command is the one found', () => {
   assert.equal(claudeSettingsArg(commandWords('claude --model opus')), undefined)
@@ -48,11 +48,25 @@ test('a user’s own --settings is kept under the app’s, whose hooks and choic
 test('only the plan\'s own limit counts as the usage limit: a passing rate limit does not', () => {
   const stopped = (error: string, last_assistant_message?: string) => parseClaudeHookPayload('StopFailure', { hook_event_name: 'StopFailure', error, last_assistant_message })
   for (const line of ["You've hit your session limit · resets 3pm (Asia/Tokyo)", 'You’ve hit your weekly limit · resets Nov 20 at 3pm', "You've hit your limit · resets 3pm", 'Claude AI usage limit reached|1790000000']) {
-    assert.deepEqual(stopped('rate_limit', line), { name: 'StopFailure', error: 'rate_limit', usageLimit: true }, line)
+    assert.deepEqual(stopped('rate_limit', line), { name: 'StopFailure', error: 'rate_limit', usageLimit: true, ...(limitResetIn(line, Date.now()) ? { limitResetsAt: limitResetIn(line, Date.now()) } : {}) }, line)
   }
   assert.deepEqual(stopped('rate_limit', 'API Error: Rate limit reached'), { name: 'StopFailure', error: 'rate_limit' })
   assert.deepEqual(stopped('rate_limit'), { name: 'StopFailure', error: 'rate_limit' })
   assert.deepEqual(stopped('server_error', "You've hit your session limit"), { name: 'StopFailure', error: 'server_error' })
+})
+
+test('when a limit resets is read from its line, only when that is sure', () => {
+  const now = new Date(2026, 11, 30, 14, 20).getTime()
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const at = (...date: [number, number, number, number, number]) => new Date(...date).getTime()
+  const hit = "You've hit your session limit · "
+  assert.equal(limitResetIn(`${hit}resets 3pm (${zone})`, now), at(2026, 11, 30, 15, 0))
+  assert.equal(limitResetIn(`${hit}resets 1:30am`, now), at(2026, 11, 31, 1, 30))
+  assert.equal(limitResetIn(`${hit}resets 12am`, now), at(2026, 11, 31, 0, 0))
+  assert.equal(limitResetIn(`${hit}resets Dec 31, 12pm`, now), at(2026, 11, 31, 12, 0))
+  assert.equal(limitResetIn(`${hit}resets Jan 2 at 9am`, now), at(2027, 0, 2, 9, 0))
+  assert.equal(limitResetIn(`Claude AI usage limit reached|${now / 1000 + 60}`, now), now + 60_000)
+  for (const line of [hit, `${hit}resets 3pm (Nowhere/Else)`, `${hit}resets Nov 20 at 3pm`, `Claude AI usage limit reached|${now / 1000 - 60}`]) assert.equal(limitResetIn(line, now), undefined, line)
 })
 
 test('the end of a turn lists what goes on in the background, and what only watches', () => {

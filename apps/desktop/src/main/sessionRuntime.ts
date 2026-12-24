@@ -874,7 +874,7 @@ export function createSessionRuntime() {
         // The host reports idle before forwarding the stream result. Its flag covers both
         // failure and interruption: wait for the result to distinguish them.
         const awaitResult = !!(req.stream && req.vendor === 'claude' && status.turnFailed)
-        send('agent:status', req.sessionId, status.status, status.source, awaitResult, status.end)
+        send('agent:status', req.sessionId, status.status, status.source, awaitResult, status.end, status.resetsAt)
         mobileChanged()
         // Only more is known of the turn that ended: it is not over once more.
         if (before === status.status && status.end) return

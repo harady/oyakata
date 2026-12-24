@@ -43,6 +43,18 @@ test('of an end told twice, the most that was said stays, in either order', () =
   }
 })
 
+test('when the limit resets is kept with that end, whichever hook says it, and goes with it', () => {
+  const { hook, tracker } = session()
+  hook('UserPromptSubmit')
+  hook('StopFailure', { usageLimit: true, limitResetsAt: 5 })
+  hook('StopFailure', { usageLimit: true })
+  assert.equal(tracker.current().resetsAt, 5)
+  hook('UserPromptSubmit')
+  assert.equal(tracker.current().resetsAt, undefined)
+  hook('StopFailure', { usageLimit: true })
+  assert.equal(tracker.current().resetsAt, undefined)
+})
+
 test('a turn the person stopped is only over', () => {
   const { hook, told } = session()
   hook('UserPromptSubmit')

@@ -25,6 +25,8 @@ export interface TrackedStatus {
   turnFailed?: true
   /** With `waiting`: what is to be said of the turn beside that it is over. Gone once the next one begins. */
   end?: TurnEnd
+  /** With the end `limit`: when it resets (ms), when that is known. */
+  resetsAt?: number
 }
 
 /**
@@ -40,6 +42,7 @@ type State = { status: SessionStatus; beforeSubagentAsked?: SessionStatus }
 export class StatusTracker {
   private state: State = { status: 'not-started' }
   private end: TurnEnd | undefined
+  private resetsAt: number | undefined
   private source: StatusSource
   private stopQuiet: (() => void) | null = null
   private backgroundTimer: ReturnType<typeof setInterval> | null = null
@@ -64,7 +67,7 @@ export class StatusTracker {
   }
 
   current(): TrackedStatus {
-    return { status: this.state.status, source: this.source, ...(this.end ? { end: this.end } : {}) }
+    return { status: this.state.status, source: this.source, ...(this.end ? { end: this.end } : {}), ...(this.end === 'limit' && this.resetsAt ? { resetsAt: this.resetsAt } : {}) }
   }
 
   /** What the agent reported. Once its hooks report, they replace the activity estimate. */
@@ -139,9 +142,11 @@ export class StatusTracker {
     const next = events.reduce<State>((state, event) => nextStatusState(state, event), this.state)
     const changed = next.status !== this.state.status
     const end = next.status === 'waiting' ? this.endAfter(events, changed) : undefined
-    const more = end !== this.end
+    const resetsAt = end === 'limit' ? (events.map((e) => (e.kind === 'hook' ? e.hook.limitResetsAt : undefined)).find(Boolean) ?? (changed ? undefined : this.resetsAt)) : undefined
+    const more = end !== this.end || resetsAt !== this.resetsAt
     this.state = next
     this.end = end
+    this.resetsAt = resetsAt
     this.lookAtBackground(next.status === 'background')
     if (changed) {
       const failed = events.some((e) => e.kind === 'user-interrupt' || (e.kind === 'hook' && !e.hook.agentId &&

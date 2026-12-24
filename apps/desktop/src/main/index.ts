@@ -499,7 +499,7 @@ app.whenReady().then(async () => {
     const before = statuses.get(id)?.status ?? 'not-started'
     statuses.set(id, status)
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
-    send('agent:status', id, status.status, status.source, false, status.end)
+    send('agent:status', id, status.status, status.source, false, status.end, status.resetsAt)
     // Only more is known of the turn that ended: it is not over once more.
     if (before === status.status && status.end) return mobileChanged()
     noteWorking(id, status.status)
@@ -527,7 +527,7 @@ app.whenReady().then(async () => {
       send('secret:cleared', id, sessionId)
       const now = statuses.get(sessionId)
       if (!now) return
-      send('agent:status', sessionId, now.status, now.source, false, now.end)
+      send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
       noteStatus(sessionId, 'needs-approval', now.status)
     },
   })
@@ -540,7 +540,7 @@ app.whenReady().then(async () => {
         send('agent:status', sessionId, 'needs-approval', 'hooks')
         noteStatus(sessionId, now?.status ?? 'working', 'needs-approval')
       } else if (now) {
-        send('agent:status', sessionId, now.status, now.source, false, now.end)
+        send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
       }
     },
@@ -564,7 +564,7 @@ app.whenReady().then(async () => {
         send('browser-access:cleared', id, sessionId)
         const now = statuses.get(sessionId)
         if (!now) return
-        send('agent:status', sessionId, now.status, now.source, false, now.end)
+        send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
       },
     },

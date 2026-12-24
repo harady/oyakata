@@ -91,13 +91,20 @@ export function drawnElsewhereHas(id: string): boolean {
 }
 
 /** What is to be said of each session's last turn beside that it is over, as the main process tells it. */
-const turnEnds = new Map<string, TurnEnd>()
+let turnEnds: ReadonlyMap<string, TurnEnd> = new Map()
 const endListeners = createListeners()
 
-export function noteTurnEnd(id: string, end: TurnEnd | undefined): void {
-  if (turnEnds.get(id) === end) return
-  if (end) turnEnds.set(id, end)
-  else turnEnds.delete(id)
+/** When the limits that ended them reset (ms), as far as the agents' hooks say. */
+const limitResets = new Map<string, number>()
+
+export function noteTurnEnd(id: string, end: TurnEnd | undefined, resetsAt?: number): void {
+  if (turnEnds.get(id) === end && limitResets.get(id) === resetsAt) return
+  if (resetsAt) limitResets.set(id, resetsAt)
+  else limitResets.delete(id)
+  const next = new Map(turnEnds)
+  if (end) next.set(id, end)
+  else next.delete(id)
+  turnEnds = next
   endListeners.tell()
 }
 
@@ -107,6 +114,11 @@ export const shownStatusOf = (id: string, status: SessionStatus): ShownStatus =>
 export function useShownStatus(id: string | undefined, status: SessionStatus): ShownStatus {
   return useSyncExternalStore(endListeners.subscribe, () => (id ? shownStatusOf(id, status) : status))
 }
+
+export const limitResetOf = (id: string): number | undefined => limitResets.get(id)
+
+/** Those of every session, for what counts several together. */
+export const useTurnEnds = (): ReadonlyMap<string, TurnEnd> => useSyncExternalStore(endListeners.subscribe, () => turnEnds)
 
 /** Tells every listener a session's status. */
 export function tellStatus(id: string, status: SessionStatus): void {

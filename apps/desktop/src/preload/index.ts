@@ -354,7 +354,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('stream:event', handler)
   },
   onAgentStatus: (listener) => {
-    const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd) => listener(sessionId, status, source, awaitResult, end)
+    const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => listener(sessionId, status, source, awaitResult, end, resetsAt)
     ipcRenderer.on('agent:status', handler)
     return () => ipcRenderer.removeListener('agent:status', handler)
   },

@@ -78,6 +78,7 @@ export interface HostTerminal {
   status?: SessionStatus
   source?: StatusSource
   end?: TurnEnd
+  resetsAt?: number
 }
 
 /** A program the host was asked to end and that runs still, as it tells a client that comes. */
@@ -172,7 +173,7 @@ export type FromHost =
    * A terminal's status, as the host keeps it (see statusTracker.ts), on each change and to a
    * client that takes the terminal up.
    */
-  | { t: 'status'; id: string; pid: number; status: SessionStatus; source: StatusSource; turnFailed?: true; end?: TurnEnd }
+  | { t: 'status'; id: string; pid: number; status: SessionStatus; source: StatusSource; turnFailed?: true; end?: TurnEnd; resetsAt?: number }
 
 /**
  * The host's endpoint for the agents' status hooks: its port, and the keys the sessions' tokens
