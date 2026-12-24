@@ -1383,7 +1383,7 @@ await page.evaluate(() => {
   await sideTyping.press('Enter')
   check('asked, the box is empty for the next question', (await until(async () => (await sideTyping.inputValue()) === '')) && (await quoteRow.count()) === 0)
   check('the agent gets the quote before the question', await until(async () => (await sidePanel.innerText()).includes('Side answer: What does this part mean? (lines quoted: 12)')), await sidePanel.innerText())
-  check('and what was asked stays over the answer', (await sidePanel.locator('.side-asked').innerText()).includes('What does this part mean?') && (await sidePanel.locator('.side-asked-quote').innerText()).includes('Line 1 of'), await sidePanel.innerText())
+  check('and what was asked stays over the answer', (await sidePanel.locator('.side-asked').last().innerText()).includes('What does this part mean?') && (await sidePanel.locator('.side-asked-quote').last().innerText()).includes('Line 1 of'), await sidePanel.innerText())
   await captureWindow(app, join(shotsDir, 'side-chat-answer.png'))
   // Another question goes to the same copy; each answer can be copied, or put in the message box.
   const sideBox = sidePanel.getByRole('textbox', { name: 'Ask a side question' })
