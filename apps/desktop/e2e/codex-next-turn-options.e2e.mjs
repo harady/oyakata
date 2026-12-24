@@ -8,7 +8,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -177,6 +177,31 @@ try {
   menu = await open()
   check('and the menu says a change is used from the next turn', (await menu.locator('.menu-note').allInnerTexts()).includes('Used from its next turn.'), JSON.stringify(await menu.locator('.menu-note').allInnerTexts()))
   await page.keyboard.press('Escape')
+  // In a pane 360 pixels wide the note gives way: the chips keep their names, and nothing leaves the pane.
+  const paneWidth = () => page.locator('.pane').first().evaluate((el) => el.getBoundingClientRect().width)
+  const narrowBy = Math.round(await paneWidth()) - 360
+  const resize = (by) => app.evaluate(({ BrowserWindow }, by) => {
+    const w = BrowserWindow.getAllWindows()[0]
+    const [width, height] = w.getContentSize()
+    w.setContentSize(width - by, height)
+  }, by)
+  await resize(narrowBy)
+  await until(async () => Math.abs((await paneWidth()) - 360) < 4)
+  await page.waitForTimeout(300)
+  const fit = () => page.evaluate(() => {
+    const pane = document.querySelector('.pane').getBoundingClientRect()
+    const box = (sel) => {
+      const el = document.querySelector('.pane ' + sel)
+      const r = el.getBoundingClientRect()
+      return { left: Math.round(r.left), right: Math.round(r.right), whole: el.scrollWidth <= el.clientWidth + 1 }
+    }
+    return { pane: [Math.round(pane.left), Math.round(pane.right)], model: box('.model-chip'), permission: box('.permission-chip'), note: box('.chip-note') }
+  })
+  const narrow = await fit()
+  check('in a pane 360 pixels wide, the model and permission chips keep their whole names', narrow.model.whole && narrow.permission.whole, JSON.stringify(narrow))
+  check('and nothing leaves the pane', [narrow.model, narrow.permission, narrow.note].every((b) => b.left >= narrow.pane[0] - 1 && b.right <= narrow.pane[1] + 1), JSON.stringify(narrow))
+  await captureWindow(app, join(shotsDir, 'codex-next-turn-narrow.png'))
+  await resize(-narrowBy)
   writeFileSync(finishSlow, '')
   await until(async () => (await page.locator('.composer .stop').count()) === 0)
   await box.fill('after')
@@ -189,6 +214,28 @@ try {
   await box.fill('later')
   await box.press('Enter')
   check('and only that turn carries them (Codex keeps them for the turns after)', await until(() => turnOf('later') && !('model' in turnOf('later').params) && !('serviceTier' in turnOf('later').params)), JSON.stringify(turnOf('later')?.params))
+  await until(async () => (await page.locator('.composer .stop').count()) === 0)
+  // Mid-turn again, a model with no Fast tier: it waits for the next turn too, with no restart asked.
+  let asked = false
+  page.on('dialog', (dialog) => {
+    asked = true
+    void dialog.dismiss()
+  })
+  rmSync(finishSlow, { force: true })
+  await box.fill('slow')
+  await box.press('Enter')
+  await page.locator('.composer .stop').waitFor()
+  const serversNow = appServers()
+  menu = await open()
+  await menu.locator('.menu-item', { hasText: 'Plain Model' }).click()
+  await page.waitForTimeout(800)
+  check('a model with no Fast tier chosen mid-turn asks for no restart, and starts nothing again', !asked && appServers() === serversNow, JSON.stringify({ asked, servers: appServers() }))
+  check('it is what the next turn takes', await until(async () => (await notes()).some((n) => /^Next turn: Plain Model · High$/i.test(n))), JSON.stringify(await notes()))
+  // Back to what runs now: nothing waits for the next turn, so no note.
+  menu = await open()
+  await menu.locator('.menu-item', { hasText: 'Quick Model' }).click()
+  check('chosen back to what runs now, the note goes', await until(async () => !(await notes()).some((n) => n.startsWith('Next turn'))), JSON.stringify(await notes()))
+  writeFileSync(finishSlow, '')
 } finally {
   await app.close().catch(() => {})
 }
