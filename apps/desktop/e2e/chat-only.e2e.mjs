@@ -1106,6 +1106,12 @@ await page.evaluate(() => {
   check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacted.png') })
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+  // Loaded again (View → Reload), the page is told nothing new by the chat till its next reply: it
+  // asks the app what the chat said of itself, its context among it.
+  const ringBefore = (await contextChip.innerText()).trim()
+  await page.reload()
+  await contextChip.waitFor({ timeout: 30_000 }).catch(() => {})
+  check('loaded again, its context ring shows what it showed', /^\d+%$/.test(ringBefore) && await until(async () => (await contextChip.innerText()).trim() === ringBefore), `${ringBefore} then ${await contextChip.innerText().catch(() => 'none')}`)
 
   // One that begins by itself, in the middle of a turn: said while its hooks say it goes on.
   await box.fill('long work')

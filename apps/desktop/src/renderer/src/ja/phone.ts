@@ -220,6 +220,11 @@ export const phone: Readonly<Record<string, string>> = {
   'Remove the waiting message': '送信待ちのメッセージを削除',
   'Not connected to the computer. Commands, and messages with photos or files, cannot wait here. Send it once reconnected.':
     'コンピューターに接続していません。コマンドと、写真やファイル付きのメッセージは、送信待ちにできません。再接続してから送信してください。',
+  'Review…': 'レビュー…',
+  Review: 'レビュー',
+  'The review was sent.': 'レビューを送信しました。',
+  'See the changes on GitHub': 'GitHub で変更を見る',
+  'The computer did not answer, so it is not known whether the review was sent. Trying again looks for it first.': 'コンピューターから返事がないため、レビューを送信できたか分かりません。もう一度送ると、先に届いているかを確かめます。',
   'Newest commit': '最新のコミット',
   'Checks: {summary}': 'チェック：{summary}',
   'The checks could not be read from GitHub.': 'GitHub からチェックを読み込めませんでした。',

@@ -37,7 +37,7 @@ import {
   type Session,
   type SessionStatus,
 } from '@oyakata/core'
-import { DRAFT_ATTACHMENT_MAX_BYTES, type CodexFollowUpEdit, type RefusedFolder } from '../../shared/api'
+import { DRAFT_ATTACHMENT_MAX_BYTES, HOST_NOT_STARTED, type CodexFollowUpEdit, type RefusedFolder } from '../../shared/api'
 import * as approvals from './approvals'
 import { ApiKeyNote } from './apiKeyNote'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
@@ -56,6 +56,7 @@ import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chat
 import { CodexFollowUpList, useCodexFollowUps } from './codexFollowUps'
 import { GoalRow, useCodexGoal, type GoalActions } from './chatGoal'
 import { isCompacting, useCompacting } from './compacting'
+import { hostSlowWords, useHostSlow } from './hostSlow'
 import { reconnectingWords, useReconnecting } from './reconnecting'
 import { PhotoButton, PickerList, PlusMenu, usePicker } from './composerPicker'
 import { draftFiles, sendWithAttachments } from './draftAttachments'
@@ -216,6 +217,7 @@ export function Composer(props: {
     })
   }, [session.id])
   const reconnecting = useReconnecting(session.id)
+  const hostSlow = useHostSlow(session.cwd)
   const stoppedError = running ? undefined : chatTerminal().exitError(session.id)
   const openElsewhere = !!stoppedError && saysOpenElsewhere(session.vendor, stoppedError)
   const approval = approvals.useApproval(session.id, status === 'needs-approval')
@@ -1030,18 +1032,19 @@ export function Composer(props: {
         <FolderTrustQuestion folder={folderToTrust(session)} words={trustWords(session.vendor)} onTrust={() => chatTerminal().trustFolderAndStart?.(session)} />
       )}
       {reconnecting && <div className="composer-note composer-stopped" role="status">{reconnectingWords(reconnecting)}</div>}
-      {!reconnecting && !props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
+      {hostSlow && !running && !props.agentMissing && !chatTerminal().needsFolderTrust?.(session.id) && <div className="composer-note" role="status">{hostSlowWords()}</div>}
+      {!hostSlow && !reconnecting && !props.agentMissing && !props.conversationGone && !running && status !== 'not-started' && !chatTerminal().needsFolderTrust?.(session.id) && (
         <div className="composer-note composer-stopped" role="status">
           <span>
             <span aria-hidden="true">■ </span>
-            {t(openElsewhere
+            {t(stoppedError === HOST_NOT_STARTED ? HOST_NOT_STARTED : openElsewhere
               ? 'This conversation is open somewhere else, such as in another app or a terminal. Close it there, then click Restart above the chat, or continue in a copy.'
               : status === 'exited' && !chatTerminal().remote
                 ? '{agent} is not running. Click Restart above the chat.'
                 : '{agent} is not running', { agent: label })}
           </span>
           {openElsewhere && props.onContinueInCopy && <button type="button" className="primary" onClick={props.onContinueInCopy}>{t('Continue in a copy')}</button>}
-          {stoppedError && !openElsewhere && <pre className="composer-error">{whyNotStarted(stoppedError, t)}</pre>}
+          {stoppedError && !openElsewhere && stoppedError !== HOST_NOT_STARTED && <pre className="composer-error">{whyNotStarted(stoppedError, t)}</pre>}
         </div>
       )}
       {startsIt && !reconnecting && !waitingFirstMessage(session.id) && <div className="composer-note" role="status">{t('{agent} is not running. Your message starts it again.', { agent: label })}</div>}
@@ -1052,7 +1055,7 @@ export function Composer(props: {
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {queuePaused && (props.held.length > 0 || followUps.length > 0) && (
         <div className="composer-note ask" role="status">
-          <span>{queuePaused === 'files' ? t('Queue paused because attached files are gone: {files}. Resume sends the messages without them.', { files: [...new Set([...goneFiles, ...queueMissing(session.id)])].map((p) => p.split(/[\\/]/).pop()).join(', ') }) : queuePaused === 'closed' ? t('Queue paused because Oyakata was closed.') : t('Queue paused because the last turn failed.')}</span>
+          <span>{queuePaused === 'files' ? t('Queue paused because attached files are gone: {files}. Resume sends the messages without them.', { files: [...new Set([...goneFiles, ...queueMissing(session.id)])].map((p) => p.split(/[\\/]/).pop()).join(', ') }) : queuePaused === 'closed' ? t('Queue paused because Oyakata was closed.') : queuePaused === 'stopped' ? t('Queue paused because the session was stopped.') : t('Queue paused because the last turn failed.')}</span>
           <button type="button" className="mini" disabled={!running || working || compacting || status === 'needs-approval'}
             onClick={() => {
               if (codex && followUps[0]) void editFollowUp({ kind: 'send', id: followUps[0].id })

@@ -16,6 +16,8 @@
 .phone-pull legend { padding: 0 0 4px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .phone-pull label { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--line); }
 .phone-pull label input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.phone-pull textarea { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+.phone-pull p a { color: var(--accent); }
 .phone-pull .phone-new, .phone-pull .phone-start { flex: none; min-height: 44px; font-size: 14px; }
 .phone-pull .phone-start { min-height: 48px; font-size: 15px; }
 .phone-pull a.phone-new { display: grid; place-items: center; text-decoration: none; }
