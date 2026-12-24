@@ -298,7 +298,7 @@ try {
   const tabCount = () => page.locator('.web-tab .wb-badge').allInnerTexts().then((all) => all.join())
   const benchCount = () => page.locator('.workbench').first().locator('.wb-badge').allInnerTexts().then((all) => all.join())
   await page.getByRole('tab', { name: /Own/ }).click()
-  check('its tab says that a permission waits there', await until(async () => (await tabCount()) === '! 1' && (await benchCount()) === '! 1'), `${await tabCount()} ${await benchCount()}`)
+  check('its tab says that a permission waits there', await until(async () => (await tabCount()) === '! 1' && (await benchCount()) === '! 1'), `${await tabCount()} ${await benchCount()} | ${await inTab('JSON.stringify([document.title, location.href, history.length, document.querySelectorAll(".phone-chat .approval button").length])').catch((e) => String(e))}`)
   check('its name is kept without the count', bookState().settings.otherComputers?.[0]?.name === name && bookState().browserPages?.find((p) => p.computer)?.title === name)
   await inTab('void (window.stillThere = true)')
   await page.getByRole('button', { name: 'New workbench' }).click()
