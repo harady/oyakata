@@ -490,7 +490,7 @@ function machineNamed(cwd: string): { machine?: string } {
  * by more than one path, listed as one as in the sidebar.
  */
 export function mobileSnapshot(state: AppState, statusSaid: (sessionId: string) => SessionStatus, language: 'en' | 'ja', waitsForTrust: (sessionId: string) => boolean = () => false, places?: { of: (folder: string) => string | undefined; platform: string }, endOf: (sessionId: string) => TurnEnd | undefined = () => undefined): MobileSnapshot {
-  const statusOf = (s: Session): SessionStatus => (waitsForTrust(s.id) ? 'needs-approval' : statusWithReply(s, statusSaid(s.id)))
+  const statusOf = (s: Session): SessionStatus => (waitsForTrust(s.id) ? 'needs-approval' : statusWithReply(s, statusSaid(s.id), state.workbenches))
   const listed = state.sessions
     .filter((s) => !s.draft && !s.archived)
     .sort((a, b) => (b.lastActiveAt ?? b.createdAt) - (a.lastActiveAt ?? a.createdAt))

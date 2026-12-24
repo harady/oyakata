@@ -1762,7 +1762,7 @@ export function App() {
   const listedStatusOf = (id: string) => {
     const status = paneProps.statusOf(id)
     const replied = unreadReplies.find((s) => s.id === id)
-    return statusWithCard(scheduleAsks, id, replied ? statusWithReply(replied, status) : status)
+    return statusWithCard(scheduleAsks, id, replied ? statusWithReply(replied, status, state.workbenches) : status)
   }
   const shownOtherwise = [...unreadReplies.map((s) => s.id), ...scheduleAsks.map((a) => a.sessionId)]
   const turns = yourTurnItems(state, listedStatusOf).filter((item) => answered.get(item.session.id) !== item.since && (!botWork.has(item.session.id) || botWorkShown(item.status)))

@@ -86,13 +86,17 @@ if (chat) {
 `)
 const session = (id, title, more = {}) => ({ id, vendor: 'claude', cwd: work, title, createdAt: 1, ...more })
 const chat = { view: 'chat', chatOnly: true }
+const unread = { unread: true, personReply: true, yourTurnAt: 5 }
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [session('s_here', 'Here', chat), session('s_chat', 'A chat', chat), session('s_term', 'A terminal'), session('s_read', 'Looked at', chat)],
+  sessions: [session('s_here', 'Here', chat), session('s_chat', 'A chat', chat), session('s_term', 'A terminal'), session('s_read', 'Looked at', chat),
+    // In no workbench, so nothing starts it as the app opens; and one put to sleep with its workbench.
+    session('s_loose', 'In none', { ...chat, ...unread }), session('s_asleep', 'Asleep', { ...chat, ...unread })],
   workbenches: [
     { id: 'wb_here', name: 'Here now', layout: { kind: 'pane', id: 'p_here', sessionId: 's_here' } },
     { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: 's_chat', tabs: ['s_chat', 's_term', 's_read'] } },
+    { id: 'wb_asleep', name: 'Put away', asleep: true, layout: { kind: 'pane', id: 'p_asleep', sessionId: 's_asleep' } },
   ],
   activeWorkbenchId: 'wb_here',
   settings: { commands: { claude: `node "${agent}"` } },
@@ -151,23 +155,27 @@ try {
   await page.keyboard.press('Enter')
   await until(() => heard().includes('Which size?'))
   await workbench('Here now').click()
-  check('two answers wait', await until(async () => (await count()) === 2 && (await badge()) === '2'), `${await count()} ${await badge()} ${heard()}`)
+  // A workbench's mark counts the finished turns, looked at or not.
+  check('three answers wait', await until(async () => (await count()) === 3 && (await badge()) === '3'), `${await count()} ${await badge()} ${heard()}`)
 
   await closeApp(app)
   ;({ app, page } = await start())
-  check('they still wait once the computer was off', await until(async () => (await count()) === 2 && (await badge()) === '2', 40_000), `${await count()} ${await badge()}`)
+  check('they still wait once the computer was off', await until(async () => (await count()) === 3 && (await badge()) === '2', 40_000), `${await count()} ${await badge()}`)
   check('the list says the same of each', (await statusOf('s_chat')) === 'Done' && (await statusOf('s_term')) === 'Done', `${await statusOf('s_chat')} ${await statusOf('s_term')}`)
   check('one that was read is at rest', await until(async () => (await statusOf('s_read')) === 'Idle'), String(await statusOf('s_read')))
   await captureWindow(app, join(shotsDir, 'turns-after-restart-1.png'))
   await page.locator('.side-turn').click()
   const turns = page.locator('.turn-list')
-  check('the one that has waited longer comes first, with its answer', await until(async () => (await turns.locator('.turn-title').allInnerTexts()).join() === 'A chat,A terminal' && (await turns.innerText()).includes('Answer to: Which color?')), await turns.innerText())
+  check('those that have waited longer come first', await until(async () => (await turns.locator('.turn-title').allInnerTexts()).join() === 'In none,A chat,A terminal'), await turns.innerText())
+  await turns.getByRole('button', { name: 'Mark as read', exact: true }).first().click()
+  await turns.locator('.turn-pick', { hasText: 'A chat' }).click()
+  check('with the answer', await until(async () => (await turns.innerText()).includes('Answer to: Which color?')), await turns.innerText())
   await captureWindow(app, join(shotsDir, 'turns-after-restart-2.png'))
   await turns.locator('textarea').first().fill('Blue, please')
   await turns.locator('textarea').first().press('Enter')
   check('it can be answered there', await until(() => heard().includes('s_chat Blue, please')), heard())
   check('and is counted no more while it works', await until(async () => (await turns.locator('.turn-title').allInnerTexts()).join() === 'A terminal', 5_000), await turns.innerText())
-  await turns.getByRole('button', { name: 'Mark as read', exact: true }).first().click()
+  await turns.locator('li', { hasText: 'A terminal' }).getByRole('button', { name: 'Mark as read', exact: true }).click()
   await page.keyboard.press('Escape')
   check('marked as read, the other is at rest', await until(async () => (await statusOf('s_term')) === 'Idle'), String(await statusOf('s_term')))
   check('and the new answer waits', await until(async () => (await count()) === 1 && (await badge()) === '1'), `${await count()} ${await badge()}`)

@@ -2,7 +2,8 @@
 // while its agent asks for approval or asks a question, or has an unread reply to the person. The one that has waited longest comes first.
 
 import { jumpItems, type JumpItem } from './jumpPalette.ts'
-import type { AppState, Session } from './index.ts'
+import type { AppState, Session, Workbench } from './index.ts'
+import { sessionsInLayout } from './layout.ts'
 import type { MobileSession } from './mobile.ts'
 import type { SessionStatus } from './status.ts'
 
@@ -21,13 +22,20 @@ export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent =
 }
 
 /**
- * The status the lists show of a session. One whose agent was started again (the computer was off, or
- * the app was quit) has said nothing yet, though the last answer to the person may still be unread:
- * that is as it was before, a finished turn that waits for them. Only what is shown: the agent itself
- * is at rest and can be sent to. What it asked before it ended is gone with it, and is not a reply.
+ * The status the lists show of a session. After the computer was off, or the app was quit, its agent
+ * has said nothing yet, or has not been started, though the last answer to the person may still be
+ * unread: that is as it was before, a finished turn that waits for them. Only what is shown: the agent
+ * itself is at rest and can be sent to. What it asked before it ended is gone with it, and is not a
+ * reply. One whose workbenches (`workbenches`, all there are) were all put to sleep stays out of the way.
  */
-export function statusWithReply(session: Pick<Session, 'vendor' | 'unread' | 'personReply'>, status: SessionStatus): SessionStatus {
-  return status === 'running' && session.unread && session.personReply && session.vendor !== 'shell' ? 'waiting' : status
+export function statusWithReply(
+  session: Pick<Session, 'id' | 'vendor' | 'unread' | 'personReply'>,
+  status: SessionStatus,
+  workbenches: readonly Pick<Workbench, 'layout' | 'asleep'>[] = [],
+): SessionStatus {
+  if ((status !== 'running' && status !== 'not-started') || !session.unread || !session.personReply || session.vendor === 'shell') return status
+  const holding = status === 'not-started' ? workbenches.filter((w) => sessionsInLayout(w.layout).includes(session.id)) : []
+  return holding.length && holding.every((w) => w.asleep) ? status : 'waiting'
 }
 
 /**

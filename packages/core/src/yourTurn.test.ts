@@ -63,12 +63,17 @@ test('an unread answer still waits once its agent was started again, here and on
     session('shell', { vendor: 'shell', unread: true, personReply: true }),
   ]
   const shown = (id: string, status: SessionStatus) => statusWithReply(sessions.find((s) => s.id === id)!, status)
-  assert.deepEqual(sessions.map((s) => shown(s.id, 'running')), ['waiting', 'running', 'running', 'running', 'running'])
-  // At work again, it is not the person's turn; one stopped or put to sleep is left as it is.
-  for (const status of ['working', 'background', 'needs-approval', 'exited', 'not-started'] as const) assert.equal(shown('answered', status), status)
+  for (const status of ['running', 'not-started'] as const) assert.deepEqual(sessions.map((s) => shown(s.id, status)), ['waiting', status, status, status, status])
+  // At work again, it is not the person's turn; one that stopped is left as it is.
+  for (const status of ['working', 'background', 'needs-approval', 'exited'] as const) assert.equal(shown('answered', status), status)
   const state = stateOf(sessions)
   assert.deepEqual(yourTurnItems(state, (id) => shown(id, 'running')).map((i) => [i.session.id, i.since]), [['answered', 10]])
   assert.deepEqual(phoneTurns(mobileSnapshot(state, () => 'running', 'en').sessions).map((s) => [s.id, s.since]), [['answered', 10]])
+  // Put to sleep, it stays out of the way until its workbench wakes, unless another that is awake shows it.
+  const bench = (asleep: boolean) => ({ layout: { kind: 'pane' as const, id: 'p', sessionId: 'answered', tabs: ['answered'] }, asleep })
+  assert.equal(statusWithReply(sessions[0]!, 'not-started', [bench(true)]), 'not-started')
+  assert.equal(statusWithReply(sessions[0]!, 'not-started', [bench(true), bench(false)]), 'waiting')
+  assert.equal(statusWithReply(sessions[0]!, 'running', [bench(true)]), 'waiting')
 })
 
 test('a phone marks only the finished turn it was shown as read', () => {
