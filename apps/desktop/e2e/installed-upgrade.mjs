@@ -275,7 +275,8 @@ if (before.localeCompare('0.3.3', 'en', { numeric: true }) >= 0) {
     await page.locator('.sidebar').getByText('Main', { exact: true }).first().click()
     await check('back in the older version, the chat shows its answers', () => page.getByText(answer, { exact: true }).first().waitFor({ timeout: 60_000 }))
     await check('the older version finds no saved file unreadable', () => noProblems(page))
-    await check('the older version does not start the task of a chat, which it does not know', async () => assert(!JSON.stringify(await page.evaluate(() => window.oyakata.scheduledTasks())).includes('In a chat')))
+    // Tasks of a chat came with 0.3.4.
+    if (before.localeCompare('0.3.4', 'en', { numeric: true }) < 0) await check('the older version does not take up the task of a chat, which it does not know', async () => assert(!JSON.stringify(await page.evaluate(() => window.oyakata.scheduledTasks())).includes('In a chat')))
     // It writes its files: a task and the state, both with what it does not know in them.
     await page.evaluate((cwd) => window.oyakata.saveScheduledTask({ id: 'sched-back', name: 'Made when back', enabled: true, schedule: { kind: 'manual' }, vendor: 'shell', cwd, prompt: 'echo back', createdAt: Date.now() }), work)
     await page.locator('.sidebar').getByText('Second bench', { exact: true }).first().click()
