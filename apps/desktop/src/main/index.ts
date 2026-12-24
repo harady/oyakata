@@ -687,7 +687,8 @@ app.whenReady().then(async () => {
       // Sessions still run; they just report no status beyond running and exited.
       console.error('Could not start the status hook server:', err)
     }
-  })
+    // What runs still is not known: nothing is cleared, and no session starts (see findHost).
+  }, () => {})
   startAttention({
     looking: sessionLookedAt,
     notify: showNotification,
