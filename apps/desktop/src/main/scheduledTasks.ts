@@ -132,7 +132,10 @@ function load(dataDir: string): Saved {
     const ids = new Set([...tasks.map((t) => t.id), ...others.map((t) => (t as { id: string }).id)])
     const keep = <T>(map: unknown): Record<string, T> =>
       Object.fromEntries(Object.entries(map && typeof map === 'object' ? (map as Record<string, T>) : {}).filter(([id]) => ids.has(id)))
-    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting: keep<number>(raw.waiting), apart: keep(raw.apart), orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
+    const waiting = keep<number>(raw.waiting)
+    // Only of a run that waits: an earlier version, which keeps `apart` unread, may have started or dropped it since.
+    const apart = Object.fromEntries(Object.entries(keep<NonNullable<Saved['apart']>[string]>(raw.apart)).filter(([id]) => waiting[id] !== undefined))
+    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting, apart, orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
   } catch {
     return { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   }

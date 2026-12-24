@@ -182,3 +182,12 @@ test('trust taken back between a machine being reached and the run starting stop
   assert.deepEqual([asked.length, started.length, run?.status, run?.detail, stopped], [1, 1, 'failed', NOT_TRUSTED, ['box-1']])
   stopScheduledTasks()
 })
+
+test('a machine that was away for a run no longer waiting is forgotten as the app starts', async () => {
+  const long = { since: due - HOUR, triedAt: due - HOUR }
+  const { kept } = await setup({ 'box-1': APART, 'box-2': APART }, { 'box-1': { enabled: false } }, { waiting: { 'box-2': due }, apart: { 'box-1': long, 'box-2': long } })
+  await lookNow()
+  await settled()
+  assert.deepEqual(Object.keys(kept().apart), ['box-2'])
+  stopScheduledTasks()
+})
