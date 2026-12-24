@@ -793,6 +793,7 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   if (!s) return false
   if (!onRejected && isCodexCompactCommand(text, attachments.length)) {
     s.compact()
+    onceOpen?.goes()
     return true
   }
   const images = attachments.filter((a) => a.image).map((a) => a.path)
