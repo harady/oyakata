@@ -11,6 +11,7 @@ import { createRequire } from 'node:module'
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { command } from './commandKey.mjs'
 import { tempFolder } from './testData.mjs'
 
 const COUNT = 3_000
@@ -89,7 +90,7 @@ try {
   check('and more with Show more', await until(page, async () => (await count()) === 500), `${await count()} rows`)
   await search.fill('')
   check('without the search the list is as short as before', await until(page, async () => (await count()) === first), `${await count()} rows`)
-  await page.keyboard.press('Control+Shift+J')
+  await page.keyboard.press(command('Control+Shift+J'))
   await page.locator('.jump-palette input').fill(`Review change ${COUNT - 1}`)
   check('Jump to a session finds the oldest too', await until(page, () => page.evaluate((title) =>
     [...document.querySelectorAll('.jump-palette [role=option]')].some((o) => o.querySelector('.palette-title')?.textContent === title), `Review change ${COUNT - 1}`), 30_000))
