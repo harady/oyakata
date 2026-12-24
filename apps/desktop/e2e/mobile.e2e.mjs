@@ -543,9 +543,19 @@ try {
   check('a new session is asked for on the phone with an agent and a recent folder to pick', await phone.locator('.phone-new-form select').count() === 2 && (await phone.locator('.phone-new-form select').nth(1).innerText()).trim().length > 0)
   check('and cannot be started with no message', await phone.getByRole('button', { name: 'Start', exact: true }).isDisabled())
   await phone.locator('.phone-new-form textarea').fill('hello from a new phone session')
+  // The connection goes while it starts, as when the phone's screen goes off: the computer has the request, the phone hears nothing.
+  let starts = 0
+  await phone.route('**/api/new', async (route) => {
+    if (starts++) return route.continue()
+    void ask('/api/new', { method: 'POST', headers: { authorization: route.request().headers().authorization, 'content-type': 'application/json' }, body: route.request().postData() })
+    await new Promise((r) => setTimeout(r, 500))
+    await route.abort()
+  })
   await phone.getByRole('button', { name: 'Start', exact: true }).click()
   check('started, the app has a new session in that folder', await until(async () => saved().sessions.length === before + 1 && saved().sessions.at(-1)?.cwd === work && saved().sessions.at(-1)?.vendor === 'claude', 30_000), JSON.stringify(saved().sessions.at(-1)))
-  check('and the phone shows it, as its chat', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
+  check('and the phone shows it, as its chat, though the connection was lost meanwhile', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
+  check('asked again, the computer started one session', starts === 2 && saved().sessions.length === before + 1, `${starts} ${saved().sessions.length - before}`)
+  await phone.unroute('**/api/new')
   await phone.goBack().catch(() => {})
   check('back goes to the list again', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
 
@@ -822,11 +832,21 @@ try {
   const branchRow = turns.locator('li', { hasText: 'Release 2.0' })
   await until(async () => (await branchRow.locator('.item-question').innerText().catch(() => '')) === 'Which branch?', 20_000)
   if (!(await branchRow.locator('.item-choices').count())) await branchRow.locator('.turn-pick').click()
+  // The connection goes while it starts, as when the phone's screen goes off: the computer has the answer, the phone hears nothing.
+  let cut = 0
+  await phone.route('**/api/item-answer', async (route) => {
+    if (cut++) return route.continue()
+    void ask('/api/item-answer', { method: 'POST', headers: { authorization: route.request().headers().authorization, 'content-type': 'application/json' }, body: route.request().postData() })
+    await new Promise((r) => setTimeout(r, 1000))
+    await route.abort()
+  })
   await branchRow.locator('.item-choices button', { hasText: 'next' }).click()
   const logOf = () => JSON.stringify(itemsFile()[0]?.log ?? [])
   check('answered while it was not running, it is started and the answer reaches it', await until(async () => (await ask(`/api/last?session=${build.id}`, withToken())).body.includes('next'), 60_000))
   check('the item says it was started to take it, then that it was sent', await until(async () => /started to take the answer.*The answer was sent/.test(logOf()), 20_000), logOf())
-  check('and the question leaves "Your turn" on the phone once it went', await until(async () => (await branchRow.count()) === 0, 20_000))
+  check('and the question leaves "Your turn" on the phone once it went, though the connection was lost meanwhile', await until(async () => (await branchRow.count()) === 0, 20_000), await turns.innerText().catch(() => 'no list'))
+  check('asked again, the computer gave the answer once', cut === 2 && (logOf().match(/The answer was sent/g) ?? []).length === 2, `${cut} ${logOf()}`)
+  await phone.unroute('**/api/item-answer')
   // Once more, the session failing to start: the phone keeps the question, saying the answer did not go.
   check('the item asks once more', (await asBuild('item', 'ask', '1', 'Which tag?', '--choice', 'v2', '--choice', 'v2.0')).ok)
   writeFileSync(join(claudeHome, 'fail-to-start'), '')
