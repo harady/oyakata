@@ -6,6 +6,7 @@
 //
 // The scenes:
 //   many    sessions side by side, writing at the same time: a still, and the frames of a film (10 a second)
+//   pair    Claude Code and Codex on one project: one reviewed the change, the other is fixing what it found
 //   item    a session started from an item: the item, then the New session page with its words
 //   phone   the phone's page: Your turn, and an answer to a comment on a pull request
 //   far     a chat on another machine, and the changes made there. It needs a Windows machine reached over
@@ -66,6 +67,13 @@ const WORDS = {
     stockTyped: 'Each item now has a "low" mark, set at 5 by default. When stock falls to it, the shop gets one mail a day with everything that is low, not one for each item.',
     releaseAsk: 'Draft the release notes of 2.3 from the merged changes.',
     releaseTyped: 'Here is the draft.\n\n- **Orders load faster**: the list is read a page at a time\n- **Low stock**: a mail a day with what is running out\n- **Fixed**: the total was wrong after a refund',
+    pairMake: 'Web: show more', pairReview: 'Review: show more',
+    pairAsk: 'Add a "Show more" button to the orders page. It loads the next 50 orders.',
+    pairDone: 'The orders page now has a "Show more" button under the list.\n\n- It loads the next 50 orders and adds them below\n- It is hidden on the last page\n- All 9 tests of the page pass',
+    pairReviewAsk: 'Review the change on the orders page. Look for what a shop would run into.',
+    pairFound: 'The change does what it should, and it is easy to read. I found two things to fix.\n\n1. **Two quick clicks load the same page twice.** Turn the button off while the orders are loading.\n2. **A failed load says nothing.** The button should come back, with a line that says what happened.\n\nThe last page and an empty list are both right. I ran the 9 tests, and they pass.',
+    pairFix: 'Fix both points of the review, and add a test for each.',
+    pairFixing: 'Both are right. The button is now off while the orders load, so a second click does nothing.\n\nNext is the failed load.',
     item: 'Mail the shop when stock is low', itemGoal: 'One mail a day with every item at its low mark or below.\nThe mark can be set for each item.',
     itemsMore: [['Release 2.3', 'Published, with its notes'], ['Faster order list', 'The first page shows within half a second']],
     lead: 'Shop: lead',
@@ -99,6 +107,13 @@ const WORDS = {
     stockTyped: '商品ごとに「残りわずか」の数を決められるようにしました。はじめは 5 個です。そこまで減ると、その日の分をまとめて 1 通のメールで知らせます。',
     releaseAsk: '取り込んだ変更から、2.3 の変更点の下書きを作ってください。',
     releaseTyped: '下書きです。\n\n- **注文の一覧が速くなりました**：1 ページずつ読みます\n- **残りわずかの知らせ**：少なくなった商品を、1 日 1 通のメールで\n- **直したこと**：返金のあとに合計が合わない',
+    pairMake: '画面：もっと見る', pairReview: 'レビュー：もっと見る',
+    pairAsk: '注文の画面に「もっと見る」のボタンを付けてください。押すと次の 50 件を読みます。',
+    pairDone: '注文の一覧の下に「もっと見る」のボタンを付けました。\n\n- 押すと、次の 50 件を下に足します\n- 最後のページでは出しません\n- 画面の試験 9 本が通りました',
+    pairReviewAsk: '注文の画面の変更をレビューしてください。お店の人が困りそうな所を見てください。',
+    pairFound: '頼まれたとおりに動き、読みやすい変更です。直したい所が 2 つあります。\n\n1. **続けて 2 回押すと、同じページを 2 度読みます。** 読んでいる間は、ボタンを押せなくしてください。\n2. **読み込みに失敗しても、何も出ません。** ボタンを戻して、何が起きたかを 1 行で伝えてください。\n\n最後のページと、注文が 1 件も無いときは、正しく動きます。試験 9 本も通りました。',
+    pairFix: 'レビューの 2 点を直して、それぞれ試験を足してください。',
+    pairFixing: 'どちらも指摘のとおりです。読んでいる間はボタンを押せなくしたので、続けて押しても 1 度しか読みません。\n\n次は、読み込みに失敗したときです。',
     item: '在庫が少なくなったら、お店にメールで知らせる', itemGoal: '残りわずかの商品を、1 日 1 通にまとめて送る。\n知らせる数は、商品ごとに決められる。',
     itemsMore: [['2.3 を出す', '変更点を添えて公開する'], ['注文の一覧を速くする', '最初のページが 0.5 秒以内に出る']],
     lead: 'お店：進行',
@@ -294,6 +309,39 @@ const SCENES = {
       }
       await until('the question at the end', () => scene.paneOf(w.web).locator('.approval').isVisible(), 5000)
       film(frames, join(out, `many-${lang}.mp4`))
+    } finally {
+      await closeApp(scene.app)
+    }
+  },
+
+  async pair(lang, w) {
+    const page = 'src/pages/orders.tsx'
+    const scene = await open(lang, {
+      stories: {
+        s_make: [
+          [{ read: page }, { edit: page, patch: patch(['  <OrderList orders={orders} />'], ['  <OrderList orders={orders} />', '  {next && <button onClick={showMore}>Show more</button>}']) }, { run: 'pnpm test pages/orders', reason: w.webReason, says: '9 passed' }, { say: w.pairDone }],
+          [{ edit: page, patch: patch(['  {next && <button onClick={showMore}>Show more</button>}'], ['  {next && <button disabled={loading} onClick={showMore}>Show more</button>}']) }, { say: w.pairFixing }, { read: 'src/api/orders.ts' }, { hold: true }],
+        ],
+        s_review: [[{ run: 'git diff main', says: '2 files changed' }, { read: page }, { run: 'pnpm test pages/orders', says: '9 passed' }, { say: w.pairFound }]],
+      },
+      prepare: ({ projects }) => void repository(join(projects, 'shop-web'), { 'README.md': '# shop-web\n' }),
+      sessions: (projects) => [
+        { id: 's_make', vendor: 'claude', cwd: join(projects, 'shop-web'), title: w.pairMake },
+        { id: 's_review', vendor: 'codex', cwd: join(projects, 'shop-web'), title: w.pairReview, launch: { model: 'gpt-6.2-sol' } },
+      ],
+      workbenches: [{ id: 'wb_shop', name: w.shop, layout: split('sp', 'row', pane('p_1', 's_make'), pane('p_2', 's_review')) }],
+    })
+    try {
+      const shown = (title, text) => until(text, () => scene.paneOf(title).getByText(text.slice(0, 12)).first().isVisible())
+      await scene.say(w.pairMake, w.pairAsk)
+      await shown(w.pairMake, w.pairDone)
+      await scene.say(w.pairReview, w.pairReviewAsk)
+      await shown(w.pairReview, w.pairFound)
+      await scene.say(w.pairMake, w.pairFix)
+      await shown(w.pairMake, w.pairFixing)
+      await scene.named()
+      await scene.rest()
+      await take(scene.app, picture(lang, 'pair'), { settle: 3000 })
     } finally {
       await closeApp(scene.app)
     }
