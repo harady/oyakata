@@ -163,6 +163,7 @@ import {
   wakeWorkbench,
   withBotWorkbench,
   withBotSettings,
+  botWorkbenchIds,
   botWorkSessions,
   showBotWork,
   botConversationIds,
@@ -1000,6 +1001,11 @@ export function App() {
     if (elsewhere.has(id)) return window.oyakata.openWindow(id)
     update((s) => setActiveWorkbench(s, id))
     setFocusedPaneId(null)
+  }
+  /** The same from the keyboard: the pane it was in goes with the workbench, and it is not left on the page. */
+  const openWorkbenchByKeys = (id: string) => {
+    switchWorkbench(id)
+    setTimeout(() => landKeyboardInWindow(), 150)
   }
   /**
    * Opens a bot's workbench with its conversation in front, each made again where it was closed or
@@ -2135,11 +2141,7 @@ export function App() {
       if (key === '0') return newWorkbench()
       // The one in that place of the list, as it is shown.
       const target = listedWorkbenches(state)[Number(key) - 1]
-      if (target) {
-        switchWorkbench(target.id)
-        // The pane the keyboard was in goes with the workbench: do not leave it on the page.
-        setTimeout(() => landKeyboardInWindow(), 150)
-      }
+      if (target) openWorkbenchByKeys(target.id)
     },
     removeHoveredWorkbench: (id?: string) => {
       if (id) removeWorkbenchWithConfirmation(id)
@@ -2500,6 +2502,9 @@ export function App() {
           }))}
           onOpenTab={paneProps.onActivate}
           onJump={jumpTo}
+          botWorkbenches={botWorkbenchIds(bots)}
+          elsewhere={elsewhere}
+          onWorkbench={openWorkbenchByKeys}
           onCreateWorktree={(cwd, worktreeName) => openNew({ cwd, worktreeName })}
           onOpenWorktree={(cwd) => openNew({ cwd, existingWorktree: true })}
           inApp={historyProps.inApp}
