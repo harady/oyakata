@@ -504,6 +504,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onReconnecting(listener: (sessions: Record<string, CutSession>) => void): () => void
   /** Has a session being reconnected tried at once; answers when that try is over. */
   reconnectNow(sessionId: string): Promise<ReconnectNow>
+  /** The computer has a network again: machines whose connection went are tried at once. */
+  networkBack(): void
   /** Sessions that run here again after their connection went: each still ran on its machine. */
   onTakenUp(listener: (sessionIds: string[]) => void): () => void
   detachedTerminalIds(): Promise<string[]>

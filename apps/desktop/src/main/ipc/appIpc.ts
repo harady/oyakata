@@ -1,6 +1,6 @@
 // The rest of what the pages ask the main process for, registered as the app gets ready: the state,
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
@@ -65,7 +65,7 @@ import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, resta
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { claudeMessageName, grokRecordSaid, userEnv } from '../sessionHooks'
 import { readProcessUsage } from '../processUsage'
-import { reconnectingNow, reconnectNow, stopReconnecting } from '../machineBack'
+import { networkIsBack, reconnectingNow, reconnectNow, stopReconnecting } from '../machineBack'
 import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } from '../sessionHost'
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
@@ -356,6 +356,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('host:restart', () => restartHostFromApp())
   ipcMain.handle('machine:reconnecting', () => reconnectingNow())
   ipcMain.handle('machine:reconnect-now', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? reconnectNow(sessionId) : 'ended'))
+  // Only a page is told that there is a network again; the system says when the computer wakes.
+  ipcMain.on('machine:network-back', networkIsBack)
+  powerMonitor.on('resume', networkIsBack)
   // A session to show where another window shows its workbench: that window comes to the front, and shows it.
   ipcMain.on('window:show-session', (_e, workbenchId: unknown, sessionId: unknown, highlight: unknown) => {
     const w = openWindows().find((o) => o.workbenchId === workbenchId)

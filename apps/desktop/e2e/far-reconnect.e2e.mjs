@@ -245,8 +245,12 @@ try {
     if (n === 4) process.kill(endsPid, 'SIGKILL')
     if (away) rmSync(down)
     const back = async () => (await reconnecting()) === 0 && (await box.isEnabled()) && !(await restarts(chat)) && !(await restarts(shell))
-    // Cut again and again within a minute, the waits grow (see machineReconnect.ts): Restart then tries at once.
-    if (n > 3 && !(await until(back, 4_000))) await shell.getByRole('button', { name: 'Restart', exact: true }).click().catch(() => {})
+    // Cut again and again within a minute, the waits grow (see machineReconnect.ts): Restart
+    // then tries at once, and so does a network that is there again.
+    if (n > 3 && !(await until(back, 4_000))) {
+      if (n % 2) await shell.getByRole('button', { name: 'Restart', exact: true }).click().catch(() => {})
+      else await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    }
     check(`cut ${n}: they come back${n > 3 ? '' : ' by themselves'}`, await until(back), await said())
     check(`cut ${n}: the answer shows`, await until(async () => (await chat.innerText()).includes(`Answer to hello ${n}.`)), await said())
     check(`cut ${n}: the message arrived once`, received(`hello ${n}`) === 1, read(join(folder('chat'), 'received.log')))

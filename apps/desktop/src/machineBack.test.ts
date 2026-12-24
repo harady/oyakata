@@ -146,6 +146,40 @@ test('one removed meanwhile is not waited for, nor tried for', async () => {
   assert.deepEqual([there.tries, took, ended], [0, [], []])
 })
 
+test('given up on, it is tried again once the computer wakes or has a network, and only then', async () => {
+  const away = { ok: false as const, error: 'ssh: connect to host box port 22: Network is unreachable' }
+  there.answers = [away]
+  await cut(box, 'a', 'b')
+  const now = Date.now
+  try {
+    Date.now = () => now() + 11 * 60_000
+    await until(() => ended.length === 2)
+  } finally {
+    Date.now = now
+  }
+  assert.deepEqual([there.tries, why('a')], [1, 'given-up'])
+  // One removed leaves the other to come back.
+  back.noLongerAway('b')
+  there.answers = [away]
+  back.networkIsBack()
+  await until(() => took.length === 1)
+  assert.deepEqual([there.tries, took], [3, ['a']])
+  back.networkIsBack()
+  await settle()
+  assert.equal(there.tries, 3)
+})
+
+test('waking tries no machine that turned the app away, or that may ask', async () => {
+  there.answers = [{ ok: false, error: 'me@box: Permission denied (publickey).' }]
+  await cut(box, 'a')
+  await back.reconnectNow('a')
+  there.settings = 'proxyjump jump\n'
+  await cut({ kind: 'ssh', name: 'behind' }, 'b')
+  back.networkIsBack()
+  await settle()
+  assert.deepEqual([there.tries, took], [1, []])
+})
+
 test('nothing is taken up on another machine that answers to the name', async () => {
   await cut(box, 'a')
   there.replaced = 1

@@ -124,7 +124,7 @@ function linkOf(line: Line): Reconnect {
       tell()
       if (state !== 'connected' && state !== 'trying') answerWaiters(line, state === 'waiting')
     },
-    now: Date.now,
+    now: () => Date.now(),
     later: (then, ms) => {
       const timer = setTimeout(then, ms)
       return () => clearTimeout(timer)
@@ -235,7 +235,8 @@ export function keepForReturn(req: SpawnRequest): void {
 export function noLongerAway(id: string): void {
   for (const line of lines.values()) {
     if (!line.away.delete(id)) continue
-    if (![...line.away.values()].some((a) => !a.told) && line.link.state !== 'connected') {
+    // Those said to have ended still come back with the network (see networkIsBack).
+    if (!line.away.size && line.link.state !== 'connected') {
       // Nothing there needs the connection any more.
       line.link.stop()
       line.link = linkOf(line)
@@ -253,6 +254,14 @@ export function reconnectNow(id: string): Promise<ReconnectNow> {
     line.waiters.push({ id, done })
     line.link.tryNow()
   })
+}
+
+/**
+ * The computer woke, or has a network again: a machine that was away, or given up on, is tried at once.
+ * One that turned the app away is not, nor is one left to the person.
+ */
+export function networkIsBack(): void {
+  for (const line of lines.values()) if (line.automatic && line.away.size) line.link.networkBack()
 }
 
 /** The app quits: nothing is tried any more. */
