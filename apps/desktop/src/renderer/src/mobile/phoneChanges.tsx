@@ -5,8 +5,7 @@
 //
 // Only the file opened is sent, since the relay carries small pieces (see relay.ts in @oyakata/core).
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
-import { createPortal } from 'react-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { mobileActivityPath, mobileChangesPath, phonePathHidden, type MobileCommitWhy, type BranchFile, type ChangeGroup, type MobileActivity, type MobileChanges, type MobileChecks, type MobileFileAsk, type MobileFileDiff, type MobilePull, type MobileSession } from '@oyakata/core'
 import { DiffView } from '../chatDiff'
 import { t } from '../i18n'
@@ -14,47 +13,13 @@ import { PULL_REQUEST_STATE_LABEL, reviewStateText } from '../reviewState'
 import { agoText } from '../usage'
 import { commitPhoneChanges, phoneHas, readFromComputer } from './bridge'
 import { CommentForm } from './phoneComments'
+import { Over } from './phoneOver'
 import { PhoneWords } from './phoneWords'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one; undefined when the computer did not answer. */
 const ask = (sessionId: string, file?: MobileFileAsk) =>
   readFromComputer(mobileChangesPath(sessionId, file)) as Promise<{ changes?: MobileChanges; pull?: MobilePull; checks?: MobileChecks; diff?: MobileFileDiff | null } | undefined>
-
-/** How many of these screens are open over the chat now. */
-let screens = 0
-
-/** Whether the phone's "back" leaves one of these screens, and not the chat under them. */
-export const phoneChangesShown = (): boolean => screens > 0
-
-/** A screen over the page: what is under it is out of reach meanwhile, and as it was after. */
-export function Over(props: { title: string; detail?: string; right?: ReactNode; inert?: boolean; children: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const page = document.getElementById('root')
-    const under = document.activeElement
-    if (!screens++ && page) page.inert = true
-    ref.current?.focus({ preventScroll: true })
-    return () => {
-      if (!--screens && page) page.inert = false
-      if (under instanceof HTMLElement) under.focus({ preventScroll: true })
-    }
-  }, [])
-  return createPortal(
-    <div className="phone phone-over" role="dialog" aria-label={props.title} tabIndex={-1} ref={ref} inert={props.inert}>
-      <header className="phone-head">
-        <button className="phone-back" onClick={() => history.back()} aria-label={t('Back')}>‹</button>
-        <span className="phone-over-title">
-          <span>{props.title}</span>
-          {props.detail && <small>{props.detail}</small>}
-        </span>
-        {props.right}
-      </header>
-      {props.children}
-    </div>,
-    document.body,
-  )
-}
 
 /** The line above a session's chat, with what it opens. Nothing while the folder has no changes and its branch no open pull request (or it is in no repository). */
 export function PhoneChanges(props: { session: MobileSession }) {
