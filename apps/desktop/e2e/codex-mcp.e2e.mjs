@@ -148,14 +148,14 @@ try {
   await row('search').waitFor()
   check('and one with an address', JSON.stringify(now().user.search) === JSON.stringify({ url: 'https://mcp.example.com/search', bearer_token_env_var: 'SEARCH_TOKEN' }))
 
-  const asked = []
-  let answer = false
-  one.page.on('dialog', (dialog) => { asked.push(dialog.message()); void (answer ? dialog.accept() : dialog.dismiss()) })
+  // A hidden window keeps its questions for the check to read, and says yes unless told not to (see main.tsx).
+  await one.page.evaluate(() => { globalThis.oyakataTestDialogs.length = 0; globalThis.oyakataTestSayNoTo = 'my.notes' })
+  const questions = () => one.page.evaluate(() => globalThis.oyakataTestDialogs)
   await press('my.notes', 'Remove')
-  check('removing one asks first, and says it is for every folder', await until(() => asked.length === 1) && asked[0].includes('"my.notes"') && asked[0].includes('every folder'), asked.join())
+  check('removing one asks first, and says it is for every folder', await until(async () => (await questions()).length === 1) && (await questions())[0].includes('"my.notes"') && (await questions())[0].includes('every folder'), (await questions()).join())
   await one.page.waitForTimeout(500)
   check('and does nothing when the answer is no', 'my.notes' in now().user && await row('my.notes').count() === 1)
-  answer = true
+  await one.page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
   await press('my.notes', 'Remove')
   check('one is removed, and the others stay', await until(async () => await row('my.notes').count() === 0) && Object.keys(now().user).join() === 'docs,tickets,search')
 
