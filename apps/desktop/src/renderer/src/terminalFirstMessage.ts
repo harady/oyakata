@@ -1,7 +1,7 @@
-import { claudeInputEmpty, selectorOpen, type ChatAttachment, type TurnSource } from '@oyakata/core'
+import { claudeInputEmpty, codexInputEmpty, selectorOpen, type ChatAttachment, type TurnSource } from '@oyakata/core'
 import { t } from './i18n'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
-import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, untrusted } from './terminalState'
+import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, outputAt, untrusted } from './terminalState'
 import type { Entry, FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
 import { sendMessage } from './terminalSend'
@@ -23,6 +23,23 @@ const ownLines = () => new Set([`[${t('Oyakata sends the first message once this
  */
 function endedForGood(sessionId: string, e: Entry | undefined): boolean {
   return e?.status === 'exited' && !(e.starting || untrusted.has(sessionId))
+}
+
+/**
+ * When a terminal taken up as it ran was last drawn, while its screen shows that its agent waits for
+ * the person: at its input box, or with a selector open (what is done then is up to sendWhenReady:
+ * neither words in the box nor a selector are written over). Such an agent may print nothing more
+ * until it is given something. 0 for any other screen, such as one still starting: its keeping still
+ * tells nothing, and it is ready only once it prints, as every terminal is.
+ */
+function drawnAt(sessionId: string, e: Entry): number {
+  if (e.status === 'needs-approval') return 0
+  const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
+  const drawn = screenLines(sessionId, 40, { currentScreen: true })
+  const waits = selectorOpen(drawn) ||
+    (e.vendor === 'claude' && claudeInputEmpty(text) !== null) ||
+    (e.vendor === 'codex' && codexInputEmpty(text, drawn) === true)
+  return waits ? (outputAt.get(sessionId) ?? 0) : 0
 }
 
 /**
@@ -111,7 +128,9 @@ export function sendWhenReady(
         if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome())) finish(sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
         return
       }
-      if (!e || !d?.opened || replaying(d) || e.status === 'not-started' || !m.lastOutputAt) return
+      if (!e || !d?.opened || replaying(d) || e.status === 'not-started') return
+      const lastOutputAt = m.lastOutputAt || (m.takenUp ? drawnAt(sessionId, e) : 0)
+      if (!lastOutputAt) return
       // The terminal's own start-up output (before the shell has started the agent, which can
       // take seconds) leaves the screen blank: nothing is ready until something is drawn.
       // Oyakata's own lines in it are not the agent's: a screen with nothing else is blank too. (The
@@ -128,7 +147,7 @@ export function sendWhenReady(
       // its answer: it waits until the person has answered it, however long that takes (the
       // clock stops meanwhile), and the terminal says so once. Looked at on every round, so
       // the moment it closes is known.
-      if (m.toldWaiting || now - m.lastOutputAt >= quiet) {
+      if (m.toldWaiting || now - lastOutputAt >= quiet) {
         if (selectorOpen(agentScreen)) {
           m.since = now
           m.selectorClosedAt = undefined
@@ -151,7 +170,7 @@ export function sendWhenReady(
         finish(false)
         return
       }
-      if (now - m.lastOutputAt < quiet) return
+      if (now - lastOutputAt < quiet) return
       if (m.toldWaiting && (!['waiting', 'running', 'quiet'].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS))) return
       // A go-on never goes in over words in the box (another message being typed, or someone's own):
       // it waits, the clock stopped, until the box is empty.
