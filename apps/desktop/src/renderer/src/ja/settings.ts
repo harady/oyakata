@@ -172,6 +172,7 @@ export const settings: Readonly<Record<string, string>> = {
   'Check servers': 'サーバーの状態を確認',
   'MCP servers: {agent}': 'MCP サーバー：{agent}',
   'What you change here holds for Codex in every folder, from the next session you start or resume. Codex itself writes it to its settings (config.toml).': 'ここでの変更は、すべてのフォルダーの Codex に効きます。効くのは、次に始めるか再開するセッションからです。Codex の設定（config.toml）は、Codex 自身が書き換えます。',
+  'Codex gets this server in every folder.': 'このサーバーは、すべてのフォルダーの Codex で使えるようになります。',
   'Show servers': 'サーバーの一覧を表示',
   'Refresh the list': '一覧を更新',
   'Every folder': 'すべてのフォルダー',

@@ -17,6 +17,8 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
   const [servers, setServers] = useState<CodexMcpServer[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [message, setMessage] = useState('')
+  /** What became of adding one is said beside its button, which the list can push out of sight of the top. */
+  const [adding, setAdding] = useState(false)
   const [form, setForm] = useState(EMPTY)
   const [shownFor, setShownFor] = useState(folder)
   if (shownFor !== folder) {
@@ -31,12 +33,14 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
   }
   const refresh = async () => {
     setBusy('list')
+    setAdding(false)
     setMessage('')
     await list()
     setBusy(null)
   }
   const change = async (key: string, what: CodexMcpChange): Promise<boolean> => {
     setBusy(key)
+    setAdding(key === 'add')
     setMessage('')
     const result = await window.oyakata.codexMcpChange(folder, what).catch(() => ({ ok: false as const, error: '' }))
     if (result.ok) await list()
@@ -45,6 +49,7 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
     return result.ok
   }
   const add = async () => {
+    setAdding(true)
     const names = form.variables.split(/[\s,]+/).filter(Boolean)
     if (!names.every(isVariableName) || (form.transport === 'http' && names.length > 1)) return setMessage(t('Write only the names of the variables, not their values.'))
     const name = form.name.trim()
@@ -63,7 +68,7 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
           {busy === 'list' ? t('Checking…') : servers ? t('Refresh the list') : t('Show servers')}
         </button>
       </p>
-      {message && <p className="hint" role="status">{message}</p>}
+      {message && !adding && <p className="hint" role="status">{message}</p>}
       {servers && (servers.length === 0 ? <p className="hint">{t('No MCP servers are set up.')}</p> : (
         <ul className="mcp-rows">
           {servers.map((server) => {
@@ -92,7 +97,7 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
                     </button>
                     <button type="button" className="mini" disabled={busy !== null} onClick={() => void change(`${name} gone`, { kind: 'remove', name })}>{t('Remove')}</button>
                   </>}
-                  {file && <button type="button" className="mini" onClick={() => void openFile(file, folder, originIn(state, folder)).then(setMessage)}>{t('Open file')}</button>}
+                  {file && <button type="button" className="mini" onClick={() => { setAdding(false); void openFile(file, folder, originIn(state, folder)).then(setMessage) }}>{t('Open file')}</button>}
                 </span>
               </li>
             )
@@ -123,6 +128,8 @@ export function CodexMcpServers({ state, folder }: { state: AppState; folder: st
             : t('Only the name. Leave it empty for a server you sign in to, or one that needs neither.')}>
           <input id="codex-mcp-variables" value={form.variables} placeholder="API_KEY" onChange={(e) => setForm({ ...form, variables: e.currentTarget.value })} />
         </SettingRow>
+        <p className="hint">{t('Codex gets this server in every folder.')}</p>
+        {message && adding && <p className="hint" role="status">{message}</p>}
         <p><button type="button" className="mini" disabled={busy !== null || !form.name.trim() || !form.target.trim()} onClick={() => void add()}>{t('Add server')}</button></p>
       </details>
     </div>
