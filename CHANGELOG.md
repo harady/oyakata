@@ -30,6 +30,7 @@ If you go back to 0.2.7: a chat brought back from another machine, in which noth
 - A CSV file separated by semicolons or tabs is shown as a table.
 - The right sidebar can be as wide as half the window, up to 1000 pixels.
 - Dates and times are in the language of the app.
+- Oyakata for Linux is no longer a beta.
 - The phone's page follows **Diff colors**.
 - On the phone, a session on another machine says that its changes, files and pull request are shown on the computer.
 - A plan approved from the phone goes on in one of the two modes its buttons offer.
