@@ -50,7 +50,7 @@ Each updates itself from GitHub Releases: **Update x.y.z ready · Restart** appe
 
 - **Installing:** version 0.1.28 was installed, started and given a command in its terminal on a fresh Ubuntu 22.04 and 24.04 and Debian 12 (the .deb), Fedora, openSUSE Leap 15.6 and Tumbleweed (the .rpm), and Ubuntu 24.04 and Arch Linux (the AppImage), each in a container under a virtual screen.
 - **Updating:** 0.2.2 updated itself to 0.2.3 as a .deb and an AppImage on Ubuntu, and as an .rpm on Fedora and openSUSE.
-- **On a desktop:** version 0.2.4 was used under GNOME Shell 50 and KDE Plasma 6.6, both on Wayland and on a test machine with no screen of its own: resizing the window, typing Japanese with an input method, copying and pasting, opening links, and the notification when the last window closes.
+- **On a desktop:** a build of 0.3.0 was used under GNOME Shell 50, and version 0.2.4 under KDE Plasma 6.6, both on Wayland and on a test machine with no screen of its own: resizing the window, typing Japanese with an input method, copying and pasting, opening links, and the notification when the last window closes.
 
 Not checked: a computer with a real screen and graphics card, display scaling, how notifications look, the window that asks for the password when a package updates, and updating on Arm. If something is wrong there, please [open an issue](https://github.com/harady/oyakata/issues). Other systems may work and have not been checked.
 
