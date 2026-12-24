@@ -86,6 +86,8 @@ interface CodexSession {
   reviewTurnId?: string
   /** The reply being written, so a new one starts the page's afresh. */
   replyItem: string | null
+  /** When Codex said a reply began, by the clock its conversation's file goes by. Not said, this computer's time stands in, but for another machine's session, whose clock can differ. */
+  replyBegan?: { itemId: string; at: number }
   /** The page was told Codex tries a request again, and not yet that it went on. */
   retrying?: boolean
   /**
@@ -392,6 +394,11 @@ export function codexServerStarted(
     }
     return [...(turn ? [turn] : []), ...asks.values()]
   }
+  const cutReply = (threadId: string, turnId?: string) => {
+    if (!s.replyItem) return
+    s.replyItem = null
+    page('stream:event', sessionId, { kind: 'reply-cut', threadId, ...(turnId ? { turnId } : {}) } satisfies ClaudeStreamEvent)
+  }
   return (data, again = false) => {
     if (sessions.get(sessionId) !== s) return
     let tasksChanged = false
@@ -407,6 +414,16 @@ export function codexServerStarted(
           page('stream:event', sessionId, { kind: 'retried' } satisfies ClaudeStreamEvent)
         }
         switch (event.kind) {
+          case 'reply-start':
+            if (event.threadId === s.threadId) s.replyBegan = { itemId: event.itemId, at: event.at }
+            break
+          case 'reply-end':
+            if (s.replyItem === event.itemId) s.replyItem = null
+            break
+          case 'message-taken':
+            // Codex stops writing its reply at a message given into the turn, and keeps none of it.
+            if (event.threadId === s.threadId) cutReply(event.threadId, event.turnId)
+            break
           case 'response': {
             const then = s.answers.get(event.id)
             s.answers.delete(event.id)
@@ -450,6 +467,7 @@ export function codexServerStarted(
             if (s.allowTurn === event.turnId) s.allowTurn = undefined
             const compacted = s.compaction?.turnId === event.turnId && event.threadId === s.threadId
             if (compacted) s.compaction = null
+            if (event.status === 'interrupted') cutReply(event.threadId, event.turnId)
             s.replyItem = null
             if (event.signInFailed) page('stream:event', sessionId, { kind: 'sign-in-failed' } satisfies ClaudeStreamEvent)
             // Said as a Claude chat's limit is: the pane says when it resets and can go on then.
@@ -487,7 +505,7 @@ export function codexServerStarted(
           case 'text-delta':
             if (s.replyItem !== event.itemId) {
               s.replyItem = event.itemId
-              page('stream:event', sessionId, { kind: 'message-start', messageId: event.itemId } satisfies ClaudeStreamEvent)
+              page('stream:event', sessionId, { kind: 'message-start', messageId: event.itemId, ...(s.replyBegan?.itemId === event.itemId ? { at: s.replyBegan.at } : s.far ? {} : { at: Date.now() }) } satisfies ClaudeStreamEvent)
             }
             page('stream:event', sessionId, { kind: 'text-delta', index: 0, text: event.text } satisfies ClaudeStreamEvent)
             break

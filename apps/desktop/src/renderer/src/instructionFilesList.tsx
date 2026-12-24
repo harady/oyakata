@@ -5,7 +5,7 @@ import { openFile, type ChatFileOrigin } from './files'
 import { t } from './i18n'
 
 /** A session of the folder in its pane, so a file of the folder opens in the app's own editor. */
-function originIn(state: AppState, folder: string): ChatFileOrigin | undefined {
+export function originIn(state: AppState, folder: string): ChatFileOrigin | undefined {
   for (const workbench of state.workbenches) {
     for (const pane of panesOf(workbench.layout)) {
       const sessionId = tabsOf(pane).find((id) => state.sessions.some((s) => s.id === id && s.cwd === folder && !s.draft))

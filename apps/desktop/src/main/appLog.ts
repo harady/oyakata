@@ -1,6 +1,7 @@
 // The app's log: what went wrong, kept in a file to look at or attach to a report (Help › Open
-// logs folder). The main process's errors and warnings go there as they go to the console, and so
-// do a page or a helper process that stopped unexpectedly, and what a window's page marks for it.
+// logs folder). The main process's errors and warnings go there as they go to the console (what
+// is only worth knowing, with nothing wrong, too: `console.info`), and so do a page or a
+// helper process that stopped unexpectedly, and what a window's page marks for it.
 // Written as it comes, without the main process waiting on the disk.
 //
 // - Bounded: a log past LOG_MAX is put aside (main.old.log; the ones before it move on to
@@ -146,7 +147,7 @@ export function startLog(version: string): void {
     return
   }
   write('info', [`Oyakata ${version} started (${process.platform} ${process.arch}, Electron ${process.versions.electron})`])
-  for (const level of ['error', 'warn'] as const) {
+  for (const level of ['error', 'warn', 'info'] as const) {
     const toConsole = console[level].bind(console)
     console[level] = (...args: unknown[]) => {
       toConsole(...args)

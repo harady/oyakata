@@ -6,7 +6,7 @@ import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
 import { AGENT_REMOVED, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
-import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
+import type { AgentEvent, AppInfo, CodexMcpChange, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
@@ -58,6 +58,7 @@ import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pat
 import { imagePeek } from '../imagePeek'
 import { pipeCommand } from '../pipeCommand'
 import { projectPreviews } from '../projectPreviews'
+import { codexMcpChange, codexMcpList } from '../codexMcp'
 import { mcpAdd, mcpList, mcpLogin, mcpLogout, mcpRemove, mcpSwitch } from '../mcpManage'
 import { projectTools } from '../projectTools'
 import { createInstructionFile, instructionFiles } from '../instructionFiles'
@@ -70,7 +71,7 @@ import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } fro
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
-import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
+import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, STARTED_AGAIN, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
@@ -172,6 +173,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const state = parseState(appState())
     return { command: vendorCommand(state?.settings, 'claude'), env: { ...process.env, ...vendorEnv(state?.settings, 'claude') }, settings: state?.settings }
   }
+  const codexAgent = () => {
+    const state = parseState(appState())
+    return { command: vendorCommand(state?.settings, 'codex'), env: { ...process.env, ...vendorEnv(state?.settings, 'codex') }, settings: state?.settings, version: app.getVersion() }
+  }
+  ipcMain.handle('codex-mcp:list', (_e, folder: unknown) => codexMcpList(folder, codexAgent()))
+  ipcMain.handle('codex-mcp:change', (_e, folder: unknown, change: CodexMcpChange) => codexMcpChange(folder, change, codexAgent()))
   const mcpName = (name: unknown) => typeof name === 'string' ? name : ''
   ipcMain.handle('mcp:list', (_e, folder: unknown) => mcpList(folder, claudeAgent()))
   ipcMain.handle('mcp:add', (_e, folder: unknown, request: unknown) =>
@@ -721,7 +728,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
           mobileChanged()
         }
         // Shown in its pane only: kept for when it is asked about later.
-        console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''}) did not start: ${r.error ?? 'no reason given'}`)
+        const which = `${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''})`
+        // Its page starts it at once: nothing went wrong.
+        if (r.error === STARTED_AGAIN) console.info(`${which} is started again, to load its conversation`)
+        else console.warn(`${which} did not start: ${r.error ?? 'no reason given'}`)
       }
     })
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)

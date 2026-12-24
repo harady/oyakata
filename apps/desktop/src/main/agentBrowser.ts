@@ -28,7 +28,10 @@ interface Setup {
 
 interface Pending {
   request: BrowserAccessRequest
-  finish: (answer: BrowserAccessAnswer) => void
+  /** `gone`: nobody waits for the answer any more. */
+  finish: (answer: BrowserAccessAnswer | 'gone') => void
+  /** The question of Claude Code the card stands in for (see askForUse). */
+  asker?: object
   timer: ReturnType<typeof setTimeout>
 }
 
@@ -39,7 +42,7 @@ interface Grant {
   sites: Set<string>
   any: boolean
   /** Allowed for one page: until the tab loads another one, or this one again. `loads` is null while that page is still to be opened. */
-  once?: { key: string; loads: number | null }
+  once?: { key: string; loads: number | null; address: string }
   /** The site last let through, for the card of the one after it. */
   last?: BrowserSite
   /** The question last refused, and when: a call that was already waiting then is refused with it. */
@@ -77,11 +80,11 @@ export function answerBrowserAccess(id: unknown, answer: unknown): boolean {
   return true
 }
 
-function ask(sessionId: string, about: Omit<BrowserAccessRequest, 'id' | 'sessionId' | 'expiresAt'>): Promise<BrowserAccessAnswer> {
+function ask(sessionId: string, about: Omit<BrowserAccessRequest, 'id' | 'sessionId' | 'expiresAt'>, asker?: object): Promise<BrowserAccessAnswer | 'gone'> {
   const id = randomBytes(8).toString('hex')
   const request: BrowserAccessRequest = { id, sessionId, ...about, expiresAt: Date.now() + BROWSER_ACCESS_WAIT_MS }
   return new Promise((resolve) => {
-    const finish = (answer: BrowserAccessAnswer) => {
+    const finish = (answer: BrowserAccessAnswer | 'gone') => {
       const p = pending.get(id)
       if (!p) return
       clearTimeout(p.timer)
@@ -89,7 +92,7 @@ function ask(sessionId: string, about: Omit<BrowserAccessRequest, 'id' | 'sessio
       setup?.card.cleared(id, sessionId)
       resolve(answer)
     }
-    pending.set(id, { request, finish, timer: setTimeout(() => finish('decline'), BROWSER_ACCESS_WAIT_MS) })
+    pending.set(id, { request, finish, asker, timer: setTimeout(() => finish('decline'), BROWSER_ACCESS_WAIT_MS) })
     setup!.card.request(request)
   })
 }
@@ -112,11 +115,13 @@ const REFUSED = 'The person did not allow it. Go on without it, or say what you 
  * Asks for the site, unless it is allowed. `asked` is when the call came, `anew` that it loads a page
  * (what was allowed for one page does not hold for the next). Null: it may go on.
  */
-async function allow(sessionId: string, site: BrowserSite, address: string, page: WebContents | null, asked: number, anew = false): Promise<CliReply | null> {
+async function allow(sessionId: string, site: BrowserSite, address: string, page: WebContents | null, asked: number, anew = false, asker?: object): Promise<CliReply | null> {
   if (mayUse(sessionId, site, anew ? null : page)) return null
   const grant = grants.get(sessionId) ?? { sites: new Set<string>(), any: false }
   grants.set(sessionId, grant)
   const any = setup!.fullAccess(sessionId)
+  // Allowed for the page this very call is to open (see askForUse).
+  if (anew && !any && !asker && grant.once?.loads === null && grant.once.key === site.key && grant.once.address === address) return null
   const key = any ? ANY : site.key
   // Calls made together are asked for once: a refusal holds for those that came before it.
   if (grant.refused?.key === key && asked <= grant.refused.at) return fail(REFUSED)
@@ -125,16 +130,16 @@ async function allow(sessionId: string, site: BrowserSite, address: string, page
     site: { name: site.name, local: site.local },
     ...(page && !anew && grant.last && grant.last.key !== site.key ? { from: grant.last.name } : {}),
     ...(cookies.length ? { cookies: true as const } : {}),
-  })
+  }, asker)
   // The session ended while the card was open.
-  if (grants.get(sessionId) !== grant) return fail(ENDED)
+  if (grants.get(sessionId) !== grant || answer === 'gone') return fail(ENDED)
   if (answer === 'decline') {
     grant.refused = { key, at: Date.now() }
     return fail(REFUSED)
   }
   if (any) grant.any = true
   else if (answer === 'chat') grant.sites.add(site.key)
-  else grant.once = { key: site.key, loads: anew || !page ? null : (loads.get(page) ?? 0) }
+  else grant.once = { key: site.key, loads: anew || !page ? null : (loads.get(page) ?? 0), address }
   return null
 }
 
@@ -315,6 +320,7 @@ function within(call: Promise<CliReply>): Promise<CliReply> {
 /** How many times each session has ended, so far as it used the tools. */
 const runs = new Map<string, number>()
 const ENDED = 'The session ended.'
+const NOT_YET = 'The person has not allowed a browser tab in this chat yet: start with browser_open.'
 const NO_TAB = 'This chat has no browser tab open (or it was closed): start with browser_open.'
 const NO_SITE = 'The tab shows no web page the tools can use (the page may not have loaded). Open an address with browser_open.'
 const IN_USE = 'The person is using this tab. Stop and ask them whether you may go on; call browser_open again only after they say so.'
@@ -322,19 +328,53 @@ const IN_USE = 'The person is using this tab. Stop and ask them whether you may 
 /** `oyakata browser <verb>`: run for the session's agent, on its one tab. */
 export async function browserCommand(sessionId: string, command: BrowserCommand): Promise<CliReply> {
   if (!setup) return fail('oyakata: the browser tools are not available')
-  if (!grants.has(sessionId) && command.verb !== 'open') return fail('The person has not allowed a browser tab in this chat yet: start with browser_open.')
+  if (!grants.has(sessionId) && command.verb !== 'open') return fail(NOT_YET)
   // An agent may make several calls at once: two would each open a tab, and mark and unmark it over each other.
   const asked = Date.now()
   const run0 = runs.get(sessionId) ?? 0
   const before = lines.get(sessionId) ?? Promise.resolve()
   // One that waited while its session ended does not start a new one's.
   const run = before.then(() => ((runs.get(sessionId) ?? 0) !== run0 ? fail(ENDED) : work(sessionId, command, asked)))
+  hold(sessionId, run)
+  return run
+}
+
+/**
+ * Claude Code asks for leave to use a browser tool, before the tool is called: the site's card is asked
+ * then, so there is one question and not two. Null: the site the call is for was looked at just now and
+ * is allowed. The call looks again for itself: this answer opens nothing by itself.
+ */
+export function askForUse(sessionId: string, command: BrowserCommand): { answer: Promise<string | null>; drop: () => void } {
+  const asker = {}
+  let dropped = false
+  const asked = Date.now()
+  const run0 = runs.get(sessionId) ?? 0
+  const before = lines.get(sessionId) ?? Promise.resolve()
+  const run = before.then(async (): Promise<string | null> => {
+    if (!setup || dropped || (runs.get(sessionId) ?? 0) !== run0) return ENDED
+    if (command.verb === 'open') {
+      const site = browserSite(command.url)
+      return site ? ((await allow(sessionId, site, command.url, pageOf(sessionId), asked, true, asker))?.message ?? null) : NO_SITE
+    }
+    const at = await ready(sessionId, asked, asker)
+    return 'reply' in at ? at.reply.message : null
+  })
+  hold(sessionId, run)
+  return {
+    answer: run,
+    drop: () => {
+      dropped = true
+      for (const p of [...pending.values()]) if (p.asker === asker) p.finish('gone')
+    },
+  }
+}
+
+function hold(sessionId: string, run: Promise<unknown>): void {
   const after = run.catch(() => {})
   lines.set(sessionId, after)
   void after.then(() => {
     if (lines.get(sessionId) === after) lines.delete(sessionId)
   })
-  return run
 }
 
 /** Only the page is held to a time (see `within`): the person may take as long as the card stays. */
@@ -345,28 +385,40 @@ async function work(sessionId: string, command: BrowserCommand, asked: number): 
     const no = await allow(sessionId, site, command.url, pageOf(sessionId), asked, true)
     return no ?? within(open(sessionId, command.url, site))
   }
-  // A page may go to another site while the card is open, or between the look and the act: it is looked at again.
+  // A page may go to another site between the look and the act: it is looked at again.
   for (let tries = 0; tries < 3; tries++) {
-    const page = pageOf(sessionId)
-    if (!page) return fail(NO_TAB)
-    if (touched.has(sessionId)) return fail(IN_USE)
-    let at: Where | null = null
-    const seen = await within(whereIs(page).then((w) => ((at = w), { ok: true, message: '' })))
-    if (!seen.ok) return seen
-    const where = at as Where | null
-    const site = where && siteAt(where)
-    if (!where || !site) return fail(NO_SITE)
-    if (!mayUse(sessionId, site, page)) {
-      const no = await allow(sessionId, site, where.href, page, asked)
-      if (no) return no
-      continue
-    }
-    const grant = grants.get(sessionId)
-    if (grant) grant.last = site
-    const done = await within(act(sessionId, page, command, where).then((reply) => reply ?? MOVED))
+    const at = await ready(sessionId, asked)
+    if ('reply' in at) return at.reply
+    const done = await within(act(sessionId, at.page, command, at.where).then((reply) => reply ?? MOVED))
     if (done !== MOVED) return done
   }
-  return fail('The page keeps going to other addresses. Open the one you need with browser_open.')
+  return fail(RESTLESS)
+}
+
+const RESTLESS = 'The page keeps going to other addresses. Open the one you need with browser_open.'
+
+/** The session's tab where it is now, on a site that is allowed (asked for here, if need be); or what the agent is told instead. */
+async function ready(sessionId: string, asked: number, asker?: object): Promise<{ page: WebContents; where: Where } | { reply: CliReply }> {
+  if (!grants.has(sessionId)) return { reply: fail(NOT_YET) }
+  // The page may go on while the card is open: what was allowed is not taken for where it is by then.
+  for (let tries = 0; tries < 3; tries++) {
+    const page = pageOf(sessionId)
+    if (!page) return { reply: fail(NO_TAB) }
+    if (touched.has(sessionId)) return { reply: fail(IN_USE) }
+    let at: Where | null = null
+    const seen = await within(whereIs(page).then((w) => ((at = w), { ok: true, message: '' })))
+    if (!seen.ok) return { reply: seen }
+    const where = at as Where | null
+    const site = where && siteAt(where)
+    if (!where || !site) return { reply: fail(NO_SITE) }
+    if (mayUse(sessionId, site, page)) {
+      grants.get(sessionId)!.last = site
+      return { page, where }
+    }
+    const no = await allow(sessionId, site, where.href, page, asked, false, asker)
+    if (no) return { reply: no }
+  }
+  return { reply: fail(RESTLESS) }
 }
 
 /** Stands for "the page is another one now": looked at again, never given to the agent. */

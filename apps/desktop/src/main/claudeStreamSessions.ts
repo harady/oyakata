@@ -25,6 +25,8 @@ import {
   claudeDenyLine,
   claudeBackgroundTaskLine,
   claudeInitializeLine,
+  CLAUDE_NOT_ANSWERED,
+  claudeAllowLine,
   claudeInterruptLine,
   claudePermissionFromHook,
   claudeStreamAnswerLine,
@@ -35,7 +37,9 @@ import {
   claudeGetSettingsLine,
   claudeStreamStatusLine,
   claudeUserMessageLine,
+  isBrowserToolName,
   parseClaudeStreamLine,
+  type BrowserCommand,
   type ChatAttachment,
   type ClaudeContextBreakdown,
   type ClaudeStreamEvent,
@@ -74,6 +78,18 @@ interface StreamSession {
   waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
   /** The chat's approval for each thing it asked and still waits for, by its request. */
   asked: Map<string, { approvalId: string; agentId?: string }>
+  /** What it asked of the browser tools and the card of the site is to answer, by its request. */
+  browserAsked: Map<string, { drop: () => void; agentId?: string }>
+}
+
+/** Finds out whether the person allows a use of the browser tab: null, or why not. `drop`: nobody waits for it any more. */
+export type BrowserAsk = (sessionId: string, command: BrowserCommand) => { answer: Promise<string | null>; drop: () => void }
+let browserAsk: BrowserAsk | null = null
+let hasOwnTools: (sessionId: string) => boolean = () => false
+/** `given`: whether the app gave the session its tools. Without them, a server of that name is another one. */
+export function setBrowserAsk(ask: BrowserAsk, given: (sessionId: string) => boolean): void {
+  browserAsk = ask
+  hasOwnTools = given
 }
 
 const sessions = new Map<string, StreamSession>()
@@ -112,7 +128,7 @@ export function streamStarted(
     s.permission = permission
     page('agent:info', sessionId, { permission })
   }
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, input: new ClaudeInput(), commands: [], tellPermission, waiting: new Map(), asked: new Map() }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, input: new ClaudeInput(), commands: [], tellPermission, waiting: new Map(), asked: new Map(), browserAsked: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
@@ -170,6 +186,7 @@ export function streamStarted(
         // (it takes it back when the subagent is stopped).
         if (event.kind === 'turn-end') {
           for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId) releaseApproval(approvalId)
+          for (const [requestId, { agentId }] of [...s.browserAsked]) if (!agentId) dropBrowserAsk(s, requestId, true)
           streamStillAsks(sessionId)
         }
         // Ask for the full window and compaction threshold once per model, even if the ring stays closed;
@@ -187,15 +204,22 @@ export function streamStarted(
           const ask = s.asked.get(event.requestId)
           s.asked.delete(event.requestId)
           if (ask) dropApproval(ask.approvalId)
+          dropBrowserAsk(s, event.requestId)
         }
         // One it asks again (see controlResponse) that is shown already.
-        if ((event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') && s.asked.has(event.requestId)) continue
+        if ((event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') && (s.asked.has(event.requestId) || s.browserAsked.has(event.requestId))) continue
+        if (event.kind === 'permission' && event.browser && browserAsk && hasOwnTools(sessionId)) {
+          askBrowser(sessionId, s, event.requestId, event.browser, event.input, event.agentId)
+          continue
+        }
         if (event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') {
           const request = claudeStreamApproval(`stream-${randomBytes(8).toString('hex')}`, sessionId, event)
           if (!request) {
             p.write(claudeDenyLine(event.requestId, 'Oyakata could not show this.') + '\n')
             continue
           }
+          // Its hook says nothing of the session's state for these (see index.ts), as the site's card may have been the answer.
+          if (event.kind === 'permission' && isBrowserToolName(event.toolName)) p.statusHook({ name: 'PermissionRequest', sessionId: '', ...(event.agentId ? { agentId: event.agentId } : {}) })
           s.asked.set(event.requestId, { approvalId: request.id, ...(event.agentId ? { agentId: event.agentId } : {}) })
           holdStreamApproval(request, (answer) => {
             s.asked.delete(event.requestId)
@@ -210,6 +234,26 @@ export function streamStarted(
     }
     if (tasksChanged) page('stream:tasks', sessionId, tasks.list())
   }
+}
+
+function askBrowser(sessionId: string, s: StreamSession, requestId: string, command: BrowserCommand | { ok: false; message: string }, input: Record<string, unknown>, agentId?: string): void {
+  if ('ok' in command) return void s.p.write(claudeDenyLine(requestId, command.message) + '\n')
+  const { answer, drop } = browserAsk!(sessionId, command)
+  s.browserAsked.set(requestId, { drop, ...(agentId ? { agentId } : {}) })
+  const say = (no: string | null) => {
+    if (!s.browserAsked.delete(requestId) || sessions.get(sessionId) !== s) return
+    s.p.write((no === null ? claudeAllowLine(requestId, input) : claudeDenyLine(requestId, no)) + '\n')
+  }
+  answer.then(say, () => say('The browser tab could not be looked at.'))
+}
+
+/** Nobody waits for this one any more. `tell`: it ended with no answer, which Claude Code is told; one it took back is past answering. */
+function dropBrowserAsk(s: StreamSession, requestId: string, tell = false): void {
+  const ask = s.browserAsked.get(requestId)
+  if (!ask) return
+  s.browserAsked.delete(requestId)
+  ask.drop()
+  if (tell) s.p.write(claudeDenyLine(requestId, CLAUDE_NOT_ANSWERED) + '\n')
 }
 
 /**
@@ -228,6 +272,7 @@ export function streamEnded(sessionId: string, p: Terminal): void {
   if (s?.p !== p) return
   sessions.delete(sessionId)
   s.tasks.end()
+  for (const requestId of [...s.browserAsked.keys()]) dropBrowserAsk(s, requestId)
   releaseSession(sessionId)
 }
 

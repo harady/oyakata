@@ -12,7 +12,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
+import { applyStatePatch, createInitialState, diffState, forgetTrustOn, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -22,7 +22,7 @@ import { DraftAttachments } from './draftAttachments'
 import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
 import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
-import { browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
+import { askForUse, browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
 import { startMadeFolders } from './madeFolders'
 import { forgetRepositoriesOn, startFarRepositories } from './farRepositories'
 import { startFarWorktrees } from './farWorktrees'
@@ -35,7 +35,7 @@ import { farSessionCurrent } from './machineIdentity'
 import { startFarDownloads } from './farDownload'
 import { machineSaidWho } from './machineReady'
 import { whenStarted } from './cliWhenStarted'
-import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
+import { cliTokensDir, contextOf, forgetEndedCliTokens, givenOwnTools, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
 import { findPastClaudeConversation } from './history'
 import { checkedClaudeResumeId, claudeConversationInUse, claudeResumeArg } from './claudeResume'
@@ -77,7 +77,7 @@ import { startUpdater } from './updater'
 import { reconnecting, takenUpSoon } from './machineBack'
 import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, streamPermission, streamSend, streamStillAsks } from './claudeStreamSessions'
+import { isStreamSession, setBrowserAsk, streamPermission, streamSend, streamStillAsks } from './claudeStreamSessions'
 import { chatKind } from './sessionKind'
 import {
   codexServerStartMail,
@@ -428,6 +428,8 @@ app.whenReady().then(async () => {
     return true
   }
   // What comes to the endpoint for the agents' hooks, the session host's or the app's own.
+  /** How many of each session's next PermissionRequest events are about the browser tools. */
+  const browserToolHooks = new Map<string, number>()
   const hookHandlers: HookHandlers = {
     event: (event: AgentEvent, machine?: string) => {
       // Codex: once a hook names the conversation, the session-file search is not needed.
@@ -439,7 +441,9 @@ app.whenReady().then(async () => {
       // A chat's turns are told by its stream (see sessionRuntime.ts).
       if (event.sessionId && !event.agentId && !isStreamSession(event.sessionId) && !isCodexServerSession(event.sessionId)) botTurnHook(event.sessionId, event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
-      if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
+      const browserAsks = event.name === 'PermissionRequest' ? (browserToolHooks.get(event.sessionId) ?? 0) : 0
+      if (browserAsks) browserToolHooks.set(event.sessionId, browserAsks - 1)
+      else if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
       if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
       if (event.sessionId && event.agentId && (event.name === 'SubagentStart' || (event.name === 'PermissionRequest' && event.agentType))) {
@@ -466,6 +470,12 @@ app.whenReady().then(async () => {
       // Codex shows its own prompt only once the hook has answered, so it is held only while
       // a chat shows the session (see setChatsShown); otherwise it is answered at once with no decision.
       if (codexSessions.has(sessionId)) return holdApproval(sessionId, body, reply, gone, { waitsForChat: true })
+      // A chat's question about a browser tool may be answered by a site that is allowed already: whether
+      // the person is asked, its stream says (see claudeStreamSessions.ts). The event follows this at once.
+      if (isStreamSession(sessionId) && isBrowserToolName((body as { tool_name?: unknown } | null)?.tool_name)) {
+        browserToolHooks.set(sessionId, (browserToolHooks.get(sessionId) ?? 0) + 1)
+        return false
+      }
       return claudeSessions.has(sessionId) && holdApproval(sessionId, body, reply, gone, { viaStream: isStreamSession(sessionId) })
     },
     statusLine: onStatusLine,
@@ -530,8 +540,12 @@ app.whenReady().then(async () => {
         // works on. Its turn over, or its agent gone before Enter: as usual. Typed in, never seen
         // sent: never given again.
         let why: MailNotNow | undefined
+        // Running on in the session host, taken up by no window yet (not shown since the app opened):
+        // the window takes it up for this, and only then is it known how it takes a message. Not
+        // refused by it, so given again; one that cannot be taken up waits for its turn to end.
+        const takenUp = ptys.has(id)
         return actInWindow(id, { kind: 'mail', text, midTurn: true }, INTO_TURN_ACT_MS, (w) => (why = w)).then((ok) =>
-          ok === true ? 'taken' : ok === 'unsure' ? 'left' : why && why !== 'not-at-rest' ? 'later' : 'refused',
+          ok === true ? 'taken' : ok === 'unsure' ? 'left' : (why && why !== 'not-at-rest') || (!takenUp && ptys.has(id)) ? 'later' : 'refused',
         )
       },
       // Only windows that can be seen: one folded to the tray is open still, but shows nothing.
@@ -619,6 +633,7 @@ app.whenReady().then(async () => {
       },
     },
   })
+  setBrowserAsk(askForUse, givenOwnTools)
   onApprovals({
     request: (request) => {
       send('approval:request', request)
