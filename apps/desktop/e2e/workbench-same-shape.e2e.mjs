@@ -102,7 +102,7 @@ try {
   await panes.nth(1).getByRole('button', { name: /^Close tab/ }).first().click()
   await until(() => saved().sessions.filter((s) => s.draft).length === 2)
   await row('Main').click()
-  await page.locator('.pane .tab-new').first().click()
+  await page.locator('.pane .empty-new').first().click()
   await until(() => saved().sessions.filter((s) => s.draft).length === 3)
   await row('Workbench 4').click()
   await until(() => saved().workbenches.find((w) => w.id === saved().activeWorkbenchId)?.name === 'Workbench 4')
