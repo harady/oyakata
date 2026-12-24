@@ -32,7 +32,7 @@ export const app: Readonly<Record<string, string>> = {
   'Workbench {n}': 'ワークベンチ {n}',
   'Or double-click the tab': 'タブのダブルクリックでも変えられます',
   'New one in the same shape': '同じ形で新しく作る',
-  'Copies its panes, folders and agents. The conversations start anew.': '並べ方・フォルダー・エージェントを写します。会話は新しく始まります',
+  'Copies its panes, folders and agents. The conversations start anew.': '並べ方・フォルダー・エージェントを写します。会話は新しく始まります。',
   'Archive workbench': 'アーカイブする',
   'Stops its sessions ({n}) and puts the job away whole. You can restore it later.': '{n} つのセッションを止めて、仕事ごとしまいます。あとで戻せます。',
   'Puts the job away whole. You can restore it later.': '仕事ごとしまいます。あとで戻せます。',
