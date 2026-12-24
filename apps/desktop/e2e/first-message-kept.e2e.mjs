@@ -1,8 +1,8 @@
 // End-to-end check that the first message of a session in a terminal, waiting for its agent to be ready
 // (here for the folder to be trusted, which the agent asks), is not lost as the app closes. The agent
 // ran on: it goes once the question is answered, as it would have. The agent was closed too: it is
-// put in the agent's box for the person to send, and never sent by itself. One kept for a chat no pane
-// had shown is put in the chat's box likewise.
+// put in the agent's box for the person to send, and never sent by itself, also when its workbench
+// sleeps before that. One kept for a chat no pane had shown is put in the chat's box likewise.
 //
 //   pnpm build && node e2e/first-message-kept.e2e.mjs
 //
@@ -102,8 +102,9 @@ const makeData = () => {
   writeFileSync(join(data, 'state.json'), JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_shell', vendor: 'shell', title: 'Shell', cwd: join(data, 'work'), createdAt: 1 }],
-    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_shell' } }],
+    sessions: ['s_shell', 's_other'].map((id) => ({ id, vendor: 'shell', title: 'Shell', cwd: join(data, 'work'), createdAt: 1 })),
+    workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_0', sessionId: 's_shell' } },
+      { id: 'wb_other', name: 'Other', layout: { kind: 'pane', id: 'p_1', sessionId: 's_other' } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: `node '${join(data, 'stand-in.mjs')}'` }, defaultSessionView: 'terminal' },
   }))
@@ -124,6 +125,18 @@ const startFirst = async (page, data) => {
   check('the agent asks about the folder first', await asks(page), await screen(page))
   await sleep(2500)
   check('and the message waits, kept', keys(data) === '' && kept(data).includes(MESSAGE), `${JSON.stringify(keys(data))} ${kept(data)}`)
+}
+const row = (page, name) => page.locator('.workbench-list li', { has: page.locator('.wb-name', { hasText: name }) })
+/** The workbench shown is left, put to sleep, and opened again. */
+const sleepAndWake = async (page) => {
+  await row(page, 'Other').locator('.workbench').click()
+  await until(async () => !(await screen(page)).includes('Do you trust the files'))
+  await row(page, 'Main').locator('.workbench').click({ button: 'right' })
+  await page.locator('.workbench-menu .menu-item', { hasText: /^Sleep/ }).click()
+  await page.locator('.workbench-list .more-sessions button').click()
+  await row(page, 'Main').locator('.wb-asleep').waitFor()
+  await sleep(1500)
+  await row(page, 'Main').locator('.workbench').click()
 }
 const trust = async (page) => {
   await page.locator('.pane .xterm-helper-textarea').first().focus()
@@ -206,6 +219,10 @@ const quit = async ({ proc, browser, page }) => {
     check('started again, the agent asks once more', await asks(page), await screen(page))
     await sleep(2500)
     check('and the message is kept still', keys(data) === '' && kept(data).includes(MESSAGE), `${JSON.stringify(keys(data))} ${kept(data)}`)
+    await sleepAndWake(page)
+    check('its workbench put to sleep and woken, the agent asks again', await asks(page), await screen(page))
+    await sleep(2500)
+    check('and the message is kept through it', keys(data) === '' && kept(data).includes(MESSAGE), `${JSON.stringify(keys(data))} ${kept(data)}`)
     await trust(page)
     check('answered, the message is in the box', await until(async () => (await screen(page)).replace(/\u00a0/g, ' ').includes(MESSAGE)), await screen(page))
     await sleep(4000)
