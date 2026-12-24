@@ -92,6 +92,7 @@
   "far-host": 16,
   "far-removed-sessions": 13,
   "far-session-new": 9,
+  "far-sign-in": 60,
   "far-windows": 2,
   "file-drag-terminal": 5,
   "file-drag-terminal-cmd": 4,
