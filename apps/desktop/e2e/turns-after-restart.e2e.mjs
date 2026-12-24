@@ -86,16 +86,18 @@ if (chat) {
 `)
 const session = (id, title, more = {}) => ({ id, vendor: 'claude', cwd: work, title, createdAt: 1, ...more })
 const chat = { view: 'chat', chatOnly: true }
-const unread = { unread: true, personReply: true, yourTurnAt: 5 }
+const unread = { unread: true, personReply: true, yourTurnAt: Date.now() - 12 * 3_600_000 }
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
   sessions: [session('s_here', 'Here', chat), session('s_chat', 'A chat', chat), session('s_term', 'A terminal'), session('s_read', 'Looked at', chat),
+    // Answered with the last answer still unread, and cut off at that.
+    session('s_cut', 'Cut off', { ...chat, ...unread, personPending: true }),
     // In no workbench, so nothing starts it as the app opens; and one put to sleep with its workbench.
     session('s_loose', 'In none', { ...chat, ...unread }), session('s_asleep', 'Asleep', { ...chat, ...unread })],
   workbenches: [
     { id: 'wb_here', name: 'Here now', layout: { kind: 'pane', id: 'p_here', sessionId: 's_here' } },
-    { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: 's_chat', tabs: ['s_chat', 's_term', 's_read'] } },
+    { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: 's_chat', tabs: ['s_chat', 's_term', 's_read', 's_cut'] } },
     { id: 'wb_asleep', name: 'Put away', asleep: true, layout: { kind: 'pane', id: 'p_asleep', sessionId: 's_asleep' } },
   ],
   activeWorkbenchId: 'wb_here',
@@ -158,15 +160,19 @@ try {
   // A workbench's mark counts the finished turns, looked at or not.
   check('three answers wait', await until(async () => (await count()) === 3 && (await badge()) === '3'), `${await count()} ${await badge()} ${heard()}`)
 
+  const turnAt = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat').yourTurnAt
   await closeApp(app)
+  const endedAt = turnAt()
   ;({ app, page } = await start())
   check('they still wait once the computer was off', await until(async () => (await count()) === 3 && (await badge()) === '2', 40_000), `${await count()} ${await badge()}`)
   check('the list says the same of each', (await statusOf('s_chat')) === 'Done' && (await statusOf('s_term')) === 'Done', `${await statusOf('s_chat')} ${await statusOf('s_term')}`)
+  check('one cut off after it was answered is not said to be done', await until(async () => (await statusOf('s_cut')) === 'Idle'), String(await statusOf('s_cut')))
   check('one that was read is at rest', await until(async () => (await statusOf('s_read')) === 'Idle'), String(await statusOf('s_read')))
   await captureWindow(app, join(shotsDir, 'turns-after-restart-1.png'))
   await page.locator('.side-turn').click()
   const turns = page.locator('.turn-list')
   check('those that have waited longer come first', await until(async () => (await turns.locator('.turn-title').allInnerTexts()).join() === 'In none,A chat,A terminal'), await turns.innerText())
+  check('and say when they ended, not when the app started', (await turns.locator('.turn-meta').first().innerText()).match(/12 ?h ago/) && turnAt() === endedAt, `${await turns.innerText()} ${endedAt} ${turnAt()}`)
   await turns.locator('.turn-pick', { hasText: 'In none' }).click()
   await turns.locator('textarea').first().fill('Go ahead')
   await turns.locator('textarea').first().press('Enter')

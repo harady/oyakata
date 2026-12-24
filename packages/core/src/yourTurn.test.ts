@@ -64,6 +64,8 @@ test('an unread answer still waits once its agent was started again, here and on
   ]
   const shown = (id: string, status: SessionStatus) => statusWithReply(sessions.find((s) => s.id === id)!, status)
   for (const status of ['running', 'not-started'] as const) assert.deepEqual(sessions.map((s) => shown(s.id, status)), ['waiting', status, status, status, status])
+  // Answered since, with that turn cut off: it has not finished.
+  assert.equal(statusWithReply({ ...sessions[0]!, personPending: true }, 'running'), 'running')
   // At work again, it is not the person's turn; one that stopped is left as it is.
   for (const status of ['working', 'background', 'needs-approval', 'exited'] as const) assert.equal(shown('answered', status), status)
   const state = stateOf(sessions)

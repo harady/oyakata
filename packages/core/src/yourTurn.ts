@@ -26,14 +26,15 @@ export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent =
  * has said nothing yet, or has not been started, though the last answer to the person may still be
  * unread: that is as it was before, a finished turn that waits for them. Only what is shown: the agent
  * itself is at rest and can be sent to. What it asked before it ended is gone with it, and is not a
- * reply. One whose workbenches (`workbenches`, all there are) were all put to sleep stays out of the way.
+ * reply; and one the person has answered since (`personPending`) was cut off, not finished. One whose
+ * workbenches (`workbenches`, all there are) were all put to sleep stays out of the way.
  */
 export function statusWithReply(
-  session: Pick<Session, 'id' | 'vendor' | 'unread' | 'personReply'>,
+  session: Pick<Session, 'id' | 'vendor' | 'unread' | 'personReply' | 'personPending'>,
   status: SessionStatus,
   workbenches: readonly Pick<Workbench, 'layout' | 'asleep'>[] = [],
 ): SessionStatus {
-  if ((status !== 'running' && status !== 'not-started') || !session.unread || !session.personReply || session.vendor === 'shell') return status
+  if ((status !== 'running' && status !== 'not-started') || !session.unread || !session.personReply || session.personPending || session.vendor === 'shell') return status
   const holding = status === 'not-started' ? workbenches.filter((w) => sessionsInLayout(w.layout).includes(session.id)) : []
   return holding.length && holding.every((w) => w.asleep) ? status : 'waiting'
 }
