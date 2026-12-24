@@ -11,6 +11,8 @@
 /** The lists of the state whose items have ids and are patched one by one. */
 const LISTS = ['sessions', 'workbenches', 'diffNotes', 'browserPages', 'pageNotes', 'farConversations', 'archivedWorkbenches'] as const
 type ListName = (typeof LISTS)[number]
+/** Those a state always has, also when empty; any other is not there when it has no items. */
+const ALWAYS: readonly ListName[] = ['sessions', 'workbenches']
 
 /** What changed in one of the state's lists. */
 export interface ListPatch {
@@ -114,7 +116,7 @@ export function diffState(from: unknown, to: unknown): StatePatch | null {
       continue
     }
     // A list goes with its last item: told by the items taken away, so that one another window
-    // added meanwhile stays. It is left empty, which reads as none.
+    // added meanwhile stays.
     const list = diffList(a[k], [])
     if (list) patch[k] = list
   }
@@ -167,7 +169,10 @@ export function applyStatePatch<T>(state: T, patch: StatePatch): T {
   for (const k of patch.unset ?? []) delete next[k]
   for (const name of LISTS) {
     const list = patch[name]
-    if (list) next[name] = applyList(state[name], list)
+    if (!list) continue
+    const items = applyList(state[name], list)
+    if (items.length || ALWAYS.includes(name)) next[name] = items
+    else delete next[name]
   }
   return next as T
 }

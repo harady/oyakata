@@ -22,7 +22,7 @@ import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHer
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, EmptySubmodule, MakeWorktreeAgainResult, GitHead, WorktreeList, WorktreeState } from '../shared/api'
 import { onItsDrive, realChosenPlace, realPlace } from './drivePath'
 import { TRUST_FIRST } from './folderTrust'
-import { renameSyncInTime, writeWholeSync } from './fileInPlace'
+import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { ignoredOnlyHere } from './ignoredFiles'
 import { outsideLinks } from './outsideLinks'
 import { isInRealDirectory } from './realDirectory'
@@ -530,7 +530,7 @@ let made: Made[] = []
 export function startMadeWorktrees(file: string): void {
   madeFile = file
   try {
-    const raw: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    const raw = readJsonKeepingUnreadable(file)
     made = Array.isArray(raw)
       ? raw.filter((m): m is Made => !!m && typeof m.root === 'string' && typeof m.path === 'string' && typeof m.branch === 'string' && isAbsolute(m.root) && isAbsolute(m.path))
       : []
@@ -542,11 +542,9 @@ export function startMadeWorktrees(file: string): void {
 function saveMade(): void {
   if (!madeFile) return
   try {
-    const tmp = `${madeFile}.tmp`
-    writeWholeSync(tmp, JSON.stringify(made, null, 2))
-    renameSyncInTime(tmp, madeFile)
+    writeFileInPlaceSync(madeFile, JSON.stringify(made, null, 2))
   } catch {
-    // Kept in memory; written with the next change.
+    // Kept in memory; written with the next change, or not in this run where the file could not be read.
   }
 }
 

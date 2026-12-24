@@ -360,14 +360,14 @@ export function SessionOptionsChips(props: {
   // With no model chosen here, a running agent's chip names the model it says it runs: it may have been
   // switched inside the agent (/model), which the default says nothing of. A model chosen here is what
   // the chip shows at once (the agent says so only with its next reply). The next start is unchanged.
-  const modelId = launch.model ?? (running && !session.draft ? info?.model : undefined) ?? defaults?.model
+  const modelId = launch.model ?? (running && !session.draft ? info?.modelSet ?? info?.model : undefined) ?? defaults?.model
   const effort = launch.effort ?? (running && !session.draft ? info?.effort : undefined) ?? defaultEffort(findRunningModel(models, modelId), defaults)?.effort
   // A model the lists do not name (one the agent switched to itself) goes by the name the agent gives it.
   const shownModel = !modelId ? t('Default model') : findModel(models, modelId) ? modelName(models, modelId) : (info?.model === modelId && info.modelName) || modelNameFromId(modelId)
   // Not beside a model that runs at standard speed all the same. The default is not taken for one: with
   // fast mode on, Claude Code can start another model than its default, so only what it runs is.
   const fast = hasFastMode(session.vendor) && (launch.fast ?? info?.fast ?? false) &&
-    !ignoresFastMode(findModel(models, launch.model ?? (running ? info?.model : undefined)))
+    !ignoresFastMode(findModel(models, launch.model ?? (running ? info?.modelSet ?? info?.model : undefined)))
   // Codex: the speed tier chosen, by the name the model's own list gives it ("Fast").
   const speedName = launch.speed ? t(speedChoices(models, modelId).find((s) => s.id === launch.speed)?.label ?? launch.speed) : undefined
   const permissionDefault = defaultPermissionName(session.vendor, defaults)
@@ -951,7 +951,7 @@ function ModelMenu(props: {
   const defaults = check?.defaults
   // The model that runs: the chosen one, else the one the agent says it runs (a conversation resumed, or
   // switched inside the agent, can be on another than the default), else the agent's default.
-  const runs = launch.model ?? (props.running && !session.draft ? props.info?.model : undefined)
+  const runs = launch.model ?? (props.running && !session.draft ? props.info?.modelSet ?? props.info?.model : undefined)
   const runsDefault = !launch.model && (!runs || !defaults?.model || sameModel(all, runs, defaults.model))
   // One chosen here is checked as it was chosen: `opus[1m]` is not the list's `opus`. The agent's own word is matched loosely.
   const checkedModel = runsDefault || !runs ? undefined : (launch.model ? findModel(all, runs) : findRunningModel(all, runs))?.id ?? runs
@@ -983,7 +983,7 @@ function ModelMenu(props: {
   const update = useAgentUpdate(session.vendor, props.command, props.onUpdate ? check?.installed : false, 0)
   const fast = launch.fast ?? props.info?.fast ?? false
   // The model chosen or running, when fast mode does nothing for it (see the chip).
-  const notFast = [findModel(all, launch.model ?? (props.running ? props.info?.model : undefined))].find(ignoresFastMode)
+  const notFast = [findModel(all, launch.model ?? (props.running ? props.info?.modelSet ?? props.info?.model : undefined))].find(ignoresFastMode)
   const speeds = speedChoices(all, launch.model ?? defaults?.model)
   return (
     <MenuList>
