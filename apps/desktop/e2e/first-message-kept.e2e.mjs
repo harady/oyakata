@@ -188,9 +188,19 @@ const quit = async ({ proc, browser, page }) => {
   let { app, page } = await start()
   try {
     await startFirst(page, data)
+    // The window goes a while after the agent has ended, as when hosts on other machines are waited for.
+    await app.evaluate(({ app: main, BrowserWindow }) => {
+      for (const w of BrowserWindow.getAllWindows()) {
+        w.once('close', (e) => {
+          e.preventDefault()
+          setTimeout(() => main.quit(), 2000)
+        })
+      }
+    })
   } finally {
     await closeApp(app)
   }
+  check('closed after its agent ended, the app keeps the message', kept(data).includes(MESSAGE), kept(data))
   ;({ app, page } = await start())
   try {
     check('started again, the agent asks once more', await asks(page), await screen(page))
