@@ -112,6 +112,32 @@ try {
   check('off, the pull request has no wrench', (await badge.locator('.pr-auto-fix').count()) === 0 && !(await badge.getAttribute('title')).includes('Auto-fix'))
   await captureWindow(app, join(shotsDir, 'auto-fix-shows-1-off.png'))
 
+  // As the sidebar narrows, the session's name is what stays, whatever the words of its status are.
+  await row.locator('.s-checks').waitFor({ timeout: 20_000 })
+  const word = await row.locator('.st-word').textContent()
+  for (const [width, least] of [[180, 40], [200, 52], [240, 52], [320, 52]]) {
+    const found = await row.evaluate((e, width) => {
+      document.querySelector('.body').style.gridTemplateColumns = `${width}px 1fr`
+      return ['Needs approval', 'Done'].map((status) => {
+        e.querySelector('.st-word').textContent = status
+        const wide = (q) => e.querySelector(q)?.getBoundingClientRect().width ?? 0
+        return { title: wide('.s-title'), over: e.scrollWidth - e.clientWidth, number: wide('.s-pr-number') > 1, mark: wide('.st-icon') > 0 }
+      })
+    }, width)
+    check(`in a sidebar of ${width}px the name stays, and all of the row is within it`, found.every((f) => f.title >= least && f.over <= 0 && f.mark), JSON.stringify(found))
+    check(`and the pull request's number ${width < 300 ? 'gives way' : 'is there'}`, found.every((f) => f.number === width >= 300), JSON.stringify(found))
+    if (width !== 200) await captureWindow(app, join(shotsDir, `auto-fix-shows-row-${width}.png`))
+  }
+  await page.evaluate(() => { document.querySelector('.body').style.gridTemplateColumns = '180px 1fr' })
+  await row.locator('.s-checks').click()
+  const [mark, list] = [await row.locator('.s-checks').boundingBox(), await page.getByRole('dialog').boundingBox()]
+  check('the list of the checks still opens under their mark', Math.abs(list.x - mark.x) < 1 && Math.abs(list.y - mark.y - mark.height - 4) < 1, JSON.stringify([mark, list]))
+  await page.keyboard.press('Escape')
+  await row.evaluate((e, word) => {
+    e.querySelector('.st-word').textContent = word
+    document.querySelector('.body').style.gridTemplateColumns = '320px 1fr'
+  }, word)
+
   const toggle = async () => {
     await row.click({ button: 'right' })
     const item = page.getByRole('menuitemcheckbox', { name: /^Auto-fix/ })
