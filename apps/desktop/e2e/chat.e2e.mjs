@@ -1862,6 +1862,12 @@ try {
   check('a permission prompt shows in the chat with the tool, the file and what goes in it', (await card.innerText()).includes('Write — notes.md') && (await card.locator('.approval-detail').innerText()) === 'hello')
   check('Claude Code’s own suggestion is offered alongside both ways to decline', (await card.getByRole('button').allInnerTexts()).join('|') === 'Yes|Yes, and auto-accept edits|No|▾|Show terminal')
   await shot('chat-4-approval.png')
+  // Typed now, either command would go in as the answer.
+  await page.locator('.pane .context-chip').click()
+  const askingItems = page.locator('.options-menu .menu-item')
+  check('while an approval is asked for, neither command of the context menu can be sent', (await askingItems.count()) === 2 &&
+    (await askingItems.evaluateAll((items) => items.every((e) => e.getAttribute('aria-disabled') === 'true' && e.textContent.includes('Available when this turn ends')))))
+  await page.keyboard.press('Escape')
   const approvalLook = await forcedLook('chat-4-approval-forced.png', ['.approval', '.approval-actions button', '.approval-detail', '.approval-mark'])
   // Under High Contrast the card is told apart by its border, and its text reads against its ground.
   check('in High Contrast the permission card keeps a visible border and readable text', approvalLook[0].border.startsWith('solid') && approvalLook[0].color !== approvalLook[0].background, JSON.stringify(approvalLook[0]))

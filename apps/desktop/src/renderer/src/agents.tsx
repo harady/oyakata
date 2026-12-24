@@ -554,6 +554,7 @@ function ContextChip(props: { session: Session; status: SessionStatus; context?:
   const cannotReport = !RUNNING.includes(props.status)
     ? t('{agent} is not running', { agent: vendorProgram(session.vendor) })
     : BUSY.includes(props.status) ? t('Available when this turn ends') : undefined
+  const answersInstead = props.status === 'needs-approval' && !stream && !codex
   const count = (
     <p className="menu-note">
       {context ? t(context.compacted ? 'About {used} of {size} tokens after compacting. The next reply gives the full count.' : '{used} of {size} tokens of context used', { used: tokenCount(context.used), size: tokenCount(context.size) }) : t('Context usage has not been reported yet')}
@@ -579,7 +580,8 @@ function ContextChip(props: { session: Session; status: SessionStatus; context?:
             <MenuItem
               label={stream ? t('Compact conversation') : t('Compact the conversation')}
               hint={session.vendor === 'claude' ? '/compact' : undefined}
-              detail={session.vendor === 'codex' ? '/compact' : undefined}
+              detail={answersInstead ? t('Available when this turn ends') : session.vendor === 'codex' ? '/compact' : undefined}
+              unavailable={answersInstead}
               onPick={() => {
                 close()
                 terminals.sendMessage(session.id, '/compact', session.vendor)
