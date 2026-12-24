@@ -117,6 +117,12 @@ interface MdNode {
   position?: { start: { offset?: number }; end: { offset?: number } }
 }
 
+/**
+ * Whether a text may name such a path. For one that does not, remarkWindowsPaths changes nothing but
+ * still looks at each of its letters, which took about a tenth of the time to read it.
+ */
+export const mayNameWindowsPath = (text: string): boolean => /[A-Za-z]:\\/.test(text)
+
 export function remarkWindowsPaths(this: { data: () => object }) {
   const data = this.data() as { micromarkExtensions?: object[] }
   ;(data.micromarkExtensions ??= []).push({ text: Object.fromEntries(LETTERS.map((code) => [code, drivePath])) })

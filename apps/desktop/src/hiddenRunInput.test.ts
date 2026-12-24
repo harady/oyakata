@@ -5,7 +5,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { runHidden } from './main/hiddenRun.ts'
@@ -73,6 +73,36 @@ test('input given whole reaches the command as written, through no input pipe', 
     if (!windows) return
     assert.deepEqual(said.pipes.filter((n) => !n.endsWith('-out')), [])
     assert.ok(said.file && !existsSync(dirname(said.file)), 'the file is removed once the run ends')
+  } finally {
+    rmSync(folder, { recursive: true, force: true })
+  }
+})
+
+test('input given as it goes reaches the command, also with its pipe opened twice', { skip: !windows, timeout: 60_000 }, async (t) => {
+  const { folder, line } = standInFolder()
+  const PIPES = '\\\\.\\pipe\\'
+  const before = new Set(readdirSync(PIPES))
+  let taken = -1
+  t.after(() => closeSync(taken))
+  try {
+    const run = runHidden(line(), { input: true })
+    let out = ''
+    run.onData((d) => (out += d.toString('utf8')))
+    run.write('first ')
+    while (taken < 0) {
+      const name = readdirSync(PIPES).find((n) => !before.has(n) && n.startsWith(`oyakata-run-${process.pid}-`) && n.endsWith('-in'))
+      if (name) taken = openSync(PIPES + name, 'r')
+    }
+    const exit = new Promise((done) => run.onExit(done))
+    // Both are there by now, whichever came first.
+    setTimeout(() => {
+      run.write('second')
+      run.end()
+    }, 3000)
+    const late = setTimeout(() => run.kill(), 20_000)
+    await exit
+    clearTimeout(late)
+    assert.equal((JSON.parse(out) as { read: string }).read, 'first second')
   } finally {
     rmSync(folder, { recursive: true, force: true })
   }

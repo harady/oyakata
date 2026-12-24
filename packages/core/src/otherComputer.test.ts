@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   COMPUTER_LIST_MAX,
+  computerChatOpen,
+  computerListRows,
   computerListAsk,
   computerListText,
   COMPUTER_LIST_TEXT_MAX,
@@ -215,6 +217,8 @@ test('the answer leaves the page only as text no longer than it may be', async (
   assert.equal(await askIn(() => { throw new Error('no') }), '')
   assert.equal(await askIn(undefined), null, 'a page that tells none')
   assert.deepEqual(readComputerListText(told)?.sessions.map((s) => s.title), ['Build'])
+  assert.equal(readComputerListText(computerListText('k3x:2', false, [], true))?.unpaired, true, 'a page not paired says so')
+  assert.equal(readComputerListText(told)?.unpaired, undefined)
   assert.equal(readComputerListText(''), null)
   assert.equal(readComputerListText('{'), null)
 })
@@ -229,4 +233,15 @@ test('a page tells those that go first, as much as is taken, within the length',
   assert.equal(list.sessions.length, COMPUTER_LIST_MAX)
   assert.equal(list.sessions[0]!.id, 's230', 'one waiting for the person first')
   assert.equal(list.sessions[1]!.id, 's249', 'then the latest')
+})
+
+test("a computer's rows: what waits for the person first, the longest waiting at the top, then the latest", () => {
+  const row = (id: string, since: number, extra: Record<string, unknown> = {}) => ({ id, title: id, vendor: 'claude', unread: false, since, status: 'waiting' as const, ...extra })
+  const rows = computerListRows([row('old', 1), row('asks-late', 30, { status: 'needs-approval' }), row('new', 50), row('done-early', 10, { unread: true }), row('working', 60, { status: 'working', unread: true })])
+  assert.deepEqual(rows.map((r) => r.id), ['done-early', 'asks-late', 'working', 'new', 'old'])
+})
+
+test("what opens a listed session's chat names that session only", () => {
+  assert.equal(computerChatOpen('s_build'), 'location.hash = "#chat=s_build"')
+  assert.equal(computerChatOpen('x"; alert(1); "'), null)
 })

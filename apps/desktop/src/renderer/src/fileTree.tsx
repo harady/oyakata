@@ -8,6 +8,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { FILE_PATH_DRAG, markFor, parseFileMarks, type FileLinkPosition, type FileMark, type FileMarks, type FolderListing, parsePlace } from '@oyakata/core'
+import { canDragOut, draggedFromList, dragOut } from './dragOut'
 import { openFile, watchFolder } from './files'
 import { matchAppShortcut } from './shortcutChoices'
 import { FileTreeDialog, type FileTreeAction } from './fileTreeDialog'
@@ -192,11 +193,14 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     else props.onOpen(path, keep)
   }
 
+  /** Whether other programs can be given this row by dragging it: a file, not a link, which may lead anywhere. */
+  const goesOut = (row: Row) => !row.more && !row.folder && !row.link && canDragOut(joinPath(folder, row.path))
+
   /** Where a drop on this row (or, with none, on the tree around the rows) copies to. */
   const dropTarget = (row?: Row) => (!row ? '' : row.folder ? row.path : row.path.includes('/') ? row.path.slice(0, row.path.lastIndexOf('/')) : '')
   const onDragOver = (e: DragEvent, row?: Row) => {
-    // Only files from the file manager (or another app), not text or the app's own tabs.
-    if (machine || !e.dataTransfer.types.includes('Files')) return
+    // Only files from the file manager (or another app), not text, the app's own tabs or a file of a list.
+    if (machine || draggedFromList() || !e.dataTransfer.types.includes('Files')) return
     e.preventDefault()
     e.stopPropagation()
     e.dataTransfer.dropEffect = 'copy'
@@ -206,7 +210,7 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     if (!list.current?.contains(e.relatedTarget as Node | null)) setDropAt(null)
   }
   const onDrop = (e: DragEvent, row?: Row) => {
-    if (machine || !e.dataTransfer.types.includes('Files')) return
+    if (machine || draggedFromList() || !e.dataTransfer.types.includes('Files')) return
     e.preventDefault()
     e.stopPropagation()
     setDropAt(null)
@@ -315,10 +319,16 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
             title={row.more ? undefined : row.path}
             onFocus={() => setFocused(row.path)}
             draggable={!row.more}
+            onPointerDown={(e) => {
+              if (e.button === 0 && goesOut(row)) window.oyakata.readyDragOut(joinPath(folder, row.path))
+            }}
             onDragStart={(e) => {
               // To a terminal, which writes the path in (see the pane in App.tsx).
               e.dataTransfer.setData(FILE_PATH_DRAG, pathThere(joinPath(folder, row.path)))
               e.dataTransfer.effectAllowed = 'copy'
+              if (!goesOut(row)) return
+              e.preventDefault()
+              dragOut(joinPath(folder, row.path))
             }}
             onClick={() => choose(row)}
             onDoubleClick={() => choose(row, true)}

@@ -3,9 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { applyStatePatch, createInitialState, diffState, parseState, PERMISSION_LEVELS, savedState, updateSettings, type AppState } from '@oyakata/core'
+import { applyStatePatch, archiveWorkbench, createInitialState, diffState, parseState, PERMISSION_LEVELS, restoreWorkbench, savedState, updateSettings, type AppState } from '@oyakata/core'
 import { DailyCounts, facts, metrics, type Fact, type Metric } from './main/telemetry/counts.ts'
-import { memoryBand, seen, settingFacts, setupStep, startupBand, used } from './main/telemetry/observe.ts'
+import { memoryBand, seen, settingFacts, setupStep, startupBand, used, workbenchesHeld } from './main/telemetry/observe.ts'
 import { collectionBlock, usagePreference } from './main/telemetry/policy.ts'
 
 test('the published list names every event, field and category that is sent', async (t) => {
@@ -319,6 +319,17 @@ test('new tabs and a change of workbench count as uses, once', () => {
   const after = { tabs: new Set(['s_1', 'file:a', 'web:b', 'scheduled:']), workbench: 'other' }
   assert.deepEqual(used(before, after), ['editor', 'browser', 'scheduled', 'workbench_switch'])
   assert.deepEqual(used(after, after), [])
+})
+
+test('a workbench put away and taken out again is neither made nor its tabs opened anew', () => {
+  const start = createInitialState()
+  const state: AppState = { ...start, workbenches: [...start.workbenches, { id: 'wb_job', name: 'Job', layout: { kind: 'pane', id: 'p_job', sessionId: 'file:/work/notes.md' } }] }
+  const put = archiveWorkbench(state, 'wb_job')
+  const back = restoreWorkbench(put, 'wb_job')
+  assert.deepEqual([state, put, back].map(workbenchesHeld), [2, 2, 2])
+  assert.deepEqual(used(seen(state), seen(put)), [])
+  assert.deepEqual(used(seen(put), seen(back)), ['workbench_switch'])
+  for (const damaged of [null, undefined, 7, {}, { workbenches: 'no', archivedWorkbenches: {} }]) assert.equal(workbenchesHeld(damaged), 0)
 })
 
 test('speed and memory are said as bands from the lists', () => {

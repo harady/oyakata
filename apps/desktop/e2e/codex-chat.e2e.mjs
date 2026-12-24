@@ -109,14 +109,15 @@ const modelMenu = [
 writeFileSync(menuKeys, '')
 writeFileSync(
   fake,
-  `import { appendFileSync, readFileSync } from 'node:fs'
+  `import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 // Started for a usage reading, not as the session: it has nothing to say (what it is sent is not typed).
 if (process.argv.includes('app-server')) process.exit(0)
 const file = process.env.OYAKATA_E2E_ROLLOUT
-// The app's hook relay, from the -c options it starts Codex with; its address is in the script.
+// The app's hook relay, from the -c options it starts Codex with; its address is in the script, or
+// (Linux, macOS) in the curl config beside it.
 const relay = process.argv.slice(2).map((a) => /command='([^']+)'/.exec(a)?.[1]).find(Boolean)
-const endpoint = relay ? /(http:\\/\\/127\\.0\\.0\\.1:[^"' ]+)/.exec(readFileSync(relay, 'utf8'))?.[1] : undefined
+const endpoint = relay ? /(http:\\/\\/127\\.0\\.0\\.1:[^"' ]+)/.exec((readFileSync(relay, 'utf8') + (existsSync(relay.replace(/[.](sh|cmd)$/, '.curl')) ? readFileSync(relay.replace(/[.](sh|cmd)$/, '.curl'), 'utf8') : '')))?.[1] : undefined
 const hook = (name) =>
   endpoint && fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: '${ID}' }) }).catch(() => {})
 // The relay that waits for the chat's answer to a permission request.
