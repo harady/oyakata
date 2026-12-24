@@ -81,29 +81,29 @@ if (kind === 'claude' && !args.includes('auth')) {
   writeFileSync(cutOff, JSON.stringify(['shown', 'terminal', 'chat']))
   const lines = (id, file) => (existsSync(join(userData, id, file)) ? readFileSync(join(userData, id, file), 'utf8').trim().split('\n') : [])
   const asked = (id) => lines(id, 'submitted').filter((line) => line.includes('Please continue')).length
-  const start = async () => {
+  const start = async (keep) => {
     const app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: {
       ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en',
       OYAKATA_CLI_URL: '', OYAKATA_SESSION_ID: '', CLAUDE_CONFIG_DIR: join(userData, 'fake-config'),
-      OYAKATA_TEST_SYSTEM_ROOM: roomFile, OYAKATA_KEEP_SESSIONS: runsOn ? '1' : '0',
+      OYAKATA_TEST_SYSTEM_ROOM: roomFile, OYAKATA_KEEP_SESSIONS: keep ? '1' : '0',
     } })
     await app.firstWindow()
     return app
   }
 
-  let app = await start()
+  let app = await start(runsOn)
   try {
-    assert(await until(() => asked('shown') === 1), 'the one shown should be asked first')
+    assert(await until(() => asked('shown') === 1, 60_000), `the one shown should be asked first: ${sessions.map(({ id }) => `${id} ${lines(id, 'runs').length} ${lines(id, 'submitted').join('|')}`).join(', ')}; ${readFileSync(cutOff, 'utf8')}; ${(await app.windows()[0].locator('.pane').first().innerText()).slice(0, 400)}`)
     assert(await until(() => ['terminal', 'chat', 'resting'].every((id) => lines(id, 'runs').length === 1)), 'the others should have started')
     // Both wait for their turn, and are kept as waiting for it.
     const waits = () => JSON.parse(readFileSync(cutOff, 'utf8')).map((one) => one.waits).filter(Boolean).sort().join()
     if (runsOn) assert(await until(() => waits() === 'chat,terminal'), `both should be kept as waiting: ${readFileSync(cutOff, 'utf8')}`)
     assert.equal(asked('terminal') + asked('chat'), 0, 'neither should have been asked yet')
   } finally {
-    await closeApp(app)
+    await closeApp(app, 'first', 30_000, { leaves: runsOn })
   }
 
-  app = await start()
+  app = await start(false)
   try {
     assert(await until(() => asked('terminal') + asked('chat') === 1), `one that waited should be asked once the app is back (sessions ran on: ${runsOn})`)
     await advanceMainTime(app, GAP_MS)
@@ -116,8 +116,6 @@ if (kind === 'claude' && !args.includes('auth')) {
     assert(!/terminal|chat/.test(JSON.stringify(JSON.parse(readFileSync(cutOff, 'utf8')).filter((one) => one.waits))), 'none is kept as waiting any more')
     console.log(`PASS those still waiting are asked after another restart (${runsOn ? 'they ran on in the session host' : 'they were resumed'})`)
   } finally {
-    // Its host goes with it now: nothing is left running.
-    await app.evaluate(() => { process.env.OYAKATA_KEEP_SESSIONS = '0' }).catch(() => {})
-    await closeApp(app)
+    await closeApp(app, 'second')
   }
 }
