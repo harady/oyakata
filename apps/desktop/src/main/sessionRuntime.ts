@@ -27,6 +27,7 @@ import { sessionEndedForKeepAwake } from './keepAwake'
 import { botTurnEvent } from './botWakes'
 import { claudeSessions, codexSessions, endedAgents, ending, exitedSessions, lastAgentInfo, markTails, movingSessions, openWindows, ptys, send, sessionFolders, starting, statuses, statusSources, stops, terminalSizes, terminalWindows, unconfirmedCodex, viewers, waitingForTrust } from './mainContext'
 import { mobileChanged } from './mobile'
+import { limitEvent } from './sessionLimits'
 import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './projectPreviews'
@@ -34,7 +35,7 @@ import { adoptOnMachine, adoptTerminal, endFound, foundTerminal, hostHookKeys, m
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
-import { noteStartedThere, timesReplaced } from './machineIdentity'
+import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIdentity'
 import { machineEnv, machineHelper, machineProgram, machineSystem, putMachineFiles, readyMachine } from './machineReady'
 import { hookEndpoints } from '../host/hookServer'
 import type { Machine } from './machineStart'
@@ -251,6 +252,9 @@ export function createSessionRuntime() {
       if (cli && !farEnv) made.env = { ...made.env, ...cli }
       const hooked = claudeHooked && hooks ? { env: hooks.env, statusSource: 'hooks' as const } : codex && codexHooked ? { env: codex.env, statusSource: codexHooked.statusSource } : null
       const spawn = hooked ? { ...made, env: { ...made.env, ...hooked.env }, statusSource: hooked.statusSource } : made
+      const trusted = async (): Promise<boolean> => stillTrusted() && (req.folderTrusted || (await terminalTrusted(savedSettings(), req.vendor, req.cwd)))
+      // What another machine by the same name says it runs is taken up only on the person's word, as a start is.
+      if (onTrust && !run && !farSessionCurrent(req.sessionId, machineName(far.machine)) && !(await trusted())) return { ok: false, error: FOLDER_NOT_TRUSTED }
       const found = adoptOnMachine(far.machine, req.sessionId, spawn.statusSource ?? 'none')
       if (!found && onTrust && !stillTrusted()) return { ok: false, error: run ? `${far.machine.name}: another machine answers to this name now, so the setup command was not run.` : FOLDER_NOT_TRUSTED }
       if (!found && !req.folderTrusted && !(await terminalTrusted(savedSettings(), req.vendor, req.cwd))) return { ok: false, error: FOLDER_NOT_TRUSTED }
@@ -765,7 +769,10 @@ export function createSessionRuntime() {
       let acpFailure: string | undefined
       // What a chat's stream says goes to the pages; how a turn the app gave a bot ended is noted here too.
       const page = (channel: string, ...args: unknown[]): void => {
-        if (channel === 'stream:event') botTurnEvent(args[0] as string, args[1] as ClaudeStreamEvent)
+        if (channel === 'stream:event') {
+          botTurnEvent(args[0] as string, args[1] as ClaudeStreamEvent)
+          limitEvent(args[0] as string, args[1] as ClaudeStreamEvent)
+        }
         send(channel, ...args)
       }
       const streamed = !req.stream

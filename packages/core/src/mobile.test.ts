@@ -96,6 +96,13 @@ test('a page and an app too far apart say which of them is too old', () => {
   assert.equal(phoneMismatch({}, { now: 3, oldestApp: 1 }), 'app')
 })
 
+test('a session on another machine names it to the phone, and one here names none', () => {
+  let state: AppState = createInitialState()
+  for (const cwd of ['/work/app', 'ssh://dev-box/home/me/api', 'wsl://Ubuntu/home/me/api']) state = addSession(state, { vendor: 'claude', cwd, title: cwd }).state
+  const named = Object.fromEntries(mobileSnapshot(state, () => 'running', 'en').sessions.map((s) => [s.title, s.machine]))
+  assert.deepEqual(named, { '/work/app': undefined, 'ssh://dev-box/home/me/api': 'dev-box', 'wsl://Ubuntu/home/me/api': 'Ubuntu' })
+})
+
 test('a phone is offered a folder of another machine only when it was used and is trusted, with its machine named', () => {
   let state: AppState = createInitialState()
   state = addSession(state, { vendor: 'claude', cwd: '/work/app', title: 'Here' }).state
@@ -164,6 +171,10 @@ test('a phone asks only for what the chat does: a message, keys, or Esc', () => 
   assert.deepEqual(parseMobileAct({ kind: 'message', text: 'go on' }), { kind: 'message', text: 'go on' })
   assert.deepEqual(parseMobileAct({ kind: 'escape' }), { kind: 'escape' })
   assert.deepEqual(parseMobileAct({ kind: 'archive' }), { kind: 'archive' })
+  assert.deepEqual(parseMobileAct({ kind: 'limit-wait', on: true, limit: { stoppedAt: 1 } }), { kind: 'limit-wait', on: true }, 'the limit is the app’s to say')
+  assert.equal(parseMobileAct({ kind: 'limit-wait' }), null)
+  assert.deepEqual(parseMobileAct({ kind: 'hand-off', vendor: 'codex', limit: { stoppedAt: 1 } }), { kind: 'hand-off', vendor: 'codex' })
+  for (const vendor of ['shell', 'no-such-agent', undefined]) assert.equal(parseMobileAct({ kind: 'hand-off', vendor }), null)
   assert.deepEqual(parseMobileAct({ kind: 'unarchive', session: 'x' }), { kind: 'unarchive' })
   // Photos are named by the ids the app gave, up to four, with words or without; never a path.
   assert.deepEqual(parseMobileAct({ kind: 'message', text: 'look', photos: ['abc12345_-XY'] }), { kind: 'message', text: 'look', photos: ['abc12345_-XY'] })
@@ -199,7 +210,8 @@ test('a phone answers an approval only as the chat does', () => {
   assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: false, feedback: 'smaller steps' }), { behavior: 'plan', approve: false, feedback: 'smaller steps' })
   assert.deepEqual(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: [1] }, { indices: [], other: 'green' }] }), { behavior: 'answer', selections: [{ indices: [1] }, { indices: [], other: 'green' }] })
   assert.equal((parseMobileAnswer({ behavior: 'allow', suggestion: 'all' }) as { suggestion?: number } | null)?.suggestion, undefined)
-  assert.equal((parseMobileAnswer({ behavior: 'plan', approve: true, mode: 'bypass Permissions!' }) as { mode?: string } | null)?.mode, undefined)
+  assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode: 'default' }), { behavior: 'plan', approve: true, mode: 'default' })
+  for (const mode of ['bypassPermissions', 'plan', 'no mode!', 1]) assert.deepEqual(parseMobileAnswer({ behavior: 'plan', approve: true, mode }), { behavior: 'plan', approve: true })
   assert.equal(parseMobileAnswer({ behavior: 'answer', selections: [{ indices: ['x'] }] }), null)
   assert.equal(parseMobileAnswer({ behavior: 'yes' }), null)
   assert.equal(parseMobileAnswer('allow'), null)

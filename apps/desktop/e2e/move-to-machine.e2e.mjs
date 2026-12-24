@@ -268,6 +268,19 @@ const open = async () => {
   fetchIt = dialog.getByRole('button', { name: 'Fetch and move' })
   row = page.locator('.sidebar .session[data-session-id="s_moves"]')
 }
+/**
+ * Presses it after a move that failed. The chat is started again then, which the dialog does not wait
+ * for: until it has, the app says to wait, and nothing is moved. As a person would, it is pressed again.
+ */
+const pressAgain = async (button) => {
+  for (const end = Date.now() + 60_000; ; ) {
+    await button.click()
+    await page.waitForTimeout(500)
+    // While it moves the button has another name, and what was said last is still there.
+    const refused = (await button.count()) === 1 && (await dialog.getByRole('alert').allInnerTexts()).some((text) => text.includes('Wait for Claude to finish'))
+    if (!refused || Date.now() > end) return
+  }
+}
 const pane = async () => (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-900)
 const chat = () => page.locator('.pane .chat-list').first().innerText()
 // The whole conversation, not only what is drawn: the rows far from the view are not. Read from its top to its end,
@@ -317,8 +330,9 @@ const say = async (text) => {
   await box.fill(text)
   await box.press('Enter')
 }
-const reopen = async () => {
+const reopen = async (meanwhile) => {
   await closeApp(app)
+  meanwhile?.()
   app = await launch()
   await open()
 }
@@ -364,7 +378,7 @@ try {
   // One cut off in the middle: its worktree is being made there.
   if (cut) {
     writeFileSync(hold, '')
-    await go.click()
+    await pressAgain(go)
     await until(() => existsSync(`${hold}ing`), 60_000)
     cut()
     check('a move that is cut off says that it is not known what is there', await until(async () => (await dialog.getByRole('alert').innerText()).includes('The worktree may be there all the same.')), await dialog.innerText())
@@ -388,7 +402,7 @@ try {
       setTimeout(() => { webContents.send = send }, 60_000)
     }
   })
-  await go.click()
+  await pressAgain(go)
   check('the dialog closes once it is there', await until(async () => (await dialog.count()) === 0, 120_000), await dialog.innerText().catch(() => ''))
   const tree = `${there}/.claude/worktrees/fix-login`
   check('the session is in a worktree there, in the same folder of it', await until(() => plain(session().cwd) === plain(`${machine}${tree}/part`)), JSON.stringify(session()))
@@ -492,7 +506,7 @@ try {
   await atRest()
   await until(() => fetchIt.isEnabled(), 90_000)
 
-  await fetchIt.click()
+  await pressAgain(fetchIt)
   check('once back, it says so', await until(async () => (await dialog.innerText()).includes('The chat is back on this computer'), 120_000), await dialog.innerText().catch(() => ''))
   check('and where the folder there still is', plain(await dialog.innerText()).includes(plain(`${machine}${tree}`)), await dialog.innerText())
   check('and that the one it once left here is too', (await dialog.innerText()).includes(`as it was\n${join(local, 'part')}`), await dialog.innerText())
@@ -513,12 +527,24 @@ try {
   check('the folder it once left is as it was', leftHere() === wasHere)
   check('and so is the one there', thereNow() === leftThere)
 
+  // The session saved without that file: the file is found again by the conversation it is of.
+  await atRest()
+  const cameIn = session().carried
+  await reopen(() => {
+    const saved = JSON.parse(readFileSync(stateFile, 'utf8'))
+    delete saved.sessions.find((s) => s.id === 's_moves').carried
+    writeFileSync(stateFile, JSON.stringify(saved))
+  })
+  check('saved without the file it came back in, it still goes on from it', await until(() => startsHere().filter((s) => s.id === backId && s.fork).length === 2, 90_000), JSON.stringify(startsHere()))
+  check('and shows all that was said, once', await until(async () => whole(await wholeChat()), 60_000), await pane())
+
   await say('home again')
   check('what is said here is answered here', await until(async () => (await chat()).includes(`Got it: home again on ${process.platform}`), 60_000), await pane())
   check('with all that came before it, once', await until(async () => whole(await wholeChat())), await pane())
   await reopen()
   check('from then on it is resumed by its ID', await until(() => startsHere().filter((s) => s.id === backId).at(-1)?.resume === backId, 90_000), JSON.stringify(startsHere()))
   check('and still shows it all, once', await until(async () => whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
+  check('the session names that file again', !!cameIn && session().carried === cameIn, JSON.stringify([cameIn, session().carried]))
   check('the file it came in stays while the session names it', kept().length === 1 && kept()[0] === backId, kept().join())
 
   // And there once more: what was said before it was compacted is in the file it came back in.

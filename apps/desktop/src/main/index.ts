@@ -31,6 +31,7 @@ import { forgetCommandsOn } from './repoSetup'
 import { startMadeWorktrees, worktreeOf } from './worktrees'
 import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
+import { machineSaidWho } from './machineReady'
 import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -59,6 +60,7 @@ import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onIt
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
+import { personStopped } from './personStopped'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
@@ -418,7 +420,7 @@ app.whenReady().then(async () => {
     // Once the start of its session is through (whenStarted): its agent can ask as soon as it runs.
     cli: (payload, caller, machine) =>
       whenStarted(runsHere(caller) ? undefined : starting.get(caller)).then(() => machine
-        ? farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: farSessionCurrent })
+        ? machineSaidWho(machine).then((said) => farCliCommand(payload, caller, machine, { runsHere, ask: askCliWindow, agentEnded: agentEndedHere, sessions: sessionsCommand, state: () => parseState(appState()) ?? null, current: (id, name) => said && farSessionCurrent(id, name) }))
         : handleCli(
             payload,
             caller,
@@ -676,6 +678,7 @@ app.whenReady().then(async () => {
       send: sendAppWord,
       changed: () => send('auto-fix:changed'),
       asks: () => send('auto-fix:asks'),
+      personStopped,
     })
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)

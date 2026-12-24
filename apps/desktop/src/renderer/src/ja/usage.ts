@@ -10,8 +10,11 @@ export const usage: Readonly<Record<string, string>> = {
   'Handed off to {agent}.': '{agent} に引き継ぎました。',
   'Open the new session': '引き継ぎ先を開く',
   'Hand off…': '引き継ぐ…',
+  'The computer did not answer in time.': 'コンピューターから時間内に返事がありませんでした。',
+  'That could not be changed. Try again in a moment.': '変更できませんでした。少し待ってから、もう一度お試しください。',
+  'It was not handed off. Its conversation may not be readable now, or that agent not available.': '引き継げませんでした。会話をいま読み取れないか、そのエージェントを使えない可能性があります。',
   'At its limit': '上限に達しています',
-  'The conversation so far is passed to a new session in the same folder. It counts toward the usage of the agent you choose.': 'ここまでの会話を渡し、同じフォルダーで新しいセッションを始めます。選んだエージェントの使用量が減ります。',
+  'The conversation so far is passed to a new session in the same folder. It counts toward the usage of the agent you choose.': 'ここまでの会話を渡し、同じフォルダーで新しいセッションを始めます。選んだエージェントの使用量に数えられます。',
   'This chat will then not continue automatically.': 'このチャットの自動の続行は取り消します。',
   // With a space before the number: it comes right after a Japanese word.
   '5-hour': ' 5 時間',
