@@ -86,7 +86,7 @@ interface CodexSession {
   reviewTurnId?: string
   /** The reply being written, so a new one starts the page's afresh. */
   replyItem: string | null
-  /** When Codex said a reply began, by the clock its conversation's file goes by. */
+  /** When Codex said a reply began, by the clock its conversation's file goes by. Not said, this computer's time stands in, but for another machine's session, whose clock can differ. */
   replyBegan?: { itemId: string; at: number }
   /** The page was told Codex tries a request again, and not yet that it went on. */
   retrying?: boolean
@@ -505,7 +505,7 @@ export function codexServerStarted(
           case 'text-delta':
             if (s.replyItem !== event.itemId) {
               s.replyItem = event.itemId
-              page('stream:event', sessionId, { kind: 'message-start', messageId: event.itemId, at: s.replyBegan?.itemId === event.itemId ? s.replyBegan.at : Date.now() } satisfies ClaudeStreamEvent)
+              page('stream:event', sessionId, { kind: 'message-start', messageId: event.itemId, ...(s.replyBegan?.itemId === event.itemId ? { at: s.replyBegan.at } : s.far ? {} : { at: Date.now() }) } satisfies ClaudeStreamEvent)
             }
             page('stream:event', sessionId, { kind: 'text-delta', index: 0, text: event.text } satisfies ClaudeStreamEvent)
             break

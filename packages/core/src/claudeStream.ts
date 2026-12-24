@@ -795,8 +795,9 @@ export function cutReply(reply: StreamingReply, event: Extract<ClaudeStreamEvent
 
 /**
  * The conversation with the replies cut short put back where they were: before the message that
- * cut them, or before the word that their turn was interrupted. One the file has after all is left
- * out, as is one from before what is loaded of a long conversation.
+ * cut them, or before the word that their turn was interrupted. One the file has after all (by its
+ * ID, or a reply there that begins with the same words) is left out, as is one from before what is
+ * loaded of a long conversation.
  */
 export function withCutReplies(items: readonly ChatItem[], cuts: readonly CutReply[]): readonly ChatItem[] {
   let out = items
@@ -804,6 +805,13 @@ export function withCutReplies(items: readonly ChatItem[], cuts: readonly CutRep
     if (out.some((i) => i.kind === 'text' && i.messageId === cut.item.messageId)) continue
     const next = out.findIndex((i) => (i.kind === 'user' && i.at !== undefined && i.at >= cut.at) || (i.kind === 'notice' && cut.turnId !== undefined && i.id === cut.turnId))
     if (next === 0 || !out.length) continue
+    let recorded = false
+    for (let i = (next < 0 ? out.length : next) - 1; i >= 0 && !recorded; i--) {
+      const item = out[i]!
+      if (item.kind === 'user') break
+      recorded = item.kind === 'text' && item.text.startsWith(cut.item.text.trimEnd())
+    }
+    if (recorded) continue
     out = next < 0 ? [...out, cut.item] : [...out.slice(0, next), cut.item, ...out.slice(next)]
   }
   return out

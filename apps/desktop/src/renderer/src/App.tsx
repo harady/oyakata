@@ -265,6 +265,7 @@ import type { DraftWorktreeAttempt } from './newSession'
 import { pullRequestTask } from './itemsPullRequests'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { linkLaunch, openSessionLink } from './appHooks/openSessionLink'
+import { keepOnlyCutReplies } from './cutReplies'
 import { keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
@@ -621,6 +622,7 @@ export function App() {
   }, [workbenchesNow, browserPagesNow])
   useEffect(() => {
     if (state) keepOnlyNewSessions(new Set(state.sessions.filter((s) => s.draft).map((s) => s.id)))
+    if (state) keepOnlyCutReplies(new Set(state.sessions.flatMap((s) => (s.vendorSessionId ? [s.vendorSessionId] : []))))
     setWorktreeAttempts((current) => {
       if (!current.size) return current
       const drafts = new Set(state?.sessions.filter((s) => s.draft).map((s) => s.id))

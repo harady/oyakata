@@ -517,6 +517,13 @@ test('puts a reply cut short back where it was', () => {
   assert.equal(withCutReplies(items, [cut]), items)
   const recorded: ChatItem[] = [asked, { kind: 'text', id: 'x', text: 'Half a reply', messageId: 'msg_1' }, more]
   assert.equal(withCutReplies(recorded, [cut]), recorded)
+  const unnamed: ChatItem[] = [asked, { kind: 'text', id: 'x', text: 'Half a reply' }, more]
+  assert.equal(withCutReplies(unnamed, [cut]), unnamed)
+  // The same words in another turn are another reply.
+  const before: ChatItem = { kind: 'text', id: 'y', text: 'Half a reply' }
+  assert.deepEqual(withCutReplies([before, asked, more], [cut]), [before, asked, cut.item, more])
+  // With no time to place it by, it is not kept.
+  assert.equal(cutReply({ ...reply, at: undefined }, event), null)
 })
 
 test('the end of a turn keeps what was written until the file has it, unless it was stopped', () => {
