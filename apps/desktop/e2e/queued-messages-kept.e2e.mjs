@@ -45,7 +45,7 @@ const read = (...path) => {
   }
 }
 
-const standIn = `import { appendFileSync, existsSync } from 'node:fs'
+const standIn = `import { appendFileSync, existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
 if (args[0] === 'auth' || args.includes('--version')) {
@@ -55,10 +55,20 @@ if (args[0] === 'auth' || args.includes('--version')) {
 const data = process.env.OYAKATA_E2E_DIR
 const out = (o) => process.stdout.write(JSON.stringify({ session_id: 'stand-in', ...o }) + '\\n')
 out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+// The hooks the app passed, as Claude Code calls them: they say when a turn begins and ends.
+const value = (name) => args[args.indexOf(name) + 1]
+const hooks = args.includes('--settings') ? JSON.parse(readFileSync(value('--settings'), 'utf8')).hooks ?? {} : {}
+const id = args.includes('--resume') ? value('--resume') : value('--session-id')
+const hook = async (name, extra = {}) => {
+  const url = hooks[name]?.[0]?.hooks?.[0]?.url
+  if (url) await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: id, ...extra }) }).catch(() => {})
+}
+void hook('SessionStart')
 let n = 0
 const finish = (text) => {
   out({ type: 'assistant', parent_tool_use_id: null, message: { id: 'msg_' + ++n, model: 'stand-in', role: 'assistant', content: [{ type: 'text', text: 'Finished: ' + text }] } })
   out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
+  void hook('Stop')
 }
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
@@ -69,6 +79,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     if (m.type !== 'user') continue
     const text = typeof m.message.content === 'string' ? m.message.content : m.message.content.filter((c) => c.type === 'text').map((c) => c.text).join('')
     appendFileSync(join(data, 'received.log'), JSON.stringify(text) + '\\n')
+    void hook('UserPromptSubmit', { prompt: text })
     if (!text.startsWith('slow')) { setTimeout(() => finish(text), 50); continue }
     const waits = setInterval(() => {
       if (!existsSync(join(data, 'finish'))) return
