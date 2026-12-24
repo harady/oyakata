@@ -224,6 +224,7 @@ These are not connected again by themselves, as connecting could ask you somethi
 
 - a machine whose SSH settings use `ProxyCommand` or a jump host (`ProxyJump`);
 - a machine you sign in to with a key on a device, such as a security key;
+- a machine whose SSH settings name an `IdentityAgent`, as password managers have you do: it may ask you before it lends a key;
 - a distribution of WSL.
 
 A session you remove meanwhile ends there the next time Oyakata connects to that machine.

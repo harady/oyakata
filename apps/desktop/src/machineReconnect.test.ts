@@ -187,5 +187,7 @@ test('a connection that may ask is known by its settings', () => {
   assert.equal(mayAsk('proxycommand none\r\nproxyjump none', none), null)
   assert.equal(mayAsk('user me\r\nproxyjump jump', none), 'jump')
   assert.equal(mayAsk('pkcs11provider /usr/lib/card.so', none), 'key')
+  assert.equal(mayAsk('identityagent ~/.manager/agent.sock', none), 'agent')
+  assert.equal(mayAsk('identityagent SSH_AUTH_SOCK\nidentityagent none', none), null)
   assert.equal(mayAsk('', none), null)
 })

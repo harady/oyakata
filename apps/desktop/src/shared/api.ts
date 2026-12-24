@@ -159,7 +159,7 @@ export interface ProjectPreviews {
 export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
 
 /** Why a session's connection is not made again by itself: how ssh gets to its machine, that it is a distribution of WSL, or how the tries ended. */
-export type NotReconnected = 'jump' | 'proxy' | 'key' | 'wsl' | 'given-up' | 'sign-in' | 'host-key'
+export type NotReconnected = 'jump' | 'proxy' | 'key' | 'agent' | 'wsl' | 'given-up' | 'sign-in' | 'host-key'
 
 /** A session whose connection to its machine went: being made again, or `left` to the person. */
 export interface CutSession {

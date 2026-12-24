@@ -160,11 +160,12 @@ export function whyRefused(said: string): 'host-key' | 'sign-in' | undefined {
 /**
  * What on the way there may ask the person something, or null, by what `ssh -G <machine>` says of it: a command of
  * the person's own that leads there may open a page to sign in, and a key on a device waits to be
- * touched. ssh names the usual files of such keys whether or not they are there, so `there` is asked (`~`
+ * touched. An agent named for its keys may ask before each use, as those of password managers do.
+ * ssh names the usual files of such keys whether or not they are there, so `there` is asked (`~`
  * is the home folder). A jump host is reached by an ssh of its own, which BatchMode does not reach: on Windows
  * it waits, unseen, for a passphrase or a yes, and ends in the words of a machine that is away.
  */
-export function mayAsk(settings: string, there: (file: string) => boolean): 'jump' | 'proxy' | 'key' | null {
+export function mayAsk(settings: string, there: (file: string) => boolean): 'jump' | 'proxy' | 'key' | 'agent' | null {
   for (const line of settings.split(/\r?\n/)) {
     const [, name = '', value = ''] = /^(\S+)\s+(.*)$/.exec(line.trim()) ?? []
     const set = value !== '' && value.toLowerCase() !== 'none'
@@ -180,6 +181,10 @@ export function mayAsk(settings: string, there: (file: string) => boolean): 'jum
         break
       case 'pkcs11provider':
         if (set) return 'key'
+        break
+      case 'identityagent':
+        // SSH_AUTH_SOCK is the word for the usual one.
+        if (set && value !== 'SSH_AUTH_SOCK') return 'agent'
     }
   }
   return null

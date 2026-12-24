@@ -32,6 +32,7 @@ export const reconnectingWords = (machine: string): string => t('The connection 
 const WHY_LEFT: Record<NotReconnected, string> = {
   jump: 'Oyakata does not reconnect by itself through a jump host (ProxyJump).',
   proxy: 'Oyakata does not reconnect by itself through a ProxyCommand.',
+  agent: 'Oyakata does not reconnect by itself with an IdentityAgent.',
   key: 'Oyakata does not reconnect by itself with a security key.',
   wsl: 'Oyakata does not reconnect to WSL by itself.',
   'given-up': 'It could not be reached for 10 minutes, so Oyakata stopped trying.',

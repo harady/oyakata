@@ -478,6 +478,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'The connection to {machine} was lost. {why} Restart connects again.': '{machine} との接続が切れました。{why}「再起動」を押すと再接続します。',
   'Oyakata does not reconnect by itself through a jump host (ProxyJump).': '踏み台（ProxyJump）を使う接続は、自動では再接続しません。',
   'Oyakata does not reconnect by itself through a ProxyCommand.': 'ProxyCommand を使う接続は、自動では再接続しません。',
+  'Oyakata does not reconnect by itself with an IdentityAgent.': 'IdentityAgent を使う接続は、自動では再接続しません。',
   'Oyakata does not reconnect by itself with a security key.': 'セキュリティキーを使う接続は、自動では再接続しません。',
   'Oyakata does not reconnect to WSL by itself.': 'WSL には、自動では再接続しません。',
   'It could not be reached for 10 minutes, so Oyakata stopped trying.': '10 分間つながらなかったため、再接続をやめました。',
