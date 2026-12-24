@@ -149,6 +149,14 @@ async function runOnce(name, userData, sessions, shape, turn) {
   const launched = Date.now()
   const app = await electron.launch({ ...target, env: { ...target.env, CLAUDE_CONFIG_DIR: join(userData, 'claude-config'), CODEX_HOME: join(userData, 'codex-home'), GROK_HOME: join(userData, 'grok-home'), OYAKATA_ANTIGRAVITY_HOME: join(userData, 'antigravity-home') } })
   try {
+    await app.evaluate(async () => {
+      const { Session } = process.getBuiltinModule('node:inspector')
+      const s = (globalThis.trialProfile = new Session())
+      s.connect()
+      s.post('Profiler.enable')
+      s.post('Profiler.setSamplingInterval', { interval: 1000 })
+      s.post('Profiler.start')
+    }).catch((e) => console.log('no profile: ' + e.message))
     await app.evaluate(() => {
       let last = performance.now()
       globalThis.trialStall = 0
@@ -196,6 +204,26 @@ async function runOnce(name, userData, sessions, shape, turn) {
     out['start'] = [Date.now() - launched, ...(await stalls()).map(Math.round)]
     await page.waitForTimeout(8000 + 2000 * shape.running)
     out['the minute after the start'] = [0, ...(await stalls()).map(Math.round)]
+    const stretches = await app.evaluate(() => new Promise((done) => globalThis.trialProfile.post('Profiler.stop', (err, got) => {
+      if (err) return done([String(err.message)])
+      const { nodes, samples, timeDeltas } = got.profile
+      const byId = new Map(nodes.map((n) => [n.id, n]))
+      const parent = new Map(nodes.flatMap((n) => (n.children ?? []).map((c) => [c, n.id])))
+      const runs = []
+      let run = null
+      samples.forEach((id, i) => {
+        if (byId.get(id).callFrame.functionName === '(idle)') { run = null; return }
+        if (!run) runs.push((run = { us: 0, self: {}, whole: {} }))
+        const us = timeDeltas[i]
+        run.us += us
+        const named = (n) => n.callFrame.functionName + ' ' + n.callFrame.url.split(/[\\/]/).at(-1) + ':' + n.callFrame.lineNumber
+        run.self[named(byId.get(id))] = (run.self[named(byId.get(id))] ?? 0) + us
+        for (const name of new Set((function up(at) { return at === undefined ? [] : [named(byId.get(at)), ...up(parent.get(at))] })(id))) run.whole[name] = (run.whole[name] ?? 0) + us
+      })
+      const top = (o, n) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, us]) => k + ' ' + Math.round(us / 1000)).join(' | ')
+      done(runs.sort((a, b) => b.us - a.us).slice(0, 3).map((x) => Math.round(x.us / 1000) + ' ms. self: ' + top(x.self, 8) + ' || whole: ' + top(x.whole, 22)))
+    }))).catch((e) => ['no profile: ' + e.message])
+    for (const line of stretches) console.log(`BUSY ${name} ${turn}: ${line}`)
     await memory('memory at rest (MB)')
     const before = await metrics()
     await page.waitForTimeout(20_000)
@@ -232,6 +260,7 @@ async function runOnce(name, userData, sessions, shape, turn) {
     await step('open Ctrl+J again', async () => { await page.keyboard.press('Control+j'); await jump.waitFor() })
     await step('Ctrl+J: the oldest past conversation by its title', async () => { await jump.fill('lighthouse'); await page.waitForFunction(() => [...document.querySelectorAll('.jump-palette [role=option]')].some((o) => o.textContent.includes('Plan the lighthouse move')), null, { timeout: 15_000 }) })
     await memory('memory after that (MB)')
+    if (!(await jump.isVisible())) { await page.keyboard.press('Control+j'); await jump.waitFor() }
     await step('Ctrl+J: ten letters typed one by one', async () => { await jump.fill(''); await jump.pressSequentially('nightly jo') })
     await jump.fill('lighthouse')
     await page.waitForTimeout(500)
