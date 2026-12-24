@@ -138,6 +138,15 @@ export async function moveInFar(folder: string, given: MoveIn): Promise<CreateWo
   return noteMade(folder, await askMachine<MadeThere>(folder, 'worktrees:move-in', (path) => [path, given]))
 }
 
+/** Takes back one made there at `path` for a conversation that did not come to be in it. False when it may still be there. */
+export async function takeBackFar(path: string, given: Pick<MoveIn, 'branch' | 'commit'>): Promise<boolean> {
+  const tree = made.find((m) => samePlace(m.path, path))
+  const answer = tree && (await askMachine<boolean>(tree.root, 'worktrees:move-take-back', () => [there(tree), given]))
+  if (!answer?.ok || !answer.value) return false
+  setMade(made.filter((m) => m !== tree))
+  return true
+}
+
 /** What a conversation there would come back with (see moveOut.ts); null when it could not be looked at. */
 export const farMoveSource = (folder: string, conversation: string, carried?: string): Promise<{ look: SourceLook; recordBytes: number | null; entered: boolean } | null> => ask(folder, 'worktrees:move-source', conversation, carried)
 

@@ -59,7 +59,7 @@ When the worktree of a session is no longer there, its pane says so instead of s
 
 ## Move a chat to another machine
 
-A Claude Code chat you began on this computer can go on over SSH or in WSL. The repository has to be there already, with a session of yours in it, so that Oyakata knows the folder.
+A Claude Code or Codex chat you began on this computer can go on over SSH or in WSL. The repository has to be there already, with a session of yours in it, so that Oyakata knows the folder.
 
 1. Right-click the chat's tab and choose **Change working location…**.
 2. Under **A new worktree on another machine**, choose the project there.
@@ -67,11 +67,11 @@ A Claude Code chat you began on this computer can go on over SSH or in WSL. The 
 
 What is sent:
 
-- The record of the conversation. It also holds what the agent read in files and what commands printed, so send it only to a machine you trust.
+- The conversation: of Claude Code its record, of Codex [what was said and run in it](#a-codex-chat-there). It also holds what the agent read in files and what commands printed, so send it only to a machine you trust.
 - The commits that are not there yet, pushed or not, with every file in them. The list shows their titles, so look at one you never pushed before you send it.
 - Your uncommitted changes, new files included. They are uncommitted there too, and none of them is staged.
 
-What is not sent: files Git ignores, such as `.env` (one that was committed once and is ignored now goes as deleted), repositories inside this one, and any sign-in. Claude Code there uses its own. The files a `.worktreeinclude` names are copied from the repository there.
+What is not sent: files Git ignores, such as `.env` (one that was committed once and is ignored now goes as deleted), repositories inside this one, and any sign-in. The agent there uses its own. The files a `.worktreeinclude` names are copied from the repository there.
 
 A move that fails takes back what it made and sent there, and the chat goes on here. When the connection is cut at that moment, that machine takes away the worktree itself (in WSL it may be left), and what was sent is removed there after a later start of Oyakata that reaches it.
 
@@ -82,14 +82,24 @@ It is not moved, and Oyakata says why, when:
 - the branch of the same name there has commits that are not here;
 - a merge or a rebase is under way here;
 - a submodule, or a file kept with Git LFS, has changes that are not there;
-- the record or the changes are larger than 100 MB;
-- Claude Code is not installed or not signed in there.
+- the conversation or the changes are larger than 100 MB;
+- the agent is not installed or not signed in there, or Codex there is too old to be given a conversation.
 
 After the move, the chat cannot be taken back to before a message sent here together with its files, and the records of its subagents are not there. The original conversation is still in the history here.
 
+### A Codex chat there
+
+Codex cannot open the record of a conversation from another machine. So Oyakata begins a new conversation with the Codex there and gives it what was said and run in this one: your messages with their pictures, the replies, and the commands with their output. It reads there that all of it arrived before the chat moves; if not, the chat stays here and what was begun there is deleted.
+
+- What the model thought is not given: only the account and the model it came from can read it. Neither are the pictures Codex made.
+- Of a conversation that was compacted, only the messages from before that are given, the latest ones when there are many. The dialog says so.
+- No model is asked anything until you send a message there. When the model there refuses it, the chat shows why in Codex's own words: choose another model, or go on with the original conversation, which is still in the history here.
+
+A Codex chat cannot be moved back yet.
+
 ### Move it back to this computer
 
-A chat you moved there can come back, with what was done there. One you began there stays there.
+A Claude Code chat you moved there can come back, with what was done there. One you began there stays there.
 
 1. Right-click the chat's tab and choose **Change working location…**. The project it left is chosen already; you can choose another folder of the same repository.
 2. Read what is fetched and what is not, and choose **Fetch and move**.
