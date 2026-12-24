@@ -421,6 +421,14 @@ try {
     const [a, b] = await zoomFactors()
     return a !== undefined && Math.abs(a - b) < 0.001 && a < 1
   }), JSON.stringify(await zoomFactors()))
+  // The page beside it, loaded again, works out its own shrink last (it needs none): the wide page stays shrunk.
+  await inPage(home, 'location.reload(), true')
+  await until(win, async () => (await inPage(home, 'document.readyState')) === 'complete')
+  await win.waitForTimeout(500)
+  check('when the page beside it is loaded again, the wide page stays shrunk', await until(win, async () => {
+    const width = await inPage(cached, 'window.innerWidth')
+    return width >= 1700 && width <= 1900
+  }) && (await inPage(cached, 'window.innerWidth')) >= 1700, String(await inPage(cached, 'window.innerWidth')))
   // Gone to a page of no site, the shrunk page holds it down no more: the page beside it is back at its own zoom.
   const cachedAt = await win.locator('.pane').evaluateAll((panes) => panes.findIndex((pane) => pane.querySelector('.tab.web-tab.on')?.textContent.includes('Cached page')))
   const leftPane = win.locator('.pane').nth(cachedAt)
