@@ -228,19 +228,22 @@ await visit('work', async (t) => {
     await t.must(() => t.heard('Paint the boat blue'), 'what was said before')
   })
   for (const [vendor, title] of [['Claude Code', 'claude'], ['Codex', 'codex']]) {
+    // Both are asked the same things: only what this one asked its model counts.
+    const asked = () => models.requests.filter((r) => r.agent === title)
     await t.step(`${vendor}: a command it asks to run is allowed`, async () => {
       await t.open(title)
       const file = join(home, `outside-${vendor.split(' ')[0]}.txt`)
       await t.say(`ask: echo made > ${file}`)
       const card = page.locator('.pane:visible .approval').first()
-      const asked = await until(() => card.isVisible(), 60)
-      if (asked) {
+      const shown = await until(() => card.isVisible(), 60)
+      if (shown) {
         log('  asks:', (await card.innerText()).replace(/\s*\n\s*/g, ' | ').slice(0, 500))
         await t.shot(`${vendor} asks`)
         await card.getByRole('button', { name: /^Yes|^Allow/ }).first().click()
       }
       await t.must(async () => (await page.locator('.pane:visible .chat-list').allInnerTexts()).join('\n').includes('Tool said:'), 'what the command said', 60)
-      return `${asked ? 'asked' : 'NOT asked'}; the file ${existsSync(file) ? 'is' : 'IS NOT'} there`
+      assert(shown, 'The command ran without being asked about')
+      await t.must(() => existsSync(file), 'the file the command makes')
     })
     await t.step(`${vendor}: spoken to while it works`, async () => {
       await t.say('slow: count to twenty')
@@ -249,7 +252,7 @@ await visit('work', async (t) => {
       await t.say('And paint the oars green')
       await wait(1500)
       await t.shot(`${vendor} while it works`)
-      await t.must(() => models.requests.some((r) => JSON.stringify(r.body?.messages ?? r.body?.input ?? '').includes('And paint the oars green')), 'the words at the model', 90)
+      await t.must(() => asked().some((r) => JSON.stringify(r.body?.messages ?? r.body?.input ?? '').includes('And paint the oars green')), 'the words at the model', 90)
       await t.must(async () => !await page.locator('.pane:visible .composer .stop').count(), 'the end of the turn', 90)
     })
     await t.step(`${vendor}: a picture from the clipboard`, async () => {
@@ -263,9 +266,9 @@ await visit('work', async (t) => {
       await page.keyboard.press(`${t.key}+V`)
       await t.must(() => page.locator('.composer-attachments li').first().isVisible(), 'the picture in the box', 10)
       await t.say('What is in the picture?')
-      await t.must(() => models.requests.some((r) => r.texts?.includes('What is in the picture?')), 'the words at the model', 60)
+      await t.must(() => asked().some((r) => r.texts?.includes('What is in the picture?')), 'the words at the model', 60)
       await wait(1500)
-      const had = models.requests.filter((r) => r.texts?.includes('What is in the picture?')).some((r) => /"(image|input_image)"/.test(JSON.stringify(r.body)))
+      const had = asked().filter((r) => r.texts?.includes('What is in the picture?')).some((r) => /"(image|input_image)"/.test(JSON.stringify(r.body)))
       assert(had, 'The model got no picture')
     })
   }
@@ -354,13 +357,13 @@ await visit('git', async (t) => {
     await address.press('Enter')
     await t.must(async () => await page.locator('.tab.web-tab', { hasText: 'A page of this computer' }).count(), 'the name of the page on its tab', 20)
   })
-  if (await t.step('the worktree\'s session is removed, and its folder with it', async () => {
+  await t.step('the worktree\'s session is removed, and its folder with it', async () => {
     const path = tree().path
     const row = page.locator('.sidebar li', { has: page.locator(`.session[data-session-id="${chats.tree}"]`) }).last()
     await row.hover()
     await row.locator('.s-remove').click()
     await t.must(() => !existsSync(path), 'the folder gone', 25)
-  }));
+  })
 })
 
 const names = () => state().workbenches.map((w) => `${w.name}:${JSON.stringify(w.layout).match(/"sessionId":"[^"]+"/g)?.length ?? 0}`).join(', ')
