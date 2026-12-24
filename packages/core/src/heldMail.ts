@@ -188,6 +188,7 @@ export const MAIL_NOT_NOW = {
   'no-input-box': 'its input box is not on its screen',
   changing: 'its screen is still changing',
   'not-at-rest': 'its window does not see it at rest yet',
+  opening: 'its agent is still opening the conversation',
   'codex-not-ready': 'its Codex app-server has not accepted the message yet',
 } as const
 export type MailNotNow = keyof typeof MAIL_NOT_NOW

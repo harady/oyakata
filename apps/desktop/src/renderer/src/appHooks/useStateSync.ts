@@ -106,5 +106,10 @@ export function useStateSync(state: AppState | null, setState: Dispatch<SetState
     const timer = setTimeout(sendStateNow, STATE_SEND_MS)
     return () => clearTimeout(timer)
   }, [state, sendStateNow])
+  // The page goes (its window closed, or loaded again) before that: its last change is sent first.
+  useEffect(() => {
+    window.addEventListener('pagehide', sendStateNow)
+    return () => window.removeEventListener('pagehide', sendStateNow)
+  }, [sendStateNow])
   return { elsewhere, sendStateNow }
 }

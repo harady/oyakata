@@ -3,21 +3,26 @@ import { test } from 'node:test'
 import { streamEnded, streamSetOptions, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
-/** A chat with what it wrote to the agent, and what the page was told of refused choices and of its mode. */
+/** A chat with what it wrote to the agent, and what the page was told of refused choices, of its mode and of its model. */
 function chat(startedIn?: string) {
   const wrote: { request_id: string; request: { subtype: string } }[] = []
   const refused: unknown[] = []
   const modes: unknown[] = []
+  const models: unknown[] = []
   const terminal = { pid: 1, write: (line: string) => void wrote.push(JSON.parse(line)), statusHook: () => {} } as unknown as Terminal
   const feed = streamStarted('s', terminal, (channel, _id, said) => {
     if (channel === 'stream:event' && (said as { kind: string }).kind === 'option-refused') refused.push(said)
-    if (channel === 'agent:info') modes.push((said as { permission?: string }).permission)
+    if (channel === 'agent:info') {
+      const { permission, modelSet } = said as { permission?: string; modelSet?: string }
+      if (modelSet) models.push(modelSet)
+      else modes.push(permission)
+    }
   }, () => {}, undefined, startedIn)
   const answer = (subtype: string, response: object) => {
     const id = wrote.findLast((w) => w.request.subtype === subtype)!.request_id
     feed(JSON.stringify({ type: 'control_response', response: { request_id: id, ...response } }) + '\n')
   }
-  return { feed, refused, modes, answer, end: () => streamEnded('s', terminal) }
+  return { feed, refused, modes, models, answer, end: () => streamEnded('s', terminal) }
 }
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
@@ -45,6 +50,36 @@ test('a mode refused as it runs is said, and the mode before it is shown again',
   await settle()
   assert.equal(refused.length, 1)
   assert.deepEqual(modes, ['acceptEdits', 'auto', 'acceptEdits'])
+  end()
+})
+
+test('a mode chosen as it starts stays shown, though it says after that which one it started in', async () => {
+  const { feed, answer, refused, modes, end } = chat()
+  await streamSetOptions('s', { permission: 'default' })
+  feed(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'x', permissionMode: 'auto' }) + '\n')
+  answer('initialize', { subtype: 'success', response: { current_permission_mode: 'auto' } })
+  answer('set_permission_mode', { subtype: 'success', response: {} })
+  await settle()
+  assert.deepEqual(modes, ['manual'])
+  // Changed by itself later, it is shown.
+  feed(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'x', permissionMode: 'plan' }) + '\n')
+  assert.deepEqual(modes, ['manual', 'plan'])
+  // One refused as it starts goes back to the mode it said it started in.
+  await streamSetOptions('s', { permission: 'auto' })
+  feed(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'x', permissionMode: 'acceptEdits' }) + '\n')
+  answer('set_permission_mode', { subtype: 'error', error: 'Cannot set permission mode to auto: auto mode disabled by settings' })
+  await settle()
+  assert.deepEqual(modes, ['manual', 'plan', 'auto', 'acceptEdits'])
+  assert.equal(refused.length, 1)
+  end()
+})
+
+test('a chat changed back to its default model says which one that is at once', async () => {
+  const { answer, models, end } = chat()
+  const set = streamSetOptions('s', { model: null })
+  answer('set_model', { subtype: 'success', response: { model: 'claude-sonnet-5-6' } })
+  assert.deepEqual(await set, { ok: true, model: 'claude-sonnet-5-6' })
+  assert.deepEqual(models, ['claude-sonnet-5-6'])
   end()
 })
 
