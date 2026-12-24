@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { mobileMerge, parseMobilePullAsk, parseMobilePullNumber, pullChangedSince, pullRequestToMerge } from './index.ts'
+import { mobileMerge, parseMobilePullAsk, parseMobilePullNumber, parseMobileReview, parseUnsureReviews, pullChangedSince, pullRequestToMerge } from './index.ts'
 
 const head = 'a'.repeat(40)
 const pull = (o: Record<string, unknown> = {}) => ({ number: 7, state: 'open', merged: false, draft: false, title: 'Fix it', mergeable_state: 'clean', node_id: 'PR_7', head: { sha: head, ref: 'fix' }, base: { ref: 'main' }, ...o })
@@ -31,6 +31,20 @@ test('a merge is asked for with all that was shown, and one of the known ways', 
   assert.equal(parseMobilePullAsk(null), null)
   assert.deepEqual(parseMobilePullAsk({ ...asked, act: 'auto-off' }), { act: 'auto-off', number: 7, head, base: 'main', login: 'dana' })
   assert.deepEqual(['7', '0', '-1', '7a', null].map(parseMobilePullNumber), [7, null, null, null, null])
+})
+
+test('a review from a phone has words on the whole alone, and none is taken without them but an approval', () => {
+  const asked = { number: 7, login: 'dana', verdict: 'approve', body: ' Good ', head }
+  assert.deepEqual(parseMobileReview({ ...asked, session: 's', comments: [{ path: 'a', line: 1, body: 'x' }] }), { number: 7, login: 'dana', review: { verdict: 'approve', body: 'Good', comments: [], head } })
+  assert.equal(parseMobileReview({ ...asked, again: true })?.again, true)
+  assert.ok(parseMobileReview({ ...asked, body: '' }))
+  for (const wrong of [{ verdict: 'comment', body: ' ' }, { verdict: 'request-changes', body: '' }, { verdict: 'x' }, { login: '' }, { number: 0 }, { head: 'x' }]) assert.equal(parseMobileReview({ ...asked, ...wrong }), null, JSON.stringify(wrong))
+})
+
+test('that a review arrived is kept with it, and who opened the pull request is told', () => {
+  const review = { verdict: 'approve' as const, body: '', comments: [], head }
+  assert.deepEqual(parseUnsureReviews({ a: { before: [1], review, arrived: true }, b: { before: [], review } }), { a: { before: [1], review, arrived: true }, b: { before: [], review } })
+  assert.deepEqual([shown({ user: { login: 'Dana' } })?.own, shown({ user: { login: 'eve' } })?.own], [true, undefined])
 })
 
 test('other commits, another branch to go into or another account: not what was shown', () => {

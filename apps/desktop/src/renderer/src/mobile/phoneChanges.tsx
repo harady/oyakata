@@ -16,6 +16,7 @@ import { CommentForm } from './phoneComments'
 import { Over } from './phoneOver'
 import { checksText, PhoneMerge } from './phonePull'
 import { PhonePush } from './phonePush'
+import { PhoneReview } from './phoneReview'
 import { PhoneWords } from './phoneWords'
 import './phoneChanges.css'
 
@@ -35,7 +36,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
   /** How often the person asked for all to be read again. */
   const [asked, setAsked] = useState(0)
   const [file, setFile] = useState<MobileFileAsk | null>(null)
-  const [merging, setMerging] = useState<MobilePull | null>(null)
+  /** The screen over the list for its pull request. */
+  const [acting, setActing] = useState<{ act: 'merge' | 'review'; pull: MobilePull } | null>(null)
   // That the last commit was made, or that no answer came: kept here, as once all is committed the
   // box that asked is gone. Why one failed stays in the box.
   const [commitSaid, setCommitSaid] = useState<'' | 'made' | 'unanswered'>('')
@@ -98,13 +100,13 @@ export function PhoneChanges(props: { session: MobileSession }) {
         setPushing(false)
         setCommitSaid('')
         void look()
-      } else if (merging) setMerging(null)
+      } else if (acting) setActing(null)
       else if (file) setFile(null)
       else setOpen(false)
     }
     window.addEventListener('popstate', back)
     return () => window.removeEventListener('popstate', back)
-  }, [open, file, merging, pushing, look])
+  }, [open, file, acting, pushing, look])
 
   const files = changes?.total.files ?? 0
   const uncommitted = changes ? changes.uncommitted.length + changes.unlisted.uncommitted : 0
@@ -144,7 +146,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
         </button>
       )}
       {open && (
-        <Over title={t('Changes')} detail={props.session.title} inert={!!file || !!merging || pushing} right={
+        <Over title={t('Changes')} detail={props.session.title} inert={!!file || !!acting || pushing} right={
           <button type="button" className="phone-new" disabled={looking} onClick={() => { setAsked((n) => n + 1); void look() }}>{looking ? t('Refreshing…') : t('Refresh')}</button>
         }>
           <div className="phone-files">
@@ -158,9 +160,9 @@ export function PhoneChanges(props: { session: MobileSession }) {
                 <button type="button" className="phone-new" onClick={openPush}>{t('Push…')}</button>
               </p>
             )}
-            {pull && <PullRequest key={pull.number} pull={pull} checks={checks} sessionId={id} asked={asked} onMerge={() => {
-              history.pushState({ changes: id, merge: pull.number }, '')
-              setMerging(pull)
+            {pull && <PullRequest key={pull.number} pull={pull} checks={checks} sessionId={id} asked={asked} onAct={(act) => {
+              history.pushState({ changes: id, act }, '')
+              setActing({ act, pull })
             }} />}
             {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t('No changes')}</p>}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
@@ -177,7 +179,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
           </div>
         </Over>
       )}
-      {open && merging && <PhoneMerge sessionId={id} pull={merging} onChanged={() => void look()} />}
+      {open && acting?.act === 'merge' && <PhoneMerge sessionId={id} pull={acting.pull} onChanged={() => void look()} />}
+      {open && acting?.act === 'review' && <PhoneReview sessionId={id} pull={acting.pull} onChanged={() => setAsked((n) => n + 1)} />}
       {open && pushing && <PhonePush sessionId={id} title={props.session.title} uncommitted={uncommitted} />}
       {open && file && <FileDiff key={JSON.stringify(file)} sessionId={id} file={file} changes={changes} />}
     </>
@@ -245,7 +248,7 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
 }
 
 /** The branch's pull request: its checks, if it has any, as the computer last saw them (each not passed opens its page on GitHub), and its words. */
-function PullRequest({ pull, checks, sessionId, asked, onMerge }: { pull: MobilePull; checks?: MobileChecks; sessionId: string; asked: number; onMerge: () => void }) {
+function PullRequest({ pull, checks, sessionId, asked, onAct }: { pull: MobilePull; checks?: MobileChecks; sessionId: string; asked: number; onAct: (act: 'merge' | 'review') => void }) {
   // Read only when asked: the computer asks GitHub for it.
   const [activity, setActivity] = useState<'idle' | 'reading' | 'failed' | MobileActivity>('idle')
   const answer = async () => {
@@ -276,8 +279,8 @@ function PullRequest({ pull, checks, sessionId, asked, onMerge }: { pull: Mobile
     const timer = setInterval(() => setTick((n) => n + 1), 30_000)
     return () => clearInterval(timer)
   }, [])
-  // One merged or closed has nothing left to do; merging is for github.com, as on the computer.
-  const merges = phoneHas('pull-merge') && (pull.state === 'open' || pull.state === 'draft') && pull.url.startsWith('https://github.com/')
+  // One merged or closed has nothing left to do; both are for github.com, as on the computer.
+  const acts = (pull.state === 'open' || pull.state === 'draft') && pull.url.startsWith('https://github.com/')
   const title = t(checks ? 'Checks of pull request #{number}' : 'Pull request #{number}', { number: String(pull.number) })
   return (
     <section className="phone-checks" aria-label={title}>
@@ -296,7 +299,12 @@ function PullRequest({ pull, checks, sessionId, asked, onMerge }: { pull: Mobile
           </ul>
         </>
       )}
-      {merges && <div className="phone-pull-acts"><button type="button" className="phone-new" onClick={onMerge}>{t('Merge…')}</button></div>}
+      {acts && phoneHas('pull-merge') && (
+        <div className="phone-pull-acts">
+          {phoneHas('pull-review') && <button type="button" className="phone-new" onClick={() => onAct('review')}>{t('Review…')}</button>}
+          <button type="button" className="phone-new" onClick={() => onAct('merge')}>{t('Merge…')}</button>
+        </div>
+      )}
       {activity === 'idle' || activity === 'reading' || activity === 'failed' ? (
         <>
           <button type="button" className="phone-new" disabled={activity === 'reading'} onClick={() => void read()}>

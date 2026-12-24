@@ -31,7 +31,7 @@ import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay }
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
 import { phonePush, phonePushArrived, pushFromPhone } from './phonePush'
 import { phoneCommit } from './phoneCommit'
-import { phonePull, phonePullAct } from './phonePull'
+import { phonePull, phonePullAct, phoneReview } from './phonePull'
 import { changesElsewhere, fileElsewhere, folderElsewhere, isElsewhere } from './phoneElsewhere'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { writeFoundTerminal, type RecentOutput } from './sessionHost'
@@ -340,6 +340,10 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       pullAct: async (sessionId, asked) => {
         const session = sessionById(sessionId)
         return session && !session.archived && !session.draft ? phonePullAct(session.cwd, session.worktree, asked) : { ok: false, why: 'refused', error: 'There is no such pull request.' }
+      },
+      pullReview: async (sessionId, asked) => {
+        const session = sessionById(sessionId)
+        return session && !session.archived && !session.draft ? phoneReview(session.cwd, session.worktree, asked) : { ok: false, error: 'There is no such pull request.' }
       },
       commit: async (sessionId, message, stamp) => {
         const session = sessionById(sessionId)

@@ -9,6 +9,7 @@ import type { PullRequestPartsReply, PullRequestReviewView } from '../../shared/
 import type { DiffLineNotes } from './chatDiff'
 import { NoteEditor } from './diffNotes'
 import { t } from './i18n'
+import { VERDICT_LABEL } from './reviewState'
 import { loadJson, saveJson } from './storage'
 
 /** A comment on a line, with the line's words when it was written: how it is known that the line is still the same. */
@@ -209,8 +210,6 @@ function CommentCard({ url, comment, draft, sending, where, moved }: { url: stri
     {moved && <span className="pr-review-moved">{t('This line has changed since. Remove the comment, or write it again on the new line.')}</span>}
   </span>
 }
-
-const VERDICT_LABEL: Record<ReviewVerdict, string> = { comment: 'Comment', approve: 'Approve', 'request-changes': 'Request changes' }
 
 export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
   root: string

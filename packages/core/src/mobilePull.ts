@@ -1,9 +1,10 @@
-// What a phone is shown before it merges the pull request of a session's branch, and what it asks
-// for then. The computer reads the pull request anew for both, and does what was asked only while
-// the commit, the branch it goes into and the account are those the person was shown, and merges
+// What a phone is shown before it merges or reviews the pull request of a session's branch, and what
+// it asks for then. The computer reads the pull request anew for both, and does what was asked only
+// while the commit, the branch it goes into and the account are those the person was shown, and merges
 // only while nothing holds it back that the screen did not say.
 
 import type { MobileChecks } from './mobile.ts'
+import { reviewToSubmit, type ReviewToSubmit } from './pullRequestReview.ts'
 import { canAutoMerge, MERGE_METHODS, type MergeBlocker, type MergeMethod, type PullRequestToMerge } from './pullRequests.ts'
 
 /** A pull request as it stands for merging. */
@@ -25,8 +26,9 @@ export interface MobileMerge {
   auto?: 'can' | 'not-allowed'
   /** Auto-merge is on, turned on by this person. */
   autoMerge?: { method: MergeMethod; by: string }
-  /** Whom GitHub knows this computer as. */
+  /** Whom GitHub knows this computer as; `own`: who opened it, and can only comment. */
   login: string
+  own?: true
   /** Absent when it has none; `unread`: they could not be read. */
   checks?: MobileChecks | 'unread'
 }
@@ -65,12 +67,28 @@ export function parseMobilePullAsk(raw: unknown): MobilePullAsk | null {
   return way ? { act, number, head, base, login, method: way, ...(failing === true ? { failing } : {}) } : null
 }
 
+/** A review a phone sends. `again`: it sent one before and never heard what became of it. */
+export interface MobileReviewAsk {
+  number: number
+  login: string
+  review: ReviewToSubmit
+  again?: true
+}
+
+/** What a phone sent as a review: words on the whole, as those on lines are written on the computer. Null when it is none. */
+export function parseMobileReview(raw: unknown): MobileReviewAsk | null {
+  const { number, login, verdict, body, head, again } = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const review = reviewToSubmit({ verdict, body, head, comments: [] })
+  return review && isNumber(number) && isText(login, 100) ? { number, login, review, ...(again === true ? { again } : {}) } : null
+}
+
 /** What a phone is sent of it; null when GitHub did not say which branches it is of. */
 export function mobileMerge(held: { number: number; url: string }, merge: PullRequestToMerge, login: string, checks?: MobileMerge['checks']): MobileMerge | null {
-  const { title, head, methods, base, branch, blocker, autoMerge } = merge
+  const { title, head, methods, base, branch, author, blocker, autoMerge } = merge
   if (!base || !branch) return null
   return {
     number: held.number, url: held.url, title, branch, base, head, methods, login,
+    ...(author?.toLowerCase() === login.toLowerCase() ? { own: true } : {}),
     ...(merge.merged ? { merged: true } : {}),
     ...(blocker ? { blocker } : {}),
     ...(merge.failing ? { failing: true } : {}),
