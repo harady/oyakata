@@ -375,7 +375,7 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
 }
 
 /** Push the confirmed commit to one explicit ref, without mirror pushes or extra tags. */
-async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string): Promise<PublishResult> {
+async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = PUSH_MS): Promise<PublishResult> {
   const ref = `refs/heads/${head.branch}`
   const mode = expected ? `--force-with-lease=${ref}:${expected}` : '--no-force'
   const key = pushKey(repo)
@@ -387,7 +387,7 @@ async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string): P
   let result: GitResult
   try {
     result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
-      'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, PUSH_MS, {
+      'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, timeout, {
       started: (stop) => pushes.set(key, Object.assign(push, { stop })),
       output: (text) => {
         const line = text.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean).pop()
@@ -552,7 +552,9 @@ export function publishChangesRepository(folder: unknown, revision: unknown, dra
       return { ...failed('The repository was created and origin was set. The branch changed. Review it in Push before sending anything.'),
         detail: created.url, repositoryCreated: true }
     }
-    const pushed = await pushTip(repo, now.head)
+    // Its dialog shows neither how long a push runs nor a way to stop it: two minutes, as other
+    // writes. A push cut off there is done again from Push, which waits longer.
+    const pushed = await pushTip(repo, now.head, undefined, 120_000)
     if (!pushed.ok) return { ...failed('The repository was created and origin was set. Close this dialog and use Push to try again.'),
       detail: pushed.detail ?? pushed.error, repositoryCreated: true }
     return { ok: true, url: created.url }

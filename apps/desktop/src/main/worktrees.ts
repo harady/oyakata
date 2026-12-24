@@ -14,7 +14,7 @@
 // repository are listed for the New session page, made by git, by another
 // tool or for another session.
 
-import { killTree } from '../shared/childEnd'
+import { killTree, killTreesSync } from '../shared/childEnd'
 import { execFileHidden, spawnHidden } from '../shared/hiddenChild'
 import { BASE_FETCH_MS } from '../shared/worktreeWaits'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
@@ -160,8 +160,10 @@ const STOPPABLE_OUTPUT_MAX = 1024 * 1024
 /**
  * Ends those still running when the app ends, so that neither git nor its hooks go on with no one
  * to see them: elsewhere than Windows each leads a group of its own, which does not end with the app.
+ * On Windows they are ended together, waited for: taskkill started and not waited for may come too
+ * late, after a hook has gone on.
  */
-const stoppableGits = new Set<() => void>()
+const stoppableGits = new Map<() => void, number | undefined>()
 let endsWithApp = false
 
 /**
@@ -195,10 +197,13 @@ function runStoppableGit(cwd: string, args: string[], timeout: number, input: st
       killTree(child, { group })
     }
     const timer = setTimeout(stop, timeout)
-    stoppableGits.add(stop)
+    stoppableGits.set(stop, child.pid)
     if (!endsWithApp) {
       endsWithApp = true
-      process.once('exit', () => { for (const end of stoppableGits) end() })
+      process.once('exit', () => {
+        if (process.platform === 'win32') killTreesSync([...stoppableGits.values()].filter((pid): pid is number => !!pid))
+        else for (const end of stoppableGits.keys()) end()
+      })
     }
     const finish = (result: GitResult) => {
       if (ended) return
