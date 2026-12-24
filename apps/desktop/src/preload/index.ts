@@ -173,6 +173,8 @@ const api: OyakataApi = {
     ipcRenderer.on('pty:owns', handler)
     return () => ipcRenderer.removeListener('pty:owns', handler)
   },
+  keepSetup: (sessionId, setup) => ipcRenderer.send('worktree:keep-setup', sessionId, setup),
+  takeSetup: (sessionId) => ipcRenderer.invoke('worktree:take-setup', sessionId),
   pickFolder: () => ipcRenderer.invoke('dialog:pickFolder'),
   realFolder: (folder) => ipcRenderer.invoke('folder:real', folder),
   createScratchFolder: () => ipcRenderer.invoke('scratch:create'),

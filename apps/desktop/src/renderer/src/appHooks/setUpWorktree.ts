@@ -12,7 +12,7 @@ export function setUpWorktree(stateRef: RefObject<AppState | null>, update: Upda
   const settings = stateRef.current?.settings
   const setup = worktreeSetup(settings, from ? [tree.root, from] : [tree.root], window.oyakata.platform)
   if (setup) return runInShell(stateRef, update, sessionId, tree, setup.command, setup.wait === true)
-  terminals.holdForSetup(sessionId)
+  terminals.holdForSetup(sessionId, tree, from)
   void window.oyakata.repoSetup(tree.root).catch(() => null).then((found) => {
     if (!found) return terminals.startWithoutSetup(sessionId)
     // The agent waits for a command the repository asks for: it is what the worktree needs.
