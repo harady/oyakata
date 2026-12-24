@@ -23,6 +23,7 @@ const script = join(base, 'ssh.mjs')
 writeFileSync(script, `import { connect, createServer } from 'node:net'
 const [here, there, at, how] = process.argv.slice(2)
 if (how === 'away') { console.error('ssh: connect to host box port 22: Connection refused'); process.exit(255) }
+if (how === 'garbled') console.log(${JSON.stringify(FAR_ANSWER)} + '{"cut')
 if (how === 'clash') console.error('bind [127.0.0.1]:4599: Address already in use\\nchannel_setup_fwd_listener_tcpip: cannot listen to port: 4599\\nCould not request local forwarding.')
 const go = () => {
   console.log('Welcome to box')
@@ -159,6 +160,14 @@ test('what goes wrong is said, and the next click tries again', async () => {
   const { on: anew, asked } = ssh()
   assert.ok(await until(async () => portOf(await portHere(box, there, anew, never)) > 0 && asked.length === 1))
   assert.equal(await read(portOf(await portHere(box, there, anew, never))), 'back')
+  keepPortsTo()
+})
+
+test('an answer that cannot be read is taken for none', async () => {
+  const there = await page('again')
+  const failed = await portHere(box, there, ssh('garbled').on, never)
+  assert.equal(failed.ok, false)
+  assert.equal(await read(portOf(await portHere(box, there, ssh().on, never))), 'again')
   keepPortsTo()
 })
 

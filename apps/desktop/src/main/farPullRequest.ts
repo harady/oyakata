@@ -1,6 +1,7 @@
 // Making a pull request of a branch on another machine. It is made by the gh of this computer, as the
 // person signed in here, from what that machine says of its checkout: the repository of its origin,
-// the branch and its commit. The person is shown the repository and it is made in no other, and
+// the branch and its commit. The person is shown the repository and the branch and it is made of no
+// other, and
 // GitHub itself must have that branch at that commit.
 
 import { cleanStartingPoint } from '@oyakata/core'
@@ -34,7 +35,9 @@ export async function publishFarPullRequest(folder: string, revision: unknown, d
   making.add(folder)
   try {
     const from = await fromThere(folder, revision)
-    return 'error' in from ? from : await createGitHubPullRequest(folder, from.repository, from.branch, from.head, input)
+    if ('error' in from) return from
+    if (from.branch !== input.branch || from.head !== input.head) return stale()
+    return await createGitHubPullRequest(folder, from.repository, from.branch, from.head, input)
   } finally {
     making.delete(folder)
   }

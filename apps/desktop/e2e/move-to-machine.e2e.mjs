@@ -6,12 +6,14 @@
 // Hidden like layout.e2e.mjs.
 //
 // The machine is this one, as in far-acp-chat.e2e.mjs: on Linux with another home folder, behind a
-// stand-in for `ssh`; on Windows a distribution of WSL (OYAKATA_E2E_WSL). Without either, it passes.
+// stand-in for `ssh`; on Windows a distribution of WSL (OYAKATA_E2E_WSL), or one with an SSH server
+// and git, whose name in ~/.ssh/config is given. Without any of them, it passes.
 // No real agent is started: the stand-in for `claude`, the same here and there, keeps its records as
 // Claude Code does. It writes that of a copy only once something is said in it, and from the last
 // compaction on.
 //
 //   pnpm build && pnpm e2e move-to-machine
+//   node e2e/move-to-machine.e2e.mjs <host>     on Windows
 
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
@@ -20,11 +22,13 @@ import { createRequire } from 'node:module'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { farMachine } from './farMachine.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
-const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
-if (process.platform !== 'linux' && !distribution) {
-  console.log('skipped: it needs Linux, or WSL')
+const windowsHost = process.platform === 'win32' ? process.argv[2] || null : null
+const distribution = process.platform === 'win32' && !windowsHost ? process.env.OYAKATA_E2E_WSL || null : null
+if (process.platform !== 'linux' && !distribution && !windowsHost) {
+  console.log('skipped: it needs Linux, WSL or a host of ~/.ssh/config')
   process.exit(0)
 }
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -47,7 +51,7 @@ const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : un
 const resume = value('--resume')
 const id = value('--session-id') ?? resume
 const home = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
-appendFileSync(join(homedir(), 'starts.log'), JSON.stringify({ cwd: process.cwd(), id, resume, fork: args.includes('--fork-session') }) + '\\n')
+appendFileSync(join(process.env.STAND_IN_STARTS || homedir(), 'starts.log'), JSON.stringify({ cwd: process.cwd(), id, resume, fork: args.includes('--fork-session') }) + '\\n')
 const projects = join(home, 'projects')
 const own = join(projects, process.cwd().replace(/[^a-zA-Z0-9]/g, '-'))
 mkdirSync(own, { recursive: true })
@@ -101,12 +105,40 @@ const binHere = join(userData, 'bin')
 mkdirSync(binHere)
 writeFileSync(join(binHere, 'claude-stand-in.mjs'), agent)
 let env = { HOME: userData, USERPROFILE: userData }
+let restore = () => {}
 let home, there, inThere
 /** Ends every connection to the machine, as when the network goes, and the file whose being there has a checkout there wait. */
 let cut, hold
 /** Holds up what goes to the machine, the connection still open, and lets it go on. */
 let stall, goOn
-if (distribution) {
+if (windowsHost) {
+  // The real home folder: `ssh` finds its settings and keys there.
+  env = { STAND_IN_STARTS: userData }
+  const far = farMachine(windowsHost)
+  // In letters, so that spaces at the ends and the ends of lines come as they are.
+  inThere = (words) => Buffer.from(far.bash('set -o pipefail; "$@" | base64 -w0', ...words), 'base64').toString()
+  const powershell = (script, input = '') => execFileSync('ssh', ['-o', 'BatchMode=yes', windowsHost, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(`$ProgressPreference = 'SilentlyContinue'; $ErrorActionPreference = 'Stop'; ${script}`, 'utf16le').toString('base64')], { encoding: 'utf8', input, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }).trim()
+  const text = (said) => `'${said.replaceAll("'", "''")}'`
+  /** Too long for a command: on its input. */
+  const write = (path, content) => powershell(`$to = [IO.File]::Create(${text(path)}); [Console]::OpenStandardInput().CopyTo($to); $to.Close()`, content)
+  home = powershell("$env:USERPROFILE.Replace('\\', '/')")
+  there = `${home}/moved ${Date.now().toString(36)}`
+  const tools = `${there} tools`
+  inThere(['mkdir', '-p', tools])
+  inThere(['rm', '-f', `${home}/starts.log`])
+  // As npm writes it: the app reads there what it starts.
+  write(`${tools}/claude.cmd`, '@ECHO off\r\nSETLOCAL\r\nSET dp0=%~dp0\r\nSET "_prog=node"\r\n"%_prog%"  "%dp0%\\cli.js" %*\r\n')
+  write(`${tools}/cli.js`, agent)
+  write(`${tools}/package.json`, '{"type":"module"}')
+  const pathBefore = powershell("[Environment]::GetEnvironmentVariable('Path', 'User')")
+  const setPath = (path) => powershell(`[Environment]::SetEnvironmentVariable('Path', ${path ? text(path) : '$null'}, 'User')`)
+  setPath(`${tools.replaceAll('/', '\\')};${pathBefore}`)
+  restore = () => setPath(pathBefore)
+  git(local, 'bundle', 'create', join(userData, 'first.bundle'), 'main')
+  write(`${tools}/first.bundle`, readFileSync(join(userData, 'first.bundle')))
+  inThere(['git', 'clone', '-q', '-b', 'main', `${tools}/first.bundle`, there])
+  writeFileSync(join(binHere, 'claude.cmd'), '@ECHO off\r\nSET dp0=%~dp0\r\nnode "%dp0%\\claude-stand-in.mjs" %*\r\n')
+} else if (distribution) {
   // --exec: not through the shell there, which would read a quote or $1 itself.
   const inWsl = (args, input) => execFileSync('wsl.exe', ['-d', distribution, '--exec', ...args], { encoding: 'utf8', input: input ?? '', env: { ...process.env, WSL_UTF8: '1' }, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
   inThere = inWsl
@@ -159,8 +191,14 @@ there.on('close', (code) => { rmSync(own, { force: true }); process.exit(code ??
   git(home, 'clone', '-q', local, there)
   writeFileSync(join(there, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\n[ -e '${hold}' ] && touch '${hold}ing'\nwhile [ -e '${hold}' ]; do sleep 0.1; done\n`, { mode: 0o755 })
 }
-const machine = distribution ? `wsl://${distribution}` : 'ssh://dev-box'
+const machineName = distribution ?? windowsHost ?? 'dev-box'
+const machine = `${distribution ? 'wsl' : 'ssh'}://${machineName}${windowsHost ? '/' : ''}`
 const place = `${machine}${there}`
+const systemThere = windowsHost ? 'win32' : 'linux'
+/** A path or place there: Windows has two ways to write one. */
+const plain = (path) => (windowsHost ? String(path).replaceAll('\\', '/').toLowerCase() : path)
+/** What a file there holds: git on Windows may end its lines in its own way. */
+const readThere = (path) => inThere(['cat', path]).replaceAll('\r', '')
 
 // What is only here: a commit, changes to files, a new one, and one git ignores.
 git(local, 'switch', '-q', '-c', 'fix-login')
@@ -230,6 +268,19 @@ const open = async () => {
   fetchIt = dialog.getByRole('button', { name: 'Fetch and move' })
   row = page.locator('.sidebar .session[data-session-id="s_moves"]')
 }
+/**
+ * Presses it after a move that failed. The chat is started again then, which the dialog does not wait
+ * for: until it has, the app says to wait, and nothing is moved. As a person would, it is pressed again.
+ */
+const pressAgain = async (button) => {
+  for (const end = Date.now() + 60_000; ; ) {
+    await button.click()
+    await page.waitForTimeout(500)
+    // While it moves the button has another name, and what was said last is still there.
+    const refused = (await button.count()) === 1 && (await dialog.getByRole('alert').allInnerTexts()).some((text) => text.includes('Wait for Claude to finish'))
+    if (!refused || Date.now() > end) return
+  }
+}
 const pane = async () => (await page.locator('.pane').first().innerText().catch(() => '')).replace(/\s+/g, ' ').slice(-900)
 const chat = () => page.locator('.pane .chat-list').first().innerText()
 // The whole conversation, not only what is drawn: the rows far from the view are not. Read from its top to its end,
@@ -279,8 +330,9 @@ const say = async (text) => {
   await box.fill(text)
   await box.press('Enter')
 }
-const reopen = async () => {
+const reopen = async (meanwhile) => {
   await closeApp(app)
+  meanwhile?.()
   app = await launch()
   await open()
 }
@@ -297,7 +349,7 @@ try {
   await dialog.locator('select').waitFor()
   check('a session of this computer names no machine', (await page.locator('.sidebar .session[data-session-id="s_moves"] .s-machine').count()) === 0)
   const options = await dialog.locator('optgroup[label="A new worktree on another machine"] option').allInnerTexts()
-  check('the project there is among the destinations, with its machine', options.length === 1 && options[0].includes(distribution ?? 'dev-box'), options.join())
+  check('the project there is among the destinations, with its machine', options.length === 1 && options[0].includes(machineName), options.join())
   await dialog.locator('select').selectOption(place)
   check('it is looked at, and can be moved', await until(() => go.isEnabled(), 90_000), await dialog.innerText())
   const words = (await dialog.innerText()).replace(/\s+/g, ' ')
@@ -326,7 +378,7 @@ try {
   // One cut off in the middle: its worktree is being made there.
   if (cut) {
     writeFileSync(hold, '')
-    await go.click()
+    await pressAgain(go)
     await until(() => existsSync(`${hold}ing`), 60_000)
     cut()
     check('a move that is cut off says that it is not known what is there', await until(async () => (await dialog.getByRole('alert').innerText()).includes('The worktree may be there all the same.')), await dialog.innerText())
@@ -350,11 +402,11 @@ try {
       setTimeout(() => { webContents.send = send }, 60_000)
     }
   })
-  await go.click()
+  await pressAgain(go)
   check('the dialog closes once it is there', await until(async () => (await dialog.count()) === 0, 120_000), await dialog.innerText().catch(() => ''))
   const tree = `${there}/.claude/worktrees/fix-login`
-  check('the session is in a worktree there, in the same folder of it', await until(() => session().cwd === `${machine}${tree}/part`), JSON.stringify(session()))
-  check('its row in the sidebar names the machine', await until(async () => (await row.locator('.s-machine').innerText()) === (distribution ?? 'dev-box')), await row.innerText())
+  check('the session is in a worktree there, in the same folder of it', await until(() => plain(session().cwd) === plain(`${machine}${tree}/part`)), JSON.stringify(session()))
+  check('its row in the sidebar names the machine', await until(async () => (await row.locator('.s-machine').innerText()) === machineName), await row.innerText())
   // The name is put in the row by hand: the machine of this check has a short one.
   const long = await row.locator('.s-machine').evaluate((el) => {
     const name = el.textContent
@@ -367,13 +419,13 @@ try {
   check('its agent goes on there from the file with the conversation', await until(() => starts().length === 2, 60_000), await pane())
   const second = starts()[1]
   const id = session().vendorSessionId
-  check('in a copy with an ID of its own', second?.fork && second.resume.endsWith('.jsonl') && second.cwd === `${tree}/part` && second.id === id && id !== CONVERSATION, JSON.stringify(second))
+  check('in a copy with an ID of its own', second?.fork && second.resume.endsWith('.jsonl') && plain(second.cwd) === plain(`${tree}/part`) && second.id === id && id !== CONVERSATION, JSON.stringify(second))
   check('what was said before shows there', await until(async () => (await chat()).includes('Answered before the move'), 60_000), await pane())
   await captureWindow(app, join(shotsDir, 'move-to-machine-there.png')).catch(() => {})
   const gitThere = (...args) => inThere(['git', '-C', tree, ...args])
   check('its commit is there, on the same branch', gitThere('log', '-1', '--format=%s %D').trim() === 'A commit only here HEAD -> fix-login', gitThere('log', '-1', '--format=%s %D'))
   check('its changes are there, still not committed', gitThere('status', '--porcelain').trimEnd() === ' M part/tracked.txt\n?? "part/new file.txt"', gitThere('status', '--porcelain'))
-  check('with what was in them', inThere(['cat', `${tree}/part/tracked.txt`]) === 'one\nand more\n')
+  check('with what was in them', readThere(`${tree}/part/tracked.txt`) === 'one\nand more\n')
   check('and the file git ignores is not', !gitThere('status', '--porcelain', '--ignored').includes('.env'))
   check('here nothing changed', hereNow() === before)
 
@@ -382,7 +434,7 @@ try {
   check('opened again, it goes on from the same file', await until(() => startsOf(id).length === 2, 90_000) && startsOf(id)[1].fork, JSON.stringify(starts()))
   check('and shows the conversation', await until(async () => (await chat()).includes('Answered before the move'), 60_000), await pane())
   await say('hello there')
-  check('what is said there is answered there', await until(async () => (await chat()).includes('Got it: hello there on linux'), 60_000), await pane())
+  check('what is said there is answered there', await until(async () => (await chat()).includes(`Got it: hello there on ${systemThere}`), 60_000), await pane())
   check('the message sent is in the conversation once, and no longer shown as being sent', await until(async () => (await page.locator('.chat-sent-card').count()) === 0 && (await chat()).split('hello there').length === 3, 15_000), await pane())
   const once = (all) => ['Answered before the move', 'Answered after compacting'].every((text) => all.split(text).length === 2)
   check('with what came before it, once, also from before it was compacted', await until(async () => once(await wholeChat())), await pane())
@@ -440,23 +492,23 @@ try {
   const comes = (await dialog.innerText()).replace(/\s+/g, ' ')
   check('what comes is listed', /record of this conversation \(\d KB\)/.test(comes) && comes.includes('Commits not here yet: 1') && comes.includes('Files with uncommitted changes: 2'), comes)
   await captureWindow(app, join(shotsDir, 'move-back-dialog.png')).catch(() => {})
-  check('nothing was changed by looking', thereNow() === leftThere && leftHere() === wasHere && session().cwd === `${machine}${tree}/part`)
+  check('nothing was changed by looking', thereNow() === leftThere && leftHere() === wasHere && plain(session().cwd) === plain(`${machine}${tree}/part`))
 
   // One that fails here: a file is where the folder of the worktrees would be.
   mkdirSync(join(local, '.claude'), { recursive: true })
   writeFileSync(join(local, '.claude', 'worktrees'), '')
   await fetchIt.click()
-  check('a move back that fails says so', await until(async () => (await dialog.getByRole('alert').count()) === 1, 120_000), await dialog.innerText())
+  check('a move back that fails says so', await until(async () => (await dialog.getByRole('alert').count()) === 1, 120_000) && !(await dialog.getByRole('alert').innerText()).includes('did not stop'), await dialog.innerText())
   rmSync(join(local, '.claude'), { recursive: true })
   const kept = () => (existsSync(join(userData, 'carried')) ? readdirSync(join(userData, 'carried')) : [])
   check('and leaves nothing here', leftHere() === wasHere && !git(local, 'for-each-ref', '--format=%(refname)').includes('fix-login-2') && !git(local, 'for-each-ref').includes('refs/oyakata') && kept().length === 0, kept().join())
-  check('and the chat goes on there', session().vendorSessionId === id && session().cwd === `${machine}${tree}/part` && thereNow() === leftThere, JSON.stringify(session()))
+  check('and the chat goes on there', session().vendorSessionId === id && plain(session().cwd) === plain(`${machine}${tree}/part`) && thereNow() === leftThere, JSON.stringify(session()))
   await atRest()
   await until(() => fetchIt.isEnabled(), 90_000)
 
-  await fetchIt.click()
+  await pressAgain(fetchIt)
   check('once back, it says so', await until(async () => (await dialog.innerText()).includes('The chat is back on this computer'), 120_000), await dialog.innerText().catch(() => ''))
-  check('and where the folder there still is', (await dialog.innerText()).includes(`${machine}${tree}`), await dialog.innerText())
+  check('and where the folder there still is', plain(await dialog.innerText()).includes(plain(`${machine}${tree}`)), await dialog.innerText())
   check('and that the one it once left here is too', (await dialog.innerText()).includes(`as it was\n${join(local, 'part')}`), await dialog.innerText())
   await captureWindow(app, join(shotsDir, 'move-back-done.png')).catch(() => {})
   await dialog.getByRole('button', { name: 'Close' }).click()
@@ -467,7 +519,7 @@ try {
   const startsHere = () => (existsSync(join(userData, 'starts.log')) ? readFileSync(join(userData, 'starts.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
   const backId = session().vendorSessionId
   check('its agent goes on here from the file with the conversation', await until(() => startsHere().some((s) => s.id === backId && s.fork && s.resume.endsWith('conversation.jsonl')), 60_000), JSON.stringify(startsHere()))
-  const whole = (all) => ['Answered before the move', 'Answered after compacting', 'Got it: hello there on linux'].every((text) => all.split(text).length === 2)
+  const whole = (all) => ['Answered before the move', 'Answered after compacting', `Got it: hello there on ${systemThere}`].every((text) => all.split(text).length === 2)
   check('all that was said shows, once', await until(async () => whole(await wholeChat()), 60_000), await pane())
   check('the commit made there is here', git(newTree, 'log', '-1', '--format=%s %D') === 'A commit only there HEAD -> fix-login-2', git(newTree, 'log', '-1', '--format=%s %D'))
   check('its changes are here, still not committed', git(newTree, 'status', '--porcelain') === 'M part/tracked.txt\n?? "part/new file.txt"', git(newTree, 'status', '--porcelain'))
@@ -475,12 +527,24 @@ try {
   check('the folder it once left is as it was', leftHere() === wasHere)
   check('and so is the one there', thereNow() === leftThere)
 
+  // The session saved without that file: the file is found again by the conversation it is of.
+  await atRest()
+  const cameIn = session().carried
+  await reopen(() => {
+    const saved = JSON.parse(readFileSync(stateFile, 'utf8'))
+    delete saved.sessions.find((s) => s.id === 's_moves').carried
+    writeFileSync(stateFile, JSON.stringify(saved))
+  })
+  check('saved without the file it came back in, it still goes on from it', await until(() => startsHere().filter((s) => s.id === backId && s.fork).length === 2, 90_000), JSON.stringify(startsHere()))
+  check('and shows all that was said, once', await until(async () => whole(await wholeChat()), 60_000), await pane())
+
   await say('home again')
   check('what is said here is answered here', await until(async () => (await chat()).includes(`Got it: home again on ${process.platform}`), 60_000), await pane())
   check('with all that came before it, once', await until(async () => whole(await wholeChat())), await pane())
   await reopen()
   check('from then on it is resumed by its ID', await until(() => startsHere().filter((s) => s.id === backId).at(-1)?.resume === backId, 90_000), JSON.stringify(startsHere()))
   check('and still shows it all, once', await until(async () => whole(await wholeChat()) && (await chat()).includes('Got it: home again'), 60_000), await pane())
+  check('the session names that file again', !!cameIn && session().carried === cameIn, JSON.stringify([cameIn, session().carried]))
   check('the file it came in stays while the session names it', kept().length === 1 && kept()[0] === backId, kept().join())
 
   // And there once more: what was said before it was compacted is in the file it came back in.
@@ -509,6 +573,7 @@ try {
   await captureWindow(app, join(shotsDir, 'move-to-machine-failed.png')).catch(() => {})
 } finally {
   await closeApp(app)
+  restore()
 }
 console.log(failed ? `\n${failed} failed` : '\nAll passed')
 process.exit(failed ? 1 : 0)

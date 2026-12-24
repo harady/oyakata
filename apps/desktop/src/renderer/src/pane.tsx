@@ -43,6 +43,7 @@ import {
   type SetupStep,
   type VendorAccount,
   isHere,
+  handOffTargets,
 } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import { FolderTrustQuestion, trustWords } from './folderTrustPath'
@@ -63,7 +64,7 @@ import { worktreeProblem } from './ownWords'
 import { ConversationGoneBar, useConversationGone } from './conversationGone'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { ChatView, type RewindRequest } from './chat'
-import { handOffTargets, LimitHandOff, useHandOffTargets } from './handoff'
+import { LimitHandOff, useHandOffTargets } from './handoff'
 import { HtmlPreview } from './htmlPreview'
 import { ImageFileTab, isPictureFile } from './imageFile'
 import { FileEditor, type FileReference } from './fileEditor'
@@ -75,6 +76,7 @@ import { matchAppShortcut } from './shortcutChoices'
 import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
+import { WaitingTaskBar } from './waitingTaskBar'
 import { AttentionBadge, ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt, JustTrusted } from './newSession'
 import { showsChat } from './appHelpers'
@@ -1159,6 +1161,7 @@ export function Pane(props: {
               onDismiss={() => props.onSetupSkip(session.id)}
             />
           )}
+          {!isDraft && !gone && <WaitingTaskBar key={`task:${session.id}`} sessionId={session.id} />}
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}

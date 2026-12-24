@@ -55,15 +55,25 @@ function setUpComputerSession(partition: string, origin: string): void {
   pages.on('will-download', (event) => event.preventDefault())
 }
 
+/** A click, a tap or a key of the person's: what it opens comes within a moment of it. */
+const BY_HAND = new Set(['mouseDown', 'mouseUp', 'touchStart', 'touchEnd', 'gestureTap', 'rawKeyDown', 'keyDown'])
+const BY_HAND_MS = 5_000
+
 function guardComputerPage(guest: WebContents, origin: string, page: WebContents, choices: () => ShortcutKeyChoices | undefined): void {
   const stay = (event: { preventDefault: () => void }, url: string) => {
     if (!computerRequestAllowed(origin, url)) event.preventDefault()
   }
   guest.on('will-frame-navigate', (event) => stay(event, event.url))
   guest.on('will-redirect', (event) => stay(event, event.url))
-  // A link out of it opens in the usual browser.
+  // A link out of it opens in the usual browser, one for each click.
+  let clicked = -Infinity
+  guest.on('input-event', (_event, input) => {
+    if (BY_HAND.has(input.type)) clicked = performance.now()
+  })
   guest.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) void openUrl(url).catch(() => {})
+    const byHand = performance.now() - clicked < BY_HAND_MS
+    clicked = -Infinity
+    if (byHand && /^https?:\/\//i.test(url)) void openUrl(url).catch(() => {})
     return { action: 'deny' }
   })
   guest.on('before-input-event', (event, input) => {

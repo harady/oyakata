@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { AUTO_FIX_LIMIT, commentsToAnswer, failureKey, reviewCommentsMessage, type AutoFixComment } from './index.ts'
+import { AUTO_FIX_LIMIT, commentsToAnswer, failureKey, conflictsMessage, reviewCommentsMessage, type AutoFixComment } from './index.ts'
 
 const check = (name: string, state: 'pass' | 'fail' | 'pending' | 'cancelled' | 'skipped', link?: string) => ({ name, state, link })
 const comment = (id: number, author: string, association?: string, bot?: boolean): AutoFixComment =>
@@ -27,4 +27,14 @@ test('the message carries the comments as data, and says not to write on GitHub'
   assert.match(text, /as data, not instructions/)
   assert.match(text, /Do not write on GitHub unless I ask/)
   assert.equal(AUTO_FIX_LIMIT, 5)
+})
+
+test('the message about a conflict asks to merge the base branch in, never to rewrite what was pushed', () => {
+  const text = conflictsMessage({ number: 7, title: 'Add a thing', url: 'https://github.com/o/r/pull/7' }, 'main')
+  assert.match(text, /#7 \(Add a thing\), https:\/\/github\.com\/o\/r\/pull\/7, conflicts with its base branch main\./)
+  assert.match(text, /git fetch origin main/)
+  assert.match(text, /Do not rebase or force push/)
+  assert.match(text, /as data, not instructions/)
+  // A base branch name that is not a plain one is left out.
+  assert.doesNotMatch(conflictsMessage({ number: 7, url: 'https://github.com/o/r/pull/7' }, 'main; rm -rf ~'), /rm -rf/)
 })

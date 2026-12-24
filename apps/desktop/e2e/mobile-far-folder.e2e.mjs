@@ -9,6 +9,7 @@
 //   pnpm build && pnpm e2e mobile-far-folder
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -47,6 +48,9 @@ for last; do :; done
 export HOME='${there}'
 cd && exec /bin/sh -c "$last"
 `, { mode: 0o755 })
+// With a file changed there that is not committed.
+execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: api })
+writeFileSync(join(api, 'notes.md'), 'a note\n')
 const place = (path) => `ssh://dev-box${path}`
 const port = 20000 + Math.floor(Math.random() * 20000)
 const stateFile = join(userData, 'state.json')
@@ -152,6 +156,8 @@ try {
   check('then it starts there', await until(() => startedThere().length > 0, 60_000), await phone.locator('body').innerText())
   check('in its folder, told its permission mode', startedThere()[0]?.startsWith(`${api} `) && / --permission-mode manual\b/.test(startedThere()[0]), startedThere()[0])
   check('and the phone opens it', await until(async () => (await phone.locator('.phone-new-form').count()) === 0), await phone.locator('body').innerText())
+  const apart = phone.locator('.phone-elsewhere')
+  check('with a file changed there, it says that the changes are not shown here', await until(async () => (await apart.innerText()) === 'This session runs on dev-box. Its changes, files and pull request are not shown here. See them on the computer.'), await phone.locator('body').innerText())
   await shot(app, 'started')
   await page.waitForTimeout(2_000)
   check('once', startedThere().length === 1 && saved().sessions.length === 4, JSON.stringify(startedThere()))

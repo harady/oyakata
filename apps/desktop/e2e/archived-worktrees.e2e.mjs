@@ -6,7 +6,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -78,6 +78,10 @@ const shortcut = join(repo, '.claude', 'worktrees', 'shortcut')
 symlinkSync(realpathSync(linked.path), shortcut, 'junction')
 const work = join(userData, 'work')
 mkdirSync(work)
+// A session's folder whose place cannot be told: two links that lead to each other.
+const [round, back] = ['round', 'back'].map((name) => join(userData, name))
+symlinkSync(back, round, 'junction')
+symlinkSync(round, back, 'junction')
 const archived = (id, t, archivedAt, extra = {}) => ({ id, vendor: 'shell', cwd: t.path, title: id, createdAt: 1, archived: true, archivedAt, worktree: t, ...extra })
 writeFileSync(
   join(userData, 'state.json'),
@@ -85,6 +89,7 @@ writeFileSync(
     version: 2,
     sessions: [
       { id: 's_one', vendor: 'shell', cwd: work, title: 'One', createdAt: 1 },
+      { id: 's_round', vendor: 'shell', cwd: round, title: 'Round', createdAt: 1, archived: true, archivedAt: now },
       { id: 's_two', vendor: 'shell', cwd: clean.path, title: 'Two', createdAt: now },
       { id: 's_three', vendor: 'shell', cwd: clean.path, title: 'Three', createdAt: now },
       { id: 's_dirty', vendor: 'shell', cwd: dirty.path, title: 'Dirty worktree', createdAt: 1, existingWorktree: dirty },
@@ -139,6 +144,15 @@ try {
   await page.getByRole('menuitem', { name: 'Clean up archived worktrees…' }).click()
   const cleanup = page.getByRole('dialog', { name: 'Clean up archived worktrees' })
   const choose = (id) => cleanup.getByRole('checkbox', { name: new RegExp(`^${id} `) })
+  const allKept = cleanup.getByText(/^Kept: \d+$/)
+  await allKept.waitFor()
+  await allKept.click()
+  check('while the place of another session’s folder cannot be told, every worktree is kept, and the window says so',
+    await cleanup.getByRole('checkbox').count() === 0 && (await cleanup.locator('.worktree-cleanup-kept').first().innerText()).includes('Could not be checked safely'))
+  await allKept.click()
+  unlinkSync(round)
+  symlinkSync(work, round, 'junction')
+  await cleanup.getByRole('button', { name: 'Refresh' }).click()
   await choose('s_done').waitFor()
   check('a checkout shared through another spelling and a substituted checkout link are kept',
     await choose('s_shared').count() === 0 && await choose('s_shortcut').count() === 0)

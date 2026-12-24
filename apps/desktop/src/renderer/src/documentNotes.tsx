@@ -72,12 +72,12 @@ interface Draft extends Pick<DiffNote, 'line' | 'text' | 'place' | 'quote'> {
   key: number
   body: string
 }
-/** What is being written, by file: new notes, and changes to notes there are (by their ids). */
-const writing = new Map<string, { drafts: Draft[]; edits: Map<string, string> }>()
+/** The new notes being written, by file. (Changes to notes there are: see NoteEditor.) */
+const writing = new Map<string, Draft[]>()
 let nextDraft = 0
 
-function writingIn(path: string) {
-  const now = writing.get(path) ?? { drafts: [], edits: new Map<string, string>() }
+function writingIn(path: string): Draft[] {
+  const now = writing.get(path) ?? []
   writing.set(path, now)
   return now
 }
@@ -161,7 +161,7 @@ export function DocumentWithNotes({ path, notes, blocks, children, bar }: {
   /** Where the bar goes, given it and the notes whose text is gone. */
   bar: (bar: ReactNode, gone: ReactNode, document: ReactNode) => ReactNode
 }) {
-  const { drafts, edits } = writingIn(path)
+  const drafts = writingIn(path)
   const [, setTurn] = useState(0)
   const document = useMemo(() => markDocument(blocks), [blocks])
   const places = useMemo(() => new Map(notes.notes.map((n) => [n.id, findNoteBlock(document, n)] as const)), [document, notes.notes])
@@ -176,7 +176,7 @@ export function DocumentWithNotes({ path, notes, blocks, children, bar }: {
     return index === null ? null : blocks[index]!.line
   }
   const card = (note: DiffNote, gone = false) => (
-    <NoteCard key={note.id} note={note} showLine={gone} gone={gone} edits={edits}
+    <NoteCard key={note.id} note={note} showLine={gone} gone={gone}
       onEdit={(body) => notes.edit(note.id, body)} onResolve={(resolved) => notes.resolve(note.id, resolved)} onRemove={() => notes.remove([note.id])} />
   )
   const box = (draft: Draft) => (

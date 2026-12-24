@@ -5,7 +5,6 @@ import {
   leaveTabWindow,
   moveTabBack,
   moveTabToWindow,
-  handOffSession,
   shellBeside,
   setupLine,
   type SetupStep,
@@ -212,7 +211,7 @@ import {
 import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
-import { handingOff, look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
+import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
@@ -245,14 +244,13 @@ import { addToChatDraft, insertChatReference } from './chatDraft'
 import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
-import { buildHandoff, waitForTurnEnd } from './handoff'
 import { startAgentRenames } from './agentRename'
 import { forgetClosedOutside, forgetText } from './outsideFiles'
 import { closedSince, noteClosed } from './closedSince'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
-import { ALL_FOLDERS, RightSidebar, sideWidth, toggleSide, toggleSideTab, useSide, type SideFolder } from './rightSidebar'
+import { ALL_FOLDERS, RightSidebar, toggleSide, toggleSideTab, useSide, useSideWidth, type SideFolder } from './rightSidebar'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
 import { formattingChanges } from './editorFormat'
@@ -279,6 +277,7 @@ import { useLinkedPullRequests } from './appHooks/useLinkedPullRequests'
 import { useHeldRelease } from './appHooks/useHeldRelease'
 import { useScheduledStarts } from './appHooks/useScheduledStarts'
 import { usePhoneActs } from './appHooks/usePhoneActs'
+import { handOffNow } from './appHooks/handOffNow'
 import { useCliRequests } from './appHooks/useCliRequests'
 import { useAgentNames } from './appHooks/useAgentNames'
 import { useStateSync } from './appHooks/useStateSync'
@@ -345,6 +344,7 @@ export function App() {
     if (!drag) setEdgeOver(null)
   }, [drag])
   const [sidebarWidth, setSidebarWidth] = useState(loadSidebarWidth)
+  const rightWidth = useSideWidth(sidebarWidth)
   const side = useSide()
   // Counted when the changes are brought up, not when the app opens with them already shown.
   const changesShown = side.open && side.tab === 'changes'
@@ -1563,21 +1563,9 @@ export function App() {
       })
       if (paneId) setFocusedPaneId(paneId)
     },
-    onHandOff: (session: Session, vendor: VendorId) => handingOff(session.id, async () => {
-      // Asked for while it is answering, it goes through once the turn ends. The brief is read
-      // first, so the new session is opened with everything it needs.
-      await waitForTurnEnd(terminals.statusOf, session.id)
-      const text = await buildHandoff(session)
-      if (text === null) {
-        window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
-        return null
-      }
-      const id = newId('s')
-      update((s) => handOffSession(s, session.id, vendor, id)?.state ?? s)
-      terminals.sendWhenReady(id, text, undefined, { vendor, attachments: [], source: 'composer' })
-      window.oyakata.countFeature('handoff')
-      return { id, vendor }
-    }),
+    onHandOff: async (session: Session, vendor: VendorId) => {
+      if (!(await handOffNow(stateRef, update, session, vendor))) window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
+    },
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
     onSetupSkip: (sessionId: string) => terminals.startWithoutSetup(sessionId),
@@ -2192,7 +2180,7 @@ export function App() {
         onSessionResources={() => setOverlay('resources')}
       />
       <SavedFilesBar />
-      <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${sideWidth(side)}px` : `${sidebarWidth}px 1fr` }}>
+      <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${rightWidth}px` : `${sidebarWidth}px 1fr` }}>
         <SidebarResizer width={sidebarWidth} onChange={setSidebarWidth} />
         <ErrorBoundary place="sidebar">
           <Sidebar
@@ -2331,7 +2319,10 @@ export function App() {
         onContinue={(copy) => void resumeConversation(openElsewhere.conversation, openElsewhere.view, copy ? 'copy' : 'itself')} />}
       {workLocationSession && <WorkLocationDialog session={workLocationSession} projects={projectsToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)}
         there={machinesToMoveTo(workLocationSession, state.sessions, bots, window.oyakata.platform)} sentTo={state.settings?.conversationMachines ?? []} onSent={(machine) => update((s) => noteConversationSent(s, machine))}
-        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onRestart={async (cwd, goesOn) => {
+        onTrust={trustAnswered} onClose={() => setWorkLocationSession(null)} onMade={({ tree, emptySubmodules }) => {
+          noteEmptySubmodules(workLocationSession.id, emptySubmodules)
+          setUpWorktree(stateRef, update, workLocationSession.id, tree, workLocationSession.cwd)
+        }} onRestart={async (cwd, goesOn) => {
         const now = stateRef.current?.sessions.find((s) => s.id === workLocationSession.id)
         if (now && !now.archived) await terminals.continueInChat({ ...now, cwd, ...goesOn })
       }} />}

@@ -42,7 +42,7 @@ loadAsBuilt({
 })
 const { publishFarPullRequest } = await import('./main/farPullRequest.ts')
 
-const create = (title = 'Fix') => publishFarPullRequest('ssh://box/work/app', 'r', { login: 'me', base: 'main', repository: 'example/app', title, body: '' })
+const create = (title = 'Fix') => publishFarPullRequest('ssh://box/work/app', 'r', { login: 'me', base: 'main', repository: 'example/app', branch: 'fix', head, title, body: '' })
 const anew = (given: Partial<typeof github> = {}) => Object.assign(github, { made: [], posts: 0, answers: true, reads: true }, given)
 const url = 'https://github.com/example/app/pull/1'
 
