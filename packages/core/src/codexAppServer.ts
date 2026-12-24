@@ -75,6 +75,8 @@ export type CodexServerEvent =
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
+  /** An administrator's requirements do not allow the permission it was told to run in: it runs in one they do. */
+  | { kind: 'permission-refused' }
   /** A request failed (the network, the service) and Codex tries again: which try, and how many at most when it says. */
   | { kind: 'retrying'; threadId?: string; attempt: number; max?: number }
   /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
@@ -212,6 +214,10 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       const goal = method === 'thread/goal/updated' ? (isRecord(p.goal) ? p.goal : undefined) : null
       return threadId && goal !== undefined ? [{ kind: 'goal', threadId, goal }] : []
     }
+    case 'configWarning':
+    case 'warning':
+      // As codex-cli 0.180.0 says it, once for each of the settings a permission is made of.
+      return /^Configured value for `(?:approval_policy|permission_profile|sandbox_mode)` is disallowed by requirements/.test(str(p.summary) ?? str(p.message) ?? '') ? [{ kind: 'permission-refused' }] : []
     case 'error': {
       const message = isRecord(p.error) ? str(p.error.message) : undefined
       if (p.willRetry === true) {

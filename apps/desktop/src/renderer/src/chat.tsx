@@ -30,7 +30,7 @@ import {
   mobileFileProblem,
   unansweredSinceHandOver,
 } from '@oyakata/core'
-import { useAddedFolders, withAddedFolders } from './addedFolders'
+import { useOwnNotices, withOwnNotices } from './ownNotices'
 import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
@@ -321,10 +321,10 @@ export function ChatView(props: {
   }, [busy])
   // The turns before the last one are worked out once, not on every line added (see shownConversation).
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
-  const addedFolders = useAddedFolders(session.id)
+  const ownNotices = useOwnNotices(session.id)
   const blocks = useMemo(
-    () => withAddedFolders(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), addedFolders, session.clearedAt),
-    [shownItems, busy, sawWorking, view, addedFolders, session.clearedAt],
+    () => withOwnNotices(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), ownNotices, session.clearedAt),
+    [shownItems, busy, sawWorking, view, ownNotices, session.clearedAt],
   )
   const todos = useMemo(() => latestTodos(items), [items])
   const unansweredThere = useMemo(() => session.vendor === 'codex' && !!session.movedFrom && unansweredSinceHandOver(items), [items, session.vendor, session.movedFrom])
@@ -336,7 +336,7 @@ export function ChatView(props: {
       if (item?.kind === 'tool' && item.plan) return item.plan
     }
   }, [items, session.vendor])
-  const showEmpty = (items.length === 0 || !loaded) && !streamingText.length && !begun.length
+  const showEmpty = ((items.length === 0 && blocks.length === 0) || !loaded) && !streamingText.length && !begun.length
   // Only the agent itself has a chat run over ACP: one that ended before giving it has nothing on its way.
   const willLoad = !(status === 'exited' && usesAcp(session))
   const showWorking = busy || compacting || streaming.compactingSince !== undefined

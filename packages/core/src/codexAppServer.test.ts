@@ -413,6 +413,16 @@ test('a conversation stopped by an error is at rest, as an idle one is', () => {
   assert.equal(codexThreadAtRest('idle'), false)
 })
 
+test('a permission the requirements do not allow is told apart from other warnings', () => {
+  // As codex-cli 0.180.0 says them.
+  const said = 'Configured value for `approval_policy` is disallowed by requirements; falling back to required value OnRequest. Details: …'
+  const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }))
+  assert.deepEqual(read('configWarning', { summary: said, details: null }), [{ kind: 'permission-refused' }])
+  assert.deepEqual(read('warning', { threadId: 't', message: said }), [{ kind: 'permission-refused' }])
+  assert.deepEqual(read('warning', { threadId: 't', message: 'Something else' }), [])
+  assert.deepEqual(read('configWarning', { summary: 'Configured value for `web_search_mode` is disallowed by requirements; …' }), [])
+})
+
 test('a thread whose workspace requests Codex reviews itself is not the preset that asks the person', () => {
   assert.equal(codexThreadPreset('on-request', 'workspaceWrite', 'user'), 'workspace-write')
   assert.equal(codexThreadPreset('on-request', 'workspaceWrite', undefined), 'workspace-write')
