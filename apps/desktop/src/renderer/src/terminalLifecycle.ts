@@ -298,6 +298,8 @@ const askToReplaceHost = hostReplaceAsk(
 )
 
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
+  // A New session page is not a session yet: its folder is not where it will run, nor its view chosen.
+  if (session.draft) return
   e.starting = true
   e.stream = runsChatOnly(session)
   e.released = undefined
@@ -865,13 +867,14 @@ export function onSetupDone(listener: (shellId: string) => void): () => void {
 const heldStarts = new Map<string, Session>()
 
 /**
- * Lets a held session start, once it is listed as it was started. Asked the moment its page started
- * it, it can still be listed as that page's draft, whose folder is the project's own and not the
- * worktree made for it, and which is no chat yet: never started from that.
+ * Lets a held session start. The moment its worktree is made it can still be listed as before: as its
+ * New session page, or in the folder it is moved from. It starts where it was asked to, or waits
+ * until it is listed as started: never in the project's own folder in place of its worktree.
  */
 function release(sessionId: string, until = Date.now() + 10_000): void {
   const listed = sessionsSource().find((s) => s.id === sessionId)
-  const session = listed?.draft ? undefined : (listed ?? heldStarts.get(sessionId))
+  const asked = heldStarts.get(sessionId)
+  const session = asked && listed?.cwd !== asked.cwd ? asked : listed?.draft ? undefined : listed
   if (!session && held.has(sessionId) && Date.now() < until) {
     setTimeout(() => release(sessionId, until), 20)
     return
