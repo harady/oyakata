@@ -120,7 +120,27 @@ if (!done) {
   picture('not-installed')
   const back = running()
   console.log('running again:', back)
-  for (const pid of back) process.kill(Number(pid), 'SIGTERM')
+  // The button is offered again: pressed again with the system's mouse, where the picture shows it.
+  console.log('pressed again', spawnSyncHidden('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
+    ObjC.import('CoreGraphics')
+    const one = Application('System Events').processes.whose({ unixId: ${back[0]} })[0]
+    one.frontmost = true
+    delay(1)
+    const [x, y] = one.windows[0].position()
+    const at = $.CGPointMake(x + 324, y + 18)
+    for (const kind of [$.kCGEventMouseMoved, $.kCGEventLeftMouseDown, $.kCGEventLeftMouseUp]) { $.CGEventPost($.kCGHIDEventTap, $.CGEventCreateMouseEvent($(), kind, at, $.kCGMouseButtonLeft)); delay(0.2) }
+    'at ' + (x + 324) + ',' + (y + 18)
+  `], { encoding: 'utf8' }).stdout.trim())
+  if (await until(() => installed() === to, '', 60).then(() => true, () => false)) {
+    await wait(15000)
+    const again = running()
+    console.log('RESULT', kind, 'after pressing Restart again: installed,', again.length && again.join() !== back.join() ? 'and it opened by itself' : 'but it is not open', '; host', hosts() === hostWas ? 'the same' : 'another')
+    picture('pressed-again')
+    process.exit(1)
+  }
+  console.log('RESULT', kind, 'after pressing Restart again: not installed')
+  picture('pressed-again')
+  for (const pid of running()) process.kill(Number(pid), 'SIGTERM')
   const then = await until(() => installed() === to, '', 90).then(() => true, () => false)
   console.log('RESULT', kind, 'after closing it once:', then ? 'installed' : 'still ' + installed())
   if (!running().length) { spawnSyncHidden('/usr/bin/open', ['-a', '/Applications/Oyakata.app']); await wait(15000) }
