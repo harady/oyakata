@@ -210,10 +210,12 @@ export interface ArchivedJob {
 /**
  * The archive as listed: the workbenches, the last put away first, each with its sessions in the order
  * of its tabs, and the sessions archived on their own. A session two of them held is with the last put away.
+ * One whose sessions were all removed, with nothing else in it, is not listed: there is nothing to restore,
+ * till Undo brings one back.
  */
 export function archivedJobs(state: Pick<AppState, 'sessions' | 'archivedWorkbenches'>): { jobs: ArchivedJob[]; alone: Session[] } {
   const left = new Map(state.sessions.filter((s) => s.archived && !s.draft).map((s) => [s.id, s]))
-  const jobs = [...(state.archivedWorkbenches ?? [])].sort((a, b) => b.archivedAt - a.archivedAt).map((workbench) => ({
+  const jobs = (state.archivedWorkbenches ?? []).filter((w) => archivedWorkbenchStands(w, state.sessions)).sort((a, b) => b.archivedAt - a.archivedAt).map((workbench) => ({
     workbench,
     sessions: tabsIn(workbench.layout).flatMap((id) => {
       const session = left.get(id)
