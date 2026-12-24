@@ -131,8 +131,6 @@ function onFirstLine(box: HTMLTextAreaElement): boolean {
   return first
 }
 
-/** What a quote's one line shows of it. */
-
 /** The message box. Enter sends, Shift+Enter starts a new line. */
 export function Composer(props: {
   agentMissing?: boolean

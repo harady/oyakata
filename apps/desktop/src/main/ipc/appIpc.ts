@@ -6,14 +6,14 @@ import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
 import { AGENT_REMOVED, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
-import type { AgentEvent, AppInfo, SpawnReply, SpawnRequest } from '../../shared/api'
+import type { AgentEvent, AppInfo, CodexMcpChange, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
 import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { folderTrusted, placeToKeep, previewTrusted, setPlaceKeeper, terminalAsksAbout, TRUST_FIRST } from '../folderTrust'
 import { makeFolder } from '../madeFolders'
-import { appState, keepState, newPagesFromBefore, savedSettings, sessionById, stateNamingSessions, statePath } from '../appState'
+import { appState, cutOffNow, keepState, newPagesFromBefore, noteGoOnTurn, savedSettings, sessionById, stateNamingSessions, statePath, waitsToGoOn } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
@@ -58,6 +58,7 @@ import { isFullPath, isLocalPath, previewProjectRoot, sessionPath } from '../pat
 import { imagePeek } from '../imagePeek'
 import { pipeCommand } from '../pipeCommand'
 import { projectPreviews } from '../projectPreviews'
+import { codexMcpChange, codexMcpList } from '../codexMcp'
 import { mcpAdd, mcpList, mcpLogin, mcpLogout, mcpRemove, mcpSwitch } from '../mcpManage'
 import { projectTools } from '../projectTools'
 import { createInstructionFile, instructionFiles } from '../instructionFiles'
@@ -70,7 +71,7 @@ import { adoptable, foundTerminalPids, keepOnlySessions, leaveMachineHosts } fro
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { keepTerminalHistoryOf, takeTerminalHistory } from '../terminalHistory'
 import { mailNotStartedAgain } from '../sessionMail'
-import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
+import { agentEndedHere, createSessionRuntime, endSession, killSession, sleepHiddenWorktree, STARTED_AGAIN, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
 import { countAgentStart } from '../telemetry'
 import { setTrayWords } from '../tray'
@@ -172,6 +173,12 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     const state = parseState(appState())
     return { command: vendorCommand(state?.settings, 'claude'), env: { ...process.env, ...vendorEnv(state?.settings, 'claude') }, settings: state?.settings }
   }
+  const codexAgent = () => {
+    const state = parseState(appState())
+    return { command: vendorCommand(state?.settings, 'codex'), env: { ...process.env, ...vendorEnv(state?.settings, 'codex') }, settings: state?.settings, version: app.getVersion() }
+  }
+  ipcMain.handle('codex-mcp:list', (_e, folder: unknown) => codexMcpList(folder, codexAgent()))
+  ipcMain.handle('codex-mcp:change', (_e, folder: unknown, change: CodexMcpChange) => codexMcpChange(folder, change, codexAgent()))
   const mcpName = (name: unknown) => typeof name === 'string' ? name : ''
   ipcMain.handle('mcp:list', (_e, folder: unknown) => mcpList(folder, claudeAgent()))
   ipcMain.handle('mcp:add', (_e, folder: unknown, request: unknown) =>
@@ -376,19 +383,15 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('browser:shortcut-keys', (_e, raw: unknown) => setMenuBar(validShortcutKeyChoices(raw) ?? {}))
   // The sessions whose agent is in the middle of a turn, written at once on every change, so
   // the list outlives a quit or a crash. The list found at start is what the window asks for.
-  const workingFile = join(app.getPath('userData'), 'working-sessions.json')
-  const workingAtStart = ((): string[] => {
-    try {
-      const list: unknown = JSON.parse(readFileSync(workingFile, 'utf8'))
-      return Array.isArray(list) ? list.filter((s): s is string => typeof s === 'string') : []
-    } catch {
-      return []
-    }
-  })()
-  ipcMain.handle('working:atStart', () => workingAtStart)
+  ipcMain.handle('working:atStart', () => cutOffNow())
+  ipcMain.handle('go-on:waits', (_e, sessionId: unknown): boolean => typeof sessionId === 'string' && waitsToGoOn(sessionId))
   // Whose turn it is to be asked to go on, for every window together (see goOnTurns.ts).
-  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean =>
-    typeof sessionId === 'string' && goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined))
+  ipcMain.handle('go-on:turn', (_e, sessionId: unknown, shown: unknown, since: unknown): boolean => {
+    if (typeof sessionId !== 'string') return false
+    const given = goOnTurn(sessionId, shown === true, Date.now(), typeof since === 'number' ? since : undefined)
+    noteGoOnTurn(sessionId, given)
+    return given
+  })
   // Whose turn it is to start, among the agents started in turn, for every window together (see goOnTurns.ts).
   ipcMain.handle('start:turn', (_e, sessionId: unknown, since: unknown): boolean =>
     typeof sessionId === 'string' && startTurn(sessionId, Date.now(), typeof since === 'number' ? since : undefined))
@@ -721,7 +724,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
           mobileChanged()
         }
         // Shown in its pane only: kept for when it is asked about later.
-        console.warn(`${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''}) did not start: ${r.error ?? 'no reason given'}`)
+        const which = `${req.sessionId} (${req.vendor}${req.stream ? ', chat' : ''}${req.adopt ? ', taken up' : ''})`
+        // Its page starts it at once: nothing went wrong.
+        if (r.error === STARTED_AGAIN) console.info(`${which} is started again, to load its conversation`)
+        else console.warn(`${which} did not start: ${r.error ?? 'no reason given'}`)
       }
     })
     countAgentStart(req.vendor, !!req.stream, req.freshStart, started)
@@ -763,7 +769,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('secret:pending', () => pendingSecrets())
   ipcMain.handle('secret:answer', (_e, id: unknown, value: unknown) => answerSecret(id, value))
   ipcMain.handle('browser-access:pending', () => pendingBrowserAccess())
-  ipcMain.handle('browser-access:answer', (_e, id: unknown, allow: unknown) => answerBrowserAccess(id, allow))
+  ipcMain.handle('browser-access:answer', (_e, id: unknown, answer: unknown) => answerBrowserAccess(id, answer))
   ipcMain.handle('approval:answer', (_e, id: string, answer: ApprovalAnswer) => answerApproval(id, answer))
   // Escape or Ctrl+C in the terminal declined the prompt there.
   ipcMain.on('approval:release', (_e, sessionId: string) => releaseSession(sessionId, { hooksOnly: true }))

@@ -50,7 +50,7 @@ export const browserApi: BrowserApi = {
   forgetComputer: (id) => ipcRenderer.invoke('browser:forget-computer', id),
   forgetBrowserProfile: (profile) => ipcRenderer.invoke('browser:forget-profile', profile),
   pendingBrowserAccess: () => ipcRenderer.invoke('browser-access:pending'),
-  answerBrowserAccess: (id, allow) => ipcRenderer.invoke('browser-access:answer', id, allow),
+  answerBrowserAccess: (id, answer) => ipcRenderer.invoke('browser-access:answer', id, answer),
   onBrowserAccessRequest: (listener) => {
     const handler = (_e: IpcRendererEvent, request: BrowserAccessRequest) => listener(request)
     ipcRenderer.on('browser-access:request', handler)

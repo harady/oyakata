@@ -1,0 +1,504 @@
+// Touches the app in an order nobody planned, for as long as it is given, and says what broke.
+//
+// The checks look at orders someone thought of. People touch things in others: they close a tab
+// while its agent answers, reload the window as a message goes, open the app again mid-turn. This
+// starts the built app with stand-in agents (chats of a stand-in Claude Code, in temporary
+// folders), then picks one thing after another to do, by a random number from a seed: send a
+// message, stop a turn, close a tab and open it again, split a pane and close it, go to another
+// workbench or tab, jump to a session, reload the window, have the computer sleep and wake, quit
+// and open the app again, or wait.
+//
+// After each step it looks at what should always hold:
+//   - no error was left uncaught on the page, and no page or app crashed;
+//   - each message sent reached its own session's agent, once, and none reached another;
+//   - every session is still in the saved state and in the sidebar;
+//   - no session has two of its agent running at once.
+//
+// When something does not hold, it writes the seed and the steps to the output folder, then uses
+// the time left to find fewer steps that break it the same way (each try is a fresh app), and
+// writes those too. `--replay <steps.json>` runs given steps again.
+//
+// It takes no turn among the checks: its name does not end in .e2e.mjs. Run it on GitHub
+// (random-walk.yml) or on a computer that has the time:
+//
+//   pnpm build && node e2e/random-walk.mjs [--minutes 30] [--seed <n>] [--out <folder>] [--replay <steps.json>]
+
+import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { command } from './commandKey.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const option = (name, otherwise) => {
+  const at = process.argv.indexOf(`--${name}`)
+  return at < 0 ? otherwise : process.argv[at + 1]
+}
+const MINUTES = Number(option('minutes', '30'))
+const SEED = Number(option('seed', String(Date.now() % 1_000_000_007)))
+const out = resolve(option('out', join(appDir, '../..', '.scratch', 'random-walk')))
+const replayFile = option('replay')
+mkdirSync(out, { recursive: true })
+const ends = Date.now() + MINUTES * 60_000
+const log = (line) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${line}`)
+
+/** A small random number maker that gives the same numbers from the same seed (mulberry32). */
+function randomFrom(seed) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+const SESSIONS = 6
+const BENCHES = 3
+
+/** A world of its own for one try: a data folder, the stand-in, and the sessions it starts with. */
+function makeWorld() {
+  const userData = mkdtempSync(join(tmpdir(), 'oyakata-walk-'))
+  const work = join(userData, 'work')
+  const pids = join(userData, 'pids')
+  const received = join(userData, 'received.jsonl')
+  mkdirSync(work)
+  mkdirSync(pids)
+  const standIn = join(userData, 'walk-agent.mjs')
+  // A chat of a stand-in Claude Code (stream-json): each message is a turn that takes a moment, so
+  // that steps fall in the middle of one. It writes down each message it is given, with the session
+  // that started it, and keeps a file for as long as it runs.
+  writeFileSync(standIn, `import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
+const args = process.argv.slice(2)
+if (args.length === 1 && args[0] === '--version') {
+  console.log('2.1.333 (Claude Code)')
+  process.exit(0)
+}
+const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
+const id = value('--session-id') ?? value('--resume') ?? randomUUID()
+const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'walk-project')
+mkdirSync(dir, { recursive: true })
+const file = join(dir, id + '.jsonl')
+const alive = join(${JSON.stringify(pids)}, (process.env.OYAKATA_SESSION_ID ?? 'none') + '.' + process.pid)
+// What started it, said where two run at once for one session.
+writeFileSync(alive, JSON.stringify({ ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now() }))
+process.on('exit', () => rmSync(alive, { force: true }))
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => process.exit(0))
+let last = null
+const record = (type, content) => {
+  const uuid = randomUUID()
+  appendFileSync(file, JSON.stringify({ type, uuid, parentUuid: last, sessionId: id, timestamp: new Date().toISOString(), message: { role: type, content } }) + '\\n')
+  last = uuid
+}
+const send = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }) + '\\n')
+send({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+process.stdin.setEncoding('utf8')
+process.stdin.on('end', () => process.exit(0))
+let rest = ''
+let n = 0
+let stopped = false
+process.stdin.on('data', async (d) => {
+  rest += d
+  let i
+  while ((i = rest.indexOf('\\n')) >= 0) {
+    const m = JSON.parse(rest.slice(0, i))
+    rest = rest.slice(i + 1)
+    if (m.type === 'control_request') {
+      if (m.request?.subtype === 'interrupt') stopped = true
+      send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+    }
+    if (m.type !== 'user') continue
+    const text = (m.message.content ?? []).map((c) => c.text ?? '').join('')
+    appendFileSync(${JSON.stringify(received)}, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, text, at: Date.now() }) + '\\n')
+    record('user', m.message.content)
+    n++
+    stopped = false
+    const answer = 'Answer ' + n + ': done.'
+    const mid = 'msg_' + randomUUID()
+    send({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
+    for (const word of answer.split(/(?<= )/)) {
+      if (stopped) break
+      send({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: word } } })
+      await new Promise((r) => setTimeout(r, 400))
+    }
+    record('assistant', [{ type: 'text', text: answer }])
+    send({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text: answer }], usage: { input_tokens: 2, output_tokens: 9 } } })
+    send({ type: 'result', subtype: stopped ? 'error_during_execution' : 'success', is_error: false, terminal_reason: 'completed' })
+  }
+})
+`)
+  const sessions = Array.from({ length: SESSIONS }, (_, i) => ({
+    id: `s_walk_${i}`, vendor: 'claude', cwd: work, title: `Walk ${i + 1}`, createdAt: i + 1, view: 'chat', chatOnly: true,
+  }))
+  const perBench = Math.ceil(SESSIONS / BENCHES)
+  const workbenches = Array.from({ length: BENCHES }, (_, b) => {
+    const own = sessions.slice(b * perBench, (b + 1) * perBench)
+    const panes = own.map((s) => ({ kind: 'pane', id: `p_${s.id}`, sessionId: s.id }))
+    const layout = panes.length === 1 ? panes[0] : { kind: 'split', id: `sp_${b}`, direction: 'row', sizes: panes.map(() => 1 / panes.length), children: panes }
+    return { id: `wb_${b}`, name: `Bench ${b + 1}`, layout }
+  })
+  writeFileSync(join(userData, 'state.json'), JSON.stringify({
+    version: 2, chosenPermissions: true, sessions, workbenches, activeWorkbenchId: 'wb_0',
+    settings: { commands: { claude: process.platform === 'win32' ? `node "${standIn}"` : `node '${standIn}'` } },
+  }))
+  return { userData, pids, received, sessions }
+}
+
+const ACTIONS = ['send', 'send', 'send', 'stop', 'closeTab', 'reopenTab', 'split', 'closePane', 'nextTab', 'recentTab',
+  'workbench', 'jump', 'sidebar', 'reload', 'sleep', 'restart', 'wait']
+
+/** One try: the steps (given, or picked as it goes), until one breaks something or the time is up. */
+async function walk({ steps: given, seed, until }) {
+  const world = makeWorld()
+  const random = randomFrom(seed)
+  const pick = (list) => list[Math.floor(random() * list.length)]
+  const steps = []
+  const sent = []
+  const problems = []
+  let app = null
+  let page = null
+  let counter = 0
+
+  const launch = async () => {
+    app = await electron.launch({
+      executablePath: electronPath, args: [appDir],
+      // Its folders are made up: trusted, as the checks have them, so that a chat takes a message.
+      env: { ...process.env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', OYAKATA_USER_DATA: world.userData, CLAUDE_CONFIG_DIR: join(world.userData, 'claude-config') },
+    })
+    app.process().once('exit', (code, signal) => {
+      if (app && !app.closing) problems.push(`the app ended by itself (${signal ?? code})`)
+    })
+    page = await app.firstWindow()
+    watch(page)
+    await page.locator('.sidebar').waitFor({ timeout: 60_000 })
+  }
+  const watch = (p) => {
+    p.on('pageerror', (error) => problems.push(`an error was left uncaught on the page: ${String(error.message ?? error).slice(0, 300)}`))
+    p.on('crash', () => problems.push('a page of the app crashed'))
+  }
+  const quit = async () => {
+    if (!app) return
+    app.closing = true
+    await app.close().catch(() => {})
+    app = null
+  }
+
+  const received = () => (existsSync(world.received) ? readFileSync(world.received, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+  const running = () => readdirSync(world.pids).map((name) => {
+    const [session, pid] = [name.slice(0, name.lastIndexOf('.')), Number(name.slice(name.lastIndexOf('.') + 1))]
+    try {
+      process.kill(pid, 0)
+    } catch {
+      return null
+    }
+    let about = {}
+    try {
+      about = JSON.parse(readFileSync(join(world.pids, name), 'utf8'))
+    } catch {
+      // Being written.
+    }
+    return { session, pid, ...about }
+  }).filter(Boolean)
+  /**
+   * What the system says of these processes: when each began, what it runs, and what started it.
+   * A stand-in ended by force leaves its file behind, and Windows soon gives its number to another
+   * program, so a number alone does not say the stand-in still runs.
+   */
+  const lookUp = (ids) => {
+    const found = new Map()
+    try {
+      if (process.platform === 'win32') {
+        const script = `Get-CimInstance Win32_Process | Where-Object { @(${ids.join(',')}) -contains $_.ProcessId } | ForEach-Object { [pscustomobject]@{ pid = $_.ProcessId; ppid = $_.ParentProcessId; began = ([DateTimeOffset]$_.CreationDate).ToUnixTimeMilliseconds(); line = $_.CommandLine } } | ConvertTo-Json -Compress`
+        const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true, timeout: 30_000 }).trim()
+        for (const p of out ? [JSON.parse(out)].flat() : []) found.set(p.pid, { ppid: p.ppid, began: p.began, line: p.line ?? '' })
+      } else {
+        const out = execFileSync('ps', ['-o', 'pid=,ppid=,etimes=,args=', '-p', ids.join(',')], { encoding: 'utf8', timeout: 30_000 })
+        for (const row of out.trim().split('\n').filter(Boolean)) {
+          const [pid, ppid, age, ...line] = row.trim().split(/\s+/)
+          found.set(Number(pid), { ppid: Number(ppid), began: Date.now() - Number(age) * 1000, line: line.join(' ') })
+        }
+      }
+    } catch (error) {
+      problems.push(`the processes could not be looked up: ${String(error.message ?? error).slice(0, 200)}`)
+      return null
+    }
+    return found
+  }
+  /** Those of the agents still a stand-in that began when its file says, with what started each. */
+  const stillRunning = (agents) => {
+    const found = lookUp([...new Set(agents.flatMap((a) => [a.pid, a.ppid]).filter(Boolean))])
+    if (!found) return agents
+    return agents.filter((a) => {
+      const p = found.get(a.pid)
+      const same = p && p.line.includes('walk-agent') && Math.abs(p.began - a.started) < 5000
+      if (!same) rmSync(join(world.pids, `${a.session}.${a.pid}`), { force: true })
+      return same
+    }).map((a) => ({ ...a, parentLine: (found.get(a.ppid)?.line ?? 'gone').slice(0, 160) }))
+  }
+  /** Since when each session has had two agents (one ending as the next starts is not two). */
+  const twoSince = new Map()
+  const titleOf = async (pane) => {
+    const tab = pane.locator('[role="tab"][aria-selected="true"]').first()
+    const title = (await tab.count()) ? await tab.getAttribute('title') : await pane.locator('.tab-title').first().innerText().catch(() => '')
+    return (title ?? '').split('\n')[0].trim()
+  }
+  const sessionTitled = (title) => world.sessions.find((s) => s.title === title)
+  const chatPanes = async () => {
+    const panes = page.locator('.pane')
+    const found = []
+    for (let i = 0; i < await panes.count(); i++) {
+      const pane = panes.nth(i)
+      const session = sessionTitled(await titleOf(pane).catch(() => ''))
+      if (session && await pane.locator('.composer textarea').count()) found.push({ pane, session })
+    }
+    return found
+  }
+
+  /** Does one step. A step that finds nothing to do it on does nothing: that is not a problem. */
+  const act = async (step) => {
+    switch (step.action) {
+      case 'send': {
+        const panes = await chatPanes()
+        if (!panes.length) return 'no chat shown'
+        const { pane, session } = panes[step.at % panes.length]
+        const box = pane.locator('.composer textarea')
+        const text = `walk message ${step.n} for ${session.title}`
+        await box.fill(text, { timeout: 5000 })
+        await box.press('Enter')
+        // Taken by the box: sent, queued or put into the turn. Each is to reach the agent.
+        const taken = await waitFor(async () => (await box.inputValue()) === '', 5000)
+        if (taken) sent.push({ session: session.id, text, at: Date.now() })
+        return taken ? `sent to ${session.title}` : `${session.title} kept it in its box`
+      }
+      case 'stop': {
+        const panes = await chatPanes()
+        if (!panes.length) return 'no chat shown'
+        const { pane, session } = panes[step.at % panes.length]
+        await pane.locator('.composer textarea').focus({ timeout: 5000 })
+        await page.keyboard.press('Escape')
+        return `Esc in ${session.title}`
+      }
+      case 'closeTab': await page.keyboard.press(command('Control+W')); return 'Ctrl+W'
+      case 'reopenTab': await page.keyboard.press(command('Control+Shift+T')); return 'Ctrl+Shift+T'
+      case 'split': await page.keyboard.press(command('Control+Backslash')); return 'Ctrl+\\'
+      case 'closePane': await page.keyboard.press(command('Control+Shift+W')); return 'Ctrl+Shift+W'
+      case 'nextTab': await page.keyboard.press(command('Control+Shift+BracketRight')); return 'Ctrl+Shift+]'
+      case 'recentTab': await page.keyboard.press(command('Control+Tab')); return 'Ctrl+Tab'
+      case 'workbench': {
+        const slot = (step.at % BENCHES) + 1
+        await page.keyboard.press(command(`Control+Alt+${slot}`))
+        return `workbench ${slot}`
+      }
+      case 'jump': {
+        const session = world.sessions[step.at % SESSIONS]
+        await page.keyboard.press(command('Control+J'))
+        await page.keyboard.type(session.title, { delay: 10 })
+        await page.waitForTimeout(300)
+        await page.keyboard.press('Enter')
+        return `jump to ${session.title}`
+      }
+      case 'sidebar': {
+        const session = world.sessions[step.at % SESSIONS]
+        const row = page.locator('.sidebar .session', { hasText: session.title }).first()
+        if (!(await row.count())) return `${session.title} not in the sidebar to click`
+        await row.click({ timeout: 3000 })
+        return `sidebar ${session.title}`
+      }
+      case 'reload': {
+        await page.reload()
+        await page.locator('.sidebar').waitFor({ timeout: 60_000 })
+        return 'reload'
+      }
+      case 'sleep': {
+        await app.evaluate(async ({ powerMonitor }) => {
+          powerMonitor.emit('suspend')
+          await new Promise((r) => setTimeout(r, 1500))
+          powerMonitor.emit('resume')
+        })
+        return 'sleep and wake'
+      }
+      case 'restart': {
+        await quit()
+        await launch()
+        return 'quit and open again'
+      }
+      case 'wait': {
+        await page.waitForTimeout(500 + (step.at % 5) * 700)
+        return 'wait'
+      }
+    }
+    return 'unknown step'
+  }
+
+  /** What should always hold. Messages are given time to arrive: a turn under way takes a moment. */
+  const look = async (settle) => {
+    const got = received()
+    for (const message of got) {
+      const meant = sent.find((s) => s.text === message.text)
+      if (meant && meant.session !== message.session) problems.push(`"${message.text}" reached ${message.session}, not ${meant.session}`)
+    }
+    const counts = new Map()
+    for (const message of got) counts.set(message.text, (counts.get(message.text) ?? 0) + 1)
+    for (const [text, n] of counts) if (n > 1 && text.startsWith('walk message')) problems.push(`"${text}" reached its agent ${n} times`)
+    const late = Date.now() - settle
+    for (const message of sent) {
+      if (message.at < late && !got.some((m) => m.text === message.text)) problems.push(`"${message.text}" was taken by the box and never reached its agent`)
+    }
+    const alive = new Map()
+    for (const agent of running()) alive.set(agent.session, [...(alive.get(agent.session) ?? []), agent])
+    for (const session of world.sessions.map((x) => x.id)) {
+      const agents = alive.get(session) ?? []
+      if (agents.length < 2) {
+        twoSince.delete(session)
+        continue
+      }
+      if (!twoSince.has(session)) twoSince.set(session, Date.now())
+      else if (Date.now() - twoSince.get(session) >= 5000) {
+        const real = stillRunning(agents)
+        if (real.length < 2) {
+          twoSince.delete(session)
+          continue
+        }
+        const said = real.map((a) => `pid ${a.pid}, parent ${a.ppid} (${a.parentLine}), ${a.resumed ? 'resumed' : 'new'}, ${Math.round((Date.now() - a.started) / 1000)}s old`).join('; ')
+        problems.push(`${real.length} agents ran at once for ${session}, for 5 seconds or more (${said})`)
+      }
+    }
+    if (!app) return
+    let saved = null
+    try {
+      saved = JSON.parse(readFileSync(join(world.userData, 'state.json'), 'utf8'))
+    } catch {
+      // Being written: looked at next time.
+    }
+    if (saved) {
+      for (const s of world.sessions) if (!saved.sessions?.some((x) => x.id === s.id)) problems.push(`${s.title} is no longer in the saved state`)
+    }
+    const sidebar = await page.locator('.sidebar').innerText().catch(() => null)
+    if (sidebar !== null) for (const s of world.sessions) if (!sidebar.includes(s.title)) problems.push(`${s.title} is not in the sidebar`)
+  }
+
+  const results = { steps, problems, seed, userData: world.userData }
+  try {
+    await launch()
+    for (let i = 0; given ? i < given.length : Date.now() < until; i++) {
+      const step = given ? given[i] : { action: pick(ACTIONS), at: Math.floor(random() * 1000), n: ++counter }
+      if (given) counter = Math.max(counter, step.n ?? 0)
+      steps.push(step)
+      let said
+      try {
+        said = await act(step)
+      } catch (error) {
+        said = `could not: ${String(error.message ?? error).split('\n')[0].slice(0, 160)}`
+      }
+      step.said = said
+      // A message is given eight seconds to reach its agent (a turn of the stand-in takes about two).
+      await look(8000)
+      if (problems.length) break
+    }
+    if (!problems.length) {
+      // At the end, every message is given time to arrive.
+      await page?.waitForTimeout(10_000)
+      await look(0)
+    }
+  } catch (error) {
+    problems.push(`the walk itself failed: ${String(error.message ?? error).split('\n')[0].slice(0, 300)}`)
+  } finally {
+    await quit()
+  }
+  results.sent = sent.length
+  results.reached = received().filter((m) => sent.some((s) => s.text === m.text)).length
+  results.couldNot = steps.filter((s) => String(s.said ?? '').startsWith('could not')).length
+  return results
+}
+
+/** Whether a try broke the same way: the same kind of problem, its quoted words and names aside. */
+const kind = (problem) => problem.replace(/"[^"]*"/g, '"…"').replace(/s_walk_\d+|Walk \d+/g, '#').replace(/\d+/g, 'n')
+
+async function shrink(found) {
+  const wanted = kind(found.problems[0])
+  let steps = found.steps.map(({ said: _said, ...s }) => s)
+  log(`Looking for fewer steps than ${steps.length} that break it the same way (${wanted})`)
+  const breaks = async (candidate) => {
+    if (Date.now() > ends + 10 * 60_000) return false
+    const tried = await walk({ steps: candidate, seed: found.seed })
+    rmSync(tried.userData, { recursive: true, force: true })
+    return tried.problems.some((p) => kind(p) === wanted)
+  }
+  // Leave out a part at a time, the parts halving (as delta debugging does), while time is left.
+  for (let size = Math.ceil(steps.length / 2); size >= 1 && Date.now() < ends + 10 * 60_000; size = Math.floor(size / 2)) {
+    for (let from = 0; from < steps.length && Date.now() < ends + 10 * 60_000;) {
+      const candidate = [...steps.slice(0, from), ...steps.slice(from + size)]
+      if (candidate.length && await breaks(candidate)) {
+        steps = candidate
+        log(`  ${steps.length} steps still break it`)
+        writeFileSync(join(out, 'fewer-steps.json'), JSON.stringify({ seed: found.seed, problem: found.problems[0], steps }, null, 2))
+      } else from += size
+    }
+  }
+  return steps
+}
+
+/** How much a walk did: a walk that sent nothing found nothing either. */
+const did = (r) => `Sent ${r.sent} messages, ${r.reached} reached their agent; ${r.couldNot} of ${r.steps.length} steps could not be done.`
+
+const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${s.said ?? ''}`).join('\n')
+
+if (replayFile) {
+  const { steps, seed } = JSON.parse(readFileSync(resolve(replayFile), 'utf8'))
+  const result = await walk({ steps, seed: seed ?? SEED })
+  console.log(say(result))
+  console.log(did(result))
+  console.log(result.problems.length ? `FAIL ${result.problems.join('\nFAIL ')}` : 'Nothing broke.')
+  process.exit(result.problems.length ? 1 : 0)
+}
+
+log(`Seed ${SEED}, for ${MINUTES} minutes`)
+let tries = 0
+let seed = SEED
+let found = null
+const total = { sent: 0, reached: 0, couldNot: 0, steps: [] }
+while (Date.now() < ends && !found) {
+  tries++
+  const result = await walk({ seed, until: ends })
+  log(`Try ${tries} (seed ${seed}): ${result.steps.length} steps, ${result.problems.length ? 'broke' : 'nothing broke'}`)
+  writeFileSync(join(out, `steps-${seed}.txt`), say(result))
+  total.sent += result.sent
+  total.reached += result.reached
+  total.couldNot += result.couldNot
+  total.steps.push(...result.steps)
+  if (result.problems.length) found = result
+  else rmSync(result.userData, { recursive: true, force: true })
+  seed = (seed * 48271) % 2147483647
+}
+console.log(did(total))
+if (!found && total.sent === 0) {
+  console.log('FAIL the walk sent no message at all, so it looked at nothing')
+  process.exit(1)
+}
+if (!found) {
+  console.log(`Nothing broke in ${tries} tries, ${MINUTES} minutes (seed ${SEED}).`)
+  process.exit(0)
+}
+writeFileSync(join(out, 'steps.json'), JSON.stringify({ seed: found.seed, problem: found.problems[0], steps: found.steps }, null, 2))
+for (const problem of found.problems) console.log(`FAIL ${problem}`)
+console.log(`Seed ${found.seed}, after ${found.steps.length} steps:`)
+console.log(say(found).split('\n').slice(-25).join('\n'))
+const fewer = await shrink(found)
+console.log(`Fewest steps found that break it the same way (${fewer.length}), in fewer-steps.json:`)
+console.log(fewer.map((s, i) => `${String(i + 1).padStart(4)} ${s.action}`).join('\n'))
+process.exit(1)
+
+/** Waits for what is asked, up to a time. */
+async function waitFor(fn, ms) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
+    if (await fn().catch(() => false)) return true
+  }
+  return false
+}

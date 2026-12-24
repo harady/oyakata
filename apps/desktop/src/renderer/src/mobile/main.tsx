@@ -806,6 +806,8 @@ function SessionList(props: { sessions: readonly MobileSession[]; off: boolean; 
             data-vendor={s.vendor}
             aria-pressed={picked ? picked.has(s.id) : undefined}
             onPointerDown={() => {
+              // A long press that ended off its row sent no click, so the one still waited for would be this tap's.
+              justHeld.current = false
               if (!canPick || picked) return
               stopHold()
               hold.current = {

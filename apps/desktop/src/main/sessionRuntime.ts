@@ -10,7 +10,7 @@ import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approva
 import { openScheduleAsks, releaseScheduleHere } from './scheduleHere'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
-import { agentsWorkingChanged, appState, isWorkingStatus, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
+import { agentsWorkingChanged, appState, isWorkingStatus, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
@@ -35,6 +35,7 @@ import { previewAddress, projectPreviewLaunch, reservePreviewPort } from './proj
 import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
 import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, endFound, foundTerminal, hostHookKeys, machineHookKeys, spawnOnMachine, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
+import { endReturnsOf } from './signInReturns'
 import { farClaudeSettings, farCliEnv, farCliFiles, machinePlace, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
 import { machineName } from './farConversations'
 import { farSessionCurrent, noteStartedThere, timesReplaced } from './machineIdentity'
@@ -52,6 +53,9 @@ import { sameFolder, worktreeForSetup } from './worktrees'
 
 /** Junie's own variable: the folder is trusted for this run. https://junie.jetbrains.com/docs/environment-variables.html */
 const JUNIE_TRUST = 'JUNIE_TRUST_PROJECT'
+
+/** Why an agent left running was not taken up, when nothing is wrong: its page starts it at once, loading its conversation. */
+export const STARTED_AGAIN = 'Started again'
 
 export function stopCodexProcess(p: Terminal): Promise<boolean> {
   return new Promise((done) => {
@@ -116,7 +120,7 @@ export function createSessionRuntime() {
     // it is ended, and the session starts again, loading its conversation, which replays it.
     if (req.stream && acpAgentArgs(req.vendor)) {
       await endLeft(got.terminal)
-      return { ok: false, error: 'Started again' }
+      return { ok: false, error: STARTED_AGAIN }
     }
     // Told to the page again; what the agent was started with stays.
     giveFolders(req, !!req.stream || terminalTakesFolders(req.vendor))
@@ -839,7 +843,10 @@ export function createSessionRuntime() {
       const stopsAtStart = stops.get(req.sessionId) ?? 0
       exitedSessions.delete(req.sessionId)
       // Started at the page's size; one taken up from the session host is at the size it had.
-      if (req.adopt) terminalSizes.delete(req.sessionId)
+      if (req.adopt) {
+        terminalSizes.delete(req.sessionId)
+        noteRanOn(req.sessionId)
+      }
       else terminalSizes.set(req.sessionId, { cols: Math.max(req.cols, 2), rows: Math.max(req.rows, 2) })
       statusSources.set(req.sessionId, statusSource)
       sessionFolders.set(req.sessionId, req.cwd)
@@ -898,6 +905,8 @@ export function createSessionRuntime() {
         if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
+        // Stopped from the app, killSession did this; another by its ID may be in its place, whose commands still wait.
+        if (ptys.get(req.sessionId) === p) endReturnsOf(req.sessionId)
         const error = stripVTControlCharacters(acpFailure ?? printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
         codexReady?.(error ?? 'Codex exited before reopening the conversation.')
         codexFailures.delete(req.sessionId)
@@ -1068,6 +1077,7 @@ export function killSession(sessionId: string, again = false): void {
   releaseSecrets(sessionId)
   if (!again) releaseScheduleHere(sessionId)
   releaseBrowser(sessionId)
+  endReturnsOf(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId, again)
   forgetSession(sessionId, again)

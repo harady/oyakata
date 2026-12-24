@@ -242,6 +242,10 @@ function commandClaudeSettings(req: SpawnRequest): { text: string; value: unknow
   }
 }
 
+const OWN_TOOLS_FILE = 'claude-mcp.json'
+/** Whether a Claude Code session was started with the app's own tools. */
+export const givenOwnTools = (sessionId: string): boolean => existsSync(join(sessionHooksDir(sessionId), OWN_TOOLS_FILE))
+
 /**
  * Adds status hooks to a vendor command and says where the status will come
  * from. Nothing is written to Claude Code's or Codex's config files:
@@ -294,7 +298,8 @@ export function withStatusHooks(req: SpawnRequest): { command: string; statusSou
     let mcpConfigFile: string | undefined
     if (secretServer) {
       // Added to the user's own servers, never in place of them (no --strict-mcp-config).
-      const mcpFile = join(dir, 'claude-mcp.json')
+      // The last --mcp-config holds for a name given twice (2.1.358), so this follows the command's own words.
+      const mcpFile = join(dir, OWN_TOOLS_FILE)
       writeFileSync(mcpFile, JSON.stringify(secretServer, null, 2), 'utf8')
       mcpConfigFile = mcpFile
       command += ` --mcp-config ${quoteShellArg(mcpFile, process.platform)}`
