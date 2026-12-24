@@ -540,8 +540,12 @@ app.whenReady().then(async () => {
         // works on. Its turn over, or its agent gone before Enter: as usual. Typed in, never seen
         // sent: never given again.
         let why: MailNotNow | undefined
+        // Running on in the session host, taken up by no window yet (not shown since the app opened):
+        // the window takes it up for this, and only then is it known how it takes a message. Not
+        // refused by it, so given again; one that cannot be taken up waits for its turn to end.
+        const takenUp = ptys.has(id)
         return actInWindow(id, { kind: 'mail', text, midTurn: true }, INTO_TURN_ACT_MS, (w) => (why = w)).then((ok) =>
-          ok === true ? 'taken' : ok === 'unsure' ? 'left' : why && why !== 'not-at-rest' ? 'later' : 'refused',
+          ok === true ? 'taken' : ok === 'unsure' ? 'left' : (why && why !== 'not-at-rest') || (!takenUp && ptys.has(id)) ? 'later' : 'refused',
         )
       },
       // Only windows that can be seen: one folded to the tray is open still, but shows nothing.
