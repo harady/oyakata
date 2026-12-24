@@ -479,7 +479,7 @@ export function codexServerStarted(
             }
             if (s.turnId === event.turnId) s.turnId = null
             if (s.allowTurn === event.turnId) s.allowTurn = undefined
-            const compacted = s.compaction?.turnId === event.turnId && event.threadId === s.threadId
+            const compacted = s.compaction?.turnId === event.turnId && event.threadId === (s.threadId ?? retained?.id)
             if (compacted) s.compaction = null
             if (event.status === 'interrupted') cutReply(event.threadId, event.turnId)
             s.replyItem = null
