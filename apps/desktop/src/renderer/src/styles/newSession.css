@@ -28,6 +28,14 @@
 /* Only for the keyboard (never for the pointer): where it is has to be seen, as on the other buttons. */
 .pick-item:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .pick-item[aria-checked='true'] { background: var(--accent-soft); }
+/* Another agent for the same message: shown on its row under the pointer or with the focus, and once added. */
+.pick-row { position: relative; display: flex; }
+.pick-item.also { background: var(--accent-soft); padding-right: 36px; }
+.also-toggle { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; font-size: 11px; padding: 2px 8px; white-space: nowrap; opacity: 0; }
+.pick-row:hover .also-toggle, .pick-row:focus-within .also-toggle, .also-toggle.on { opacity: 1; }
+.pick-row:hover .also-toggle:disabled, .pick-row:focus-within .also-toggle:disabled { opacity: .5; }
+.also-toggle.on { right: 1px; border-color: transparent; background: transparent; padding: 2px 6px; font-size: inherit; color: var(--accent); font-weight: 800; }
+.also-toggle.on:hover { border-color: var(--line); }
 .pick-item.more { color: var(--muted); border-top: 1px solid var(--line); border-radius: 0 0 6px 6px; margin-top: 2px; }
 .clone-form { display: flex; flex-direction: column; gap: 5px; padding: 6px 4px 2px; border-top: 1px solid var(--line); }
 .clone-form .pick-filter { margin-bottom: 0; }

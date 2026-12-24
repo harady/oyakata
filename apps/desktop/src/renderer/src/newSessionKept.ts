@@ -4,6 +4,7 @@
 // storage, so they are there too after the window was folded to its icon or the app was started
 // again; the rest lasts as long as the window's page does.
 
+import type { VendorId } from '@oyakata/core'
 import type { PendingAttachment } from './attachments'
 import type { WorktreeChoiceValue } from './newSession'
 import { loadJson, saveJson } from './storage'
@@ -19,6 +20,8 @@ export interface KeptNewSession {
   choice: WorktreeChoiceValue
   cwd: string
   worktreeDraft?: { name: string }
+  /** The other agents chosen to get the same message. */
+  also?: readonly VendorId[]
 }
 
 const pages = new Map<string, KeptNewSession>()
