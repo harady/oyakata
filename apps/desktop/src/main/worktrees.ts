@@ -481,6 +481,16 @@ async function registered(root: string, path: string): Promise<boolean | null> {
 }
 
 /**
+ * Has git forget a worktree whose folder is gone, and only that one. `git worktree prune` forgets
+ * all whose folder it does not find: those of a repository that was moved, or on a drive that is not
+ * connected, could then not be taken up again by `git worktree repair`, nor what was not committed there.
+ */
+async function forgetWorktree(root: string, path: string): Promise<void> {
+  const others = (await registeredWorktrees(root)).slice(1).some((entry) => !entry.bare && !sameFolder(entry.path, path) && !existsSync(join(entry.path, '.git')))
+  await git(root, others ? ['worktree', 'remove', '--force', '--', path] : ['worktree', 'prune'], 30_000)
+}
+
+/**
  * Where a new worktree starts. `olderBase` names a remote's branch that could not be fetched, so
  * that the copy of it fetched earlier is what the worktree starts from.
  */
@@ -1252,7 +1262,7 @@ async function discardNew(root: string, path: string, branch: string | null): Pr
   } catch {
     // A folder still in use is left; it holds nothing yet.
   }
-  await git(root, ['worktree', 'prune'], 30_000)
+  await forgetWorktree(root, path)
   if (branch) await git(root, ['branch', '-D', branch], 30_000)
 }
 
@@ -1471,7 +1481,7 @@ export async function makeWorktreeAgain(root: string, path: string, branch: stri
   if (existsSync(path)) return { ok: false, error: 'Its folder is there already.' }
   if ((await repositoryRoot(root)) === null) return { ok: false, error: `The repository ${root} is not there.` }
   // What git still holds of the old worktree goes first, so the branch can be checked out again.
-  await git(root, ['worktree', 'prune'], 20_000)
+  await forgetWorktree(root, path)
   const there = await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${branch}`], 10_000)
   if (!there.ok) return { ok: false, error: `Its branch ${branch} is not there either.` }
   const made = await git(root, [...(await checkoutWorkersFlags(root)), 'worktree', 'add', '--end-of-options', path, branch], 120_000)
@@ -1666,7 +1676,7 @@ async function removeWorktreeNow(root: string, path: string, branch: string, opt
     }
   }
   // Taken away outside the app (or only in part): git forgets it.
-  await git(root, ['worktree', 'prune'], 30_000)
+  await forgetWorktree(root, path)
   // A branch that was there before the worktree is the user's: it stays.
   if (options.keepBranch) return { ok: true, branch: 'kept' }
   const dropped = await git(root, ['branch', options.dropBranch ? '-D' : '-d', branch], 30_000)
