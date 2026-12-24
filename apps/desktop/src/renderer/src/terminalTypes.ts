@@ -13,6 +13,8 @@ export interface Drawing {
   /** Finds text in the terminal; loaded the first time it is searched. */
   search: SearchAddon | null
   opened: boolean
+  /** Characters typed there since the last Enter, as far as the keys tell; null when they do not (a paste, an earlier message brought back). */
+  typedLength?: number | null
   awaitingReplay: boolean
   replaying: boolean
   replayCompleted?: true

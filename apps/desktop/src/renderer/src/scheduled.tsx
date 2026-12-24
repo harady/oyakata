@@ -76,6 +76,7 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   'skipped-running': 'Skipped: the previous run was still going',
   'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
   'skipped-check': 'Skipped by its check before the run',
+  'skipped-canceled': 'Skipped: canceled while it waited to be sent',
   completed: 'Completed',
   failed: 'Failed',
 }

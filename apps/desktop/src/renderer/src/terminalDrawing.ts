@@ -304,6 +304,7 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
       else if (data === '\x7f' || data === '\b' || data === '\x1b[3~') draftLength = Math.max(0, draftLength - 1)
       else if (isTextKey(data) && (draftLength || data.trim())) draftLength += [...data].length
     }
+    d.typedLength = draftLength
     forwardKeys(session.id, data, e.vendor === 'claude' && isTextKey(data) && sendLeftoverMailFirst(session.id))
     const at = Date.now()
     const previousInputAt = lastInputAt.get(session.id) ?? 0

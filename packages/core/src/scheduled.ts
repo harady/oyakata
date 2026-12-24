@@ -81,6 +81,8 @@ export type ScheduledRunStatus =
   | 'skipped-missed'
   /** Not started: its check (`precheck`) did not pass (`detail` says how it ended). */
   | 'skipped-check'
+  /** Not sent: the person took it back while its session was not free for it. */
+  | 'skipped-canceled'
   /** A background run ended with no error (`detail` is the last line it wrote). */
   | 'completed'
   /** Starting its session failed, a background run ended with an error, or the turn of the bot given it did (`detail` says why). */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, seen, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskWaits, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -251,6 +251,24 @@ test('scheduled tasks that did not run are told of once for all of them, by name
   noteState({ sessions: [], settings: { notifyNeedsYou: false } })
   notifyMissedTasks([docs])
   assert.equal(told.length, 0)
+})
+
+test('a scheduled prompt that waits for its session is told of as that session, by why it waits', () => {
+  const told: string[] = []
+  startAttention({ looking: () => false, changed: () => {}, language: () => 'en', notify: (note) => told.push(`${note.sessionId} ${note.title} | ${note.body}`), sound: () => told.push('sound') })
+  const sessions = [{ id: 'quiet', vendor: 'claude', cwd: '/code/quiet' }, { id: 'loud', vendor: 'claude', cwd: '/code/loud' }]
+  const muted = { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] }
+  noteState({ sessions, settings: muted })
+  notifyTaskWaits({ name: 'Look', sessionId: 'loud', draft: true })
+  notifyTaskWaits({ name: 'Look', sessionId: 'loud', draft: false })
+  notifyTaskWaits({ name: 'Look', sessionId: 'quiet', draft: true })
+  notifyTaskWaits({ name: 'Look', sessionId: 'gone', draft: true })
+  assert.deepEqual(told.splice(0), ['loud Look - waiting to be sent | There is unsent text in the input box', 'loud Look - waiting to be sent | It is sent once the session is free'])
+  noteState({ sessions, settings: { notifyNeedsYou: 'sound' } })
+  notifyTaskWaits({ name: 'Look', sessionId: 'loud', draft: true })
+  noteState({ sessions, settings: { notifyNeedsYou: false } })
+  notifyTaskWaits({ name: 'Look', sessionId: 'loud', draft: true })
+  assert.deepEqual(told, ['sound'])
 })
 
 test('an item\'s question is told the way a session that needs the person is, and not while Your turn is in front', () => {

@@ -27,6 +27,13 @@ test('held messages are read back as written, in order', () => {
   assert.deepEqual(read.tooOld, [])
 })
 
+test("a scheduled task's prompt stays the task's; one with a broken task is read as a message", () => {
+  const prompt: KeptMail = { ...mail('s_a', 'Look at the build', 1_000), task: { id: 't_1', name: 'Morning look' } }
+  const broken = { ...mail('s_a', 'words', 500), task: { id: 7 } }
+  const read = readKeptMail(JSON.parse(keptMailFile([prompt, broken as unknown as KeptMail])), NOW)
+  assert.deepEqual(read.kept, [prompt, mail('s_a', 'words', 500)])
+})
+
 test('those sent more than an hour ago are too old', () => {
   const young = mail('s_a', 'young', KEPT_MAIL_MAX_AGE_MS - 1, { id: 's_lead', title: 'Lead' })
   const old = mail('s_a', 'old', KEPT_MAIL_MAX_AGE_MS + 1, { id: 's_lead', title: 'Lead' })

@@ -1,6 +1,8 @@
 // End-to-end check of a scheduled task that goes on in the session of its previous run while that
 // session is open in a terminal: its prompt goes in by itself when the session just waits, and never
-// together with words someone has half typed there. Hidden like layout.e2e.mjs.
+// together with words someone has half typed there. While it waits, a line over the session says so and
+// can cancel it, a notification tells of it, the next run is skipped, and closing the app keeps it.
+// Hidden like layout.e2e.mjs.
 //
 // No real agent is started: the stand-in below draws Claude Code's input box, says through the app's
 // hooks when a turn begins and ends, and writes down each message it is sent.
@@ -86,16 +88,24 @@ const until = async (fn, ms = 15000) => {
 const sent = () => (existsSync(sentLog) ? readFileSync(sentLog, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : [])
 const all = () => JSON.stringify(sent())
 
-const app = await electron.launch({
+const launch = () => electron.launch({
   executablePath: createRequire(join(appDir, 'package.json'))('electron'),
   args: [...rootArgs, appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0', CLAUDE_CONFIG_DIR: join(userData, 'claude-config') },
+  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0', OYAKATA_TASK_WAITS_MS: '4000', CLAUDE_CONFIG_DIR: join(userData, 'claude-config') },
 })
-try {
-  const page = await app.firstWindow()
+const ready = async (of) => {
+  const page = await of.firstWindow()
   page.setDefaultTimeout(20000)
-  const screen = page.locator('.pane .xterm-rows')
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('stand-in ready'), null, { timeout: 40000 })
+  return page
+}
+let app = await launch()
+try {
+  let page = await ready(app)
+  const screen = page.locator('.pane .xterm-rows')
+  const bar = page.locator('.pane .waiting-task')
+  const statuses = () => page.evaluate(async () => (await window.oyakata.scheduledTasks()).runs.t_1.map((r) => r.status))
+  const notifications = () => app.evaluate(() => (globalThis.oyakataTestNotifications ?? []).filter((n) => n.title.startsWith('Morning look')))
   await page.waitForTimeout(1500)
   const runNow = () => page.evaluate(() => window.oyakata.runScheduledTaskNow('t_1'))
 
@@ -105,6 +115,7 @@ try {
   await page.waitForTimeout(2000)
 
   // Half a message in the box, and more typed after the run began.
+  check('no notification for one that went in at once', (await notifications()).length === 0, JSON.stringify(await notifications()))
   let before = sent().length
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type('half typed ')
@@ -116,9 +127,38 @@ try {
   await page.waitForTimeout(12_000)
   check('nothing is sent while words are half typed there', sent().length === before, all())
   check('and the words are still in the box', (await screen.innerText()).includes('half typed and more') && !(await screen.innerText()).includes(PROMPT), await screen.innerText())
+  check('a line over the session says what it waits for', (await bar.count()) === 1 && (await bar.innerText()).includes('There is unsent text in the input box, so the scheduled task “Morning look” waits to be sent.'), (await bar.allInnerTexts()).join(' | '))
+  const told = await notifications()
+  check('and one notification, which opens that session', told.length === 1 && told[0].sessionId === 's_task' && told[0].body === 'There is unsent text in the input box', JSON.stringify(told))
+  check('the next run is skipped, not stacked', (await runNow())?.status === 'skipped-running', JSON.stringify(await statuses()))
   await captureWindow(app, join(shotsDir, 'scheduled-draft.png'))
+  await page.locator('.pane .xterm').first().click()
   await page.keyboard.press('Enter')
   check('sent by the person, their words go alone, and the prompt follows as its own message', await until(() => sent().length === before + 2, 40_000) && JSON.stringify(sent().slice(before)) === JSON.stringify(['half typed and more', PROMPT]), all())
+  check('and the line is gone', await until(async () => (await bar.count()) === 0))
+  await page.waitForTimeout(2000)
+
+  // Canceled from the line: only the person's words are ever sent.
+  before = sent().length
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.type('mine')
+  await runNow()
+  await bar.getByRole('button', { name: 'Cancel this run' }).click()
+  check('canceled, the line goes and the run says so', await until(async () => (await bar.count()) === 0 && (await statuses()).at(-1) === 'skipped-canceled'), JSON.stringify(await statuses()))
+  await page.locator('.pane .xterm').first().click()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(12_000)
+  check('and its prompt is not sent afterward', JSON.stringify(sent().slice(before)) === JSON.stringify(['mine']), all())
+
+  // The app closes while one waits: it goes in once the session is open again.
+  before = sent().length
+  await page.keyboard.type('left behind')
+  await runNow()
+  check('it waits again', await until(async () => (await bar.count()) === 1))
+  await closeApp(app)
+  app = await launch()
+  page = await ready(app)
+  check('after a restart of the app, the prompt that waited is sent, once', await until(() => sent().length > before, 40_000) && (await page.waitForTimeout(3000), JSON.stringify(sent().slice(before)) === JSON.stringify([PROMPT])), all())
 } finally {
   await closeApp(app)
 }

@@ -103,7 +103,7 @@ export interface MailParts {
    * Types a message into a session's agent and sends it, if it is at rest at its prompt now.
    * 'unsure': its window took it and never said what became of it (it may have been typed in).
    */
-  type(sessionId: string, text: string): Promise<boolean | 'unsure'>
+  type(sessionId: string, text: string, scheduled?: boolean): Promise<boolean | 'unsure'>
   /** Opens a new Codex chat turn and reports what its server said, like steer into a turn. */
   startCodex?(
     sessionId: string,
@@ -136,6 +136,21 @@ export interface MailParts {
   compactsIdle?(): boolean
   /** Whether a subagent of the session is working now (a subagent's work in the background is not a break). */
   subagentsRunning?(sessionId: string): boolean
+  /** The scheduled tasks' prompts held, or what holds them, changed. */
+  taskPromptsChanged?(): void
+  /** One has waited a while for its session (see TASK_TOLD_AFTER_MS). */
+  taskPromptWaits?(prompt: HeldTaskPrompt): void
+  /** One will not be sent: its session stopped first, or the app was gone too long. */
+  taskPromptLost?(taskId: string, sessionId: string): void
+}
+
+/** A scheduled task's prompt held for the session it goes on in, as the pages show it. */
+export interface HeldTaskPrompt {
+  sessionId: string
+  taskId: string
+  name: string
+  /** Words someone has not sent yet hold it back; else the session is not free for it for another reason. */
+  draft: boolean
 }
 
 interface Held {
@@ -143,6 +158,8 @@ interface Held {
   id: string
   /** The session it came from; unset for the app's own word (a message that could not be delivered). */
   from?: { id: string; title: string }
+  /** The scheduled task whose prompt this is (see holdTaskPrompt). */
+  task?: { id: string; name: string }
   text: string
   /** When it was sent (milliseconds since 1970). */
   at: number
@@ -272,6 +289,62 @@ const loggedLong = new Set<string>()
 export function mailNotTaken(sessionId: string, why: MailNotNow): void {
   const before = notNow.get(sessionId)
   notNow.set(sessionId, { why, since: before?.why === why ? before.since : Date.now() })
+  if (before?.why !== why) taskPromptsMayHaveChanged(sessionId)
+}
+
+/** How long a scheduled task's prompt waits for its session before the person is told: long enough to finish a sentence. */
+const TASK_TOLD_AFTER_MS = Number(process.env.OYAKATA_TASK_WAITS_MS) > 0 ? Number(process.env.OYAKATA_TASK_WAITS_MS) : 60_000
+
+/**
+ * Holds a scheduled task's prompt for the session it goes on in, as a message from another session
+ * is: typed in once its agent is at rest with an empty input box, so it never goes with words the
+ * person has not sent. On its own, never into a turn under way. False when that session does not run:
+ * then a page starts it, and gives it the prompt.
+ */
+export function holdTaskPrompt(task: { id: string; name: string; vendor: VendorId; cwd: string; prompt: string }, sessionId: string): boolean {
+  const p = parts
+  const session = p?.state()?.sessions.find((s) => s.id === sessionId)
+  const status = p?.status(sessionId)
+  if (!p || going || !session || session.archived || session.draft || session.vendor === 'shell' || session.vendor !== task.vendor || session.cwd !== task.cwd) return false
+  if (status === undefined || status === 'not-started' || status === 'exited' || p.agentEnded(sessionId)) return false
+  const mail: Held = { id: newMailId(), task: { id: task.id, name: task.name }, text: task.prompt, at: Date.now(), order: heldOrder++ }
+  held.set(sessionId, [...(held.get(sessionId) ?? []), mail])
+  keep()
+  const told = setTimeout(() => {
+    if (!going && held.get(sessionId)?.includes(mail) && !typing.has(sessionId)) parts?.taskPromptWaits?.(shownPrompt(sessionId, mail.task!))
+  }, TASK_TOLD_AFTER_MS)
+  told.unref?.()
+  void deliver(sessionId)
+  return true
+}
+
+const shownPrompt = (sessionId: string, task: { id: string; name: string }): HeldTaskPrompt => {
+  const why = notNow.get(sessionId)?.why
+  return { sessionId, taskId: task.id, name: task.name, draft: why === 'draft' || why === 'typing' || why === 'composing' }
+}
+
+/** The scheduled tasks' prompts that wait for their sessions, the one being typed in now left out. */
+export function heldTaskPrompts(): HeldTaskPrompt[] {
+  return [...held].flatMap(([sessionId, queue]) => (typing.has(sessionId) && !notNow.has(sessionId) ? [] : queue.flatMap((m) => (m.task ? [shownPrompt(sessionId, m.task)] : []))))
+}
+
+/** Whether a scheduled task's prompt waits for this session. */
+export const taskPromptHeld = (sessionId: string): boolean => !!held.get(sessionId)?.some((m) => m.task)
+
+/** Takes back the prompts a task has waiting; the sessions they were for. One being typed in just now goes on. */
+export function dropTaskPrompts(taskId: string): string[] {
+  const dropped: string[] = []
+  for (const [sessionId, queue] of [...held]) {
+    const own = typing.has(sessionId) ? [] : queue.filter((m) => m.task?.id === taskId)
+    if (!own.length) continue
+    dropped.push(sessionId)
+    takeOut(sessionId, own)
+  }
+  return dropped
+}
+
+function taskPromptsMayHaveChanged(sessionId: string): void {
+  if (taskPromptHeld(sessionId)) parts?.taskPromptsChanged?.()
 }
 
 /**
@@ -638,7 +711,8 @@ async function deliver(sessionId: string): Promise<boolean> {
   }
   // Mid-turn only while it works: never on a question it asks (needs-approval), as at rest.
   // Never into a compaction asked here: what goes in while it runs is lost.
-  const midTurn = status === 'working' && !noSteer.has(sessionId) && !compactingStill(sessionId) && !!p.steer && !!p.midTurn?.(sessionId)
+  // Nor a scheduled task's prompt: it starts a turn of its own.
+  const midTurn = !queue[0]!.task && status === 'working' && !noSteer.has(sessionId) && !compactingStill(sessionId) && !!p.steer && !!p.midTurn?.(sessionId)
   if (!atRest(status) && !midTurn) {
     // Its status changing brings it here again; and in a while, should a change be missed.
     heldLong(sessionId, queue, status)
@@ -658,10 +732,13 @@ async function deliver(sessionId: string): Promise<boolean> {
   }
   typing.add(sessionId)
   const receiver = p.state()?.sessions.find((s) => s.id === sessionId)
-  const startCodex = !midTurn && receiver && usesCodexAppServer(receiver) ? p.startCodex : undefined
+  const task = queue[0]!.task
+  const startCodex = !task && !midTurn && receiver && usesCodexAppServer(receiver) ? p.startCodex : undefined
   const terminalCodex = receiver?.vendor === 'codex' && !usesCodexAppServer(receiver)
-  const batch = queue.slice(0, terminalCodex ? 1 : sessionMailBatch(queue.map((m) => m.text)))
-  const text = sessionMailBundleText(batch.map((m) => m.text))
+  // A scheduled task's prompt goes alone, and what comes before it does not take it along.
+  const together = task ? 1 : queue.findIndex((m) => m.task) === -1 ? queue.length : queue.findIndex((m) => m.task)
+  const batch = queue.slice(0, terminalCodex ? 1 : sessionMailBatch(queue.slice(0, together).map((m) => m.text)))
+  const text = task ? batch[0]!.text : sessionMailBundleText(batch.map((m) => m.text))
   // It may go in before its answer comes: kept in the file as not known meanwhile,
   // so the app going before the answer never gives it again.
   const markInFlight = () => {
@@ -672,7 +749,7 @@ async function deliver(sessionId: string): Promise<boolean> {
   }
   if (midTurn) markInFlight()
   const noteDelegated = () => {
-    if (!going && receiver) p.delegated(sessionId)
+    if (!going && receiver && !task) p.delegated(sessionId)
   }
   // One that throws counts as refused, as one that fails: the session is never left marked as being typed into.
   const afterAnswer = (what: 'taken' | 'refused' | 'stopped') => {
@@ -685,7 +762,7 @@ async function deliver(sessionId: string): Promise<boolean> {
         .then(() => startCodex ? startCodex(sessionId, text, markInFlight, afterAnswer) : p.steer!(sessionId, text, afterAnswer))
         .catch(() => 'refused' as const)
     : await Promise.resolve()
-        .then(() => p.type(sessionId, text))
+        .then(() => p.type(sessionId, text, !!task))
         .then(
           (ok) => (ok === true ? ('taken' as const) : ok === 'unsure' ? ('left' as const) : ('refused' as const)),
           () => 'refused' as const,
@@ -774,6 +851,7 @@ function takeOut(sessionId: string, batch: readonly Held[]): void {
   if (rest.length) held.set(sessionId, rest)
   else held.delete(sessionId)
   keep()
+  if (batch.some((m) => m.task)) parts?.taskPromptsChanged?.()
 }
 
 /**
@@ -1094,6 +1172,7 @@ function lost(sessionId: string): void {
   countUsage('message_delivery', queue.filter((m) => m.from).length)
   held.delete(sessionId)
   keep()
+  tasksLost(sessionId, queue)
   clearTimeout(timers.get(sessionId))
   timers.delete(sessionId)
   const state = parts?.state()
@@ -1107,12 +1186,19 @@ function lost(sessionId: string): void {
   }
 }
 
+/** The scheduled tasks whose prompts are among these are told that they will not be sent. */
+function tasksLost(sessionId: string, mails: readonly { task?: { id: string } }[]): void {
+  const of = mails.flatMap((m) => (m.task ? [m.task.id] : []))
+  for (const id of of) parts?.taskPromptLost?.(id, sessionId)
+  if (of.length) parts?.taskPromptsChanged?.()
+}
+
 /** What is held, as kept in its file. */
 function keptNow(): KeptMail[] {
   // Given mid-turn and not answered for yet, or not said to be taken in time: marked not known.
   const kept = (of: Map<string, Held[]>, unsure: boolean): KeptMail[] =>
     [...of].flatMap(([to, queue]) =>
-      queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), text: m.text, at: m.at, id: m.id, ...(unsure || steering.has(m) ? { unsure: true as const } : {}) })),
+      queue.map((m) => ({ to, ...(m.from ? { from: m.from } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, id: m.id, ...(unsure || steering.has(m) ? { unsure: true as const } : {}) })),
     )
   return [...kept(held, false), ...kept(unanswered, true)]
 }
@@ -1382,12 +1468,14 @@ function takeBack(files: unknown[], sides: string[]): void {
   // One given mid-turn and never said to be taken before the app went is never given again: its
   // sender is told it may not have gone in, however long ago (it may have, all the same).
   for (const m of [...kept, ...tooOld].filter((k) => k.unsure)) tellUnsure(m.to, [m], 'restarted')
-  for (const m of kept.filter((k) => !k.unsure)) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), text: m.text, at: m.at, order: readBackOrder++ }])
+  for (const m of kept.filter((k) => !k.unsure)) restoredFor.set(m.to, [...(restoredFor.get(m.to) ?? []), { id: m.id ?? newMailId(), ...(m.from ? { from: m.from, toldHeld: true } : {}), ...(m.task ? { task: m.task } : {}), text: m.text, at: m.at, order: readBackOrder++ }])
   for (const [to, queue] of restoredFor) {
     awaitStart(to)
     // Ahead of any sent since the app started (held, not typed, until now).
     held.set(to, [...queue, ...(held.get(to) ?? [])])
   }
+  for (const m of tooOld) if (!m.unsure) tasksLost(m.to, [m])
+  if (kept.some((m) => m.task)) parts?.taskPromptsChanged?.()
   const told = new Set<string>()
   for (const m of tooOld) {
     if (m.from && !m.unsure) countUsage('message_delivery')
@@ -1435,6 +1523,7 @@ function expire(): void {
       waitsForStart.delete(id)
     }
     if (!old.length) continue
+    tasksLost(id, old)
     countUsage('message_delivery', old.filter((m) => m.from).length)
     keep()
     const target = sessions.find((s) => s.id === id) ?? { title: id }
