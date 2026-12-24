@@ -140,7 +140,7 @@ try {
   const processRow = resources.getByRole('row').filter({ has: page.getByRole('button', { name: 'Shell', exact: true }) })
   check('the resource manager shows system load and a running shell process',
     await resources.getByText('4 of 8 GiB', { exact: true }).isVisible() &&
-    /^\d+$/.test(await processRow.getByRole('cell').last().innerText()))
+    /^\d+$/.test(await processRow.getByRole('cell').nth(4).innerText()))
   writeFileSync(systemRoom, JSON.stringify({ busy: 0.61, freeMB: 3072, totalMB: 8192 }))
   await resources.getByRole('button', { name: 'Refresh' }).click()
   await resources.getByText('61%', { exact: true }).waitFor()

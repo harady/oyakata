@@ -7,7 +7,8 @@ import type { BotWakeInfo } from '../../shared/api'
 import { ChipMenu, MenuItem, MenuList, offeredPermissions, SessionOptionsChips } from './agents'
 import { MissingAgentNote, useMissingAgent } from './missingAgent'
 import { botTemplates, type BotTemplate } from './botTemplates'
-import { t } from './i18n'
+import { notHereText } from './farFolder'
+import { dateLocale, t } from './i18n'
 import { createListeners } from './listeners'
 import { revealLabel } from './terminalSearch'
 
@@ -80,7 +81,7 @@ export function useBotWakes(): Record<string, BotWakeInfo> {
 export function botStopText(stop: BotStop): string {
   if (stop.kind === 'paused') return t('Paused')
   if (stop.kind === 'limit') return t('Used its wakes for today')
-  const at = stop.until === null ? '' : new Date(stop.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  const at = stop.until === null ? '' : new Date(stop.until).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' })
   return at ? t('Usage {percent}%: back at {time}', { percent: stop.percent, time: at }) : t('Usage {percent}%', { percent: stop.percent })
 }
 
@@ -212,7 +213,10 @@ export function BotDialog(props: { bot?: Bot; vendor: VendorId; commandFor: (ven
   }
   const addFolder = async () => {
     const folder = await window.oyakata.pickFolder()
-    if (folder) setProjects((list) => (list.includes(folder) ? list : [...list, folder].slice(0, BOT_PROJECTS_MAX)))
+    if (!folder) return
+    const why = notHereText(folder)
+    setError(why ?? '')
+    if (!why) setProjects((list) => (list.includes(folder) ? list : [...list, folder].slice(0, BOT_PROJECTS_MAX)))
   }
   const create = async () => {
     if (making) return
