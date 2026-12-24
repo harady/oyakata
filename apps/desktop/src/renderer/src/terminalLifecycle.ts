@@ -52,7 +52,7 @@ import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
-import { keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
+import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addToChatDraft } from './chatDraft'
 import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
@@ -287,6 +287,7 @@ export function ensure(session: Session): Entry {
   }
   entries.set(session.id, entry)
   forgetDrawnElsewhere(session.id)
+  giveFirstBack(session.id)
   return entry
 }
 
