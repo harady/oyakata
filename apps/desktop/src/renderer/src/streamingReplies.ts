@@ -2,11 +2,15 @@
 // such session while the window is open, so a chat shown later has it too.
 
 import { useSyncExternalStore } from 'react'
-import { NO_STREAMING_REPLY, reduceStreamingReply, type StreamingReply } from '@oyakata/core'
+import { cutReply, NO_STREAMING_REPLY, reduceStreamingReply, type CutReply, type StreamingReply } from '@oyakata/core'
 import { createListeners } from './listeners'
 
 const replies = new Map<string, StreamingReply>()
 const queued = new Set<string>()
+// What there was of replies cut short: their agent keeps none of it, so it is gone with the app.
+const cuts = new Map<string, readonly CutReply[]>()
+const NO_CUTS: readonly CutReply[] = []
+const CUTS_KEPT = 20
 const listeners = createListeners()
 let following = false
 
@@ -47,6 +51,10 @@ function follow(): void {
       return
     }
     const was = replies.get(sessionId) ?? NO_STREAMING_REPLY
+    if (event.kind === 'reply-cut') {
+      const cut = cutReply(was, event)
+      if (cut) cuts.set(sessionId, [...(cuts.get(sessionId) ?? NO_CUTS), cut].slice(-CUTS_KEPT))
+    }
     const next = reduceStreamingReply(was, event)
     if (next === was) return
     if (next === NO_STREAMING_REPLY) {
@@ -86,6 +94,11 @@ export function useStreamingReply(sessionId: string): StreamingReply {
 
 export function streamingReplyOf(sessionId: string): StreamingReply {
   return replies.get(sessionId) ?? NO_STREAMING_REPLY
+}
+
+/** The replies of the session that were cut short, in the order they were (see withCutReplies). */
+export function useCutReplies(sessionId: string): readonly CutReply[] {
+  return useSyncExternalStore(subscribe, () => cuts.get(sessionId) ?? NO_CUTS)
 }
 
 export function useStreamMessagesQueued(sessionId: string): boolean {

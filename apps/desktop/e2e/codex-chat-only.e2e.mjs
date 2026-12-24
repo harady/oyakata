@@ -109,6 +109,7 @@ let n = 0
 let turn = null
 let previousDiffTurn = null
 let held = null
+let cutBySteer = false
 let compactions = 0
 const asked = new Map()
 const waitForSignal = async (file) => {
@@ -225,6 +226,12 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       const text = m.params.input.filter((x) => x.type === 'text').map((x) => x.text).join('')
       record({ type: 'message', role: 'user', id: 'steer-' + process.pid + '-' + m.id, content: [{ type: 'input_text', text }] })
       out({ id: m.id, result: { turnId: turn } })
+      if (cutBySteer) {
+        // Codex leaves the reply it was writing there, tells of no end of it, and answers the message.
+        cutBySteer = false
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'userMessage', id: 'taken-' + m.id, content: [] } } })
+        void reply('Changed course.')
+      }
     } else if (m.method === 'turn/start') {
       turn = randomUUID()
       n++
@@ -368,6 +375,10 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await waitForSignal(${JSON.stringify(finishRest)})
         out({ method: 'item/completed', params: { threadId, turnId: turn, item: rest } })
         await reply('Rested and went on.')
+      } else if (text === 'write at length') {
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'agentMessage', id: 'msg_cut', text: '', startedAtMs: Date.now() } } })
+        out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: 'msg_cut', delta: 'The first half of a long' } })
+        cutBySteer = true
       } else if (text === 'slow') {
         out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: 'msg_slow', delta: 'Thinking for a long while' } })
         held = setTimeout(() => {}, 600_000)
@@ -997,7 +1008,8 @@ try {
   check('the chip still shows the active mode and labels the selection for the next turn', await chip.innerText() === 'Workspace' && await page.getByText('Next turn: Full access', { exact: true }).isVisible())
   await page.locator('.composer .stop').click()
   check('Stop interrupts the turn', await until(() => sent().some((m) => m.method === 'turn/interrupt' && m.params.threadId === THREAD)))
-  check('and what it had written goes', await until(async () => (await page.locator('.chat-streaming').count()) === 0))
+  check('what it had written stays, though Codex keeps none of it', await until(async () => (await page.locator('.chat-streaming').count()) === 0 &&
+    (await page.locator('.chat-list').innerText()).includes('Thinking for a long while')))
   check('its status is done again', await until(async () => (await page.locator('.composer .stop').count()) === 0))
   await box.fill('after')
   await box.press('Enter')
@@ -1007,6 +1019,16 @@ try {
     await until(() => afterTurn()?.params.approvalPolicy === 'never' && afterTurn()?.params.sandboxPolicy?.type === 'dangerFullAccess'),
     JSON.stringify(afterTurn()?.params),
   )
+  await settled(page)
+  check('and is where it was, before the next message', /slow[^]*Thinking for a long while[^]*after[^]*Got it: after/.test(await page.locator('.chat-list').innerText()))
+  await box.fill('write at length')
+  await box.press('Enter')
+  check('a reply is being written', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('The first half of a long')))
+  await box.fill('go another way')
+  await box.press('Enter')
+  check('a message that cuts the reply short leaves what was written above it', await until(async () =>
+    /The first half of a long[^]*go another way[^]*Changed course\./.test(await page.locator('.chat-list').innerText()) && (await page.locator('.chat-streaming').count()) === 0),
+    (await page.locator('.chat-list').innerText()).slice(-400))
   await settled(page)
   check('the new mode becomes current once the server accepts the turn', await until(async () => await chip.innerText() === 'Full access' && !await page.getByText('Next turn: Full access', { exact: true }).count()))
   await box.fill('later')

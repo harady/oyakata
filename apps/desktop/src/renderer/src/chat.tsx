@@ -23,6 +23,7 @@ import {
   type Session,
   type SessionStatus,
   streamingReplyText,
+  withCutReplies,
   runsChatOnly,
   MOBILE_FILE_BYTES,
   MOBILE_MAX_PHOTOS,
@@ -30,7 +31,7 @@ import {
   unansweredSinceHandOver,
 } from '@oyakata/core'
 import { useAddedFolders, withAddedFolders } from './addedFolders'
-import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
+import { useCutReplies, useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
 import { isPhotoFile } from './mobile/phonePhoto'
@@ -152,7 +153,11 @@ export function ChatView(props: {
   // are marked as sent now. The user's own Esc still shows as an interruption.
   const steerTimes = useSteerTimes(session.id)
   const steered = useMemo(() => steeredIn(items, steerTimes), [items, steerTimes])
-  const shownItems = useMemo(() => (steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items), [items, steered])
+  const cuts = useCutReplies(session.id)
+  const shownItems = useMemo(() => {
+    const said = steered.interruptions.size ? items.filter((i) => !steered.interruptions.has(i.id)) : items
+    return cuts.length ? withCutReplies(said, cuts.filter((c) => c.threadId === session.vendorSessionId)) : said
+  }, [items, steered, cuts, session.vendorSessionId])
   const chatRef = useRef<HTMLDivElement>(null)
   const [found, setFound] = useState<ChatFindMatch | null>(null)
   const searchMatch = props.searchRequest ? found : null

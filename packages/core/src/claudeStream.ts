@@ -21,7 +21,7 @@ import { parseAskQuestions, type AskQuestion, type AskSelection } from './agentP
 import { denialMessage, parsePermissionRequest, type ApprovalAnswer, type ApprovalRequest } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
 import { isValidOptionValue, launchOptionArgv, startLaunchOptions, type LaunchOptions } from './launch.ts'
-import type { ChatItem } from './chat.ts'
+import type { ChatItem, ChatText } from './chat.ts'
 import { acpAgentArgs } from './acpAgents.ts'
 import type { Session } from './index.ts'
 import { isValidVendorSessionId } from './resume.ts'
@@ -62,7 +62,12 @@ export type ClaudeStreamEvent =
   /** The next message Claude Code predicts the person will send, offered after a turn. */
   | { kind: 'prompt-suggestion'; text: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
-  | { kind: 'message-start'; messageId?: string }
+  | { kind: 'message-start'; messageId?: string; at?: number }
+  /**
+   * The reply being written was cut short, by a message or by Stop, and its conversation's file
+   * will never have it (Codex: Claude Code writes down what there is of one).
+   */
+  | { kind: 'reply-cut'; threadId: string; turnId?: string }
   | { kind: 'text-delta'; index: number; text: string }
   /** Chat input held at the transport until a regular Codex turn can start. */
   | { kind: 'send-queued'; pending: boolean }
@@ -679,6 +684,8 @@ export function claudeDenyLine(requestId: string, message: string): string {
 export interface StreamingReply {
   /** The reply's ID (`msg_…`), which its lines in the conversation file carry too. */
   messageId?: string
+  /** When it began (ms), when its agent says. */
+  at?: number
   /** Its text blocks by their index in the reply, in order. */
   blocks: { index: number; text: string }[]
   compactingSince?: number
@@ -713,7 +720,9 @@ export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEv
     case 'compaction-failed':
       return { blocks: prev.blocks, messageId: prev.messageId, compactionError: event.message, ...lasting(prev) }
     case 'message-start':
-      return event.messageId ? { messageId: event.messageId, blocks: [], ...lasting(prev) } : { blocks: [], ...lasting(prev) }
+      return event.messageId ? { messageId: event.messageId, ...(event.at !== undefined ? { at: event.at } : {}), blocks: [], ...lasting(prev) } : { blocks: [], ...lasting(prev) }
+    case 'reply-cut':
+      return prev.blocks.length ? { ...prev, blocks: [] } : prev
     case 'turn-end':
       if (!event.interrupted && !event.isError && prev.messageId && prev.blocks.some((b) => b.text.trim())) return { messageId: prev.messageId, blocks: prev.blocks, ended: true, ...lasting(prev) }
       return prev.allowed ? { blocks: [], allowed: true } : NO_STREAMING_REPLY
@@ -761,6 +770,43 @@ export function streamingReplyText(reply: StreamingReply, items: readonly ChatIt
   if (!shown.length) return []
   const recorded = reply.messageId ? items.flatMap((i) => (i.kind === 'text' && i.messageId === reply.messageId ? [i.text] : [])) : []
   return shown.filter((b) => !recorded.some((t) => t.startsWith(b.text.trimEnd()))).map((b) => b.text)
+}
+
+/** What there was of a reply cut short (see reply-cut), kept by the app to be shown in its place. */
+export interface CutReply {
+  threadId: string
+  turnId?: string
+  /** When the reply began (ms). */
+  at: number
+  item: ChatText
+}
+
+/** Takes what a reply had when it was cut; null when nothing was written yet. */
+export function cutReply(reply: StreamingReply, event: Extract<ClaudeStreamEvent, { kind: 'reply-cut' }>): CutReply | null {
+  const text = reply.blocks.map((b) => b.text).join('\n\n')
+  if (!reply.messageId || reply.at === undefined || !text.trim()) return null
+  return {
+    threadId: event.threadId,
+    ...(event.turnId ? { turnId: event.turnId } : {}),
+    at: reply.at,
+    item: { kind: 'text', id: `cut:${reply.messageId}`, text, messageId: reply.messageId },
+  }
+}
+
+/**
+ * The conversation with the replies cut short put back where they were: before the message that
+ * cut them, or before the word that their turn was interrupted. One the file has after all is left
+ * out, as is one from before what is loaded of a long conversation.
+ */
+export function withCutReplies(items: readonly ChatItem[], cuts: readonly CutReply[]): readonly ChatItem[] {
+  let out = items
+  for (const cut of cuts) {
+    if (out.some((i) => i.kind === 'text' && i.messageId === cut.item.messageId)) continue
+    const next = out.findIndex((i) => (i.kind === 'user' && i.at !== undefined && i.at >= cut.at) || (i.kind === 'notice' && cut.turnId !== undefined && i.id === cut.turnId))
+    if (next === 0 || !out.length) continue
+    out = next < 0 ? [...out, cut.item] : [...out.slice(0, next), cut.item, ...out.slice(next)]
+  }
+  return out
 }
 
 /**
