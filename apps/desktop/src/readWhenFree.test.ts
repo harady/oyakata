@@ -2,7 +2,7 @@
 // Only Windows refuses the reading then, so it is checked there.
 
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
 import { createServer, type Socket } from 'node:net'
@@ -14,7 +14,11 @@ import { createInitialState, type AppState } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-free-'))
-after(() => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
+const holders: ChildProcess[] = []
+after(async () => {
+  for (const p of holders) if (p.exitCode === null && p.kill()) await new Promise((done) => p.once('exit', done))
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+})
 loadAsBuilt({
   electron: `export const app = { getPath: () => ${JSON.stringify(dir)}, getVersion: () => '0', isPackaged: false, on() {} }; export const BrowserWindow = {}`,
   'node-pty': 'export const spawn = () => {}',
@@ -34,10 +38,35 @@ registerHooks({
 
 const skip = process.platform !== 'win32' && 'a file held by another program is read all the same'
 
-/** Another program has the file open, locked and shared with none, for `ms`; resolves once it has. */
-async function hold(file: string, ms: number): Promise<void> {
-  const p = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${file}','Open','ReadWrite','None');$s.Lock(0,$s.Length);[Console]::Out.WriteLine('held');Start-Sleep -Milliseconds ${ms};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+/** Another program has the file open, locked and shared with none, for as long as `whileHeld` (PowerShell) takes; resolves once it has. */
+async function hold(file: string, whileHeld: string): Promise<void> {
+  const p = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${file}','Open','ReadWrite','None');$s.Lock(0,$s.Length);[Console]::Out.WriteLine('held');${whileHeld};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  holders.push(p)
   await new Promise((done) => p.stdout.once('data', done))
+}
+
+const standStill = Atomics.wait
+
+/**
+ * As hold, until what it resolves with is called, which returns once the file is free. Called as the
+ * reader first waits, it says that a held file is tried again, however slow the computer: how long a
+ * reader goes on trying is not measured against how long another program takes.
+ */
+async function holdUntilLetGo(file: string): Promise<() => void> {
+  const go = `${file}.let-go`
+  // Not for good, should the test end before.
+  await hold(file, `for($i=0;$i -lt 3000 -and !(Test-Path '${go}');$i++){Start-Sleep -Milliseconds 20}`)
+  return () => {
+    writeFileSync(go, '')
+    for (;;) {
+      try {
+        readFileSync(file)
+        return
+      } catch {
+        standStill(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10)
+      }
+    }
+  }
 }
 
 test('the host left running is found, however long its note is held, with the app going on meanwhile', { skip }, async () => {
@@ -56,7 +85,7 @@ test('the host left running is found, however long its note is held, with the ap
   // No script to start another one with.
   initSessionHost({ dataDir: dir, script: join(dir, 'none.js'), runtime: null, home: '', ptyDir: dir, linkRuntime: false, installed: false })
   // Longer than a file is waited for elsewhere.
-  await hold(note, 6000)
+  await hold(note, 'Start-Sleep -Milliseconds 6000')
   let last = performance.now()
   let stood = 0
   const beat = setInterval(() => {
@@ -101,22 +130,33 @@ test('whether a host listens is told by what is open, whatever a host of before 
   assert.equal(await hostMayListen(data, 'win32', data, () => Promise.reject(new Error('refused'))), true)
 })
 
-test('what a terminal printed before is there', { skip }, async () => {
+test('what a terminal printed before is there', { skip }, async (t) => {
   const { takeTerminalHistory } = await import('./main/terminalHistory.ts')
   const { keepState } = await import('./main/appState.ts')
   keepState({ ...createInitialState(), sessions: [{ id: 's_1', title: 'One', vendor: 'shell', cwd: dir, createdAt: 1 }] } as AppState)
   const file = join(dir, 'terminal-history', 's_1.json')
   mkdirSync(join(dir, 'terminal-history'))
   writeFileSync(file, JSON.stringify({ text: 'said earlier', savedAt: 1 }))
-  await hold(file, 400)
+  const letGo = await holdUntilLetGo(file)
+  const later = setTimeout
+  const waits = t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => {
+    letGo()
+    return later(done, ms)
+  }) as typeof setTimeout)
   assert.equal((await takeTerminalHistory('s_1', 24))?.text, 'said earlier')
+  assert.equal(waits.mock.callCount(), 1)
 })
 
-test("this app's name on other machines stays", { skip }, async () => {
+test("this app's name on other machines stays", { skip }, async (t) => {
   const { farId } = await import('./main/farParts.ts')
   const id = farId(dir)
-  await hold(join(dir, 'far-id'), 400)
+  const letGo = await holdUntilLetGo(join(dir, 'far-id'))
+  const waits = t.mock.method(Atomics, 'wait', (() => {
+    letGo()
+    return 'timed-out'
+  }) as typeof Atomics.wait)
   assert.equal(farId(dir), id)
+  assert.equal(waits.mock.callCount(), 1)
 })
 
 test("this app's name is not made anew over one that cannot be read", async () => {
