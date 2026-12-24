@@ -35,7 +35,7 @@ let pass: UsagePass | null = null
 async function load(path: string): Promise<UsageReadCache> {
   try {
     const kept = JSON.parse(await readFile(path, 'utf8')) as UsageReadCache
-    if (kept?.version === 1 && kept.records && typeof kept.records === 'object') return kept
+    if (kept?.version === 2 && kept.records && typeof kept.records === 'object') return kept
   } catch {
     // None yet, or not readable: counted again.
   }
@@ -65,7 +65,8 @@ async function readAll(homes: AccountHomes): Promise<void> {
   setAccountHomes(homes)
   cache ??= await load(file)
   const now = Date.now()
-  const records = await listUsageRecords({ claude: claudeHomes(), codex: codexHomes(), antigravity: [antigravityHome()] }, now - READ_BACK_MS)
+  const claudeSessions = new Set<string>()
+  const records = await listUsageRecords({ claude: claudeHomes(), codex: codexHomes(), antigravity: [antigravityHome()] }, now - READ_BACK_MS, claudeSessions)
   const due = records.filter((r) => usageRecordChanged(r, cache!.records[r.key]))
   const folders = await antigravityFolders()
   // Those read before the list named them, too.
@@ -76,7 +77,7 @@ async function readAll(homes: AccountHomes): Promise<void> {
   for (const record of due) {
     if (stopped) break
     try {
-      const read = (cache.records[record.key] = await readUsageRecord(record, cache.records[record.key], pace))
+      const read = (cache.records[record.key] = await readUsageRecord(record, cache.records[record.key], pace, Date.now(), claudeSessions))
       if (read.vendor === 'antigravity') read.cwd ??= folders.get(read.session)
     } catch {
       // Gone or unreadable as it was read: left for next time.

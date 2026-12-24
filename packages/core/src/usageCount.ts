@@ -4,7 +4,8 @@
 //
 // - Claude Code writes a line for each part of a reply (its text, each tool call), each with the
 //   reply's whole usage: a reply is counted once, by its ID. A subagent's replies, in files of their
-//   own, count for the conversation that started it.
+//   own, count for the conversation that started it. A conversation copied from another (forked, or
+//   gone back in) starts with the other's replies: they count for the other, while its record is there.
 // - Codex writes, after each request, that request's tokens and its running total for the
 //   conversation, and at times the same count again (only the rate limits changed): a request is
 //   counted when the running total moves.
@@ -64,11 +65,12 @@ const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(
 /**
  * One line of a Claude Code conversation record, if it is a reply with its usage: the reply's ID
  * (the same on every line of the reply) and what it used. Replies Claude Code makes up itself
- * (model `<synthetic>`) used nothing.
+ * (model `<synthetic>`) used nothing. `session`: the conversation it was a reply in, which in a
+ * copy of that conversation is not the copy's own ID.
  */
-export function claudeUsageLine(line: string): { id: string; request: UsageRequest } | undefined {
+export function claudeUsageLine(line: string): { id: string; session?: string; request: UsageRequest } | undefined {
   if (!line.includes('"usage"') || !line.includes('"assistant"')) return undefined
-  let o: { type?: unknown; timestamp?: unknown; requestId?: unknown; uuid?: unknown; message?: { id?: unknown; model?: unknown; usage?: Record<string, unknown> } }
+  let o: { type?: unknown; timestamp?: unknown; requestId?: unknown; uuid?: unknown; sessionId?: unknown; requestSessionId?: unknown; message?: { id?: unknown; model?: unknown; usage?: Record<string, unknown> } }
   try {
     o = JSON.parse(line)
   } catch {
@@ -95,7 +97,9 @@ export function claudeUsageLine(line: string): { id: string; request: UsageReque
   }
   const prompt = tokens.input + tokens.cacheWrite5m + tokens.cacheWrite1h + tokens.cacheRead
   const variant = u.speed === 'fast' ? '@fast' : prompt > (CLAUDE_LONG_PROMPT[priceModel(model, CLAUDE_PRICES) ?? ''] ?? Infinity) ? '@long' : ''
-  return { id, request: { at: o.timestamp, model: model + variant, tokens } }
+  // A copy either keeps the first conversation's ID on the line, or takes its own and names the first beside it.
+  const session = [o.requestSessionId, o.sessionId].find((v): v is string => typeof v === 'string' && v.length > 0)
+  return { id, ...(session ? { session } : {}), request: { at: o.timestamp, model: model + variant, tokens } }
 }
 
 /**
@@ -104,18 +108,23 @@ export function claudeUsageLine(line: string): { id: string; request: UsageReque
  */
 export const CLAUDE_RECENT_REPLIES = 1000
 
-/** Counts each reply of one Claude Code record once, line by line; `recent` carries on from a read before. */
+/**
+ * Counts each reply of one Claude Code record once, line by line; `recent` carries on from a read before.
+ * `elsewhere`: whether a reply of that conversation is counted in another record, that conversation's own.
+ */
 export class ClaudeRecordCounter {
   private readonly recent: string[]
   private readonly known: Set<string>
-  constructor(recent: readonly string[] = []) {
+  private readonly elsewhere: (session: string) => boolean
+  constructor(recent: readonly string[] = [], elsewhere: (session: string) => boolean = () => false) {
+    this.elsewhere = elsewhere
     this.recent = recent.slice(-CLAUDE_RECENT_REPLIES)
     this.known = new Set(this.recent)
   }
   /** The request on this line, the first time its reply is seen. */
   line(line: string): UsageRequest | undefined {
     const reply = claudeUsageLine(line)
-    if (!reply || this.known.has(reply.id)) return undefined
+    if (!reply || this.known.has(reply.id) || (reply.session && this.elsewhere(reply.session))) return undefined
     this.known.add(reply.id)
     this.recent.push(reply.id)
     if (this.recent.length > CLAUDE_RECENT_REPLIES) this.known.delete(this.recent.shift()!)

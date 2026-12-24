@@ -66,11 +66,12 @@ export interface UsageRecordRead {
 }
 
 export interface UsageReadCache {
-  version: 1
+  /** 1 counted the replies a copied conversation starts with again. */
+  version: 2
   records: Record<string, UsageRecordRead>
 }
 
-export const emptyUsageCache = (): UsageReadCache => ({ version: 1, records: {} })
+export const emptyUsageCache = (): UsageReadCache => ({ version: 2, records: {} })
 
 /** How long what was counted is kept: longer than the longest time shown, and than Claude Code keeps its records (30 days by default). */
 export const USAGE_KEEP_MS = 90 * 24 * 3_600_000
@@ -90,8 +91,11 @@ async function entries(dir: string): Promise<import('node:fs').Dirent[]> {
   }
 }
 
-/** The records changed since `since`, of every folder given, newest first. */
-export async function listUsageRecords(homes: { claude: readonly string[]; codex: readonly string[]; antigravity?: readonly string[] }, since: number): Promise<UsageRecordFile[]> {
+/**
+ * The records changed since `since`, of every folder given, newest first. `claudeSessions` is given the
+ * Claude Code conversations there are, those not changed since too (see readUsageRecord).
+ */
+export async function listUsageRecords(homes: { claude: readonly string[]; codex: readonly string[]; antigravity?: readonly string[] }, since: number, claudeSessions?: Set<string>): Promise<UsageRecordFile[]> {
   const found: UsageRecordFile[] = []
   const add = async (path: string, key: string, vendor: UsageVendor, session: string, packed = false) => {
     try {
@@ -109,6 +113,7 @@ export async function listUsageRecords(homes: { claude: readonly string[]; codex
       for (const e of await entries(dir)) {
         if (e.isFile() && e.name.endsWith('.jsonl')) {
           const session = e.name.slice(0, -'.jsonl'.length)
+          claudeSessions?.add(session)
           await add(join(dir, e.name), `claude:${home}:${folder.name}/${e.name}`, 'claude', session)
         } else if (e.isDirectory()) {
           // A conversation's subagents, each in a record of its own.
@@ -207,14 +212,16 @@ function unpacked(path: string): PassThrough {
 /**
  * Reads a record on from where it was read before (all of it, when it is new or was written anew),
  * at the pace given; the record as now read. Stopped, it is as far as it got.
+ * `claudeSessions`: the Claude Code conversations with a record of their own. What a record copied
+ * from one of them is left out: it is counted there.
  */
-export async function readUsageRecord(file: UsageRecordFile, before: UsageRecordRead | undefined, pace: UsagePace, now = Date.now()): Promise<UsageRecordRead> {
+export async function readUsageRecord(file: UsageRecordFile, before: UsageRecordRead | undefined, pace: UsagePace, now = Date.now(), claudeSessions: ReadonlySet<string> = new Set()): Promise<UsageRecordRead> {
   // Smaller than it was read: written anew. A packed one is the same record, read on in its unpacked form.
   const fresh = !before || (!file.packed && file.size < before.offset)
   const read: UsageRecordRead = fresh
     ? { vendor: file.vendor, session: file.session, offset: 0, size: 0, mtimeMs: 0, used: {} }
     : { ...before, used: structuredClone(before.used) }
-  const claude = file.vendor === 'claude' ? new ClaudeRecordCounter(read.recent) : null
+  const claude = file.vendor === 'claude' ? new ClaudeRecordCounter(read.recent, (session) => session !== file.session && claudeSessions.has(session)) : null
   const codex = file.vendor === 'codex' ? new CodexRecordCounter(read.codex) : null
   const antigravity = file.vendor === 'antigravity' ? new AntigravityRecordCounter(read.lastStep) : null
   // Packed: through `pipeline`, so that a record gone before it is read fails the read, not the

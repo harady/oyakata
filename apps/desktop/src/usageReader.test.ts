@@ -41,8 +41,9 @@ function homes() {
 }
 
 async function readAll(h: ReturnType<typeof homes>, cache: UsageReadCache, pace = fast) {
-  for (const file of await listUsageRecords({ claude: [h.claude], codex: [h.codex] }, 0)) {
-    if (usageRecordChanged(file, cache.records[file.key])) cache.records[file.key] = await readUsageRecord(file, cache.records[file.key], pace, NOW)
+  const claudeSessions = new Set<string>()
+  for (const file of await listUsageRecords({ claude: [h.claude], codex: [h.codex] }, 0, claudeSessions)) {
+    if (usageRecordChanged(file, cache.records[file.key])) cache.records[file.key] = await readUsageRecord(file, cache.records[file.key], pace, NOW, claudeSessions)
   }
   return cache
 }
@@ -75,6 +76,33 @@ test('a conversation and its subagents count as one, each reply once', async () 
     assert.equal(s?.models['claude-opus-5-5']?.calls, 3)
     assert.equal(outputOf(cache, SESSION), 25)
     assert.equal(s?.lastAt, Date.parse('2026-12-20T11:00:00Z'))
+  } finally {
+    h.done()
+  }
+})
+
+test('a copied conversation counts only what was said in it, while the first one is there', async () => {
+  const h = homes()
+  const [KEEPS, TAKES] = ['22222222-2222-4333-8444-555555555555', '33333333-2222-4333-8444-555555555555']
+  const of = (line: string, ids: object) => JSON.stringify({ ...JSON.parse(line), ...ids }) + '\n'
+  const m1 = reply('m1', '2026-12-20T10:00:00Z')
+  const m2 = reply('m2', '2026-12-20T10:10:00Z')
+  try {
+    const first = join(h.project, SESSION + '.jsonl')
+    writeFileSync(first, of(m1, { sessionId: SESSION }) + of(m2, { sessionId: SESSION }))
+    // The two forms of a copy: the first's ID left on its lines, or the copy's with the first's beside it.
+    writeFileSync(join(h.project, KEEPS + '.jsonl'), of(m1, { sessionId: SESSION }) + of(m2, { sessionId: SESSION }) + of(reply('k', '2026-12-20T11:00:00Z', 3), { sessionId: KEEPS }))
+    writeFileSync(join(h.project, TAKES + '.jsonl'), of(m1, { sessionId: TAKES, requestSessionId: SESSION }) + of(reply('t', '2026-12-20T11:00:00Z', 4), { sessionId: TAKES }))
+    const cache = await readAll(h, emptyUsageCache())
+    assert.deepEqual([SESSION, KEEPS, TAKES].map((s) => outputOf(cache, s)), [20, 3, 4])
+    // The first one not changed for a while, and so not listed, is there still.
+    const known = new Set<string>()
+    utimesSync(first, 1, 1)
+    assert.equal((await listUsageRecords({ claude: [h.claude], codex: [] }, 1_000_000, known)).length, 2)
+    assert.ok(known.has(SESSION))
+    // Deleted before the copies are read: what they hold of it is counted, not lost.
+    rmSync(first)
+    assert.equal(outputOf(await readAll(h, emptyUsageCache()), KEEPS), 23)
   } finally {
     h.done()
   }
@@ -208,7 +236,7 @@ test('hours become days after two days, and what is older than kept goes', () =>
   assert.equal(new Date(old).getHours(), 0, 'the start of its day')
   const t = [1, 0, 0, 0, 2, 0, 1] as [number, number, number, number, number, number, number]
   const cache: UsageReadCache = {
-    version: 1,
+    version: 2,
     records: {
       a: { vendor: 'claude', session: 's', offset: 1, size: 1, mtimeMs: NOW, used: { [usageBucket(hour(50), hour(50))]: { m: t }, [usageBucket(hour(51), hour(51))]: { m: t }, [usageBucket(hour(1), NOW)]: { m: t } } },
       gone: { vendor: 'claude', session: 'g', offset: 1, size: 1, mtimeMs: NOW - USAGE_KEEP_MS - 1, used: { [NOW - USAGE_KEEP_MS - 1]: { m: t } } },
