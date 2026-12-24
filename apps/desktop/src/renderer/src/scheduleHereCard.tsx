@@ -2,7 +2,7 @@
 // would be sent here and when, for the person to confirm. Nothing is made until they do.
 
 import { useEffect, useState, useSyncExternalStore } from 'react'
-import { claudeContextPercent, SCHEDULED_CHAT_DAYS, type ScheduleHereAsk, type SessionStatus } from '@oyakata/core'
+import { contextShown, SCHEDULED_CHAT_DAYS, type ScheduleHereAsk, type SessionStatus } from '@oyakata/core'
 import { useAgentInfo } from './agents'
 import { dateLocale, t } from './i18n'
 import { createListeners } from './listeners'
@@ -41,13 +41,12 @@ export function statusWithCard(asks: readonly ScheduleHereAsk[], sessionId: stri
   return status !== 'working' && status !== 'background' && asks.some((a) => a.sessionId === sessionId) ? 'needs-approval' : status
 }
 
-/** `stream`: Claude Code run as a chat, which counts its context its own way (see claudeContextPercent). */
-export function ScheduleHereCard(props: { ask: ScheduleHereAsk; stream?: boolean }) {
+export function ScheduleHereCard(props: { ask: ScheduleHereAsk }) {
   const { ask } = props
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const context = useAgentInfo(ask.sessionId)?.context
-  const percent = context && Math.round(props.stream ? claudeContextPercent(context) : context.percent)
+  const percent = context && contextShown(context).percent
   const answer = (yes: boolean) => {
     setBusy(true)
     setProblem(null)

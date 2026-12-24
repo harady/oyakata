@@ -12,6 +12,8 @@ export interface RowPullRequest {
   root?: string
   pr: PullRequest
   checks: readonly PullRequestCheck[] | undefined
+  /** Auto-fix is on for it. */
+  autoFix?: boolean
   /** Asks the session's agent to fix its failing checks; only for one of the session's own branch. */
   onFix?: () => Promise<string | null>
 }
@@ -24,7 +26,7 @@ export function RowPullRequests({ of }: { of: readonly RowPullRequest[] }) {
   const lines = of.map(({ pr, checks }) => `${pullRequestName(pr.url)}: ${[t(PULL_REQUEST_STATE_LABEL[pr.state]), ...(checks?.length ? [checksSummary(checks)] : [])].join(', ')}`)
   return (
     <>
-      {of.length === 1 ? <PullRequestBadge pr={of[0]!.pr} /> : (
+      {of.length === 1 ? <PullRequestBadge pr={of[0]!.pr} autoFix={of[0]!.autoFix} /> : (
         <span className={`s-pr pr-${state}`} title={lines.join('\n')} aria-label={[t('{count} pull requests', { count: of.length }), ...lines].join('. ')}>
           <PullRequestIcon merged={state === 'merged'} />
           {/* Never a bare number: that is how one is named. */}

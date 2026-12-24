@@ -25,26 +25,53 @@ const inspect = `(() => {
   return { x: window.scrollX, y: window.scrollY }
 })()`
 
+// Unlike the check above, only what the person has begun counts here, not what a page is made of:
+// most sites have a field or keep session data, and every one of them would stay.
+const begun = `(() => window.edited === true || [...document.querySelectorAll('audio,video')].some((media) =>
+  media.currentTime > 0 && !media.ended && !(media.muted && (media.loop || media.autoplay))))()`
+/** A page that does not answer is judged by what was heard of it. */
+const BEGUN_WAIT_MS = 2_000
+
 interface Activity {
   playing: boolean
   editing: boolean
+  /** Something was typed in the document there now. */
+  editedHere: boolean
   navigation: number
 }
 const activity = new WeakMap<WebContents, Activity>()
 
 export function watchBrowserPage(guest: WebContents): void {
-  const state = { playing: false, editing: false, navigation: 0 }
+  const state = { playing: false, editing: false, editedHere: false, navigation: 0 }
   activity.set(guest, state)
   guest.on('did-start-navigation', () => { state.navigation++ })
+  guest.on('did-navigate', () => { state.editedHere = false })
   guest.on('media-started-playing', () => { state.playing = true })
   guest.on('media-paused', () => { state.playing = false })
   guest.on('before-input-event', (_event, input) => {
     if (input.type === 'keyDown' && !input.control && !input.meta &&
-        (input.key.length === 1 || ['Delete', 'Backspace', 'Enter'].includes(input.key))) state.editing = true
+        (input.key.length === 1 || ['Delete', 'Backspace', 'Enter'].includes(input.key))) state.editing = state.editedHere = true
   })
   guest.on('dom-ready', () => {
     void guest.executeJavaScriptInIsolatedWorld(WORLD, [{ code: watchEdits }]).catch(() => {})
   })
+}
+
+/**
+ * Whether a page out of the workbench on screen has something the person would lose with it: what they
+ * wrote, audio or video partway through, a download, the developer tools, or an agent at work in it.
+ */
+export async function browserPageInUse(owner: WebContents, id: unknown, agentUsesGuest: (id: number) => boolean): Promise<boolean> {
+  const guest = typeof id === 'number' && Number.isSafeInteger(id) ? webContents.fromId(id) : undefined
+  const state = guest && activity.get(guest)
+  if (!guest || !state || guest.isDestroyed() || guest.isCrashed() || guest.hostWebContents !== owner) return false
+  if (guest.isCurrentlyAudible() || hasBrowserDownloads(guest) || agentUsesGuest(guest.id) || guest.isDevToolsOpened()) return true
+  // What is typed in a page within the page is heard of only by its keys.
+  if (state.editedHere && guest.mainFrame.frames.length > 0) return true
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(state.editedHere), BEGUN_WAIT_MS) })
+  const answer = guest.executeJavaScriptInIsolatedWorld(WORLD, [{ code: begun }]).then((is) => is === true, () => state.editedHere)
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer))
 }
 
 /** Check both sides of the asynchronous document inspection. Fail closed on a lost guest or navigation. */

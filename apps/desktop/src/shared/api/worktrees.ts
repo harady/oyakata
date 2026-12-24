@@ -57,6 +57,8 @@ export interface MoveSends {
   /** It comes back from that machine, to a worktree here. */
   back?: true
   recordBytes: number
+  /** Of a Codex conversation that was compacted: from before that only the messages go, all of them or (`cut`) the latest. */
+  compacted?: 'whole' | 'cut'
   commits: { count: number; subjects: string[] }
   /** Files with changes not committed. */
   changed: string[]
@@ -66,16 +68,16 @@ export interface MoveSends {
   stays: string[]
 }
 
-/** The conversation a chat goes on in between two machines, and the file it is in (see Session.carried in core). */
+/** The conversation a chat goes on in between two machines, and, of Claude Code, the file it is in (see Session.carried in core). */
 export interface GoesOn {
   vendorSessionId: string
-  carried: string
+  carried?: string
 }
 
 /** Why a conversation cannot go on on another machine (see main/moveSource.ts). */
 export type MoveProblem =
   | 'no-repository' | 'not-trusted' | 'no-commits' | 'under-way' | 'submodule' | 'lfs' | 'large'
-  | 'apart' | 'no-repository-there' | 'other-repository' | 'ahead' | 'no-agent' | 'signed-out' | 'no-record'
+  | 'apart' | 'no-repository-there' | 'other-repository' | 'ahead' | 'no-agent' | 'old-agent' | 'signed-out' | 'no-record'
 
 /** `restart`: its agent was stopped for the move, and the page starts it again where the session is now. */
 /** `cwd`: the folder it is in now. `goesOn`: what it is started again from; the page may not have the change to the session yet. `stays`: the checkout on another machine it came back from, and `left`: the folder here it once left for it, while that is there. `left` of one that failed: a worktree made for it that it does not go on in. `made`: the new worktree it is in now, in the repository it was in; `left` is then the folder with the changes it had. */

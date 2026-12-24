@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { SessionMailParts } from '@oyakata/core'
+import type { PullRequestAsk, SessionMailParts } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { t } from './i18n'
 
@@ -41,6 +41,42 @@ export function SessionMailCard(props: { mail: Pick<SessionMailParts, 'from' | '
           {open ? t('Show less') : t('Show more')}
         </button>
       )}
+    </section>
+  )
+}
+
+const ASKED: Record<PullRequestAsk['kind'], (number: string) => string> = {
+  checks: (number) => t('asked to fix the failing checks of #{number}', { number }),
+  review: (number) => t('passed on new review comments on #{number}', { number }),
+  conflicts: (number) => t('asked to resolve the conflicts of #{number} with its base branch', { number }),
+}
+/** At most this many of the checks or comments are named while the message is closed. */
+const ABOUT_SHOWN = 5
+
+/**
+ * What Auto-fix asked the agent about its pull request: in a line, with what it is about. The whole message, written for the agent, is a click away.
+ */
+export function PullRequestAskCard(props: { ask: PullRequestAsk; text: string }) {
+  const { ask, text } = props
+  const [open, setOpen] = useState(false)
+  const more = ask.about.length - ABOUT_SHOWN
+  return (
+    <section className="chat-mail" aria-label={t('Message from {name}', { name: 'Oyakata' })}>
+      <header className="chat-mail-head">
+        <span className="chat-mail-from">Oyakata</span>
+        <span className="chat-mail-label">{ASKED[ask.kind](String(ask.number))}</span>
+      </header>
+      {open
+        ? <div className="chat-mail-text" dir="auto">{text}</div>
+        : ask.about.length > 0 && (
+          <ul className="chat-mail-about" dir="auto">
+            {ask.about.slice(0, ABOUT_SHOWN).map((line, i) => <li key={i}>{line}</li>)}
+            {more > 0 && <li>{t('{count} more', { count: more })}</li>}
+          </ul>
+        )}
+      <button type="button" className="mini chat-mail-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? t('Show less') : t('Show the message')}
+      </button>
     </section>
   )
 }

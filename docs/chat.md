@@ -91,7 +91,7 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 
 To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 
-A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
+A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A Claude Code chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
 
 ## Resolve a merge conflict
 

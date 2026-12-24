@@ -26,6 +26,7 @@ const NOT_SAVED = 'The new location could not be saved, so the conversation stay
 const CHANGED = 'The worktrees changed. Review them again before moving.'
 const MOVE_FAILED = 'The move failed. The conversation reopened in its original folder.'
 const CLAUDE_BUSY = 'Wait for Claude to finish and try again.'
+const CODEX_BUSY = 'Wait for Codex to finish and try again.'
 
 /** Moves a Claude Code or Codex conversation to another work area: stopped where it was, reopened in the other. */
 export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: { startCodexServer: SessionRuntime['startCodexServer'] }): void {
@@ -46,14 +47,16 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     }
     if (movingSessions.has(id)) return { ok: false, error: 'This conversation is already moving.' }
     const claude = sessionById(id)?.vendor === 'claude'
+    // Of one that goes on on another machine too: nothing runs there until the page starts it.
+    const byPage = claude || onMachine(target)
     // Looked at before the move begins, as no message is taken from then on: one kept for the end
     // of the turn would be given and refused, were the turn to end meanwhile.
     if (claude && claudeBusy(id)) return { ok: false, error: CLAUDE_BUSY }
-    const move = claude ? moveClaude : moveCodex
+    const move = byPage ? moveStopped : moveCodex
     const moving = move(id, target, revision, typeof trusted === 'string' ? trusted : undefined, newWorktreeWith(takes)).finally(() => {
       movingSessions.delete(id)
-      // The page starts a Claude Code chat again, and its start says how that went.
-      if (claude) return
+      // The page starts it again, and its start says how that went.
+      if (byPage) return
       if (!ptys.has(id) || unconfirmedCodex.has(id)) return mailNotStartedAgain(id)
       const status = statuses.get(id)?.status
       if (status) mailStatusChanged(id, status)
@@ -79,8 +82,8 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     if (onMachine(session.cwd)) return isLocalPath(target) ? planBack(session, target) : null
     if (!isLocalPath(session.cwd)) return null
     if (onMachine(target)) {
-      // A bot's folder is its own, and is here; and only Claude Code goes on from a file of its conversation.
-      if (!usesClaudeStream(session) || botSessionTest(listBots(), process.platform)(session)) return null
+      // A bot's folder is its own, and is here.
+      if (botSessionTest(listBots(), process.platform)(session)) return null
       const plan = await planThere(session, target)
       return !plan || plan.blocked || folderTrustedHere(savedSettings(), plan.root) ? plan : { ...plan, trust: plan.root }
     }
@@ -150,12 +153,23 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
       streamTasks(id).some((task) => task.status === 'running') || pendingApprovals().some((p) => p.sessionId === id)
   }
 
+  async function codexBusy(id: string, { vendorSessionId, cwd }: Session & { vendorSessionId: string }): Promise<boolean> {
+    const busy = () => {
+      const status = statuses.get(id)?.status
+      return status === 'working' || status === 'needs-approval' || starting.has(id) || unconfirmedCodex.has(id) ||
+        // Left running in the session host, and not taken up yet.
+        (runsHere(id) && !ptys.has(id)) || pendingApprovals().some((p) => p.sessionId === id)
+    }
+    return busy() || (ptys.has(id) && !(await codexServerIdle(id, vendorSessionId, cwd))) || busy()
+  }
+
   /**
    * Claude Code resumes a conversation from any folder and tells its model of the new one. So the
    * session is kept as moved between the two runs, and the page starts it again as it starts any
    * chat: with the question whether the folder is trusted, and what went wrong shown in its pane.
+   * Codex too, when it goes on on another machine: there it is another conversation, given this one.
    */
-  async function moveClaude(id: string, target: string, revision: string, trusted?: string, takes?: NewWorktreeWith): Promise<WorkLocationResult> {
+  async function moveStopped(id: string, target: string, revision: string, trusted?: string, takes?: NewWorktreeWith): Promise<WorkLocationResult> {
     const original = movableSession(id)
     if (!original) return { ok: false, error: 'This conversation is no longer available.' }
     const changed = async () => {
@@ -166,12 +180,13 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     const first = await changed()
     if (!first) return { ok: false, error: CHANGED }
     if (first.trust && first.trust !== trusted) return { ok: false, error: TRUST_FIRST }
-    if (first.here ? first.here.entered : await claudeInOwnWorktree(original.vendorSessionId)) return { ok: false, error: 'Claude is in a worktree it entered by itself. Ask it to leave that worktree, then try again.' }
-    if (claudeBusy(id)) return { ok: false, error: CLAUDE_BUSY }
+    const claude = original.vendor === 'claude'
+    if (claude && (first.here ? first.here.entered : await claudeInOwnWorktree(original.vendorSessionId))) return { ok: false, error: 'Claude is in a worktree it entered by itself. Ask it to leave that worktree, then try again.' }
+    if (claude ? claudeBusy(id) : await codexBusy(id, original)) return { ok: false, error: claude ? CLAUDE_BUSY : CODEX_BUSY }
     const running = ptys.has(id)
     if (!(await stopSession(id, running))) {
       mailNotStartedAgain(id)
-      return { ok: false, error: 'Claude did not stop in time, so the conversation was not moved. Once it has, restart it from the pane header.' }
+      return { ok: false, error: `${claude ? 'Claude' : 'Codex'} did not stop in time, so the conversation was not moved. Once it has, restart it from the pane header.` }
     }
     // Looked at again with nothing running there: a last change stays with the folder it was made in.
     const plan = await changed()
@@ -211,7 +226,7 @@ export function registerWorkLocationIpc(ipcMain: IpcMain, { startCodexServer }: 
     }
     if (!oldProcess || !runningIn || !sameFolder(runningIn, original.cwd) || busy() ||
         !(await codexServerIdle(id, original.vendorSessionId, original.cwd)) || ptys.get(id) !== oldProcess || !stillThere() || busy()) {
-      return { ok: false, error: 'Wait for Codex to finish and try again.' }
+      return { ok: false, error: CODEX_BUSY }
     }
     const session = stillThere()!
     // From here on, also if it does not end in time: what it is given would be lost with it.

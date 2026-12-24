@@ -1,7 +1,7 @@
 // What goes to another machine with a conversation, or comes back with it, shown before it does (see workLocation.tsx).
 
 import type { ReactNode } from 'react'
-import { folderName, parsePlace } from '@oyakata/core'
+import { folderName, parsePlace, type VendorId } from '@oyakata/core'
 import type { MoveProblem, MoveSends, WorkLocationPlan } from '../../shared/api'
 import { t } from './i18n'
 
@@ -56,13 +56,14 @@ export function CopiesList({ copies }: { copies: NonNullable<WorkLocationPlan['c
 }
 
 /** `first`: no conversation was sent to this machine yet. */
-export function MoveSendsList({ sends, machine, first }: { sends: MoveSends; machine: string; first: boolean }) {
+export function MoveSendsList({ sends, vendor, machine, first }: { sends: MoveSends; vendor: VendorId; machine: string; first: boolean }) {
+  const codex = vendor === 'codex'
   return (
     <>
       <section className="move-sends">
         <h2>{t(sends.back ? 'What is fetched' : 'What is sent')}</h2>
         <ul>
-          <li>{t('The record of this conversation ({size})', { size: size(sends.recordBytes) })}</li>
+          <li>{t(codex ? 'What was said and run in this conversation ({size})' : 'The record of this conversation ({size})', { size: size(sends.recordBytes) })}</li>
           <Names label={t(sends.back ? 'Commits not here yet: {n}' : 'Commits not there yet: {n}', { n: sends.commits.count })} names={sends.commits.subjects} count={sends.commits.count} />
           <FilesChanged of={sends} />
         </ul>
@@ -77,10 +78,15 @@ export function MoveSendsList({ sends, machine, first }: { sends: MoveSends; mac
       </section>
       <p>{sends.back
         ? t('The same conversation goes on here in a new worktree. The folder on {machine} and the one the chat left here both stay as they are.', { machine })
-        : t('Claude Code there goes on with the same conversation, with its own sign-in. The files and the record here stay as they are.')}</p>
+        : t(codex
+          ? 'Codex there goes on with this conversation in one of its own, with its own sign-in. The files and the conversation here stay as they are.'
+          : 'Claude Code there goes on with the same conversation, with its own sign-in. The files and the record here stay as they are.')}</p>
+      {sends.compacted && <p>{t(sends.compacted === 'cut'
+        ? 'This conversation was compacted. From before that, only the latest messages go along, without the commands and their output.'
+        : 'This conversation was compacted. From before that, only the messages go along, without the commands and their output.')}</p>}
       {first && !sends.back && (
         <p className="composer-note ask" role="note">
-          {t('The record also holds what the agent read in files and what commands printed. Send it only if you trust {machine}.', { machine })}
+          {t(codex ? 'This also holds what the agent read in files and what commands printed. Send it only if you trust {machine}.' : 'The record also holds what the agent read in files and what commands printed. Send it only if you trust {machine}.', { machine })}
         </p>
       )}
     </>
@@ -100,6 +106,7 @@ const PROBLEMS: Record<MoveProblem, string> = {
   'other-repository': 'The folder there is another repository. Clone this one there, start a session in it, then try again.',
   ahead: 'The branch of the same name there has commits that are not here. Bring them together first, then try again.',
   'no-agent': 'Claude Code is not installed there.',
+  'old-agent': 'Codex there is too old to go on with this conversation. Update it there, then try again.',
   'signed-out': 'Claude Code is not signed in there.',
   'no-record': 'The record of this conversation was not found there.',
 }
@@ -112,6 +119,11 @@ const PROBLEMS_BACK: Partial<Record<MoveProblem, string>> = {
   'no-repository-there': 'The chosen folder is not in a Git repository.',
   'other-repository': 'The chosen folder is another repository. Clone this one here, then choose its folder.',
 }
+/** Those said another way of a Codex chat. */
+const PROBLEMS_CODEX: Partial<Record<MoveProblem, string>> = {
+  'no-agent': 'Codex is not installed there.',
+  'signed-out': 'Codex is not signed in there.',
+}
 /** Those said another way of a new worktree on this computer, where the conversation can go without the changes. */
 const PROBLEMS_FRESH: Partial<Record<MoveProblem, string>> = {
   'under-way': 'A merge, rebase or similar is under way here, so the changes cannot be copied. Finish it first, or move only the conversation.',
@@ -120,4 +132,4 @@ const PROBLEMS_FRESH: Partial<Record<MoveProblem, string>> = {
 }
 export const freshProblem = (problem: MoveProblem): string => t(PROBLEMS_FRESH[problem] ?? PROBLEMS[problem])
 /** `back`: it would come back from another machine. */
-export const moveProblem = (problem: MoveProblem, back = false): string => t((back && PROBLEMS_BACK[problem]) || PROBLEMS[problem])
+export const moveProblem = (problem: MoveProblem, vendor: VendorId, back = false): string => t((back && PROBLEMS_BACK[problem]) || (vendor === 'codex' && PROBLEMS_CODEX[problem]) || PROBLEMS[problem])

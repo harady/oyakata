@@ -4,6 +4,11 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-24
+
+### Fixed
+- On Windows, Claude Code installed with **Install** or with its own installer is found by **Check again**, and a session with it can be started. It was shown as **Not installed**. The same goes for Kilo Code and MiMo Code.
+
 ## [0.3.0] - 2026-12-24
 
 If you go back to 0.2.7: a chat brought back from another machine, in which nothing was said here since, shows no conversation there. It is back once you update again.
@@ -256,6 +261,11 @@ If you go back to an earlier version, workbench groups are lost (the workbenches
 - A preview no longer takes the port of another server already running on Windows.
 - After typing with an input method, a terminal left and opened again takes Shift+Enter as a new line again.
 - IDs in headers are hidden from the log.
+
+## [0.1.34] - 2026-12-24
+
+### Fixed
+- Claude Code and other agents installed with **Install**, or with their own installer, are found by **Check again**, and a session with them can be started. On Windows, and on some Macs and Linux systems, they were shown as **Not installed**.
 
 ## [0.1.33] - 2026-12-23
 

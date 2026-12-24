@@ -27,7 +27,7 @@ function sayOne({ title: given, machine, pid, state }: NotStopped): string {
     ? t('"{title}" on {machine} has not stopped yet. It may still be running.', { title, machine })
     : t('"{title}" has not stopped yet. It may still be running.', { title })
   if (state === 'again') return said
-  return `${said} ${state === 'quit' ? t('Quit Oyakata to end it.') : t('Oyakata cannot end it. Its process ID is {pid}.', { pid })}`
+  return `${said} ${state === 'quit' ? t('Quit Oyakata completely to end it.') : t('Oyakata cannot end it. Its process ID is {pid}.', { pid })}`
 }
 
 function StopAgain(props: { list: readonly NotStopped[]; title?: string }) {
