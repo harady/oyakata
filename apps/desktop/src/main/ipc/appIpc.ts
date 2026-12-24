@@ -328,9 +328,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (typeof sessionId === 'string' && (ownerOf(sessionId) ?? e.sender.id) === e.sender.id) limitSaid(sessionId, parseSessionLimit(limit))
   })
   ipcMain.on('queue:keep', (e, sessionId: unknown, messages: unknown, pause: unknown) => {
-    // A page takes the end of an agent stopped as the app quits for one that failed, and lets go of what
-    // waited for it: what was kept stays, for the next start.
-    if (typeof sessionId === 'string' && (!quitState.agreed || ptys.has(sessionId))) keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' ? pause : undefined)
+    if (typeof sessionId !== 'string') return
+    keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' ? pause : undefined, quitState.agreed && !ptys.has(sessionId))
   })
   ipcMain.handle('queue:take', (e, sessionIds: unknown, anew: unknown) =>
     takeQueuedWithFiles(Array.isArray(sessionIds) ? sessionIds.filter((id): id is string => typeof id === 'string') : [], e.sender.id, anew === true))
