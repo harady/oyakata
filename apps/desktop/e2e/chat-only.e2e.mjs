@@ -212,11 +212,12 @@ if (args.includes('--no-session-persistence')) {
           { name: 'System prompt', tokens: 3500 },
           { name: 'MCP tools (deferred)', tokens: 18600, isDeferred: true },
           { name: 'Messages', tokens: used - 3500 },
-          { name: 'Free space', tokens: 200000 - used },
+          { name: 'Free space', tokens: 180000 - used },
         ]
         // The agent reports progress toward compaction, which happens before the window is full.
         const response = { totalTokens: used, rawMaxTokens: 200000, maxTokens: 180000, percentage: Math.round(used / 180000 * 100), categories }
-        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } })
+        // It takes a moment, as the real one does: the first count waits for it.
+        setTimeout(() => out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response } }), 400)
         continue
       }
       // Its hello is answered with what it takes: its built-in commands, and a plugin's skill.
@@ -552,6 +553,14 @@ let previewServer
 let app = await launch()
 try {
   const page = await app.firstWindow()
+// Every share the context ring shows, in order.
+await page.evaluate(() => {
+  window.e2eRings = []
+  new MutationObserver(() => {
+    const share = document.querySelector('.context-chip')?.textContent.trim()
+    if (share && share !== window.e2eRings.at(-1)) window.e2eRings.push(share)
+  }).observe(document.body, { subtree: true, childList: true, characterData: true })
+})
   await page.waitForSelector('.chat', { timeout: 40000 })
 
   check('it starts Claude Code in its stream mode, with no shell', await until(() => launches().some((a) => a.includes('-p') && a.includes('stream-json'))), JSON.stringify(launches()))
@@ -669,15 +678,16 @@ try {
     (await page.locator('.chat-list .chat-tool-run').count()) === 1 && (await thoughtRow.count()) === 0))
   // With no status line, the stream says how full the context is and how much of the limits is used.
   const contextChip = page.locator('.context-chip')
-  check('the ring measures the full window even when compaction comes earlier', await until(async () => (await contextChip.innerText()).includes('25%')), await contextChip.innerText().catch(() => 'none'))
+  check('the ring counts against the size the agent compacts within, not the full window', await until(async () => (await contextChip.innerText()).includes('28%')), await contextChip.innerText().catch(() => 'none'))
+  check('and never shows a share of another size first', (await page.evaluate(() => window.e2eRings.join(','))) === '28%', await page.evaluate(() => window.e2eRings.join(',')))
   await contextChip.click()
   const breakdown = page.locator('.options-menu .context-breakdown')
   await breakdown.waitFor()
   const contextRows = await breakdown.locator('.context-row').allTextContents()
   check('the menu shows the count and shares in descending order, with deferred tools counted separately',
-    (await contextChip.innerText()).trim() === '25%' && (await breakdown.locator('.context-heading').textContent()).includes('50k/200k (25%)') &&
-    (await breakdown.locator('.context-track > div').evaluate((bar) => bar.style.width)) === '25%' &&
-    contextRows.join('|') === 'Free space75%|Messages23.3%|System prompt1.8%|MCP tools (deferred)18.6k' &&
+    (await contextChip.innerText()).trim() === '28%' && (await breakdown.locator('.context-heading').textContent()).includes('50k/180k (28%)') &&
+    (await breakdown.locator('.context-track > div').evaluate((bar) => bar.style.width)) === '28%' &&
+    contextRows.join('|') === 'Free space72.2%|Messages25.8%|System prompt1.9%|MCP tools (deferred)18.6k' &&
     (await breakdown.locator('.context-deferred').innerText()).includes('Loaded on demand. Not included in usage.'), contextRows.join('|'))
   const compactAction = page.locator('.options-menu .menu-item', { hasText: 'Compact conversation' })
   check('only compaction is offered, on one line below the breakdown', await compactAction.evaluate((item) =>
@@ -985,9 +995,15 @@ try {
   check('its page is a file in the app data', figureFiles.length === 1 && /^Sizes-[0-9a-f]{12}\.html$/.test(figureFiles[0]), figureFiles.join(','))
   await visual.getByRole('button', { name: 'Open in a new tab' }).click()
   check('asking again shows the same tab, not another', await until(async () => (await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).count()) === 1))
+  // When a pane is left over: each pane with its tabs and what it shows, to tell an empty pane from a tab come back.
+  const panesSaid = () => page.evaluate(() => JSON.stringify([...document.querySelectorAll('.pane')].map((pane) => ({
+    tabs: [...pane.querySelectorAll('.tab')].map((tab) => tab.textContent.trim()),
+    shows: [...pane.children].map((el) => el.className).join(' '),
+    hidden: pane.closest('[hidden], .away') !== null,
+  }))))
   // Closing its tab closes the pane it was in, leaving the chat alone as the rest of the run expects.
   await page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' }).click({ button: 'middle' })
-  check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), String(await page.locator('.pane').count()))
+  check('closing the preview tab leaves the chat alone', await until(async () => (await page.locator('.tab.file-tab').count()) === 0 && (await page.locator('.pane').count()) === 1), await panesSaid())
   // Asked for once more and closed before its page is written, it stays closed. Asked for after that, it opens.
   const figureTab = page.locator('.tab.file-tab', { hasText: 'Preview of Sizes-' })
   await openFigure.click()
@@ -1011,7 +1027,7 @@ try {
   await app.evaluate(() => globalThis.writeFigure())
   await until(() => app.evaluate(() => globalThis.figureWritten === true))
   await new Promise((r) => setTimeout(r, 500))
-  check('closed while its page is being written, its tab does not come back', (await figureTab.count()) === 0 && (await page.locator('.pane').count()) === 1, (await page.locator('.tab').allInnerTexts()).join(' | '))
+  check('closed while its page is being written, its tab does not come back', (await figureTab.count()) === 0 && (await page.locator('.pane').count()) === 1, await panesSaid())
   await app.evaluate(() => globalThis.figureSaveBack())
   await turnEnded()
   // The reply being written must not go away and come back as its turn ends: the chat jumped.
@@ -1084,7 +1100,7 @@ try {
   check('the context chip shows what the compaction left, before any reply', await until(async () => (await contextChip.innerText()).trim() === '3%'), await contextChip.innerText().catch(() => 'none'))
   await contextChip.click()
   check('the ring follows the fresh count in the open menu', await until(async () =>
-    (await breakdown.textContent()).includes('8k/200k (4%)') && (await contextChip.innerText()).trim() === '4%'))
+    (await breakdown.textContent()).includes('8k/180k (4%)') && (await contextChip.innerText()).trim() === '4%'))
   await page.keyboard.press('Escape')
   check('the summary it goes on from is not shown as the user’s', !(await page.locator('.chat-list').innerText()).includes('continued from a previous conversation'))
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-compacted.png') })
@@ -1776,7 +1792,12 @@ try {
   await until(async () => (await repeatedAnswered()) === 1)
   // Twice the time the first took to be answered: a second one would be in by then.
   await page.waitForTimeout(Math.max(500, 2 * (Date.now() - repeatedAt)))
-  check('they reach the agent once', (await repeatedAsked()) === 1 && (await repeatedAnswered()) === 1, (await page.locator('.chat-list').innerText()).slice(-300))
+  // When it fails, what tells "sent twice" from "not sent yet": the counts, what waits in the app's queue, and how long it has been.
+  const onceDetail = async () => JSON.stringify({
+    asked: await repeatedAsked(), answered: await repeatedAnswered(), ms: Date.now() - repeatedAt,
+    queued: await page.locator('.queued-message-row').allInnerTexts(), working: await page.locator('.composer .stop').count(),
+  }) + ' ' + (await page.locator('.chat-list').innerText()).slice(-300)
+  check('they reach the agent once', (await repeatedAsked()) === 1 && (await repeatedAnswered()) === 1, await onceDetail())
   // Sent again on purpose later, they go.
   await page.clock.fastForward(2_500)
   await box.fill(repeated)

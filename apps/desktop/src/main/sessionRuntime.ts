@@ -917,20 +917,20 @@ export type SessionRuntime = ReturnType<typeof createSessionRuntime>
  * again there. Its own exit says nothing, as it was stopped from the app (see runTerminal).
  */
 export function endSession(sessionId: string): Promise<boolean> {
-  const tell = (exitCode: number): void => {
+  const tell = (): void => {
     // Started again meanwhile.
     if (ptys.has(sessionId) || starting.has(sessionId)) return
     exitedSessions.add(sessionId)
     send('agent:status', sessionId, 'exited', 'none', false)
     for (const { win, pageId } of openWindows()) {
-      win.webContents.send('pty:exit', sessionId, exitCode, undefined, viewers.get(sessionId)?.has(pageId) ? '' : undefined)
+      win.webContents.send('pty:exit', sessionId, null, undefined, viewers.get(sessionId)?.has(pageId) ? '' : undefined)
     }
     mobileChanged()
   }
   const p = ptys.get(sessionId)
-  p?.onExit(({ exitCode }) => tell(exitCode))
+  p?.onExit(tell)
   const stopped = stopSession(sessionId)
-  if (!p) tell(0)
+  if (!p) tell()
   return stopped
 }
 

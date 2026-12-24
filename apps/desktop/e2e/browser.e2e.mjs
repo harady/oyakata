@@ -413,10 +413,58 @@ try {
     const width = await inPage(cached, 'window.innerWidth')
     return width >= 1700 && width <= 1900
   }), String(await inPage(cached, 'window.innerWidth')))
+  // The page of the same site shown beside it has the engine's one zoom too: both at the smaller shrink, not
+  // each undoing the other's.
+  const zoomFactors = () => app.evaluate(({ webContents }, urls) => urls.map((url) => webContents.getAllWebContents()
+    .find((w) => w.getType() === 'webview' && w.getURL() === url)?.getZoomFactor()), [cached, home])
+  check('the page of the same site beside it is at the same zoom, the smaller shrink', await until(win, async () => {
+    const [a, b] = await zoomFactors()
+    return a !== undefined && Math.abs(a - b) < 0.001 && a < 1
+  }), JSON.stringify(await zoomFactors()))
+  // The page beside it, loaded again, works out its own shrink last (it needs none): the wide page stays shrunk.
+  await inPage(home, 'location.reload(), true')
+  await until(win, async () => (await inPage(home, 'document.readyState')) === 'complete')
+  await win.waitForTimeout(500)
+  check('when the page beside it is loaded again, the wide page stays shrunk', await until(win, async () => {
+    const width = await inPage(cached, 'window.innerWidth')
+    return width >= 1700 && width <= 1900
+  }) && (await inPage(cached, 'window.innerWidth')) >= 1700, String(await inPage(cached, 'window.innerWidth')))
+  // Gone to a page of no site, the shrunk page holds it down no more: the page beside it is back at its own zoom.
+  const cachedAt = await win.locator('.pane').evaluateAll((panes) => panes.findIndex((pane) => pane.querySelector('.tab.web-tab.on')?.textContent.includes('Cached page')))
+  const leftPane = win.locator('.pane').nth(cachedAt)
+  await inPage(cached, "location.href = 'about:blank', true")
+  check('with the shrunk page gone elsewhere, the page beside it is back at its own zoom', await until(win, async () =>
+    Math.abs((await inPage(home, 'window.innerWidth')) - otherWidth / 1.1) < 3), String(await inPage(home, 'window.innerWidth')))
+  // Back, and wide again (the shrink is asked for again: the site keeps it on), it is shrunk again.
+  const leftAddress = leftPane.getByRole('combobox', { name: 'Address' })
+  await leftAddress.fill(cached)
+  await submitAddress(leftAddress)
+  await until(win, async () => (await inPage(cached, 'document.readyState')) === 'complete')
+  await inPage(cached, "document.body.appendChild(Object.assign(document.createElement('div'), { id: 'wide-probe', style: 'width:2000px;height:1px' })), true")
+  await widthButton.click()
+  await shrinkItem().click()
+  await widthButton.click()
+  await shrinkItem().click()
+  check('back, it is shrunk again, at its own step', await until(win, async () => {
+    const width = await inPage(cached, 'window.innerWidth')
+    return width >= 1700 && width <= 1900
+  }), String(await inPage(cached, 'window.innerWidth')))
+  // A step in the page beside it (which needs no shrink) zooms both, and the wide page stays shrunk, at the new step.
+  await keyInPage(home, '=')
+  check('a zoom step in the page beside it leaves the wide page shrunk', await until(win, async () => {
+    const width = await inPage(cached, 'window.innerWidth')
+    return width >= 1450 && width <= 1750
+  }), String(await inPage(cached, 'window.innerWidth')))
+  await keyInPage(home, '-')
+  await until(win, async () => {
+    const width = await inPage(cached, 'window.innerWidth')
+    return width >= 1700 && width <= 1900
+  })
   await widthButton.click()
   await shrinkItem().click()
   await inPage(cached, "document.getElementById('wide-probe')?.remove(), true")
   check('turning the shrink off keeps the page zoom', await until(win, async () => Math.abs((await inPage(cached, 'window.innerWidth')) - paneWidth / 1.1) < 3))
+  check('and the page of the same site beside it keeps its own zoom too', await until(win, async () => Math.abs((await inPage(home, 'window.innerWidth')) - otherWidth / 1.1) < 3), String(await inPage(home, 'window.innerWidth')))
   await zoomChip(110).click()
   check('clicking the zoom in the address field returns to 100% and hides it', await until(win, async () =>
     !await cachedPane.getByRole('button', { name: /^Reset zoom/ }).isVisible() && (await inPage(cached, 'window.innerWidth')) === paneWidth))

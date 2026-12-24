@@ -82,7 +82,6 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
 }))
 const psText = (text) => `'${text.replace(/'/g, "''")}'`
 const pathBefore = there("[Environment]::GetEnvironmentVariable('Path', 'User')")
-there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -118,8 +117,10 @@ const alive = (pid) => {
 const allRun = (pids) => pids.length === 2 && pids.every(alive)
 const said = (pids) => pids.map((pid) => `${pid} ${alive(pid) ? 'runs' : 'ended'}`).join(', ')
 
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+let app
 try {
+  there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
+  app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
   const page = await app.firstWindow({ timeout: 30_000 })
   const shown = async () => (await page.locator('body').innerText()).replace(/\s+/g, ' ').slice(0, 900)
   check('both start there, each with a program of its own', await until(() => allRun(runs('s_ends')[0] ?? []) && allRun(runs('s_stays')[0] ?? []), 240_000), await shown())
@@ -159,7 +160,7 @@ try {
   const told = () => (existsSync(join(folderOf('s_stays'), 'told.log')) ? readFileSync(join(folderOf('s_stays'), 'told.log'), 'utf8') : '')
   check('and is told what is sent to it', await until(() => told().startsWith(`${stays[0]} `) && told().includes('are you there'), 30_000), `${told()} ${await shown()}`)
 } finally {
-  check('the app closes by itself', await closeApp(app))
+  if (app) check('the app closes by itself', await closeApp(app).catch(() => false))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
   // Those of this check alone, by the numbers they wrote themselves.
   for (const pid of [...runs('s_ends'), ...runs('s_stays')].flat()) if (alive(pid)) try { process.kill(pid) } catch { /* Ended already. */ }

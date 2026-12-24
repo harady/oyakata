@@ -139,7 +139,9 @@ export function UsageBreakdown(props: { onClose: () => void; onOpenSession: (id:
           </button>
         </header>
         <p className="usage-breakdown-note">
-          {t("From the conversation records on this computer. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.")}
+          {window.oyakata.platform === 'win32'
+            ? t("From the conversation records on this computer. Use in WSL, on other computers or on the web is not in it, and it can be lower than the agents' own figures.")
+            : t("From the conversation records on this computer. Use on other computers or on the web is not in it, and it can be lower than the agents' own figures.")}
           {' '}
           {reading ? t('Closed now, it goes on from here next time.') : t('Updated {ago}.', { ago: agoText(progress.readAt, now) })}
         </p>

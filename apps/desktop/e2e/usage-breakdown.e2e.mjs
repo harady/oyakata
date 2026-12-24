@@ -144,6 +144,7 @@ try {
   check('a share is as long as its part of the total', Math.abs(parseFloat(share) - 77.8) < 0.1, share)
   check('it says Antigravity is in tokens only and Grok Build is not counted', (await dialog.locator('.usage-breakdown-foot').first().textContent()).startsWith("Antigravity's prices are not published") && (await dialog.locator('.usage-breakdown-foot').first().textContent()).includes('Grok Build is not counted'))
   check('it says where the numbers come from, and that they are not a bill', (await dialog.locator('.usage-breakdown-note').textContent()).includes(`conversation records on this ${process.platform === 'darwin' ? 'Mac' : 'computer'}`) && (await dialog.locator('.usage-breakdown-foot').last().textContent()).startsWith('Not a subscription bill'))
+  check('and what is not in them', (await dialog.locator('.usage-breakdown-note').textContent()).includes(process.platform === 'win32' ? 'Use in WSL, on other computers' : 'Use on other computers'))
   await shot('usage-breakdown-1.png')
 
   await dialog.getByRole('button', { name: 'Past 24 hours' }).click()

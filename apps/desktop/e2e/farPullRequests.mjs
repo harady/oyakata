@@ -30,6 +30,7 @@ else if (args.includes('POST')) {
 }
 else if (args.includes('user')) say('me')
 else if (args.includes('.default_branch')) say('main')
+else if (args.some((a) => a.includes('/compare/main...'))) say('Fix the loader there\\n\\nIt read past the end.')
 else if (args.includes('.object.sha')) say(readFileSync(${JSON.stringify(join(bin, 'pushed.txt'))}, 'utf8'))
 else if (args.includes('graphql')) say({ data: Object.fromEntries([...args.join(' ').matchAll(/(p\\d+): repository/g)].map(([, name]) => [name, { pullRequest: {
   ...pr('example/app'), statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes: [{ name: 'build', status: 'COMPLETED', conclusion: 'FAILURE', detailsUrl: job }] } } } }])) })
@@ -157,6 +158,7 @@ export async function checkPullRequestMadeFromThere(page, check, until, { bin, g
   await start()
   check('the dialog names the repository, the branch and the account', /as @me/.test(await dialog.innerText()) && /From fix into main in example\/app/.test(await dialog.innerText()), await dialog.innerText())
   await shot('pull-request-create')
+  check('its title is at first that of the one commit it has', (await title.inputValue()) === 'Fix the loader there', await title.inputValue())
   await title.fill('Fix it there')
   git('remote', 'set-url', 'origin', 'https://github.com/example/other.git')
   await dialog.locator('button[type="submit"]').click()

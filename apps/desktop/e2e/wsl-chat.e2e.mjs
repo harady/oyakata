@@ -8,11 +8,11 @@
 //
 // No real agent is started: `claude` there is a small stand-in (written below, run by the Node the
 // app sends there) that speaks stream-json and writes its conversation file as Claude Code does.
-// There is no `claude` on this computer: nothing of it is asked here. Needs WSL as
-// wsl-terminal.e2e.mjs does (OYAKATA_E2E_WSL), and passes without it.
+// There is no `claude` on this computer: nothing of it is asked here.
+// On Windows it needs WSL, as wsl-terminal.e2e.mjs does (OYAKATA_E2E_WSL), and passes without it.
+// On Linux and macOS the other machine is this one, reached over SSH (see unixThere.mjs).
 
 import { _electron as electron } from 'playwright-core'
-import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -21,37 +21,30 @@ import { changedRepository, checkChangesThere } from './farChanges.mjs'
 import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
 import { checkHistoryThere } from './farHistory.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
+import { unixThere } from './unixThere.mjs'
 
-const distribution = process.platform === 'win32' ? process.env.OYAKATA_E2E_WSL || null : null
-if (!distribution) {
-  console.log('skipped: no distribution of WSL named (OYAKATA_E2E_WSL)')
-  process.exit(0)
-}
+const there = unixThere()
+if (!there) process.exit(0)
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const userData = tempFolder()
-const wslEnv = { ...process.env, WSL_UTF8: '1' }
-const inWsl = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--', ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }).trim()
-// --exec: not through the shell there, which would read $1 itself.
-const writeInWsl = (path, text) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'sh', '-c', 'mkdir -p "$(dirname "$1")" && cat > "$1" && chmod +x "$1"', 'sh', path], { input: text, env: wslEnv, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
-const home = inWsl('sh', '-c', 'printf %s "$HOME"')
-const folder = inWsl('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
-const place = `wsl://${distribution}${folder}`
-const gitThere = (...args) => execFileSync('wsl.exe', ['-d', distribution, '--exec', 'git', '-C', folder, ...args], { encoding: 'utf8', env: wslEnv, windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'] })
-changedRepository((name, text) => writeInWsl(`${folder}/${name}`, text), gitThere, `${folder}/.git/pushed.git`)
+const { home } = there
+const folder = there.run('mktemp', '-d', `${home}/oyakata-check-XXXXXX`)
+const place = there.place(folder)
+const gitThere = (...args) => there.run('git', '-C', folder, ...args)
+changedRepository((name, text) => there.write(`${folder}/${name}`, text), gitThere, `${folder}/.git/pushed.git`)
 
 // The stand-in there, found on the PATH of a login shell (Ubuntu's profile adds ~/.local/bin).
 // It runs on the Node the app sends with its host, as there is none of its own.
-inWsl('mkdir', '-p', `${home}/.local/bin`)
-writeInWsl(`${home}/.local/bin/claude`, `#!/bin/sh
+there.write(`${home}/.local/bin/claude`, `#!/bin/sh
 for node in "$HOME"/.oyakata/host/*/node; do
   [ -x "$node" ] && exec "$node" "$HOME/.local/bin/fake-claude.mjs" "$@"
 done
 echo 'no Node there' >&2
 exit 1
 `)
-writeInWsl(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+there.write(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -136,7 +129,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     const mid = 'msg_' + n
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
-    record({ type: 'assistant', message: { id: mid, role: 'assistant', content: [{ type: 'text', text }] } })
+    record({ type: 'assistant', message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, output_tokens: 9 } } })
     // What it says of its plan's usage: that of the sign-in there.
     out({ type: 'rate_limit_event', rate_limit_info: { status: 'allowed', rateLimitType: 'five_hour', resetsAt: Math.floor(Date.now() / 1000) + 3600, unifiedWindows: { five_hour: { utilization: 0.93, resetsAt: Math.floor(Date.now() / 1000) + 3600 } } } })
@@ -174,10 +167,10 @@ const until = async (fn, ms = 20_000) => {
 const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
-  env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
+  env: { ...process.env, ...there.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' },
 })
 
-const answer = `Got it: hello there | ${folder} | linux | `
+const answer = `Got it: hello there | ${folder} | ${there.system} | `
 let app = await launch()
 try {
   let page = await app.firstWindow({ timeout: 30_000 })
@@ -190,7 +183,7 @@ try {
   await box.press('Enter')
   const called = () => {
     try {
-      return inWsl('cat', `${folder}/hooks.log`)
+      return there.run('cat', `${folder}/hooks.log`)
     } catch {
       return ''
     }
@@ -203,9 +196,23 @@ try {
   await new Promise((r) => setTimeout(r, 3000))
   check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))
 
+  // The usage breakdown counts the records on this computer: what was used there is not in it, as its
+  // note says. Asked for as its dialog does: the usage bar has nothing to open it from here.
+  const counted = await page.evaluate(async () => {
+    window.oyakata.openUsageBreakdown()
+    let answer = null
+    for (let i = 0; i < 60 && (!answer || answer.progress.reading); i++) {
+      await new Promise((r) => setTimeout(r, 500))
+      answer = await window.oyakata.usageBreakdown(Date.now() - 24 * 3_600_000)
+    }
+    window.oyakata.closeUsageBreakdown()
+    return answer
+  })
+  check('what it used there is not in the usage breakdown', counted?.progress.reading === false && !counted.conversations.some((c) => c.sessionId === 's_chat' || 'claude-stand-in' in c.models), JSON.stringify(counted))
+
   const readThere = (name) => {
     try {
-      return inWsl('cat', `${folder}/${name}`)
+      return there.run('cat', `${folder}/${name}`)
     } catch {
       return ''
     }
@@ -259,19 +266,19 @@ try {
   check('ended, it can be started again', await until(() => page.getByRole('button', { name: 'Restart' }).isVisible(), 60_000), (await page.locator('body').innerText().catch(() => '')).slice(-600))
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
   // The machine is still reached: its files can be looked at when the agent has ended.
-  await checkFilesThere(page, check, until, { app, write: (name, text) => writeInWsl(`${folder}/${name}`, text), place, chat: true })
+  await checkFilesThere(page, check, until, { app, write: (name, text) => there.write(`${folder}/${name}`, text), place, chat: true })
 
   // Removed, its conversation stays there, and the History tab resumes it.
   const record = (id) => `${home}/.claude/projects/e2e-project/${id}.jsonl`
   await checkHistoryThere(page, check, until, {
-    title: 'Chat in WSL', machine: distribution, said: answer,
-    readRecord: (id) => inWsl('cat', record(id)), deleteRecord: (id) => inWsl('rm', '--', record(id)),
-    moveFolder: (away) => inWsl('mv', '--', ...(away ? [folder, `${folder}-away`] : [`${folder}-away`, folder])),
+    title: 'Chat in WSL', machine: there.name, said: answer,
+    readRecord: (id) => there.run('cat', record(id)), deleteRecord: (id) => there.run('rm', '--', record(id)),
+    moveFolder: (away) => there.run('mv', '--', ...(away ? [folder, `${folder}-away`] : [`${folder}-away`, folder])),
   })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))
   try {
-    inWsl('rm', '-rf', '--', folder)
+    there.run('rm', '-rf', '--', folder)
   } catch {
     // Left in a machine thrown away after the run.
   }

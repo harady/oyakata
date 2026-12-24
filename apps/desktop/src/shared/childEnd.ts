@@ -115,6 +115,7 @@ function Open-Program($id, $access) {
   if ($windows::GetProcessTimes($held, $at, $rest, $rest, $rest) -and $windows::NtQueryInformationProcess($held, 0, $about, 48, [IntPtr]::Zero) -eq 0) { @{ held = $held; by = $about[5]; at = $at[0]; found = $false } }
 }
 $since = (Open-Program ASKS 0x1000).at
+if ($null -eq $since) { throw 'The one that asks could not be read' }
 $given = @(GIVEN)
 do {
   $any = $false
