@@ -51,6 +51,7 @@ If you go back to 0.2.7: a chat brought back from another machine, in which noth
 - A Codex chat shows its model also when its record is written a little after the turn ends.
 - A chat moved to another machine starts there from what the move itself says.
 - A tab closed while its file is being opened stays closed.
+- A session stopped in the **Resource manager** says that it has ended, and can be started again where it is shown, or from the phone.
 - When a port of another machine could not be opened, the click says so, and the next one tries again.
 - On Linux, the note about sessions that run on after the last window is closed names the menu that stops them as it is shown.
 - On a Windows machine over SSH, stopping or removing a chat ends its agent also for a user who is not an administrator. While sessions started before the update still run there, this begins once they have ended or that machine has restarted.
