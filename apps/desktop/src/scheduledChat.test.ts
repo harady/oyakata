@@ -73,7 +73,7 @@ test('one at its usage limit is not given it, and one that ended is started agai
   stopScheduledTasks()
 })
 
-for (const why of ['gone', 'elsewhere'] as const)
+for (const why of ['gone', 'elsewhere', 'looser'] as const)
   test(`a chat that is ${why}: the task is paused, and nothing is started`, async () => {
     const it = await setup()
     it.now = why

@@ -55,6 +55,7 @@ import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { chatNow } from './scheduledChats'
+import { setupScheduleHere } from './scheduleHere'
 import { botRunFailed, endPullRequestWait, scheduledTaskExists, startScheduledTasks, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
@@ -521,6 +522,21 @@ app.whenReady().then(async () => {
       noteStatus(sessionId, 'needs-approval', now.status)
     },
   })
+  setupScheduleHere({
+    asked: () => send('schedule-here:changed'),
+    // The person's turn while the command waits, as with a secret.
+    waits: (sessionId, waits) => {
+      const now = statuses.get(sessionId)
+      if (waits) {
+        send('agent:status', sessionId, 'needs-approval', 'hooks')
+        noteStatus(sessionId, now?.status ?? 'working', 'needs-approval')
+      } else if (now) {
+        send('agent:status', sessionId, now.status, now.source)
+        noteStatus(sessionId, 'needs-approval', now.status)
+      }
+    },
+    cleared: () => send('schedule-here:changed'),
+  })
   setupAgentBrowser({
     folder: () => join(app.getPath('userData'), 'agent-browser'),
     openTab: (sessionId, url) => {
@@ -689,7 +705,7 @@ app.whenReady().then(async () => {
     send('scheduled:changed')
   }, (botId, taskName, prompt, run) => tellBot(botId, { kind: 'schedule', fromTitle: taskName, text: prompt, run }),
   (taskId) => pullRequestWatchesRemoved(taskWatcher(taskId)), (sessionId) => waitingForTrust.has(sessionId), notifyMissedTasks,
-  { now: (id) => chatNow(id, (s) => (runsHere(s) && !agentEndedHere(s)) || starting.has(s) || movingSessions.has(s) || unconfirmedCodex.has(s)), send: sendAppWord })
+  { now: (chat) => chatNow(chat, (s) => (runsHere(s) && !agentEndedHere(s)) || starting.has(s) || movingSessions.has(s) || unconfirmedCodex.has(s)), send: sendAppWord })
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(process.argv)) {

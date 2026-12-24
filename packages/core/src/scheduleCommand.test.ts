@@ -2,11 +2,13 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   botSendPermission,
+  chatPromptRefusal,
   createInitialState,
   editedTask,
   findScheduledTask,
   newBot,
   parseCliArgs,
+  parseScheduleCommand,
   scheduleAddPermission,
   scheduleListText,
   scheduleStartRefusal,
@@ -218,4 +220,28 @@ test('the list says which pull request a task also runs for', () => {
   const task: ScheduledTask = { id: 't1', name: 'Fix', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: '/r', prompt: 'p', pullRequest: { number: 7, signals: ['checks'] }, createdAt: 1 }
   assert.match(scheduleListText([task], {}, 2, false), /also when #7 changes \(checks\)/)
   assert.match(scheduleListText([{ ...task, pullRequest: { number: 7 } }], {}, 2, false), /\(checks, review, merged\)/)
+})
+
+test('--here: a chat goes on at set times, with no agent, folder or options of its own', () => {
+  const add = (...more: string[]) => parseScheduleCommand('add', more)
+  assert.deepEqual(add('--here', '--name', 'Morning', '--daily', '9:00', '--prompt', 'Look'), { kind: 'schedule', action: 'add-here', name: 'Morning', schedule: { kind: 'daily', hour: 9, minute: 0 }, prompt: 'Look' })
+  // As the value of an option it is only text.
+  assert.equal((add('--name', 'M', '--agent', 'claude', '--daily', '9:00', '--prompt', '--here') as { action?: string }).action, 'add')
+  for (const more of [['--agent', 'claude'], ['--cwd', 'C:/x'], ['--permission', 'default'], ['--precheck', 'x'], ['--on-pr', '3']]) {
+    assert.match((add('--here', '--name', 'M', '--daily', '9:00', '--prompt', 'x', ...more) as { message: string }).message, new RegExp(`does not take ${more[0]}`))
+  }
+  assert.match((add('--here', '--name', 'M', '--manual', '--prompt', 'x') as { message: string }).message, /say when it runs/)
+  assert.match(chatPromptRefusal('!rm x') ?? '', /shell command/)
+  assert.equal(chatPromptRefusal('Look at !important'), null)
+})
+
+test('one of a chat: the chat alone may pause, remove or run it, and none may change or resume it', () => {
+  const task = { id: 't', name: 'M', enabled: true, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: 'C:/x', prompt: 'x', chat: { sessionId: 's_1' }, createdAt: 1 } as const
+  const by = (id: string) => ({ session: { id, vendor: 'claude' as const }, ended: false, defaults: {}, agentDefaults: {}, allowSkipping: false })
+  assert.equal(scheduleStopRefusal(by('s_1'), task, 'pause'), null)
+  assert.equal(scheduleStartRefusal(by('s_1'), task, false), null)
+  assert.match(scheduleStopRefusal(by('s_2'), task, 'remove') ?? '', /another chat/)
+  assert.match(scheduleStartRefusal(by('s_2'), task, false) ?? '', /person can start/)
+  assert.match(scheduleStartRefusal(by('s_1'), task, true) ?? '', /person can resume/)
+  assert.match((editedTask(task, { kind: 'schedule', action: 'edit', task: 't', clear: [], prompt: 'y' }) as { error: string }).error, /confirmed it/)
 })

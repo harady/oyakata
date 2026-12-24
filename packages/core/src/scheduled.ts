@@ -79,11 +79,25 @@ export interface ScheduledChat {
   sessionId: string
   /** From then on it does not run, until the person says to go on. */
   until?: number
-  /** Why the app paused it: the time it was asked for is over, the chat was put away or removed, or it is on another machine. */
+  /** How much the chat might do unasked when the person confirmed it (see sessionPermissionLevel): one that may do more now is not sent it. */
+  level?: number
+  /** Why the app paused it: its time is over, the chat was put away or removed, is on another machine, or may do more now. */
   paused?: ChatPause
 }
-export type ChatPause = 'over' | 'gone' | 'elsewhere'
-const CHAT_PAUSES: readonly unknown[] = ['over', 'gone', 'elsewhere'] satisfies ChatPause[]
+export type ChatPause = 'over' | 'gone' | 'elsewhere' | 'looser'
+/** How many days a task goes on in a chat before the person is asked again. */
+export const SCHEDULED_CHAT_DAYS = 30
+const CHAT_PAUSES: readonly unknown[] = ['over', 'gone', 'elsewhere', 'looser'] satisfies ChatPause[]
+
+/** What an agent asks to have sent in its own chat at set times, for the person to confirm. */
+export interface ScheduleHereAsk {
+  id: string
+  sessionId: string
+  name: string
+  schedule: Schedule
+  prompt: string
+  until: number
+}
 
 export type ScheduledRunStatus =
   /** A session was started for it. */
@@ -385,6 +399,7 @@ function parseChat(value: unknown): (ScheduledChat & { folder?: string }) | unde
   return {
     sessionId: c.sessionId,
     ...(typeof c.until === 'number' && Number.isFinite(c.until) ? { until: c.until } : {}),
+    ...(typeof c.level === 'number' && Number.isFinite(c.level) ? { level: c.level } : {}),
     ...(CHAT_PAUSES.includes(c.paused) ? { paused: c.paused as ChatPause } : {}),
     ...(typeof c.folder === 'string' && c.folder ? { folder: c.folder } : {}),
   }

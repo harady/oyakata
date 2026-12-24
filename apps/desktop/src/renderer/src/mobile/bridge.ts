@@ -604,6 +604,7 @@ const known: Record<string, unknown> = {
   // These are answered on the computer, whatever is open there.
   pendingSecrets: async () => [],
   pendingBrowserAccess: async () => [],
+  scheduleHereAsks: async () => [],
   // Nothing on this phone is attached, opened or looked up on the computer.
   pickFiles: async () => [],
   pathForFile: () => '',

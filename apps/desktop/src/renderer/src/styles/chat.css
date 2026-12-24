@@ -258,6 +258,10 @@
 .approval-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--chat-text, 13px); }
 .approval-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ask); color: var(--on-accent); font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
 .approval-summary { color: var(--muted); }
+.schedule-here-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }
+.schedule-here-card dt { color: var(--muted); }
+.schedule-here-card dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.schedule-here-prompt { max-height: 160px; overflow: auto; white-space: pre-wrap; }
 .approval-detail { margin: 0; max-height: 160px; overflow: auto; font-family: Consolas, 'Cascadia Mono', monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 6px; padding: 6px 8px; white-space: pre-wrap; word-break: break-word; }
 .approval-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .composer > .approval > .approval-review { flex-shrink: 1; min-height: 3em; max-height: 30vh; overflow: auto; margin: 0; padding-inline-start: 2em; }

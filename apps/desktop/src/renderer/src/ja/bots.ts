@@ -201,6 +201,13 @@ export const bots: Readonly<Record<string, string>> = {
   'No items yet. An agent keeps work you care about here with oyakata item, and asks you about it in Your turn.': 'まだ案件はありません。エージェントが oyakata item で大事な仕事をここに残し、あなたの番で質問を出します。',
   'Waits for {what}': '{what}を待っています',
   Until: '期限',
+  'Continue this chat on a schedule?': 'このチャットをスケジュールで続けますか？',
+  '{date} ({days} days)': '{date}まで（{days} 日間）',
+  'Each time, this whole conversation is read again: the longer it is, the more usage it takes.': '毎回、この会話を読み直して続けます。会話が長いほど、使用量が増えます。',
+  Message: 'メッセージ',
+  'Context now: {percent}%': '現在のコンテキスト：{percent}%',
+  'Create schedule': 'スケジュールを作成',
+  'A scheduled task is named {name} already. Remove or rename it, then try again.': '「{name}」という名前のスケジュールがもうあります。削除するか名前を変えてから、もう一度お試しください。',
   // Why a bot could not wake or look around (see ownWords.ts).
   'What came in could not be given to its work conversation.': '届いたものを、仕事の会話に渡せませんでした。',
   'Only Claude Code looks around for now.': '見回りができるのは、いまは Claude Code だけです。',

@@ -1,0 +1,143 @@
+// End-to-end check of a chat that goes on at set times (`oyakata schedule add --here`): the person is
+// asked with a card in that chat, nothing is made until they confirm, and at its time the prompt is
+// sent in that same chat, once it is at rest. Put away, the chat is sent nothing and the task pauses.
+// Hidden like layout.e2e.mjs.
+//
+// No real agent is started: a Claude Code stand-in answers each message, one that says "wait" only
+// once a file is there. The check makes the call the agent's command would make, and tells the app
+// to look at its tasks as if it were then.
+//
+//   pnpm build && pnpm e2e schedule-here
+
+import { _electron as electron } from 'playwright-core'
+import { createRequire } from 'node:module'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { captureWindow } from './captureWindow.mjs'
+import { tomorrowAt } from './scheduledTime.mjs'
+import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const electronPath = createRequire(join(appDir, 'package.json'))('electron')
+const userData = tempFolder()
+const work = join(userData, 'work')
+mkdirSync(work)
+const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+
+let failed = 0
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok ? '' : `  ${detail}`}`)
+  if (!ok) failed++
+}
+const until = async (fn, ms = 20_000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 150))) if (await fn()) return true
+  return false
+}
+
+const log = join(userData, 'started.json')
+const got = join(userData, 'got.txt')
+const release = join(userData, 'release')
+const fake = join(userData, 'fake-claude.mjs')
+writeFileSync(fake, `import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
+const args = process.argv.slice(2)
+if (args[0] === '--version') { console.log('2.1.333 (Claude Code)'); process.exit(0) }
+if (!args.includes('-p')) { console.log(JSON.stringify({ loggedIn: true })); process.exit(0) }
+const value = (flag) => args[args.indexOf(flag) + 1]
+const session_id = args.includes('--session-id') ? value('--session-id') : value('--resume')
+writeFileSync(${JSON.stringify(log)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL, session: process.env.OYAKATA_SESSION_ID }))
+const say = (o) => console.log(JSON.stringify({ ...o, session_id }))
+say({ type: 'system', subtype: 'init' })
+let n = 0
+createInterface({ input: process.stdin }).on('line', (line) => {
+  const { message } = JSON.parse(line)
+  if (!message) return
+  const text = typeof message.content === 'string' ? message.content : message.content.map((c) => c.text ?? '').join('')
+  appendFileSync(${JSON.stringify(got)}, JSON.stringify(text) + '\\n')
+  const answer = () => {
+    say({ type: 'assistant', message: { id: 'm' + ++n, role: 'assistant', content: [{ type: 'text', text: 'Did: ' + text }] } })
+    say({ type: 'result', subtype: 'success', is_error: false, result: 'Did: ' + text })
+  }
+  if (!text.includes('wait')) return answer()
+  const timer = setInterval(() => { if (existsSync(${JSON.stringify(release)})) { clearInterval(timer); answer() } }, 100)
+})
+`)
+writeFileSync(join(userData, 'state.json'), JSON.stringify({
+  version: 2,
+  chosenPermissions: true,
+  sessions: [{ id: 's_chat', vendor: 'claude', cwd: work, title: 'Reviews', createdAt: 1, view: 'chat', chatOnly: true }],
+  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_chat' } }],
+  activeWorkbenchId: 'wb',
+  settings: { commands: { claude: `node "${fake}"` } },
+}))
+const PROMPT = 'Look at the reviews that came overnight'
+const messages = () => (existsSync(got) ? readFileSync(got, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [])
+const sent = () => messages().filter((m) => m === PROMPT).length
+
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_')))
+const app = await electron.launch({
+  executablePath: electronPath,
+  args: [...rootArgs, appDir],
+  env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: process.env.OYAKATA_E2E_LANGUAGE || 'en', OYAKATA_KEEP_SESSIONS: '0', CLAUDE_CONFIG_DIR: join(userData, 'claude-config') },
+})
+const lookAt = (at) => app.evaluate((_e, at) => globalThis.oyakataLookAtScheduled(at), at)
+try {
+  const page = await app.firstWindow()
+  const box = page.locator('.composer textarea').first()
+  await box.waitFor({ timeout: 40_000 })
+  const say = async (text) => { await box.fill(text); await box.press('Enter') }
+  await say('Hello')
+  check('the chat answers', await until(async () => (await page.locator('.chat').innerText()).includes('Did: Hello'), 40_000), await page.locator('.chat').innerText())
+  const started = JSON.parse(readFileSync(log, 'utf8'))
+  const oyakata = (...args) => fetch(started.url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ session: started.session, args, cwd: work }) }).then((r) => r.json())
+  const ask = (name) => oyakata('schedule', 'add', '--here', '--name', name, '--daily', '09:00', '--prompt', PROMPT)
+  const tasks = () => page.evaluate(() => window.oyakata.scheduledTasks())
+  const card = page.locator('.schedule-here-card')
+
+  let answer = ask('Morning review')
+  check('a card shows in the chat', await until(() => card.isVisible()))
+  const text = await card.innerText()
+  check('it says when, what is sent, and until when', [PROMPT, 'Morning review', '9:00', '30'].every((w) => text.includes(w)), text)
+  check('the chat waits for the person', await until(async () => (await page.locator('.st-needs-approval').count()) > 0))
+  check('a second one is not asked meanwhile', !(await ask('Another')).ok)
+  await captureWindow(app, join(shotsDir, 'schedule-here-card.png')).catch(() => {})
+  check('nothing is made yet', (await tasks()).tasks.length === 0)
+  await card.locator('.mini').click()
+  check('declined, the agent is told and nothing is made', !(await answer).ok && (await tasks()).tasks.length === 0 && (await until(async () => (await card.count()) === 0)))
+
+  answer = ask('Morning review')
+  await card.locator('.primary').click()
+  check('confirmed, the agent is told', (await answer).ok, JSON.stringify(await answer))
+  const [task] = (await tasks()).tasks
+  check('the task goes on in this chat, for 30 days', task?.chat?.sessionId === 's_chat' && Math.round((task.chat.until - task.createdAt) / 86_400_000) === 30, JSON.stringify(task))
+  check('the agent cannot change what was confirmed', !(await oyakata('schedule', 'edit', 'Morning review', '--prompt', 'Something else')).ok)
+
+  await say('wait for it')
+  await until(() => messages().includes('wait for it'))
+  await lookAt(tomorrowAt(9, 0, 20))
+  await page.waitForTimeout(1500)
+  check('at its time, a chat at work is not disturbed', sent() === 0, JSON.stringify(messages()))
+  writeFileSync(release, '')
+  await until(async () => (await page.locator('.chat').innerText()).includes('Did: wait for it'))
+  check('once at rest, it is sent there', await until(async () => { await lookAt(tomorrowAt(9, 1, 0)); return sent() === 1 }), JSON.stringify([messages(), await tasks()]))
+  check('and answered there, with no other session made', (await until(async () => (await page.locator('.chat').innerText()).includes(`Did: ${PROMPT}`))) && (await page.locator('.sidebar .session').count()) === 1, await page.locator('.chat').innerText())
+  await page.waitForTimeout(1500)
+  await lookAt(tomorrowAt(9, 2, 0))
+  check('once', sent() === 1, JSON.stringify(messages()))
+
+  await page.locator('.sidebar .session').first().click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'Archive', exact: true }).click()
+  await until(() => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions[0].archived)
+  await lookAt(tomorrowAt(9, 0, 20) + 86_400_000)
+  const after = (await tasks()).tasks[0]
+  check('put away, the task pauses and starts nothing', !after.enabled && after.chat.paused === 'gone' && sent() === 1, JSON.stringify([after, messages()]))
+} catch (err) {
+  check('the check ran to its end', false, String(err?.stack ?? err))
+  await captureWindow(app, join(shotsDir, 'schedule-here-failed.png')).catch(() => {})
+} finally {
+  await closeApp(app)
+}
+console.log(failed ? `\n${failed} failed` : '\nAll passed')
+process.exit(failed ? 1 : 0)

@@ -35,6 +35,7 @@ import { readWatchedPullRequests } from './pullRequests'
 import { pullRequestWatches, pullRequestWatchesRemoved } from './pullRequestWatching'
 import { taskWatcher } from './pullRequestWatches'
 import { repositoryRoot, worktreeOf } from './worktrees'
+import { askScheduleHere } from './scheduleHere'
 import { removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks } from './scheduledTasks'
 
 /** Tasks added and run lately by commands: limited as sessions started are, so a loop cannot flood. */
@@ -77,6 +78,7 @@ const GONE: CliReply = { ok: false, message: 'oyakata: this session is no longer
 export async function scheduleCommand(sessionId: string, request: ScheduleRequest, ended: boolean, folder?: string, prompt?: string): Promise<CliReply> {
   const { tasks, runs } = scheduledTasks()
   if (request.action === 'list') return { ok: true, message: scheduleListText(tasks, runs, Date.now(), request.json) }
+  if (request.action === 'add-here') return askScheduleHere(sessionId, request, prompt ?? '')
   if (request.action === 'add') return add(sessionId, request, ended, folder ?? '', prompt ?? '')
   const found = findScheduledTask(tasks, request.task)
   if ('error' in found) return { ok: false, message: found.error }
@@ -106,6 +108,7 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   if (run?.status === 'started') return { ok: true, message: run.sessionId ? `Started "${task.name}" (session ${run.sessionId})` : `Started "${task.name}" in the background` }
   // A task for a bot starts nothing: the bot has its prompt now.
   if (run?.status === 'completed' && task.botId) return { ok: true, message: `Gave the prompt of "${task.name}" to its bot` }
+  if (task.chat && !run) return scheduledTasks().tasks.some((t) => t.id === task.id && t.enabled) ? { ok: true, message: `"${task.name}" is sent in this chat once it is free` } : { ok: false, message: `oyakata: "${task.name}" is paused` }
   if (run?.status === 'skipped-running') return { ok: false, message: `oyakata: not started: the previous run of "${task.name}" is still going` }
   return { ok: false, message: `oyakata: "${task.name}" could not be started${run?.detail ? `: ${run.detail}` : ''}` }
 }

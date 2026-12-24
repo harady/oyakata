@@ -6,7 +6,7 @@
 
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
+import { addRuns, lastLine, decideDue, nextDue, parseTask, quoteShellArg, sessionEnv, taskToSave, unknownKeys, type ChatPause, type ScheduledChat, type ScheduledRun, type ScheduledTask } from '@oyakata/core'
 import { withDeadline } from '../shared/childEnd'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { runHidden } from './hiddenRun'
@@ -17,7 +17,7 @@ export type ScheduledStart = { ok: true; sessionId: string; sent?: boolean } | {
 /** How the chat a task goes on in is now: `busy` for all that passes by itself, `limit` for a usage limit reached (`limit`: when it starts again, if known). */
 export type ChatNow = 'waits' | 'busy' | 'ended' | Exclude<ChatPause, 'over'> | { limit: string }
 export interface ChatParts {
-  now(sessionId: string): ChatNow
+  now(chat: ScheduledChat): ChatNow | Promise<ChatNow>
   /** Gives it the prompt, only while it waits; whether it went. */
   send(sessionId: string, prompt: string): Promise<boolean>
 }
@@ -398,8 +398,10 @@ async function startInChat(task: ScheduledTask, sessionId: string, dueAt: number
     if (saved.tasks.some((t) => t.id === task.id && t.enabled)) saved.waiting[task.id] ??= dueAt
     return null
   }
-  const now = chats.now(sessionId)
-  if (now === 'gone' || now === 'elsewhere') {
+  const now = await chats.now(task.chat!)
+  // Removed or paused meanwhile.
+  if (!manual && !saved.tasks.some((t) => t.id === task.id && t.enabled)) return null
+  if (now === 'gone' || now === 'elsewhere' || now === 'looser') {
     pauseChat(task.id, now)
     return null
   }
