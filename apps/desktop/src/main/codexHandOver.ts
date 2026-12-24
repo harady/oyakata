@@ -47,6 +47,15 @@ export async function readCodexHandOver(conversation: string): Promise<CodexHand
 /** How long what goes along is. */
 export const handOverBytes = ({ items }: CodexHandOver): number => items.reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item)) + 1, 0)
 
+/** One entry a line, as a file that comes from another machine. */
+export const handOverLines = ({ items }: CodexHandOver): string => items.map((item) => `${JSON.stringify(item)}\n`).join('')
+/** Read back as a record is: whatever another machine wrote in it, only what a conversation is given comes of it. */
+export function linesHandedOver(text: string): CodexItem[] {
+  const picked = codexHandOver()
+  for (const line of text.split('\n')) if (line) picked.line(`{"type":"response_item","payload":${line}}`)
+  return picked.end().items
+}
+
 /** What the app-server said to a request it did not take. */
 class Refused extends Error {}
 

@@ -6,6 +6,7 @@
 // and the commands and tools with what came back. What Codex adds by itself (its instructions, the
 // folder and its AGENTS.md) is left out, as it adds that there anew, and so is all that is sealed.
 
+import type { ChatItem } from './chat.ts'
 import { isCodexInjected } from './codexChat.ts'
 
 type Obj = Record<string, unknown>
@@ -116,4 +117,15 @@ export function codexHandOver(): { line(text: string): void; end(): CodexHandOve
       return { items: paired([...before.slice(from), ...since]), compacted, cut: from > 0 }
     },
   }
+}
+
+/**
+ * Whether a conversation that was handed over got no answer where it is now: it was sent something
+ * there, and only errors came back. The model there may refuse what it is asked for. What was handed
+ * over is of no turn there (see ChatUser.codexTurnId).
+ */
+export function unansweredSinceHandOver(items: readonly ChatItem[]): boolean {
+  const first = items.findIndex((item) => item.kind === 'user' && !!item.codexTurnId)
+  const last = items.at(-1)
+  return first >= 0 && last?.kind === 'command-output' && last.isError && !items.slice(first).some((item) => item.kind === 'text' || item.kind === 'tool')
 }

@@ -28,6 +28,13 @@ function parseArgs(raw: string): unknown {
 
 type Obj = Record<string, unknown>
 
+/** Why a turn failed. What the service answered can be in it as JSON: then only the sentence in it. */
+function failure(message: unknown): string {
+  const said = str(message).trim()
+  const answer = said.startsWith('{') ? obj(parseArgs(said)) : {}
+  return (str(obj(answer.error).message) || str(answer.detail) || str(answer.message)).trim() || said
+}
+
 const IMAGE_URL = /^data:image\/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$/
 
 function str(value: unknown): string {
@@ -205,7 +212,7 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
     }
     if (type === 'task_complete' || type === 'turn_complete') {
       // A turn that failed (a usage limit, say) says why in Codex's own words, with when to try again.
-      const error = str(obj(payload.error).message).trim()
+      const error = failure(obj(payload.error).message)
       const failed: ChatEntry[] = error ? [{ kind: 'command-output', id: `${str(payload.turn_id) || id}:error`, text: error, isError: true }] : []
       return [{ kind: 'codex-turn', id: null }, ...failed]
     }

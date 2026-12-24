@@ -1242,6 +1242,7 @@ export function Pane(props: {
                 agentMissing={agent.missing}
                 conversationGone={conversationGone}
                 onContinueInCopy={() => props.onContinueInCopy(session)}
+                onChangeLocation={() => props.onContinueIn(session, 'change-worktree')}
                 commandPreviews={props.commandPreviews}
                 searchRequest={props.searchRequest}
                 onCloseSearch={props.onCloseSearch}
