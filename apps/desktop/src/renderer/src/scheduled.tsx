@@ -76,7 +76,7 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   'skipped-running': 'Skipped: the previous run was still going',
   'skipped-missed': 'Skipped: missed while Oyakata was not running or the computer slept',
   'skipped-check': 'Skipped by its check before the run',
-  'skipped-busy': 'Skipped: the chat was not free before the next time',
+  'skipped-busy': 'Skipped: the run before it still waits for the chat',
   'skipped-limit': 'Skipped: usage limit reached',
   completed: 'Completed',
   failed: 'Failed',

@@ -199,9 +199,10 @@ export async function lookNow(now = Date.now()): Promise<void> {
       // One that runs now for the latest time makes up for those before it; one skipped for a run still going is at work.
       if (decision.skipped.at(-1)?.status === 'skipped-missed' && decision.run === null) missed.push(task)
       // Its latest due time replaces an older one still waiting.
-      if (decision.run !== null) {
-        const older = saved.waiting[task.id]
-        if (task.chat && older !== undefined) saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [{ taskId: task.id, dueAt: older, at: now, status: 'skipped-busy' }])
+      // In a chat it is the other way round: the one that waits for it stays, and the new one is passed over.
+      if (decision.run !== null && task.chat && saved.waiting[task.id] !== undefined) {
+        saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [{ taskId: task.id, dueAt: decision.run, at: now, status: 'skipped-busy' }])
+      } else if (decision.run !== null) {
         saved.waiting[task.id] = decision.run
         dueNow.set(task.id, decision.run)
       }

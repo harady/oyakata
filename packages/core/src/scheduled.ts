@@ -94,7 +94,7 @@ export type ScheduledRunStatus =
   | 'skipped-missed'
   /** Not started: its check (`precheck`) did not pass (`detail` says how it ended). */
   | 'skipped-check'
-  /** Not sent: its chat was not free before the next time it was due. */
+  /** Not sent: the one before it still waited for the chat to be free. */
   | 'skipped-busy'
   /** Not sent: the chat's agent is at its usage limit. */
   | 'skipped-limit'

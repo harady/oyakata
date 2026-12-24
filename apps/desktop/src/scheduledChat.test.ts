@@ -42,7 +42,7 @@ test('a chat that waits is given the prompt, also when its last run is all it di
   stopScheduledTasks()
 })
 
-test('one not free is waited for, and the older time is skipped once the next comes', async () => {
+test('one not free is waited for, and the times that come meanwhile are skipped', async () => {
   const it = await setup()
   it.now = 'busy'
   await lookNow(hour)
@@ -54,9 +54,11 @@ test('one not free is waited for, and the older time is skipped once the next co
   assert.deepEqual([it.sent.length, statuses()], [0, []])
   await lookNow(hour + 60 * MINUTE)
   assert.deepEqual(statuses(), ['skipped-busy'])
+  assert.equal(scheduledTasks().runs.t1?.[0]?.dueAt, hour + 60 * MINUTE)
   it.takes = true
   await lookNow(hour + 61 * MINUTE)
   assert.deepEqual([it.sent, statuses()], [['Go on'], ['skipped-busy', 'started']])
+  assert.equal(scheduledTasks().runs.t1?.at(-1)?.dueAt, hour)
   stopScheduledTasks()
 })
 
