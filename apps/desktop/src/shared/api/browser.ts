@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about the browser tabs.
 
-import type { BrowserAccessRequest, ShortcutKeyChoices } from '@oyakata/core'
+import type { BrowserAccessAnswer, BrowserAccessRequest, ShortcutKeyChoices } from '@oyakata/core'
 
 export interface BrowserDownload {
   id: string
@@ -67,9 +67,9 @@ export interface BrowserApi {
   picturePagePart(webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | null>
   /** A picture of a page of the app's browser as shown (its view's width and height), as a PNG data URL, not saved; or null. */
   picturePage(webContentsId: number, size: { width: number; height: number }): Promise<string | null>
-  /** The card that asks to let a session's agent use a browser tab (see main/agentBrowser.ts). */
+  /** The card that asks to let a session's agent use a site in its browser tab (see main/agentBrowser.ts). */
   pendingBrowserAccess(): Promise<BrowserAccessRequest[]>
-  answerBrowserAccess(id: string, allow: boolean): Promise<boolean>
+  answerBrowserAccess(id: string, answer: BrowserAccessAnswer): Promise<boolean>
   onBrowserAccessRequest(listener: (request: BrowserAccessRequest) => void): () => void
   onBrowserAccessCleared(listener: (id: string, sessionId: string) => void): () => void
   /** An agent asks for its tab: the window opens it, and answers with the id of its page (null if it could not). */

@@ -20,7 +20,7 @@ import { BASE_FETCH_MS } from '../shared/worktreeWaits'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { access, copyFile, lstat, mkdir, opendir, readdir, rm, rmdir } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, normalize, relative, resolve, sep } from 'node:path'
-import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
+import { cleanBranchPrefix, cleanCommitId, cleanStartingPoint, isFolderIn, isHere, isNetworkPath, isWorktreeName, sameFolderIn, worktreeNameFrom, DEFAULT_BRANCH_PREFIX, takenWorktreeNames, WORKTREES_DIR, worktreeBranch, worktreeName, type FolderLink, type PullRequestToWorkOn, type SessionWorktree } from '@oyakata/core'
 import type { WorkLocation, WorkLocationPlan, CreateWorktreeResult, EmptySubmodule, MakeWorktreeAgainResult, GitHead, RemoveWorktreeResult, WorktreeList, WorktreeState } from '../shared/api'
 import { onItsDrive, realChosenPlace, realPlace } from './drivePath'
 import { TRUST_FIRST } from './folderTrust'
@@ -655,6 +655,8 @@ export interface WorktreeOptions {
   branch?: string
   /** A GitHub pull request, as the user named it (its number, its page): the worktree is on its branch. */
   pullRequest?: string
+  /** Only the session's own: none in the repositories of its project's other folders. */
+  ownOnly?: true
   /** The folder for its repository in `folder`, when not of the repository's name (never from the page). */
   repositoryFolder?: string
 }
@@ -799,6 +801,7 @@ export function worktreeOptionsFrom(value: unknown): WorktreeOptions {
   const branch = branchNamed(o.branch)
   if (branch) out.branch = branch
   if (typeof o.pullRequest === 'string' && o.pullRequest.length <= 300) out.pullRequest = o.pullRequest
+  if (o.ownOnly === true) out.ownOnly = true
   return out
 }
 
@@ -849,6 +852,31 @@ async function placeForWorktree(root: string, options: WorktreeOptions): Promise
 }
 
 /**
+ * Where in a repository a folder is, as the path from its main folder ('' for that one); null when it
+ * is not in it. Also one opened through a link: git tells the main folder by its real place.
+ */
+async function insideRepository(root: string, folder: string): Promise<string | null> {
+  if (isFolderIn(folder, root)) return relative(root, resolve(folder))
+  const [at, real] = await Promise.all([root, folder].map((path) => realChosenPlace(path).catch(() => null)))
+  return at && real && isFolderIn(real, at) ? relative(at, real) : null
+}
+
+/** A worktree just made, with the folders that lead into its repositories by a link: the session finds them by it. */
+export async function withLinks(made: CreateWorktreeResult, folder: string, others: readonly string[]): Promise<CreateWorktreeResult> {
+  if (!made.ok) return made
+  const linksTo = async (root: string) => {
+    const links: FolderLink[] = []
+    for (const other of others) {
+      const inside = isFolderIn(other, root) ? null : await insideRepository(root, other)
+      if (inside !== null) links.push({ folder: other, place: join(root, inside) })
+    }
+    return links.length ? { links } : {}
+  }
+  const beside = made.others && (await Promise.all(made.others.map(async (o) => ({ ...o, ...(await linksTo(o.root)) }))))
+  return { ...made, ...(isFolderIn(folder, made.root) ? {} : { openedAt: folder }), ...(await linksTo(made.root)), ...(beside ? { others: beside } : {}) }
+}
+
+/**
  * The repositories of a project's other folders that get a worktree with the session's own: each once,
  * and only one with a commit to start from. A folder in none of them is worked on where it is.
  */
@@ -857,7 +885,7 @@ async function otherRepositories(root: string, folders: readonly string[]): Prom
   for (const folder of folders) {
     const found = await repositoryRoot(folder)
     // A folder in a worktree is one already: it is not in its repository's main folder.
-    if (!found || !isFolderIn(folder, found) || [root, ...roots].some((r) => sameFolder(r, found))) continue
+    if (!found || [root, ...roots].some((r) => sameFolder(r, found)) || (await insideRepository(found, folder)) === null) continue
     if ((await git(found, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}'], 10_000)).ok) roots.push(found)
   }
   return roots
@@ -912,7 +940,8 @@ export async function worktreesTogether(folder: string, others: readonly string[
   const apart: string[] = []
   const noTree: string[] = []
   // A folder in the session's own repository is in its worktree.
-  for (const other of others.filter((o) => !isFolderIn(o, root))) {
+  for (const other of others) {
+    if ((await insideRepository(root, other)) !== null) continue
     const found = await repositoryRoot(other)
     if (found && roots.some((r) => sameFolder(r, found))) {
       if (!place) apart.push(other)
@@ -927,8 +956,12 @@ export async function worktreesTogether(folder: string, others: readonly string[
  * made before it go again, and the answer says which repository it was.
  */
 export async function createWorktrees(folder: string, others: readonly string[], options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined, end = submodulesEnd()): Promise<CreateWorktreeResult> {
+  return withLinks(await createEach(folder, others, options, end, preferredBase), folder, others)
+}
+
+async function createEach(folder: string, others: readonly string[], options: WorktreeOptions, end: number, preferredBase?: (root: string) => string | undefined): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
-  const roots = root && !options.branch ? await otherRepositories(root, others) : []
+  const roots = root && !options.branch && !options.ownOnly ? await otherRepositories(root, others) : []
   if (!root || !roots.length) return createWorktree(folder, options, preferredBase, undefined, end)
   const chosen = typeof options.folder === 'string' && isAbsolute(options.folder) ? normalize(options.folder) : null
   if (chosen && !existsSync(chosen)) return { ok: false, error: `The folder for worktrees is not there: ${chosen}` }
@@ -1094,8 +1127,8 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
   // Before the files copied in: git fetches a submodule only into an empty folder.
   const empty = await fillSubmodules(root, path, end)
   const copied = await copyIncluded(root, path)
-  const inside = relative(root, resolve(folder))
-  const cwd = inside && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(join(path, inside)) ? join(path, inside) : path
+  const inside = await insideRepository(root, folder)
+  const cwd = inside && existsSync(join(path, inside)) ? join(path, inside) : path
   rememberMade({ root, path, branch, ...(at ? { name, container: at.container } : {}) })
   return { ok: true, root, path, branch, cwd, copied, ...(at ? { name } : {}), ...(from.olderBase ? { olderBase: from.olderBase } : {}), ...(empty.length ? { emptySubmodules: empty } : {}) }
 }
@@ -1202,8 +1235,8 @@ export async function makeOnBranch(root: string, folder: string, chosen: { branc
   // Before the files copied in: git fetches a submodule only into an empty folder.
   const empty = await fillSubmodules(root, path, end)
   const copied = await copyIncluded(root, path)
-  const inside = relative(root, resolve(folder))
-  const cwd = inside && !inside.startsWith('..') && !isAbsolute(inside) && existsSync(join(path, inside)) ? join(path, inside) : path
+  const inside = await insideRepository(root, folder)
+  const cwd = inside && existsSync(join(path, inside)) ? join(path, inside) : path
   rememberMade({ root, path, branch: chosen.branch, keepBranch: true })
   return { ok: true, root, path, branch: chosen.branch, cwd, copied, keepsBranch: true, ...(empty.length ? { emptySubmodules: empty } : {}) }
 }

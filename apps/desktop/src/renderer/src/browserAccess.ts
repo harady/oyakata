@@ -2,7 +2,7 @@
 // process holds it (see main/agentBrowser.ts). The chat view shows the one for its session.
 
 import { useEffect, useSyncExternalStore } from 'react'
-import type { BrowserAccessRequest } from '@oyakata/core'
+import type { BrowserAccessAnswer, BrowserAccessRequest } from '@oyakata/core'
 import { createListeners } from './listeners'
 
 const bySession = new Map<string, BrowserAccessRequest>()
@@ -45,8 +45,8 @@ export function useBrowserAccess(sessionId: string): BrowserAccessRequest | unde
 }
 
 /** Allows or refuses. The card goes when the main process says it was taken. */
-export async function answerBrowserAccess(request: BrowserAccessRequest, allow: boolean): Promise<boolean> {
-  const ok = await window.oyakata.answerBrowserAccess(request.id, allow)
+export async function answerBrowserAccess(request: BrowserAccessRequest, answer: BrowserAccessAnswer): Promise<boolean> {
+  const ok = await window.oyakata.answerBrowserAccess(request.id, answer)
   if (ok && bySession.get(request.sessionId)?.id === request.id) {
     bySession.delete(request.sessionId)
     listeners.tell()

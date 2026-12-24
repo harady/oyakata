@@ -1,5 +1,5 @@
-// The browser tab an agent works on (see core/browserCommand.ts). A session's agent gets one tab, which the
-// person allowed once with a card; it can open a page, read it as text, press and fill things by number
+// The browser tab an agent works on (see core/browserCommand.ts). A session's agent gets one tab, and each
+// site in it is allowed by the person with a card (with full access: the tab, once); it can open a page, read it as text, press and fill things by number
 // and take a picture, and nothing else of the app's browser: no other tab, no window. The tab is one of
 // the app's browser, so it has the same sign-ins as the person's own tabs (and the same refusals: no
 // camera, no location). The page is not trusted: its text is handed over as the page's, and a page can
@@ -9,9 +9,9 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { webContents, type WebContents } from 'electron'
-import { BROWSER_ACCESS_WAIT_MS, BROWSER_SNAPSHOT_MAX, type BrowserAccessRequest, type BrowserCommand, type CliReply } from '@oyakata/core'
-import { isBrowserSession } from './browser'
+import { session, webContents, type WebContents } from 'electron'
+import { BROWSER_ACCESS_WAIT_MS, BROWSER_SNAPSHOT_MAX, browserSite, type BrowserAccessAnswer, type BrowserAccessRequest, type BrowserCommand, type BrowserSite, type CliReply } from '@oyakata/core'
+import { BROWSER_PARTITION, isBrowserSession } from './browser'
 import { agentLeaves } from './pageLeaving'
 import { removeFolderSync } from './removeFolder'
 
@@ -20,19 +20,37 @@ interface Setup {
   folder: () => string
   /** Opens a tab of the app's browser in the window that shows the session; the id of its page, or null. */
   openTab: (sessionId: string, url: string) => Promise<number | null>
+  /** Whether the session's agent runs now with full access, where nothing is asked for each site. */
+  fullAccess: (sessionId: string) => boolean
   /** The card to show or to take down. */
   card: { request: (r: BrowserAccessRequest) => void; cleared: (id: string, sessionId: string) => void }
 }
 
 interface Pending {
   request: BrowserAccessRequest
-  finish: (allowed: boolean) => void
+  /** `gone`: nobody waits for the answer any more. */
+  finish: (answer: BrowserAccessAnswer | 'gone') => void
+  /** The question of Claude Code the card stands in for (see askForUse). */
+  asker?: object
   timer: ReturnType<typeof setTimeout>
 }
 
 let setup: Setup | null = null
 const pending = new Map<string, Pending>()
-const allowed = new Set<string>()
+/** What the person allowed each session: its sites (by `BrowserSite.key`), and with full access, any. */
+interface Grant {
+  sites: Set<string>
+  any: boolean
+  /** Allowed for one page: until the tab loads another one, or this one again. `loads` is null while that page is still to be opened. */
+  once?: { key: string; loads: number | null; address: string }
+  /** The site last let through, for the card of the one after it. */
+  last?: BrowserSite
+  /** The question last refused, and when: a call that was already waiting then is refused with it. */
+  refused?: { key: string; at: number }
+}
+const grants = new Map<string, Grant>()
+/** How many pages each tab has loaded. */
+const loads = new WeakMap<WebContents, number>()
 const tabs = new Map<string, number>()
 const marks = new Map<string, { key?: string; timer?: ReturnType<typeof setTimeout> }>()
 /** Sessions whose tab the person has used since the agent last opened it. */
@@ -53,41 +71,76 @@ export function pendingBrowserAccess(): BrowserAccessRequest[] {
 }
 
 /** The person's answer to the card. Returns whether it was taken. */
-export function answerBrowserAccess(id: unknown, allow: unknown): boolean {
+export function answerBrowserAccess(id: unknown, answer: unknown): boolean {
   const p = typeof id === 'string' ? pending.get(id) : undefined
-  if (!p || typeof allow !== 'boolean') return false
-  p.finish(allow)
+  if (!p || (answer !== 'chat' && answer !== 'once' && answer !== 'decline')) return false
+  // The card offers no "once" for these.
+  if (answer === 'once' && !p.request.site) return false
+  p.finish(answer)
   return true
 }
 
-/** The question a session's card asks now: a call made together with the one that asked waits for the same answer. */
-const asking = new Map<string, Promise<boolean>>()
-
-function askPerson(sessionId: string): Promise<boolean> {
-  const now = asking.get(sessionId)
-  if (now) return now
-  const answer = ask(sessionId)
-  asking.set(sessionId, answer)
-  void answer.then(() => asking.delete(sessionId))
-  return answer
-}
-
-function ask(sessionId: string): Promise<boolean> {
+function ask(sessionId: string, about: Omit<BrowserAccessRequest, 'id' | 'sessionId' | 'expiresAt'>, asker?: object): Promise<BrowserAccessAnswer | 'gone'> {
   const id = randomBytes(8).toString('hex')
-  const request: BrowserAccessRequest = { id, sessionId, expiresAt: Date.now() + BROWSER_ACCESS_WAIT_MS }
+  const request: BrowserAccessRequest = { id, sessionId, ...about, expiresAt: Date.now() + BROWSER_ACCESS_WAIT_MS }
   return new Promise((resolve) => {
-    const finish = (yes: boolean) => {
+    const finish = (answer: BrowserAccessAnswer | 'gone') => {
       const p = pending.get(id)
       if (!p) return
       clearTimeout(p.timer)
       pending.delete(id)
-      if (yes) allowed.add(sessionId)
       setup?.card.cleared(id, sessionId)
-      resolve(yes)
+      resolve(answer)
     }
-    pending.set(id, { request, finish, timer: setTimeout(() => finish(false), BROWSER_ACCESS_WAIT_MS) })
+    pending.set(id, { request, finish, asker, timer: setTimeout(() => finish('decline'), BROWSER_ACCESS_WAIT_MS) })
     setup!.card.request(request)
   })
+}
+
+/** What a refusal of the tab with full access is kept under. */
+const ANY = 'any'
+
+/** Whether the agent may use the site now, as far as the person was asked. `page` is the tab, once it is there. */
+function mayUse(sessionId: string, site: BrowserSite, page: WebContents | null): boolean {
+  const grant = grants.get(sessionId)
+  if (!grant) return false
+  if (setup!.fullAccess(sessionId)) return grant.any
+  if (grant.sites.has(site.key)) return true
+  return grant.once?.key === site.key && page !== null && grant.once.loads === (loads.get(page) ?? 0)
+}
+
+const REFUSED = 'The person did not allow it. Go on without it, or say what you needed it for.'
+
+/**
+ * Asks for the site, unless it is allowed. `asked` is when the call came, `anew` that it loads a page
+ * (what was allowed for one page does not hold for the next). Null: it may go on.
+ */
+async function allow(sessionId: string, site: BrowserSite, address: string, page: WebContents | null, asked: number, anew = false, asker?: object): Promise<CliReply | null> {
+  if (mayUse(sessionId, site, anew ? null : page)) return null
+  const grant = grants.get(sessionId) ?? { sites: new Set<string>(), any: false }
+  grants.set(sessionId, grant)
+  const any = setup!.fullAccess(sessionId)
+  // Allowed for the page this very call is to open (see askForUse).
+  if (anew && !any && !asker && grant.once?.loads === null && grant.once.key === site.key && grant.once.address === address) return null
+  const key = any ? ANY : site.key
+  // Calls made together are asked for once: a refusal holds for those that came before it.
+  if (grant.refused?.key === key && asked <= grant.refused.at) return fail(REFUSED)
+  const cookies = any || site.local ? [] : await (page?.session ?? session.fromPartition(BROWSER_PARTITION)).cookies.get({ url: address }).catch(() => [])
+  const answer = await ask(sessionId, any ? { anySite: true } : {
+    site: { name: site.name, local: site.local },
+    ...(page && !anew && grant.last && grant.last.key !== site.key ? { from: grant.last.name } : {}),
+    ...(cookies.length ? { cookies: true as const } : {}),
+  }, asker)
+  // The session ended while the card was open.
+  if (grants.get(sessionId) !== grant || answer === 'gone') return fail(ENDED)
+  if (answer === 'decline') {
+    grant.refused = { key, at: Date.now() }
+    return fail(REFUSED)
+  }
+  if (any) grant.any = true
+  else if (answer === 'chat') grant.sites.add(site.key)
+  else grant.once = { key: site.key, loads: anew || !page ? null : (loads.get(page) ?? 0), address }
+  return null
 }
 
 /** The page of a session's tab, if it is still one of the app's browser. */
@@ -124,6 +177,7 @@ async function mark(sessionId: string, page: WebContents): Promise<void> {
 function watch(sessionId: string, page: WebContents): void {
   if (watched.has(page)) return
   watched.add(page)
+  page.on('did-navigate', () => loads.set(page, (loads.get(page) ?? 0) + 1))
   page.on('before-input-event', (_event, input) => {
     if (input.type === 'keyDown') touched.add(sessionId)
   })
@@ -147,7 +201,24 @@ const OWN_FIELD_SCRIPT = `const ownField = (el) => {
     return marks.includes('one-time-code') ? 'code' : ''
   }`
 
-const SNAPSHOT_SCRIPT = `(() => {
+/**
+ * Where the page is, as the page itself has it: the app may still give the address it is going to. A
+ * blank page has the origin of the site that made it.
+ */
+const WHERE_SCRIPT = 'JSON.stringify({ href: location.href, origin: self.origin })'
+interface Where { href: string; origin: string }
+/** Put first in each script below: nothing is read or done on a page other than the one that was asked about. */
+const onlyAt = (w: Where) => `if (new URL(location.href).origin !== ${JSON.stringify(new URL(w.href).origin)} || self.origin !== ${JSON.stringify(w.origin)}) return JSON.stringify({ moved: true })`
+
+const siteAt = (w: Where): BrowserSite | null => browserSite(w.href) ?? (/^about:(blank|srcdoc)([?#]|$)/.test(w.href) ? browserSite(w.origin) : null)
+
+async function whereIs(page: WebContents): Promise<Where | null> {
+  const got = jsonOf(await runOn(page, WHERE_SCRIPT))
+  return got && typeof got.href === 'string' && typeof got.origin === 'string' && URL.canParse(got.href) ? { href: got.href, origin: got.origin } : null
+}
+
+const snapshotScript = (at: Where) => `(() => {
+  ${onlyAt(at)}
   ${OWN_FIELD_SCRIPT}
   const sel = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=""],[contenteditable=true]'
   const shown = (el) => { const r = el.getBoundingClientRect(); if (r.width < 1 || r.height < 1) return false; const c = getComputedStyle(el); return c.visibility !== 'hidden' && c.display !== 'none' }
@@ -166,7 +237,8 @@ const SNAPSHOT_SCRIPT = `(() => {
   return JSON.stringify({ url: location.href, title: document.title, text: String(document.body ? document.body.innerText : '').replace(/[ \\t]+/g, ' ').replace(/\\n{3,}/g, '\\n\\n').trim().slice(0, ${BROWSER_SNAPSHOT_MAX}), items: lines })
 })()`
 
-const clickScript = (n: number) => `(() => {
+const clickScript = (at: Where, n: number) => `(() => {
+  ${onlyAt(at)}
   const el = (window.__oyakataRefs || [])[${n - 1}]
   if (!el || !el.isConnected) return JSON.stringify({ ok: false, message: 'That number is not on the page now: take a new browser_snapshot.' })
   el.scrollIntoView({ block: 'center' })
@@ -174,7 +246,8 @@ const clickScript = (n: number) => `(() => {
   return JSON.stringify({ ok: true, message: 'Pressed item ' + ${n} + '.' })
 })()`
 
-const typeScript = (n: number, text: string) => `(() => {
+const typeScript = (at: Where, n: number, text: string) => `(() => {
+  ${onlyAt(at)}
   ${OWN_FIELD_SCRIPT}
   const el = (window.__oyakataRefs || [])[${n - 1}]
   if (!el || !el.isConnected) return JSON.stringify({ ok: false, message: 'That number is not on the page now: take a new browser_snapshot.' })
@@ -244,74 +317,177 @@ function within(call: Promise<CliReply>): Promise<CliReply> {
   })
 }
 
+/** How many times each session has ended, so far as it used the tools. */
+const runs = new Map<string, number>()
+const ENDED = 'The session ended.'
+const NOT_YET = 'The person has not allowed a browser tab in this chat yet: start with browser_open.'
+const NO_TAB = 'This chat has no browser tab open (or it was closed): start with browser_open.'
+const NO_SITE = 'The tab shows no web page the tools can use (the page may not have loaded). Open an address with browser_open.'
+const IN_USE = 'The person is using this tab. Stop and ask them whether you may go on; call browser_open again only after they say so.'
+
 /** `oyakata browser <verb>`: run for the session's agent, on its one tab. */
 export async function browserCommand(sessionId: string, command: BrowserCommand): Promise<CliReply> {
   if (!setup) return fail('oyakata: the browser tools are not available')
-  if (!allowed.has(sessionId)) {
-    if (command.verb !== 'open') return fail('The person has not allowed a browser tab in this chat yet: start with browser_open.')
-    if (!(await askPerson(sessionId))) return fail('The person did not allow a browser tab in this chat. Go on without it, or say what you needed it for.')
-  }
+  if (!grants.has(sessionId) && command.verb !== 'open') return fail(NOT_YET)
   // An agent may make several calls at once: two would each open a tab, and mark and unmark it over each other.
+  const asked = Date.now()
+  const run0 = runs.get(sessionId) ?? 0
   const before = lines.get(sessionId) ?? Promise.resolve()
-  const run = before.then(() => within(work(sessionId, command)))
+  // One that waited while its session ended does not start a new one's.
+  const run = before.then(() => ((runs.get(sessionId) ?? 0) !== run0 ? fail(ENDED) : work(sessionId, command, asked)))
+  hold(sessionId, run)
+  return run
+}
+
+/**
+ * Claude Code asks for leave to use a browser tool, before the tool is called: the site's card is asked
+ * then, so there is one question and not two. Null: the site the call is for was looked at just now and
+ * is allowed. The call looks again for itself: this answer opens nothing by itself.
+ */
+export function askForUse(sessionId: string, command: BrowserCommand): { answer: Promise<string | null>; drop: () => void } {
+  const asker = {}
+  let dropped = false
+  const asked = Date.now()
+  const run0 = runs.get(sessionId) ?? 0
+  const before = lines.get(sessionId) ?? Promise.resolve()
+  const run = before.then(async (): Promise<string | null> => {
+    if (!setup || dropped || (runs.get(sessionId) ?? 0) !== run0) return ENDED
+    if (command.verb === 'open') {
+      const site = browserSite(command.url)
+      return site ? ((await allow(sessionId, site, command.url, pageOf(sessionId), asked, true, asker))?.message ?? null) : NO_SITE
+    }
+    const at = await ready(sessionId, asked, asker)
+    return 'reply' in at ? at.reply.message : null
+  })
+  hold(sessionId, run)
+  return {
+    answer: run,
+    drop: () => {
+      dropped = true
+      for (const p of [...pending.values()]) if (p.asker === asker) p.finish('gone')
+    },
+  }
+}
+
+function hold(sessionId: string, run: Promise<unknown>): void {
   const after = run.catch(() => {})
   lines.set(sessionId, after)
   void after.then(() => {
     if (lines.get(sessionId) === after) lines.delete(sessionId)
   })
-  return run
 }
 
-async function work(sessionId: string, command: BrowserCommand): Promise<CliReply> {
-  if (!setup) return fail('oyakata: the browser tools are not available')
-  // The session ended while this call waited its turn.
-  if (!allowed.has(sessionId)) return fail('The person has not allowed a browser tab in this chat yet: start with browser_open.')
-  let page = pageOf(sessionId)
+/** Only the page is held to a time (see `within`): the person may take as long as the card stays. */
+async function work(sessionId: string, command: BrowserCommand, asked: number): Promise<CliReply> {
   if (command.verb === 'open') {
-    if (page) {
-      const leaving = agentLeaves(page)
-      const waiting = settled(page, true)
-      const stayed = await Promise.race([leaving.held, page.loadURL(command.url).catch(() => {}).then(() => waiting)])
-      leaving.done()
-      if (stayed) return fail(HELD)
-    } else {
-      const id = await setup.openTab(sessionId, command.url)
-      if (id === null) return fail('The tab could not be opened: no window of the app shows this session.')
-      tabs.set(sessionId, id)
-      page = pageOf(sessionId)
-      if (!page) return fail('The tab could not be opened.')
-      await settled(page, true)
-    }
-    watch(sessionId, page)
-    touched.delete(sessionId)
-    await mark(sessionId, page)
-    return { ok: true, message: `Opened ${page.getURL()}. Use browser_snapshot to read it.` }
+    const site = browserSite(command.url)
+    if (!site) return fail(NO_SITE)
+    const no = await allow(sessionId, site, command.url, pageOf(sessionId), asked, true)
+    return no ?? within(open(sessionId, command.url, site))
   }
-  if (!page) return fail('This chat has no browser tab open (or it was closed): start with browser_open.')
-  if (touched.has(sessionId)) return fail('The person is using this tab. Stop and ask them whether you may go on; call browser_open again only after they say so.')
+  // A page may go to another site between the look and the act: it is looked at again.
+  for (let tries = 0; tries < 3; tries++) {
+    const at = await ready(sessionId, asked)
+    if ('reply' in at) return at.reply
+    const done = await within(act(sessionId, at.page, command, at.where).then((reply) => reply ?? MOVED))
+    if (done !== MOVED) return done
+  }
+  return fail(RESTLESS)
+}
+
+const RESTLESS = 'The page keeps going to other addresses. Open the one you need with browser_open.'
+
+/** The session's tab where it is now, on a site that is allowed (asked for here, if need be); or what the agent is told instead. */
+async function ready(sessionId: string, asked: number, asker?: object): Promise<{ page: WebContents; where: Where } | { reply: CliReply }> {
+  if (!grants.has(sessionId)) return { reply: fail(NOT_YET) }
+  // The page may go on while the card is open: what was allowed is not taken for where it is by then.
+  for (let tries = 0; tries < 3; tries++) {
+    const page = pageOf(sessionId)
+    if (!page) return { reply: fail(NO_TAB) }
+    if (touched.has(sessionId)) return { reply: fail(IN_USE) }
+    let at: Where | null = null
+    const seen = await within(whereIs(page).then((w) => ((at = w), { ok: true, message: '' })))
+    if (!seen.ok) return { reply: seen }
+    const where = at as Where | null
+    const site = where && siteAt(where)
+    if (!where || !site) return { reply: fail(NO_SITE) }
+    if (mayUse(sessionId, site, page)) {
+      grants.get(sessionId)!.last = site
+      return { page, where }
+    }
+    const no = await allow(sessionId, site, where.href, page, asked, false, asker)
+    if (no) return { reply: no }
+  }
+  return { reply: fail(RESTLESS) }
+}
+
+/** Stands for "the page is another one now": looked at again, never given to the agent. */
+const MOVED: CliReply = { ok: false, message: 'The page went to another address.' }
+
+async function open(sessionId: string, url: string, site: BrowserSite): Promise<CliReply> {
+  let page = pageOf(sessionId)
+  if (page) {
+    const leaving = agentLeaves(page)
+    const waiting = settled(page, true)
+    const stayed = await Promise.race([leaving.held, page.loadURL(url).catch(() => {}).then(() => waiting)])
+    leaving.done()
+    if (stayed) return fail(HELD)
+  } else {
+    const id = await setup!.openTab(sessionId, url)
+    if (id === null) return fail('The tab could not be opened: no window of the app shows this session.')
+    tabs.set(sessionId, id)
+    page = pageOf(sessionId)
+    if (!page) return fail('The tab could not be opened.')
+    await settled(page, true)
+  }
+  watch(sessionId, page)
+  touched.delete(sessionId)
+  const grant = grants.get(sessionId)
+  if (!grant) return fail(ENDED)
+  // "Once" was for this load, with the steps it took to come to rest.
+  if (grant.once?.loads === null) grant.once.loads = loads.get(page) ?? 0
+  grant.last = site
+  // A page that never stops loading may not say where it is: it is asked again when it is used.
+  const where = await Promise.race([whereIs(page), new Promise<null>((r) => setTimeout(r, 3000, null))])
+  const now = where && siteAt(where)
+  if (!now) return { ok: true, message: `Opened ${url}. Use browser_snapshot to read it.` }
+  // Of a page the person was not asked about, only the site is told.
+  if (!mayUse(sessionId, now, page)) return { ok: true, message: `Opened ${url}, which led to another site: ${now.name}. The person is asked about that one when you use the page.` }
+  await mark(sessionId, page)
+  return { ok: true, message: `Opened ${where.href}. Use browser_snapshot to read it.` }
+}
+
+/** Reads the page or acts on it, if it is still at `at`; null when it is not. */
+async function act(sessionId: string, page: WebContents, command: Exclude<BrowserCommand, { verb: 'open' }>, at: Where): Promise<CliReply | null> {
   await mark(sessionId, page)
   if (command.verb === 'snapshot') {
-    const got = jsonOf(await runOn(page, SNAPSHOT_SCRIPT))
+    const got = jsonOf(await runOn(page, snapshotScript(at)))
     if (!got) return fail('The page could not be read.')
+    if (got.moved) return null
     const items = Array.isArray(got.items) ? got.items.join('\n') : ''
     return { ok: true, message: `${UNTRUSTED}\n\nURL: ${String(got.url)}\nTitle: ${String(got.title)}\n\nText:\n${String(got.text)}\n\nItems:\n${items || '(none)'}` }
   }
   if (command.verb === 'click' || command.verb === 'type') {
-    const script = command.verb === 'click' ? clickScript(command.ref) : typeScript(command.ref, command.text)
+    const script = command.verb === 'click' ? clickScript(at, command.ref) : typeScript(at, command.ref, command.text)
     const leaving = agentLeaves(page)
     try {
       const got = jsonOf(await runOn(page, script))
       if (!got) return fail('That did not work on the page.')
+      if (got.moved) return null
       if (got.ok === true && await Promise.race([leaving.held, settled(page)])) return fail(HELD)
       return { ok: got.ok === true, message: String(got.message) }
     } finally {
       leaving.done()
     }
   }
-  // screenshot
+  // screenshot: of the page as it is drawn, so not of one before it that still shows; and none if the page went on meanwhile.
+  const loaded = loads.get(page)
+  await Promise.race([runOn(page, DRAWN_SCRIPT), new Promise((r) => setTimeout(r, 1000))])
   const image = await page.capturePage().catch(() => null)
+  const after = await whereIs(page)
+  if (loads.get(page) !== loaded || !after || after.origin !== at.origin || new URL(after.href).origin !== new URL(at.href).origin) return null
   if (!image || image.isEmpty()) return fail('The page could not be pictured (is the tab shown?).')
-  const dir = join(setup.folder(), safe(sessionId))
+  const dir = join(setup!.folder(), safe(sessionId))
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const old = readdirSync(dir).sort()
   for (const name of old.slice(0, Math.max(0, old.length - 9))) rmSync(join(dir, name), { force: true })
@@ -320,10 +496,13 @@ async function work(sessionId: string, command: BrowserCommand): Promise<CliRepl
   return { ok: true, message: `Saved a picture of the page: ${path}` }
 }
 
-/** A session ended: its card goes, its allowance, and its pictures. The tab stays; it is the person's to close. */
+/** Two frames: by the second, the first is on the screen. A tab that is not shown draws none. */
+const DRAWN_SCRIPT = 'new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))'
+
+/** A session ended: its card goes, what it was allowed, and its pictures. The tab stays; it is the person's to close. */
 export function releaseBrowser(sessionId: string): void {
-  for (const p of [...pending.values()]) if (p.request.sessionId === sessionId) p.finish(false)
-  allowed.delete(sessionId)
+  for (const p of [...pending.values()]) if (p.request.sessionId === sessionId) p.finish('decline')
+  if (grants.delete(sessionId) || lines.has(sessionId)) runs.set(sessionId, (runs.get(sessionId) ?? 0) + 1)
   tabs.delete(sessionId)
   // Should it be started again, its calls do not wait behind one of before.
   lines.delete(sessionId)
@@ -337,7 +516,7 @@ export function releaseBrowser(sessionId: string): void {
 /** At start-up: the pictures of sessions that ended while the app was not there to see it go. */
 export function sweepBrowserPictures(isRunning: (sessionId: string) => boolean): void {
   if (!setup || !existsSync(setup.folder())) return
-  const keep = new Set([...allowed].map(safe))
+  const keep = new Set([...grants.keys()].map(safe))
   for (const name of readdirSync(setup.folder())) {
     if (keep.has(name) || isRunning(name)) continue
     try {

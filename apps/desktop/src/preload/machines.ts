@@ -16,6 +16,7 @@ export const machinesApi: MachinesApi = {
   machineAgent: (machine, vendor, force) => ipcRenderer.invoke('machines:agent', machine, vendor, force),
   machineSystem: (machine) => ipcRenderer.invoke('machines:system', machine),
   machinePort: (sessionId, address) => ipcRenderer.invoke('machines:port', sessionId, address),
+  signInReturn: (sessionId, address) => ipcRenderer.invoke('machines:sign-in-return', sessionId, address),
   onMachineReplaced: (listener) => {
     const handler = (_e: IpcRendererEvent, machine: string) => listener(machine)
     ipcRenderer.on('machines:replaced', handler)

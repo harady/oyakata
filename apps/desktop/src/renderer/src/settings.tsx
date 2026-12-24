@@ -120,6 +120,7 @@ import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from '.
 import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
 import { dateLocale, t, tAt } from './i18n'
+import { CodexMcpServers } from './codexMcpServers'
 import { McpServers } from './mcpServers'
 import { InstructionFiles } from './instructionFilesList'
 import { SettingRow, SwitchRow } from './settingRow'
@@ -1307,8 +1308,10 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
         {tools === null && <p className="hint" role="status">{t('Project tools could not be read.')}</p>}
         {tools && <>
           <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
-          <h4>{t('MCP servers')}</h4>
+          <h4>{t('MCP servers: {agent}', { agent: 'Claude Code' })}</h4>
           <McpServers folder={folder} declared={tools.servers} />
+          <h4>{t('MCP servers: {agent}', { agent: 'Codex' })}</h4>
+          <CodexMcpServers state={state} folder={folder} />
           <h4>{t('Skills')}</h4>
           {tools.skills.length ? <ul>{tools.skills.map(({ name, source }) => <li key={`${source}/${name}`}>{name} · <code>{source}</code></li>)}</ul>
             : <p className="hint">{t('No project skills found.')}</p>}

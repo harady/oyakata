@@ -46,6 +46,11 @@ export type CodexServerEvent =
   | { kind: 'text-delta'; threadId?: string; itemId: string; text: string }
   /** Any item began, in any conversation: one after a command shows the command left running (see codexTasks.ts). */
   | { kind: 'item-start'; threadId: string; itemId: string }
+  /** A reply began (`at`: when, by the clock of the machine Codex runs on), and was written to its end. One cut short has no end. */
+  | { kind: 'reply-start'; threadId: string; itemId: string; at: number }
+  | { kind: 'reply-end'; threadId: string; itemId: string }
+  /** Codex took a message of the person's: one given into a turn cuts the reply being written short. */
+  | { kind: 'message-taken'; threadId: string; turnId?: string }
   /**
    * A command Codex runs. `canRunOn`: one that may go on running once Codex stops waiting for it
    * (started through its unified exec, with a process to stop).
@@ -308,7 +313,16 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
     }
   } else if (type === 'agentMessage' && ended) {
     const text = str(item.text)
+    events.push({ kind: 'reply-end', threadId, itemId })
     if (text) events.push({ kind: 'agent-message', threadId, text: text.slice(-TASK_TEXT) })
+  } else if (type === 'plan' && ended) {
+    events.push({ kind: 'reply-end', threadId, itemId })
+  } else if (type === 'agentMessage' || type === 'plan') {
+    const at = num(item.startedAtMs)
+    if (at !== undefined) events.push({ kind: 'reply-start', threadId, itemId, at })
+  } else if (type === 'userMessage' && !ended) {
+    const turnId = str(p.turnId)
+    events.push({ kind: 'message-taken', threadId, ...(turnId ? { turnId } : {}) })
   } else if (type === 'sleep') {
     const durationMs = num(item.durationMs)
     events.push({ kind: 'resting', threadId, on: !ended, ...(durationMs !== undefined && durationMs >= 0 ? { durationMs } : {}) })

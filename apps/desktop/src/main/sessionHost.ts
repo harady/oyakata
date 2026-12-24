@@ -468,8 +468,9 @@ class HostConnection {
     this.found.delete(id)
     const terminal = new HostedTerminal(this, id, t.pid, t.status && t.source ? { status: t.status, source: t.source, ...(t.end ? { end: t.end } : {}), ...(t.resetsAt ? { resetsAt: t.resetsAt } : {}) } : null, source)
     this.running.set(`${id}\n${t.pid}`, terminal)
-    // Asked once its listeners are on (the reply comes back no sooner than the next turn).
-    queueMicrotask(() => this.send({ t: 'attach', id, pid: t.pid }))
+    // Before anything is written to it: the host keeps what it prints till this comes, and tells it then as
+    // output of before, the answer to what was written among it. The reply comes no sooner than the next turn.
+    this.send({ t: 'attach', id, pid: t.pid })
     return { terminal, agentEnded: t.agentEnded === true, cwd: t.cwd, source: t.source ?? source }
   }
 
@@ -1061,7 +1062,7 @@ async function findHost(): Promise<HostConnection | null> {
     // Another version's host speaks these messages too: the app goes on with it, or replaces it at once (see host()).
     replacedBecause = whyReplaced(answer.hello, { fingerprint: fingerprint(), installed })
     if (!replacedBecause && answer.hello.fingerprint !== fingerprint())
-      console.warn(`A session host of an earlier version runs on, with ${answer.hello.terminals?.length ?? 0} terminals (its code ${foundFingerprint}, this version's ${fingerprint()})`)
+      console.info(`A session host of an earlier version runs on, with ${answer.hello.terminals?.length ?? 0} terminals (its code ${foundFingerprint}, this version's ${fingerprint()})`)
     return connectionOn(answer.socket, answer.hello)
   }
   answer.socket.write(messageLine({ t: 'stop' }))

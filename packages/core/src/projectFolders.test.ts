@@ -5,6 +5,7 @@ import { continueInTerminal, createInitialState, forkClaudeChat, forkCodexChat, 
 import { aboutFolder, addSessionFolder, folderArgs, foldersToGive, howFolderIsAdded, isNewSessionFolder, otherProjectFolders, removeSessionFolder, viewableFolders, withoutFolders } from './projectFolders.ts'
 import { PROJECT_FOLDERS_MAX, cleanProjectFolders, setRepositoryPreference } from './repositoryPreferences.ts'
 import { parseSettings, trustFolder } from './settings.ts'
+import { cleanWorktree } from './worktrees.ts'
 
 test('a project keeps its other folders: full paths on this computer, each once, never its own', () => {
   assert.deepEqual(cleanProjectFolders(['C:\\work\\api', 'c:/work/api/', 'C:\\work\\web', '\\\\server\\share', 'docs', '', 3, '/srv/docs'], 'C:\\Work\\Web'), ['C:\\work\\api', '/srv/docs'])
@@ -31,6 +32,20 @@ test('a session is given the folders of its project, in a worktree of it too', (
   // One it runs in already is not given a second time.
   const inside = setRepositoryPreference(createInitialState(), '/work', { folders: ['/work/api', '/docs'] }, 'linux').settings
   assert.deepEqual(otherProjectFolders(inside, { cwd: '/work' }), ['/docs'])
+})
+
+test('opened through links, a session in a worktree has the folders of its project, each in the worktree made there', () => {
+  const { settings } = setRepositoryPreference(createInitialState(), '/link/web', { folders: ['/link/api/src', '/docs'] }, 'linux')
+  const path = '/work/.worktrees/calm-otter/web'
+  const api = { root: '/work/api', path: '/work/.worktrees/calm-otter/api', branch: 'worktree-calm-otter' }
+  const worktree = { root: '/work/web', path, branch: api.branch, openedAt: '/link/web', others: [{ ...api, links: [{ folder: '/link/api/src', place: '/work/api/src' }] }] }
+  assert.deepEqual(otherProjectFolders(settings, { cwd: path, worktree }), ['/work/.worktrees/calm-otter/api/src', '/docs'])
+  // Without them it would be given none, and then the folder itself.
+  assert.deepEqual(otherProjectFolders(settings, { cwd: path, worktree: { ...worktree, openedAt: undefined } }), [])
+  assert.deepEqual(otherProjectFolders(settings, { cwd: path, worktree: { ...worktree, others: [api] } }), ['/link/api/src', '/docs'])
+  // Kept with the session, but for a place that is not in its repository.
+  assert.deepEqual(cleanWorktree(JSON.parse(JSON.stringify(worktree))), worktree)
+  assert.equal(cleanWorktree({ ...worktree, links: [{ folder: '/link/x', place: '/elsewhere' }, 3, null] })!.links, undefined)
 })
 
 test('a folder that is not there, or that nobody trusted, is left out and said', () => {

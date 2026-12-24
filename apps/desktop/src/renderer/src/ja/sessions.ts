@@ -397,6 +397,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'That is not an SSH address. For a port or a key, give it a name in ~/.ssh/config.': 'SSH の接続先ではありません。ポートや鍵を指定するときは、~/.ssh/config に名前を付けて登録してください。',
   'Try it in a terminal': 'ターミナルで接続を試す',
   'Port {port} of {machine}': '{machine} のポート {port}',
+  'The page was not opened. Signing in returns to port {port} of {machine}, and that port is in use on this computer. Quit the app that uses it, then open the page again.': 'ページを開きませんでした。サインインの戻り先は {machine} のポート {port} ですが、このコンピューターで同じ番号のポートが使用中です。使っているアプリを終了してから、もう一度開いてください。',
   'Port {port} of {machine} could not be opened here: {error}': '{machine} のポート {port} を、このコンピューターで開けませんでした：{error}',
   'No server answers at it there': '接続先で、このポートに応答するサーバーがありません',
   'The SSH server of {machine} does not let port {port} through (AllowTcpForwarding).': '{machine} の SSH サーバーが、ポート {port} の転送を許可していません（AllowTcpForwarding）。',

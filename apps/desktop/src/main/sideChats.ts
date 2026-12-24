@@ -83,7 +83,12 @@ export function askedAnew(question: string, before: readonly SideExchange[]): st
   let room = MAX_BEFORE
   for (const { question, answer } of [...before].reverse()) {
     const one = `Question: ${question}\nAnswer: ${answer}`
-    if ((room -= one.length) < 0) break
+    if (one.length > room) {
+      // The latest alone is too long: how it begins, rather than nothing. Not half of a letter at the cut.
+      if (!told.length) told.push(`${one.slice(0, room).replace(/[\uD800-\uDBFF]$/, '')}\n[The rest of this answer is left out.]`)
+      break
+    }
+    room -= one.length
     told.unshift(one)
   }
   return told.length ? `Said in this side chat before:\n\n${told.join('\n\n')}\n\nThe side question now:\n\n${question}` : question
