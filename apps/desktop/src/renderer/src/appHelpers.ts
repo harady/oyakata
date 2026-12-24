@@ -5,6 +5,8 @@ import {
   fileTabPath,
   hasChatView,
   isFileTab,
+  isWebTab,
+  webTabPage,
   isHistoryVendor,
   paneHolding,
   panesOf,
@@ -23,6 +25,7 @@ import {
   isHere,
   leavesFarConversation,
 } from '@oyakata/core'
+import { guestIdOf, leavingQuestion } from './browser'
 import { forgetFileEdits, hasFileEdits, needsFileChoice, pendingFileSaves } from './editorDocument'
 import { t } from './i18n'
 import { placesNow } from './sameProjects'
@@ -159,8 +162,31 @@ export function openPullRequests(sessions: readonly Session[], pulls: Record<str
   }
   return [...found.values()]
 }
+/**
+ * Asks once about what is not saved in the tabs the user is closing, a whole pane or workbench
+ * among them: in the pages of the browser first, then in the files open for editing.
+ */
+export function closeTabsAsking(
+  currentState: () => AppState | null,
+  workbenchId: string,
+  close: () => void,
+  remainingLayout?: (layout: LayoutNode) => LayoutNode,
+): void {
+  const goOn = () => closeFileTabs(currentState, workbenchId, close, remainingLayout)
+  const layout = currentState()?.workbenches.find((w) => w.id === workbenchId)?.layout
+  if (!layout) return
+  const remaining = remainingLayout?.(layout)
+  // Only pages loaded in this window can hold anything.
+  const guests = panesOf(layout).flatMap(tabsOf).filter((id) => isWebTab(id) && !(remaining && paneHolding(remaining, id)))
+    .flatMap((id) => guestIdOf(webTabPage(id)) ?? [])
+  if (!guests.length) return goOn()
+  void window.oyakata.browserPagesWithDrafts(guests).catch(() => []).then((held) => {
+    if (!held.length || confirm(leavingQuestion(held))) goOn()
+  })
+}
+
 /** Ask once about drafts whose last tab the user is closing, including a whole pane or workbench. */
-export function closeFileTabs(
+function closeFileTabs(
   currentState: () => AppState | null,
   workbenchId: string,
   close: () => void,

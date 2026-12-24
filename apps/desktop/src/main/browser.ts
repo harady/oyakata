@@ -16,6 +16,7 @@ import { computerPartition, computerPartitionOrigin, computerRequestAllowed } fr
 import { openUrl } from './outsideApp'
 import { observeBrowserDownloads, registerBrowserDownloadPage } from './browserDownloads'
 import { watchBrowserPage } from './browserMemory'
+import { watchPageLeaving } from './pageLeaving'
 
 /** The session the pages of the app's browser share unless a profile is chosen (kept on disk: signing in to a site lasts). */
 export { BROWSER_PARTITION }
@@ -137,6 +138,9 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
     if (computer) return guardComputerPage(guest, computer, page, () => choices)
     registerBrowserDownloadPage(guest, page)
     watchBrowserPage(guest)
+    watchPageLeaving(guest, (byPerson) => {
+      if (!page.isDestroyed()) page.send('browser:leaving', guest.id, byPerson)
+    })
     // Only the main process hears this; the page's tab shows it.
     const guestId = guest.id
     const tellAudible = (audible: boolean) => {
