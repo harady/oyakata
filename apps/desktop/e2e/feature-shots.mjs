@@ -358,7 +358,7 @@ const SCENES = {
           OYAKATA_E2E_PULL_REQUESTS: put('pulls.json', [pull]),
           OYAKATA_E2E_PULL_REQUEST_CHECKS: put('checks.json', { 42: [{ name: 'build', bucket: 'pass' }, { name: 'unit tests', bucket: 'pass' }, { name: 'screen checks', bucket: 'pending' }] }),
           OYAKATA_E2E_PULL_REQUEST_VIEW: put('view.json', { 42: { description: w.prBody, comments: [], reviews: [] } }),
-          OYAKATA_E2E_REVIEW_COMMENTS: put('comments.json', { login: 'sample-shop', comments: [{ id: 81, path: 'src/pages/orders.tsx', line: 4, body: w.prComment, created_at: ago(12), diff_hunk: '@@ -1,3 +1,6 @@\n+    <OrderList orders={orders} />\n+    {next && <button onClick={showMore}>Show more</button>}', user: { login: 'aiko' } }] }),
+          OYAKATA_E2E_REVIEW_COMMENTS: put('comments.json', { login: 'sample-shop', comments: [{ id: 81, path: 'src/pages/orders.tsx', line: 4, body: w.prComment, created_at: ago(12), diff_hunk: '@@ -1,3 +1,6 @@\n+    <OrderList orders={orders} />\n+    {next && <button onClick={showMore}>Show more</button>}', user: { login: 'aiko' }, pull_request_url: 'https://api.github.com/repos/example/shop-web/pulls/42' }] }),
         }
       },
       sessions: (projects) => [
@@ -402,6 +402,9 @@ const SCENES = {
         throw new Error(`${err.message}; the phone shows: ${await phone.locator('body').innerText()}`)
       })
       await phone.getByRole('button', { name: t('Not now') }).click()
+      // As on a phone: no scroll bar at the side, and nothing pointed at.
+      await phone.addStyleTag({ content: '::-webkit-scrollbar { display: none; }' })
+      await phone.mouse.move(190, 2)
       await until('the phone at its size', () => phone.evaluate(() => innerHeight >= 830), 10_000)
       await take(app, picture(lang, 'phone-your-turn'), { phone: true, settle: 1500 })
       await phone.locator('.phone-sessions .phone-session', { hasText: w.web }).first().click()
@@ -418,8 +421,11 @@ const SCENES = {
       })
       await words.click()
       const thread = list.locator('li', { hasText: w.prComment })
-      await thread.getByRole('button', { name: t('Reply…') }).click()
+      await thread.getByRole('button', { name: t('Reply…') }).click({ timeout: 10_000 }).catch(async (err) => {
+        throw new Error(`${err.message}; the phone shows: ${await list.innerText()}`)
+      })
       await thread.getByRole('textbox').fill(w.prReply)
+      await phone.mouse.move(190, 2)
       await take(app, picture(lang, 'phone-pr-reply'), { phone: true, settle: 1200 })
     } finally {
       await closeApp(scene.app)
@@ -448,6 +454,8 @@ const SCENES = {
     const place = `ssh://${FAR}/${folder}`
     const scene = await open(lang, {
       stories,
+      // Room for the name of the machine.
+      sidebar: 320,
       settings: { trustedFolders: [place] },
       prepare: ({ projects }) => void repository(join(projects, 'shop-web'), { 'README.md': '# shop-web\n' }),
       sessions: (projects) => [
