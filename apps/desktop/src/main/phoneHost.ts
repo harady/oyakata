@@ -26,6 +26,7 @@ import { isLocalPath } from './pathChecks'
 import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './relay'
 import { phoneActivity, phoneChanges, phoneComment } from './phoneChanges'
 import { phoneCommit } from './phoneCommit'
+import { changesElsewhere, fileElsewhere, folderElsewhere, isElsewhere } from './phoneElsewhere'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { writeFoundTerminal, type RecentOutput } from './sessionHost'
 import { chatsShownChanged, phoneChats } from './viewers'
@@ -265,8 +266,9 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         }
         return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
       },
-      changes: (sessionId, file) => {
+      changes: (sessionId, file, phone) => {
         const session = sessionById(sessionId)
+        if (isElsewhere(session)) return changesElsewhere(() => sessionById(sessionId), phone, file)
         return phoneChanges(session?.cwd, file, session?.worktree)
       },
       prActivity: (sessionId) => {
@@ -279,14 +281,17 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       },
       commit: async (sessionId, message, stamp) => {
         const session = sessionById(sessionId)
+        if (isElsewhere(session)) return { ok: false, why: 'git', error: 'What a session on another machine changed is committed on the computer.' }
         return session && !session.archived && !session.draft ? phoneCommit(session.cwd, stamp, message) : { ok: false, why: 'none' }
       },
-      readFolder: async (sessionId, path) => {
+      readFolder: async (sessionId, path, phone) => {
         const session = sessionById(sessionId)
+        if (isElsewhere(session)) return folderElsewhere(() => sessionById(sessionId), phone, path)
         return session && !session.archived ? phoneFolder(session.cwd, path) : null
       },
-      readFile: async (sessionId, path) => {
+      readFile: async (sessionId, path, phone) => {
         const session = sessionById(sessionId)
+        if (isElsewhere(session)) return fileElsewhere(() => sessionById(sessionId), phone, path)
         return session && !session.archived ? phoneFile(session.cwd, path) : { kind: 'none', why: 'missing' }
       },
       answerItem: async (n, answer, askedAt) => {

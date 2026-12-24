@@ -1072,8 +1072,8 @@ function ChatScreen(props: { off: boolean; session: MobileSession; lost: React.R
         {props.lost}
       </header>
       {agent.missing && <MissingAgentNote vendor={s.vendor} onCheck={() => void agent.check()} />}
-      {/* Said, as no line at all reads as nothing changed. */}
-      {s.machine ? (
+      {/* An app that cannot read them there says so, as no line at all reads as nothing changed. */}
+      {s.machine && !phoneHas('read-elsewhere') ? (
         <p className="phone-elsewhere">{t('This session runs on {machine}. Its changes, files and pull request are not shown here. See them on the computer.', { machine: s.machine })}</p>
       ) : (
         <>
