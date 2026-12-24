@@ -1,7 +1,7 @@
 // End-to-end check that a message from the phone goes to its session once, whatever becomes of the
 // computer's answer (see main/phoneMessagesOnce.ts): the answer lost, with the computer reached
-// again at once, or a while later when the message is back in the box; a message that never came,
-// sent again; and an older app on the computer, which knows no message by an ID.
+// again at once, or a while later; a message that never came, sent again; and an older app on the
+// computer, which knows no message by an ID. What waits while it is away: mobile-messages-wait.e2e.mjs.
 //
 //   pnpm build && node e2e/mobile-message-once.e2e.mjs
 //
@@ -115,7 +115,7 @@ const proxy = createServer((req, res) => {
         rest += data
         for (let at; (at = rest.indexOf('\n')) >= 0; rest = rest.slice(at + 1)) {
           const line = JSON.parse(rest.slice(0, at))
-          if (older && line.kind === 'snapshot') line.snapshot.can = line.snapshot.can.filter((c) => c !== 'message-once')
+          if (older && line.kind === 'snapshot') line.snapshot.can = line.snapshot.can.filter((c) => c !== 'message-once' && c !== 'message-waits')
           res.write(`${JSON.stringify(line)}\n`)
         }
       })
@@ -142,6 +142,7 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
+  const startedAt = Date.now()
   await page.waitForSelector('.sidebar')
   await page.locator('.sidebar .session', { hasText: 'Build' }).click()
   await until(async () => (await fetch(base)).status === 200)
@@ -156,7 +157,8 @@ try {
   const errors = []
   phone.on('pageerror', (e) => errors.push(e.message))
   await phone.locator('.phone-session', { hasText: 'Build' }).click()
-  const box = phone.locator('.phone-chat textarea')
+  const box = phone.locator('.phone-chat .composer-box textarea')
+  const card = phone.locator('.waiting-message')
   const notSent = phone.locator('.composer-note', { hasText: 'could not be sent' })
   const connected = () => phone.locator('.phone-lost').count().then((n) => n === 0)
   const reachAgain = async () => {
@@ -193,28 +195,22 @@ try {
   back = false
   lose = 'answer'
   await say('Third words')
-  check('the computer out of reach, the message is given back, as one that did not go', await until(async () => (await box.inputValue()) === 'Third words') && await until(async () => (await notSent.count()) === 1))
+  check('the computer out of reach, it waits in a card, to be asked about', await until(async () => (await card.innerText()).includes('Checks whether it was sent')) && (await box.inputValue()) === '')
   check('though it had gone', typed('Third words') === 1)
   await reachAgain()
-  check('reached again, it is taken out of the box, and nothing says it was not sent', await until(async () => (await box.inputValue()) === '' && (await notSent.count()) === 0), await box.inputValue())
+  check('reached again, the card goes, and it is not sent again', await until(async () => (await card.count()) === 0) && (await notSent.count()) === 0)
+  await phone.waitForTimeout(1000)
+  check('it went once', typed('Third words') === 1, String(typed('Third words')))
 
-  lose = 'answer'
-  await say('Fourth words')
-  await until(async () => (await box.inputValue()) === 'Fourth words')
-  await box.fill('Fourth words, and more')
-  await reachAgain()
-  await phone.waitForTimeout(1500)
-  check('changed in the box since, it is left there', (await box.inputValue()) === 'Fourth words, and more')
-  await box.fill('')
-
+  // Of a message written about when the app started, it says that it cannot tell (see LATE_MS): past that.
+  await phone.waitForTimeout(Math.max(0, startedAt + 35_000 - Date.now()))
   lose = 'message'
   await say('Fifth words')
-  check('one that never came is given back', await until(async () => (await box.inputValue()) === 'Fifth words') && typed('Fifth words') === 0)
+  check('one that never came waits in a card too', await until(async () => (await card.count()) === 1) && typed('Fifth words') === 0)
   await reachAgain()
-  await phone.waitForTimeout(1500)
-  check('and stays in the box', (await box.inputValue()) === 'Fifth words')
-  await box.press('Enter')
-  check('sent again, it goes once', await until(async () => typed('Fifth words') === 1) && await until(async () => (await box.inputValue()) === ''))
+  check('and goes by itself, once', await until(async () => typed('Fifth words') === 1) && await until(async () => (await card.count()) === 0))
+  await phone.waitForTimeout(1000)
+  check('and not again', typed('Fifth words') === 1, String(typed('Fifth words')))
 
   older = true
   for (const stream of open) stream.destroy()

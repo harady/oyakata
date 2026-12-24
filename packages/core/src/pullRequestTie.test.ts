@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { cleanWorktree, parsePullRequestNumbers, parsePullRequests, setSessionPullRequest, type AppState } from './index.ts'
+import { cleanWorktree, githubWorkItemName, parsePullRequestNumbers, parsePullRequests, setSessionGithubLink, setSessionPullRequest, type AppState } from './index.ts'
 
 const item = (number: number, branch: string, state = 'OPEN', more: Record<string, unknown> = {}) => ({ headRefName: branch, number, state, isDraft: false, url: `https://github.com/o/r/pull/${number}`, updatedAt: '2026-11-30T00:00:00Z', title: `PR ${number}`, ...more })
 
@@ -43,4 +43,25 @@ test('tying and letting go change one session only, and one without a worktree s
   assert.equal(tied.sessions[1], state.sessions[1])
   assert.equal(setSessionPullRequest(tied, 's_c', 8).sessions[2], state.sessions[2])
   assert.equal('pullRequest' in setSessionPullRequest(tied, 's_a', null).sessions[0]!.worktree!, false)
+})
+
+test('an issue is linked to one session later, in place of the one it had, and taken away again', () => {
+  const issue = 'https://github.com/o/r/issues/12'
+  const state = {
+    version: 2,
+    sessions: [
+      { id: 's_a', vendor: 'claude', cwd: '/r/w', title: 'A', createdAt: 1, worktree: { root: '/r', path: '/r/w', branch: 'feature/a', pullRequest: 8 } },
+      { id: 's_c', vendor: 'claude', cwd: '/c', title: 'C', createdAt: 1 },
+    ],
+    workbenches: [],
+    activeWorkbenchId: '',
+  } as unknown as AppState
+  const linked = setSessionGithubLink(state, 's_a', `${issue}#issuecomment-3`)
+  assert.equal(linked.sessions[0]!.worktree?.githubLink, issue)
+  assert.equal(linked.sessions[0]!.worktree?.pullRequest, 8, 'its pull request stays')
+  assert.equal(setSessionGithubLink(linked, 's_a', 'https://github.com/o/other/issues/3').sessions[0]!.worktree?.githubLink, 'https://github.com/o/other/issues/3')
+  assert.equal(setSessionGithubLink(linked, 's_a', 'https://example.invalid/1'), linked)
+  assert.equal(setSessionGithubLink(state, 's_c', issue).sessions[1], state.sessions[1])
+  assert.deepEqual(setSessionGithubLink(linked, 's_a', null).sessions[0], state.sessions[0])
+  assert.equal(githubWorkItemName(issue), 'o/r#12')
 })

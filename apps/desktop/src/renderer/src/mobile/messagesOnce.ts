@@ -14,6 +14,12 @@ export interface OpenMessage {
   at: number
 }
 
+/** How sending one went; `open`: its ID, when it was sent and what became of it is still to be asked. */
+export interface Delivery {
+  answer: MessageAnswer
+  open?: string
+}
+
 interface Parts {
   /** Whether the app on the computer remembers messages by their IDs. */
   can: () => boolean
@@ -23,6 +29,8 @@ interface Parts {
   settle: (message: OpenMessage, ago: number) => Promise<MessageAnswer>
   load: () => unknown
   save: (open: OpenMessage[]) => void
+  /** What became of one whose answer was lost, told later than `send` could; whether a card waits for it (see waitingMessages.ts). */
+  settled: (message: OpenMessage, answer: MessageAnswer) => boolean
   /** One given back to the message box had gone after all. */
   arrived: (message: OpenMessage) => void
   now?: () => number
@@ -53,17 +61,24 @@ export class MessagesOnce {
 
   /** Sends a message; whether it went. One that did not, or that no answer came of, is for the caller to give back. */
   async send(sessionId: string, text: string, photos: string[] = []): Promise<boolean> {
-    if (!this.parts.can()) return (await this.parts.send(sessionId, text, photos)) === 'sent'
+    return (await this.deliver(sessionId, text, photos)).answer === 'sent'
+  }
+
+  /** The same, told apart: `lost` with no `open`, it was not sent, or cannot be asked about. */
+  async deliver(sessionId: string, text: string, photos: string[] = []): Promise<Delivery> {
+    if (!this.parts.can()) return { answer: await this.parts.send(sessionId, text, photos) }
     // What became of those before it here is known first: the same words again may be one that went.
     for (const before of this.list().filter((m) => m.sessionId === sessionId)) {
       const answer = await this.ask(before)
-      if (answer === 'lost') return false
+      if (answer === 'lost') return { answer }
       this.drop(before)
-      if (answer === 'sent' && before.text === text && before.photos.join() === photos.join()) return true
+      // Held by a card of its own: this one is another message.
+      if (this.parts.settled(before, answer)) continue
+      if (answer === 'sent' && before.text === text && before.photos.join() === photos.join()) return { answer }
     }
     const message: OpenMessage = { id: newId(), sessionId, text, photos, at: this.now() }
     const answer = await this.parts.send(sessionId, text, photos, message.id)
-    if (answer !== 'lost') return answer === 'sent'
+    if (answer !== 'lost') return { answer }
     this.keep([...this.list(), message].slice(-OPEN_MOST))
     const asked = this.ask(message)
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -73,10 +88,11 @@ export class MessagesOnce {
     if (soon === 'late') {
       // Given back meanwhile; an answer still to come is taken as one asked for later.
       void asked.then((then) => this.done(message, then))
-      return false
+      return { answer: 'lost', open: message.id }
     }
-    if (soon !== 'lost') this.drop(message)
-    return soon === 'sent'
+    if (soon === 'lost') return { answer: soon, open: message.id }
+    this.drop(message)
+    return { answer: soon }
   }
 
   /** The computer is reached: it is asked about those still open. */
@@ -95,7 +111,8 @@ export class MessagesOnce {
   }
 
   private done(message: OpenMessage, answer: MessageAnswer): void {
-    if (answer !== 'lost' && this.drop(message) && answer === 'sent') this.parts.arrived(message)
+    if (answer === 'lost' || !this.drop(message)) return
+    if (!this.parts.settled(message, answer) && answer === 'sent') this.parts.arrived(message)
   }
 
   /** One question at a time about each message. */

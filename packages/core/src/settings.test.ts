@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  asksTrustForTerminal,
   archivesFinishedPullRequests,
   hidesBotsSection,
   hidesDetachedWorktrees,
@@ -31,6 +32,7 @@ import {
   updateChannelOf,
   updateModeOf,
   compactsIdleClaude,
+  continuesLimitedChats,
   suggestsPrompts,
   followUpsOf,
   sendsWithModifierEnter,
@@ -388,6 +390,15 @@ test('idle Claude Code conversations are compacted unless turned off', () => {
   assert.equal('compactIdleClaude' in on.settings!, false, 'the default is not stored')
 })
 
+test('chats a usage limit stopped go on by themselves only when turned on', () => {
+  const fresh = createInitialState()
+  assert.equal(continuesLimitedChats(fresh.settings), false)
+  const on = updateSettings(fresh, { continueLimitedChats: true })
+  assert.equal(continuesLimitedChats(parseState(JSON.parse(JSON.stringify(on)))!.settings), true)
+  assert.equal(continuesLimitedChats(parseSettings({ continueLimitedChats: 'yes' })), false, 'only true turns it on')
+  assert.equal('continueLimitedChats' in (updateSettings(on, { continueLimitedChats: false }).settings ?? {}), false, 'the default is not stored')
+})
+
 test('the language follows the system until one is chosen, and only a choice is stored', () => {
   assert.equal(resolvedLanguage(undefined, 'ja-JP'), 'ja')
   assert.equal(resolvedLanguage(undefined, 'en-US'), 'en')
@@ -488,6 +499,50 @@ test('a folder is trusted by Claude Code\'s record or by the user, for it and th
   assert.equal(folderTrustedHere(state.settings, '/home/me/repo2'), false)
   assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(state.settings))).trustedFolders, ['/home/me/repo'])
   assert.equal(parseSettings({}).trustedFolders, undefined)
+})
+
+test('a folder trusted through a link is kept with the place it leads to, which is trusted too', async () => {
+  const { folderTrustedHere, trustedWithoutLook, trustFolder, parseSettings } = await import('./settings.ts')
+  const first = trustFolder(createInitialState(), 'C:\\link\\app', 'C:\\real\\app')
+  assert.deepEqual(first.settings?.trustedFolders, ['C:\\link\\app', 'C:\\real\\app'])
+  assert.deepEqual(first.settings?.trustedPlaces, { 'C:\\link\\app': 'C:\\real\\app' })
+  assert.deepEqual(parseSettings(JSON.parse(JSON.stringify(first.settings))).trustedPlaces, first.settings?.trustedPlaces)
+  assert.equal(folderTrustedHere(first.settings, 'c:/real/app/src'), true)
+  // The link itself may lead elsewhere by now, so it is looked at; the place is the place.
+  assert.equal(trustedWithoutLook(first.settings, 'C:\\link\\app'), false)
+  assert.equal(trustedWithoutLook(first.settings, 'C:\\real\\app'), true)
+  assert.equal(trustFolder(first, 'C:\\link\\app', 'C:\\real\\app'), first)
+  // Its place not known, what was kept stays: it is not taken for a folder that is no link.
+  assert.equal(trustFolder(first, 'C:\\link\\app'), first)
+  assert.equal(trustFolder(first, 'C:\\link\\app', null), first)
+  // A folder of its own by now: kept as its own place, with no question for it.
+  const own = trustFolder(first, 'C:\\link\\app', 'C:\\link\\app')
+  assert.deepEqual(own.settings?.trustedPlaces, { 'C:\\link\\app': 'C:\\link\\app' })
+  assert.equal(trustedWithoutLook(own.settings, 'C:\\link\\app\\src'), true)
+  // Asked again once it led elsewhere.
+  const second = trustFolder(first, 'C:\\link\\app', 'C:\\other')
+  assert.deepEqual(second.settings?.trustedPlaces, { 'C:\\link\\app': 'C:\\other' })
+  // No link: as before, in whatever case it is written.
+  const plain = trustFolder(createInitialState(), 'C:\\Work', 'c:\\work\\')
+  assert.deepEqual(plain.settings?.trustedFolders, ['C:\\Work'])
+  assert.deepEqual(plain.settings?.trustedPlaces, { 'C:\\Work': 'c:\\work\\' })
+  assert.equal(trustedWithoutLook(plain.settings, 'C:\\Work'), true)
+  assert.equal(trustFolder(plain, 'C:\\Work', 'c:\\work\\'), plain)
+  // In one trusted already: no entry of its own.
+  assert.equal(trustFolder(plain, 'C:\\Work\\app', 'C:\\Work\\app'), plain)
+  // A place with no folder it belongs to is dropped.
+  assert.equal(parseSettings({ trustedFolders: ['C:\\a'], trustedPlaces: { 'C:\\b': 'C:\\c', 'C:\\a': 4 } }).trustedPlaces, undefined)
+})
+
+test('where a trusted folder is is kept once, and is not trusted for that', async () => {
+  const { folderTrustedHere, notePlaceOfTrusted, trustFolder } = await import('./settings.ts')
+  const before = trustFolder(createInitialState(), 'C:\\link\\app')
+  const noted = notePlaceOfTrusted(before, 'C:\\link\\app', 'C:\\real\\app')
+  assert.deepEqual(noted.settings?.trustedPlaces, { 'C:\\link\\app': 'C:\\real\\app' })
+  assert.deepEqual(noted.settings?.trustedFolders, ['C:\\link\\app'])
+  assert.equal(folderTrustedHere(noted.settings, 'C:\\real\\app'), false)
+  assert.equal(notePlaceOfTrusted(noted, 'C:\\link\\app', 'C:\\other'), noted)
+  assert.equal(notePlaceOfTrusted(before, 'C:\\else', 'C:\\else'), before)
 })
 
 test('the Git Bash shell preset starts the path found, quoted, and falls back to the plain name', async () => {
@@ -903,4 +958,9 @@ test('an agent since removed from the settings is no default any more', () => {
   setCustomAgents([])
   assert.equal(defaultVendor(settings), 'claude')
   assert.equal(defaultVendor({ ...settings, defaultVendor: 'codex' }, '/w'), 'codex')
+})
+
+test('the folder is asked about for agents that do not ask, and for those the user added', () => {
+  for (const id of ['qwen', 'opencode', 'kilo', 'goose', 'crush', 'aider', 'junie', 'auggie', 'amp', 'minimax', 'custom-mine'] as const) assert.equal(asksTrustForTerminal(id), true, id)
+  for (const id of ['claude', 'codex', 'cursor', 'gemini', 'shell'] as const) assert.equal(asksTrustForTerminal(id), false, id)
 })

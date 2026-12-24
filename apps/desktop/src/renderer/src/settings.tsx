@@ -2,7 +2,7 @@
 // groups on the left and shows one at a time; every change is saved at once,
 // so there is no Save button and nothing to hand-edit.
 
-import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
+import { type ClipboardEvent, type KeyboardEvent as ReactKeyboardEvent, useEffect, useRef, useState } from 'react'
 import {
   BROWSER_IDLE_HOURS,
   BROWSER_ZOOM_STEPS,
@@ -13,6 +13,7 @@ import {
   hasLaunchOptions,
   allowsSkippingPermissions,
   compactsIdleClaude,
+  continuesLimitedChats,
   suggestsPrompts,
   followUpsOf,
   sendsWithModifierEnter,
@@ -46,7 +47,9 @@ import {
   setAgentShown,
   setVendorSessionView,
   canStartAsChat,
+  envFromDotenv,
   setVendorEnv,
+  unusedEnvLines,
   CHAT_TEXT_CHOICES,
   chatTextSize,
   CHAT_WIDTH_CHOICES,
@@ -111,11 +114,12 @@ import {
   vendorAccounts,
   type AccountVendor,
   type VendorAccount,
+  isHere,
 } from '@oyakata/core'
 import { LaunchOptionFields, SignInNote, useAgentCheck, useAgentUpdate } from './agents'
 import { CopyTextButton } from './chatMarkdown'
 import type { AppInfo, MemorySnapshot, ProjectTools, UpdateStatus } from '../../shared/api'
-import { t, tAt } from './i18n'
+import { dateLocale, t, tAt } from './i18n'
 import { McpServers } from './mcpServers'
 import { InstructionFiles } from './instructionFilesList'
 import { SettingRow, SwitchRow } from './settingRow'
@@ -209,6 +213,7 @@ const SETTING_NAMES: Record<GroupId, Record<string, SettingNames>> = {
     'agent-status-hooks': 'Agent status hooks',
     'follow-ups': ['Messages sent while an agent works', 'Queue', 'Steer', 'After the turn', 'Into the turn', 'Ctrl+Enter'],
     'compact-idle-claude': ['Compact idle Claude conversations', 'Compact'],
+    'continue-limited-chats': ['Continue chats when the usage limit resets', 'Usage limit'],
     'claude-prompt-suggestions': 'Suggest the next message in Claude Code chats',
     'other-agents': 'Other agents',
     'agent-add': 'Add your own',
@@ -640,7 +645,7 @@ function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Updat
 function MemorySettings() {
   const [sample, setSample] = useState<MemorySnapshot | null>()
   const [busy, setBusy] = useState(false)
-  const gib = (bytes: number) => (bytes / 1024 ** 3).toLocaleString(undefined, { maximumFractionDigits: 1 })
+  const gib = (bytes: number) => (bytes / 1024 ** 3).toLocaleString(dateLocale(), { maximumFractionDigits: 1 })
   const measure = async () => {
     setBusy(true)
     setSample(await window.oyakata.memorySnapshot().catch(() => null))
@@ -909,7 +914,7 @@ function NewSessionsGroup(props: { state: AppState; settings: AppSettings | unde
       {AGENT_VENDORS.map((v) => (
         <DefaultsRow key={v.id} vendor={v.id} settings={props.settings} update={props.update} />
       ))}
-      <WorktreeSettings settings={props.settings} update={props.update} />
+      <WorktreeSettings state={props.state} settings={props.settings} update={props.update} />
       <GitHubBudgetSetting />
       <WorktreeSetupSettings state={props.state} update={props.update} />
       <RepositoryPreferencesSettings state={props.state} update={props.update} folder={props.folder} />
@@ -934,7 +939,7 @@ function GitHubBudgetSetting() {
   return <SettingRow {...settingTarget('github-budget')} name={t('GitHub API budget')}
     below={result?.ok ? <ul className="github-budget-rows">
       {result.rows.map((row) => <li key={row.kind}>{t('{kind}: {remaining} of {limit} remaining', { kind: names[row.kind], remaining: row.remaining, limit: row.limit })}
-        {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString() })}</small>}
+        {row.reset > 0 && <small>{t('Resets at {time}', { time: new Date(row.reset * 1000).toLocaleString(dateLocale()) })}</small>}
       </li>)}
     </ul> : result && <p className="hint" role="status">{t(result.error)}</p>}>
     <button type="button" className="mini" disabled={loading} onClick={() => void load()}>{t(loading ? 'Loading…' : 'Check budget')}</button>
@@ -942,8 +947,10 @@ function GitHubBudgetSetting() {
 }
 
 /** Where new sessions' worktrees go, and what their branches start with. */
-function WorktreeSettings(props: { settings: AppSettings | undefined; update: Update }) {
+function WorktreeSettings(props: { state: AppState; settings: AppSettings | undefined; update: Update }) {
   const { folder, branchPrefix } = worktreeOptions(props.settings)
+  // The folder is one of this computer (see createFarWorktree): said to those who work on another machine too.
+  const elsewhere = !!folder && [...props.state.sessions.map((s) => s.cwd), ...(props.settings?.trustedFolders ?? [])].some((place) => !isHere(place))
   const [draft, setDraft] = useState(props.settings?.branchPrefix ?? DEFAULT_BRANCH_PREFIX)
   const usable = cleanBranchPrefix(draft) !== undefined
   const choose = async () => {
@@ -956,7 +963,10 @@ function WorktreeSettings(props: { settings: AppSettings | undefined; update: Up
       <SettingRow {...settingTarget('worktree-location')} name={t('Location')}
         state={<p className="worktree-location" title={folder}>
           {folder ? `${folder}${window.oyakata.platform === 'win32' ? '\\' : '/'}<${t('repository')}>` : t('Inside the repository (.claude/worktrees)')}
-        </p>}>
+        </p>}
+        note={elsewhere ? t(window.oyakata.platform === 'win32'
+          ? 'For folders over SSH or in WSL, inside the repository (.claude/worktrees).'
+          : 'For folders over SSH, inside the repository (.claude/worktrees).') : undefined}>
         <div className="update-row">
           <button onClick={() => void choose()}>{folder ? t('Change folder…') : t('Use a folder…')}</button>
           {folder && (
@@ -1247,6 +1257,10 @@ function AgentsGroup(props: { state: AppState; settings: AppSettings | undefined
         note={t('A Claude Code conversation over 200,000 tokens that has waited nearly an hour is compacted before its cache expires, so the next turn does not read it all again.')}
         checked={compactsIdleClaude(props.settings)}
         onChange={(on) => props.update((s) => updateSettings(s, { compactIdleClaude: on }))} />
+      <SwitchRow {...settingTarget('continue-limited-chats')} name={t('Continue chats when the usage limit resets')}
+        note={t('When a usage limit stops a Claude Code or Codex chat, its agent is asked to carry on once the limit is lifted, one chat at a time. Chats already stopped when you turn this on are not included.')}
+        checked={continuesLimitedChats(props.settings)}
+        onChange={(on) => props.update((s) => updateSettings(s, { continueLimitedChats: on }))} />
       <SwitchRow {...settingTarget('claude-prompt-suggestions')} name={t('Suggest the next message in Claude Code chats')}
         note={t('Claude Code predicts what you may send next and shows it faintly in the empty message box; Tab or → puts it in the box. It asks for a short extra request after each reply, which counts toward your plan. Applies when a chat starts.')}
         checked={suggestsPrompts(props.settings)}
@@ -1346,6 +1360,31 @@ function OtherAgentRows(props: { settings: AppSettings | undefined; update: Upda
 function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; update: Update }) {
   const saved = props.settings?.agentEnv?.[props.vendor] ?? ''
   const [draft, setDraft] = useState(saved)
+  // Said once a text is done with, not at each key: half a line is not a wrong one.
+  const [checked, setChecked] = useState<string | null>(saved)
+  const [leftOut, setLeftOut] = useState<string[]>([])
+  const unused = checked === null ? null : unusedEnvLines(checked)
+  const numbers = (lines: number[]) => lines.join(', ')
+  const notes = [
+    leftOut.length > 0 && t('Left out, as a value must be on one line with no spaces at its ends: {names}', { names: leftOut.join(', ') }),
+    !!unused?.notPairs.length && t('Not used, as not a usable NAME=value: line {lines}', { lines: numbers(unused.notPairs) }),
+    !!unused?.ownNames.length && t('Not used, as names that start with OYAKATA_ are for the app: line {lines}', { lines: numbers(unused.ownNames) }),
+    !!unused?.longValues.length && t('Not used, as the value is longer than 4,096 characters: line {lines}', { lines: numbers(unused.longValues) }),
+    unused?.pastEnd !== undefined && t('Not used from line {line} on: at most 64 lines and 8,192 characters are kept.', { line: unused.pastEnd }),
+  ].filter((note) => typeof note === 'string')
+  /** Lines of a .env file, pasted where a line starts, go in as the lines this box takes. */
+  const paste = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const box = e.currentTarget
+    const before = box.value.slice(0, box.selectionStart)
+    const pasted = e.clipboardData.getData('text/plain')
+    if (!pasted || (before && !before.endsWith('\n'))) return
+    const read = envFromDotenv(pasted)
+    if (read.text === pasted && !read.leftOut.length) return
+    e.preventDefault()
+    // As typed, so that undo takes it back.
+    if (read.text) document.execCommand('insertText', false, read.text)
+    setLeftOut(read.leftOut)
+  }
   return (
     <details className="agent-env" open={saved !== '' || undefined}>
       <summary>{t('Environment variables')}</summary>
@@ -1355,10 +1394,12 @@ function EnvField(props: { vendor: VendorId; settings: AppSettings | undefined; 
         placeholder="NAME=value"
         spellCheck={false}
         aria-label={t('Environment variables for {agent}', { agent: vendorProgram(props.vendor) })}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => props.update((s) => setVendorEnv(s, props.vendor, draft))}
+        onChange={(e) => { setDraft(e.target.value); setChecked(null); setLeftOut([]) }}
+        onPaste={paste}
+        onBlur={() => { setChecked(draft); props.update((s) => setVendorEnv(s, props.vendor, draft)) }}
       />
-      <p className="hint">{t('One NAME=value a line. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.')}</p>
+      <div role="status">{notes.map((note) => <p key={note} className="hint warn">{note}</p>)}</div>
+      <p className="hint">{t('One NAME=value a line, or paste a .env file. New sessions start with them. They are saved as plain text: keep secrets such as API keys out.')}</p>
     </details>
   )
 }

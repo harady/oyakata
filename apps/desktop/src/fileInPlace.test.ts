@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -224,12 +224,92 @@ test('a file another program cuts while it is written over is not filled out wit
   try {
     const file = join(dir, 'a.txt')
     writeFileSync(file, 'a longer text that was there')
-    await writeOver(file, Buffer.from('a text of middling length'), async (handle, data, position) => {
+    await writeOver(file, Buffer.from('a text of middling length'), null, async (handle, data, position) => {
       const { bytesWritten } = await handle.write(data, 0, data.length, position)
       writeFileSync(file, 'cut')
       return bytesWritten
     })
     assert.equal(readFileSync(file, 'utf8'), 'cut')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a save leaves what another program writes over it, and says so', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-beside-'))
+  try {
+    const file = join(dir, 'a.txt')
+    const old = 'what was there'
+    for (const mine of ['mine', 'a much longer text, as the person typed it']) {
+      for (const theirs of ['them', 'theirs is a bit longer', 'theirs is much, much longer than what the person typed', '']) {
+        // In one part, and in parts of 3 bytes with the other program after the first.
+        for (const part of [Infinity, 3]) {
+          writeFileSync(file, old)
+          let writes = 0
+          const said = await writeOver(file, Buffer.from(mine), Buffer.from(old), async (handle, data, position) => {
+            const { bytesWritten } = await handle.write(data, 0, Math.min(part, data.length), position)
+            if (!writes++) writeFileSync(file, theirs)
+            return bytesWritten
+          })
+          if (part === Infinity) assert.deepEqual({ said, holds: readFileSync(file, 'utf8') }, { said: 'changed', holds: theirs })
+          else assert.equal(readFileSync(file, 'utf8').includes('\0'), false)
+          if (part === Infinity) assert.equal(writes, 1, 'the text is written in one go')
+        }
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a save does not cut off what another program adds to the end meanwhile', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-beside-'))
+  try {
+    const file = join(dir, 'a.txt')
+    writeFileSync(file, 'what was there')
+    const said = await writeOver(file, Buffer.from('mine'), Buffer.from('what was there'), async (handle, data, position) => {
+      const { bytesWritten } = await handle.write(data, 0, data.length, position)
+      appendFileSync(file, ', and more')
+      return bytesWritten
+    })
+    assert.equal(said, 'changed')
+    assert.ok(readFileSync(file, 'utf8').endsWith(', and more'))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a file that no longer holds what was expected is not written over', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-beside-'))
+  try {
+    const file = join(dir, 'a.txt')
+    for (const now of ['other text', 'was there', 'what was there and more', '']) {
+      writeFileSync(file, now)
+      assert.equal(await writeOver(file, Buffer.from('mine'), Buffer.from('what was there')), 'changed')
+      assert.equal(readFileSync(file, 'utf8'), now)
+    }
+    writeFileSync(file, 'what was there')
+    assert.equal(await writeOver(file, Buffer.from('mine, and longer than it was'), Buffer.from('what was there')), 'written')
+    assert.equal(readFileSync(file, 'utf8'), 'mine, and longer than it was')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a full disk takes nothing from what another program wrote meanwhile', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-beside-'))
+  try {
+    const file = join(dir, 'a.txt')
+    writeFileSync(file, 'what was there')
+    const theirs = 'theirs is longer than what was there'
+    await assert.rejects(
+      writeOver(file, Buffer.from('a much longer text, as the person typed it'), Buffer.from('what was there'), async () => {
+        writeFileSync(file, theirs)
+        throw full()
+      }),
+      { code: 'ENOSPC' },
+    )
+    assert.equal(readFileSync(file, 'utf8'), theirs)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -242,21 +322,21 @@ test('a file written over keeps its old text when the disk is full', async () =>
   try {
     const file = join(dir, 'a.txt')
     writeFileSync(file, 'what was there')
-    // Some of the new part goes in, then there is no more room.
+    // Some of it goes in, over what was there, then there is no more room.
     let calls = 0
     await assert.rejects(
-      writeOver(file, Buffer.from('a much longer text than what was there before'), async (handle, data, position) => {
+      writeOver(file, Buffer.from('a much longer text than what was there before'), null, async (handle, data, position) => {
         if (calls++) throw full()
         return (await handle.write(data, 0, 3, position)).bytesWritten
       }),
       { code: 'ENOSPC' },
     )
     assert.equal(readFileSync(file, 'utf8'), 'what was there')
-    await writeOver(file, Buffer.from('a much longer text than what was there before'))
+    await writeOver(file, Buffer.from('a much longer text than what was there before'), null)
     assert.equal(readFileSync(file, 'utf8'), 'a much longer text than what was there before')
-    await writeOver(file, Buffer.from('short'))
+    await writeOver(file, Buffer.from('short'), null)
     assert.equal(readFileSync(file, 'utf8'), 'short')
-    await writeOver(file, Buffer.alloc(0))
+    await writeOver(file, Buffer.alloc(0), null)
     assert.equal(readFileSync(file, 'utf8'), '')
   } finally {
     rmSync(dir, { recursive: true, force: true })

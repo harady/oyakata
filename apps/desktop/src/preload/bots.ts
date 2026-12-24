@@ -40,6 +40,7 @@ export const botsApi: BotsApi = {
     ipcRenderer.on('items:changed', handler)
     return () => ipcRenderer.removeListener('items:changed', handler)
   },
+  scheduledTaskTrust: (task) => ipcRenderer.invoke('scheduled:trust', task),
   saveScheduledTask: (task, editing) => ipcRenderer.invoke('scheduled:save', task, editing),
   removeScheduledTask: (id) => ipcRenderer.invoke('scheduled:remove', id),
   runScheduledTaskNow: (id) => ipcRenderer.invoke('scheduled:run-now', id),

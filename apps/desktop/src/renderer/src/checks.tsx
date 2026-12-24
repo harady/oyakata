@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestActivityRow, type PullRequestCheck } from '@oyakata/core'
 import { GITHUB_REACTIONS, type PullRequestReviewComment } from '../../shared/api'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
 import { PullRequestCommits, PullRequestFiles, useParts } from './pullRequestParts'
 import { ReviewForm, useReviewDraft } from './pullRequestReview'
@@ -21,7 +21,7 @@ function ActivityRows(props: { title: string; empty: string; rows: readonly Pull
       {props.rows.map((row, i) => <li key={i}>
         <header><b>{row.author || t('Unknown author')}</b>
           {reviewStateText(row.state) && <span>{reviewStateText(row.state)}</span>}
-          {row.at && <time dateTime={row.at}>{new Date(row.at).toLocaleString()}</time>}
+          {row.at && <time dateTime={row.at}>{new Date(row.at).toLocaleString(dateLocale())}</time>}
         </header>
         {row.body && <p>{row.body}</p>}
       </li>)}

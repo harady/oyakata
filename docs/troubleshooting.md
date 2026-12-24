@@ -92,9 +92,9 @@ Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata 
 
 Oyakata stops fetching submodules a minute after it began making the worktree, checkout included, so in a very large repository some may be left empty. To fetch them yourself, run `git submodule update --init --recursive` in the worktree's folder. On somebody else's branch, look at `.gitmodules` first: the command also fetches submodules the branch adds, from the addresses it names.
 
-## On Windows, a folder on the network or inside WSL does not work
+## On Windows, a folder on the network does not work fully
 
-Oyakata does not read paths that start with `\\`, which includes network shares and a WSL distribution's `\\wsl.localhost\...`. For a network share, connect it to a drive letter (**Map network drive** in File Explorer) and choose the folder there, such as `Y:\project`; it is slower than a local disk, and a drive that is disconnected shows as a missing folder until it is back. For WSL, choose the folder inside it with **Folder over SSH or in WSL…** on the New session page. [Using Oyakata with WSL](wsl.md) says what works with WSL.
+A session can start in a folder whose path starts with `\\`, such as one on a network share, but this is not tested, and Oyakata does not read such paths itself: it shows neither the folder's changes nor its worktrees. For those, connect the share to a drive letter (**Map network drive** in File Explorer) and choose the folder there, such as `Y:\project`; it is slower than a local disk, and a drive that is disconnected shows as a missing folder until it is back. A folder inside WSL is another matter: see [Using Oyakata with WSL](wsl.md).
 
 ## On Linux, the app does not start or shows boxes for Japanese
 
@@ -123,7 +123,7 @@ Your conversations and drafts are never removed to make room.
 
 The **Help** menu is in the ☰ menu at the left of the top bar.
 
-Use **Help → Copy problem report template** to copy the version and build details along with places to describe what happened. Add the steps to reproduce the problem and what you expected. If the problem came up just after an update, include the previous version if you know it.
+**Help → Report a problem…** opens the form for a new issue in your browser, with the version, the build and the versions of your agents filled in. To write it elsewhere, use **Help → Copy problem report template**, which copies the same details along with places to describe what happened. Add the steps to reproduce the problem and what you expected. If the problem came up just after an update, include the previous version if you know it.
 
 **Help → Save diagnostic bundle…** puts one zip file together to attach. It holds:
 
@@ -134,4 +134,4 @@ In the bundle, session and workbench names, your user name, mail addresses, repo
 
 **Help → Open logs folder** opens the logs themselves. In them your home folder is written as `~` and keys are masked, but other folder and project names are not: remove what you do not want to share.
 
-Nothing is sent for you: report the problem in an [issue](https://github.com/harady/oyakata/issues), with what you chose to attach.
+Nothing is sent until you submit the form: report the problem in an [issue](https://github.com/harady/oyakata/issues), with what you chose to attach.

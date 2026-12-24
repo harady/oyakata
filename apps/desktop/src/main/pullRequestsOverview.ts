@@ -3,10 +3,11 @@
 // review. Read when the page is shown, never by itself.
 
 import { basename } from 'node:path'
-import { autoFixWillAsk, parseState, pullRequestRepository, SEARCHED_MOST, type ListedPullRequest } from '@oyakata/core'
+import { autoFixWillAsk, isHere, parseState, pullRequestRepository, SEARCHED_MOST, type ListedPullRequest } from '@oyakata/core'
 import type { PullRequestsOverview } from '../shared/api'
 import { appState } from './appState'
 import { githubRepositoryOf } from './changePublish'
+import { farRepositoryName } from './farRepositories'
 import { personalPullRequests, pullRequestsOfSessions } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
 import { sessionWatcher } from './pullRequestWatches'
@@ -20,7 +21,9 @@ let reading: Promise<PullRequestsOverview> | undefined
 const names = new Map<string, string | null>()
 
 async function nameOf(root: string): Promise<string | null> {
-  if (!names.has(root)) names.set(root, await githubRepositoryOf(root).catch(() => null))
+  // One on another machine is asked again each time: it may not have been connected.
+  if (!isHere(root)) names.set(root, (await farRepositoryName(root)) ?? null)
+  else if (!names.has(root)) names.set(root, await githubRepositoryOf(root).catch(() => null))
   return names.get(root) ?? null
 }
 
@@ -44,18 +47,23 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
   const named = await Promise.all(roots.map(nameOf))
   // Where its pull requests are is not always where it is pushed to (a fork), so those found count too.
   const repositories = new Map<string, string>()
-  /** The main folder here of each repository: the first, when it is here more than once. */
+  /** The main folder of each repository: the first, when there is more than one. */
   const rootOf = new Map<string, string>()
+  const offer = (name: string, root: string) => {
+    const had = rootOf.get(name.toLowerCase())
+    // One here comes before one on another machine.
+    if (!had || (isHere(root) && !isHere(had))) rootOf.set(name.toLowerCase(), root)
+  }
   for (const [i, name] of named.entries()) if (name) {
     repositories.set(name.toLowerCase(), name)
-    if (!rootOf.has(name.toLowerCase())) rootOf.set(name.toLowerCase(), roots[i]!)
+    offer(name, roots[i]!)
   }
   for (const pr of list) {
     const at = pullRequestRepository(pr.url)
     if (!at) continue
     const name = `${at.owner}/${at.name}`
     repositories.set(name.toLowerCase(), name)
-    if (pr.at && !rootOf.has(name.toLowerCase())) rootOf.set(name.toLowerCase(), pr.at.root)
+    if (pr.at) offer(name, pr.at.root)
   }
   const personal = await personalPullRequests([...repositories.values()])
   const byUrl = new Map<string, ListedPullRequest>(list.map((pr) => [pr.url.toLowerCase(), pr]))

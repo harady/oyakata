@@ -3,15 +3,18 @@
 //   - a session that finished its turn or needs the person, while they looked elsewhere, is
 //     unread, and the computer says so (as the settings say, each session at most once in a few
 //     seconds). A finished turn only calls for the person when they submitted input to it.
-//   - a session the person can see (shown in the window, with the window in front) is read;
+//   - a session the person can see (shown in the window, with the window in front, and them not away
+//     from the computer) is read;
 //   - each session's last activity (a prompt, a reply, a request), for the lists' order.
 // The window shows the marks and says what it shows. They stay in the app's state (state.json),
 // as before: whatever writes it (the window, or this when no window does), they are written as
 // they are kept here (`withAttention`).
 
-import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type VendorId } from '@oyakata/core'
+import { attentionFrom, type CodexGoalChange, DelegatedTurns, folderToTrust, notificationDelivery, parseRepositoryPreferences, projectMuted, savedWorktree, vendorById, withAttentionMarks, type AppSettings, type AppState, type Attention, type AttentionMarks, type Session, type SessionStatus, type TurnSource, type VendorId } from '@oyakata/core'
 import { basename } from 'node:path'
 import type { SessionAnnouncement } from '../shared/api'
+import { messagesFrom } from './messagesFrom.ts'
+import { knownPlace } from './realPlaces.ts'
 
 /** What is known of a session, from the app's state. */
 interface SessionFacts {
@@ -55,7 +58,7 @@ export const delegated = new DelegatedTurns()
 let known = false
 
 let hooks: {
-  /** Whether the person can see the session now (shown, with the window in front). */
+  /** Whether the person can see the session now (shown, with the window in front, and at the computer). */
   looking: (sessionId: string) => boolean
   notify: (note: AttentionNote) => void
   /** Whether the person has Your turn open in a window in front: an item's question is in sight there. */
@@ -164,6 +167,7 @@ export function goalChanged(sessionId: string, change: CodexGoalChange): void {
 
 /** Called on submission, never inferred from the words a vendor reports back. */
 export function notePrompt(id: string, source: unknown): (() => void) | undefined {
+  messagesFrom.submitted(id, source as TurnSource | undefined)
   const undo = delegated.submitted(id, source)
   if (!undo) return
   hooks?.changed()
@@ -235,7 +239,7 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
 
 function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, asks?: 'trust'): void {
   const delivery = notificationDelivery(settings, reason)
-  if (!hooks || delivery === 'unread' || projectMuted(settings, session, process.platform)) return
+  if (!hooks || delivery === 'unread' || projectMuted(settings, session, process.platform, knownPlace)) return
   const now = Date.now()
   if (now - (lastNotified.get(sessionId) ?? 0) < NOTIFY_AGAIN_AFTER_MS) return
   lastNotified.set(sessionId, now)
@@ -265,10 +269,32 @@ export function notifyItemAsk(note: { n: number; title: string; question: string
   const delivery = notificationDelivery(settings, 'needs-you')
   if (!hooks || delivery === 'unread' || hooks.turnShown?.()) return
   const asking = note.askedBy ? sessions.get(note.askedBy) : undefined
-  if (asking && projectMuted(settings, asking, process.platform)) return
+  if (asking && projectMuted(settings, asking, process.platform, knownPlace)) return
   const ja = hooks.language() === 'ja'
   if (delivery === 'sound') hooks.sound()
   else hooks.notify({ sessionId: itemNoteId(note.n), title: `${note.title} - ${ja ? '質問があります' : 'asks you'}`, body: note.question })
+}
+
+/** The id the notification about scheduled tasks that did not run carries: clicked, it opens the scheduled tasks. */
+export const MISSED_TASKS_NOTE = 'scheduled:missed'
+
+/**
+ * Scheduled tasks came due while the app was not running or the computer slept, and were not caught up
+ * with: the computer says so once for all of them, the way it does for a session that needs the person.
+ */
+export function notifyMissedTasks(tasks: readonly { name: string; cwd: string }[]): void {
+  const delivery = notificationDelivery(settings, 'needs-you')
+  const told = tasks.filter((task) => !projectMuted(settings, task, process.platform, knownPlace))
+  if (!hooks || delivery === 'unread' || !told.length) return
+  if (delivery === 'sound') return hooks.sound()
+  const ja = hooks.language() === 'ja'
+  hooks.notify({
+    sessionId: MISSED_TASKS_NOTE,
+    title: told.length === 1
+      ? `${told[0]!.name} - ${ja ? '実行されませんでした' : 'did not run'}`
+      : ja ? `${told.length} 件のスケジュールが実行されませんでした` : `${told.length} scheduled tasks did not run`,
+    body: ja ? 'Oyakata が止まっていたか、コンピューターがスリープしていました' : 'Oyakata was not running, or the computer slept',
+  })
 }
 
 /** A new session can be unread for its caller. Marked by hand, it belongs to the person. */

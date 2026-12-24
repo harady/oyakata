@@ -419,11 +419,6 @@ function across(node: LayoutNode, direction: 'row' | 'column'): number {
   return node.direction === direction ? counts.reduce((a, b) => a + b, 0) : Math.max(...counts)
 }
 
-/** Whether a layout has more than one pane (so there is something to even out). */
-export function hasSeveralPanes(node: LayoutNode): boolean {
-  return node.kind === 'split' && node.children.length > 1
-}
-
 /**
  * Moves the border after child `index` of a split by `delta` (a fraction of
  * the split). Neither neighbor gets smaller than MIN_FRACTION. The other side of the border is

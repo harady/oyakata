@@ -23,7 +23,7 @@ To use the page like an app, add it to the phone's home screen from the browser'
 
 ## Get a note when an agent needs you
 
-In the page, open **Settings** (the gear), and turn on **Notify this phone when an agent finishes or needs you**. Allow notifications when the browser asks. A note is sent only for what the computer would notify you about while nobody is looking at it there, and tapping it opens that session. Turn off **Show what it is about** to keep the details off the lock screen.
+In the page, open **Settings** (the gear), and turn on **Notify this phone when an agent finishes or needs you**. Allow notifications when the browser asks. A note is sent only for what the computer would notify you about while nobody is looking at it there, and tapping it opens that session. With the session open in front, you count as away once the computer's screen is locked, or its mouse and keyboard have not been touched for three minutes. Turn off **Show what it is about** to keep the details off the lock screen.
 
 On an iPhone, notes arrive only once the page is on the Home Screen; open it from there, then turn the switch on. If you refused notifications for the page, it says they are blocked: allow them in the browser's settings for this site.
 
@@ -37,10 +37,13 @@ Notes pass through the push service of the phone's browser, as [Privacy](privacy
 - **Commit.** The same list can commit all that is not committed as one commit, with words you write. Push it from the computer. If a file changed since the phone read the list, or one looks like a secret, nothing is committed: do it on the computer.
 - **Files.** **Files** above a chat opens the session's folder to read only: folders, text files and pictures. Secrets such as `.env` files, and anything outside the folder, are not shown.
 - **Send.** The box at the bottom sends a message. Type `/` for commands, skills and saved quick commands, or `@` for files. For Claude Code and Codex, the camera button (**Add a photo or file**) beside the box attaches photos and files (up to 640 KB each, four to a message).
-- **Start.** **New session** starts one: choose an agent, a folder you used lately and a first message. In a folder that is in a Git repository, **New worktree** starts it in a worktree of its own. **Options** has the model, effort and permissions, and the branch a new worktree starts from; what you leave alone is as on the computer. A mode that never asks is offered only if the computer's settings allow it.
+- **Go on after a usage limit.** When a usage limit stops a Claude Code or Codex chat, a line above it says when the limit resets. **Continue when it resets** has the computer continue the chat then, and **Hand off…** passes the conversation to another agent on the computer, whose new session opens on the phone.
+- **Start.** **New session** starts one: choose an agent, a folder you used lately and a first message. In a folder that is in a Git repository, **New worktree** starts it in a worktree of its own. **Options** has the model, effort and permissions, and the branch a new worktree starts from; what you leave alone is as on the computer. Folders you trusted and used on [another machine](another-machine.md) are listed too, with its name; there, **Options** has only the permissions. A mode that never asks is offered only if the computer's settings allow it.
 - **Terminal.** A session with no chat, such as a shell, shows its recent terminal output. Where the computer's Oyakata supports it, **Send** enters one line in the running terminal. A prompt an agent asks only in its terminal is best answered on the computer.
 
-If the connection drops, the page says when it last heard from the computer and tries again; a message that could not be delivered returns to the box. If only the answer was lost and the message had arrived, it is taken out of the box again once the computer is reached, so it is not sent twice.
+If the connection drops, the page says when it last heard from the computer and tries again.
+
+What you write meanwhile waits in a card over the message box and is sent, in order, once the computer is reached with the page open. A card stays, says why and waits for you to tap **Send** when the message was written over 30 minutes ago, something else was sent to the session since you last saw it, the agent is waiting for your answer, or it cannot be told whether the message had arrived. You can edit or remove a waiting message, and the list of sessions says which have some. If the page is closed or reloaded first, what waited is put back in the message box and not sent. Commands, and messages with photos or files, do not wait: send them once reconnected.
 
 ## Open it on another computer
 
@@ -53,6 +56,8 @@ From a notebook, say, you can go on with the sessions running in the Oyakata at 
 The notebook needs Tailscale too, signed in with the same account, unless the computer at home uses the relay.
 
 The tab has the name of the computer at home and can sit beside your other tabs. Closing it stops nothing there. Next time, choose the computer by its name in the same place; no new link is needed. A notebook without Oyakata can open the link in its browser instead.
+
+**What waits for you there** is counted on the tab, and on its workbench in the sidebar, as for the sessions of this computer: **!** for those that need your approval, **✓** for those done and waiting. Another workbench may be in front; as long as the tab is open, it stays connected. While that computer cannot be reached, nothing is counted; a tab loaded then says so, and loads again by itself once it can be. A closed tab or a sleeping workbench counts nothing. Both computers need a version of Oyakata that has this. Something done in a session that is in front on the computer at home counts as seen there.
 
 What the tab can do is what the phone's page can do, so [the same limits](#what-it-cannot-do) apply. It stays at that computer's address, opens links in your usual browser and gives no notifications, and the agents on the notebook cannot reach it.
 

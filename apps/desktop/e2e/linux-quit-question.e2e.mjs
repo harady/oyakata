@@ -1,6 +1,7 @@
-// On Linux, closing the last window quits the app and stops its sessions. It asks first when a shell
-// runs a command (in front, or a job started with `&`), and not when the shell only waits at its
-// prompt: a question asked every time is not read.
+// On Linux, Quit completely stops the app's sessions. It asks first when a shell runs a command (in
+// front, or a job started with `&`), and not when the shell only waits at its prompt: a question asked
+// every time is not read. Closing the last window leaves them running instead (linux-close-leaves.e2e.mjs);
+// in a check it still ends them, so the same question is asked there too.
 //
 //   pnpm build && node e2e/linux-quit-question.e2e.mjs
 //
@@ -17,7 +18,7 @@ import { tempFolder } from './testData.mjs'
 
 if (process.platform !== 'linux') {
   // Elsewhere closing folds the app to its icon (see tray.e2e.mjs).
-  console.log('skipped: closing the last window quits only on Linux')
+  console.log('skipped: what quitting cuts off is counted only on Linux')
   process.exit(0)
 }
 
@@ -61,7 +62,7 @@ try {
     await page.keyboard.press('Enter')
     return before
   }
-  const close = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
+  const close = () => page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
   const asked = async () => (await questions.asked()).filter((m) => m.includes('Quit anyway'))
   check('the shell waits at its prompt', await until(async () => (await prompts()) >= 1), await screen())
   await questions.sayNoTo('Quit anyway')
@@ -70,7 +71,7 @@ try {
   await type('sleep 300')
   await delay(1_000)
   await close()
-  check('closing while the shell runs a command asks first', await until(async () => (await asked()).some((m) => m.startsWith('1 session is working or running a command. Quit anyway?'))), (await questions.asked()).join(' | '))
+  check('quitting while the shell runs a command asks first', await until(async () => (await asked()).some((m) => m.startsWith('1 session is working or running a command. Quit anyway?'))), (await questions.asked()).join(' | '))
   check('and a no leaves the app open', !(await Promise.race([exited, delay(2_000).then(() => false)])))
 
   // A job started with `&`, once the one in front is stopped.
@@ -82,7 +83,7 @@ try {
   before = await type('sleep 300 &')
   await until(async () => (await prompts()) > before)
   await close()
-  check('closing while a job started with & runs asks first', await until(async () => (await asked()).length > 0), (await questions.asked()).join(' | '))
+  check('quitting while a job started with & runs asks first', await until(async () => (await asked()).length > 0), (await questions.asked()).join(' | '))
 
   // Nothing running: it quits, and asks nothing.
   await questions.clear()
@@ -90,7 +91,7 @@ try {
   await until(async () => (await prompts()) > before)
   await delay(500)
   await close()
-  check('closing while the shell only waits quits without asking', await Promise.race([exited, delay(30_000).then(() => false)]))
+  check('quitting while the shell only waits quits without asking', await Promise.race([exited, delay(30_000).then(() => false)]))
 } catch (error) {
   console.log(`FAIL ${error?.message ?? error}`)
   failed = true

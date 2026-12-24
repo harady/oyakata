@@ -31,3 +31,11 @@ test('each text is translated in one place, and every file of translations is us
   assert.deepEqual([...where.keys()].filter((key) => !(key in ja)), [])
   assert.equal(Object.keys(ja).length, where.size)
 })
+
+// Its key is in no source as it is written here, so one looked for by its text seems to be used nowhere.
+test('a text that needs other words in one place has them', () => {
+  const sources = readdirSync(SOURCE, { recursive: true, encoding: 'utf8' }).filter((name) => /\.tsx?$/.test(name))
+  const asked = sources.flatMap((name) => [...readFileSync(join(SOURCE, name), 'utf8').matchAll(/\btAt\('([^']+)', '([^']+)'\)/g)].map(([, place, text]) => `${place}: ${text}`))
+  assert.ok(asked.length > 0)
+  assert.deepEqual(asked.filter((key) => !(key in ja)), [])
+})

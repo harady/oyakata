@@ -83,7 +83,7 @@ export type ScheduledRunStatus =
   | 'skipped-check'
   /** A background run ended with no error (`detail` is the last line it wrote). */
   | 'completed'
-  /** Starting its session failed, or a background run ended with an error (`detail` says why). */
+  /** Starting its session failed, a background run ended with an error, or the turn of the bot given it did (`detail` says why). */
   | 'failed'
 
 export interface ScheduledRun {
@@ -98,6 +98,14 @@ export interface ScheduledRun {
   detail?: string
   /** Started by "Run now", not by the schedule. */
   manual?: boolean
+}
+
+/**
+ * The last run given to a bot, of `runs`, newest first: not one from before the task was the bot's,
+ * which started a session or a command.
+ */
+export function lastRunGivenToBot(runs: readonly ScheduledRun[]): ScheduledRun | undefined {
+  return runs.find((r) => (r.status === 'completed' || r.status === 'failed') && !r.sessionId && !!r.detail?.startsWith('Given to the bot'))
 }
 
 /** Missed times older than this are not run, only recorded as skipped. */
@@ -348,6 +356,11 @@ const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'pr
 const everyTaskKey: Exclude<keyof ScheduledTask, (typeof TASK_KEY_LIST)[number]> extends never ? true : never = true
 void everyTaskKey
 const TASK_KEYS: ReadonlySet<string> = new Set(TASK_KEY_LIST)
+
+/** Whether a task runs a command with no session shown for it: in the background, or its check before a run. */
+export function runsUnseenCommand(task: Pick<ScheduledTask, 'vendor' | 'background' | 'precheck' | 'schedule' | 'pullRequest'>): boolean {
+  return (task.vendor === 'shell' && task.background === true) || (!!task.precheck?.trim() && (task.schedule.kind !== 'manual' || !!task.pullRequest))
+}
 
 /** A task as saved or as the page gave it, checked; null when it is not one. */
 export function parseTask(value: unknown): ScheduledTask | null {

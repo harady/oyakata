@@ -1,9 +1,11 @@
 import type { RefObject } from 'react'
 import { githubWorkItem, type SessionWorktree, type SessionView, launchToStartAfterReading, startDraft, trustFolder, updateDraft, rememberAccount, rememberStart, rememberWorktree, pullRequestAsked, type AppState, type Session } from '@oyakata/core'
 import type { CreateWorktreeResult } from '../../../shared/api'
+import { agreesToRepository } from '../autoFix'
 import * as terminals from '../terminalPool'
 import type { WorktreeChoiceValue, DraftWorktreeAttempt, JustTrusted } from '../newSession'
 import { t } from '../i18n'
+import { worktreeProblem } from '../ownWords'
 import { makeWorktree, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
 import { newSessionItem, newSessionPullRequest } from '../newSessionKept'
@@ -26,6 +28,15 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
   const { stateRef, update, worktreeAttempts, keepWorktreeAttempt } = ctx
   return async (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted): Promise<string | null> => {
     if (!session.cwd) return null
+    if (view === 'terminal' && !trusted?.root) {
+      const root = await window.oyakata.terminalTrust(session.vendor, session.cwd, useWorktree)
+      if (root) {
+        keepWorktreeAttempt(session.id, { message, view, attachments, choice, creating: false, trust: { root, folder: session.cwd, terminal: session.vendor } })
+        return null
+      }
+    }
+    // Kept, with what waits for the same folder started.
+    if (trusted?.root && !useWorktree) terminals.trustFolderHere(trusted.root)
     // In a worktree of its own: made first, and the session runs there. A failure is said on the page.
     let worktree: (SessionWorktree & { cwd: string }) | undefined
     if (useWorktree) {
@@ -47,8 +58,16 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       keepWorktreeAttempt(session.id, attempt)
       const { root: trustedRoot, pullRequest: trustedPullRequest } = trusted ?? {}
       if (trustedRoot) update((s) => trustFolder(s, trustedRoot))
-      const made = await makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, { ...chosen, ...(trustedRoot ? { trusted: trustedRoot } : {}), ...(trustedPullRequest ? { trustedPullRequest: { url: trustedPullRequest.url, head: trustedPullRequest.head } } : {}) })
+      const make = (agreed?: string) => makeWorktree(stateRef.current?.settings, session.cwd, { vendor: session.vendor, view }, { ...chosen, ...(agreed ? { agreed } : {}), ...(trustedRoot ? { trusted: trustedRoot } : {}), ...(trustedPullRequest ? { trustedPullRequest: { url: trustedPullRequest.url, head: trustedPullRequest.head } } : {}) })
         .catch((): CreateWorktreeResult => ({ ok: false, error: 'Could not create the worktree.' }))
+      let made = await make()
+      if (!made.ok && made.agree) {
+        if (!agreesToRepository(made.agree)) {
+          keepWorktreeAttempt(session.id, { ...attempt, creating: false })
+          return null
+        }
+        made = await make(made.agree.repository)
+      }
       // Closing the draft cancels the launch, even if Git has already begun making the checkout.
       if (!stateRef.current?.sessions.some((s) => s.id === session.id && s.draft)) {
         if (made.ok) for (const tree of [made, ...(made.others ?? [])]) void window.oyakata.removeWorktree(tree.root, tree.path, tree.branch, { dropBranch: true })
@@ -65,7 +84,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
         return null
       }
       if (!made.ok) {
-        const error = t(made.error)
+        const error = worktreeProblem(made.error, t)
         keepWorktreeAttempt(session.id, { ...attempt, creating: false, error })
         return error
       }
@@ -77,6 +96,7 @@ export function createDraftStart(ctx: { stateRef: RefObject<AppState | null>; up
       // From a fork it is on a local branch of its number, by which GitHub knows no pull request: tied by its number.
       if (pullRequest && made.branch === `pr-${pullRequest.number}`) worktree.pullRequest = pullRequest.number
     } else {
+      keepWorktreeAttempt(session.id)
       // A folder in a worktree there already: the session keeps which repository and branch it is
       // (it never deletes that worktree).
       const found = await window.oyakata.worktreeOf(session.cwd).catch(() => null)

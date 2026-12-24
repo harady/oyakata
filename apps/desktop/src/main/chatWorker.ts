@@ -7,7 +7,7 @@ import { readFile } from 'node:fs/promises'
 import { parentPort } from 'node:worker_threads'
 import type { ChatEntry } from '@oyakata/core'
 import { chatImageFile, imagesWritten, pruneChatImages, setChatImageFolder, setChatImageMachine } from './chatImages'
-import { newReading, readConversation, readingAt, readNew, readNewer, readOlder, readPart, readToolDetail, type ChatVendor, type FromEnd, type Reading } from './chatRead'
+import { newReading, readConversation, readingAt, readNew, readCodexInfo, readNewer, readOlder, readPart, readToolDetail, claudeWrote, setCarriedRecords, type ChatVendor, type FromEnd, type Reading } from './chatRead'
 import type { ChatRange } from './chatSearch'
 import { outlineConversation } from './chatOutline'
 import { readGlimpses, type TurnLines } from './chatGlimpse'
@@ -18,6 +18,10 @@ export type ChatWorkerRequest =
   | { kind: 'images'; folder: string; machine?: string }
   /** The accounts' folders, where conversations are looked for too. */
   | { kind: 'homes'; homes: AccountHomes }
+  /** The files conversations were carried to this machine in, by ID (see Session.carried in core). */
+  | { kind: 'carried'; records: Record<string, string> }
+  /** Whether Claude Code here has a record of its own of a conversation. */
+  | { kind: 'wrote'; id: number; vendorSessionId: string }
   | { kind: 'watch'; key: string; gen: number; vendor: ChatVendor; vendorSessionId: string; from: number; folder?: string; fromEnd?: FromEnd }
   | { kind: 'unwatch'; key: string }
   | { kind: 'folder'; key: string; folder: string }
@@ -32,6 +36,8 @@ export type ChatWorkerRequest =
   | { kind: 'find'; id: number; key: string; vendor: ChatVendor; vendorSessionId: string; query: string; ranges: ChatRange[] }
   | { kind: 'outline'; id: number; vendor: ChatVendor; vendorSessionId: string }
   | { kind: 'glimpse'; id: number; vendor: ChatVendor; vendorSessionId: string; turns: TurnLines[] }
+  /** On another machine: what the record there says of a Codex conversation's latest turn (see readCodexInfo). */
+  | { kind: 'info'; id: number; vendorSessionId: string }
   /** On another machine: an image there, by its address there, as base64. */
   | { kind: 'image'; id: number; address: string }
 
@@ -167,6 +173,12 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
       setAccountHomes(m.homes)
       watchMoved()
       return
+    case 'carried':
+      setCarriedRecords(m.records)
+      return
+    case 'wrote':
+      void answer(m.id, () => claudeWrote(m.vendorSessionId))
+      return
     case 'watch':
       watch(m)
       return
@@ -187,6 +199,9 @@ parentPort?.on('message', (m: ChatWorkerRequest) => {
       if (f.more) void step(m.key, f)
       return
     }
+    case 'info':
+      void answer(m.id, () => readCodexInfo(m.vendorSessionId))
+      return
     case 'detail':
       void answer(m.id, () => readToolDetail(m.vendor, m.vendorSessionId, m.toolIds))
       return

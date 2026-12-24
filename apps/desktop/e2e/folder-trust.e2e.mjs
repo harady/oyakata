@@ -12,7 +12,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { closeApp, tempFolder } from './testData.mjs'
@@ -217,14 +217,20 @@ try {
   const card = page.getByRole('alertdialog', { name: 'Trust this folder?' })
   await card.getByText(noAgent, { exact: true }).waitFor()
   rmSync(removable)
+  await page.clock.install()
   await card.getByRole('button', { name: 'Trust this folder' }).click()
-  const lost = page.locator('.chat-sent-card', { hasText: 'Not delivered?' })
-  check('the undelivered card keeps the first message after trusting', await until(async () =>
-    await lost.isVisible() && await lost.locator('.chat-sent-text').innerText() === message, 45_000)) // a first message is given 30 s before it counts as not delivered
   const setup = page.locator('.setup-ask', { hasText: 'is not installed here' })
   const error = page.locator('.composer-error')
   check('the failed start shows setup guidance or a reason', await until(async () =>
     await setup.getByRole('link', { name: 'Setup guide' }).isVisible() || (await error.isVisible() && !!(await error.innerText()).trim())))
+  // A first message is given 30 s before it counts as not delivered.
+  const lost = page.locator('.chat-sent-card', { hasText: 'Not delivered?' })
+  const early = await lost.isVisible()
+  for (let passed = 0; passed < 45 && !(await lost.isVisible()); passed += 5) {
+    await page.clock.fastForward(5_000)
+    await page.waitForTimeout(100)
+  }
+  check('the undelivered card keeps the first message after trusting', !early && await lost.isVisible() && await lost.locator('.chat-sent-text').innerText() === message)
   await shot(app, 'chat-folder-trust-missing-agent.png')
 } finally {
   await closed('no agent')
@@ -488,6 +494,35 @@ try {
   check('and the bot is not started in it meanwhile', startsInBot() === 1, JSON.stringify(launches()))
 } finally {
   await closed('a copy in the place of a bot’s folder')
+}
+
+// A trusted link and a trusted folder: where each is is kept, and it is asked about once something
+// else is in its place.
+const led = join(userData, 'led')
+const plain = join(userData, 'plain')
+for (const dir of [plain, join(userData, 'led-to'), join(userData, 'led-now')]) mkdirSync(dir)
+symlinkSync(join(userData, 'led-to'), led, 'junction')
+for (const [folder, place, name] of [[led, join(userData, 'led-to'), 'a link'], [plain, plain, 'a folder']]) {
+  rmSync(argsLog, { force: true })
+  writeFileSync(join(userData, 'state.json'), JSON.stringify({ ...saved(), settings: { commands: { claude: `node "${fake}"` }, trustedFolders: [led, plain] } }))
+  seed(folder)
+  ;({ app, page } = await launch())
+  try {
+    const started = await startedOnOpen(() => launches().length === 1)
+    check(`${name} that is trusted starts without asking`, started.ok, started.detail)
+    check('and where it is is kept', await until(() => JSON.stringify(saved().settings.trustedPlaces) === JSON.stringify({ [folder]: place })), JSON.stringify(saved().settings))
+  } finally {
+    await closed(`${name} trusted`)
+  }
+  ;(process.platform === 'win32' || folder === plain ? rmdirSync : unlinkSync)(folder)
+  symlinkSync(join(userData, 'led-now'), folder, 'junction')
+  ;({ app, page } = await launch())
+  try {
+    check('something else in its place is asked about', await until(() => page.getByRole('alertdialog', { name: 'Trust this folder?' }).isVisible(), START_ON_OPEN_MS))
+    check('and nothing is started in it meanwhile', launches().length === 1, JSON.stringify(launches()))
+  } finally {
+    await closed(`${name} led elsewhere`)
+  }
 }
 
 console.log(failed ? `${failed} FAILED` : 'all passed')

@@ -66,6 +66,10 @@ const stored = (app, script) =>
   }, [address, script])
 const optionsMenu = async (page) => {
   await page.getByRole('button', { name: 'Browser options' }).click()
+  await page.getByRole('menu', { name: 'Browser options' }).waitFor()
+  // The menu lies over the page of a site, which is in a process of its own. A press in the very moment the
+  // menu opens can still go to that page; 50 ms later it never did (measured on a Mac).
+  await new Promise((r) => setTimeout(r, 150))
 }
 
 let app = await launch()

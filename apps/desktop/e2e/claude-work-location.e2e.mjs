@@ -425,6 +425,9 @@ try {
   check('and the next message is answered there', await say('after the move') && starts().length === before + 1 && current().vendorSessionId === conversation, await page.locator('.pane').innerText())
 
   // Claude Code leaves the files of the folder the chat was in before: that is said.
+  // Only the rows near the view are drawn: on a low screen the first message is not, until it is scrolled to.
+  await list.hover()
+  await page.mouse.wheel(0, -5000)
   const typed = page.locator('.chat-user', { hasText: 'write a note' }).first()
   await typed.hover()
   await typed.getByRole('button', { name: 'Rewind to here' }).click()

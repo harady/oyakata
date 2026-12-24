@@ -1,14 +1,23 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  addWorkbench,
   closedTabs,
+  computerMayComeBack,
+  computerPagesKept,
+  computerRetryDelay,
+  computerTooMany,
   createInitialState,
   forgetOtherComputer,
   openComputerPage,
+  OTHER_COMPUTERS_MAX,
+  otherComputerHost,
   otherComputerOrigin,
+  otherComputerTitle,
   panesOf,
   parseState,
   readComputerLink,
+  readOtherComputerTitle,
   relayInviteUrl,
   setBrowserPage,
   setBrowserPageProfile,
@@ -73,4 +82,72 @@ test('closed, it is opened again as that computer; forgotten, its tab goes too',
   assert.equal(gone.browserPages, undefined)
   assert.equal(gone.settings?.otherComputers, undefined)
   assert.equal(JSON.stringify(gone.workbenches).includes('web:'), false)
+})
+
+test('past the most kept, the one opened longest ago with no tab is to be forgotten, and stays until it is', () => {
+  let state = opened()
+  const at = (i: number) => `https_desk${i}.example_443`
+  for (let i = 1; i < OTHER_COMPUTERS_MAX; i++) state = { ...openComputerPage(state, at(i), `w_${i}`)!.state, browserPages: state.browserPages }
+  assert.equal(computerTooMany(state), undefined, 'a full list is not too long')
+  state = { ...openComputerPage(state, at(99), 'w_99')!.state, browserPages: state.browserPages }
+  assert.equal(state.settings?.otherComputers?.length, OTHER_COMPUTERS_MAX + 1)
+  assert.equal(computerTooMany(state), at(1), 'the one before it has a tab')
+  // Its key could not be removed: a restart does not lose it from the list.
+  assert.equal(parseState(JSON.parse(JSON.stringify(state)))?.settings?.otherComputers?.length, OTHER_COMPUTERS_MAX + 1)
+  assert.equal(computerTooMany(forgetOtherComputer(state, at(1))), undefined)
+})
+
+test('a page is loaded again by itself only while its own computer is not there', () => {
+  const id = 'https_desk.example.ts.net_443'
+  const home = 'https://desk.example.ts.net/'
+  for (const error of [-7, -102, -105, -106, -118]) assert.equal(computerMayComeBack(id, home, { error }), true, String(error))
+  assert.equal(computerMayComeBack(id, `${home}#pair=abc`, { error: -102 }), true)
+  // Given up on, held back, a certificate that is not right, too many redirects.
+  for (const error of [-3, -20, -107, -200, -201, -202, -310]) assert.equal(computerMayComeBack(id, home, { error }), false, String(error))
+  for (const status of [502, 503, 504]) assert.equal(computerMayComeBack(id, home, { status }), true, String(status))
+  for (const status of [0, 200, 401, 403, 404, 500]) assert.equal(computerMayComeBack(id, home, { status }), false, String(status))
+  for (const url of ['https://elsewhere.example/', 'http://desk.example.ts.net/', 'https://desk.example.ts.net:8443/', 'about:blank', '']) assert.equal(computerMayComeBack(id, url, { error: -102 }), false, url)
+})
+
+test('it waits longer after each try, and longer yet out of sight', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 50].map((n) => computerRetryDelay(n, true)), [2_000, 4_000, 8_000, 16_000, 30_000, 30_000])
+  assert.deepEqual([0, 1, 5, 50].map((n) => computerRetryDelay(n, false)), [15_000, 30_000, 300_000, 300_000])
+})
+
+test('a page that did not load does not take the name away', () => {
+  const state = opened()
+  const page = state.browserPages![0]!
+  const named = setBrowserPage(state, page.id, { title: 'Desk' })
+  const host = otherComputerHost(page.computer!)
+  for (const title of [host, host.split(':')[0]!, `https://${host}/`, '']) assert.equal(setBrowserPage(named, page.id, { title }).browserPages![0]!.title, 'Desk', title)
+})
+
+test('the title says how many wait there, and its name is kept without them', () => {
+  for (const counts of [{ needsApproval: 0, waiting: 0 }, { needsApproval: 2, waiting: 0 }, { needsApproval: 0, waiting: 13 }, { needsApproval: 1, waiting: 4 }]) {
+    assert.deepEqual(readOtherComputerTitle(otherComputerTitle('Desk (2)', counts)), { name: 'Desk (2)', ...counts })
+  }
+  assert.equal(otherComputerTitle('Desk', { needsApproval: 1, waiting: 4 }), '(!1 ✓4) Desk')
+  for (const name of ['Desk', '(home) Desk', '() Desk', '( ) Desk', '(3) Desk', '']) assert.deepEqual(readOtherComputerTitle(name), { name, needsApproval: 0, waiting: 0 })
+  const state = opened()
+  const named = setBrowserPage(state, state.browserPages![0]!.id, { title: '(!1) Desk' })
+  assert.equal(named.browserPages![0]!.title, 'Desk')
+  assert.equal(named.settings?.otherComputers?.[0]?.name, 'Desk')
+})
+
+test('a computer in a tab is kept loaded by one window, also while another workbench is shown', () => {
+  const state = opened()
+  const at = state.activeWorkbenchId
+  const page = state.browserPages!.map((p) => p.id)
+  const kept = (s: typeof state, ...elsewhere: string[]) => computerPagesKept(s, new Set(elsewhere)).map((p) => p.id)
+  assert.deepEqual(kept(state), page)
+  const other = addWorkbench(state, 'Other')
+  const next = other.workbenches.find((w) => w.id !== at)!.id
+  const moved = { ...other, activeWorkbenchId: next }
+  assert.deepEqual(kept(moved), page, 'no window shows its workbench: the only one keeps it')
+  assert.deepEqual(kept(moved, at), [], 'the window that shows it keeps it')
+  assert.deepEqual(kept({ ...moved, workbenches: moved.workbenches.map((w) => (w.id === at ? { ...w, asleep: true } : w)) }), [], 'not one put to sleep')
+  const third = addWorkbench(moved, 'Third')
+  const last = third.workbenches.find((w) => w.id !== at && w.id !== next)!.id
+  assert.deepEqual([kept({ ...third, activeWorkbenchId: next }, last), kept({ ...third, activeWorkbenchId: last }, next)].filter((k) => k.length).length, 1, 'of two windows, one')
+  assert.deepEqual(kept({ ...moved, browserPages: [] }), [])
 })
