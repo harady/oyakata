@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, protocol, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, protocol, session, shell, webContents } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
 import { APP_HOST, APP_SCHEME } from './ipcSender'
@@ -34,6 +34,7 @@ import { agentEndedHere, runsHere } from './sessionRuntime'
 import { farSessionCurrent } from './machineIdentity'
 import { startFarDownloads } from './farDownload'
 import { machineSaidWho } from './machineReady'
+import { sessionsLeftOn, waitedFor } from './waitedForMachine'
 import { whenStarted } from './cliWhenStarted'
 import { cliTokensDir, contextOf, forgetEndedCliTokens, givenOwnTools, hookSetup, hooksDir, onStatusLine, removeOldGrokHooks, removeQuietly, sessionHooksDir } from './sessionHooks'
 import { HTML_SCHEME } from './htmlPreview'
@@ -65,6 +66,7 @@ import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBot
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
 import { pullRequestWatchesRemoved, startPullRequestWatches } from './pullRequestWatching'
 import { personStopped, startPersonStopped } from './personStopped'
+import { queuedFile, startQueuedMessages } from './queuedMessages'
 import { taskWatcher } from './pullRequestWatches'
 import { lookAroundOnce, stopLookAround } from './lookAround'
 import { stopMemoryTidy, tidyMemoryOnce } from './memoryTidy'
@@ -387,7 +389,7 @@ app.whenReady().then(async () => {
     keepState(next)
     writeStateNow()
     sendStatePatch({ set: { settings: next.settings } })
-  })
+  }, sessionsLeftOn)
   startMadeFolders(join(app.getPath('userData'), 'folders-made.json'))
   startFarDownloads(join(app.getPath('userData'), 'downloads-unfinished.json'))
   protocol.registerSource(APP_SCHEME, {
@@ -518,6 +520,7 @@ app.whenReady().then(async () => {
       turnEnd: (id) => statuses.get(id)?.end,
       agentEnded: agentEndedHere,
       exited: (id) => exitedSessions.has(id),
+      meantFor: waitedFor,
       type: (id, text, scheduled) => actInWindow(id, { kind: 'mail', text, ...(scheduled ? { scheduled: true as const } : {}) }, PHONE_ACT_MS, (why) => mailNotTaken(id, why)),
       taskPromptsChanged: () => send('scheduled:waiting-changed'),
       taskPromptWaits: notifyTaskWaits,
@@ -718,8 +721,10 @@ app.whenReady().then(async () => {
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
   watchCodexNames((names) => send('codex:names', names))
-  cleanAttachments(app.getPath('userData'))
-  void draftAttachments.prune().catch(() => {})
+  // Read before old copies of attached files go: those of a message still queued stay.
+  startQueuedMessages(join(app.getPath('userData'), 'queued-messages.json'), (id) => !webContents.fromId(id) || webContents.fromId(id)!.isCrashed())
+  cleanAttachments(app.getPath('userData'), queuedFile)
+  void draftAttachments.prune(queuedFile).catch(() => {})
   startPhone({ phoneTerminal, recentOutput })
   // Read before any page asks for them; each page is told when they change.
   startBots(app.getPath('userData'), () => send('bots:changed'), () => {

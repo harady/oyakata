@@ -33,6 +33,25 @@ test('Codex servers are read with where each is set up, and without the values o
   assert.equal(parseCodexMcpList('{}', READ), null)
 })
 
+test('a command is shown without the values of what is named as a secret', () => {
+  const shown = (...args: string[]) => parseCodexMcpList(JSON.stringify([{ name: 'a', enabled: true, transport: { type: 'stdio', command: 'npx', args } }]), READ)?.[0]?.target
+  assert.equal(shown('tool', '--api-key', 'made-up', '--port', '80'), 'npx tool --api-key … --port 80')
+  assert.equal(shown('tool', '--access-token=made-up', '--port=80'), 'npx tool --access-token=… --port=80')
+  assert.equal(shown('tool', '-e', 'GITHUB_TOKEN=made-up'), 'npx tool -e GITHUB_TOKEN=…')
+  assert.equal(shown('tool', '--header', 'Authorization: Bearer made-up'), 'npx tool --header Authorization: …')
+  assert.equal(shown('tool', '--header=X-Api-Key: made-up'), 'npx tool --header=X-Api-Key: …')
+  assert.equal(shown('-c', 'API_KEY="made up" tool'), 'npx -c API_KEY=…')
+  assert.equal(shown('tool', 'ghp_' + 'a1B2c3D4e5F6'.repeat(3)), 'npx tool …')
+  assert.equal(shown('-c', 'tool --token made-up --port 80'), 'npx -c tool --token … --port 80')
+  assert.equal(shown('/c', 'tool --api-key "made up" --db-pass \'made up\''), 'npx /c tool --api-key … --db-pass …')
+  assert.equal(shown('-c', '"tool" --token "made-up"'), 'npx -c "tool" --token …')
+  assert.equal(shown('tool', '--pass', 'made-up'), 'npx tool --pass …')
+  // Nothing secret in these.
+  assert.equal(shown('-c', 'tool --no-auth 80 --bypass on'), 'npx -c tool --no-auth 80 --bypass on')
+  assert.equal(shown('-y', '@scope/keyboard', '--no-auth', '80', 'C:\\tools\\monkey'), 'npx -y @scope/keyboard --no-auth 80 C:\\tools\\monkey')
+  assert.equal(shown('tool', '--token-limit', '500', 'https://example.com/key'), 'npx tool --token-limit 500 https://example.com/key')
+})
+
 test("the person's own servers and the version of their file are told apart from a project's", () => {
   const { own, version } = codexMcpPlaces(READ)
   assert.deepEqual([...own], ['docs', 'tickets', 'staging'])
