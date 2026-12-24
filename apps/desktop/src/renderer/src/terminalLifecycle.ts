@@ -874,7 +874,7 @@ export function runSetup(sessionId: string, shellId: string, launch: SetupShell,
   }, 50)
 }
 
-function setupEnded(shellId: string, code: number): void {
+function setupEnded(shellId: string, code: number | null): void {
   const sessionId = setupShells.has(shellId) ? setupSessionOf(shellId) : undefined
   if (!sessionId) return
   if (code !== 0) return noteSetup(sessionId, { ...setupRunOf(sessionId)!, state: 'failed' })

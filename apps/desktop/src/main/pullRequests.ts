@@ -764,10 +764,19 @@ async function pullRequestTarget(root: string, repo: string, branch: string, hea
   return { ok: true, login, base }
 }
 
+/** The subject of the commit a pull request would have when it has just one, as GitHub titles it itself; empty otherwise, or when GitHub does not say. */
+async function onlyCommitSubject(root: string, repo: string, base: string, head: string): Promise<string> {
+  const ref = base.split('/').map(encodeURIComponent).join('/')
+  const found = await gh(root, ['api', '--hostname', 'github.com', `repos/${repo}/compare/${ref}...${head}`, '--jq', 'if .total_commits == 1 then .commits[0].commit.message else "" end'], 1024 * 1024)
+  return found.failed ? '' : found.out.trim().split('\n')[0]!.trim()
+}
+
 export async function prepareGitHubPullRequest(root: string, repo: string, branch: string, head: string): Promise<PullRequestDraftResult> {
   try {
     const context = await pullRequestTarget(root, repo, branch, head, createFixture())
-    return context.ok ? { ok: true, draft: { login: context.login, base: context.base, repository: repo, branch, head, title: branch.slice(0, 256), body: '' } } : context
+    if (!context.ok) return context
+    const title = (createFixture() ? '' : await onlyCommitSubject(root, repo, context.base, head)) || branch
+    return { ok: true, draft: { login: context.login, base: context.base, repository: repo, branch, head, title: title.slice(0, 256), body: '' } }
   } catch {
     return publishProblem(GITHUB_READ_MESSAGES.failed)
   }

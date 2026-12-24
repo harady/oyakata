@@ -1144,7 +1144,7 @@ function SidebarLists(props: {
         <ul className="sessions" aria-label={t('New worktrees')}>
           {worktreeDrafts.map((s) => {
             const attempt = props.worktreeAttempts.get(s.id)!
-            const label = attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
+            const label = attempt.waits ? t('Waiting its turn') : attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
             return (
               <li key={s.id}>
                 <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>

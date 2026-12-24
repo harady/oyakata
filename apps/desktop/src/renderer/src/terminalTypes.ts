@@ -31,7 +31,7 @@ export interface Entry {
   drawing?: Drawing
   /** The size at which the program printed the output we will replay. */
   released?: { cols: number; rows: number; linesBack: number }
-  exit?: { code: number; tail: string }
+  exit?: { code: number | null; tail: string }
   /** As where its process runs keeps it (see shared/statusTracker.ts), told by the main process. */
   status: SessionStatus
   /** Started, its status not told yet: not to be started again meanwhile (shown while started in turn). */

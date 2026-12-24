@@ -116,8 +116,13 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
   })
 }
 
-export function drawExit(d: Drawing, code: number): void {
-  d.term.write(`\r\n\x1b[90m[${t('process exited with code {code}', { code })}]\x1b[0m\r\n`)
+/** What Windows gives a program that Ctrl+C or the closing of its console ended, signed or not. */
+const INTERRUPTED = 0xc000013a
+
+/** `code` is null for one stopped from the app: the code it ended with then says nothing to the person. */
+export function drawExit(d: Drawing, code: number | null): void {
+  const said = code === null || code >>> 0 === INTERRUPTED ? t('process stopped') : t('process exited with code {code}', { code })
+  d.term.write(`\r\n\x1b[90m[${said}]\x1b[0m\r\n`)
 }
 
 /** How long Claude Code's screen is left to settle before its bottom lines are read. */

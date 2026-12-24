@@ -118,6 +118,8 @@ try {
   }
   await openManager()
   const resources = page.locator('dialog.session-resources')
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent)
+  check('it opens with the focus on Close, not on what ends the sessions', await until(async () => (await focused()) === (language === 'ja' ? '閉じる' : 'Close'), 5_000), String(await focused()))
   const rows = () => resources.locator('tbody tr').evaluateAll((all) => all.map((row) => [...row.cells].map((cell) => cell.innerText.replace(/\s+/g, ' ').trim())))
   check('each session is listed with what it takes', await until(async () => (await rows()).filter((row) => /^[\d.,]+ [MG]iB$/.test(row[2])).length === 2), JSON.stringify(await rows()))
   if (language === 'ja') await captureWindow(app, join(shotsDir, 'session-usage-ja.png'))
@@ -151,6 +153,8 @@ try {
     check('the list of sessions says it ended, the other goes on', await until(async () => (await row('Build the page').innerText()).includes('Exited')) && !(await row('Write the guide').innerText()).includes('Exited'), await row('Build the page').innerText())
     await resources.getByRole('button', { name: 'Close' }).click()
     check('its terminal offers to start it again', await until(async () => (await again(1).count()) === 1), await pane(1).innerText())
+    check('and says it was stopped, with no exit code', await until(async () => (await pane(1).innerText()).includes('[process stopped]'), 5_000) && !(await pane(1).innerText()).includes('exited with code'), await pane(1).innerText())
+    await captureWindow(app, join(shotsDir, 'session-usage-one-stopped.png'))
     await again(1).click()
     check('started there, it runs again', await until(async () => (await running()) === 's_docs,s_web' && startsOf('frontend').length === 2), await running())
 
