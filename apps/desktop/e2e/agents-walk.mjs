@@ -2,7 +2,7 @@
 // installer: is it found (at once, after opening the app again, after installing again), and what
 // does a start show with no account? NODE=none takes Node.js away first. No account is used.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, renameSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, renameSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -17,13 +17,15 @@ const windows = process.platform === 'win32'
 const home = homedir()
 const shots = join(root, 'shots')
 mkdirSync(shots, { recursive: true })
-const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ci$|term$|shell$|oyakata_|git_|node_|github_|gh_|actions_|runner_|npm_|pnpm_|claude|codex|anthropic|openai|node$|twice$|script$|path$|psmodulepath$)/i.test(name)))
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ci$|term$|shell$|oyakata_|git_|node_|github_|gh_|actions_|runner_|npm_|pnpm_|claude|codex|anthropic|openai|node$|twice$|script$|version$|agent$|way$|app_|check_root$|path$|psmodulepath$)/i.test(name)))
 Object.assign(env, { DO_NOT_TRACK: '1', OYAKATA_LANGUAGE: 'en' })
 env.PATH = windows ? [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';') : process.platform === 'darwin' ? '/usr/bin:/bin:/usr/sbin:/sbin' : '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin'
 if (!windows) {
   env.SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash'
   // A new user's home: none of the startup files the runner's image comes with.
   for (const file of ['.zshrc', '.zprofile', '.zshenv', '.bashrc', '.bash_profile', '.profile', '.bash_login']) if (existsSync(join(home, file))) renameSync(join(home, file), join(home, `${file}.image`))
+  // A new user of Ubuntu has these.
+  if (process.platform === 'linux') for (const file of ['.bashrc', '.profile']) copyFileSync(join('/etc/skel', file), join(home, file))
 }
 const exe = kind === 'installed' ? APP_EXE ?? join(LOCALAPPDATA, 'Programs', 'oyakata', 'Oyakata.exe') : createRequire(join(appDir, 'package.json'))('electron')
 const base = kind === 'installed' ? [] : [...(process.platform === 'linux' ? ['--no-sandbox'] : []), appDir]
@@ -64,6 +66,7 @@ async function visit(label, use) {
         await form.waitFor()
         await wait(1500)
         const row = form.locator(`.agent[data-vendor="${agent}"]`)
+        await until(async () => await row.count() || await page.locator('.other-agents button.agent').filter({ has: page.getByText(vendor.label, { exact: true }) }).count(), 30)
         if (!await row.count()) {
           // One not found here is in a list of its own, folded.
           const others = page.locator('.other-agents')

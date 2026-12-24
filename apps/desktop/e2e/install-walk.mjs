@@ -19,13 +19,14 @@ const windows = process.platform === 'win32'
 const home = homedir()
 const shots = join(root, 'shots')
 mkdirSync(shots, { recursive: true })
-const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ci$|term$|shell$|oyakata_|git_|node_|github_|gh_|actions_|runner_|npm_|pnpm_|claude|codex|anthropic|openai|path$|psmodulepath$)/i.test(name)))
+const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ci$|term$|shell$|oyakata_|git_|node_|github_|gh_|actions_|runner_|npm_|pnpm_|claude|codex|anthropic|openai|version$|agent$|way$|app_|check_root$|path$|psmodulepath$)/i.test(name)))
 Object.assign(env, { DO_NOT_TRACK: '1', OYAKATA_LANGUAGE: 'en' })
 env.PATH = windows ? [join(SystemRoot, 'System32'), join(SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0'), SystemRoot].join(';') : '/usr/bin:/bin:/usr/sbin:/sbin'
 if (!windows) {
   env.SHELL = process.platform === 'darwin' ? '/bin/zsh' : '/bin/bash'
   // A new user's home: none of the startup files the runner's image comes with.
   for (const file of ['.zshrc', '.zprofile', '.zshenv', '.bashrc', '.bash_profile', '.profile', '.bash_login']) if (existsSync(join(home, file))) renameSync(join(home, file), join(home, `${file}.image`))
+  if (process.platform === 'linux') for (const file of ['.bashrc', '.profile']) copyFileSync(join('/etc/skel', file), join(home, file))
 }
 const exe = kind === 'installed' ? APP_EXE ?? join(LOCALAPPDATA, 'Programs', 'oyakata', 'Oyakata.exe') : createRequire(join(appDir, 'package.json'))('electron')
 const base = kind === 'installed' ? [] : [...(process.platform === 'linux' ? ['--no-sandbox'] : []), appDir]
