@@ -214,7 +214,7 @@ try {
   }, 30_000), (await list.innerText()).replace(/\s+/g, ' ').slice(0, 300))
   check('at the top, its title and that it is open', (await pr.innerText()).replace(/\s+/g, ' ').startsWith('Home page Open for review Checks of pull request #7'), (await pr.innerText()).slice(0, 100))
   check('those not passed are named, the failed one a link to its page', (await pr.locator('li').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ') === '✕ screen checks | ● unit tests' && (await pr.getByRole('link', { name: 'screen checks' }).getAttribute('href')) === 'https://github.com/example/web/actions/runs/1/job/2')
-  check('nothing to merge or run again: only the button that reads its words', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Read the description, comments and reviews')
+  check('it can be merged from there (see mobile-merge.e2e.mjs), and its words read', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Merge…|Read the description, comments and reviews')
   // Read when asked, the newest first.
   await pr.getByRole('button', { name: 'Read the description, comments and reviews' }).click()
   check('its description is read: HTML in it stays text, and a link says where it leads', await until(async () => (await pr.innerText()).includes('Adds the home page.\nSee <b>notes</b> link (example.com).')), (await pr.innerText()).slice(0, 300))
@@ -228,7 +228,7 @@ try {
   check('its Markdown is drawn', (await pr.locator('.phone-pr-words strong').innerText()) === 'add' && (await pr.locator('.phone-pr-body li').count()) === 2 && (await pr.locator('.phone-pr-body pre code').innerText()).trim() === 'test("b", () => equal(b, 2))')
   const thread = pr.locator('li', { hasText: 'Is b used?' })
   check('the comments on lines are under them by thread, each with its lines and from its start', (await thread.innerText()).replace(/\s+/g, ' ').replace(/ · 2 h ago/g, ' (then)').startsWith('src/pages/home.ts:2 +export const a = 1 +export const b = 2 bob (then) Is b used? alice (then) I wonder too.'), await thread.innerText().catch(() => 'none'))
-  check('a comment or a reply can be written, and nothing approved or merged', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Reply…|Add a comment')
+  check('a comment or a reply can be written', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Merge…|Reply…|Add a comment')
   await pr.getByRole('button', { name: 'Add a comment' }).click()
   const box = pr.getByRole('textbox', { name: 'Comment' })
   const sendIt = pr.getByRole('button', { name: 'Send comment' })

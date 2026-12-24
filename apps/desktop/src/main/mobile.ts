@@ -12,6 +12,7 @@
 import { execFileHidden } from '../shared/hiddenChild.ts'
 import type { PhoneChangesAnswer, PhoneCommentResult } from './phoneChanges'
 import type { PhoneCommitResult } from './phoneCommit'
+import type { PhonePullAnswer } from './phonePull'
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
@@ -24,6 +25,10 @@ import {
   mobileFileName,
   mobileFileProblem,
   isMobileTerminalLine,
+  type MobilePullAsk,
+  type MobilePullDone,
+  parseMobilePullAsk,
+  parseMobilePullNumber,
   mobileDeviceName,
   parseMobileDevices,
   PUSH_PER_DEVICE,
@@ -132,6 +137,9 @@ export interface MobileHooks {
   prActivity(sessionId: string): Promise<MobileActivity | null>
   /** Words the person wrote on that pull request, posted to GitHub as the account they were shown. */
   prComment(sessionId: string, asked: MobileComment): Promise<PhoneCommentResult>
+  /** That pull request as it stands for merging, and a merge the person was shown (see phonePull.ts). */
+  pull(sessionId: string, number: number): Promise<PhonePullAnswer>
+  pullAct(sessionId: string, asked: MobilePullAsk): Promise<MobilePullDone>
   /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
   commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
   /** What a session's folder has committed and not pushed, as the person is shown it before they push; null when there is nothing (see phonePush.ts). */
@@ -633,6 +641,20 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId)) return send(res, 400, { error: 'Not something a phone can ask.' })
     return send(res, 200, { activity: await hooks.prActivity(sessionId) })
+  }
+  if (req.method === 'GET' && url === '/api/pull' && hooks) {
+    const query = new URL(req.url ?? '/', 'http://phone').searchParams
+    const sessionId = query.get('session') ?? ''
+    const number = parseMobilePullNumber(query.get('number'))
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || number === null) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.pull(sessionId, number))
+  }
+  if (req.method === 'POST' && url === '/api/pull' && hooks) {
+    const body = (await bodyFrom(device, req)) as { session?: unknown } | null
+    const sessionId = typeof body?.session === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(body.session) ? body.session : ''
+    const asked = parseMobilePullAsk(body)
+    if (!sessionId || !asked) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.pullAct(sessionId, asked))
   }
   if (req.method === 'POST' && url === '/api/pr-comment' && hooks) {
     const body = (await bodyFrom(device, req, 64 * 1024)) as { session?: unknown } | null
