@@ -50,7 +50,7 @@ appendFileSync(out('argv'), JSON.stringify({ cwd: process.cwd(), args }) + '\\n'
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
 const relay = join(process.env.OYAKATA_E2E_OUT, 'session-hooks', process.env.OYAKATA_SESSION_ID ?? '', process.platform === 'win32' ? 'codex-hook.cmd' : 'codex-hook.sh')
-const codexHookUrl = who === 'codex' && existsSync(relay) ? /["'](http:[^"']+)["']/.exec(readFileSync(relay, 'utf8'))?.[1] : undefined
+const codexHookUrl = who === 'codex' && existsSync(relay) ? /["'](http:[^"']+)["']/.exec((readFileSync(relay, 'utf8') + (existsSync(relay.replace(/[.](sh|cmd)$/, '.curl')) ? readFileSync(relay.replace(/[.](sh|cmd)$/, '.curl'), 'utf8') : '')))?.[1] : undefined
 let conversation = 'stand-in-' + who
 const hook = (name, more = {}) => {
   const url = codexHookUrl ?? hooks[name]?.[0]?.hooks?.[0]?.url

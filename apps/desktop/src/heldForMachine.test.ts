@@ -65,14 +65,21 @@ test('a message held for a session goes in once its machine is known, and never 
   t.mock.timers.tick(5 * 60_000)
   await settled()
   on.set('s_other', 'unknown')
+  mail.holdTaskPrompt({ id: 't1', name: 'Nightly', vendor: 'grok', cwd: 'ssh://dev/work', prompt: 'the task' }, 's_other')
   const toOther = () => typed.some((what) => /^s_other: .*"s_busy" was not delivered/.test(what))
   mail.mailSessionStopped('s_busy')
   for (let s = 0; s < 10; s += 2) {
     t.mock.timers.tick(2000)
     await settled()
   }
+  assert.equal(mail.heldTaskPrompts().length, 1)
   assert.equal(toOther(), false)
   on.set('s_other', 'this')
+  t.mock.timers.tick(2000)
+  await settled()
+  assert.ok(typed.includes('s_other: the task'), typed.join('\n'))
+  // The task starts a turn of its own: what is held with it goes in after that turn.
+  for (const now of ['working', 'waiting'] as const) { status.set('s_other', now); mail.mailStatusChanged('s_other', now) }
   t.mock.timers.tick(2000)
   await settled()
   assert.ok(toOther(), typed.join('\n'))

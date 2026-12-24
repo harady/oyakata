@@ -281,11 +281,18 @@ try {
     && told.live === true && told.sessions.length === 2 && told.sessions.every((x) => Object.keys(x).every((k) => ['id', 'title', 'projectName', 'vendor', 'status', 'unread', 'since'].includes(k))), JSON.stringify(told))
   await inTab(`void (window.nextList = window.oyakataList(${JSON.stringify(told.rev)}).then((l) => JSON.parse(l).rev))`)
   check('asked with what it told, it waits for a change', (await inTab('Promise.race([window.nextList, new Promise((r) => setTimeout(() => r("waiting"), 1000))])')) === 'waiting')
-  // A chat asked for by the app opens as it is, even one that waits in "Your turn".
+  // Listed here under its name: what waits for the person first.
+  const rows = page.locator('.computer-sessions .session')
+  const sidebarText = () => page.locator('.sidebar').innerText().catch((e) => e.message)
+  check('the sidebar lists them under its name, what waits first', await until(async () => (await page.locator('.computer-sessions .section-name').textContent().catch(() => '')) === name && (await rows.count()) === 2 && (await rows.first().innerText()).includes('Build'), 20_000), await sidebarText())
+  check('with its state, and how many wait there beside its name', (await rows.first().locator('.status').innerText()).includes('Needs you') && (await page.locator('.computer-sessions .wb-badge').innerText()) === '! 1', await sidebarText())
+  check('its names are written nowhere here', !readFileSync(join(bookData, 'state.json'), 'utf8').includes('s_build'))
+  await picture('other-computer-7-sidebar.png')
+  // A row clicked opens that chat in the tab, as it is, even one that waits in "Your turn".
   await inTab('history.back()')
   check('back at the list', await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2))
-  await inTab("location.hash = '#chat=s_build'")
-  check('#chat= opens that chat', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 10_000), (await text()).slice(0, 300))
+  await rows.first().click()
+  check('a row clicked opens its chat', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 10_000), (await text()).slice(0, 300))
 
   // ---- What waits there is told here ----
   const tabCount = () => page.locator('.web-tab .wb-badge').allInnerTexts().then((all) => all.join())
@@ -308,8 +315,11 @@ try {
   const onPhone = settings.getByRole('checkbox', { name: 'Open Oyakata on the phone' })
   await onPhone.uncheck()
   check('cut off, nothing old is counted', await until(async () => (await benchCount()) === '', 20_000), await benchCount())
+  check('and its rows stay, grey and with no state, while it is reached again', await until(async () => (await page.locator('.computer-sessions .sessions.unreached .session').count()) === 2 && (await page.locator('.computer-sessions .status, .computer-sessions .wb-badge').count()) === 0 && (await page.locator('.computer-sessions .section-current').textContent()) === 'Reconnecting…', 20_000), await sidebarText())
+  await picture('other-computer-8-sidebar-away.png')
   await onPhone.check()
   check('and it is counted again once it is back', await until(async () => (await benchCount()) === '✓ 1', 40_000), await benchCount())
+  check('its rows are not grey once it is back', await until(async () => (await page.locator('.computer-sessions .sessions.unreached').count()) === 0 && (await rows.count()) === 2), await sidebarText())
   await homePage.keyboard.press('Escape')
   await page.locator('.workbench').first().click()
   await page.locator('.web-tab', { hasText: name }).click()
@@ -423,6 +433,34 @@ try {
   await page.locator('.web-tab', { hasText: name }).click()
   check('after a restart it opens again, still paired', await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 30_000), `${(await text()).slice(0, 300)} ${JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('webview, .web-tab, .pane')].map((e) => e.outerHTML.slice(0, 250))))} ${JSON.stringify(bookState().browserPages)}`)
 
+  // ---- What it costs this app when the list there changes all the time ----
+  // Said, not checked: 20 seconds as it is, then 20 with the page loaded again telling 200 sessions
+  // anew each time it is asked, as often as the app asks (a second after each answer).
+  const cpuOver = async (ms) => {
+    await book.evaluate(({ app }) => void app.getAppMetrics())
+    await new Promise((r) => setTimeout(r, ms))
+    return book.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ type: m.type, cpu: m.cpu.percentCPUUsage })))
+  }
+  const cpuSaid = (all) => `${all.reduce((n, m) => n + m.cpu, 0).toFixed(1)}% in all (${all.filter((m) => m.cpu >= 0.1).map((m) => `${m.type} ${m.cpu.toFixed(1)}%`).join(', ') || 'each under 0.1%'})`
+  const loadTabWith = (code) => book.evaluate(({ webContents, session }, code) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
+    // Before the app asks it anything: the app asks once the page is ready, and has asked where it comes from.
+    if (code) guest.once('dom-ready', () => void guest.executeJavaScript(code))
+    guest.reload()
+  }, code)
+  const still = await cpuOver(20_000)
+  await loadTabWith(`(() => {
+    window.timesAsked = 0
+    const rows = Array.from({ length: 200 }, (_, n) => ({ id: 's' + n, title: 'Session ' + n, projectName: 'frontend', vendor: 'claude', status: n % 7 ? 'waiting' : 'needs-approval', unread: n % 3 === 0, since: 1000 + n }))
+    window.oyakataList = () => JSON.stringify({ rev: 'busy:' + ++window.timesAsked, live: true, sessions: rows.map((r) => ({ ...r, since: r.since + window.timesAsked })) })
+  })()`)
+  await until(async () => (await page.locator('.computer-sessions .session').count()) > 2, 20_000)
+  const busy = await cpuOver(20_000)
+  console.log(`  CPU of the app over 20 s: ${cpuSaid(still)} as it is; ${cpuSaid(busy)} with 200 sessions told anew ${await inTab('window.timesAsked').catch(() => '?')} times (window hidden: ${await page.evaluate(() => document.hidden)})`)
+  await loadTabWith(null)
+  await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 30_000)
+  check('loaded again, its own list is shown again', await until(async () => (await page.locator('.computer-sessions .session').count()) === 2, 20_000), await sidebarText())
+
   // ---- Removed at home ----
   await homePage.getByRole('button', { name: 'Settings' }).click()
   await settings.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
@@ -430,6 +468,7 @@ try {
   await settings.locator('.mobile-devices li').getByRole('button', { name: 'Remove' }).click()
   const cut = await until(async () => (await text()).includes('not paired'), 5_000)
   check('removed at home, it is cut off at once', cut, `${Date.now() - from} ms; ${(await text()).slice(0, 200)}`)
+  check('and its sessions leave the sidebar, not left grey', await until(async () => (await page.locator('.computer-sessions .session').count()) === 0, 10_000), await sidebarText())
   await homePage.keyboard.press('Escape')
 
   // ---- Paired again in the same tab, then forgotten here ----
@@ -455,6 +494,7 @@ try {
   await book.evaluate(({ ipcMain }) => void ipcMain._invokeHandlers.set('browser:forget-computer', globalThis.realForget))
   await again.getByRole('button', { name: `Forget ${name}` }).click()
   check('forgotten, its tab closes and it leaves the list', await until(async () => (await page.locator('.web-tab', { hasText: name }).count()) === 0 && (await again.locator('.other-computer-open').count()) === 0))
+  check('and its sessions leave the sidebar', await until(async () => (await page.locator('.computer-sessions').count()) === 0))
   // Looked at from a file, not the page: outside its tab the page keeps a service worker, and the
   // next to open the address may wait for that without end.
   const kept = await page.evaluate(async ({ partition, src }) => {

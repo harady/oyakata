@@ -58,6 +58,7 @@ export const RUN_FORMS: readonly Form[] = [
   [/^(?<agent>.+?) was not found on (?<name>.+?), so nothing was started$/, '{agent} was not found on {name}'],
   [/^(?<name>.+?) has nothing of the app's yet; .+$/, 'Oyakata’s parts are not on {name}. Connect to it once from the New session page.'],
   [/^an earlier Oyakata still runs sessions on (?<name>.+?); .+$/, 'An earlier Oyakata still runs sessions on {name}. Close them, then connect again.'],
+  [/^Paused: its session may do more now than this task starts with$/, 'Paused: its session may do more now than this task starts with'],
 ]
 const RUN_ENDINGS: readonly Form[] = [
   [/^did not end in (?<n>\d+) minutes$/, 'did not end in {n} minutes'],
@@ -81,6 +82,7 @@ export const ITEM_LOG_FORMS: readonly Form[] = [
   [/^Suggested$/, 'Suggested'],
   [/^Taken up by the person$/, 'Taken up'],
   [/^Canceled: Dismissed$/, 'Passed on'],
+  [/^Canceled: the person canceled it$/, 'Canceled: the person canceled it'],
   [/^Canceled: the bot was removed$/, 'Canceled: the bot was removed'],
   [/^Canceled: (?<why>[^]+)$/, 'Canceled: {why}'],
   [/^In progress$/, 'In progress'],
@@ -110,7 +112,7 @@ const PHONE_PAGE_FORMS: readonly Form[] = [[/^Port (?<port>\d+) is in use \(anot
 /** Why the phone's page is not open (see main/mobile.ts), else as the system said it. */
 export const phonePageProblem = (error: string, t: Translate): string => formOf(PHONE_PAGE_FORMS, error, t) ?? error
 
-/** Why a worktree was not made, where that names something (see main/worktrees.ts, moveTarget.ts and sessionRuntime.ts). */
+/** Why a worktree was not made, where that names something (see main/worktrees.ts, moveTarget.ts and startOnMachine.ts). */
 export const WORKTREE_FORMS: readonly Form[] = [
   [/^The name (?<name>[^]+) is taken in (?<repo>[^]+)\. Please choose another\.$/, 'The name {name} is taken in {repo}. Please choose another.'],
   [/^The name (?<name>[^]+) is taken\. Please choose another\.$/, 'The name {name} is taken. Please choose another.'],
@@ -142,6 +144,7 @@ export function worktreeProblem(error: string, t: Translate): string {
 const START_FORMS: readonly Form[] = [
   [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
   [/^(?<machine>[^]+): another machine answers to this name now, so the setup command was not run\.$/, '{machine}: another machine answers to this name now, so the setup command was not run.'],
+  [/^(?<machine>[^]+): another machine answers to this name now, so nothing was started\.$/, '{machine}: another machine answers to this name now, so nothing was started.'],
   [/^The session host on (?<machine>[^]+) must be replaced first, which ends its (?<count>\d+) sessions: its sessions cannot go on with this version \((?<versions>[^)]+)\)$/, 'The session host on {machine} must be replaced first, which ends its {count} sessions: its sessions cannot go on with this version ({versions})'],
   // A project's preview whose port is taken (see main/previewStart.ts).
   [/^Port (?<port>\d+) is not free, and \.claude\/launch\.json allows no other \("autoPort" is false\)\. Close the program that uses the port, or change "port" there\.$/, 'Port {port} is not free, and .claude/launch.json allows no other ("autoPort" is false). Close the program that uses the port, or change "port" there.'],
@@ -150,7 +153,7 @@ const START_FORMS: readonly Form[] = [
   [/^(?<command>[^]+) was not found on (?<machine>[^]+)\. Install it there, then restart this session\.$/, '{command} was not found on {machine}. Install it there, then restart this session.'],
 ]
 
-/** Why a session did not start (see main/sessionRuntime.ts and machineReady.ts), else as the system said it. On another machine, that one is named first. */
+/** Why a session did not start (see main/sessionRuntime.ts, startOnMachine.ts and machineReady.ts), else as the system said it. On another machine, that one is named first. */
 export function whyNotStarted(error: string, t: Translate): string {
   const whole = formOf(START_FORMS, error, t)
   if (whole !== null) return whole

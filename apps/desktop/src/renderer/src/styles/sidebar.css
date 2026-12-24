@@ -226,3 +226,8 @@
 .wb-badge.limit { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .wb-badge.failed { background: var(--ask-soft); color: var(--ask); }
 
+
+/* The sessions of another computer open in a tab: its project beside the name, all grey while it is not reached. */
+.computer-sessions .s-project { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.computer-sessions .sessions.unreached .session { color: var(--muted); }
+.computer-sessions .computer-old { font-size: 12px; margin: 2px 10px 6px; }

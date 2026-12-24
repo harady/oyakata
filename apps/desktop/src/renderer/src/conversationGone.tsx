@@ -2,7 +2,7 @@
 // again would only fail the same way, so a new conversation is offered there.
 
 import { useEffect, useState } from 'react'
-import { isHere, saysNoConversation, vendorById, type Session } from '@oyakata/core'
+import { isHere, saysNoConversation, vendorById, type Session, type VendorId } from '@oyakata/core'
 import { t } from './i18n'
 import * as terminals from './terminalPool'
 
@@ -47,14 +47,15 @@ export function useConversationGone(stopped: Session | null, command: string): b
   return gone === key
 }
 
+/** That the agent has no record of a conversation, and why that may be. */
+export function noRecordWords(vendor: VendorId): string {
+  return t('{agent} found no record of this conversation.', { agent: vendorById(vendor).label }) + (vendor === 'claude' ? ' ' + t('It deletes old conversations after 30 days by default.') : '')
+}
+
 export function ConversationGoneBar(props: { session: Session; onStartFresh: () => void }) {
-  const agent = vendorById(props.session.vendor).label
   return (
     <div className="sign-in-bar conversation-gone" role="status">
-      <span>
-        {t('{agent} found no record of this conversation.', { agent })}
-        {props.session.vendor === 'claude' && ' ' + t('It deletes old conversations after 30 days by default.')}
-      </span>
+      <span>{noRecordWords(props.session.vendor)}</span>
       <button className="primary" onClick={props.onStartFresh}>
         {t('New conversation')}
       </button>

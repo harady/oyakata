@@ -23,7 +23,7 @@ export interface ActAnswer<Why> {
 
 export class WindowActs<A, Why = never> {
   private readonly queued = new Map<number, QueuedAct<A>[]>()
-  private readonly waiting = new Map<number, { pageId: number; taken: boolean; done: (ok: boolean | 'unsure', why?: Why) => void }>()
+  private readonly waiting = new Map<number, { pageId: number; taken: boolean; still?: () => boolean; done: (ok: boolean | 'unsure', why?: Why) => void }>()
   private last = 0
   private readonly takeWithinMs: number
 
@@ -39,9 +39,10 @@ export class WindowActs<A, Why = never> {
 
   /**
    * Asks a page to do an act. Not taken within the usual time: not done (taken back). Taken, not
-   * answered within `ms` from now: unsure.
+   * answered within `ms` from now: unsure. `still`: whether it is still to be done as the page
+   * comes to take it (one asked by a phone removed meanwhile is not): if not, it is not done.
    */
-  ask(pageId: number, sessionId: string, act: A, ms: number): Promise<ActAnswer<Why>> {
+  ask(pageId: number, sessionId: string, act: A, ms: number, still?: () => boolean): Promise<ActAnswer<Why>> {
     return new Promise((resolve) => {
       const n = ++this.last
       const askedAt = Date.now()
@@ -61,14 +62,19 @@ export class WindowActs<A, Why = never> {
         else done('unsure')
       }
       timer = setTimeout(expire, Math.min(ms, this.takeWithinMs))
-      this.waiting.set(n, { pageId, taken: false, done })
+      this.waiting.set(n, { pageId, taken: false, ...(still ? { still } : {}), done })
       this.queued.set(pageId, [...(this.queued.get(pageId) ?? []), { n, sessionId, act }])
     })
   }
 
   /** What a page is to do now, taken once. */
   take(pageId: number): QueuedAct<A>[] {
-    const acts = this.queued.get(pageId) ?? []
+    const acts = (this.queued.get(pageId) ?? []).filter((a) => {
+      const waiting = this.waiting.get(a.n)
+      if (!waiting?.still || waiting.still()) return true
+      waiting.done(false)
+      return false
+    })
     this.queued.delete(pageId)
     for (const a of acts) {
       const waiting = this.waiting.get(a.n)

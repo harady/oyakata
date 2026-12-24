@@ -73,6 +73,7 @@ import {
   webTabId,
   webTabPage,
   webTabsIn,
+  computerChatOpen,
   type BrowserPage,
   addDiffNote,
   canSendDiffNote,
@@ -137,6 +138,7 @@ import {
   permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
+  takeBackPermission,
   rememberPickedPermission,
   setSessionView,
   type SessionView,
@@ -209,6 +211,7 @@ import {
   type Workbench,
   type SessionStatus,
   type VendorId,
+  statusWithReply,
   yourTurnItems,
   botWorkShown,
   vendorAccounts,
@@ -238,7 +241,7 @@ import { YourTurn } from './yourTurn'
 import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsMerged, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
 import { ConversationVisits } from './conversationVisits'
-import { BrowserLayer, guestIdOf, pairComputerPage } from './browser'
+import { BrowserLayer, guestIdOf, pairComputerPage, runInPage } from './browser'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
@@ -1715,10 +1718,12 @@ export function App() {
     botNameOf: (session: Session) => bots.find((b) => b.homeSessionId === session.id ||
       projectKey(b.folder, window.oyakata.platform) === projectKey(session.cwd, window.oyakata.platform))?.name,
     onApplyOptions: (session: Session, launch: LaunchOptions, restart: boolean, permissionChosen: boolean) => {
+      // A Codex chat takes them with its next turn: starting it again would end the turn under way.
+      const nextTurn = restart && usesCodexAppServer(session) ? codexTurnOverrides(session.launch, launch) : null
       update((s) => {
         const applied = setLaunchOptions(s, session.id, launch, permissionChosen)
         // Picked by a person here: the next new session in this folder offers it again.
-        return permissionChosen ? rememberPickedPermission(applied, session.id) : applied
+        return permissionChosen && !nextTurn ? rememberPickedPermission(applied, session.id) : applied
       })
       const next = setLaunchOptions(state, session.id, launch, permissionChosen).sessions.find((s) => s.id === session.id)
       // Deleted while its options were open.
@@ -1738,10 +1743,12 @@ export function App() {
         })
         return
       }
-      // A Codex chat takes them with its next turn: starting it again would end the turn under way.
-      const nextTurn = restart && usesCodexAppServer(session) ? codexTurnOverrides(session.launch, launch) : null
       if (nextTurn) {
-        void window.oyakata.codexSetTurnOptions(session.id, nextTurn).then((ok) => !ok && terminals.restart(next))
+        void window.oyakata.codexSetTurnOptions(session.id, nextTurn).then((reply) => {
+          if (reply === 'refused') return update((s) => takeBackPermission(s, session, launch.permission))
+          if (permissionChosen) update((s) => rememberPickedPermission(s, session.id))
+          if (!reply) terminals.restart(next)
+        })
         return
       }
       // A chat over ACP takes what its agent can as it runs (Antigravity's model, effort and modes);
@@ -1780,7 +1787,13 @@ export function App() {
   }
   // A bot's work conversation is the bot's: the person's turn only when it asks their permission.
   const botWork = new Set(bots.flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
-  const listedStatusOf = (id: string) => statusWithCard(scheduleAsks, id, paneProps.statusOf(id))
+  const unreadReplies = state.sessions.filter((s) => s.unread && s.personReply)
+  const listedStatusOf = (id: string) => {
+    const status = paneProps.statusOf(id)
+    const replied = unreadReplies.find((s) => s.id === id)
+    return statusWithCard(scheduleAsks, id, replied ? statusWithReply(replied, status, state.workbenches) : status)
+  }
+  const shownOtherwise = [...unreadReplies.map((s) => s.id), ...scheduleAsks.map((a) => a.sessionId)]
   const turns = yourTurnItems(state, listedStatusOf).filter((item) => answered.get(item.session.id) !== item.since && (!botWork.has(item.session.id) || botWorkShown(item.status)))
   // Items' questions wait for the person too, in the same box, and the items done for them.
   // And the bots paused as their wakes failed, until resumed or kept paused there.
@@ -2261,11 +2274,19 @@ export function App() {
         <ErrorBoundary place="sidebar">
           <Sidebar
             state={state}
-            statuses={scheduleAsks.length ? { ...statuses, ...Object.fromEntries(scheduleAsks.map((a) => [a.sessionId, listedStatusOf(a.sessionId)])) } : statuses}
+            statuses={shownOtherwise.length ? { ...statuses, ...Object.fromEntries(shownOtherwise.map((id) => [id, listedStatusOf(id)])) } : statuses}
             worktreeAttempts={worktreeAttempts}
             onShowDraft={(id) => showSessionRef.current(id)}
             elsewhere={elsewhere}
             onGoTo={goTo}
+            onOpenComputerChat={(pageId, sessionId) => {
+              // Its tab comes to the front, where it is, and its page opens that chat.
+              const tab = webTabId(pageId)
+              const holder = state.workbenches.find((w) => webTabsIn(w.layout).includes(tab))
+              if (holder) goTo(tab, holder.id)
+              const open = computerChatOpen(sessionId)
+              if (open) void runInPage(pageId, open)
+            }}
             onDropFiles={(id, files, workbenchId) => {
               attachDroppedFiles(id, files)
               if (workbenchId) goTo(id, workbenchId)

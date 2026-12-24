@@ -72,7 +72,7 @@ import { farHeadOfOurs, farRepositoryRoot } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { git, repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 import { headOfOurs, type WatchRead } from './pullRequestWatches'
-import { GITHUB_REACTIONS, type FixChecksReply, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestPartsReply, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type FixChecksReply, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestPartsReply, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type PullRequestMade, type PullRequestNotMade, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -647,7 +647,7 @@ export async function pullRequestParts(root: unknown, number: unknown, part: unk
   }
 }
 
-type CreateFixture = { login: string; repo: string; base: string; published?: string; url: string }
+type CreateFixture = { login: string; repo: string; base: string; published?: string; url: string; open?: OpenPullRequest; reply?: 'lost' | 'hold' }
 const createFixturePath = () => process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_CREATE_PR : undefined
 const createFixture = (): CreateFixture | undefined => {
   const fixture = createFixturePath()
@@ -662,7 +662,7 @@ export async function githubCredential(root: string): Promise<string | null> {
 }
 
 type PullRequestTargetResult = { ok: true; login: string; base: string } | { ok: false; error: string }
-const publishProblem = (error: string) => ({ ok: false as const, error })
+const publishProblem = (error: string, more?: PullRequestNotMade) => ({ ok: false as const, error, ...more })
 
 // Only the signed-in user's namespace. Never send a credential to the renderer or put it in a URL.
 const repositoryFixturePath = () => process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_CREATE_REPOSITORY : undefined
@@ -784,8 +784,12 @@ export async function prepareGitHubPullRequest(root: string, repo: string, branc
   }
 }
 
+type OpenPullRequest = NonNullable<PullRequestNotMade['open']>
+
 /** The open pull request of a branch into `base`: null when there is none, undefined when GitHub does not say. */
-async function openPullRequest(root: string, repo: string, branch: string, base: string, token?: string): Promise<{ title?: unknown; html_url?: unknown } | null | undefined> {
+export async function openPullRequest(root: string, repo: string, branch: string, base: string, token?: string): Promise<OpenPullRequest | null | undefined> {
+  const fixture = createFixture()
+  if (fixture) return fixture.open ?? null
   const query = new URLSearchParams({ state: 'open', head: `${repo.split('/')[0]}:${branch}`, base })
   const found = await gh(root, ['api', '--hostname', 'github.com', `repos/${repo}/pulls?${query}`], 4 * 1024 * 1024, false, { token })
   if (found.failed) return undefined
@@ -797,7 +801,9 @@ async function openPullRequest(root: string, repo: string, branch: string, base:
   }
 }
 
-export async function createGitHubPullRequest(root: string, repo: string, branch: string, head: string, draft: PullRequestDraft): Promise<PublishResult> {
+const NOT_KNOWN_MADE = 'GitHub did not answer, so it is not known whether the pull request was created. Look at GitHub before you try again.'
+
+export async function createGitHubPullRequest(root: string, repo: string, branch: string, head: string, draft: PullRequestDraft): Promise<PullRequestMade> {
   if (repo.toLowerCase() !== draft.repository.toLowerCase()) return publishProblem('Origin is another repository now. Reopen this action and try again.')
   try {
     const fixture = createFixture()
@@ -805,12 +811,15 @@ export async function createGitHubPullRequest(root: string, repo: string, branch
     if (!fixture && !token) return publishProblem(GITHUB_READ_MESSAGES.authentication)
     const context = await pullRequestTarget(root, repo, branch, head, fixture, token)
     if (!context.ok) return context
-    if (context.login.toLowerCase() !== draft.login.toLowerCase()) return publishProblem('The GitHub account changed. Reopen this action and try again.')
-    if (context.base !== draft.base) return publishProblem('The default branch changed. Reopen this action and try again.')
-    const input = { base: context.base, head: branch, title: draft.title.trim(), body: draft.body }
+    if (context.login.toLowerCase() !== draft.login.toLowerCase()) return publishProblem('The GitHub account changed. Reopen this action and try again.', { why: 'account' })
+    if (context.base !== draft.base) return publishProblem('The default branch changed. Reopen this action and try again.', { why: 'base' })
+    const input = { base: context.base, head: branch, title: draft.title.trim(), body: draft.body, ...(draft.draft ? { draft: true } : {}) }
     let url: unknown
     if (fixture) {
       appendFileSync(createFixturePath() + '.writes', JSON.stringify({ repo, login: context.login, ...input }) + '\n')
+      if (fixture.reply === 'hold') for (const end = Date.now() + 10_000; !existsSync(createFixturePath() + '.ready') && Date.now() < end;) await new Promise((done) => setTimeout(done, 50))
+      if (fixture.reply === 'lost') return publishProblem(NOT_KNOWN_MADE, { why: 'unknown' })
+      if (fixture.open) return publishProblem('This branch already has an open pull request.', { why: 'open', open: fixture.open })
       url = fixture.url
     } else {
       // The REST endpoint creates from the published ref; gh does not push or fork along the way.
@@ -819,15 +828,15 @@ export async function createGitHubPullRequest(root: string, repo: string, branch
       if (sent.failed) {
         const refused = /HTTP 422/.test(sent.err)
         if (!refused && !noAnswer(sent)) return publishProblem(GITHUB_READ_MESSAGES[sent.kind])
+        if (refused && draft.draft && /draft pull requests/i.test(sent.err + sent.out)) return publishProblem('This repository does not take draft pull requests.')
         // No answer: it may be there all the same. GitHub keeps one open for a branch and its base,
         // and refuses another.
         if (!refused) await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
         const there = await openPullRequest(root, repo, branch, context.base, token)
-        if (there && (refused || there.title !== input.title)) return publishProblem('This branch already has an open pull request.')
+        if (there && (refused || there.title !== input.title)) return publishProblem('This branch already has an open pull request.', { why: 'open', open: there })
         if (!there) {
-          return publishProblem(refused ? GITHUB_READ_MESSAGES[sent.kind]
-            : there === null ? 'GitHub did not answer. Oyakata checked, and the pull request is not there. Try again.'
-              : 'GitHub did not answer, so it is not known whether the pull request was created. Look at GitHub before you try again.')
+          if (!refused && there === undefined) return publishProblem(NOT_KNOWN_MADE, { why: 'unknown' })
+          return publishProblem(refused ? GITHUB_READ_MESSAGES[sent.kind] : 'GitHub did not answer. Oyakata checked, and the pull request is not there. Try again.')
         }
         url = there.html_url
       } else url = (JSON.parse(sent.out) as { html_url?: unknown }).html_url
@@ -1090,6 +1099,16 @@ async function readChecksTogether(wanted: readonly { root: string; number: numbe
   }))
   await Promise.all(alone.slice(0, CHECKS_ONE_BY_ONE).map(async (w) => read.set(checksKey(w.root, w.number), await readChecks(w.root, w.number))))
   return read
+}
+
+/** Whether GitHub was asked about a repository's pull requests and named none of this branch. */
+export const knownWithoutPullRequest = (root: string, branch: string): boolean => found.has(root) && !found.get(root)![branch]
+
+/** Notes one just made, or just found, so that it is shown before the repository is looked up again. */
+export async function notePullRequest(root: string, branch: string, pr: PullRequest): Promise<void> {
+  // A lookup begun before it was made does not know of it, and would take it away.
+  await looking.get(root)
+  found.set(root, { ...found.get(root), [branch]: pr })
 }
 
 /** A branch's pull request, with its checks as last read if it is open and has any: what is held, nothing asked of GitHub. */

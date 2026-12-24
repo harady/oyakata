@@ -239,6 +239,55 @@ test('once the item before is closed the person is asked about those after it, t
   assert.deepEqual([gone!.n, gone!.title, gone!.next.length], [3, undefined, 1])
 })
 
+test('an item the person cancels leaves the line: those after it take its place, and nothing is asked', () => {
+  let items = run([], 1, { kind: 'add', title: 'Release' }, 'person')
+  items = run(items, 2, { kind: 'add', title: 'By mistake', after: 1 }, 'person')
+  items = run(items, 3, { kind: 'add', title: 'Pictures', after: 2 }, 'person')
+  items = run(items, 4, { kind: 'add', title: 'News', after: 3 }, 'person')
+  items = run(items, 2, { kind: 'cancel', reason: 'x' }, 'person')
+  assert.deepEqual(items.map((i) => i.after), [undefined, 1, 1, 3])
+  assert.equal(items[2]!.log.at(-1)!.what, 'Comes after #1')
+  items = run(items, 1, { kind: 'cancel', reason: 'x' }, 'person')
+  assert.deepEqual([items[2]!.after, items[2]!.log.at(-1)!.what], [undefined, 'Comes after no other item'])
+  assert.deepEqual(itemsEnded(items), [])
+  assert.equal(itemTurnCame(items, items[2]!), false)
+  // After one done already, it comes after none: its turn is not asked about in the canceled one's place.
+  let done = run([], 1, { kind: 'add', title: 'Done' }, 'person')
+  done = run(done, 2, { kind: 'add', title: 'By mistake', after: 1 }, 'person')
+  done = run(done, 3, { kind: 'add', title: 'Last', after: 2 }, 'person')
+  done = run(run(done, 1, { kind: 'done' }, 'person'), 2, { kind: 'cancel', reason: 'x' }, 'person')
+  assert.deepEqual([done[2]!.after, itemsEnded(done)], [undefined, []])
+})
+
+test('an item canceled as its bot was removed keeps its place in the line: the person is asked about those after it', () => {
+  let items = run([], 1, { kind: 'add', title: 'Of a bot' }, { session: 's_bot', bot: 'bot_a' })
+  items = run(items, 2, { kind: 'add', title: 'Guide', after: 1 }, 'person')
+  items = run(items, 1, { kind: 'cancel', reason: 'the bot was removed', botRemoved: true }, 'person')
+  assert.equal(items[1]!.after, 1)
+  assert.deepEqual(itemsEnded(items).map((e) => e.next.map((i) => i.n)), [[2]])
+})
+
+test('the person opens a closed item again: planned if nothing was begun, and those after it wait again', () => {
+  let items = run([], 1, { kind: 'add', title: 'Release' }, 'person')
+  items = run(items, 2, { kind: 'add', title: 'Guide', after: 1 }, 'person')
+  items = run(run(items, 1, { kind: 'done', result: 'Out' }, 'person'), 2, { kind: 'later' }, 'person')
+  assert.match(refusal(items, 1, { kind: 'reopen' }), /not this session's|only the person/)
+  assert.match(refusal(items, 2, { kind: 'reopen' }, 'person'), /open already/)
+  let again = run(items, 1, { kind: 'reopen' }, 'person')
+  assert.deepEqual([again[0]!.state, again[0]!.result, again[0]!.closedAt, again[0]!.log.at(-1)!.what], ['planned', undefined, undefined, 'Opened again'])
+  assert.equal(itemBefore(again, again[1]!)!.n, 1)
+  again = run(again, 1, { kind: 'done' }, 'person')
+  assert.deepEqual(itemsEnded(again)[0]!.next.map((i) => i.n), [2])
+  // One whose turn had come is not asked about as it is opened again.
+  again = run(run(again, 2, { kind: 'done' }, 'person'), 2, { kind: 'reopen' }, 'person')
+  assert.deepEqual([again[1]!.state, itemsEnded(again)], ['planned', []])
+  // One a session was on is under way; when who had it is gone, it is the person's.
+  let begun = run([], 1, { kind: 'add', title: 'Ship', links: { sessions: ['s-me'], urls: [] } })
+  begun = run(begun, 1, { kind: 'done' })
+  assert.deepEqual([run(begun, 1, { kind: 'reopen' }, 'person')[0]!.state, run(begun, 1, { kind: 'reopen' }, 'person')[0]!.owner], ['active', { session: 's-me' }])
+  assert.equal(run(begun, 1, { kind: 'reopen', ownerGone: true }, 'person')[0]!.owner, 'person')
+})
+
 test('a merged pull request asks only about an item under way that the person or another item waits for', () => {
   let items = run([], 1, { kind: 'add', title: 'Mine' }, 'person')
   items = run(items, 2, { kind: 'add', title: 'An agent’s' })

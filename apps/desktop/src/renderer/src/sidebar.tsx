@@ -62,6 +62,7 @@ import {
   workbenchAttention,
   type AttentionSummary,
   webTabPage,
+  computerPagesKept,
   webTabsIn,
   sessionsInLayout,
   setWorkbenchColor,
@@ -81,8 +82,10 @@ import {
   SHORTCUTS,
   shortcutKeysNow,
   isClosed,
+  vendorCommand,
 } from '@oyakata/core'
 import { useComputersWaiting } from './browser'
+import { ComputerSessions } from './computerSessions'
 import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
@@ -237,6 +240,8 @@ function SidebarLists(props: {
   /** Shows a session in a workbench holding it (its window, when another window shows it). */
   onGoTo: (sessionId: string, workbenchId: string) => void
   onDropFiles: (sessionId: string, files: File[], workbenchId?: string) => void
+  /** Opens a session of another computer in that computer's tab. */
+  onOpenComputerChat: (pageId: string, sessionId: string) => void
 }) {
   // The subagents running under each session: listed under it.
   useSyncExternalStore(terminals.onChildren, terminals.childrenVersion)
@@ -1197,6 +1202,16 @@ function SidebarLists(props: {
         </ul>
       )}
 
+      {/* The sessions of other computers open in a tab, under a heading for each. */}
+      <ComputerSessions
+        pages={computerPagesKept(props.state, props.elsewhere)}
+        waiting={computersWaiting}
+        nameOf={(computer) => props.state.settings?.otherComputers?.find((c) => c.id === computer)?.name ?? computer}
+        isFolded={isFolded}
+        toggleFolded={toggleFolded}
+        onOpen={props.onOpenComputerChat}
+      />
+
       {/* Sessions, grouped by project by default. */}
       <section className="side-section" aria-label={t('Sessions')} ref={sessionList}
         onPointerEnter={() => setSessionsPointerOver(true)}
@@ -1588,6 +1603,7 @@ function SidebarLists(props: {
         <ArchivedView
           key={readingSession.id}
           session={readingSession}
+          command={vendorCommand(props.state.settings, readingSession.vendor)}
           onUnarchive={() => {
             props.onUnarchive([readingSession.id])
             props.onShow(readingSession.id)

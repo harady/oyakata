@@ -1,7 +1,8 @@
-// End-to-end check of merging a session's pull request from the phone's page: its screen says what
+// End-to-end check of reviewing and merging a session's pull request from the phone's page: its screen says what
 // goes where, how the checks stand and as whom; it is asked for once however often it is pressed;
 // one that is not what was shown any more is not merged; and with no answer the screen says that it
-// is not known and offers to look, not to press again. GitHub is a stand-in; nothing is written to it.
+// is not known and offers to look, not to press again. A review whose answer was lost is found on
+// GitHub when it is sent again, not sent twice. GitHub is a stand-in; nothing is written to it.
 // Drives a build of the app with Playwright.
 //
 //   pnpm build && node e2e/mobile-merge.e2e.mjs
@@ -40,7 +41,12 @@ const github = { pull: { number: 7, state: 'open', merged: false, draft: false, 
   repo: { allow_merge_commit: true, allow_squash_merge: true, allow_rebase_merge: false, allow_auto_merge: true }, login: 'dana' }
 const holds = (pull = {}, more = {}) => writeFileSync(land, JSON.stringify({ ...github, ...more, pull: { ...github.pull, ...pull } }))
 holds()
-const writes = () => existsSync(land + '.writes') ? readFileSync(land + '.writes', 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []
+const written = (file) => existsSync(file + '.writes') ? readFileSync(file + '.writes', 'utf8').trim().split('\n').map((x) => JSON.parse(x)) : []
+const writes = () => written(land)
+const reviews = join(userData, 'review.json')
+const standing = (headRefOid = head) => writeFileSync(reviews, JSON.stringify({ answer: { data: { viewer: { login: 'dana' }, repository: { pullRequest: { headRefOid, state: 'OPEN', author: { login: 'alice' }, reviews: { nodes: [] } } } } } }))
+standing()
+const reviewed = () => written(reviews)
 
 writeFileSync(
   join(userData, 'state.json'),
@@ -68,7 +74,7 @@ const app = await electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: process.env.OYAKATA_LANGUAGE ?? 'en', OYAKATA_MOBILE_PORT: String(port),
-    OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_CHECKS: pullChecks, OYAKATA_E2E_PULL_REQUEST_LAND: land },
+    OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_CHECKS: pullChecks, OYAKATA_E2E_PULL_REQUEST_LAND: land, OYAKATA_E2E_PULL_REQUEST_REVIEW: reviews },
 })
 const shot = async (name) => {
   const png = await app.evaluate(async ({ BrowserWindow }) => {
@@ -124,6 +130,68 @@ try {
   check('nothing is written by looking', writes().length === 0)
   await close()
   check('back leaves the changes open', (await list.count()) === 1)
+
+  // A review of it.
+  const review = phone.getByRole('dialog', { name: 'Review' })
+  const said = async () => (await review.innerText()).replace(/\s+/g, ' ')
+  const tells = (words) => until(async () => (await said()).includes(words))
+  const box = review.getByRole('textbox', { name: 'What you think of the whole' })
+  const submit = review.getByRole('button', { name: 'Submit review' })
+  const openReview = async () => {
+    await pr.getByRole('button', { name: 'Review…' }).click()
+    await box.waitFor()
+  }
+  const closeReview = async () => {
+    await phone.evaluate(() => history.back())
+    await until(async () => (await review.count()) === 0)
+  }
+  await openReview()
+  check('a review says of what it is, and as whom it goes', (await said()).includes('Home page feature/page → main') && (await said()).includes('Checks: 2 passed') && (await said()).includes('posted to GitHub as @dana using gh.') && (await review.getByRole('link', { name: 'See the changes on GitHub' }).getAttribute('href')) === url + '/files', await said())
+  check('with no words, neither a comment nor changes asked for can go', (await submit.isDisabled()) && await (async () => {
+    await review.getByRole('radio', { name: 'Request changes' }).check()
+    return submit.isDisabled()
+  })())
+  await review.getByRole('radio', { name: 'Approve' }).check()
+  check('an approval can', await submit.isEnabled())
+  await box.fill('Reads well.')
+  await shot('mobile-merge-8-review.png')
+  await closeReview()
+  await openReview()
+  check('what was written and chosen is still there when it is opened again', (await box.inputValue()) === 'Reads well.' && (await review.getByRole('radio', { name: 'Approve' }).isChecked()))
+  standing('b'.repeat(40))
+  await submit.click()
+  check('with commits it was not shown it does not go', (await tells('The pull request has new commits.')) && reviewed().length === 0 && (await submit.count()) === 0, await said())
+  standing()
+  await review.getByRole('button', { name: 'Read how it is now' }).click()
+  await submit.waitFor()
+  // GitHub has it, but the phone never hears.
+  await phone.route('**/api/pull-review', async (route) => {
+    await route.fetch()
+    await route.abort()
+  })
+  await submit.dblclick()
+  check('with no answer it says that it may have gone', (await tells('it is not known whether the review was sent')) && reviewed().length === 1, await said())
+  await phone.unroute('**/api/pull-review')
+  // Meanwhile the person sends another from the computer.
+  const fromComputer = await page.evaluate(([root, url, head]) => window.oyakata.submitPullRequestReview(root, 7, url, 'dana', { verdict: 'comment', body: 'From the computer.', comments: [], head }), [repo, url, head])
+  check('one from the computer goes meanwhile', fromComputer.ok && reviewed().length === 2, JSON.stringify(fromComputer))
+  await closeReview()
+  await openReview()
+  check('and the words stay, also when it is opened again', (await box.inputValue()) === 'Reads well.')
+  await submit.click()
+  check('sent again it is found on GitHub, not sent twice', (await tells('The review was sent.')) && reviewed().length === 2 && reviewed()[0].event === 'APPROVE' && reviewed()[0].body === 'Reads well.' && reviewed()[0].commit_id === head, JSON.stringify(reviewed()))
+  await review.getByRole('button', { name: 'Back to the changes' }).click()
+  await openReview()
+  check('the next one starts empty', (await box.inputValue()) === '' && (await review.getByRole('radio', { name: 'Comment' }).isChecked()))
+  await box.fill('One more thing.')
+  await submit.click()
+  check('and goes as another', (await tells('The review was sent.')) && reviewed().length === 3 && reviewed()[2].event === 'COMMENT' && reviewed()[2].body === 'One more thing.', JSON.stringify(reviewed().at(-1)))
+  await closeReview()
+  holds({ user: { login: 'dana' } })
+  await openReview()
+  check('on a pull request of one’s own there is only a comment to send', (await said()).includes('This is your own pull request') && (await review.getByRole('radio').count()) === 0, await said())
+  await closeReview()
+  holds()
 
   // Not what was shown any more: nothing goes to GitHub.
   await open()

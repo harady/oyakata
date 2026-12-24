@@ -14,7 +14,7 @@
 // Whatever goes wrong before that is told in one line on the error output, and it ends with 1.
 
 import { randomBytes } from 'node:crypto'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { lstatSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { connect, type Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -39,14 +39,27 @@ if (!/^[0-9a-f]{16}$/.test(id)) fail('connect.js is given the id of the app it i
 const dataDir = join(homedir(), '.oyakata', 'data', id)
 
 type Where = Pick<HostInfo, 'pipe' | 'token'>
+type Noted = Where & Pick<HostInfo, 'pid'>
 
 /** Where the host that runs here noted that it is; null when none did. */
-function noted(): Where | null {
+function noted(): Noted | null {
   try {
     const info = JSON.parse(readFileSync(join(dataDir, HOST_INFO_FILE), 'utf8')) as Partial<HostInfo>
-    return typeof info.pipe === 'string' && typeof info.token === 'string' ? { pipe: info.pipe, token: info.token } : null
+    return typeof info.pid === 'number' && typeof info.pipe === 'string' && typeof info.token === 'string' ? { pid: info.pid, pipe: info.pipe, token: info.token } : null
   } catch {
     return null
+  }
+}
+
+/**
+ * Whether the host noted is this user's and there still: by its process on Windows, elsewhere by its
+ * socket (its process may be out of sight, in a container).
+ */
+function isOwn({ pid, pipe }: Noted): boolean {
+  try {
+    return process.platform === 'win32' ? runs(pid) : lstatSync(pipe).uid === process.getuid?.()
+  } catch {
+    return false
   }
 }
 
@@ -209,8 +222,9 @@ function startHost(where: Where): Promise<Where> {
 
 async function main(): Promise<void> {
   mkdirSync(dataDir, { recursive: true, mode: 0o700 })
-  let where = noted()
-  let socket = where && (await reach(where.pipe))
+  const left = noted()
+  let where: Where | null = left
+  let socket = left && isOwn(left) ? await reach(left.pipe) : null
   let answer = where && socket && (await greet(socket, where.token))
   if (!socket || !answer) {
     // Left by a host that was ended from outside, or by the machine going down.
