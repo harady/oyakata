@@ -45,6 +45,16 @@ export interface SessionWorktree {
    * called as its repository is, in a folder of the name (see worktreeLabel).
    */
   name?: string
+  /** The folder it was started from, when that leads into the repository by a link: what was set for the project is kept by that path. */
+  openedAt?: string
+  /** The project's other folders that lead into the repository by a link. */
+  links?: FolderLink[]
+}
+
+/** A folder opened through a link, and the `place` in the repository it leads to. */
+export interface FolderLink {
+  folder: string
+  place: string
 }
 
 /** What a worktree is called: its name, or else its folder's. */
@@ -53,7 +63,7 @@ export function worktreeLabel(tree: Pick<SessionWorktree, 'path' | 'name'>): str
 }
 
 /** A worktree made with a session's own, in another repository of its project. */
-export type OtherWorktree = Pick<SessionWorktree, 'root' | 'path' | 'branch'>
+export type OtherWorktree = Pick<SessionWorktree, 'root' | 'path' | 'branch' | 'links'>
 
 // Three words for a name, as `claude --worktree` names one it is not given a name for.
 const ADJECTIVES = 'bright calm clever eager gentle happy keen lively merry nimble proud quick quiet steady swift tidy vivid warm wise brave'.split(' ')
@@ -160,7 +170,7 @@ export function githubWorkItemName(url: string): string {
 /** A session's worktree as stored, or undefined when it is not a usable one. */
 export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (!raw || typeof raw !== 'object') return undefined
-  const { root, path, branch, existing, keepsBranch, githubLink, pullRequest, others, name } = raw as { root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown; githubLink?: unknown; pullRequest?: unknown; others?: unknown; name?: unknown }
+  const { root, path, branch, existing, keepsBranch, githubLink, pullRequest, others, name, openedAt, links } = raw as { openedAt?: unknown; links?: unknown; root?: unknown; path?: unknown; branch?: unknown; existing?: unknown; keepsBranch?: unknown; githubLink?: unknown; pullRequest?: unknown; others?: unknown; name?: unknown }
   const folder = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 1024 && !/[\0\r\n]/.test(v)
   if (!folder(root) || !folder(path)) return undefined
   // A branch the app made (and may delete) has a plain name. An existing worktree's is only shown:
@@ -175,8 +185,13 @@ export function cleanWorktree(raw: unknown): SessionWorktree | undefined {
   if (existing === true) tree.existing = true
   else if (keepsBranch === true) tree.keepsBranch = true
   if (typeof name === 'string' && isWorktreeName(name)) tree.name = name
+  if (folder(openedAt)) tree.openedAt = openedAt
+  if (Array.isArray(links)) {
+    const clean = links.slice(0, 16).filter((l): l is FolderLink => folder(l?.folder) && folder(l?.place) && isFolderIn(l.place, root)).map((l) => ({ folder: l.folder, place: l.place }))
+    if (clean.length) tree.links = clean
+  }
   if (Array.isArray(others)) {
-    const clean = others.slice(0, 16).map(cleanWorktree).filter((o) => o !== undefined).map((o) => ({ root: o.root, path: o.path, branch: o.branch }))
+    const clean = others.slice(0, 16).map(cleanWorktree).filter((o) => o !== undefined).map((o) => ({ root: o.root, path: o.path, branch: o.branch, ...(o.links ? { links: o.links } : {}) }))
     if (clean.length) tree.others = clean
   }
   return tree
@@ -248,10 +263,13 @@ export function worktreesNotTold(sessions: readonly Pick<Session, 'id' | 'cwd' |
 /**
  * A worktree found there already, with those another session had made with it: one more session in it
  * works on the same change, so in the same worktrees of the other repositories, not in their main folders.
+ * What was set for the project is found as it is for that one.
  */
 export function withWorktreesMadeWith(found: SessionWorktree, sessions: readonly Pick<Session, 'worktree'>[]): SessionWorktree {
-  const others = sessions.find(({ worktree: w }) => w?.others && w.branch === found.branch && isFolderIn(w.path, found.path) && isFolderIn(found.path, w.path))?.worktree?.others
-  return others ? { ...found, others } : found
+  const same = sessions.flatMap(({ worktree: w }) => (w && w.branch === found.branch && isFolderIn(w.path, found.path) && isFolderIn(found.path, w.path) ? [w] : []))
+  const others = same.find((w) => w.others)?.others
+  const openedAt = same.find((w) => w.openedAt)?.openedAt
+  return { ...found, ...(openedAt ? { openedAt } : {}), ...(others ? { others } : {}) }
 }
 
 /** `folder`, which is `from` or in it, at the same place in `to`. */

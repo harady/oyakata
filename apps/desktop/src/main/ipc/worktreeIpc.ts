@@ -24,7 +24,7 @@ import { foundTerminal, runsOnMachine } from '../sessionHost'
 import { addCleanupRecord, readCleanupRecords } from '../worktreeCleanupLog'
 import { submodulesEnd } from '../worktreeSubmodules'
 import { othersForWorktrees, pullRequestNeedsTrust, worktreeNeedsTrust } from '../worktreeTrust'
-import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, inRepository, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreesTogether, worktreeState } from '../worktrees'
+import { checkArchivedWorktree, cleanArchivedWorktree, createWorktreeForPullRequest, createWorktrees, inRepository, listWorktrees, madeWorktree, makeWorktreeAgain, matchesCheckoutLocation, removeWorktree, repositoryRoot, startingPoints, worktreeHasChanges, worktreeLinks, worktreeOf, worktreeOptionsFrom, worktreesTogether, worktreeState, withLinks } from '../worktrees'
 
 export function registerWorktreeIpc(ipcMain: IpcMain): void {
   // Only a definite miss can explain an empty result. No extra Git process.
@@ -72,7 +72,7 @@ export function registerWorktreeIpc(ipcMain: IpcMain): void {
     const found = await viewPullRequest(folder, chosen.pullRequest)
     if (!found.ok) return found
     const unknown = pullRequestNeedsTrust(found.pullRequest, (options as { trustedPullRequest?: unknown }).trustedPullRequest)
-    return unknown ?? createWorktreeForPullRequest(folder, found.pullRequest, chosen)
+    return unknown ?? withLinks(await createWorktreeForPullRequest(folder, found.pullRequest, chosen), folder, [])
   })
   ipcMain.handle('worktree:together', async (_e, folder: unknown, asked: unknown) => {
     if (!isFullPath(folder)) return { base: null, apart: [], noTree: [], untrusted: [] }

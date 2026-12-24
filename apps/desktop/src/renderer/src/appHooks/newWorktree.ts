@@ -23,5 +23,5 @@ export const whyNotMade = (made: Extract<CreateWorktreeResult, { ok: false }>, s
 
 /** A worktree just made, as its session keeps it. */
 export function worktreeMade(made: Extract<CreateWorktreeResult, { ok: true }>): SessionWorktree {
-  return { root: made.root, path: made.path, branch: made.branch, ...(made.name ? { name: made.name } : {}), ...(made.keepsBranch ? { keepsBranch: true as const } : {}), ...(made.others?.length ? { others: made.others } : {}) }
+  return { root: made.root, path: made.path, branch: made.branch, ...(made.name ? { name: made.name } : {}), ...(made.keepsBranch ? { keepsBranch: true as const } : {}), ...(made.others?.length ? { others: made.others } : {}), ...(made.openedAt ? { openedAt: made.openedAt } : {}), ...(made.links ? { links: made.links } : {}) }
 }
