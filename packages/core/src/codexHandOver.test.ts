@@ -76,6 +76,9 @@ test('a conversation handed over that only got errors since is told from one tha
   const told = (...lines: string[]) => unansweredSinceHandOver(reduceChat([], lines.flatMap((l, n) => parseCodexRolloutLine(l, `@${n}`)), { firstUserIn: null }))
   const before = [said('one'), agent('1')]
   assert.equal(told(...before), false)
+  // Only waited for: nothing was refused yet, the first time or after a refusal.
+  assert.equal(told(...before, ...refused.slice(0, 2)), false)
+  assert.equal(told(...before, ...refused, said('and now')), false)
   assert.equal(told(...before, ...refused), true)
   assert.equal(told(...before, ...refused, ...refused.map((l) => l.replace(turn, turn.replace('01a2', '01a3')))), true)
   assert.equal(told(...before, event({ type: 'task_started', turn_id: turn }), said('go on'), agent('yes').replace('msg_a', 'msg_b'), ...refused), false)

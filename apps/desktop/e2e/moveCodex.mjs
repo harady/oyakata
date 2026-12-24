@@ -8,7 +8,7 @@ import { captureWindow } from './captureWindow.mjs'
 
 export const CODEX_THREAD = '0a0b0c0d-5555-4555-8555-955566677788'
 
-/** A file of this name in its data folder there: `old`, it does not know how to be given a conversation; `refuses`, it takes none; `declines`, its model answers no message. */
+/** A file of this name in its data folder there: `old`, it does not know how to be given a conversation; `refuses`, it takes none; `declines`, its model refuses each message, once `declines-now` is there too. */
 export const codexStandIn = `import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
@@ -74,8 +74,12 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       line(thread, 'response_item', { type: 'message', role: 'user', id: 'u-' + turn, content: text('input_text', said) })
       if (existsSync(join(home, 'declines'))) {
         const error = { message: JSON.stringify({ error: { message: 'This model is not for this account.' } }) }
-        line(thread, 'event_msg', { type: 'task_complete', turn_id: turn, error })
-        out({ method: 'turn/completed', params: { threadId: thread, turn: { id: turn, status: 'failed', error } } })
+        const waiting = setInterval(() => {
+          if (!existsSync(join(home, 'declines-now'))) return
+          clearInterval(waiting)
+          line(thread, 'event_msg', { type: 'task_complete', turn_id: turn, error })
+          out({ method: 'turn/completed', params: { threadId: thread, turn: { id: turn, status: 'failed', error } } })
+        }, 100)
         continue
       }
       line(thread, 'response_item', { type: 'message', role: 'assistant', id: 'a-' + turn, content: text('output_text', got) })
@@ -177,6 +181,10 @@ export async function checkCodexMove({ app, page, check, until, title, session, 
   check('nothing leads back before anything was asked there', (await wayBack.count()) === 0)
   flag('declines', true)
   await say('is anyone there')
+  check('nor while the answer is waited for', await until(async () => (await chat()).includes('is anyone there') && (await page.locator('.composer .stop').count()) === 1, 60_000), await pane())
+  await page.waitForTimeout(3000)
+  check('however long that takes', (await page.locator('.composer .stop').count()) === 1 && (await wayBack.count()) === 0, await pane())
+  flag('declines-now', true)
   check('a model there that answers nothing says why', await until(async () => (await chat()).includes('This model is not for this account.'), 60_000) && !(await chat()).includes('{"error"'), await pane())
   check('and a line leads back', await until(async () => (await wayBack.count()) === 1, 30_000), await pane())
   await captureWindow(app, join(shotsDir, 'move-codex-declined.png')).catch(() => {})
@@ -185,6 +193,7 @@ export async function checkCodexMove({ app, page, check, until, title, session, 
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await until(async () => (await dialog.count()) === 0)
   flag('declines', false)
+  flag('declines-now', false)
   await atRest()
   await say('hello there')
   check('and Codex there goes on from it', await until(async () => (await chat()).includes(`Codex got: hello there on ${systemThere}, knowing what was said before and run`), 60_000), await pane())
