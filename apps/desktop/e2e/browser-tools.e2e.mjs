@@ -9,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -43,6 +43,8 @@ const work = join(userData, 'work')
 mkdirSync(work, { recursive: true })
 const log = join(userData, 'started.json')
 const modeFile = join(userData, 'mode.txt')
+const asksFile = join(userData, 'asks.jsonl')
+const toldFile = join(userData, 'told.jsonl')
 const config = join(userData, 'claude-config')
 const folder = join(config, 'projects', 'work')
 mkdirSync(folder, { recursive: true })
@@ -51,7 +53,7 @@ writeFileSync(join(folder, `${conversation}.jsonl`), JSON.stringify({ type: 'use
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
-  `import { readFileSync, writeFileSync } from 'node:fs'
+  `import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 if (args[0] === '--version') {
   console.log('2.1.333 (Claude Code)')
@@ -69,7 +71,21 @@ setInterval(() => {
   try { now = readFileSync(${JSON.stringify(modeFile)}, 'utf8') } catch {}
   if (now !== mode) console.log(JSON.stringify({ type: 'system', subtype: 'init', session_id: '${conversation}', model: 'claude-sample', permissionMode: (mode = now) }))
 }, 100)
-process.stdin.resume()
+// Asks for leave to use a tool when the check says so, and writes down what it is told.
+let asked = 0
+setInterval(() => {
+  let lines = []
+  try { lines = readFileSync(${JSON.stringify(asksFile)}, 'utf8').split('\\n').filter(Boolean) } catch {}
+  for (; asked < lines.length; asked++) console.log(lines[asked])
+}, 50)
+let rest = ''
+process.stdin.setEncoding('utf8').on('data', (d) => {
+  rest += d
+  for (let i; (i = rest.indexOf('\\n')) >= 0; rest = rest.slice(i + 1)) {
+    const m = JSON.parse(rest.slice(0, i))
+    if (m.type === 'control_response') appendFileSync(${JSON.stringify(toldFile)}, JSON.stringify(m.response) + '\\n')
+  }
+})
 `,
 )
 writeFileSync(
@@ -396,6 +412,35 @@ try {
   check('out of full access, sites are asked for again', await shows('shop.example.com', 'Allow once'), cardText)
   await press('Decline')
   await back
+
+  // In a mode that asks for each tool, Claude Code asks before the tool is called: the site's card is the one question.
+  let count = 0
+  const leave = async (verb, input, more = {}) => {
+    const id = `leave-${++count}`
+    appendFileSync(asksFile, JSON.stringify({ type: 'control_request', request_id: id, request: { subtype: 'can_use_tool', tool_name: `mcp__oyakata__browser_${verb}`, mcp_server: { name: 'oyakata', source: 'dynamic' }, input, server_policy_ask_only: false, ...more } }) + '\n')
+    let told
+    await until(() => (told = readFileSync(toldFile, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((r) => r.request_id === id)), 12000)
+    return told?.response ?? { behavior: 'nothing' }
+  }
+  const news = 'http://news.example.com/'
+  const may = leave('open', { url: news })
+  check("the site's card is the answer to Claude Code's question", await shows('news.example.com', 'Allow once') && (await page.locator('.composer .approval').count()) === 1, cardText)
+  await press('Allow once')
+  check('allowed there, the tool may be used', (await may).behavior === 'allow')
+  check('and opens the page with no second card', (await quiet(call('open', news))).ok === true && (await card.count()) === 0)
+  check('what follows on the page is let through with no question', (await leave('snapshot', {})).behavior === 'allow' && (await card.count()) === 0)
+  const again = leave('open', { url: `${news}two` })
+  check('its next page is asked for', await shows('news.example.com'), cardText)
+  await press('Decline')
+  const declined = await again
+  check('and declined, the tool is refused', declined.behavior === 'deny' && /did not allow/.test(declined.message), JSON.stringify(declined))
+  for (const [why, more] of [['a rule of the settings', { decision_reason_type: 'rule' }], ['plan mode', { decision_reason_type: 'mode' }], ['a server of a project', { mcp_server: { name: 'oyakata', source: 'project' } }]]) {
+    const own = leave('snapshot', {}, more)
+    const prompt = page.locator('.composer .approval:not(.secret-card)')
+    check(`${why}: Claude Code's own question shows`, await until(async () => (await prompt.count()) === 1 && (await card.count()) === 0, 10000))
+    await prompt.getByRole('button', { name: 'No', exact: true }).click()
+    check(`${why}: and is the person's to answer`, (await own).behavior === 'deny')
+  }
 } finally {
   site.close()
   await closeApp(app)
