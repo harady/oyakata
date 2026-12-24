@@ -64,7 +64,7 @@ import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElse
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
-import { hostSlow, hostSlowWords, setHostSlow } from './hostSlow'
+import { hostSlow, hostSlowWords, setHostSlow, wantsHost } from './hostSlow'
 import { dropGoOnWaiting, machineOf, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
@@ -356,6 +356,14 @@ async function reconnectFirst(session: Session, e: Entry): Promise<void> {
   if (got === 'ended' && entries.get(session.id) === e) restart(session)
 }
 
+/** Which machine the next start of a session is for (see SpawnRequest.replacedSeen). */
+const seenReplaced = new Map<string, number>()
+function machineSeen(sessionId: string): { replacedSeen?: number } {
+  const replacedSeen = seenReplaced.get(sessionId)
+  seenReplaced.delete(sessionId)
+  return replacedSeen === undefined ? {} : { replacedSeen }
+}
+
 /** The terminals that say they wait for the session host: the line goes once it has started. */
 const saysSlow = new Set<Drawing>()
 
@@ -516,6 +524,7 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     // Grok Build: the conversation it runs, given now or resumed, whose record tells its status.
     ...(session.vendor === 'grok' && (plan.assignedId ?? session.vendorSessionId) ? { conversationId: plan.assignedId ?? session.vendorSessionId } : {}),
     ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
+    ...machineSeen(session.id),
     takenVendorSessionIds: knownVendorSessions()
       .filter((k) => k.sessionId !== session.id)
       .map((k) => k.vendorSessionId),
@@ -544,8 +553,9 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
     d.term.write(`\x1b[31m${t('Could not start: {error}', { error: whyNotStarted(res.error ?? '', t) })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
-    // was stopped or replaced needs nothing, and a preview that changed says it is chosen again.
-    if (!refusedForFolder.has(session.id) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again|The preview configuration changed)/.test(res.error ?? '')) {
+    // was stopped or replaced needs nothing, a preview that changed says it is chosen again, and a
+    // session host that is wanting says itself what to do.
+    if (!refusedForFolder.has(session.id) && !wantsHost(res.error) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again|The preview configuration changed)/.test(res.error ?? '')) {
       d.term.write(`${preview ? t('To try again, press Restart above.') : t('To try again, press Restart above. If it still does not start, check the command in Settings → Agents.')}\r\n`)
     }
     notStarted(session.id)
@@ -668,6 +678,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
     freshStart: !plan.resumed,
     folderTrusted: saidTrusted(session.cwd),
     ...(replacingHost.delete(session.id) ? { replaceHost: true } : {}),
+    ...machineSeen(session.id),
   })
   if (res.ok) {
     // Kept only once it started: a start refused (the folder is not trusted yet, say) leaves no
@@ -864,9 +875,11 @@ export function openTerminalWindow(session: Session): void {
 /**
  * Starts a session that is not shown (a tab behind another), in the hidden pool, so it runs
  * and takes its first message at once. Also prepares a released view for a background action.
+ * `replacedSeen`: see SpawnRequest, for this start of it only.
  */
-export function startHidden(session: Session): void {
+export function startHidden(session: Session, replacedSeen?: number): void {
   const e = ensure(session)
+  if (replacedSeen !== undefined && e.status === 'not-started' && !e.starting) seenReplaced.set(session.id, replacedSeen)
   const d = openHiddenDrawing(session, e)
   restoreDrawing(session.id, e, d)
   if (held.has(session.id)) heldStarts.set(session.id, session)

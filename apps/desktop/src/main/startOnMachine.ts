@@ -39,6 +39,23 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
   }
 
   /**
+   * Throws unless the machine that answers now is the one what is started was meant for (see
+   * SpawnRequest.replacedSeen), once it has said who it is: asked once it is reached, before files are sent there, and as it starts.
+   */
+  async function onlyThere(req: SpawnRequest, machine: Machine): Promise<void> {
+    if (req.replacedSeen === undefined) return
+    const name = machineName(machine)
+    if (!(await machineSaidWho(name))) throw new Error(`${machine.name} is not reached`)
+    if (timesReplaced(name) !== req.replacedSeen) throw new Error(`${machine.name}: another machine answers to this name now, so nothing was started.`)
+  }
+
+  /** A session's files put there: their folder, or null when they could not be written. */
+  async function putThere(req: SpawnRequest, machine: Machine, files: Parameters<typeof putMachineFiles>[2]): Promise<string | null> {
+    await onlyThere(req, machine)
+    return putMachineFiles(machine, req.sessionId, files).catch(() => null)
+  }
+
+  /**
    * Why a session does not start on a machine that is reached: its worktree there is gone, which its
    * pane offers to make again, or for a chat (`folderToo`), the folder it starts in. A terminal there
    * says that itself. Not known in time, it is taken to be there, as one here is.
@@ -99,6 +116,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
     if (unreached) return unreached
     if (stop.stopped()) return STOPPED_FIRST
     try {
+      await onlyThere(req, far.machine)
       let command = req.vendor === 'shell' ? '' : req.command
       // A setup command runs only in the worktree the app made for it.
       const setup = req.vendor === 'shell' && req.setupCommand?.trim() && req.worktreeSetup ? madeFarWorktree(req.worktreeSetup.root, req.worktreeSetup.path, req.worktreeSetup.branch) : null
@@ -121,7 +139,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       const codex = req.vendor === 'codex' && command.trim() ? farCodexRelays(far.machine, req.sessionId, windows, env.USERPROFILE) : null
       const files = { ...(settings ? { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } } : {}), ...(cliKeys && helper ? farCliFiles() : {}), ...(codex?.relays.files ?? {}) }
       // Where they cannot be written there (a full disk), it starts without them: no command, and its status from what it prints.
-      const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files).catch(() => null) : null
+      const folder = Object.keys(files).length ? await putThere(req, far.machine, files) : null
       const claudeHooked = !!settings && !!folder
       if (claudeHooked) command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
       const codexHooked = codex && folder ? withFarCodexHooks(command, folder, codex.relays, windows ? 'win32' : 'linux') : null
@@ -152,6 +170,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       if (!found && isCustomAgentId(req.vendor) && apiKeysIn(req.command).length) return { ok: false, error: KEY_IN_COMMAND }
       const gone = found ? null : await folderGoneThere(req, far.machine, false)
       if (gone) return gone
+      if (!found) await onlyThere(req, far.machine)
       const replacedBefore = timesReplaced(machineName(far.machine))
       // Its hooks' permission questions are held as a Codex session's are, once it is known to start.
       if (codexHooked) codexSessions.add(req.sessionId)
@@ -193,6 +212,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
 
   /** Starts a chat's agent there; null when it was stopped before that or meanwhile. */
   async function startThere(req: SpawnRequest, machine: Machine, stop: ReturnType<typeof stopsFromNow>, spawn: HostSpawn): Promise<Terminal | null> {
+    await onlyThere(req, machine)
     if (stop.stopped()) return null
     const replacedBefore = timesReplaced(machineName(machine))
     const p = await spawnOnMachine(machine, req.sessionId, spawn, 'pipe')
@@ -223,6 +243,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
     try {
+      await onlyThere(req, far.machine)
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       // The one its host there runs for it still (the app was closed, or the connection gone) is taken
@@ -255,7 +276,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
         const windows = machineSystem(far.machine) === 'win32'
         const files = { ...(settings ? { 'claude-settings.json': { text: JSON.stringify(settings, null, 2) } } : {}), ...(helper ? farCliFiles() : {}) }
         // Where they cannot be written there (a full disk), it starts without them, as a terminal does.
-        const folder = Object.keys(files).length ? await putMachineFiles(far.machine, req.sessionId, files).catch(() => null) : null
+        const folder = Object.keys(files).length ? await putThere(req, far.machine, files) : null
         if (settings && folder) settingsFile = `${folder}/claude-settings.json`
         cli = helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(keys).cliEndpoint(req.sessionId), folder, helper, windows, home: env.USERPROFILE }) : null
       }
@@ -287,6 +308,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
     try {
+      await onlyThere(req, far.machine)
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       // The one its host there runs for it still (the app was closed meanwhile) is taken up, as a
@@ -302,7 +324,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       const helper = machineHelper(far.machine)
       const windows = machineSystem(far.machine) === 'win32'
       // Where the command cannot be put there (a full disk, say), the chat starts without it.
-      const folder = keys && helper ? await putMachineFiles(far.machine, req.sessionId, farCliFiles()).catch(() => null) : null
+      const folder = keys && helper ? await putThere(req, far.machine, farCliFiles()) : null
       const cli = keys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(keys).cliEndpoint(req.sessionId), folder, helper, windows, home: env.USERPROFILE }) : null
       const p = await startThere(req, far.machine, stop, { file: program.file, args: [...program.args, 'app-server'], cols: 0, rows: 0, cwd: far.path, env: { ...(cli ? withFarCliPath({ ...env, ...cli }, cli[CLI_BIN_VAR]!, windows ? ';' : ':') : env), ...userEnv(req.env) }, statusSource: 'hooks', protocol: 'codex-app-server' })
       if (!p) return STOPPED_FIRST
@@ -343,6 +365,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
     const unreached = await reachFor(far.machine, req.replaceHost === true)
     if (unreached) return unreached
     try {
+      await onlyThere(req, far.machine)
       const env = await machineEnv(far.machine)
       if (!stillTrusted()) return { ok: false, error: FOLDER_NOT_TRUSTED }
       // One its host there runs for it still is not taken up halfway, as here (see adoptSession).

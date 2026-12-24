@@ -1,7 +1,8 @@
 // End-to-end check of the app started while another program holds the note of the session host left
 // running (session-host.json), as a virus scanner or a backup may: nothing is started till the note
 // can be read, and then the session goes on as the one it was. Only Windows refuses the reading of a
-// file held so: elsewhere there is nothing to check. Hidden like layout.e2e.mjs.
+// file held so: elsewhere there is nothing to check. A note that cannot be read at all is not waited for:
+// each session says why it does not start. Hidden like layout.e2e.mjs.
 //
 //   pnpm build && pnpm e2e host-note-held
 //
@@ -10,7 +11,7 @@
 import { chromium } from 'playwright-core'
 import { spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { alive, rootArgs, tempFolder } from './testData.mjs'
@@ -24,6 +25,8 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const data = tempFolder()
 const note = join(data, 'session-host.json')
+const shots = resolve(appDir, '..', '..', '.scratch', 'e2e')
+mkdirSync(shots, { recursive: true })
 /** Longer than any other file is waited for. */
 const HELD_MS = 10_000
 
@@ -101,21 +104,45 @@ try {
   app = null
   check('both run on without the app', alive(host) && alive(starts()[0]))
 
-  held = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${note}','Open','Read','None');[Console]::Out.WriteLine('held');Start-Sleep -Milliseconds ${HELD_MS};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
+  held = spawn('powershell.exe', ['-NoProfile', '-Command', `$s=[IO.File]::Open('${note}','Open','ReadWrite','None');$s.Lock(0,$s.Length);[Console]::Out.WriteLine('held');Start-Sleep -Milliseconds ${HELD_MS};$s.Close()`], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+  let said = ''
+  for (const out of [held.stdout, held.stderr]) out.on('data', (d) => (said += d))
   let free = false
   held.once('exit', () => (free = true))
-  await new Promise((done) => held.stdout.once('data', done))
-  app = await launch({ OYAKATA_KEEP_SESSIONS: '' })
-  check('the window is there while the note is held', !free && (await app.page.locator('.sidebar .session', { hasText: 'Agent' }).count()) === 1)
+  await until(() => free || said.includes('held'))
+  await sleep(300)
+  check('no one can read the note', !read(note), said)
+  app = await launch()
+  check('the window is there while the note is held', await until(async () => (await app.page.locator('.sidebar .session', { hasText: 'Agent' }).count()) === 1) && !free)
   await until(() => free)
   check('the session is taken up once it is free', await until(async () => (await app.page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')).includes('stand-in agent ready')))
   // Time for a second start, were there one.
   await sleep(3000)
   check('its agent was started once', starts().length === 1 && alive(starts()[0]), `starts ${starts()}`)
   check('and the host is the one it was', hostPid() === host && alive(host), `${hostPid()}, was ${host}`)
-  check('the log says what it waited for', read(data, 'logs', 'main.log').includes("session-host.json is held by another program"))
+  check('the log says what it waited for', read(data, 'logs', 'main.log').includes('session-host.json is held by another program'), read(data, 'logs', 'main.log'))
   await quit(app)
   app = null
+
+  // A folder in its place, which no one can read as a file: rights taken away would not do, as an
+  // administrator's programs, such as those of a test machine, may read all the same.
+  const runs = alive(host)
+  renameSync(note, `${note}.aside`)
+  mkdirSync(note)
+  check('the host runs on, and its note cannot be read', runs && !read(note))
+  for (const language of ['en', 'ja']) {
+    app = await launch({ OYAKATA_LANGUAGE: language })
+    const shown = () => app.page.evaluate(() => document.querySelector('.pane')?.textContent ?? '')
+    check(`the session says why it does not start (${language})`, await until(async () => (await shown()).includes('session-host.json')), (await shown()).slice(0, 300))
+    await app.page.screenshot({ path: join(shots, `host-note-refused-${language}.png`), timeout: 10_000 }).catch((err) => console.log(`no picture: ${err.message}`))
+    if (language === 'en') check('and nothing else to try', !(await shown()).includes('To try again'))
+    check(`and no agent is started (${language})`, starts().length === 1, `starts ${starts()}`)
+    await quit(app)
+    app = null
+  }
+  rmdirSync(note)
+  renameSync(`${note}.aside`, note)
+  check('the host is left as it was', hostPid() === host && alive(host), `${hostPid()}, was ${host}`)
 } finally {
   held?.kill()
   endPid(app?.proc.pid)

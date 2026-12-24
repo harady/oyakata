@@ -34,7 +34,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
             const failed = (e: unknown) => ({ ok: false as const, error: e instanceof Error ? e.message : String(e) })
             // A bot's wake is answered once what it was given went, which may take its agent's start: the others go meanwhile.
             if ('bot' in s) void startBotWork(s.bot, () => !expired.current.has(s.n)).catch(failed).then((result) => window.oyakata.scheduledStarted(s.n, result))
-            else window.oyakata.scheduledStarted(s.n, await startScheduledRef.current(s.task).catch(failed))
+            else window.oyakata.scheduledStarted(s.n, await startScheduledRef.current(s.task, s.replacedSeen).catch(failed))
           }
         }
       } finally {
@@ -88,13 +88,13 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     const sent = await new Promise<boolean>((resolve) => terminals.startToSend(started, b.text, [], 'bot', resolve, stillWanted))
     return { ok: true, sessionId: started.id, sent }
   }
-  const startScheduledRef = useRef<(task: ScheduledTask) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>>(async () => ({ ok: false, error: 'The app is still loading' }))
+  const startScheduledRef = useRef<(task: ScheduledTask, replacedSeen?: number) => Promise<{ ok: true; sessionId: string } | { ok: false; error: string }>>(async () => ({ ok: false, error: 'The app is still loading' }))
   /**
    * A scheduled task's run: a new session in its folder (in a new worktree if it asks for one),
    * with the task's options, listed (in no pane, so nothing shown changes), unread, and started at
    * once with the task's prompt. Said by the computer too when the window is not in front.
    */
-  startScheduledRef.current = async (task) => {
+  startScheduledRef.current = async (task, replacedSeen) => {
     const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
     for (let i = 0; i < 100 && !stateRef.current; i++) await wait(100)
     const current = stateRef.current
@@ -109,7 +109,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     }
     if (again) {
       window.oyakata.setUnread(again.id, true, true)
-      terminals.startHidden(again)
+      terminals.startHidden(again, replacedSeen)
       terminals.sendWhenReady(again.id, task.prompt, undefined, { vendor: task.vendor, attachments: [], source: 'schedule' })
       return { ok: true, sessionId: again.id }
     }
@@ -152,7 +152,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if (untrusted) noteUntrusted(session.id, untrusted)
     window.oyakata.setUnread(session.id, true, true)
     if (task.worktree && worktree) setUpWorktree(stateRef, update, session.id, worktree, task.cwd)
-    terminals.startHidden(session)
+    terminals.startHidden(session, replacedSeen)
     if (task.id === PHONE_START_TASK_ID) terminals.sendForPhone(session.id, task.prompt, { vendor: task.vendor, attachments: [], source: 'phone' })
     else terminals.sendWhenReady(session.id, task.prompt, undefined, { vendor: task.vendor, attachments: [], source: 'schedule' })
     if (!document.hasFocus() && task.id !== PHONE_START_TASK_ID && !projectMuted((stateRef.current ?? current).settings, session, window.oyakata.platform, knownPlace)) {

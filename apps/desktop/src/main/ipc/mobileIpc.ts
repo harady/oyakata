@@ -1,6 +1,6 @@
 import type { IpcMain } from 'electron'
 import { savedSettings } from '../appState'
-import { mobileDevices, mobileStatus, newPairing, removeMobileDevice, renameMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState } from '../mobile'
+import { mobileDevices, mobileStatus, newPairing, removeMobileDevice, renameMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState, unserveMobile } from '../mobile'
 import { relayStatus, setRelay } from '../relay'
 
 /** `mobilePort` gives the port the phone's page is served on (see index.ts). */
@@ -11,6 +11,7 @@ export function registerMobileIpc(ipcMain: IpcMain, mobilePort: () => number): v
     if (open !== true) {
       setRelay(false)
       stopMobile()
+      await unserveMobile()
       return mobileStatus()
     }
     const status = await startMobile(mobilePort())
