@@ -899,7 +899,7 @@ export function createSessionRuntime() {
         if (!unconfirmedCodex.has(req.sessionId)) mailStatusChanged(req.sessionId, status.status, status.turnFailed)
       })
       p.onExit(({ exitCode, error: printed, tail }) => {
-        // Another by its ID may have taken its place: that one's commands still wait.
+        // Stopped from the app, killSession did this; another by its ID may be in its place, whose commands still wait.
         if (ptys.get(req.sessionId) === p) endReturnsOf(req.sessionId)
         const error = stripVTControlCharacters(acpFailure ?? printed ?? codexFailures.get(req.sessionId) ?? '').trim() || undefined
         codexReady?.(error ?? 'Codex exited before reopening the conversation.')
@@ -1071,6 +1071,7 @@ export function killSession(sessionId: string, again = false): void {
   releaseSecrets(sessionId)
   if (!again) releaseScheduleHere(sessionId)
   releaseBrowser(sessionId)
+  endReturnsOf(sessionId)
   // One a host left running runs, that no window took up: ended there.
   endFound(sessionId, again)
   forgetSession(sessionId, again)

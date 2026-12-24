@@ -137,6 +137,19 @@ test('it is closed after its time, and as its session or its connection ends', a
   assert.ok(await gone(two.port))
 })
 
+test('asked for by two sessions, it stays until both have ended', async () => {
+  const { port, on, asked } = await command()
+  // One while it is made, one after.
+  assert.deepEqual(await Promise.all([leadReturn(box, port, 'one', on, never, long), leadReturn(box, port, 'two', on, never, long)]), ['ready', 'ready'])
+  assert.equal(await leadReturn(box, port, 'three', on, never, long), 'ready')
+  endReturnsOf('one')
+  endReturnsOf('two')
+  assert.equal(await back(port), 'signed in')
+  assert.equal(asked.length, 1)
+  endReturnsOf('three')
+  assert.ok(await gone(port))
+})
+
 test('a port in use here is said, on whichever address, and nothing is started', async () => {
   const { port, on, asked } = await command()
   for (const at of ['127.0.0.1', '::1', '0.0.0.0']) {

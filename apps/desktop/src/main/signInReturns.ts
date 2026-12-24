@@ -22,17 +22,16 @@ const OPEN_FOR_MS = 10 * 60_000
 const QUIET_FOR_MS = 15_000
 
 interface Return {
-  sessionId: string
+  /** Those that asked for it: it stays as long as one of them runs. */
+  sessions: Set<string>
   /** Begins the ten minutes anew: the page was opened once more. */
   again(): void
   close(): void
 }
 
 const returns = new Map<string, Return>()
-/** Those being made, by the same name: a second click waits for the first. */
-const making = new Map<string, Promise<ReturnHere>>()
-/** Which sessions ended while theirs was made. */
-let ended: Set<string>[] = []
+/** Those being made, by the same name, and for whom: a second click waits for the first. */
+const making = new Map<string, { asked: Promise<ReturnHere>; sessions: Set<string> }>()
 
 /** Listens at `port` here for `way`, until told to close; `over` is told as it does. */
 async function listen(port: number, over: () => void, times: { open: number; quiet: number }): Promise<{ to(way: OwnPort): void; again(): void; close(): void }> {
@@ -109,7 +108,7 @@ async function listen(port: number, over: () => void, times: { open: number; qui
   }
 }
 
-async function make(name: string, machine: Machine, port: number, sessionId: string, on: PortThere, refused: () => void, times: { open: number; quiet: number }): Promise<ReturnHere> {
+async function make(name: string, machine: Machine, port: number, sessions: Set<string>, on: PortThere, refused: () => void, times: { open: number; quiet: number }): Promise<ReturnHere> {
   // A page served there by that port may have been opened before: it leads there as it is.
   if (await leadsAlready(machine, port)) return 'ready'
   try {
@@ -118,13 +117,10 @@ async function make(name: string, machine: Machine, port: number, sessionId: str
   } catch (err) {
     return { error: err instanceof Error ? err.message : String(err) }
   }
-  const gone = new Set<string>()
-  ended.push(gone)
   let here: Awaited<ReturnType<typeof listen>>
   try {
     here = await listen(port, () => returns.delete(name), times)
   } catch {
-    ended = ended.filter((e) => e !== gone)
     return 'in-use'
   }
   try {
@@ -132,17 +128,16 @@ async function make(name: string, machine: Machine, port: number, sessionId: str
       here.close()
       refused()
     }))
-    if (gone.has(sessionId)) {
+    // All that asked have ended by now.
+    if (!sessions.size) {
       here.close()
       return 'none'
     }
-    returns.set(name, { sessionId, again: here.again, close: here.close })
+    returns.set(name, { sessions, again: here.again, close: here.close })
     return 'ready'
   } catch (err) {
     here.close()
     return { error: err instanceof Error ? err.message : String(err) }
-  } finally {
-    ended = ended.filter((e) => e !== gone)
   }
 }
 
@@ -157,16 +152,28 @@ export function leadReturn(
   const name = `${machineName(machine)} ${port}`
   const had = returns.get(name)
   if (had) {
+    had.sessions.add(sessionId)
     had.again()
     return Promise.resolve('ready')
   }
-  const asked = making.get(name) ?? make(name, machine, port, sessionId, on, refused, times).finally(() => making.delete(name))
-  making.set(name, asked)
+  const now = making.get(name)
+  if (now) {
+    now.sessions.add(sessionId)
+    return now.asked
+  }
+  const sessions = new Set([sessionId])
+  const asked = make(name, machine, port, sessions, on, refused, times).finally(() => making.delete(name))
+  making.set(name, { asked, sessions })
   return asked
 }
 
 /** A session ended, and the command that waited there with it; all of them with none named, as the app goes. */
 export function endReturnsOf(sessionId?: string): void {
-  if (sessionId) for (const gone of ended) gone.add(sessionId)
-  for (const r of [...returns.values()]) if (!sessionId || r.sessionId === sessionId) r.close()
+  const without = (sessions: Set<string>): boolean => {
+    if (sessionId) sessions.delete(sessionId)
+    else sessions.clear()
+    return !sessions.size
+  }
+  for (const { sessions } of making.values()) without(sessions)
+  for (const r of [...returns.values()]) if (without(r.sessions)) r.close()
 }
