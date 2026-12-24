@@ -63,6 +63,10 @@ test('one asking for permission, or anything else, is left alone', () => {
   assert.equal(askedWith(['› 1. Yes, proceed', '  2. No'], { vendor: 'codex' }), 0)
 })
 
+test('one at work is left alone, though its box shows', () => {
+  assert.equal(askedWith(['✻ Working… (12s · esc to interrupt)', ...claude()], { status: 'working' }), 0)
+})
+
 test('one still starting is left alone', () => {
   assert.equal(askedWith(['PS C:\\work> claude --resume 1234']), 0)
   assert.equal(askedWith(['Loading…']), 0)

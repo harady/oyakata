@@ -33,7 +33,8 @@ function endedForGood(sessionId: string, e: Entry | undefined): boolean {
  * tells nothing, and it is ready only once it prints, as every terminal is.
  */
 function drawnAt(sessionId: string, e: Entry): number {
-  if (e.status === 'needs-approval') return 0
+  // Claude Code shows its box while it works too.
+  if (e.status === 'needs-approval' || e.status === 'working') return 0
   const text = screenLines(sessionId, 40, { currentScreen: true, withoutDim: true })
   const drawn = screenLines(sessionId, 40, { currentScreen: true })
   const waits = selectorOpen(drawn) ||
