@@ -5,7 +5,8 @@ import { gitFailureLines } from '@oyakata/core'
 import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { commitStamp } from './phoneStamp'
-import { git, repositoryRoot, sameFolder, type GitResult } from './worktrees'
+import { git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
+import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
@@ -26,10 +27,10 @@ const detailOf = (output: string): { detail?: string } => {
 /** Commands that take files from disk through their filters, or put them there. */
 const FILTERS_FILES = new Set(['add', 'commit', 'merge', 'switch'])
 
-async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000, started?: (stop: () => void) => void): Promise<GitResult> {
+async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000, stoppable?: Pick<GitRun, 'started' | 'output' | 'env'>): Promise<GitResult> {
   // Left out, a filter would have the wrong text committed: nothing is written until the folder is trusted.
   if (FILTERS_FILES.has(args[0]!) && await ownFiltersBeforeTrust(repo.top)) return { ok: false, out: '', err: TRUST_FIRST }
-  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { optional: true, ...(started ? { started } : {}) })
+  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { optional: true, ...stoppable })
 }
 
 /**
@@ -37,17 +38,24 @@ async function writeGit(repo: Repo, args: string[], input?: string, timeout = 12
  * off at the two minutes of other writes; the person can stop it (stopChangesPush).
  */
 const PUSH_MS = 30 * 60_000
-/** How to stop the push under way in each repository, by its Git folder. */
-const pushes = new Map<string, () => void>()
+/** The push under way in each repository, by its Git folder: how to stop it, when it began, and the last line it wrote. */
+const pushes = new Map<string, { stop: () => void; began: number; last: string }>()
 const pushKey = (repo: Repo) => (process.platform === 'win32' ? repo.gitDir.toLowerCase() : repo.gitDir)
 
 /** Stops the push under way in a session's folder, with its hooks. False when none runs there. */
 export async function stopChangesPush(folder: unknown): Promise<boolean> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
-  const stop = repo && pushes.get(pushKey(repo))
-  if (!stop) return false
-  stop()
+  const push = repo && pushes.get(pushKey(repo))
+  if (!push) return false
+  push.stop()
   return true
+}
+
+/** How long the push under way in a session's folder has run, and the last line it (or a hook of it) wrote. */
+export async function changesPushProgress(folder: unknown): Promise<{ seconds: number; last: string } | null> {
+  const repo = folderOk(folder) ? await repoOf(folder) : null
+  const push = repo && pushes.get(pushKey(repo))
+  return push ? { seconds: Math.floor((Date.now() - push.began) / 1000), last: push.last } : null
 }
 
 async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | null> {
@@ -371,10 +379,22 @@ async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string): P
   const ref = `refs/heads/${head.branch}`
   const mode = expected ? `--force-with-lease=${ref}:${expected}` : '--no-force'
   const key = pushKey(repo)
+  // Never waits for an answer: with no time limit to end it, a question would hold it for good. A
+  // password is not asked for (GIT_TERMINAL_PROMPT), and ssh asks nothing either.
+  const configured = await gitIn(repo, ['config', '--get', 'core.sshCommand'])
+  const ssh = sshWithoutQuestions(process.env, configured.ok ? configured.out : undefined)
+  const push = { stop: () => {}, began: Date.now(), last: '' }
   let result: GitResult
   try {
     result = await writeGit(repo, ['-c', 'protocol.ext.allow=never', '-c', 'remote.origin.mirror=false',
-      'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, PUSH_MS, (stop) => pushes.set(key, stop))
+      'push', mode, '--no-follow-tags', '--recurse-submodules=no', '--', 'origin', `${head.oid}:${ref}`], undefined, PUSH_MS, {
+      started: (stop) => pushes.set(key, Object.assign(push, { stop })),
+      output: (text) => {
+        const line = text.split(/[\r\n]+/).map((l) => l.trim()).filter(Boolean).pop()
+        if (line) push.last = line.slice(0, 300)
+      },
+      ...(ssh ? { env: { GIT_SSH_COMMAND: ssh } } : {}),
+    })
   } finally {
     pushes.delete(key)
   }

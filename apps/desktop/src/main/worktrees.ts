@@ -108,6 +108,8 @@ export interface GitRun {
    * Stopped, or out of time, it ends with what it started, its hooks among them.
    */
   started?: (stop: () => void) => void
+  /** What a stoppable git writes, as it comes (its hooks' output among it). */
+  output?: (text: string) => void
 }
 
 /**
@@ -155,7 +157,10 @@ function runGit(cwd: string, args: string[], timeout: number, input: string | un
 
 /** What is kept of a stoppable git's output, from its end. */
 const STOPPABLE_OUTPUT_MAX = 1024 * 1024
-/** Ends those still running when the app ends: elsewhere than Windows each leads a group of its own. */
+/**
+ * Ends those still running when the app ends, so that neither git nor its hooks go on with no one
+ * to see them: elsewhere than Windows each leads a group of its own, which does not end with the app.
+ */
 const stoppableGits = new Set<() => void>()
 let endsWithApp = false
 
@@ -176,8 +181,14 @@ function runStoppableGit(cwd: string, args: string[], timeout: number, input: st
     let err = ''
     let stopped = false
     let ended = false
-    child.stdout?.setEncoding('utf8').on('data', (d: string) => (out = (out + d).slice(-STOPPABLE_OUTPUT_MAX)))
-    child.stderr?.setEncoding('utf8').on('data', (d: string) => (err = (err + d).slice(-STOPPABLE_OUTPUT_MAX)))
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => {
+      out = (out + d).slice(-STOPPABLE_OUTPUT_MAX)
+      run.output?.(d)
+    })
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => {
+      err = (err + d).slice(-STOPPABLE_OUTPUT_MAX)
+      run.output?.(d)
+    })
     const stop = () => {
       if (stopped || ended) return
       stopped = true
@@ -185,7 +196,7 @@ function runStoppableGit(cwd: string, args: string[], timeout: number, input: st
     }
     const timer = setTimeout(stop, timeout)
     stoppableGits.add(stop)
-    if (group && !endsWithApp) {
+    if (!endsWithApp) {
       endsWithApp = true
       process.once('exit', () => { for (const end of stoppableGits) end() })
     }

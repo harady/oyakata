@@ -481,6 +481,7 @@ export const git: Readonly<Record<string, string>> = {
   'Origin has different commits. Integrate them before pushing.': 'origin に別のコミットがあります。取り込んでからプッシュしてください。',
   'Git could not push the branch to origin. Check the connection, permissions, and Git hooks.': 'origin にプッシュできませんでした。接続、権限、Git フックを確認してください。',
   'Stop push': 'プッシュを停止',
+  'Pushing for {time}. Git and its hooks are still at work.': 'プッシュを始めて {time}。Git とフックがまだ動いています。',
   'The push was stopped. Whether origin took it could not be read: look at the branch again before you push.': 'プッシュを停止しました。origin に届いたかは読めませんでした。もう一度プッシュする前に、ブランチを確かめてください。',
   'The push was stopped, but origin had already taken it: the branch is on origin.': 'プッシュを停止しましたが、origin にはもう届いていました。ブランチは origin にあります。',
   'The push was stopped. Origin does not have this commit.': 'プッシュを停止しました。このコミットは origin にありません。',

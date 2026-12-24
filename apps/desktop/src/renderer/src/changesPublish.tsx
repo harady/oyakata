@@ -1,10 +1,14 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { elapsedText } from './chatFormat'
 import { commandKey, isHere } from '@oyakata/core'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { t } from './i18n'
 import { nextStep, type NextStep } from './publishNext'
 
 type PublishAction = 'commit' | 'push' | 'pr' | 'repository'
+/** A push is said to take a while once it has run this long. */
+const PROGRESS_AFTER_S = 5
+
 const TEXT = {
   commit: { open: 'Commit…', title: 'Commit staged changes', submit: 'Commit', done: 'Commit created.' },
   push: { open: 'Push…', title: 'Push branch to origin', submit: 'Push to origin', done: 'Branch pushed to origin.' },
@@ -164,6 +168,8 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
   // A push runs as long as its hooks do: while it runs, its button stops it.
   const [stopping, setStopping] = useState(false)
   const stopAsked = useRef(false)
+  // A push that takes a while says for how long, and what its hooks last wrote.
+  const [progress, setProgress] = useState<{ seconds: number; last: string } | null>(null)
   useEffect(() => {
     dialog.current?.showModal()
     let live = true
@@ -245,6 +251,17 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
   const history = state?.history
   const canRewrite = history && (history.kind === 'lease' || !!state?.staged.length || !!message.trim())
   const pushing = action === 'push' || (confirming && history?.kind === 'lease')
+  useEffect(() => {
+    setProgress(null)
+    if (!busy || !pushing) return
+    let live = true
+    const read = () => void window.oyakata.changesPushProgress(folder).then((now) => live && setProgress(now), () => {})
+    const timer = setInterval(read, 2000)
+    return () => {
+      live = false
+      clearInterval(timer)
+    }
+  }, [busy, pushing, folder])
   const stopPush = async () => {
     setStopping(true)
     stopAsked.current = true
@@ -367,6 +384,10 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
             onChange={(event) => setDraft({ ...draft, body: event.currentTarget.value })} />
         </label>
       </>}
+      {busy && pushing && progress && progress.seconds >= PROGRESS_AFTER_S && <div role="status">
+        <p>{t('Pushing for {time}. Git and its hooks are still at work.', { time: elapsedText(progress.seconds) })}</p>
+        {progress.last && <p><bdi>{progress.last}</bdi></p>}
+      </div>}
       {error && <div className="changes-publish-error" role="alert">
         <p>{t(error)}</p>
         {detail && <pre>{detail}</pre>}
