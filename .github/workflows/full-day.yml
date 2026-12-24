@@ -1,6 +1,7 @@
 # An ordinary day with a released version on fresh Linux machines (X11 and Wayland) and a Mac, to its
 # update to a newer one: does each step go through, and is all of it there the next morning? The agents'
-# real CLIs run with a stand-in for their model services, with no sign-in. It runs only when asked for,
+# real CLIs run with a stand-in for their model services, with no sign-in. "typing" types Japanese into
+# the same version through the input methods of Linux (IBus and Fcitx 5). It runs only when asked for,
 # before a release that says it runs there, or after one of the CLIs changed:
 #
 #   gh workflow run full-day.yml -f version=0.3.1 -f to=0.3.2
@@ -16,8 +17,8 @@ on:
         description: The version it has to update itself to at the end. Empty, none
         default: ''
       only:
-        description: 'x11, wayland or mac, comma-separated'
-        default: 'x11,wayland,mac'
+        description: 'x11, wayland, mac or typing, comma-separated'
+        default: 'x11,wayland,mac,typing'
 
 permissions:
   contents: read
@@ -31,9 +32,10 @@ jobs:
       - id: pick
         env:
           ONLY: ${{ inputs.only }}
-        run: echo "kinds=$(jq -cn --arg o "$ONLY" '[$o|split(",")[]|{kind:., os:(if .=="mac" then "macos-latest" else "ubuntu-24.04" end)}]')" >> "$GITHUB_OUTPUT"
+        run: echo "kinds=$(jq -cn --arg o "$ONLY" '[$o|split(",")[]|select(.!="typing")|{kind:., os:(if .=="mac" then "macos-latest" else "ubuntu-24.04" end)}]')" >> "$GITHUB_OUTPUT"
   day:
     needs: pick
+    if: needs.pick.outputs.kinds != '[]'
     name: ${{ matrix.case.kind }} ${{ inputs.version }}
     runs-on: ${{ matrix.case.os }}
     timeout-minutes: 35
@@ -100,5 +102,68 @@ jobs:
         with:
           name: shots-${{ matrix.case.kind }}
           path: ${{ runner.temp }}/day/shots
+          if-no-files-found: ignore
+          retention-days: 7
+  typing:
+    if: contains(inputs.only, 'typing')
+    name: typing with ${{ matrix.method }} on ${{ matrix.os }}, ${{ inputs.version }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        method: [ibus, fcitx5]
+        os: [ubuntu-22.04, ubuntu-24.04]
+    env:
+      VERSION: ${{ inputs.version }}
+      INPUT_METHOD: ${{ matrix.method }}
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      - name: Install the released app and the input method
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected a version number'; exit 1; }
+          pnpm install --frozen-lockfile --ignore-scripts
+          mkdir -p "$RUNNER_TEMP/typing"; echo "CHECK_ROOT=$RUNNER_TEMP/typing" >> "$GITHUB_ENV"
+          echo "APP_EXE=/opt/Oyakata/oyakata" >> "$GITHUB_ENV"
+          gh release download "v$VERSION" --repo harady/oyakata --pattern "Oyakata-$VERSION-amd64.deb" --dir files
+          if [ "$INPUT_METHOD" = fcitx5 ]; then more="fcitx5 fcitx5-mozc fcitx5-frontend-gtk3 fcitx5-frontend-gtk4"
+          else more="ibus ibus-mozc ibus-gtk3 ibus-gtk4 dconf-gsettings-backend"; fi
+          sudo apt-get update -q
+          sudo apt-get install -yq xvfb openbox xdotool xclip x11-utils imagemagick fonts-noto-cjk dbus-x11 $more "./files/Oyakata-$VERSION-amd64.deb"
+      - name: Type Japanese
+        run: |
+          cat > "$RUNNER_TEMP/type.sh" <<'END'
+          openbox & sleep 1
+          export XDG_SESSION_TYPE=x11 LC_ALL=C.UTF-8
+          if [ "$INPUT_METHOD" = fcitx5 ]; then
+            export GTK_IM_MODULE=fcitx QT_IM_MODULE=fcitx XMODIFIERS=@im=fcitx
+            mkdir -p ~/.config/fcitx5
+            printf '[Groups/0]\nName=Default\nDefault Layout=us\nDefaultIM=mozc\n\n[Groups/0/Items/0]\nName=keyboard-us\nLayout=\n\n[Groups/0/Items/1]\nName=mozc\nLayout=\n\n[GroupOrder]\n0=Default\n' > ~/.config/fcitx5/profile
+            fcitx5 -d > /dev/null 2>&1; fcitx5 --version
+          else
+            export GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus
+            gsettings set org.freedesktop.ibus.general preload-engines "['xkb:us::eng', 'mozc-jp']"
+            ibus-daemon -drx; ibus version
+          fi
+          sleep 5
+          exec node --experimental-strip-types apps/desktop/e2e/linux-typing.mjs
+          END
+          unset XDG_CONFIG_HOME
+          xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- bash "$RUNNER_TEMP/type.sh"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: shots-typing-${{ matrix.method }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/typing/shots
           if-no-files-found: ignore
           retention-days: 7
