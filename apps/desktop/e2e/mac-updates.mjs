@@ -1,7 +1,7 @@
 // A trial, not a check: on a Mac, the published version in /Applications finds the newest one on GitHub,
 // downloads it, and becomes it when Restart is pressed. WAY is the version to end at.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -52,7 +52,7 @@ const from = installed()
 assert.notEqual(from, to)
 console.log(from, 'to become', to)
 const first = await open(9301)
-await shell(first.page, "kept=before; echo set''-$kept", 'set-before')
+await shell(first.page, "kept=before; echo $$ $kept > before.txt; echo set''-$kept", 'set-before')
 await first.page.evaluate(() => window.oyakata.checkForUpdates())
 let status
 await until(async () => (status = await first.page.evaluate(() => window.oyakata.updateStatus())).kind === 'ready', 'not ready', 300).catch(() => { throw Error('No update became ready: ' + JSON.stringify(status)) })
@@ -72,33 +72,23 @@ assert(now.length, 'The new version did not stay')
 console.log('PASS the new version starts by itself and stays')
 if (keeps) { assert(hostWas && hosts() === hostWas, 'The sessions were ended: ' + hostWas + ' now ' + hosts()); console.log('PASS the sessions run on') }
 console.log('signature:', spawnSyncHidden('/usr/sbin/spctl', ['-a', '-vv', '/Applications/Oyakata.app'], { encoding: 'utf8' }).stderr.trim())
-// Opened anew, so that it can be looked into: the shell from before must still answer.
-for (const pid of now) process.kill(Number(pid), 'SIGTERM')
-await until(() => !running().length, 'It did not quit', 40)
-const second = await open(9302)
-const look = async (when) => {
-  const page = second.page
-  await page.screenshot({ path: join(root, 'shots', when + '.png') })
-  console.log(when, JSON.stringify(await page.evaluate(() => ({ focus: document.activeElement?.className + ' ' + document.activeElement?.tagName, hasFocus: document.hasFocus(), dialogs: [...document.querySelectorAll('dialog[open], [role=dialog], [role=alertdialog]')].map((e) => e.innerText.slice(0, 200)) }))), 'windows:', page.context().pages().map((one) => one.url().slice(-30)).join(' '))
-  console.log((await page.locator('.pane .xterm-rows').first().innerText()).trimEnd().split('\n').slice(-4).join('\n'))
+// Typed as a person would, into the window that came back by itself: nothing is closed or attached to in between.
+const script = (...lines) => { const r = spawnSyncHidden('/usr/bin/osascript', lines.flatMap((line) => ['-e', line]), { encoding: 'utf8' }); return (r.stdout + r.stderr).trim() }
+const picture = (name) => spawnSyncHidden('/usr/sbin/screencapture', ['-x', join(root, 'shots', name + '.png')])
+const process1 = `first process whose unix id is ${now[0]}`
+console.log('window:', script(`tell application "System Events" to tell (${process1})`, 'set frontmost to true', 'delay 2', 'return {position of window 1, size of window 1}', 'end tell'))
+picture('2-back')
+const after = join(work, 'after.txt')
+for (let i = 1; i <= 3 && !existsSync(after); i++) {
+  console.log('typed', i, script(`tell application "System Events" to tell (${process1})`, 'set frontmost to true', 'set {x, y} to position of window 1', 'set {w, h} to size of window 1', 'click at {x + (w * 0.6) as integer, y + (h * 0.5) as integer}', 'delay 1', `keystroke "echo $$ $kept > after.txt; echo still-$kept"`, 'delay 1', 'key code 36', 'end tell'))
+  await wait(5000)
+  picture('3-typed-' + i)
 }
-let good = 0
-for (let i = 1; i <= 6; i++) {
-  const line = 'echo t' + i + "''-$kept"
-  await second.page.locator('.pane .xterm').first().click()
-  await second.page.keyboard.type(line, { delay: i > 3 ? 60 : 0 })
-  await wait(400)
-  await look('typed-' + i)
-  await second.page.keyboard.press('Enter')
-  await wait(2500)
-  const ok = (await second.page.locator('.pane .xterm-rows').first().innerText()).includes('t' + i + '-before')
-  console.log(ok ? 'PASS' : 'FAIL', 'line', i)
-  if (ok) good++
-}
-await look('end')
-assert.equal(good, 6, 'Not every line was taken')
-console.log('PASS the shell answers in the new version')
-await second.page.screenshot({ path: join(root, 'shots', '2-after.png') })
-await second.page.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
-await wait(3000)
+assert(existsSync(after), 'Nothing typed reached the shell')
+const [was1, now1] = ['before.txt', 'after.txt'].map((name) => readFileSync(join(work, name), 'utf8').trim())
+console.log('before:', was1, 'after:', now1)
+assert.equal(now1, was1)
+assert(/^\d+ before$/.test(now1))
+assert.deepEqual(running().filter((pid) => !was.includes(pid)), now, 'The app was started again in between')
+console.log('PASS the same shell takes what is typed after the update')
 process.exit(0)
