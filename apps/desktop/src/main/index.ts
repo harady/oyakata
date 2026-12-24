@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, protocol, session, shell, webContents } from 'electron'
+import { app, BrowserWindow, dialog, net, protocol, session, shell, webContents } from 'electron'
 // First of the app's own: every handler set up after it hears only the app's page.
 import './ipcGuard'
 import { APP_HOST, APP_SCHEME } from './ipcSender'
@@ -742,6 +742,7 @@ app.whenReady().then(async () => {
   // Bots wake by themselves for what comes in for them (see botWakes.ts).
   startBotWakes(app.getPath('userData'), {
     bots: listBots,
+    online: () => net.isOnline(),
     status: (id) => statuses.get(id)?.status,
     session: (id) => {
       const s = (appState() as AppState | null)?.sessions.find((x) => x.id === id)
@@ -783,7 +784,7 @@ app.whenReady().then(async () => {
       changed: () => send('auto-fix:changed'),
       asks: () => send('auto-fix:asks'),
       personStopped,
-    })
+    }, () => net.isOnline())
   onBotRemoved(pullRequestWatchesRemoved)
   onBotRemoved(stopLookAround)
   onBotRemoved(stopMemoryTidy)

@@ -556,10 +556,15 @@ test('a message still not shown once the agent stops counts as not delivered, wh
   assert.equal(undelivered(sent('go ahead', ['u1', 'u2', 'u3']), items), true)
   // Recorded together with another that waited with it.
   assert.equal(undelivered(sent('second thing', ['u1', 'u2']), items), false)
-  // A command may record nothing, and files sent alone cannot be told.
+  // A command may record nothing, and files sent alone cannot be told while the agent runs.
   assert.equal(undelivered(sent('/config'), items), false)
   assert.equal(undelivered(sent('!ls'), items), false)
   assert.equal(undelivered(sent('', [], 1), items), false)
+  // It ended with nothing said after them: they went with it. A message after them may be them.
+  const ended = { ...sent('', items.map((i) => i.id), 1), gone: true }
+  assert.equal(undelivered(ended, items), true)
+  assert.equal(undelivered({ ...ended, before: [] }, items), false)
+  assert.equal(undelivered({ ...sent('/config'), gone: true }, items), false)
 })
 
 test('files dropped on a terminal: paths quoted when they have spaces, images on their own for Claude Code', () => {
