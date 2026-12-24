@@ -285,12 +285,20 @@ export function isUnread(file: string): boolean {
   return unread.has(file)
 }
 
+/** Files that were there and could not be read as they were last saved, though the copy before may have stood in. */
+const notAsSaved = new Set<string>()
+
+export function readAsSaved(file: string): boolean {
+  return !notAsSaved.has(file)
+}
+
 /** What went wrong with saved files since the app started, for the window to say. */
 export function savedFileProblems(): SavedFileProblem[] {
   return [...problems]
 }
 
 function noteProblem(file: string, what: SavedFileProblem['what'], detail: string): void {
+  notAsSaved.add(file)
   problems.push({ name: basename(file), what })
   console.warn(`Oyakata: ${file} ${detail}`)
 }
@@ -343,7 +351,7 @@ function readBackup(file: string, judge: (data: unknown) => JsonVerdict): { text
 }
 
 /** The text of a file, trying one that another program holds again for about a second. */
-function readInTime(file: string): string {
+export function readInTime(file: string): string {
   for (let tries = 0; ; tries++) {
     try {
       return readFileSync(file, 'utf8')

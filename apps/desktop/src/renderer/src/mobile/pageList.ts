@@ -14,15 +14,20 @@ let now = computerListText(rev, false, [])
 let said = ''
 // One wait for the next telling, however often it is asked for: asks again do not pile up.
 let next: { promise: Promise<string>; answer: (text: string) => void } | null = null
+/**
+ * A wait with no change is answered as it is after a while, before the app gives up on it and asks
+ * again (computerList.ts): a quiet page leaves no ask of the app's waiting on.
+ */
+const SAME_AFTER_MS = 4 * 60_000
 
-/** The sessions the page has now, and whether it reaches its computer. */
-export function tellComputerList(live: boolean, sessions: readonly MobileSession[]): void {
+/** The sessions the page has now, whether it reaches its computer, and whether it is paired with it at all. */
+export function tellComputerList(live: boolean, sessions: readonly MobileSession[], unpaired = false): void {
   if (!inAppTab) return
-  const text = computerListText('', live, sessions)
+  const text = computerListText('', live, sessions, unpaired)
   if (text === said) return
   said = text
   rev = `${page}:${++n}`
-  now = computerListText(rev, live, sessions)
+  now = computerListText(rev, live, sessions, unpaired)
   next?.answer(now)
   next = null
 }
@@ -35,7 +40,13 @@ if (inAppTab) {
       if (!next) {
         let answer!: (text: string) => void
         const promise = new Promise<string>((done) => { answer = done })
-        next = { promise, answer }
+        const wait = { promise, answer }
+        next = wait
+        setTimeout(() => {
+          if (next !== wait) return
+          next = null
+          wait.answer(now)
+        }, SAME_AFTER_MS)
       }
       return next.promise
     },

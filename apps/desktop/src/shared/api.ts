@@ -238,6 +238,11 @@ export interface SpawnRequest {
   folderTrusted?: boolean
   /** On another machine: its session host, of an earlier version, is replaced first, the sessions it runs ending (the person agreed). */
   replaceHost?: boolean
+  /**
+   * On another machine: how often another one had answered to its name (see timesReplaced) when the folder
+   * was looked for there. It starts on that machine only, not on one that has taken the name since.
+   */
+  replacedSeen?: number
   /** The other folders of its project, for its agent to work in too. Those not there, or not trusted, are left out. */
   folders?: string[]
   /** Command to start inside the user's shell. Empty starts a plain shell. */
@@ -316,6 +321,10 @@ export interface CodexFollowUp {
   id: number
   text: string
   attachments: readonly ChatAttachment[]
+  /** Its files that are there no more: it goes only when the person says so, without them. */
+  gone?: readonly string[]
+  /** It was queued before the app was closed, and waits for the person or the end of the next turn. */
+  closed?: true
 }
 
 export type CodexFollowUpEdit =
@@ -919,6 +928,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
   /** The same, read from the end of a Codex conversation file. */
   readCodexInfo(vendorSessionId: string, sessionId?: string): Promise<AgentInfo | null>
+  /** All a running session's agent has said about itself so far; null for one not running. */
+  readAgentInfo(sessionId: string): Promise<AgentInfo | null>
   /** The `oyakata` command in a session asks for a change; answer each with `answerCli`. */
   onCliRequest(listener: (id: string, sessionId: string, request: WindowCliRequest) => void): () => void
   answerCli(id: string, reply: CliReply): void

@@ -154,8 +154,8 @@ const CASES = [
 ].map((c, i) => ({ ...c, conversation: conversation(i + 1) }))
 // Archived ones, read in a window of their own without their agent: what each says when there is nothing to show.
 const ARCHIVED = [
-  { title: 'Archived, Claude deleted it', vendor: 'claude', says: 'Claude found no record of this conversation. It deletes old conversations after 30 days by default.' },
-  { title: 'Archived, Codex has none', vendor: 'codex', says: 'Codex found no record of this conversation.' },
+  { title: 'Archived, Claude deleted it', vendor: 'claude', gone: true, says: 'Claude found no record of this conversation. It deletes old conversations after 30 days by default. Unarchived, it cannot go on: only a new conversation can be started there.' },
+  { title: 'Archived, Codex has none', vendor: 'codex', gone: true, says: 'Codex found no record of this conversation. Unarchived, it cannot go on: only a new conversation can be started there.' },
   { title: 'Archived, with nothing in it', vendor: 'claude', record: true, says: 'There is nothing to read in this conversation.' },
   { title: 'Archived, never written to', vendor: 'claude', unsaid: true, says: 'There is nothing to read in this conversation.' },
   { title: 'Archived, on another machine', vendor: 'claude', cwd: 'ssh://dev-box/work', says: 'The conversation could not be read.' },
@@ -226,6 +226,7 @@ try {
     const note = reader.locator('.archived-items [role=status]')
     check(`${c.title}: "${c.says}"`, await until(async () => (await note.innerText()) === c.says), await reader.innerText())
     if (c === ARCHIVED[0]) await shot('archived')
+    check(`${c.title}: ${c.gone ? 'and not to unarchive it to send a message' : 'and how to send a message'}`, (await reader.innerText()).includes('Unarchive it to send a message.') === !c.gone, await reader.innerText())
     await reader.getByRole('button', { name: 'Close', exact: true }).last().click()
     await reader.waitFor({ state: 'detached' })
   }
@@ -287,6 +288,16 @@ try {
       const box = page.locator('.composer textarea')
       check(`${c.title}: a message can be typed`, await until(() => box.isEnabled()))
     }
+  }
+  // Brought back all the same: as its window said.
+  for (const c of ARCHIVED.filter((a) => a.gone)) {
+    const toggle = page.locator('.project.archived .project-toggle')
+    if (!(await page.locator('.project.archived .session', { hasText: c.title }).count())) await toggle.click()
+    await page.locator('.project.archived .session', { hasText: c.title }).click()
+    await reader.getByRole('button', { name: 'Unarchive', exact: true }).click()
+    check(`${c.title}: unarchived, it says that there is no record, and starts no other by itself`, await until(async () => (await bar.count()) === 1, 40000) && starts(c.id).length === 1 && starts(c.id)[0].resumed === c.conversation, JSON.stringify(starts(c.id)))
+    await bar.getByRole('button', { name: 'New conversation' }).click()
+    check(`${c.title}: a new conversation starts there`, await until(() => starts(c.id).length === 2 && starts(c.id)[1].resumed === null) && await until(() => page.locator('.composer textarea').isEnabled()), JSON.stringify(starts(c.id)))
   }
 } catch (error) {
   await shot('failed')
