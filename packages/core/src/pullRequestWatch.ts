@@ -169,7 +169,7 @@ export type AutoFixAsk =
  * (autoFixSent), so one that waits is asked anew at the next look, from what is true then: a failure that
  * was fixed, or a pull request that ended, is not asked at all. `mem.fixWakes` counts the messages sent.
  */
-export function lookAtAutoFix(mem: PullRequestWatchMemory, snap: PullRequestSnapshot): { ask?: AutoFixAsk; end?: 'ended' } {
+export function lookAtAutoFix(mem: PullRequestWatchMemory, snap: PullRequestSnapshot, opts: { holdConflict?: boolean } = {}): { ask?: AutoFixAsk; end?: 'ended' } {
   mem.readFailures = 0
   if (mem.ended) return { end: 'ended' }
   if (snap.state === 'merged' || snap.state === 'closed') {
@@ -189,7 +189,8 @@ export function lookAtAutoFix(mem: PullRequestWatchMemory, snap: PullRequestSnap
   }
   const failed = failureKey(snap.checks)
   if (failed && !mem.failures.includes(failed)) return { ask: { kind: 'checks', key: failed } }
-  const conflict = conflictKey(snap)
+  // Held (the person stopped the agent's work): not asked now, and the comments still are.
+  const conflict = opts.holdConflict ? '' : conflictKey(snap)
   if (conflict && !(mem.conflicts ?? []).includes(conflict)) return { ask: { kind: 'conflict', key: conflict, ...(snap.baseName ? { baseName: snap.baseName } : {}) } }
   if (first || !lines) return {}
   const fresh = commentsToAnswer(lines, new Set(mem.seen), snap.actor)

@@ -18,7 +18,10 @@ export function notePersonWrote(sessionId: string): void {
   stopped.delete(sessionId)
 }
 
-/** Keys the person typed in a terminal: Esc alone or Ctrl+C stops its agent's work, Enter sends it something. */
+/**
+ * Keys typed in a terminal: Esc alone or Ctrl+C stops its agent's work, Enter sends it something. What the
+ * app types there for others comes this way too, and its Enter also ends a stop.
+ */
 export function notePersonKeys(sessionId: string, data: string): void {
   if (data === '\x1b' || data.includes('\x03')) stopped.add(sessionId)
   else if (data.includes('\r')) stopped.delete(sessionId)

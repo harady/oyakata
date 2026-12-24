@@ -289,3 +289,13 @@ test('auto-fix: failing checks come before a conflict, and both stop at the limi
   mem.fixWakes = AUTO_FIX_LIMIT
   assert.equal(lookAtAutoFix(mem, afSnap({ head: 'h9', mergeable: 'conflict' })).ask, undefined)
 })
+
+test('auto-fix: while a conflict is held, new comments are still asked, and the conflict is once it is not', () => {
+  const mem = newWatchMemory()
+  lookAtAutoFix(mem, afSnap({ comments: [afComment(1)] }))
+  const held = lookAtAutoFix(mem, afSnap({ mergeable: 'conflict', comments: [afComment(1), afComment(2)] }), { holdConflict: true })
+  assert.equal(held.ask?.kind, 'review')
+  autoFixSent(mem, held.ask!)
+  assert.equal(lookAtAutoFix(mem, afSnap({ mergeable: 'conflict', comments: [afComment(1), afComment(2)] }), { holdConflict: true }).ask, undefined)
+  assert.equal(lookAtAutoFix(mem, afSnap({ mergeable: 'conflict', comments: [afComment(1), afComment(2)] })).ask?.kind, 'conflict')
+})

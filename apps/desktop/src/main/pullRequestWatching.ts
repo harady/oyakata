@@ -113,10 +113,9 @@ export function startPullRequestWatches(file: string, botExists: (botId: string)
     },
     autoFix: {
       alive: sessions.alive,
+      holdsConflict: sessions.personStopped,
       say: async (id, ask, pr) => {
         if (!sessions.waits(id)) return false
-        // Not counted: asked again at a later look, once the person has written to it.
-        if (ask.kind === 'conflict' && sessions.personStopped(id)) return false
         if (mustAgree(id, pr)) return false
         let text: string
         if (ask.kind === 'checks') {
