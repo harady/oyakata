@@ -1329,6 +1329,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
   return forgetClosedPages(state)
 }
 export * from './cloneAddress.ts'
+export * from './sessionLink.ts'
 
 /** A file the app keeps that was found damaged or could not be read as it started. */
 export interface SavedFileProblem {
