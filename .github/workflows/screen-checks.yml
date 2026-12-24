@@ -195,7 +195,7 @@ jobs:
           # The machine runs nothing else: no waiting for a turn (e2e/turn.mjs).
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '38'
-          OYAKATA_E2E_AGAIN: '3'
+          OYAKATA_E2E_AGAIN: '0'
         run: |
           # These machines name their temporary folder in the short way (C:\Users\RUNNER~1\...), while
           # Git and the system answer with the long one: a check would see two folders where one is.
@@ -266,7 +266,7 @@ jobs:
         env:
           OYAKATA_E2E_TURN: '0'
           OYAKATA_E2E_CHECK_MINUTES: '6'
-          OYAKATA_E2E_AGAIN: '3'
+          OYAKATA_E2E_AGAIN: '0'
         run: xvfb-run -a -s "-screen 0 1440x900x24" node e2e/run-all.mjs launch chat-only terminal far-host far-folder far-acp-chat far-removed-sessions far-session-new far-archived-worktrees move-to-machine mobile-far-folder
       - name: Keep the pictures
         if: always()

@@ -112,7 +112,7 @@ function setUp(userData, shape) {
     const tabs = (ids.length ? ids : [shape.sessions - 1]).map((i) => `s${i}`)
     return { id: `wb_${w}`, name: `Desk ${w}`, ...(w < awake ? {} : { asleep: true }), layout: { kind: 'pane', id: `p_${w}`, sessionId: tabs[0], tabs } }
   })
-  const states = ['open', 'working', 'waiting', 'done', 'done', 'done']
+  const states = ['planned', 'active', 'waiting', 'done', 'done', 'done']
   writeFileSync(join(userData, 'items.json'), JSON.stringify({
     lastN: shape.items,
     items: Array.from({ length: shape.items }, (_, i) => {
@@ -189,7 +189,9 @@ async function runOnce(name, userData, sessions, shape, turn) {
     const metrics = () => app.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ pid: m.pid, type: m.type, mb: m.memory.workingSetSize / 1024, cpu: m.cpu.cumulativeCPUUsage ?? 0 })))
     const memory = async (label) => { out[label] = [Math.round((await metrics()).reduce((n, m) => n + m.mb, 0)), 0, 0] }
 
-    await page.waitForFunction(() => document.querySelectorAll('.sidebar .session').length >= 1 && document.querySelector('.pane .xterm, .pane .chat'), null, { timeout: 120_000 })
+    const up = await page.waitForFunction(() => document.querySelectorAll('.sidebar .session').length >= 1 && document.querySelector('.pane'), null, { timeout: 60_000 }).then(() => true, () => false)
+    if (!up || turn > 1) await shoot('0-up')
+    if (!up) throw new Error('did not come up: ' + (await page.evaluate(() => document.body.innerText)).slice(0, 400))
     await frames()
     out['start'] = [Date.now() - launched, ...(await stalls()).map(Math.round)]
     await page.waitForTimeout(8000 + 2000 * shape.running)
@@ -228,8 +230,11 @@ async function runOnce(name, userData, sessions, shape, turn) {
     await shoot('5-jumped')
     // A past conversation the app has no session of, the oldest, by its title.
     await step('open Ctrl+J again', async () => { await page.keyboard.press('Control+j'); await jump.waitFor() })
+    await step('Ctrl+J: the oldest past conversation by its title', async () => { await jump.fill('lighthouse'); await page.waitForFunction(() => [...document.querySelectorAll('.jump-palette [role=option]')].some((o) => o.textContent.includes('Plan the lighthouse move')), null, { timeout: 15_000 }) })
+    await memory('memory after that (MB)')
+    await step('Ctrl+J: ten letters typed one by one', async () => { await jump.fill(''); await jump.pressSequentially('nightly jo') })
     await jump.fill('lighthouse')
-    await page.waitForTimeout(2500)
+    await page.waitForTimeout(500)
     console.log(`${name} ${turn}: the oldest past conversation, by its title in Ctrl+J: ${(await page.locator('.jump-palette [role=option]').allInnerTexts()).join(' | ') || (await page.locator('.jump-palette .palette-empty').innerText().catch(() => 'nothing'))}`)
     await shoot('6-jump-oldest')
     await page.keyboard.press('Escape')
@@ -241,11 +246,14 @@ async function runOnce(name, userData, sessions, shape, turn) {
     await step('History of all projects', async () => { await right.getByRole('radio', { name: 'All' }).click(); await right.locator('.history-row').first().waitFor() })
     await shoot('7-history')
     const search = right.locator('.history-search')
-    const found = (words) => page.waitForFunction((w) => [...document.querySelectorAll('.right-side .history-snippet, .right-side .history-row')].some((s) => s.textContent.includes(w)), words, { timeout: 120_000 })
+    const found = (words) => page.waitForFunction((w) => [...document.querySelectorAll('.right-side .history-snippet, .right-side .history-row')].some((s) => s.textContent.includes(w)), words, { timeout: 40_000 })
+    await step('find a recent one by its title', async () => { await search.fill('Speed up date parsing (0)'); await found('Speed up date parsing (0)') })
     await step('find words said in the oldest', async () => { await search.fill(SAID_OLD); await found(SAID_OLD) })
     await shoot('8-history-said')
     await step('find the oldest by its title', async () => { await search.fill('lighthouse'); await found('Plan the lighthouse move') })
-    await search.fill('')
+    await step('ten letters typed one by one', async () => { await search.fill(''); await search.pressSequentially('nightly jo') })
+    await step('take the search off', async () => { await search.fill(''); await page.waitForFunction(() => document.querySelector('.right-side .history-list')?.getAttribute('aria-busy') === 'false') })
+    await memory('memory after History (MB)')
     await page.locator('.topbar .side-toggle').click()
 
     await step('open Items', async () => { await page.locator('.sidebar .side-nav', { hasText: 'Items' }).click(); await page.locator('.items-page').waitFor(); await page.waitForFunction(() => document.querySelector('.items-page')?.textContent.includes('for good')) })
@@ -265,6 +273,7 @@ async function runOnce(name, userData, sessions, shape, turn) {
       await page.getByRole('dialog', { name: 'Usage', exact: true }).getByRole('button', { name: 'Usage by session' }).click({ timeout: 10_000 })
       await page.getByRole('dialog', { name: 'Usage breakdown' }).getByRole('row').nth(1).waitFor({ timeout: 180_000 })
     })
+    await step('until the usage is whole', async () => { await page.waitForFunction(() => !/Reading the records/.test(document.querySelector('[role=dialog]')?.textContent ?? ''), null, { timeout: 180_000 }) })
     await shoot('10-usage')
     await page.keyboard.press('Escape')
     await memory('memory at the end (MB)')
@@ -284,14 +293,14 @@ for (const name of ['few', 'many']) {
   console.log(`made ${name} in ${Math.round((Date.now() - from) / 1000)} s: ${Math.round(sizeOf(join(userData, 'claude-config')).bytes / 1024 / 1024)} MB of conversations`)
 }
 // The first time for each reads everything; the second and third as on any later day.
-for (let turn = 1; turn <= 3; turn++) for (const name of ['few', 'many']) await runOnce(name, made[name].userData, made[name].sessions, SHAPES[name], turn)
+for (let turn = 1; turn <= 3; turn++) for (const name of ['few', 'many']) await runOnce(name, made[name].userData, made[name].sessions, SHAPES[name], turn).catch((error) => { failed++; console.log(`FAIL ${name} ${turn}: ${error.message}`) })
 for (const name of ['few', 'many']) {
   const { byName } = sizeOf(made[name].userData)
   console.log(`${name}, on disk after (KB): ${Object.entries(byName).filter(([n, b]) => b > 20_000 && !['claude-config', 'work', 'trees'].includes(n)).sort((a, b) => b[1] - a[1]).map(([n, b]) => `${n} ${Math.round(b / 1024)}`).join(', ')}`)
 }
 console.log('\nms / longest stall of the page / of the main process: first start, then the later two')
-for (const label of Object.keys(table.many[0])) {
-  const cell = (name) => table[name].map((r) => (r[label] ?? ['-']).join('/')).join('  ')
+for (const label of Object.keys((table.many?.[0] ?? {}))) {
+  const cell = (name) => (table[name] ?? []).map((r) => (r[label] ?? ['-']).join('/')).join('  ')
   console.log(`${label.padEnd(46)} few ${cell('few').padEnd(46)} many ${cell('many')}`)
 }
 console.log(failed ? `${failed} steps failed` : 'every step went through')
