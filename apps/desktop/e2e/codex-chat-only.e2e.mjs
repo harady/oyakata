@@ -376,7 +376,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'item/completed', params: { threadId, turnId: turn, item: rest } })
         await reply('Rested and went on.')
       } else if (text === 'write at length') {
-        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'agentMessage', id: 'msg_cut', text: '', startedAtMs: Date.now() } } })
+        // Told by a clock a little behind the one its message was recorded by: it still stands below that message.
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'agentMessage', id: 'msg_cut', text: '', startedAtMs: Date.now() - 20 } } })
         out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: 'msg_cut', delta: 'The first half of a long' } })
         cutBySteer = true
       } else if (text === 'slow') {
@@ -1020,14 +1021,15 @@ try {
     JSON.stringify(afterTurn()?.params),
   )
   await settled(page)
-  check('and is where it was, before the next message', /slow[^]*Thinking for a long while[^]*after[^]*Got it: after/.test(await page.locator('.chat-list').innerText()))
+  check('and is where it was, before the next message', /slow[^]*Thinking for a long while[^]*after[^]*Got it: after/.test(await page.locator('.chat-list').innerText()),
+    (await page.locator('.chat-list').innerText()).slice(-400))
   await box.fill('write at length')
   await box.press('Enter')
   check('a reply is being written', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('The first half of a long')))
   await box.fill('go another way')
   await box.press('Enter')
   check('a message that cuts the reply short leaves what was written above it', await until(async () =>
-    /The first half of a long[^]*go another way[^]*Changed course\./.test(await page.locator('.chat-list').innerText()) && (await page.locator('.chat-streaming').count()) === 0),
+    /write at length[^]*The first half of a long[^]*go another way[^]*Changed course\./.test(await page.locator('.chat-list').innerText()) && (await page.locator('.chat-streaming').count()) === 0),
     (await page.locator('.chat-list').innerText()).slice(-400))
   await settled(page)
   check('the new mode becomes current once the server accepts the turn', await until(async () => await chip.innerText() === 'Full access' && !await page.getByText('Next turn: Full access', { exact: true }).count()))
@@ -1039,7 +1041,7 @@ try {
   await page.screenshot({ path: join(shotsDir, 'codex-chat-only.png') })
   await page.reload()
   check('what was cut short is where it was once the page is opened again', await until(async () =>
-    /slow[^]*Thinking for a long while[^]*after[^]*The first half of a long[^]*go another way[^]*Changed course\./.test(await page.locator('.chat-list').innerText())),
+    /slow[^]*Thinking for a long while[^]*after[^]*write at length[^]*The first half of a long[^]*go another way[^]*Changed course\./.test(await page.locator('.chat-list').innerText())),
     (await page.locator('.chat-list').innerText().catch(() => '')).slice(-600))
 
   const currentChat = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_codex')

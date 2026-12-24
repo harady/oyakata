@@ -797,13 +797,15 @@ export function cutReply(reply: StreamingReply, event: Extract<ClaudeStreamEvent
  * The conversation with the replies cut short put back where they were: before the message that
  * cut them, or before the word that their turn was interrupted. One the file has after all (by its
  * ID, or a reply there that begins with the same words) is left out, as is one from before what is
- * loaded of a long conversation.
+ * loaded of a long conversation. The message its turn began with is never the one that cut it, though
+ * its time can be the reply's own: the two are told by two clocks when Codex does not say when it began.
  */
 export function withCutReplies(items: readonly ChatItem[], cuts: readonly CutReply[]): readonly ChatItem[] {
   let out = items
   for (const cut of cuts) {
     if (out.some((i) => i.kind === 'text' && i.messageId === cut.item.messageId)) continue
-    const next = out.findIndex((i) => (i.kind === 'user' && i.at !== undefined && i.at >= cut.at) || (i.kind === 'notice' && cut.turnId !== undefined && i.id === cut.turnId))
+    const own = cut.turnId === undefined ? -1 : out.findIndex((i) => i.kind === 'user' && i.codexTurnId === cut.turnId)
+    const next = out.findIndex((i, n) => (i.kind === 'user' && n > own && i.at !== undefined && (own < 0 ? i.at > cut.at : i.at >= cut.at)) || (i.kind === 'notice' && cut.turnId !== undefined && i.id === cut.turnId))
     if (next === 0 || !out.length) continue
     let recorded = false
     for (let i = (next < 0 ? out.length : next) - 1; i >= 0 && !recorded; i--) {

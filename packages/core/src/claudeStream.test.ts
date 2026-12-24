@@ -512,6 +512,12 @@ test('puts a reply cut short back where it was', () => {
   assert.deepEqual(withCutReplies([asked, more], [cut]), [asked, cut.item, more])
   assert.deepEqual(withCutReplies([asked, stopped, more], [cut]), [asked, cut.item, stopped, more])
   assert.deepEqual(withCutReplies([asked], [cut]), [asked, cut.item])
+  // Never above the message its turn began with, whose time can be the same, or later by the other clock.
+  assert.deepEqual(withCutReplies([{ ...asked, at: 200 }, more], [cut]), [{ ...asked, at: 200 }, cut.item, more])
+  const own: ChatItem = { ...asked, at: 203, codexTurnId: 'u-1' }
+  assert.deepEqual(withCutReplies([own, more], [cut]), [own, cut.item, more])
+  assert.deepEqual(withCutReplies([own, stopped, more], [cut]), [own, cut.item, stopped, more])
+  assert.deepEqual(withCutReplies([own, { ...more, at: 200 }], [cut]), [own, cut.item, { ...more, at: 200 }])
   // Its place is before what is loaded, or the file has it after all: nothing is added.
   const items = [more]
   assert.equal(withCutReplies(items, [cut]), items)
