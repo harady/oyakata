@@ -767,7 +767,7 @@ async function pullRequestTarget(root: string, repo: string, branch: string, hea
 export async function prepareGitHubPullRequest(root: string, repo: string, branch: string, head: string): Promise<PullRequestDraftResult> {
   try {
     const context = await pullRequestTarget(root, repo, branch, head, createFixture())
-    return context.ok ? { ok: true, draft: { login: context.login, base: context.base, repository: repo, title: branch.slice(0, 256), body: '' } } : context
+    return context.ok ? { ok: true, draft: { login: context.login, base: context.base, repository: repo, branch, head, title: branch.slice(0, 256), body: '' } } : context
   } catch {
     return publishProblem(GITHUB_READ_MESSAGES.failed)
   }
