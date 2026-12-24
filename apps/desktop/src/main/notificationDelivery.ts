@@ -57,11 +57,12 @@ export function onRequestMissed(listener: (missed: boolean) => void): void {
 }
 
 /**
- * After the answer to a notification. `request`: it said that an agent needs the person. Only
+ * After the answer to a notification. `requestRefused`: it said that an agent needs the person,
+ * and was itself refused (one sent later can be refused before the answer to this one). Only
  * Windows and macOS say that they refuse one, and have a page of settings to change it on.
  */
-export function noteAnswer(request: boolean): void {
-  const now = notificationHealth() === 'failed' && (missed || request) && process.platform !== 'linux'
+export function noteAnswer(requestRefused: boolean): void {
+  const now = notificationHealth() === 'failed' && (missed || requestRefused) && process.platform !== 'linux'
   if (now === missed) return
   missed = now
   missedChanged(now)

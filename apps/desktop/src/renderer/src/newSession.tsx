@@ -818,7 +818,7 @@ export function NewSessionPage(props: {
             </ChipMenu>
             {!also.length && hasLaunchOptions(session.vendor) && (
               <SessionOptionsChips
-                onUpdate={() => props.onSetup('update')}
+                onUpdate={props.onSetup}
                 session={session}
                 status="not-started"
                 startsAsChat={primaryView === 'chat'}
@@ -1196,7 +1196,7 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
   useAskedOnceChosen(props.vendor, props.command, check?.notRun === true, true, reread)
   const v = vendorById(props.vendor)
   const readiness = props.missing ? 'not-installed' : check?.readiness === 'not-installed' ? 'unknown' : check?.readiness
-  const updateVersion = useAgentUpdate(props.vendor, props.command, check?.installed)
+  const newer = useAgentUpdate(props.vendor, props.command, check?.installed)
   // Back in the window after signing in in a terminal: asked again, at most every 10 seconds.
   const lastAsked = useRef(0)
   const { checking, onCheckAgain } = props
@@ -1240,10 +1240,10 @@ function AgentNextStep(props: { vendor: VendorId; command: string; account?: str
   }
   // Only its program was looked at so far: nothing is said until it is asked (see the effect that does).
   if (!hasLaunchOptions(props.vendor) || !readiness || check?.notRun) return null
-  const update = updateVersion && check?.installed && (
+  const update = newer && check?.installed && (
     <>
-      {t('{agent} {version} is available.', { agent: vendorProgram(props.vendor), version: updateVersion })}{' '}
-      <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => props.onSetup('update')}>
+      {t('{agent} {version} is available.', { agent: vendorProgram(props.vendor), version: newer.version })}{' '}
+      <button type="button" className="mini" title={t('Opens a terminal with the command typed. You press Enter.')} onClick={() => props.onSetup(newer.step)}>
         {t('Update')}
       </button>
     </>
