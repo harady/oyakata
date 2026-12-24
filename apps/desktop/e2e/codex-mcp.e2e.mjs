@@ -163,6 +163,9 @@ try {
   await press('search', 'Remove')
   check('a refusal is told without the words of Codex, which can hold a value', await said('could not be made') && !(await one.page.content()).includes('made-up-secret'))
   check('and nothing was changed', 'search' in now().user && await row('search').count() === 1)
+  writeFileSync(held, JSON.stringify({ ...now(), refuse: undefined, lost: true }))
+  await press('search', 'Turn off')
+  check('after a change that was made though its answer failed, the list says how it is now', await until(async () => await state('search') === 'Off') && await said('could not be made'), await panel.innerText())
   check("the app itself wrote nothing in Codex's folder", !readdirSync(codexHome).includes('config.toml'), readdirSync(codexHome).join())
 } finally {
   await one.app.close()
