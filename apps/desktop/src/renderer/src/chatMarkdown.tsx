@@ -6,6 +6,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
+import { remarkWindowsPaths } from './remarkWindowsPaths'
 import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition } from '@oyakata/core'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { ChatLocation } from './chatContexts'
@@ -238,6 +239,8 @@ function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
 function chatUrl(url: string, key?: string): string {
   // A video the agent made, named as a file address: kept as written and read once, where it is drawn (see videoPath); only an image's address, a link's is dropped as any other.
   if (key === 'src' && /^file:\/\//i.test(url) && mediaType(url)?.startsWith('video/')) return url
+  // A link's backslashes are encoded by now.
+  if (key === 'href' && /^[a-z]:%5c/i.test(url)) return url
   return isDrivePath(url) ? url : defaultUrlTransform(url)
 }
 
@@ -374,7 +377,7 @@ function MessageTable({ children }: { children: ReactNode }) {
   )
 }
 
-const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS = [remarkGfm, remarkMath, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
 
 /**
  * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the
