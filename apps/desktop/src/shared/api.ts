@@ -64,6 +64,8 @@ export interface QueuedMessage {
    * message, so one with files waits its turn too: going at once, it went before those typed first.
    */
   attachments?: readonly ChatAttachment[]
+  /** The first message of a session, waiting for its agent to be ready: not one of the queue. */
+  first?: true
 }
 
 /** Why a session's queued messages wait for the person (Resume), or for the next turn: the last one failed, or the app was closed. */
