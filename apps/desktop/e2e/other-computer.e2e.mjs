@@ -442,7 +442,27 @@ try {
   check('removed at home, it is cut off at once', cut, `${Date.now() - from} ms; ${(await text()).slice(0, 200)}`)
   await homePage.keyboard.press('Escape')
 
-  // ---- Paired again in the same tab, then forgotten here ----
+  // ---- What it costs this app when the list there changes all the time ----
+  // Said, not checked: 20 seconds as it is, then 20 with the page telling 200 sessions anew each time
+  // it is asked, which is as often as the app asks (a second after each answer).
+  const cpuOver = async (ms) => {
+    await book.evaluate(({ app }) => void app.getAppMetrics())
+    await new Promise((r) => setTimeout(r, ms))
+    return book.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ type: m.type, cpu: m.cpu.percentCPUUsage })))
+  }
+  const cpuSaid = (all) => `${all.reduce((n, m) => n + m.cpu, 0).toFixed(1)}% in all (${all.filter((m) => m.cpu >= 0.1).map((m) => `${m.type} ${m.cpu.toFixed(1)}%`).join(', ')})`
+  const timesAsked = () => inTab('window.timesAsked ?? 0')
+  const still = await cpuOver(20_000)
+  await inTab(`(() => {
+    window.realList = window.oyakataList
+    window.timesAsked = 0
+    const rows = Array.from({ length: 200 }, (_, n) => ({ id: 's' + n, title: 'Session ' + n, projectName: 'frontend', vendor: 'claude', status: n % 7 ? 'waiting' : 'needs-approval', unread: n % 3 === 0, since: 1000 + n }))
+    window.oyakataList = () => JSON.stringify({ rev: 'busy:' + ++window.timesAsked, live: true, sessions: rows.map((r) => ({ ...r, since: r.since + window.timesAsked })) })
+  })()`)
+  const busy = await cpuOver(20_000)
+  console.log(`  CPU of the app over 20 s: ${cpuSaid(still)} as it is; ${cpuSaid(busy)} with 200 sessions told anew ${await timesAsked()} times (window hidden: ${await page.evaluate(() => document.hidden)})`)
+  await inTab('window.oyakataList = window.realList')
+
   const again = page.locator('dialog.other-computer')
   await page.locator('.pane .tab-new').first().click({ button: 'right' })
   await page.getByRole('menuitem', { name: 'Open another computer…' }).click()
