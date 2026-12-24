@@ -190,6 +190,8 @@ For each agent (Claude Code, Codex, Grok Build, Antigravity) there is a row with
 
 Under **Project tools**, choose a **Session folder** and select **Show project tools** to see the MCP servers (`.mcp.json`), skills and plugins the folder declares. The agent decides which entries it loads. For Claude Code, **Check servers** starts the servers to check their status and shows actions such as **Sign in** and **Remove** where available. Use **Add a server** to set up another one.
 
+For Codex, **Show servers** lists its servers without starting them. **Turn off**, **Remove** and **Add a server** ask Codex itself to change your own settings (`config.toml`), so a change holds in every folder, from the next session you start or resume. Give only the names of environment variables: Codex reads their values when it runs. A server set up in the project's `.codex/config.toml` has **Open file** instead.
+
 Below them, the folder's instruction files are listed to open:
 
 - `AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md` and `GEMINI.md` in the project (a missing `AGENTS.md` or `CLAUDE.md` has **Create**, which makes an empty file);
