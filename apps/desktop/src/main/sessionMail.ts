@@ -140,8 +140,8 @@ export interface MailParts {
   taskPromptsChanged?(): void
   /** One has waited a while for its session (see TASK_TOLD_AFTER_MS). */
   taskPromptWaits?(prompt: HeldTaskPrompt): void
-  /** One will not be sent: its session stopped first, or the app was gone too long. */
-  taskPromptLost?(taskId: string, sessionId: string): void
+  /** One will not be sent: its session stopped first, or (`late`) it waited too long for it to run again. */
+  taskPromptLost?(taskId: string, sessionId: string, late: boolean): void
 }
 
 /** A scheduled task's prompt held for the session it goes on in, as the pages show it. */
@@ -1187,9 +1187,9 @@ function lost(sessionId: string): void {
 }
 
 /** The scheduled tasks whose prompts are among these are told that they will not be sent. */
-function tasksLost(sessionId: string, mails: readonly { task?: { id: string } }[]): void {
+function tasksLost(sessionId: string, mails: readonly { task?: { id: string } }[], late = false): void {
   const of = mails.flatMap((m) => (m.task ? [m.task.id] : []))
-  for (const id of of) parts?.taskPromptLost?.(id, sessionId)
+  for (const id of of) parts?.taskPromptLost?.(id, sessionId, late)
   if (of.length) parts?.taskPromptsChanged?.()
 }
 
@@ -1474,7 +1474,7 @@ function takeBack(files: unknown[], sides: string[]): void {
     // Ahead of any sent since the app started (held, not typed, until now).
     held.set(to, [...queue, ...(held.get(to) ?? [])])
   }
-  for (const m of tooOld) if (!m.unsure) tasksLost(m.to, [m])
+  for (const m of tooOld) if (!m.unsure) tasksLost(m.to, [m], true)
   if (kept.some((m) => m.task)) parts?.taskPromptsChanged?.()
   const told = new Set<string>()
   for (const m of tooOld) {
@@ -1523,7 +1523,7 @@ function expire(): void {
       waitsForStart.delete(id)
     }
     if (!old.length) continue
-    tasksLost(id, old)
+    tasksLost(id, old, true)
     countUsage('message_delivery', old.filter((m) => m.from).length)
     keep()
     const target = sessions.find((s) => s.id === id) ?? { title: id }

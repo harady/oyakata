@@ -21,6 +21,19 @@ register(
 )
 const { botRunFailed, cancelWaitingPrompt, lookNow, taskPromptNotSent, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks } = await import('./main/scheduledTasks.ts')
 
+test('a prompt said not to be sent before the runs are read is recorded once they are', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  const task = { id: 't1', name: 'Look', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: dir, prompt: 'Look', reuseSession: true, createdAt: 1 }
+  writeFileSync(join(dir, 'scheduled-tasks.json'), JSON.stringify({ tasks: [task], runs: { t1: [{ taskId: 't1', dueAt: 1, at: 1, status: 'started', sessionId: 's_1' }] }, checkedAt: {}, waiting: {} }))
+  taskPromptNotSent('t1', 's_1', true)
+  startScheduledTasks(dir, async () => ({ ok: false, error: 'not here' }), () => false, () => {})
+  try {
+    assert.deepEqual(scheduledTasks().runs.t1!.map((r) => [r.status, r.detail]), [['failed', 'It was not started in time']])
+  } finally {
+    stopScheduledTasks()
+  }
+})
+
 test('what a newer version saved in the scheduled tasks is written back as it was', () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
   const file = join(dir, 'scheduled-tasks.json')
@@ -142,6 +155,8 @@ test('a prompt that waits for its session: canceled, paused or never sent, its r
     taskPromptNotSent('t1', 's_1')
     assert.equal(runs().at(-1), 'failed')
     await runScheduledTaskNow('t1')
+    taskPromptNotSent('t1', 's_1', true)
+    assert.equal(scheduledTasks().runs.t1!.at(-1)!.detail, 'It was not started in time')
     removeScheduledTask('t1')
     assert.equal(held.size, 0)
   } finally {

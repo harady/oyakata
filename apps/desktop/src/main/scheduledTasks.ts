@@ -59,6 +59,8 @@ let giveBot: (botId: string, taskName: string, prompt: string, run: { taskId: st
 let changed: () => void = () => {}
 /** Takes back what a task has waiting for the session it goes on in (see holdTaskPrompt); the sessions it was for. */
 let dropPrompts: (taskId: string) => readonly string[] = () => []
+/** Prompts said not to be sent before the runs were read, as the app starts (see taskPromptNotSent); null once they are. */
+let notSentEarly: Parameters<typeof taskPromptNotSent>[] | null = []
 /** Told when a task that waited for a pull request no longer does (removed, or changed to another pull request). */
 let triggerDropped: (taskId: string) => void = () => {}
 /** Told, once a look, which tasks came due while the app was not running or the computer slept and are not run for it. */
@@ -128,6 +130,9 @@ export function startScheduledTasks(dataDir: string, start: typeof startRun, wor
   changed = onChange
   giveBot = give
   triggerDropped = dropped
+  const early = notSentEarly ?? []
+  notSentEarly = null
+  for (const one of early) taskPromptNotSent(...one)
   // Back from sleep: what came due meanwhile is looked at at once.
   // (Loaded when asked, so this file can be run by a test outside the app.)
   void import('electron').then((e) => e.powerMonitor?.on('resume', () => void lookNow()), () => {})
@@ -318,9 +323,10 @@ export function cancelWaitingPrompt(taskId: unknown): boolean {
   return dropped.length > 0
 }
 
-/** A task's prompt will not be sent: the session it waited for stopped first. */
-export function taskPromptNotSent(taskId: string, sessionId: string): void {
-  notSent(taskId, sessionId, { status: 'failed', detail: 'The session stopped before the prompt could be sent' })
+/** A task's prompt will not be sent: the session it waited for stopped first, or (`late`) did not run again in time. */
+export function taskPromptNotSent(taskId: string, sessionId: string, late = false): void {
+  if (notSentEarly) return void notSentEarly.push([taskId, sessionId, late])
+  notSent(taskId, sessionId, { status: 'failed', detail: late ? 'It was not started in time' : 'The session stopped before the prompt could be sent' })
 }
 
 /** Runs a task, counted as at work from here until the run is recorded. */
