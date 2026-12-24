@@ -422,12 +422,12 @@ try {
     return a !== undefined && Math.abs(a - b) < 0.001 && a < 1
   }), JSON.stringify(await zoomFactors()))
   // Hidden behind another tab, the shrunk page holds it down no more: the page beside it is back at its own zoom.
-  await cachedPane.locator('.tab.web-tab.on').click()
-  await win.locator('.app-menu-button').click()
-  await win.getByRole('menuitem', { name: 'View' }).click()
-  await win.locator('.app-menu-sub').getByRole('menuitem', { name: /New browser tab/ }).click()
+  // (The pane's own + opens it in that pane.)
+  await cachedPane.getByRole('button', { name: 'New session in this pane', exact: true }).click({ button: 'right' })
+  await win.getByRole('menu', { name: 'New tab options' }).getByRole('menuitem', { name: 'New browser tab' }).click()
   const coverTab = win.locator('.pane .tab.web-tab', { hasText: 'New tab' })
   await coverTab.waitFor()
+  check('the new tab covers the shrunk page, in its pane', await win.locator('.pane', { has: coverTab }).locator('.tab.web-tab', { hasText: 'Cached page' }).count() === 1)
   check('with the shrunk page hidden, the page beside it is back at its own zoom', await until(win, async () =>
     Math.abs((await inPage(home, 'window.innerWidth')) - otherWidth / 1.1) < 3), String(await inPage(home, 'window.innerWidth')))
   await coverTab.locator('.tab-x').click()
