@@ -30,7 +30,7 @@ function pageLike(state: AppState, s: Session, now: number): Session {
   const account = accountLike(state, s)
   const useWorktree = s.draft ? s.useWorktree : (!!s.worktree && !s.worktree.existing) || worktreeRemembered(state.settings, cwd)
   return {
-    id: newId('s'), vendor: s.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: now, draft: true,
+    id: newId('s'), vendor: s.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: now, draft: true, shaped: true,
     ...(launch ? { launch } : {}), ...(account ? { account } : {}), ...(useWorktree ? { useWorktree: true } : {}),
   }
 }
