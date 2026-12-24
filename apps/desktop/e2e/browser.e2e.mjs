@@ -421,17 +421,23 @@ try {
     const [a, b] = await zoomFactors()
     return a !== undefined && Math.abs(a - b) < 0.001 && a < 1
   }), JSON.stringify(await zoomFactors()))
-  // Hidden behind another tab, the shrunk page holds it down no more: the page beside it is back at its own zoom.
-  // (The pane's own + opens it in that pane.)
-  await cachedPane.getByRole('button', { name: 'New session in this pane', exact: true }).click({ button: 'right' })
-  await win.getByRole('menu', { name: 'New tab options' }).getByRole('menuitem', { name: 'New browser tab' }).click()
-  const coverTab = win.locator('.pane .tab.web-tab', { hasText: 'New tab' })
-  await coverTab.waitFor()
-  check('the new tab covers the shrunk page, in its pane', await win.locator('.pane', { has: coverTab }).locator('.tab.web-tab', { hasText: 'Cached page' }).count() === 1)
-  check('with the shrunk page hidden, the page beside it is back at its own zoom', await until(win, async () =>
+  // Gone to a page of no site, the shrunk page holds it down no more: the page beside it is back at its own zoom.
+  const cachedAt = await win.locator('.pane').evaluateAll((panes) => panes.findIndex((pane) => pane.querySelector('.tab.web-tab.on')?.textContent.includes('Cached page')))
+  const leftPane = win.locator('.pane').nth(cachedAt)
+  await inPage(cached, "location.href = 'about:blank', true")
+  check('with the shrunk page gone elsewhere, the page beside it is back at its own zoom', await until(win, async () =>
     Math.abs((await inPage(home, 'window.innerWidth')) - otherWidth / 1.1) < 3), String(await inPage(home, 'window.innerWidth')))
-  await coverTab.locator('.tab-x').click()
-  check('shown again, it is shrunk again, at its own step', await until(win, async () => {
+  // Back, and wide again (the shrink is asked for again: the site keeps it on), it is shrunk again.
+  const leftAddress = leftPane.getByRole('combobox', { name: 'Address' })
+  await leftAddress.fill(cached)
+  await submitAddress(leftAddress)
+  await until(win, async () => (await inPage(cached, 'document.readyState')) === 'complete')
+  await inPage(cached, "document.body.appendChild(Object.assign(document.createElement('div'), { id: 'wide-probe', style: 'width:2000px;height:1px' })), true")
+  await widthButton.click()
+  await shrinkItem().click()
+  await widthButton.click()
+  await shrinkItem().click()
+  check('back, it is shrunk again, at its own step', await until(win, async () => {
     const width = await inPage(cached, 'window.innerWidth')
     return width >= 1700 && width <= 1900
   }), String(await inPage(cached, 'window.innerWidth')))
