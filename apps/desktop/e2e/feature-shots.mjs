@@ -317,6 +317,8 @@ const SCENES = {
   async pair(lang, w) {
     const page = 'src/pages/orders.tsx'
     const scene = await open(lang, {
+      // Lower than the others, as there is less to read.
+      size: [1416, 700],
       stories: {
         s_make: [
           [{ read: page }, { edit: page, patch: patch(['  <OrderList orders={orders} />'], ['  <OrderList orders={orders} />', '  {next && <button onClick={showMore}>Show more</button>}']) }, { run: 'pnpm test pages/orders', reason: w.webReason, says: '9 passed' }, { say: w.pairDone }],
