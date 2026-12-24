@@ -239,8 +239,8 @@ function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
 function chatUrl(url: string, key?: string): string {
   // A video the agent made, named as a file address: kept as written and read once, where it is drawn (see videoPath); only an image's address, a link's is dropped as any other.
   if (key === 'src' && /^file:\/\//i.test(url) && mediaType(url)?.startsWith('video/')) return url
-  // A link's backslashes are encoded by now.
-  if (key === 'href' && /^[a-z]:%5c/i.test(url)) return url
+  // A link's backslashes are encoded by now, and a video's.
+  if (/^[a-z]:%5c/i.test(url) && (key === 'href' || (key === 'src' && mediaType(url)?.startsWith('video/')))) return url
   return isDrivePath(url) ? url : defaultUrlTransform(url)
 }
 

@@ -34,7 +34,7 @@ Oyakata's keyboard shortcuts, as the app lists them. The same list drives the ke
 | Ctrl+[ | Back in conversation history |
 | Ctrl+] | Forward in conversation history |
 
-In the list that Ctrl+J opens, and while nothing is typed in it, Ctrl+1 to Ctrl+6 go straight to one of the recent sessions; each shows its number. Tab opens the choice of projects to list, and Ctrl+Enter goes to **Your turn** when something waits for you there.
+The list that Ctrl+J opens finds workbenches by name too, those asleep or behind **Show more** included. While nothing is typed in it, Ctrl+1 to Ctrl+6 go straight to one of the recent sessions; each shows its number. Tab opens the choice of projects to list, and Ctrl+Enter goes to **Your turn** when something waits for you there.
 
 Ctrl+[ and Ctrl+] are control input in a terminal, so a terminal that has the keyboard keeps them.
 
