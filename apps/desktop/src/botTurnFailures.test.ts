@@ -19,10 +19,11 @@ async function start(give: () => void = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-turn-failures-'))
   let bot = { id: 'bot_a', name: 'Scout', vendor: 'claude', homeSessionId: 's_home', limits: { wakesPerDay: 100, usagePercent: 80, workers: 3 } } as unknown as Bot
   const failedRuns: unknown[] = []
-  const given = { count: 0, goes: true }
+  const given = { count: 0, goes: true, online: true }
   items.startItems(dir, () => false)
   wakes.startBotWakes(dir, {
     bots: () => [bot],
+    online: () => given.online,
     status: () => (given.count ? 'waiting' : undefined),
     session: (id) => (id === 's_work' ? { title: 'Scout · Work' } : undefined),
     context: () => undefined,
@@ -85,6 +86,24 @@ test('one that went through counts the failed ones from none again', async () =>
     app.end(e)
   }
   assert.ok(!app.bot().paused)
+  app.stop()
+})
+
+test('without a network it is not woken: what comes in is kept, and given once there is one', async () => {
+  const app = await start()
+  app.given.online = false
+  for (let i = 0; i < 4; i++) {
+    app.wakes.tellBot('bot_a', { kind: 'schedule', fromTitle: 'Morning look', text: 'Look.' })
+    await app.wakes.tick(Date.now() + 10 * 60_000)
+    await new Promise((r) => setTimeout(r, 10))
+    // Had it been given, its turn would have failed.
+    if (app.given.count) app.end({ isError: true, error: 'API Error: Connection error.' })
+  }
+  assert.deepEqual([app.given.count, app.bot().paused, app.info().kept, app.info().wakes], [0, undefined, 4, 0])
+  app.given.online = true
+  await app.wakes.tick(Date.now() + 10 * 60_000)
+  await new Promise((r) => setTimeout(r, 10))
+  assert.deepEqual([app.given.count, app.info().kept], [1, 0])
   app.stop()
 })
 

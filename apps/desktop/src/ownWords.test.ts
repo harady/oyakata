@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { changeItem, itemsWorkStarted, KEY_IN_COMMAND, type Item, type ItemActor, type ItemChange } from '@oyakata/core'
 import { whyReplaced } from './shared/hostRenewal.ts'
+import { FIXED_PORT, PORT_IN_SCRIPT, PORT_UNKNOWN } from './main/previewStart.ts'
 import { ja } from './renderer/src/i18n.ja.ts'
 import { botProblem, itemLogLines, runDetail, whyNotStarted, worktreeProblem } from './renderer/src/ownWords.ts'
 
@@ -115,6 +116,11 @@ test('why a session did not start, or a bot stopped, is shown in Japanese where 
   assert.match(whyNotStarted('my tool was not found on me@dev-box.example. Install it there, then restart this session.', inJapanese), /^my tool が me@dev-box\.example に見つかりません/)
   assert.match(whyNotStarted(KEY_IN_COMMAND, inJapanese), /[ぁ-ん]/)
   assert.equal(whyNotStarted('spawn claude ENOENT', inJapanese), 'spawn claude ENOENT')
+  // A preview's port, in the words main/previewStart.ts says (previewStart.test.ts has them whole).
+  for (const why of [FIXED_PORT(3000), PORT_IN_SCRIPT(3000, 'dev'), PORT_UNKNOWN(3000)]) {
+    assert.match(whyNotStarted(why, inJapanese), /^ポート 3000 は使用できません。/, why)
+    assert.equal(whyNotStarted(why, en), why)
+  }
   // On another machine: what the app says of it, and what ssh said as it was.
   assert.match(whyNotStarted('devbox: Its session host did not answer', inJapanese), /^devbox: [^a-z]*$/)
   assert.equal(whyNotStarted('devbox: Permission denied (publickey).', inJapanese), 'devbox: Permission denied (publickey).')

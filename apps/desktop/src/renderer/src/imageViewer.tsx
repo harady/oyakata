@@ -391,7 +391,10 @@ export function ImageViewer() {
                   value={m.body}
                   placeholder={t('What to change here')}
                   aria-label={t('Note {n}', { n: m.n })}
-                  onChange={(e) => setMarks((now) => now.map((x) => (x.n === m.n ? { ...x, body: e.target.value } : x)))}
+                  onChange={(e) => {
+                    const body = e.target.value
+                    setMarks((now) => now.map((x) => (x.n === m.n ? { ...x, body } : x)))
+                  }}
                 />
                 <button type="button" aria-label={t('Delete mark {n}', { n: m.n })} title={t('Delete mark')} onClick={() => setMarks((now) => now.filter((x) => x.n !== m.n))}>
                   ×
