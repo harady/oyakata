@@ -73,7 +73,7 @@ test('a conversation handed over that only got errors since is told from one tha
   const turn = '01a2a620-0d98-7002-bc07-d78b53378eea'
   const said = (text: string) => user(text).replace('"id":"msg_u",', '')
   const refused = [event({ type: 'task_started', turn_id: turn }), said('go on'), event({ type: 'task_complete', turn_id: turn, error: { message: 'The model is not available.' } })]
-  const told = (...lines: string[]) => unansweredSinceHandOver(reduceChat([], lines.flatMap((l, n) => parseCodexRolloutLine(l, `@${n}`)), {}))
+  const told = (...lines: string[]) => unansweredSinceHandOver(reduceChat([], lines.flatMap((l, n) => parseCodexRolloutLine(l, `@${n}`)), { firstUserIn: null }))
   const before = [said('one'), agent('1')]
   assert.equal(told(...before), false)
   assert.equal(told(...before, ...refused), true)
