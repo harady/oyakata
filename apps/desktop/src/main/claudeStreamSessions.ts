@@ -26,6 +26,7 @@ import {
   claudeMcpToggleLine,
   isLiveMcpName,
   claudeDenyLine,
+  claudeMcpAnswerLine,
   claudeBackgroundTaskLine,
   claudeInitializeLine,
   CLAUDE_NOT_ANSWERED,
@@ -47,12 +48,14 @@ import {
   claudeUserMessageLine,
   isBrowserToolName,
   parseClaudeStreamLine,
+  type ApprovalRequest,
   type BrowserCommand,
   type ChatAttachment,
   type ClaudeContextBreakdown,
   type ClaudeStreamEvent,
   type ClaudeStreamStatus,
   type CommandItem,
+  type McpAsk,
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
 import { fromHome } from '../shared/homePath.ts'
@@ -61,6 +64,12 @@ import { pictureData } from './attachedPicture.ts'
 import { ClaudeInput } from './claudeInput.ts'
 import { ClaudeTasks } from './claudeTasks.ts'
 import type { Terminal } from './sessionHost'
+
+/**
+ * In place of a subagent's ID, for what an MCP server asks: that may come between two turns too, and
+ * the session then goes back to what it was once it is answered (see nextStatusState).
+ */
+const MCP_ASKS = 'mcp-server'
 
 type OptionRefused = Extract<ClaudeStreamEvent, { kind: 'option-refused' }>
 
@@ -323,7 +332,8 @@ export function streamStarted(
         // in the background works on past it, and Claude Code goes on waiting for what that one asked
         // (it takes it back when the subagent is stopped).
         if (event.kind === 'turn-end') {
-          for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId) releaseApproval(approvalId)
+          // So does what an MCP server asked, which may be for that subagent, or for none: Claude Code takes it back itself.
+          for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId || (agentId === MCP_ASKS && event.interrupted)) releaseApproval(approvalId)
           for (const [requestId, { agentId }] of [...s.browserAsked]) if (!agentId) dropBrowserAsk(s, requestId, true)
           streamStillAsks(sessionId)
           // Settings changed meanwhile hold for the chat at once.
@@ -344,10 +354,13 @@ export function streamStarted(
           const ask = s.asked.get(event.requestId)
           s.asked.delete(event.requestId)
           if (ask) dropApproval(ask.approvalId)
+          // No tool of the session's own goes on to say that it no longer waits.
+          if (ask?.agentId === MCP_ASKS && !s.asked.size) p.approvalAnswered()
           dropBrowserAsk(s, event.requestId)
         }
         // One it asks again (see controlResponse) that is shown already.
-        if ((event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission') && (s.asked.has(event.requestId) || s.browserAsked.has(event.requestId))) continue
+        if ((event.kind === 'question' || event.kind === 'plan' || event.kind === 'permission' || event.kind === 'mcp-ask') && (s.asked.has(event.requestId) || s.browserAsked.has(event.requestId))) continue
+        if (event.kind === 'mcp-ask') askForServer(sessionId, s, event.requestId, event.ask)
         if (event.kind === 'permission' && event.browser && browserAsk && hasOwnTools(sessionId)) {
           askBrowser(sessionId, s, event.requestId, event.browser, event.input, event.agentId)
           continue
@@ -378,6 +391,19 @@ export function streamStarted(
     }
     if (tasksChanged) page('stream:tasks', sessionId, tasks.list())
   }
+}
+
+/** Shows what an MCP server asks. What cannot be shown is set aside at once, or its tool would never end. */
+function askForServer(sessionId: string, s: StreamSession, requestId: string, ask: McpAsk | null): void {
+  if (!ask) return void s.p.write(claudeMcpAnswerLine(requestId, null, null) + '\n')
+  const id = `stream-${randomBytes(8).toString('hex')}`
+  s.asked.set(requestId, { approvalId: id, agentId: MCP_ASKS })
+  const request: ApprovalRequest = { id, sessionId, toolName: ask.server, summary: ask.message, detail: '', suggestions: [], answerInTerminal: false, viaStream: true, mcpAsk: ask }
+  s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: MCP_ASKS })
+  holdStreamApproval(request, (answer) => {
+    s.asked.delete(requestId)
+    if (sessions.get(sessionId) === s) s.p.write(claudeMcpAnswerLine(requestId, ask, answer?.behavior === 'mcp' ? answer.answer : null) + '\n')
+  })
 }
 
 function askBrowser(sessionId: string, s: StreamSession, requestId: string, command: BrowserCommand | { ok: false; message: string }, input: Record<string, unknown>, agentId?: string): void {

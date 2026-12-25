@@ -76,6 +76,13 @@ const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 const record = (type, payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type, payload }) + '\\n')
 let n = 0
 const late = []
+// An MCP server asks for a form once the file "form" is there.
+const forms = setInterval(() => {
+  if (!process.env.OYAKATA_SESSION_ID || !existsSync(join(data, 'form'))) return
+  clearInterval(forms)
+  out({ method: 'mcpServer/elicitation/request', id: 'form-1', params: { threadId, turnId: null, serverName: 'notes', environmentId: null, mode: 'form', _meta: null, message: 'Which color?', requestedSchema: { type: 'object', properties: { color: { type: 'string' } } } } })
+  appendFileSync(join(data, 'asked'), 'form')
+}, 50)
 setInterval(() => { if (!existsSync(join(data, 'late'))) for (const o of late.splice(0)) out(o) }, 50)
 // Its timer would keep it running once the host that started it has ended.
 process.stdin.on('end', () => process.exit(0))
@@ -147,10 +154,14 @@ try {
   host = JSON.parse(read(data, 'session-host.json')).pid
   await quit(now)
 
+  // Asked while no app is open: the chat has no card for it, and the server is not left waiting.
+  set('form', true)
+  check('a form is asked for while the app is closed', await until(() => read(data, 'asked') === 'form'))
   // Taken up while the computer is slow: the answer comes after the first question was given up on.
   set('late', true)
   page = await open()
   check('the app that opens next asks Codex for the conversation', await until(() => reads() > 0))
+  check('and lets go of the form asked for meanwhile', await until(() => sent().some((m) => m.id === 'form-1' && m.result?.action === 'cancel')))
   await say(page, 'sent meanwhile')
   await sleep(6000)
   check('a message sent before Codex answers waits', turnsOf('sent meanwhile') === 0 && (await cards(page)).some((c) => c.includes('Sending… sent meanwhile')), JSON.stringify(await cards(page)))

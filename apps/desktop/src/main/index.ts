@@ -48,6 +48,7 @@ import { stopWatchingCodexSession } from './codexSessions'
 import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
+import { setResolveProxy } from './netRoute'
 import { startKeepAwake } from './keepAwake'
 import { delegated, endAsKept, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
@@ -401,6 +402,8 @@ app.whenReady().then(async () => {
   // Before any window: what a reply shows never reaches another computer's files. It is the
   // session's one request listener: no other may be set for it (it would replace this one).
   keepOffOtherComputers(session.defaultSession, app.getAppPath())
+  // The relay and phone notifications go the way Electron would (see netRoute.ts).
+  setResolveProxy((url) => session.defaultSession.resolveProxy(url))
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()
   // The installer of the version now running is no use any more (see updateCache.ts); only an installed app has one.
@@ -450,7 +453,8 @@ app.whenReady().then(async () => {
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       const browserAsks = event.name === 'PermissionRequest' ? (browserToolHooks.get(event.sessionId) ?? 0) : 0
       if (browserAsks) browserToolHooks.set(event.sessionId, browserAsks - 1)
-      else if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
+      // What a chat asks, its stream says too, and what it was doing before (see claudeStreamSessions.ts).
+      else if (event.sessionId && !(event.notificationType === 'elicitation_dialog' && isStreamSession(event.sessionId))) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
       if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
       if (event.sessionId && event.agentId && (event.name === 'SubagentStart' || (event.name === 'PermissionRequest' && event.agentType))) {
