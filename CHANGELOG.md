@@ -4,7 +4,7 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
-## [0.3.6] - 2026-12-26
+## [0.3.6] - 2026-12-25
 
 ### Added
 - **Pull requests from draft to merge, in the app.** **Open the pull request** opens the app's own view: the description, the comments under the lines they are about, and conversations you can resolve. A draft has **Ready for review** in its merge window, and a merge done by hand can delete the branch on GitHub.

@@ -7,7 +7,8 @@ export function SessionAnnouncements() {
   useEffect(() => window.oyakata.onSessionAnnouncements(changes => {
     const text = changes.map(({ title, reason }) => reason === 'needs-you'
       ? t('Your turn in {name}.', { name: title })
-      : t('{name} finished.', { name: title })).join(' ')
+      : reason === 'stopped' ? t('{name} stopped before finishing.', { name: title })
+        : t('{name} finished.', { name: title })).join(' ')
     setMessage(previous => ({ sequence: previous.sequence + 1, text }))
   }), [])
   return (
