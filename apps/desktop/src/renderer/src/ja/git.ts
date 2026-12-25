@@ -287,7 +287,6 @@ export const git: Readonly<Record<string, string>> = {
   'How to show the change': '変更の表示方法',
   'Search or create a branch…': 'ブランチを検索または作成…',
   'Create and switch to "{name}"': '「{name}」を作成して切り替え',
-  'Checked out in another worktree': '別のワークツリーでチェックアウト中',
   'Remote branch': 'リモートブランチ',
   'An agent is working in this folder. Switch the branch anyway?': 'このフォルダーでエージェントが作業中です。ブランチを切り替えますか？',
   'Could not switch to {name}.': '{name} に切り替えられませんでした。',
