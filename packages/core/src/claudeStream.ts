@@ -471,6 +471,8 @@ function contextEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
   if (input === undefined) return []
   const usedTokens = input + (num(m.usage.cache_read_input_tokens) ?? 0) + (num(m.usage.cache_creation_input_tokens) ?? 0)
   const model = str(m.model)
+  // What Claude Code answers itself (to a command such as /usage, or that a request failed) came from no model and fills nothing.
+  if (model === '<synthetic>') return []
   return [model ? { kind: 'context', model, usedTokens } : { kind: 'context', usedTokens }]
 }
 
