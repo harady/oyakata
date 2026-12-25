@@ -19,6 +19,8 @@ function preview(changes: unknown): Preview | undefined {
     if (kind === 'update' && !diff && !move) return
     if (changes.length === 1 && !move) file = path
     const lines = diff.slice(0, LIMIT).replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n')
+    if (kind === 'update' && diff.length <= LIMIT && /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@$/.test(lines[0]!)
+        && !lines.some((line, i) => i > 0 && line.startsWith('@@ '))) lines.shift()
     const body = kind === 'update'
       ? lines.map((line) => line.replace(/^([+-])/, '$1 ')).join('\n')
       : lines.map((line) => (kind === 'add' ? '+ ' : '- ') + line).join('\n')

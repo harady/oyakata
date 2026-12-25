@@ -225,8 +225,10 @@ test('file approval shows the matching change from this thread, turn and item on
   const card = ask()
   assert.equal(card.summary, change.path)
   assert.equal(card.file, change.path)
-  assert.equal(card.detail, '@@ -1 +1 @@\n- gray\n+ teal')
+  assert.equal(card.detail, '- gray\n+ teal')
   assert.equal(ask({ reason: 'Change color', grantRoot: '/work' }).detail, 'Change color\nWrite access to /work\n/work/colors.js\n' + card.detail)
+  read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, diff: change.diff + '@@ -9 +9 @@\n-blue\n+green\n' }] })
+  assert.equal(ask().detail, '@@ -1 +1 @@\n- gray\n+ teal\n@@ -9 +9 @@\n- blue\n+ green')
   read('item/fileChange/patchUpdated', { ...ids, changes: [
     { path: 'before', kind: { type: 'delete' }, diff: 'old\n' },
     { path: 'after', kind: { type: 'add' }, diff: 'new\nline\n' },
