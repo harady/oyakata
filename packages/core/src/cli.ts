@@ -6,6 +6,7 @@
 // runtime, which posts the arguments to the app; the app parses them here and
 // answers with the text to print.
 
+import type { VendorAccount } from './accounts.ts'
 import { addWorkbenchApart, defaultTitle, renameSession, renameWorkbench, openDraft, setSessionNote, updateLayout, type AppState, type Session, type SessionView, type VendorId, type Workbench } from './index.ts'
 import { VENDORS } from './vendors.ts'
 import { cleanName, cleanNote, NAME_MAX, NOTE_MAX } from './names.ts'
@@ -875,14 +876,16 @@ export const SPLIT_PANES_MAX = 6
  * (a bot's work, beside its conversation).
  * `split`: shown in an empty pane of that workbench, or one split off the caller's; a tab, as without it, where the
  * workbench has its fill of panes. `shown` says which came of it: undefined when no workbench shows the caller.
+ * `account`: the one it starts with when it is of another agent than its caller.
  */
 export function addStartedSession(
   state: AppState,
   callerId: string,
-  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean; split?: boolean },
+  input: { id: string; vendor: VendorId; cwd: string; title?: string; launch?: LaunchOptions; worktree?: SessionWorktree; now: number; view?: SessionView; apart?: boolean; split?: boolean; account?: VendorAccount },
 ): { state: AppState; session: Session; shown?: 'pane' | 'tab' } {
   const caller = state.sessions.find((s) => s.id === callerId)
   const launch = input.vendor !== 'shell' ? withoutForbiddenPermission(state.settings, input.launch) : undefined
+  const account = caller?.vendor === input.vendor ? caller.account : input.account
   const session: Session = {
     id: input.id,
     vendor: input.vendor,
@@ -895,7 +898,7 @@ export function addStartedSession(
     ...(caller ? { startedBy: caller.title, startedById: caller.id } : {}),
     // One of the same agent stays with its caller's account: work kept on one is not moved to another.
     // On another machine it runs on the account of that machine.
-    ...(caller?.account && caller.vendor === input.vendor && isHere(input.cwd) ? { account: caller.account } : {}),
+    ...(account && isHere(input.cwd) ? { account } : {}),
     ...(input.worktree ? { worktree: input.worktree } : {}),
     ...(launch ? { launch } : {}),
     // As given here (never looser than its caller's), it is the most it may ever count as.
