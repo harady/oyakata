@@ -22,6 +22,13 @@ let reading: Promise<PullRequestsOverview> | undefined
 
 /** `owner/name` on github.com by main folder, null for one not there, undefined where its machine has not said; found again when the person asks anew. */
 const names = new Map<string, string | null | undefined>()
+/** The one gh takes for it, which for a fork is where it was made from; found again with those. */
+const parents = new Map<string, string | null>()
+
+async function parentOf(root: string): Promise<string | null> {
+  if (!parents.has(root)) parents.set(root, await githubNameAt(root).catch(() => null))
+  return parents.get(root) ?? null
+}
 
 async function nameOf(root: string): Promise<string | null | undefined> {
   // One on another machine is asked again each time: it may not have been connected.
@@ -43,7 +50,7 @@ async function ordinaryFolders(folders: readonly string[]): Promise<{ roots: str
   const unread: string[] = []
   const here = await folderRepositories(folders.filter(isHere))
   const far = await Promise.all(folders.filter((f) => !isHere(f)).map((f) => farRepositoryRoot(f).catch(() => { unread.push(f); return null })))
-  return { roots: [...Object.values(here), ...far.filter((root) => root !== null)], unread }
+  return { roots: [...new Set([...Object.values(here), ...far.filter((root) => root !== null)])], unread }
 }
 
 /** The window puts each one in its group: it knows how the sessions are now. */
@@ -61,14 +68,17 @@ export function pullRequestsOverview(again: boolean): Promise<PullRequestsOvervi
 async function read(again: boolean): Promise<PullRequestsOverview> {
   const state = parseState(appState())
   if (!state) return { list: [], unread: [] }
-  if (again) names.clear()
+  if (again) {
+    names.clear()
+    parents.clear()
+  }
   const folders = [...new Set(state.sessions.flatMap((s) => (s.worktree || s.draft || s.archived ? [] : [s.cwd])))]
   const [branches, ordinary] = await Promise.all([folderBranches(folders.filter(isHere)), ordinaryFolders(folders)])
   const { list, unread, roots: branchRoots, unreadRoots } = await pullRequestsOfSessions(state.sessions, () => undefined, again ? 0 : undefined, branches)
   const roots = [...new Set([...branchRoots, ...ordinary.roots])]
   const named = await inTurns(roots, nameOf)
   // The repository a fork was made from: where no branch of one's own is checked out, nothing else tells of it.
-  const parents = await inTurns(ordinary.roots.filter(isHere), async (root) => [root, await githubNameAt(root).catch(() => null)] as const)
+  const forked = await inTurns(ordinary.roots.filter(isHere), async (root) => [root, await parentOf(root)] as const)
   // Where its pull requests are is not always where it is pushed to (a fork), so those found count too.
   const repositories = new Map<string, string>()
   /** The main folder of each repository: the first, when there is more than one. */
@@ -82,7 +92,7 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
     repositories.set(name.toLowerCase(), name)
     offer(name, roots[i]!)
   }
-  for (const [root, name] of parents) if (name) {
+  for (const [root, name] of forked) if (name) {
     repositories.set(name.toLowerCase(), name)
     offer(name, root)
   }
