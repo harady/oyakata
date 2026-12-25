@@ -48,7 +48,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Open a `localhost` link of a session over SSH to see the page its server there shows, in your browser here. Oyakata leads a port of this computer to it only once you open the link; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - Sign in from a command on a machine over SSH that waits for your browser, as `codex login` does. Open the link it prints, and the browser gets back to the command there; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session. Oyakata made it empty, so a chat there starts without asking whether you trust it. If you put files in it before the first message, or replace the folder, the chat asks as in any other folder.
-- To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder.
+- To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder. The folder can be [on another machine or in WSL](another-machine.md#clone-a-repository-there), where the Git installed there does it.
 - While cloning, Git never asks a question (its own message is shown instead), and a password in the address is hidden and not kept in the clone. **Cancel** removes only the folder it made.
 - If a folder goes missing, the session waits until it comes back. If you moved it, point the session to its new location.
 
@@ -68,16 +68,19 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Send a message
 
 - With Claude Code, Codex, Antigravity or Grok Build, type `/plan` followed by your request in a local desktop chat started without a terminal. Oyakata waits for plan mode before sending the request. If the switch fails, the message stays in the box. A custom Claude Code command named `plan` takes precedence.
+- In a Codex chat started without a terminal, `/new` starts another conversation in the same session, and `/init` has Codex write an `AGENTS.md`. The conversation you leave stays in **History**.
 - Type `/` for commands and skills (in Codex, `$` for skills alone), `@` to find a file or another session (its name goes in with the command that reads it, so the agent reads the conversation only when it needs to), or `#` to pick a pull request or issue of the repository (on the computer; its address and title go in). You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
 - On the desktop, choose `/export` to [save a conversation as Markdown](chat.md#save-a-conversation).
 - When a message holds what looks like an API key, a line above the box says so and **Remove** takes it out, on the computer and the phone; you can still send it ([which keys it knows](chat.md#send-a-message)).
 - If the agent cannot accept an image, Oyakata tells you when it will send the file path instead.
-- A video an agent writes into its reply as an image of a local file plays in place, with its controls and never by itself. Pause it and choose **Annotate** to mark a frame for the agent ([videos in a reply](chat.md#videos-in-a-reply)).
+- A picture an agent writes into its reply by its path in the session's folder is shown in place; press it to see it larger ([pictures in a reply](chat.md#pictures-and-videos-in-a-reply)).
+- A video an agent writes into its reply as an image of a local file plays in place, with its controls and never by itself. Pause it and choose **Annotate** to mark a frame for the agent ([videos in a reply](chat.md#pictures-and-videos-in-a-reply)).
 - Select part of a reply to quote it in your next message. Click a file path in the reply to open the file.
 - With Claude Code or Codex, press `Ctrl+;` or type `/btw` to ask in a side chat at the right, and go on asking there, outside the main conversation. Antigravity also supports `/btw` in chat.
 
 ### While the agent works
 
+- The short notes Claude Code gives between its calls, saying how the work goes, show in the chat as it works and fold with that work once it has answered. To see summaries of its thoughts instead, right-click the chat's tab and choose **Thinking summaries** or **Verbose**: they show from then on.
 - By default, Enter adds your message to the current turn when the agent can take it. Otherwise the message waits in the queue.
 - Edit, reorder or cancel [queued messages](chat.md#send-while-the-agent-is-working). Attachments stay with their messages.
 - With Claude Code or Codex, you can send a queued message into a running turn without interrupting it.
@@ -107,6 +110,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With the chat focused and no draft, press 1 through 9 outside a text field to pick a question card option. If several answers are allowed, each key toggles a choice.
 - Codex asks separately before retrying a command outside its sandbox. If you save a command prefix as a rule, it applies across Codex chats and folders.
 - A Codex [chat](chat.md) shows warnings for its conversation and project once, leaving out notices about computer-wide settings.
+- When Codex leaves out a hook until you review it, its chat says so, and **Review hooks** shows what each one runs, with **Trust** beside it. See [Hooks in a Codex chat](chat.md#hooks-in-a-codex-chat).
 - In a Claude Code chat, **Save securely** on a private request saves a secret to a temporary file. The agent receives its path.
 
 ### Review the answer
@@ -264,7 +268,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Choose **↗** above an open diff in the Changes panel to open the file in the editor on the change you are looking at.
 - In **Changes**, select a single commit to see its author, date and message above the changed files. Expand **Commit message** to read a long explanation.
 - In a local Codex chat, choose **Review with Codex**. Under **Review scope**, pick uncommitted changes, a branch to compare against, a recent commit, or **Write instructions**. Choose **Start review** to get the result in the same chat.
-- The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
+- The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. If another worktree holds the branch, select it to open that folder. You are asked first before switching while an agent is working in the folder.
+- When Git refuses a switch because it would overwrite changes, open the target branch in a separate worktree or review all changes and commit them locally before switching. The commit is offered only when it takes every file in the way, so not for one Git ignores. It stages the listed files in full, even if a hook stops the commit, and you can stop it while its hooks run. Nothing is pushed. On returning to the original branch, choose **Undo last commit** in the commit dialog to continue editing.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
 - Expand a file to read its diff. In a line that changed, the words that differ stand out, as in every diff of the app. Mark the file viewed to collapse it. A new change to that file clears the mark.
 - A diff at least 600 pixels wide can show its lines before and after side by side, with **◫** above it; a narrower one stays in one column.
@@ -301,11 +306,12 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - The pull request number shows its state. **Show pull request** opens its description, reviews, comments, commits, checks and file diffs in Oyakata, with the comments on lines by thread under the code they are about.
 - **Apply suggestion** in a line comment replaces the highlighted lines in your local copy of the pull request's branch. Save any edits to that file first. If the suggested code or the original lines changed, the file stays as it was. **Open Changes** shows the result for you to review and commit. On a phone you can read the suggested change.
 - Tick a file under **Files changed** as you go through a pull request: it folds, the next one opens, and a count shows how far you are. The marks are kept on this computer (GitHub is not told), and one goes when what the file changes is no longer the same.
+- When commits came after your last review of a pull request, **Since your last review** under **Files changed** shows only what they changed. If the commit you reviewed is no longer in the branch, it says so and shows all changes.
 - **Write a review** in that view sends your own: comments on kept or added lines (drag the + over several, or press another + with Shift), a few words on the whole, and Comment, Approve or Request changes. All of it is shown before you press **Submit review**, stays a draft until then, and is held back if new commits arrived since you read the files. **Add a suggestion** in a comment's box puts in the lines as they are, for you to change to what you propose.
 - **Resolve conversation** under a thread on lines marks it as resolved on GitHub, and **Unresolve conversation** takes that back.
-- Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrived since you opened the pull request.
+- Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrive while its dialog is open. From the pull request’s own view, it also waits for you to look at any that arrived since you read its files or reviewed it.
 - **Update branch** merges the pull request’s base into a clean local worktree when the branch is behind or has conflicts. Open **Changes** to resolve any conflicts with **Compare and resolve**, then push when ready.
-- **Merge pull request…** on a draft offers **Ready for review** first; then you can merge it in the same window.
+- **Merge pull request…** is also in a pull request's view, for one you just reviewed: it needs no worktree or session of its own. On a draft it offers **Ready for review** first; then you can merge it in the same window.
 - On the desktop, select **Delete … on GitHub after merging** to remove the remote branch after a manual merge. Oyakata remembers your choice per repository and keeps your local branch and worktrees.
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
 - When a run of checks finishes, the chat shows one line with its result (passed, or failed with the checks that did); choosing it opens the pull request. It goes when you write your next message or a new run starts.

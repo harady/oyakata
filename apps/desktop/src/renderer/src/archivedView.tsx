@@ -20,7 +20,7 @@ async function messagesOf(session: Session, command: string): Promise<ChatItem[]
   if (!id) return []
   const { entries, path } = await window.oyakata.readConversation(vendor, id)
   if (path || !session.lastActiveAt || (vendor !== 'claude' && vendor !== 'codex')) {
-    return reduceChat([], entries).filter((item) => item.kind === 'user' || item.kind === 'text')
+    return reduceChat([], entries).filter((item) => item.kind === 'user' || (item.kind === 'text' && !item.update))
   }
   // On another machine, the folders here say nothing of it.
   return isHere(session.cwd) && (await window.oyakata.conversationGone(vendor, id, command)) ? 'gone' : null

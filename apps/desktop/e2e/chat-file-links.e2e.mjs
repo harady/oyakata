@@ -31,8 +31,6 @@ writeFileSync(join(cwd, 'voice.wav'), Buffer.concat([
   Buffer.alloc(32_000, 128),
 ]))
 copyFileSync(join(appDir, 'e2e/fixtures/media-preview.webm'), join(cwd, 'clip.webm'))
-// A white picture larger than the window either way.
-const size = { width: 3200, height: 2400 }
 const part = (name, data) => {
   const body = Buffer.concat([Buffer.from(name), data])
   const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)]
@@ -40,15 +38,26 @@ const part = (name, data) => {
   sum.writeUInt32BE(crc32(body))
   return Buffer.concat([length, body, sum])
 }
-const head = Buffer.alloc(13) // Its last bytes: eight bits a dot, in greys.
-head.writeUInt32BE(size.width, 0)
-head.writeUInt32BE(size.height, 4)
-head[8] = 8
-const dots = Buffer.alloc((size.width + 1) * size.height, 255)
-for (let row = 0; row < size.height; row++) dots[row * (size.width + 1)] = 0
-writeFileSync(join(cwd, 'white.png'), Buffer.concat([
-  Buffer.from('89504e470d0a1a0a', 'hex'), part('IHDR', head), part('IDAT', deflateSync(dots)), part('IEND', Buffer.alloc(0)),
-]))
+/** A picture in greys, eight bits a dot: `at` says how light each is. */
+const picture = (width, height, at) => {
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(width, 0)
+  head.writeUInt32BE(height, 4)
+  head[8] = 8
+  const dots = Buffer.alloc((width + 1) * height)
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) dots[y * (width + 1) + 1 + x] = at(x, y)
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), part('IHDR', head), part('IDAT', deflateSync(dots)), part('IEND', Buffer.alloc(0))])
+}
+// A white picture larger than the window either way.
+const size = { width: 3200, height: 2400 }
+writeFileSync(join(cwd, 'white.png'), picture(size.width, size.height, () => 255))
+mkdirSync(join(cwd, 'my shots'))
+// A bar chart.
+writeFileSync(join(cwd, 'my shots', 'bars.png'), picture(640, 360, (x, y) => x % 80 > 15 && x % 80 < 65 && y > 330 - ((x / 80) | 0) * 38 && y < 340 ? 90 : 235))
+// A tall one and a small one.
+writeFileSync(join(cwd, 'my shots', 'tall.png'), picture(300, 1200, (x, y) => (((x / 50) | 0) + ((y / 50) | 0)) % 2 ? 90 : 235))
+writeFileSync(join(cwd, 'my shots', 'small.png'), picture(48, 24, () => 90))
+copyFileSync(join(cwd, 'white.png'), join(cwd, '..', 'away.png'))
 // On Windows, a path with a backslash before a sign that Markdown would take as escaped.
 const dotted = join(cwd, '.notes', '_draft.md')
 mkdirSync(dirname(dotted))
@@ -62,6 +71,7 @@ const messages = [
   { role: 'user', text: 'Show a section' },
   { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' + (onWindows ? `\n\nIt is at ${dotted} or [Draft link](${dotted})\n\n${programs.map((path) => `[Run ${basename(path)}](${path})`).join(' and ')}` : '') },
   { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs Windows writes it: ![Written clip](${join(cwd, '.notes', '_clip.webm')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
+  { role: 'assistant', text: `A picture the agent made: ![White picture](white.png)\n\nBy its full path, with a space in it: ![Spaced picture](<${join(cwd, 'my shots', 'bars.png').replaceAll('\\', '/')}>)\n\nAs a file address: ![Addressed picture](file:///${encodeURI(join(cwd, 'my shots', 'bars.png').replaceAll('\\', '/').replace(/^\//, ''))})\n\nTall: ![Tall picture](<my shots/tall.png>)\n\nSmall: ![Small picture](<my shots/small.png>)\n\nNot in the folder: ![Away picture](../away.png)\n\nNot there: ![Gone picture](gone.png)\n\nOn another computer: ![Far picture](//server/share/far.png)\n\nIn links: [![Paged picture](white.png)](https://example.com/) [![Filed picture](white.png)](target.md) [![Lost picture](lost.png)](https://example.com/)` },
   { role: 'assistant', text: 'In other apps: [The note](obsidian://open?vault=Notes&file=Plan) and [No app](check-none://open) and [Privacy page](ms-settings://privacy)' },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
@@ -160,6 +170,50 @@ try {
   await page.keyboard.press('Escape')
   await clipMenu.waitFor({ state: 'detached' })
   console.log('PASS a video in a reply plays in place: its first frame, controls, no autoplay, a missing file says so, and right-click gives its path')
+  // A picture the agent made is shown where the reply writes it; one that is not shown leaves its description and its path.
+  const pictures = page.locator('.md', { hasText: 'A picture the agent made' })
+  for (const [i, label] of ['White picture', 'Spaced picture', 'Addressed picture', 'Tall picture', 'Small picture'].entries()) {
+    const place = pictures.locator('.chat-picture').nth(i)
+    await place.scrollIntoViewIfNeeded()
+    const shown = pictures.getByRole('img', { name: label, exact: true })
+    await page.waitForFunction((name) => [...document.querySelectorAll('.md .chat-picture img')].some((i) => i.alt === name && i.naturalWidth > 0), label, { timeout: 20_000 })
+    const at = await shown.boundingBox()
+    const own = await shown.evaluate((e) => ({ width: e.naturalWidth, height: e.naturalHeight }))
+    const words = `${label}: ${JSON.stringify(at)} of ${JSON.stringify(own)}`
+    assert.ok(at.width <= 560.5 && at.height <= 320.5, words)
+    // The whole of it is shown, neither cut nor pulled out of shape, and a small one is not made larger.
+    assert.ok(Math.abs(at.width / own.width - at.height / own.height) < 0.01 && at.width <= own.width + 0.5, words)
+  }
+  for (const [label, path] of [['Away picture', '../away.png'], ['Gone picture', 'gone.png']]) {
+    await pictures.locator('p', { hasText: label }).scrollIntoViewIfNeeded()
+    await pictures.locator('p', { hasText: `${label} · ${path}` }).waitFor({ timeout: 10_000 })
+  }
+  // An address of another computer is no file here: its description alone.
+  assert.equal((await pictures.locator('p', { hasText: 'On another computer' }).innerText()).trim(), 'On another computer: Far picture')
+  // In a link, a press is the link's alone: the picture has no button of its own.
+  const inLinks = pictures.locator('p', { hasText: 'In links' })
+  for (const [label, link] of [['Paged picture', 'a[href="https://example.com/"]'], ['Filed picture', 'button.file-link']]) {
+    await inLinks.locator(link).first().scrollIntoViewIfNeeded()
+    await inLinks.locator(link).getByRole('img', { name: label, exact: true }).waitFor({ timeout: 10_000 })
+  }
+  await inLinks.locator('a').last().scrollIntoViewIfNeeded()
+  await inLinks.locator('a', { hasText: 'Lost picture · lost.png' }).waitFor({ timeout: 10_000 })
+  assert.equal(await inLinks.locator('.chat-picture button, a button').count(), 0, 'no button inside a link')
+  assert.equal(await pictures.locator('.chat-picture').count(), 7, 'only the pictures in the folder are shown')
+  assert.deepEqual(await page.evaluate(async ([cwd, away]) => [
+    await window.oyakata.replyImage('../away.png', cwd), await window.oyakata.replyImage(away, cwd), await window.oyakata.replyImage('target.md', cwd),
+  ], [cwd, join(cwd, '..', 'away.png')]), [null, null, null], 'nothing outside the folder is read, nor what is no picture')
+  mkdirSync(join(appDir, '../../.scratch/e2e'), { recursive: true })
+  await pictures.locator('p', { hasText: 'Far picture' }).scrollIntoViewIfNeeded()
+  await pictures.locator('.chat-picture').nth(1).scrollIntoViewIfNeeded()
+  await page.waitForTimeout(500)
+  await captureWindow(app, join(appDir, '../../.scratch/e2e/chat-reply-pictures.png'))
+  await pictures.getByRole('img', { name: 'White picture', exact: true }).click()
+  const enlarged = page.getByRole('dialog', { name: 'white.png' })
+  await enlarged.waitFor({ timeout: 10_000 })
+  await page.keyboard.press('Escape')
+  await enlarged.waitFor({ state: 'detached' })
+  console.log('PASS a picture in a reply is shown in place and opens larger; one outside the folder, or missing leaves its description and path, and one on another computer its description')
   // A paused frame can be marked and sent: the picture opens to be marked, and the message names the video and the time.
   const markFrame = page.locator('.md .chat-video-mark').first()
   assert.ok(await markFrame.isEnabled(), 'a paused video offers Annotate')

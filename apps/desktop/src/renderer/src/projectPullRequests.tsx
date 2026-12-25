@@ -21,10 +21,12 @@ const inScope = (scope: Scope, pr: ProjectPullRequest) => scope === 'all' || (sc
 
 const CHECKS_LABEL = { pass: 'Checks passed', fail: 'Checks failed', pending: 'Checks running' } as const
 
-export function ProjectPullRequestsDialog({ folder, onOpen, onClose }: {
+export function ProjectPullRequestsDialog({ folder, changed, onOpen, onClose }: {
   folder: string
+  /** How many were changed over it (merged, say): it is read again. */
+  changed: number
   /** Opens one inside the app; the list stays behind it. */
-  onOpen: (root: string, pr: PullRequest) => void
+  onOpen: (root: string, pr: PullRequest, branch: string) => void
   onClose: () => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -50,14 +52,14 @@ export function ProjectPullRequestsDialog({ folder, onOpen, onClose }: {
     read(false)
     return () => { live.current = false }
   }, [read])
-  // One of them was reviewed, over the list: it may no longer wait for the person.
-  const reviews = useReviewsSent()
-  const seen = useRef(reviews)
+  // One of them was reviewed or merged, over the list: it may no longer wait for the person, or be open.
+  const changes = useReviewsSent() + changed
+  const seen = useRef(changes)
   useEffect(() => {
-    if (seen.current === reviews) return
-    seen.current = reviews
+    if (seen.current === changes) return
+    seen.current = changes
     read(true)
-  }, [reviews, read])
+  }, [changes, read])
   useEffect(() => { dialog.current?.showModal() }, [])
   const close = () => {
     dialog.current?.close()
@@ -94,7 +96,7 @@ export function ProjectPullRequestsDialog({ folder, onOpen, onClose }: {
           const depth = matching.some((p) => p.number === pr.stackedOn) ? Math.min(stackDepth(matching, pr), 4) : 0
           return <li key={pr.number} style={depth ? { paddingInlineStart: `${depth * 16}px` } : undefined}>
             <header>
-              <button type="button" className="mini" onClick={() => onOpen(result.root, { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) })}>
+              <button type="button" className="mini" onClick={() => onOpen(result.root, { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) }, pr.head)}>
                 #{pr.number} {pr.title}
               </button>
               {pr.checks && <span className={`s-checks checks-${pr.checks}`} role="img" aria-label={t(CHECKS_LABEL[pr.checks])} title={t(CHECKS_LABEL[pr.checks])}>

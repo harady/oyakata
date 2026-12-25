@@ -382,6 +382,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
   },
   codexGoal: (sessionId) => ipcRenderer.invoke('codex:goal', sessionId),
+  trustCodexHooks: (sessionId, ids) => ipcRenderer.invoke('codex:trust-hooks', sessionId, ids),
   changeCodexGoal: (sessionId, change) => ipcRenderer.invoke('codex:goal-change', sessionId, change),
   onCodexGoal: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, id: string, goal: Parameters<typeof listener>[1]) => listener(id, goal)
@@ -400,6 +401,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('stream:tasks', handler)
   },
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
+  streamShowThoughts: (sessionId, show) => ipcRenderer.send('stream:show-thoughts', sessionId, show),
   codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),
   acpSetOptions: (sessionId, change) => ipcRenderer.invoke('acp:set-options', sessionId, change),
   onStreamEvent: (listener) => {

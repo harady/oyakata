@@ -95,7 +95,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
   const { item } = props
   const codex = rewind?.vendor === 'codex'
   const point = codex ? item.codexTurnId : item.after
-  const [{ files, all: allFiles }, setFiles] = useState<{ files: FileToRestore[]; all: boolean }>({ files: [], all: true })
+  const [{ files, all: allFiles, late }, setFiles] = useState<{ files: FileToRestore[]; all: boolean; late?: true }>({ files: [], all: true })
   const busy = !!rewind?.busy
   // A turn begun while the menu is open (a message sent, one from another session) closes it.
   useEffect(() => {
@@ -104,6 +104,18 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
       setFailed('')
     }
   }, [busy, doing])
+  // A turn is over a moment before its last edits are read: a menu opened just then offers the code once they are.
+  const noFiles = files.length === 0
+  useEffect(() => {
+    if (!open || !rewind || codex || !noFiles) return
+    let watching = true
+    const look = () => void rewind.filesToRestore(item.id).then((found) => {
+      if (watching && found.files.length) setFiles({ ...found, late: true })
+    })
+    const stop = rewind.onNews(look)
+    look()
+    return () => { watching = false; stop() }
+  }, [open, rewind, codex, noFiles, item.id])
   const copyable = !!item.text && !chatTerminal().remote
   const text = item.parts ? item.parts.map((p) => p.text).join('\n') : item.text
   const canReply = !!replyTo && !!text.trim()
@@ -247,7 +259,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
               <p className="chat-rewind-note">{t('Files only a command (Bash) or a subagent changed, and folders made, removed or moved, are not put back.')}</p>
             </div>
           )}
-          {files.length > 0 && choice('both', t('Restore code and conversation'), true)}
+          {files.length > 0 && choice('both', t('Restore code and conversation'), !late)}
           {choice('conversation', t('Restore conversation'), files.length === 0)}
           {files.length > 0 && choice('code', t('Restore code'))}
           {!codex && point !== null && (

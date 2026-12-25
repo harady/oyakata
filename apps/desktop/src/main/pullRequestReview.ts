@@ -5,7 +5,7 @@
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
-import { gitHubRefusal, parseReviewStanding, parseUnsureReviews, REVIEW_STANDING_QUERY, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewStanding, type ReviewToSubmit, type UnsureReview } from '@oyakata/core'
+import { gitHubRefusal, lastReviewed, parseReviewStanding, parseUnsureReviews, REVIEW_STANDING_QUERY, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewStanding, type ReviewToSubmit, type UnsureReview } from '@oyakata/core'
 import type { PullRequestReviewSent, PullRequestReviewView } from '../shared/api'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { forgetProjectPullRequests, gh, githubCredential, GITHUB_READ_MESSAGES, reviewResource } from './pullRequests'
@@ -30,7 +30,7 @@ async function standIn(path: string, sent?: Record<string, unknown>): Promise<An
   if (lose !== 'before') {
     const state = { COMMENT: 'COMMENTED', APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED' }[String(sent.event)]
     const viewer = (fixture.answer.data as unknown as { viewer: unknown }).viewer
-    rest.answer.data.repository.pullRequest.reviews.nodes.push({ databaseId: Date.now(), state, body: sent.body ?? '', author: viewer })
+    rest.answer.data.repository.pullRequest.reviews.nodes.push({ databaseId: Date.now(), state, body: sent.body ?? '', author: viewer, commit: { oid: sent.commit_id } })
   }
   writeFileSync(path, JSON.stringify(rest))
   return lose ? { out: '', err: 'timed out', kind: 'unreachable', failed: true } : { out: '{}', failed: false }
@@ -57,7 +57,8 @@ export async function pullRequestReviewView(root: unknown, number: unknown, url:
     const read = await standingOf(target)
     if (!read.ok) return read
     const { head, open, author, login } = read.standing
-    return open ? { ok: true, head, login, own: author.toLowerCase() === login.toLowerCase() } : { ok: false, error: ENDED }
+    const reviewed = lastReviewed(read.standing)
+    return open ? { ok: true, head, login, own: author.toLowerCase() === login.toLowerCase(), ...(reviewed ? { reviewed } : {}) } : { ok: false, error: ENDED }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }

@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { applyPick, builtInCommands, enterPicksCommand, groupCommands, knownCommandIn, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankReferences, referenceToken, type GithubReference, rankFiles, readFrontMatter, sessionMentions, withFolderMentions } from './index.ts'
+import { applyPick, builtInCommands, CODEX_INIT_REQUEST, codexGoalCommand, isCodexCompactCommand, isCodexInitCommand, isCodexNewCommand, isCodexPlanCommand, enterPicksCommand, groupCommands, knownCommandIn, messageOpensOwnScreen, opensOwnScreen, pickerTrigger, rankCommands, rankReferences, referenceToken, type GithubReference, rankFiles, readFrontMatter, sessionMentions, withFolderMentions } from './index.ts'
 
 test('a command that opens the agent’s own screen is known, offered in the picker or not', () => {
   assert.equal(opensOwnScreen('claude', 'model'), true)
@@ -194,6 +194,18 @@ test('front matter gives a skill its name and description; each agent has its ow
   assert.ok(builtInCommands('claude').some((c) => c.name === 'compact'))
   assert.ok(builtInCommands('codex').some((c) => c.name === 'new'))
   assert.deepEqual(builtInCommands('shell'), [])
+})
+
+// Codex's app-server knows no commands: one offered in a chat and not done by the app goes to the model as words.
+test('every command offered in a Codex chat with no terminal is done by the app', () => {
+  const done = [isCodexNewCommand, isCodexInitCommand, isCodexCompactCommand, isCodexPlanCommand, codexGoalCommand]
+  for (const { name, opensInTerminal } of builtInCommands('codex')) {
+    if (!opensInTerminal) assert.equal(done.filter((is) => is(`/${name}`, 0)).length, 1, name)
+  }
+  for (const is of [isCodexNewCommand, isCodexInitCommand]) {
+    assert.ok(!is('/new thing', 0) && !is('/init now', 0) && !is('new', 0) && !is('/new', 1) && !is('/init', 1))
+  }
+  assert.ok(!CODEX_INIT_REQUEST.startsWith('/'))
 })
 
 test('Claude Code’s commands include the everyday ones, and none that would confuse the app', () => {

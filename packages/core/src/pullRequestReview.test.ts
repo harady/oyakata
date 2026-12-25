@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { filesHead, gitHubRefusal, parseReviewStanding, parseUnsureReviews, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewToSubmit } from './index.ts'
+import { filesHead, gitHubRefusal, lastReviewed, parseReviewStanding, parseUnsureReviews, reviewArrived, reviewRequest, reviewToSubmit, sameReview, type ReviewToSubmit } from './index.ts'
 
 const HEAD = 'c'.repeat(40)
 const review = (o: Partial<ReviewToSubmit> = {}): ReviewToSubmit => ({ verdict: 'comment', body: 'Looks right', comments: [], head: HEAD, ...o })
@@ -29,6 +29,18 @@ test('how a pull request stands is read, and an answer without it is not taken f
     head: HEAD, open: true, author: 'bea', login: 'Me', reviews: [{ id: 1, author: '', state: 'APPROVED', body: '' }] })
   assert.equal(standing([], { state: 'MERGED' }).open, false)
   for (const bad of [null, {}, { data: null }, { data: { viewer: { login: 'me' }, repository: { pullRequest: null } } }]) assert.equal(parseReviewStanding(bad), null)
+})
+
+test('the commit last reviewed is of the person’s own last look, not of an answer to a comment', () => {
+  const [OLD, NEWER] = ['a'.repeat(40), 'b'.repeat(40)]
+  const row = (oid: string | null, o: object = {}) => ({ databaseId: 1, state: 'COMMENTED', body: '', author: { login: 'me' }, commit: oid && { oid }, comments: { totalCount: 1, nodes: [{ body: 'x', replyTo: null }] }, ...o })
+  const answer = { comments: { totalCount: 1, nodes: [{ body: 'Thanks', replyTo: { databaseId: 9 } }] } }
+  assert.equal(lastReviewed(standing([row(OLD), row(NEWER)])), NEWER)
+  for (const other of [row(NEWER, { author: { login: 'bea' } }), row(NEWER, { author: null }), row(NEWER, { state: 'PENDING' }), row(NEWER, answer), row(null), row('main')]) {
+    assert.equal(lastReviewed(standing([row(OLD), other])), OLD)
+  }
+  assert.equal(lastReviewed(standing([row(OLD), row(NEWER, { ...answer, state: 'APPROVED' })])), NEWER)
+  assert.equal(lastReviewed(standing([])), undefined)
 })
 
 test('a review whose answer was lost is known by being new, the person’s own, and the same', () => {

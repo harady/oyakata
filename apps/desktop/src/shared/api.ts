@@ -926,7 +926,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
   /** A chat-only Codex session's goal (/goal); null with none, or while it does not run. */
   codexGoal(sessionId: string): Promise<AgentGoal | null>
-  /** Changes it: resolves to why it could not, or undefined once Codex took it. */
+  /** Has Codex trust hooks that wait for a review (by their IDs): resolves to why it could not, or undefined. */
+  trustCodexHooks(sessionId: string, ids: string[]): Promise<string | undefined>
+  /** Changes the goal: resolves to why it could not, or undefined once Codex took it. */
   changeCodexGoal(sessionId: string, change: CodexGoalChange): Promise<string | undefined>
   onCodexGoal(listener: (sessionId: string, goal: AgentGoal | null) => void): () => void
   codexTurnDiff(sessionId: string): Promise<CodexTurnDiff | null>
@@ -944,6 +946,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   streamBackgroundTask(sessionId: string, toolUseId: string): Promise<boolean>
   /** Changes a running stream-mode session's model or permission mode, without starting it again. */
   streamSetOptions(sessionId: string, change: { model?: string | null; permission?: string }): Promise<{ ok: boolean; model?: string }>
+  /** Whether a Claude chat's view shows its thoughts: it writes them as summaries from then on, running or when it next starts. */
+  streamShowThoughts(sessionId: string, show: boolean): void
   /** A model, effort or permission for a running Codex chat session's next turn (see codexTurnOverrides), without starting it again. 'refused': an administrator's requirements do not allow the permission. */
   codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean | 'refused'>
   /** A new model, effort or mode for a running ACP chat (see acpLiveChange), without starting it again. False when it cannot take it so. */

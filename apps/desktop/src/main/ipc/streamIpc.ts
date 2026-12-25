@@ -6,8 +6,8 @@ import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions } from '../acpSessions'
 import { appState, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
-import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamShowThoughts, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { changeCodexGoal, codexTrustHooks, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
 import { openCodexSideCopy } from '../codexSideQuestion'
@@ -117,6 +117,9 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const model = c.model === null ? null : isValidOptionValue(c.model) ? c.model : undefined
     const permission = typeof c.permission === 'string' && /^[A-Za-z]{1,40}$/.test(c.permission) ? c.permission : undefined
     return streamSetOptions(sessionId, { ...(model !== undefined ? { model } : {}), ...(permission ? { permission } : {}) })
+  })
+  ipcMain.on('stream:show-thoughts', (_e, sessionId: unknown, show: unknown) => {
+    if (typeof sessionId === 'string' && typeof show === 'boolean') streamShowThoughts(sessionId, show)
   })
   // A running ACP chat's new model, effort or mode (see acpLiveChange): only the option IDs and modes
   // its agent takes as it runs.
@@ -231,6 +234,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('codex:turn-diff', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null)
   ipcMain.handle('codex:goal', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexGoalOf(sessionId) : null)
+  ipcMain.handle('codex:trust-hooks', (_e, sessionId: unknown, ids: unknown) =>
+    codexTrustHooks(String(sessionId), Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []))
   ipcMain.handle('codex:goal-change', (_e, sessionId: unknown, change: unknown) => {
     const clean = cleanCodexGoalChange(change)
     if (typeof sessionId !== 'string' || !clean) return 'Could not change the goal.'
