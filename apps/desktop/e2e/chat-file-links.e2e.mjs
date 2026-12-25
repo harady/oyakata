@@ -53,7 +53,10 @@ const size = { width: 3200, height: 2400 }
 writeFileSync(join(cwd, 'white.png'), picture(size.width, size.height, () => 255))
 mkdirSync(join(cwd, 'my shots'))
 // A bar chart.
-writeFileSync(join(cwd, 'my shots', 'bars.png'), picture(640, 360, (x, y) => x % 80 > 20 && y > 330 - ((x / 80) | 0) * 38 && y < 340 ? 90 : 235))
+writeFileSync(join(cwd, 'my shots', 'bars.png'), picture(640, 360, (x, y) => x % 80 > 15 && x % 80 < 65 && y > 330 - ((x / 80) | 0) * 38 && y < 340 ? 90 : 235))
+// A tall one and a small one.
+writeFileSync(join(cwd, 'my shots', 'tall.png'), picture(300, 1200, (x, y) => (((x / 50) | 0) + ((y / 50) | 0)) % 2 ? 90 : 235))
+writeFileSync(join(cwd, 'my shots', 'small.png'), picture(48, 24, () => 90))
 copyFileSync(join(cwd, 'white.png'), join(cwd, '..', 'away.png'))
 // On Windows, a path with a backslash before a sign that Markdown would take as escaped.
 const dotted = join(cwd, '.notes', '_draft.md')
@@ -68,7 +71,7 @@ const messages = [
   { role: 'user', text: 'Show a section' },
   { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' + (onWindows ? `\n\nIt is at ${dotted} or [Draft link](${dotted})\n\n${programs.map((path) => `[Run ${basename(path)}](${path})`).join(' and ')}` : '') },
   { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs Windows writes it: ![Written clip](${join(cwd, '.notes', '_clip.webm')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
-  { role: 'assistant', text: `A picture the agent made: ![White picture](white.png)\n\nBy its full path, with a space in it: ![Spaced picture](<${join(cwd, 'my shots', 'bars.png').replaceAll('\\', '/')}>)\n\nAs a file address: ![Addressed picture](file:///${encodeURI(join(cwd, 'my shots', 'bars.png').replaceAll('\\', '/').replace(/^\//, ''))})\n\nNot in the folder: ![Away picture](../away.png)\n\nNot there: ![Gone picture](gone.png)\n\nOn another computer: ![Far picture](//server/share/far.png)` },
+  { role: 'assistant', text: `A picture the agent made: ![White picture](white.png)\n\nBy its full path, with a space in it: ![Spaced picture](<${join(cwd, 'my shots', 'bars.png').replaceAll('\\', '/')}>)\n\nAs a file address: ![Addressed picture](file:///${encodeURI(join(cwd, 'my shots', 'bars.png').replaceAll('\\', '/').replace(/^\//, ''))})\n\nTall: ![Tall picture](<my shots/tall.png>)\n\nSmall: ![Small picture](<my shots/small.png>)\n\nNot in the folder: ![Away picture](../away.png)\n\nNot there: ![Gone picture](gone.png)\n\nOn another computer: ![Far picture](//server/share/far.png)` },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
   type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },
@@ -168,13 +171,17 @@ try {
   console.log('PASS a video in a reply plays in place: its first frame, controls, no autoplay, a missing file says so, and right-click gives its path')
   // A picture the agent made is shown where the reply writes it; one that is not shown leaves its description and its path.
   const pictures = page.locator('.md', { hasText: 'A picture the agent made' })
-  for (const label of ['White picture', 'Spaced picture', 'Addressed picture']) {
-    const place = pictures.locator('.chat-picture').nth(['White picture', 'Spaced picture', 'Addressed picture'].indexOf(label))
+  for (const [i, label] of ['White picture', 'Spaced picture', 'Addressed picture', 'Tall picture', 'Small picture'].entries()) {
+    const place = pictures.locator('.chat-picture').nth(i)
     await place.scrollIntoViewIfNeeded()
     const shown = pictures.getByRole('img', { name: label, exact: true })
     await page.waitForFunction((name) => [...document.querySelectorAll('.md .chat-picture img')].some((i) => i.alt === name && i.naturalWidth > 0), label, { timeout: 20_000 })
     const at = await shown.boundingBox()
-    assert.ok(at.width <= 560 && at.height <= 320, `${label}: ${JSON.stringify(at)}`)
+    const own = await shown.evaluate((e) => ({ width: e.naturalWidth, height: e.naturalHeight }))
+    const words = `${label}: ${JSON.stringify(at)} of ${JSON.stringify(own)}`
+    assert.ok(at.width <= 560.5 && at.height <= 320.5, words)
+    // The whole of it is shown, neither cut nor pulled out of shape, and a small one is not made larger.
+    assert.ok(Math.abs(at.width / own.width - at.height / own.height) < 0.01 && at.width <= own.width + 0.5, words)
   }
   for (const [label, path] of [['Away picture', '../away.png'], ['Gone picture', 'gone.png']]) {
     await pictures.locator('p', { hasText: label }).scrollIntoViewIfNeeded()
@@ -182,7 +189,7 @@ try {
   }
   // An address of another computer is no file here: its description alone.
   assert.equal((await pictures.locator('p', { hasText: 'On another computer' }).innerText()).trim(), 'On another computer: Far picture')
-  assert.equal(await pictures.locator('.chat-picture').count(), 3, 'only the pictures in the folder are shown')
+  assert.equal(await pictures.locator('.chat-picture').count(), 5, 'only the pictures in the folder are shown')
   assert.deepEqual(await page.evaluate(async ([cwd, away]) => [
     await window.oyakata.replyImage('../away.png', cwd), await window.oyakata.replyImage(away, cwd), await window.oyakata.replyImage('target.md', cwd),
   ], [cwd, join(cwd, '..', 'away.png')]), [null, null, null], 'nothing outside the folder is read, nor what is no picture')
