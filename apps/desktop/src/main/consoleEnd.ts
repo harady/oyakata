@@ -53,6 +53,12 @@ foreach ($id in @(GIVEN)) {
     [array]::Reverse($others)
     $open = @{}
     foreach ($one in $others) { try { $program = [Diagnostics.Process]::GetProcessById($one); [void]$program.Handle; $open[$one] = $program } catch {} }
+    # Opened, a number stays its own: those still in the console are the ones that were found there.
+    $count = $windows::GetConsoleProcessList($list, 4096)
+    if ($count -lt 1 -or $count -gt 4096) { $left = $true; break }
+    $still = @($list[0..($count - 1)])
+    $others = @($others | Where-Object { $open.ContainsKey($_) -and $still -contains $_ })
+    if (-not $others) { Start-Sleep -Milliseconds 20; continue }
     $all = @{}
     try { Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CreationDate | ForEach-Object { $all[[int]$_.ProcessId] = $_ } } catch {}
     $end = New-Object Collections.ArrayList (, $others)
