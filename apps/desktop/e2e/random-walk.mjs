@@ -1155,6 +1155,12 @@ async function editorWalk(seed) {
     })
     check(disk() === saved, 'closing changed the file')
     console.log('Editor check passed', ext, seed)
+    await tab('other').click({ timeout: 5000 })
+    await page.getByRole('button', { name: 'File editor options' }).click({ timeout: 5000 })
+    const toggle = page.getByRole('menuitemcheckbox', { name: 'Auto save' })
+    if (!await toggle.isChecked()) await toggle.click()
+    else await page.keyboard.press('Escape')
+    await externalEdits(editorApp, page, other, seed)
   } finally {
     if (editorApp) {
       await editorApp.evaluate(() => { globalThis.oyakataTestMainSayNo = false }).catch(() => {})
@@ -1162,6 +1168,65 @@ async function editorWalk(seed) {
     }
     removeWorld(world)
   }
+}
+
+// Once a save is on disk another writer can replace it, even before the
+// editor gets its answer. A second Save must not silently undo that write.
+async function externalEdits(app, page, file, seed) {
+  const text = () => readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
+  const lines = page.locator('.file-editor .view-lines').first()
+  const shown = async (part) => (await lines.innerText({ timeout: 500 })).includes(part)
+  const take = page.getByRole('button', { name: 'Use the file on disk', exact: true })
+  const counts = { refreshed: 0, conflicts: 0, updated: 0, missed: 0 }
+  for (let n = 1; n <= 12; n++) {
+    await advanceMainTime(app, 2000)
+    const mine = '//mine' + seed + '_' + n
+    const outside = '//away' + seed + '_' + n
+    const draft = '//more' + n
+    const require = (ok, why) => {
+      if (!ok) throw Error(why + ' at round ' + n + ', disk ' + JSON.stringify(text().slice(0, 120)))
+    }
+    await lines.click({ position: { x: 12, y: 8 }, timeout: 3000 })
+    await page.keyboard.press(command('Control+A'))
+    await page.keyboard.insertText(mine)
+    await page.keyboard.press(command('Control+S'))
+    const until = Date.now() + 3000
+    while (text() !== mine && Date.now() < until) await page.waitForTimeout(1)
+    require(text() === mine, 'initial save was not seen')
+    // Same size, different text. Do not wait for the file watcher.
+    writeFileSync(file, outside)
+    if (n % 4 === 1) {
+      if (await waitFor(() => shown(outside), 8000)) {
+        require(text() === outside, 'outside text reverted after refresh')
+        counts.refreshed++
+        continue
+      }
+      counts.missed++
+      console.log('Missed refresh', seed, n)
+    }
+    if (n % 4 === 3) await page.waitForTimeout(30)
+    if (n % 4 === 0) await page.waitForTimeout(180)
+    await page.keyboard.press(command('Control+End'))
+    await page.keyboard.insertText(draft)
+    await page.keyboard.press(command('Control+S'))
+    const settled = await waitFor(async () => await take.isVisible() || text() !== outside, 5000)
+    const current = text()
+    require(current.includes(outside), 'outside edit disappeared on Save')
+    require(settled, 'Save neither updated the file nor offered a choice')
+    if (current === outside) {
+      require(await waitFor(() => shown(draft), 1500), 'draft disappeared on conflict')
+      await take.click({ timeout: 3000 })
+      require(await waitFor(async () => !await take.isVisible() && await shown(outside) && !await shown(draft), 3000),
+        'taking the outside text did not finish')
+      require(text() === outside, 'taking the outside text changed the file')
+      counts.conflicts++
+    } else {
+      require(current === outside + draft, 'Save changed more than the new edit')
+      counts.updated++
+    }
+  }
+  console.log('External edits', seed, JSON.stringify(counts))
+  if (counts.missed) throw Error('the editor did not show an outside write within eight seconds')
 }
 
 async function waitFor(fn, ms) {
