@@ -52,6 +52,7 @@ import {
 } from '@oyakata/core'
 import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import { botOfSession } from './bots'
+import { codexToolProgress } from './codexToolProgress'
 import { CodexTasks } from './codexTasks'
 import { givenFoldersOf } from './givenFolders'
 import { keepCodexQueue, leftCodexQueue } from './queuedMessages'
@@ -214,6 +215,7 @@ export function codexServerStarted(
   retained?: { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions },
 ): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
+  const updates = codexToolProgress((event) => page('stream:event', sessionId, event))
   const approvalIds = new Map<string | number, string>()
   const edits = new CodexEditPreviews()
   let refusedSaid = false
@@ -346,6 +348,7 @@ export function codexServerStarted(
     s.threadId = threadId
     s.threadOpened = true
     s.tasks.setThread(threadId)
+    updates.open(threadId)
     // Its goal, kept beside the conversation: Codex tells of it as it changes, not of one set before.
     quietRequest('thread/goal/get', { threadId }, (result) => {
       if (s.threadId === threadId && sessions.get(sessionId) === s) s.setGoal(codexGoal((result as { goal?: unknown } | undefined)?.goal))
@@ -474,6 +477,7 @@ export function codexServerStarted(
     let tasksChanged = false
     for (const line of again ? stillOpen(data) : s.lines.push(data)) {
       for (const event of parseCodexServerLine(line, edits)) {
+        updates.accept(event)
         if (s.tasks.accept(event)) tasksChanged = true
         // An agent it started: its turns and its reply are its task's, not the chat's.
         if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) continue

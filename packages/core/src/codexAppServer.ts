@@ -108,6 +108,8 @@ export type CodexServerEvent =
   | { kind: 'error'; message: string }
   /** An administrator's requirements do not allow the permission it was told to run in: it runs in one they do. */
   | { kind: 'permission-refused' }
+  | { kind: 'mcp-call'; threadId: string; turnId: string; itemId: string; ended: boolean }
+  | { kind: 'mcp-progress'; threadId: string; turnId: string; itemId: string; message: string }
   /** A request failed (the network, the service) and Codex tries again: which try, and how many at most when it says. */
   | { kind: 'retrying'; threadId?: string; attempt: number; max?: number }
   /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
@@ -120,6 +122,12 @@ export interface CodexQuestion {
   options: { label: string; description?: string }[]
   /** An answer of the user's own words is taken. */
   isOther: boolean
+}
+
+/** A single plain line for a notice or a tool row, even for a verbose server. */
+function shortLine(value: unknown): string {
+  const text = str(value)?.replace(/\s+/g, ' ').trim() ?? ''
+  return text.length > 512 ? text.slice(0, 511).replace(/[\uD800-\uDBFF]$/, '') + '…' : text
 }
 
 const MAX_LINE = 4_000_000
@@ -228,6 +236,13 @@ export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): C
       const itemId = str(p.itemId)
       const text = str(p.delta)
       return threadId && itemId && text ? [{ kind: 'command-output', threadId, itemId, text: text.slice(-TASK_TEXT) }] : []
+    }
+    case 'item/mcpToolCall/progress': {
+      const threadId = str(p.threadId)
+      const turnId = str(p.turnId)
+      const itemId = str(p.itemId)
+      const message = shortLine(p.message)
+      return threadId && turnId && itemId && message ? [{ kind: 'mcp-progress', threadId, turnId, itemId, message }] : []
     }
     case 'item/plan/delta':
     case 'item/agentMessage/delta': {
@@ -367,6 +382,9 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
   } else if (type === 'userMessage' && !ended) {
     const turnId = str(p.turnId)
     events.push({ kind: 'message-taken', threadId, ...(turnId ? { turnId } : {}) })
+  } else if (type === 'mcpToolCall') {
+    const turnId = str(p.turnId)
+    if (turnId) events.push({ kind: 'mcp-call', threadId, turnId, itemId, ended })
   } else if (type === 'sleep') {
     const durationMs = num(item.durationMs)
     events.push({ kind: 'resting', threadId, on: !ended, ...(durationMs !== undefined && durationMs >= 0 ? { durationMs } : {}) })
