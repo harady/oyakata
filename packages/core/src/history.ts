@@ -575,10 +575,12 @@ export function pastConversationIn(c: PastConversation, folders: readonly string
  * archived one's too. Only those chosen after it began (Session.titleSince): any other may be the
  * conversation's own title as it was, which its record may have changed since.
  */
-export function sessionNames(sessions: readonly Session[]): Map<string, string> {
+export function sessionNames(sessions: readonly Session[], isBots: (session: Session) => boolean): Map<string, string> {
   const names = new Map<string, string>()
   for (const s of sessions) {
     if (s.draft || !s.vendorSessionId || !s.titleSince) continue
+    // Each conversation of a bot starts under the bot's name: told apart by their own titles, unless renamed since.
+    if (s.titleSince === s.createdAt && isBots(s)) continue
     const key = `${s.vendor}:${s.vendorSessionId}`
     if (!s.archived || !names.has(key)) names.set(key, s.title)
   }
