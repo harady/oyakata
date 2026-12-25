@@ -17,8 +17,8 @@ jobs:
         repository: [microsoft/vscode, microsoft/TypeScript]
     env:
       # What is compared: before is this commit with the first branches merged, after has the second ones too.
-      START: d55687533
-      BEFORE: origin/fix/stop-the-earlier-search origin/fix/branch-menu-many-branches origin/fix/one-reading-after-a-switch
+      START: 36286af98
+      BEFORE: origin/fix/one-reading-after-a-switch
       AFTER: origin/fix/ask-git-once-on-opening
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
