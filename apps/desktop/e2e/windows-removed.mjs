@@ -88,6 +88,10 @@ await page.getByRole('button', { name: /Restart/ }).click()
 await until(() => version() && version() !== before && idOf('Oyakata.exe') && idOf('Oyakata.exe') !== app, 'The update was not installed', 120)
 await wait(15000)
 const after = version()
+if (candidate) {
+  const built = /^version: (\S+)/m.exec(readFileSync(join(candidate, 'latest.yml'), 'utf8'))?.[1]
+  assert(built && after.startsWith(`${built}.`), `It updated to ${after}, not to the ${built} built here`)
+}
 const [was, asked] = [await renewalOf(before), candidate ? Number(renewalIn(readFileSync(new URL('../src/shared/hostRenewal.ts', import.meta.url), 'utf8'))) : await renewalOf(after)]
 const replaced = was < asked
 if (replaced) {
