@@ -23,8 +23,11 @@ export const KEY_LOCKED = "The commit has to be signed, and the key's passphrase
 export const KEY_NOT_FOUND = 'The commit has to be signed, and the key Git is set to sign with (user.signingkey) was not found on the computer the repository is on.'
 export const NOT_SIGNED = 'The commit has to be signed, and Git could not sign it.'
 
-/** Said by Git, gpg or ssh-keygen only when signing failed. */
-const SIGNING = /failed to write commit object|gpg failed to sign|^\[GNUPG:\]|Load key |Couldn't load public key|ssh-keygen|ssh_askpass/m
+/**
+ * Said by Git, gpg or ssh-keygen only when signing failed. Not Git's "failed to write commit object" alone:
+ * a full disk says it too.
+ */
+const SIGNING = /gpg failed to sign|^\[GNUPG:\]|Load key |Couldn't load public key|ssh-keygen|ssh_askpass/m
 /** The key needs its passphrase, which could not be asked for. */
 const LOCKED = /incorrect passphrase supplied to decrypt private key|ssh_askpass|^\[GNUPG:\] (?:PINENTRY_LAUNCHED|BAD_PASSPHRASE|MISSING_PASSPHRASE|NEED_PASSPHRASE)/m
 /** No key of that name. INV_SGNR: gpg has no secret key for the signer asked for. */

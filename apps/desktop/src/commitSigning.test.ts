@@ -130,3 +130,7 @@ test('while a commit signed with GPG runs, a window for the passphrase is said t
   assert.ok(seen, 'it was followed')
   assert.equal(seen.keyWindow, undefined)
 })
+
+test('a commit Git could not write for another reason is not put down to signing', () => {
+  assert.equal(signingRefusal('error: insufficient permission for adding an object to repository database .git/objects\nfatal: failed to write commit object', 'openpgp'), null)
+})
