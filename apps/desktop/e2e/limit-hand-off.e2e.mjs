@@ -36,9 +36,10 @@ writeFileSync(usage, JSON.stringify([
   { vendor: 'grok', state: 'ok', readAt: -60_000, windows: [{ label: 'Week', usedPercent: 100, resetsAt: 400_000_000 }] },
 ]))
 
+const go = join(userData, 'go')
 // Claude Code: its 5-hour limit is reached whatever it is asked. What was said is in its own file, but for the chat "gone".
 const claude = join(userData, 'claude.mjs')
-writeFileSync(claude, `import { appendFileSync } from 'node:fs'
+writeFileSync(claude, `import { appendFileSync, existsSync } from 'node:fs'
 const args = process.argv.slice(2)
 if (args.includes('--version')) console.log('2.1.334 (Claude Code)')
 else if (args[0] === 'auth') console.log('{"loggedIn": true}')
@@ -51,7 +52,7 @@ else if (args.includes('stream-json')) {
   const resetsAt = Math.floor(Date.now() / 1000) + 3 * 3600
   let rest = ''
   let n = 0
-  process.stdin.setEncoding('utf8').on('data', (d) => {
+  process.stdin.setEncoding('utf8').on('data', async (d) => {
     rest += d
     let i
     while ((i = rest.indexOf('\\n')) >= 0) {
@@ -62,6 +63,7 @@ else if (args.includes('stream-json')) {
       const text = typeof m.message.content === 'string' ? m.message.content : m.message.content.map((c) => c.text ?? '').join('')
       keep({ type: 'user', uuid: 'u' + ++n, message: { role: 'user', content: text } })
       out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
+      while (text.includes('Hold') && !existsSync(${JSON.stringify(go)})) await new Promise((r) => setTimeout(r, 100))
       out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt, unifiedWindows: { five_hour: { utilization: 1, resetsAt } } } })
       out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
     }
@@ -70,7 +72,7 @@ else if (args.includes('stream-json')) {
 `)
 // Codex writes down what it is sent.
 const codex = join(userData, 'codex.mjs')
-writeFileSync(codex, `import { appendFileSync, writeFileSync } from 'node:fs'
+writeFileSync(codex, `import { appendFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const threadId = '12345678-1111-4222-8333-0123456789ab'
 const out = (o) => console.log(JSON.stringify(o))
@@ -80,7 +82,7 @@ else createInterface({ input: process.stdin }).on('line', (line) => {
   if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
   else if (m.method === 'thread/start') out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd } } })
   else if (m.method === 'turn/start') {
-    writeFileSync(${JSON.stringify(home)}, process.env.CODEX_HOME ?? '')
+    appendFileSync(${JSON.stringify(home)}, JSON.stringify({ home: process.env.CODEX_HOME, text: m.params.input.map((i) => i.text ?? '').join('') }) + '\\n')
     appendFileSync(${JSON.stringify(got)}, m.params.input.map((i) => i.text ?? '').join(''))
     out({ id: m.id, result: { turn: { id: 'turn', status: 'inProgress' } } })
     out({ method: 'turn/completed', params: { threadId, turn: { id: 'turn', status: 'completed' } } })
@@ -120,6 +122,8 @@ const until = async (fn, ms = 20_000) => {
 }
 const state = () => JSON.parse(readFileSync(stateFile, 'utf8'))
 const saved = (id) => state().sessions.find((s) => s.id === id)?.limitWait
+/** The account's folder Codex ran with when it was sent these words. */
+const homeOf = (words) => existsSync(home) ? readFileSync(home, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).findLast((r) => r.text.includes(words))?.home : undefined
 const brief = () => (existsSync(got) ? readFileSync(got, 'utf8') : '')
 
 const app = await electron.launch({
@@ -177,7 +181,7 @@ try {
   await shot('limit-hand-off-1-menu.png')
   await items().nth(0).click()
   check('the other agent gets the conversation in a new session', await until(() => brief().includes('User: Add a dark mode switch')), brief().slice(0, 200))
-  check('with the account the list named', readFileSync(home, 'utf8') === join(userData, 'codex-home'), readFileSync(home, 'utf8'))
+  check('with the account the list named', homeOf('User: Add a dark mode switch') === join(userData, 'codex-home'), homeOf(''))
   check('in the same folder', await until(() => state().sessions.some((s) => s.vendor === 'codex' && s.cwd === join(userData, 'work'))))
   check('and the chat no longer goes on by itself', await until(() => !saved('work')))
   await pane('work').locator('.tab[data-vendor="claude"]').click()
@@ -225,8 +229,36 @@ try {
   check('so does the list of the limit, with the usage of that account', await until(async () => /^Codex Second .*61% used$/.test((await items().first().innerText()).replace(/\s+/g, ' '))), await menu.innerText())
   await shot('limit-hand-off-4-account.png')
   await items().nth(0).click()
-  check('and the new session runs with it', await until(() => brief().includes('User: Tidy the docs')) && readFileSync(home, 'utf8') === second && await until(() => state().sessions.some((s) => s.vendor === 'codex' && s.account?.folder === second)), readFileSync(home, 'utf8'))
+  check('and the new session runs with it', await until(() => brief().includes('User: Tidy the docs')) && homeOf('User: Tidy the docs') === second && await until(() => state().sessions.some((s) => s.vendor === 'codex' && s.account?.folder === second)), homeOf(''))
   check('its name is at the foot of its pane', await until(async () => (await pane('other').locator('.pane-account:visible').innerText()) === 'Second'))
+
+  // Asked for during a turn, with the project's account changed before it ends: the one it named is used.
+  await pane('work').locator('.tab[data-vendor="claude"]').click()
+  await say('work', 'Hold on to this')
+  // What Claude Code tells the app through its hooks is posted from here.
+  const hook = (name, more = {}) => fetch(JSON.parse(readFileSync(join(userData, 'session-hooks', 'work', 'claude-settings.json'), 'utf8')).hooks[name][0].hooks[0].url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: state().sessions.find((s) => s.id === 'work').vendorSessionId, ...more }) }).catch(() => {})
+  await hook('UserPromptSubmit', { prompt: 'Hold on to this' })
+  await until(async () => (await pane('work').locator('.composer .stop').count()) === 1)
+  await pane('work').locator('.tab[data-vendor="claude"]').click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Hand off to', exact: true }).hover()
+  await until(async () => (await rows.count()) === 2)
+  const named = (await rows.first().innerText()).replace(/\s+/g, ' ')
+  await rows.first().hover()
+  await rows.first().click()
+  const waits = await until(async () => (await page.locator('.hand-off-waiting').count()) === 1)
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const start = page.locator('.new-page')
+  await start.getByRole('radiogroup', { name: 'Folder' }).getByRole('radio', { name: /^work/ }).click()
+  await start.getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name: /Codex/ }).click()
+  await start.locator('.account-chip').click()
+  await page.locator('.menu-item', { hasText: 'Second' }).click()
+  await start.locator('textarea').first().fill('Another account from now on')
+  await start.locator('textarea').first().press('Enter')
+  const changed = await until(() => homeOf('Another account from now on') === second, 40_000)
+  const early = homeOf('User: Hold on to this')
+  writeFileSync(go, '')
+  await hook('Stop')
+  check('a hand-off that waited uses the account it named, though another was chosen meanwhile', waits && !early && named === 'Codex Default account' && changed && await until(() => homeOf('User: Hold on to this'), 40_000) && homeOf('User: Hold on to this') === join(userData, 'codex-home'), JSON.stringify([waits, named, changed, homeOf('User: Hold on to this')]))
 } finally {
   await app.close().catch(() => {})
 }

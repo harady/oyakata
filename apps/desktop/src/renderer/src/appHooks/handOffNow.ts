@@ -16,7 +16,7 @@ import { handingOff } from '../usageLimit'
 export async function handOffNow(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, session: Session, vendor: VendorId, account: VendorAccount | null, unseen = false): Promise<'done' | 'unreadable' | 'not-now'> {
   let done: 'done' | 'unreadable' | 'not-now' = 'unreadable'
   await handingOff(session.id, async () => {
-    if (!(await waitForTurnEnd(terminals.statusOf, session.id, vendor, unseen ? 10 * 60_000 : undefined))) {
+    if (!(await waitForTurnEnd(terminals.statusOf, session.id, vendor, account?.folder, unseen ? 10 * 60_000 : undefined))) {
       done = 'not-now'
       return null
     }
