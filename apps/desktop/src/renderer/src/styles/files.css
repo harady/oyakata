@@ -75,3 +75,5 @@
 .file-editor-bar > span { flex: 1; min-width: 12em; }
 .tab.file-tab.preview .tab-title { font-style: italic; }
 .file-tab-icon { flex-shrink: 0; color: var(--muted); }
+/* The editor's peek (Shift+F12) has a .body of its own: not the window's grid of the sidebar and the rest. */
+.monaco-editor .peekview-widget .body { display: block; }

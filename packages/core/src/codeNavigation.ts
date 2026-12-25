@@ -1,0 +1,103 @@
+// Going to a name's definition, and finding where it is used, with no language server: the lines
+// that hold the name as a whole word are found by a text search (git grep, see
+// apps/desktop/src/main/codeNavigation.ts), and the shape of each line says whether it defines
+// the name. Nothing runs before the person asks, and nothing is kept after.
+
+/** The languages read so far, by the end of a file's name. */
+const LANGUAGES: Record<string, 'js'> = {
+  '.ts': 'js', '.tsx': 'js', '.mts': 'js', '.cts': 'js',
+  '.js': 'js', '.jsx': 'js', '.mjs': 'js', '.cjs': 'js',
+}
+
+export type SymbolLanguage = 'js'
+
+/** The language of a file, when its names can be followed; null for any other. */
+export function symbolLanguage(path: string): SymbolLanguage | null {
+  const name = path.toLowerCase()
+  const dot = name.lastIndexOf('.')
+  return dot < 0 ? null : (LANGUAGES[name.slice(dot)] ?? null)
+}
+
+/** The ends of file names searched for a language (for git grep's pathspec). */
+export function symbolFileEnds(language: SymbolLanguage): string[] {
+  return Object.keys(LANGUAGES).filter((end) => LANGUAGES[end] === language)
+}
+
+/** Whether a word is a name that can be looked for: letters, digits, _ and $, not starting with a digit. */
+export function isSymbolWord(word: string): boolean {
+  return word.length <= 200 && /^[A-Za-z_$][\w$]*$/.test(word)
+}
+
+const escape = (word: string) => word.replace(/[$]/g, '\\$&')
+
+/** The shapes of a line that defines `word` in JavaScript or TypeScript. */
+function jsDefinitions(word: string): RegExp[] {
+  const w = escape(word)
+  const end = '(?![\\w$])'
+  const modifiers = '(?:(?:export|default|declare|public|private|protected|static|async|override|readonly|abstract|accessor|get|set)\\s+)*'
+  return [
+    // function f, class C, interface I, enum E, namespace N (also after export, default, declare, abstract).
+    new RegExp(`(?:^|[^\\w$.])(?:function\\s*\\*?|class|interface|enum|namespace|module)\\s+${w}${end}`),
+    // type T = …, type T<…
+    new RegExp(`(?:^|[^\\w$.])type\\s+${w}\\s*[=<]`),
+    // const x = …, let x: T, var x;
+    new RegExp(`(?:^|[^\\w$.])(?:const|let|var)\\s+${w}\\s*[=:;,]`),
+    // A method: name(…) { at the start of a line, after any modifiers.
+    new RegExp(`^\\s*${modifiers}\\*?\\s*${w}\\s*(?:<[^>]*>)?\\s*\\([^)]*\\)\\s*(?::\\s*[^={};]+)?\\{\\s*$`),
+    // A field or property holding a function: name = (…) =>, name: async x =>, name: function
+    new RegExp(`^\\s*${modifiers}${w}\\s*[:=]\\s*(?:async\\s+)?(?:function${end}|\\([^)]*\\)\\s*(?::[^=]+)?=>|[\\w$]+\\s*=>)`),
+  ]
+}
+
+/** Whether a line defines `word`. */
+export function definesSymbol(line: string, word: string, language: SymbolLanguage): boolean {
+  // A comment is not a definition.
+  const code = line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
+  return code !== '' && jsDefinitions(word).some((shape) => shape.test(code))
+}
+
+/** A line that holds the name. `path` is relative to the folder searched, with forward slashes. */
+export interface SymbolHit {
+  path: string
+  line: number
+  column: number
+  text: string
+}
+
+/**
+ * git grep's lines, as `-z -n --column` writes them: the file, the line, the column and the text,
+ * each ended by NUL but the text, which ends with the line.
+ */
+export function parseGrepLines(out: string): SymbolHit[] {
+  const hits: SymbolHit[] = []
+  for (const row of out.split('\n')) {
+    const parts = row.split('\0')
+    if (parts.length < 4) continue
+    const [path, line, column] = parts
+    const text = parts.slice(3).join('\0')
+    const n = Number(line), c = Number(column)
+    if (path && Number.isInteger(n) && n > 0 && Number.isInteger(c) && c > 0) hits.push({ path, line: n, column: c, text: text.replace(/\r$/, '') })
+  }
+  return hits
+}
+
+/** How many parts of two paths' folders are the same from the start. */
+function sharedFolders(a: string, b: string): number {
+  const x = a.split('/').slice(0, -1), y = b.split('/').slice(0, -1)
+  let n = 0
+  while (n < x.length && n < y.length && x[n] === y[n]) n++
+  return n
+}
+
+/**
+ * The definitions first by where they are: in the file asked from, then in folders closest to it,
+ * declarations (.d.ts) after code. The rest in the order of their files and lines.
+ */
+export function rankHits(hits: readonly SymbolHit[], from: string): SymbolHit[] {
+  const declaration = (h: SymbolHit) => /\.d\.[cm]?ts$/i.test(h.path)
+  return [...hits].sort((a, b) =>
+    Number(b.path === from) - Number(a.path === from) ||
+    Number(declaration(a)) - Number(declaration(b)) ||
+    sharedFolders(b.path, from) - sharedFolders(a.path, from) ||
+    a.path.localeCompare(b.path) || a.line - b.line)
+}

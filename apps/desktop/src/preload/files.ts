@@ -49,6 +49,7 @@ export const filesApi: FilesApi = {
   actOnFarDownload: (id, action) => ipcRenderer.invoke('files:download-action', id, action),
   trashFolderEntry: (folder, path) => ipcRenderer.invoke('files:trash-entry', folder, path),
   searchFolderText: (folder, sub, query) => ipcRenderer.invoke('files:find-text', folder, sub, query),
+  findSymbol: (path, word, kind) => ipcRenderer.invoke('files:find-symbol', path, word, kind),
   writeTextFile: (path, text, expected, bom, anew) => ipcRenderer.invoke('files:write', path, text, expected, bom, anew === true),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
   unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),

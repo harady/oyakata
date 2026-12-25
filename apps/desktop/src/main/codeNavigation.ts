@@ -1,0 +1,39 @@
+// A name's definitions and uses in a session's folder, for the editor's Go to Definition and Find
+// All References (see packages/core/src/codeNavigation.ts). Only when asked, with git grep in the
+// background (it reads a large repository in well under a second, and leaves out what git
+// ignores), bounded in time and in what it gives back.
+
+import { relative, sep } from 'node:path'
+import { definesSymbol, isSymbolWord, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage, type SymbolHit } from '@oyakata/core'
+import type { SymbolSearch } from '../shared/api'
+import { sessionFolderHolding } from './changes'
+import { git } from './gitRun'
+import { fileInSession } from './readFiles'
+
+const TIME_MS = 5000
+/** Lines read at most from one file (a long file of uses is cut, its definitions are near its top). */
+const PER_FILE = 200
+/** Hits given back at most. */
+const HITS_MAX = 500
+
+/** Where `word` is defined (`definitions`) and used (`references`, the definitions among them), from the file `path`. */
+export async function findSymbol(path: unknown, word: unknown, kind: unknown): Promise<SymbolSearch | null> {
+  if (typeof word !== 'string' || !isSymbolWord(word) || (kind !== 'definitions' && kind !== 'references')) return null
+  const language = typeof path === 'string' ? symbolLanguage(path) : null
+  const folder = typeof path === 'string' ? sessionFolderHolding(path) : null
+  if (!language || !folder || !(await fileInSession(path))) return null
+  const started = performance.now()
+  const from = relative(folder, path as string).split(sep).join('/')
+  const found = await git(folder, [
+    '-c', 'core.quotePath=false', 'grep', '--untracked', '-I', '-n', '--column', '-z', '--no-color',
+    '-w', '-F', `--max-count=${PER_FILE}`, '-e', word, '--', ...symbolFileEnds(language).map((end) => `*${end}`),
+  ], TIME_MS, undefined, { optional: true })
+  // 1: nothing found. Anything else that is not 0: not a repository, or it ran out of time.
+  if (!found.ok && found.code !== 1) return null
+  const hits = parseGrepLines(found.out)
+  const definitions = rankHits(hits.filter((h) => definesSymbol(h.text, word, language)), from)
+  const references = kind === 'references' ? rankHits(hits, from) : []
+  const limited = definitions.length > HITS_MAX || references.length > HITS_MAX || !!found.stopped
+  const out = (list: SymbolHit[]) => list.slice(0, HITS_MAX).map((h) => ({ ...h, text: h.text.slice(0, 300) }))
+  return { folder, definitions: out(definitions), references: out(references), limited, ms: Math.round(performance.now() - started) }
+}

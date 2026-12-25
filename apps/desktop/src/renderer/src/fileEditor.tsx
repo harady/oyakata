@@ -1,13 +1,14 @@
 import { createContext, lazy, Suspense, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { FileLinkPosition } from '@oyakata/core'
 import { createPortal } from 'react-dom'
-import { isHere, keysForPlatform, isProtectedFile, mayHoldSecrets, parsePlace, pressesShortcut } from '@oyakata/core'
+import { isHere, keysForPlatform, isProtectedFile, mayHoldSecrets, parsePlace, pressesShortcut, symbolLanguage } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { refreshChanges } from './changes'
 import { showConflicts, type ConflictsLeft, type EditorConflicts } from './editorConflicts'
 import { inlineBlame, setInlineBlame, showBlame } from './editorBlame'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
 import { addLineKeys } from './editorLineKeys'
+import { addCodeNavigation, goBack } from './codeNavigation'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
@@ -37,6 +38,11 @@ function loadMonaco(): Promise<MonacoApi> {
     await import('monaco-editor/editor/contrib/contextmenu/browser/contextmenu')
     // Ctrl+Left and Right, and the other keys that move and delete by word (Option on a Mac).
     await import('monaco-editor/editor/contrib/wordOperations/browser/wordOperations')
+    // F12, Ctrl+click and Shift+F12, with the peek of the places found (see codeNavigation.ts).
+    await import('monaco-editor/editor/contrib/gotoSymbol/browser/goToCommands')
+    await import('monaco-editor/editor/contrib/gotoSymbol/browser/link/goToDefinitionAtPosition')
+    await import('monaco-editor/editor/standalone/browser/referenceSearch/standaloneReferenceSearch')
+    addCodeNavigation(api)
     return api
   })()
   return monaco
@@ -595,6 +601,8 @@ export function FileEditor(props: {
       })
       cleanups.push(() => saveAction.dispose())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
+      // Back from a definition in another file, with the keys of other editors (Option+Left moves by word on a Mac).
+      editor.addCommand(window.oyakata.platform === 'darwin' ? api.KeyMod.WinCtrl | api.KeyCode.Minus : api.KeyMod.Alt | api.KeyCode.LeftArrow, () => { goBack() })
       cleanups.push(addLineKeys(api, editor))
       // Go to line and Reference selection answer to the keys chosen in the shortcut sheet, so the
       // editor reads the key presses itself instead of binding fixed keys.
@@ -644,7 +652,7 @@ export function FileEditor(props: {
     : problem === 'unreadable' ? t('This file cannot be read.') : t('Unsaved changes')
 
   return (
-    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined} onKeyDown={(e) => {
+    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined} data-follows-names={!far && symbolLanguage(path) ? '' : undefined} onKeyDown={(e) => {
       // A preview has no editor of its own to take Ctrl+S: a cell changed in a table is saved here.
       if (!preview || !doc || readOnly || e.altKey || e.shiftKey || e.ctrlKey === e.metaKey || e.key.toLowerCase() !== 's') return
       e.preventDefault()
