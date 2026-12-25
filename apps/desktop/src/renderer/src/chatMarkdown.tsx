@@ -3,7 +3,7 @@
 import { createContext, Fragment, isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
-import { githubMarkdown } from '../../shared/markdownFlavor'
+import { breakTags, githubMarkdown } from '../../shared/markdownFlavor'
 import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
 import { remarkWebAddresses } from './remarkWebAddresses'
@@ -450,7 +450,7 @@ const ISSUE_MARKDOWN: Components = {
 }
 
 export const IssueText = memo(function IssueText({ text }: { text: string }) {
-  return <div className="md"><Markdown remarkPlugins={[githubMarkdown, remarkMath, remarkWebAddresses, remarkLineBreaks]} components={ISSUE_MARKDOWN}>{text}</Markdown></div>
+  return <div className="md"><Markdown remarkPlugins={[githubMarkdown, breakTags, remarkMath, remarkWebAddresses, remarkLineBreaks]} components={ISSUE_MARKDOWN}>{text}</Markdown></div>
 })
 
 function MessageTable({ children }: { children: ReactNode }) {
@@ -473,8 +473,8 @@ function MessageTable({ children }: { children: ReactNode }) {
   )
 }
 
-const REMARK_PLUGINS = [githubMarkdown, remarkMath, remarkWebAddresses, remarkLineBreaks, remarkFilePaths]
-const REMARK_PLUGINS_WITH_PATHS = [githubMarkdown, remarkMath, remarkWebAddresses, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS = [githubMarkdown, breakTags, remarkMath, remarkWebAddresses, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS_WITH_PATHS = [githubMarkdown, breakTags, remarkMath, remarkWebAddresses, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
 
 /**
  * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the

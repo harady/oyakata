@@ -6,7 +6,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown from 'react-markdown'
 import { replyText } from './shared/chatFindText.ts'
-import { githubMarkdown } from './shared/markdownFlavor.ts'
+import { breakTags, githubMarkdown } from './shared/markdownFlavor.ts'
 
 const html = (text: string) => renderToStaticMarkup(createElement(Markdown, { remarkPlugins: [githubMarkdown] }, text))
 
@@ -28,4 +28,14 @@ test('every place that reads Markdown takes it from here', () => {
   const own = (readdirSync(src, { recursive: true }) as string[]).filter((file) =>
     /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file) && readFileSync(join(src, file), 'utf8').includes("from 'remark-gfm'"))
   assert.deepEqual(own.map((file) => file.replaceAll('\\', '/')), ['shared/markdownFlavor.ts'])
+})
+
+test('a <br> is a line break, in a table too, and other tags stay as they were written', () => {
+  const drawn = (text: string) => renderToStaticMarkup(createElement(Markdown, { remarkPlugins: [githubMarkdown, breakTags] }, text))
+  assert.match(drawn('| a | b |\n| --- | --- |\n| one<br>two<BR />three | x |'), /<td>one<br\/>\s*two<br\/>\s*three<\/td><td>x<\/td>/)
+  assert.match(drawn('before<br/>after'), /before<br\/>\s*after/)
+  assert.doesNotMatch(drawn('above\n\n<br>\n\nbelow'), /&lt;br/)
+  assert.match(drawn('`<br>` and <brand> and <b>x</b>'), /<code>&lt;br&gt;<\/code> and &lt;brand&gt; and &lt;b&gt;x&lt;\/b&gt;/)
+  // Find reads it as it is drawn.
+  assert.doesNotMatch(replyText('one<br>two'), /<br>/)
 })

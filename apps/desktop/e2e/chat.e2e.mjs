@@ -39,7 +39,7 @@ const history = [
   { type: 'user', uuid: 'h1', timestamp: firstSentAt.toISOString(), message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }, { type: 'text', text: 'Which files are in the docs folder?' }] } },
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_e2e', name: 'Glob', input: { pattern: 'docs/*.md' } }] } },
   { type: 'user', uuid: 'h3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_e2e', content: 'docs/requirements.md\ndocs/roadmap.md' }] } },
-  { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The "requirements", draft |\n| roadmap.md | What is next |\n\nSee **roadmap.md** for the plan.' }] } },
+  { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'Two files:\n\n| File | What |\n|---|---|\n| requirements.md | The "requirements", draft |\n| roadmap.md | What is next,<br>by month |\n\nSee **roadmap.md** for the plan.' }] } },
   // Several calls between two replies, one of them failed.
   { type: 'assistant', uuid: 'h4r', message: { content: [{ type: 'tool_use', id: 'toolu_r1', name: 'Read', input: { file_path: 'docs/roadmap.md' } }, { type: 'tool_use', id: 'toolu_r2', name: 'Grep', input: { pattern: 'TODO' } }, { type: 'tool_use', id: 'toolu_r3', name: 'Bash', input: { command: 'pnpm test', description: 'Run the tests' } }] } },
   { type: 'user', uuid: 'h4s', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_r1', content: [{ type: 'text', text: '# Roadmap' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG } }] }, { type: 'tool_result', tool_use_id: 'toolu_r2', content: 'no matches' }, { type: 'tool_result', tool_use_id: 'toolu_r3', content: 'exit 1', is_error: true }] } },
@@ -682,7 +682,8 @@ try {
   }, 250)
   await replyTable.getByRole('button', { name: 'Copy table as CSV' }).click()
   check('copying a table as CSV quotes commas and double quotes', await soon(async () =>
-    (await copiedText()) === 'File,What\r\nrequirements.md,"The ""requirements"", draft"\r\nroadmap.md,What is next'))
+    (await copiedText()) === 'File,What\r\nrequirements.md,"The ""requirements"", draft"\r\nroadmap.md,"What is next,\nby month"'))
+  check('a <br> in a cell is a line break', (await replyTable.locator('td br').count()) === 1 && !(await replyTable.innerText()).includes('<br>'), await replyTable.innerText())
   const sentQuestion = chat.locator('.chat-user', { hasText: 'Which files are in the docs folder?' })
   const sentAt = sentQuestion.locator('.chat-sent-at')
   check('a sent message hides when it was sent until the pointer is on it', (await sentAt.evaluate((el) => getComputedStyle(el).opacity)) === '0')
