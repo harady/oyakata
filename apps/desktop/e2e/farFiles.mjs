@@ -22,7 +22,7 @@ const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasT
 export const downloadTo = (app, path) => app.evaluate((_electron, to) => { process.env.OYAKATA_SAVE_COPY_TO = to }, path)
 
 /** The session's folder there, opened by the programs of this computer that get to it. */
-async function openFolderFromHere(page, check, until, app, place) {
+async function openFolderFromHere(page, check, until, app, place, chat) {
   const wsl = /^wsl:\/\/([^/]+)(.*)$/.exec(place)
   const inWindows = wsl && `\\\\wsl.localhost\\${wsl[1]}${wsl[2].replaceAll('/', '\\')}`
   const opened = () => app.evaluate(() => globalThis.oyakataTestOpened ?? null)
@@ -47,8 +47,9 @@ async function openFolderFromHere(page, check, until, app, place) {
   const address = `vscode://vscode-remote/${[machine[0], ...machine.slice(1).map(encodeURIComponent)].join('/')}?windowId=_blank`
   check('VS Code opens it by the machine it is on', await until(async () => (await opened())?.path === address, 30_000), `${JSON.stringify(await opened())} for ${address}`)
 
-  // The folder's own menu, at the foot of the pane.
   await forget()
+  // The folder's own menu, at the foot of the pane. A shell has none.
+  if (!chat) return
   await page.locator('.pane .pane-location .loc-folder').first().click()
   const foot = page.getByRole('menuitem', { name: /^(Reveal in|Open containing folder)/ })
   const copy = page.getByRole('menuitem', { name: 'Copy path', exact: true })
@@ -93,7 +94,7 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   check('the files there are listed', await until(async () => (await row('a.txt').isVisible()) && (await row('new.txt').isVisible()), 30_000), await text())
   check('with what git there says of them', await until(async () => (await row('a.txt').locator('.file-mark').innerText()) === 'M' && (await row('new.txt').locator('.file-mark').innerText()) === 'U', 30_000), await text())
   check('it says whose files they are', /These files are on .+\./.test(await text()), await text())
-  await openFolderFromHere(page, check, until, app, place)
+  await openFolderFromHere(page, check, until, app, place, chat)
 
   await row('a.txt').dblclick()
   check('a file opens in the editor', await until(async () => /two é/.test(await lines()), 30_000), await editor.innerText().catch(() => 'no editor'))
