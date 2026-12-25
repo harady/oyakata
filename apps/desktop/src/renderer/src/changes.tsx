@@ -625,7 +625,15 @@ function FolderChanges(props: { folder: string; name: string; busy: boolean; onF
   )
 }
 
-function LastTurnChanges({ sessionId, folder, busy }: { sessionId: string; folder: string; busy: boolean }) {
+function LastTurnChanges(props: { sessionId: string; folder: string; busy: boolean }) {
+  const { sessionId, folder, busy } = props
+  return <>
+    {isHere(folder) && <FilesBeforeNote owner={sessionId} folder={folder} busy={busy} turn onDone={() => refreshChanges(folder)} />}
+    <RecordedTurn {...props} />
+  </>
+}
+
+function RecordedTurn({ sessionId, folder, busy }: { sessionId: string; folder: string; busy: boolean }) {
   const [turn, setTurn] = useState<CodexTurnDiff | null>()
   useEffect(() => {
     let live = true
@@ -644,12 +652,44 @@ function LastTurnChanges({ sessionId, folder, busy }: { sessionId: string; folde
   }, [sessionId])
   const diff = turn?.status === 'ready' ? turn.diff : null
   const parsed = useMemo(() => diff ? turnDiffFiles(diff) : null, [diff])
+  const [undoing, setUndoing] = useState(false)
+  const [said, setSaid] = useState<{ turnId: string; words: string } | null>(null)
+  const undo = async (turnId: string, files: readonly BranchFile[]) => {
+    const names = (paths: readonly string[]) => someNames(paths, 10, '\n')
+    if (!confirm([t('Undo the changes of the last turn?'), names(files.map((file) => file.path)), t('Only the lines Codex edited go back. Other changes stay, and what shell commands changed is not undone.'),
+      t('What the files hold now is kept on this computer for {n} days, so you can undo this.', { n: FILES_KEPT_DAYS })].join('\n\n'))) return
+    setUndoing(true)
+    setSaid(null)
+    let words = ''
+    try {
+      let result = await window.oyakata.undoCodexTurn(sessionId, turnId)
+      if (typeof result === 'object' && 'unkept' in result) {
+        if (!confirm([t('What these files hold now could not be kept, so it cannot be brought back:'), names(result.unkept.map((path) => shortPath(path, folder))), t("Undo the turn's changes anyway?")].join('\n\n'))) return
+        result = await window.oyakata.undoCodexTurn(sessionId, turnId, true)
+      }
+      if (result === 'nothing') words = t("The turn's changes are already undone.")
+      else if (result === 'gone') words = t('The last turn is not the one shown any more. Nothing was undone.')
+      else if (result === 'failed') words = t("The turn's changes could not be undone.")
+      else if ('clashing' in result) words = `${t('Nothing was undone. These files were changed in the same places after the turn:')} ${someNames(result.clashing, 10, ', ')}`
+      else if ('cannot' in result) words = `${t('Nothing was undone. The record does not hold enough to undo these files:')} ${someNames(result.cannot, 10, ', ')}`
+    } catch {
+      words = t("The turn's changes could not be undone.")
+    } finally {
+      setUndoing(false)
+      if (words) setSaid({ turnId, words })
+      refreshChanges(folder)
+    }
+  }
   if (busy || turn?.status === 'working') return <p className="changes-note" role="status">{t('Wait for the current turn to finish.')}</p>
   if (turn === undefined) return <p className="changes-note" role="status">{t('Loading…')}</p>
   if (!turn || turn.status === 'unavailable') return <p className="changes-note">{t('No recorded diff for this turn.')}</p>
   if (turn.status === 'too-large') return <p className="changes-note">{t('The recorded turn diff is too large to show.')}</p>
   if (!diff) return <p className="changes-none">{t('No changes')}</p>
   return <>
+    {parsed && isHere(folder) && <div className="turn-undo">
+      <button type="button" className="mini" disabled={undoing} onClick={() => void undo(turn.turnId, parsed.files)}>{t("Undo this turn's changes…")}</button>
+    </div>}
+    {said?.turnId === turn.turnId && <p className="changes-note" role="alert">{said.words}</p>}
     {parsed && <ChangeGroupList key={turn.turnId} folder={folder} group="committed" title={t('Last turn')} files={parsed.files} patches={parsed.patches} operations={parsed.operations} />}
     {parsed?.more && <p className="changes-note">{t('Some changes in this turn cannot be shown.')}</p>}
   </>

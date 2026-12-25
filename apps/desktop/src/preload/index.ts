@@ -364,6 +364,7 @@ const api: OyakataApi = {
   enterPlan: (sessionId) => ipcRenderer.invoke('stream:enter-plan', sessionId),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
+  undoCodexTurn: (sessionId, turnId, unkeptToo) => ipcRenderer.invoke('codex:undo-turn', sessionId, turnId, unkeptToo),
   codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),
   onCodexTurnDiff: (listener) => {
     const receive = (_e: IpcRendererEvent, sessionId: string) => listener(sessionId)

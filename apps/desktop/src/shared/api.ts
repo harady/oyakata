@@ -6,7 +6,7 @@ import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, Agen
 import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { OtherChanges } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
-import type { FilesBefore, FilesBroughtBack } from './filesBefore'
+import type { FilesBefore, FilesBroughtBack, UndoTurnResult } from './filesBefore'
 import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
 import type { PhoneApi } from './api/phone'
@@ -910,6 +910,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   changeCodexGoal(sessionId: string, change: CodexGoalChange): Promise<string | undefined>
   onCodexGoal(listener: (sessionId: string, goal: AgentGoal | null) => void): () => void
   codexTurnDiff(sessionId: string): Promise<CodexTurnDiff | null>
+  /** Takes the last turn's changes out of the files again: all of them, or none. */
+  undoCodexTurn(sessionId: string, turnId: string, unkeptToo?: boolean): Promise<UndoTurnResult>
   onCodexTurnDiff(listener: (sessionId: string) => void): () => void
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>

@@ -19,3 +19,10 @@ export type FilesBroughtBack = { changed: string[] } | { left: string[] } | { go
 
 /** Nothing was done yet: these files could not be kept first, and the person is to be asked. */
 export type Unkept = { unkept: string[] }
+
+/**
+ * How undoing a turn's changes went. Unless `done`, nothing was changed: `clashing` files are not where
+ * or what the turn left them, `cannot` be taken back from what was recorded; 'nothing': they are undone
+ * already; 'gone': another turn began.
+ */
+export type UndoTurnResult = { done: number } | { clashing: string[] } | { cannot: string[] } | Unkept | 'nothing' | 'gone' | 'failed'

@@ -62,7 +62,7 @@ const samePath = (one: string, other: string): boolean =>
   one === other || (process.platform !== 'linux' && one.toLowerCase() === other.toLowerCase())
 
 /** What stands at a path: its data, 'none', or 'other' for all that is not a plain file reached through folders alone. */
-async function look(path: string): Promise<{ data: Buffer; mode: number } | 'none' | 'other'> {
+export async function lookAt(path: string): Promise<{ data: Buffer; mode: number } | 'none' | 'other'> {
   try {
     const found = await lstat(path)
     if (!found.isFile() || !samePath(await realpath(dirname(path)), dirname(path))) return 'other'
@@ -82,7 +82,7 @@ async function look(path: string): Promise<{ data: Buffer; mode: number } | 'non
 }
 
 async function markNow(path: string): Promise<string | null | 'other'> {
-  const now = await look(path)
+  const now = await lookAt(path)
   return now === 'none' ? null : now === 'other' ? 'other' : mark(now.data)
 }
 
@@ -105,7 +105,7 @@ export async function claudeTrackedFiles(record: string | null, cwd: string): Pr
 async function writeIndex(kept: Kept): Promise<void> {
   const file = join(folderOf(kept.id), 'index.json')
   const data = Buffer.from(JSON.stringify(kept))
-  if ((await look(file)) === 'none') await writeWhole(file, data, 0o600)
+  if ((await lookAt(file)) === 'none') await writeWhole(file, data, 0o600)
   else await replaceFile(file, data, null)
 }
 
@@ -122,7 +122,7 @@ export async function keepFilesBefore(owner: string, paths: readonly string[], a
     await mkdir(root, { recursive: true, mode: 0o700 })
     await mkdir(folderOf(id), { mode: 0o700 })
     for (const path of paths) {
-      const found = await look(path)
+      const found = await lookAt(path)
       if (found === 'none') {
         files.push({ path, before: null, size: 0 })
         continue
@@ -245,7 +245,7 @@ export async function bringFilesBack(id: string, over: boolean, trash: (path: st
 }
 
 async function bringBack(id: string, file: KeptFile, trash: (path: string) => Promise<void>): Promise<boolean> {
-  const now = await look(file.path)
+  const now = await lookAt(file.path)
   if (now === 'other') return false
   if (file.before === null || !file.copy) {
     if (now !== 'none') await trash(file.path)
