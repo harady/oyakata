@@ -110,6 +110,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With the chat focused and no draft, press 1 through 9 outside a text field to pick a question card option. If several answers are allowed, each key toggles a choice.
 - Codex asks separately before retrying a command outside its sandbox. If you save a command prefix as a rule, it applies across Codex chats and folders.
 - A Codex [chat](chat.md) shows warnings for its conversation and project once, leaving out notices about computer-wide settings.
+- When Claude Code leaves out a settings file because of a mistake in it, its chat names the file and says what is wrong. See [A mistake in Claude Code's settings](chat.md#a-mistake-in-claude-codes-settings).
 - When Codex leaves out a hook until you review it, its chat says so, and **Review hooks** shows what each one runs, with **Trust** beside it. See [Hooks in a Codex chat](chat.md#hooks-in-a-codex-chat).
 - In a Claude Code chat, **Save securely** on a private request saves a secret to a temporary file. The agent receives its path.
 

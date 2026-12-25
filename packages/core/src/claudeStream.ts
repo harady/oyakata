@@ -34,6 +34,9 @@ import { claudePermissionFromHook } from './agentInfo.ts'
 import { opensOwnScreen, type CommandItem } from './composerPicker.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
 
+/** A settings file that Claude Code leaves out as a whole, and what it says is wrong: in the setting `path`, or with none in the file. */
+export interface ClaudeSettingsProblem { file: string; path?: string; message: string }
+
 /** What one line of Claude Code's stream-json output says, as far as the app needs. */
 export type ClaudeStreamEvent =
   | ClaudeTaskEvent
@@ -152,6 +155,8 @@ export type ClaudeStreamEvent =
    * servers'), from its answer to the hello (see claudeInitializeLine and claudeSessionCommands).
    */
   | { kind: 'commands'; commands: CommandItem[] }
+  /** The settings files it leaves out; none once they are all right. */
+  | { kind: 'settings-problems'; problems: ClaudeSettingsProblem[] }
 
 const MAX_LINE = 4_000_000
 
@@ -361,9 +366,28 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
       ...(backgrounded !== undefined ? { backgrounded } : {}),
     }]
     if (isRecord(r.response) && Array.isArray(r.response.commands)) answered.push({ kind: 'commands', commands: claudeSessionCommands(r.response.commands) })
+    if (flagDirectories && isRecord(r.response)) answered.push({ kind: 'settings-problems', problems: settingsProblems(Array.isArray(r.response.errors) ? r.response.errors : []) })
     return [...answered, ...open]
   }
   return [{ kind: 'control-response', requestId, ok: false, error: str(r.error) ?? 'Failed' }, ...open]
+}
+
+/**
+ * The settings files Claude Code leaves out, as `get_settings` answers. One error is enough: checked
+ * with 2.1.358, nothing else in that file has effect either. The first one of each file is kept, as
+ * the same mistake can be told twice. What an organization manages is not the person's to mend, and
+ * other files, such as `.mcp.json`, are not left out as a whole.
+ */
+function settingsProblems(errors: unknown[]): ClaudeSettingsProblem[] {
+  const found = new Map<string, ClaudeSettingsProblem>()
+  for (const e of errors) {
+    const file = isRecord(e) ? str(e.file) : undefined
+    const message = isRecord(e) ? str(e.message) : undefined
+    if (!file || !message || found.has(file) || !/(^|[\\/])settings(\.local)?\.json$/.test(file)) continue
+    const path = isRecord(e) ? str(e.path) : undefined
+    found.set(file, { file, ...(path ? { path } : {}), message: message.slice(0, DESCRIPTION_LIMIT) })
+  }
+  return [...found.values()]
 }
 
 /** At most this many are kept, and so much of each one's description. */
