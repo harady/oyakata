@@ -1,5 +1,5 @@
 // End-to-end check of Go to Definition (F12) and Find All References (Shift+F12) in the file editor,
-// in a repository of many TypeScript files (and a Python one): F12 on a name opens the file that defines it, at its line,
+// in a repository of many TypeScript files (and Python and Go ones): F12 on a name opens the file that defines it, at its line,
 // a file not yet committed included, and Alt+Left goes back; Shift+F12 shows its uses in the editor's peek; a name
 // defined nowhere says so, and more uses than are shown say they are cut; lines added and not saved yet, and
 // letters of more than one byte before the name, still lead to the name; and the window goes on being drawn
@@ -46,6 +46,9 @@ writeFileSync(join(work, 'src', 'use.py'), 'from lib.tool import helper\n\nprint
 // A stub file, which the editor does not know as Python by itself; and a class whose attribute is used in it.
 writeFileSync(join(work, 'src', 'stub.pyi'), 'from lib.tool import helper\n\ndef wrap(x: int) -> int: ...\nvalue = helper\n')
 writeFileSync(join(work, 'src', 'box.py'), 'class Box:\n    def __init__(self, name):\n        self.name = name\n\n    def show(self):\n        return self.name\n')
+// Go: a method of a type in one package, called in another.
+writeFileSync(join(work, 'lib', 'store.go'), 'package lib\n\ntype Store struct {\n\tName string\n}\n\nfunc (s *Store) Open(path string) error {\n\treturn nil\n}\n')
+writeFileSync(join(work, 'src', 'use.go'), 'package main\n\nfunc run(s *lib.Store) {\n\ts.Open("x")\n}\n')
 // More uses of one name in a file than are read from one.
 writeFileSync(join(work, 'lib', 'many.ts'), Array.from({ length: 250 }, (_, k) => `export const m${k} = many()`).join('\n') + '\n')
 const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', ...args], { cwd: work, windowsHide: true, stdio: 'ignore' })
@@ -67,7 +70,8 @@ const state = (tabs) => writeFileSync(join(userData, 'state.json'), JSON.stringi
 const python = `file:${join(work, 'src', 'use.py')}`
 const stub = `file:${join(work, 'src', 'stub.pyi')}`
 const box = `file:${join(work, 'src', 'box.py')}`
-state([tab, python, stub, box])
+const goFile = `file:${join(work, 'src', 'use.go')}`
+state([tab, python, stub, box, goFile])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -326,6 +330,16 @@ try {
   const uses = await until(async () => /References \(4\)|\b4 references/.test(((await peek.innerText().catch(() => '')).replace(/\u00a0/g, ' '))))
   check('and its uses are each listed, both on that line among them', uses, (await peek.innerText().catch(() => '')).split('\n')[0])
   await page.keyboard.press('Escape')
+
+  // Go: F12 on a method called opens where it is defined, at its name.
+  await page.locator('.pane .tab', { hasText: 'use.go' }).click()
+  await until(async () => (await shown()).some((l) => l.includes('s.Open(')))
+  await at(4, 5)
+  await page.keyboard.press('F12')
+  const go = await until(async () => (await shows('store.go').count()) > 0 && (await shown()).some((l) => l.includes('func (s *Store) Open(')))
+  const goAt = go ? await cursorIn() : ''
+  check('in Go, F12 opens where a method is defined, at its name', go && goAt.includes('func (s *Store) ¦Open('), `${go ? 'store.go opened' : 'store.go not opened'}: ${goAt}`)
+  if (go) await page.keyboard.press('Control+W')
 
   // Against: the same tabs opened by hand, without a search, launched again.
   await app.close()
