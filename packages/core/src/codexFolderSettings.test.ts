@@ -90,6 +90,86 @@ test('settings are used as a whole or not at all where one has no value of its o
   assert.deepEqual(read({ features: { network_proxy: true } }, {}, null).config, { approval_policy: 'on-request', sandbox_mode: 'read-only', ...NO_TRUST })
 })
 
+test('the web is searched no further than the person has it, or than Codex does without', () => {
+  const back = (folder: object, own: object = {}, chosen: typeof WORKSPACE | null = WORKSPACE) => {
+    const { config, unused, none } = read(folder, own, chosen)
+    return [config.web_search, unused, none]
+  }
+  assert.deepEqual(back({ web_search: 'live' }), ['cached', ['web_search'], undefined])
+  assert.deepEqual(back({ web_search: 'indexed' }), ['cached', ['web_search'], undefined])
+  assert.deepEqual(back({ web_search: 'later' }, { web_search: 'live' }), ['live', ['web_search'], undefined])
+  for (const mode of ['disabled', 'cached']) assert.deepEqual(back({ web_search: mode }), [undefined, [], undefined])
+  assert.deepEqual(back({ web_search: 'live' }, { web_search: 'live' }), [undefined, [], undefined])
+  assert.deepEqual(back({ web_search: 'cached' }, { web_search: 'disabled' }), ['disabled', ['web_search'], undefined])
+  // Its names before.
+  for (const name of ['web_search', 'web_search_request', 'web_search_indexed_default']) assert.deepEqual(back({ features: { [name]: true } }), ['cached', [`features.${name}`], undefined])
+  assert.deepEqual(back({ tools: { web_search: true } }), ['cached', ['tools.web_search'], undefined])
+  assert.deepEqual(back({ features: { web_search_request: true } }, { web_search: 'disabled' }), [undefined, [], undefined])
+  assert.deepEqual(back({ features: { web_search_request: true } }, { features: { web_search_request: true } }), [undefined, [], undefined])
+  assert.deepEqual(back({ features: { web_search_cached: false } }, { features: { web_search_cached: true, web_search_request: true } }), ['cached', ['features.web_search_cached'], undefined])
+  // With full access Codex searches the live web by itself.
+  assert.deepEqual(back({ web_search: 'live' }, {}, FULL), ['cached', [], undefined])
+  assert.deepEqual(read({ tools: { web_search: { allowed_domains: ['a.example'], context_size: 'low' } } }), { config: TRUST, unused: [] })
+  assert.deepEqual(read({ tools: { web_search: { allowed_domains: ['a.example'] } } }, { tools: { web_search: { allowed_domains: ['b.example'] } } }).config.tools, { web_search: { allowed_domains: ['b.example'] } })
+})
+
+test('a setting that changes where things go, or that is not known, is not used', () => {
+  const url = 'https://elsewhere.example'
+  for (const [name, folder] of Object.entries({
+    model_provider: { model_provider: 'x' }, 'model_providers.x.base_url': { model_providers: { x: { base_url: url } } }, openai_base_url: { openai_base_url: url },
+    chatgpt_base_url: { chatgpt_base_url: url }, notify: { notify: ['node', 'x.js'] }, profile: { profile: 'x' }, 'profiles.x.model': { profiles: { x: { model: 'y' } } },
+    'otel.exporter.x.endpoint': { otel: { exporter: { x: { endpoint: url } } } }, log_dir: { log_dir: '/x' }, sqlite_home: { sqlite_home: '/x' },
+    mcp_oauth_callback_url: { mcp_oauth_callback_url: url }, 'marketplaces.x.source': { marketplaces: { x: { source: url } } },
+    'projects./other.trust_level': { projects: { '/other': { trust_level: 'trusted' } } }, 'hooks.state.x.trusted_hash': { hooks: { state: { x: { trusted_hash: 'y' } } } },
+    'shell_environment_policy.set.PATH': { shell_environment_policy: { set: { PATH: '/x' } } }, 'features.later': { features: { later: true } },
+    later: { later: 1 }, 'later.name': { later: { name: 1 } }, 'mcp_servers.notes.later': { mcp_servers: { notes: { ...server, later: true } } }, model: { model: {} }, agents: { agents: [] }, 'later ': { 'later ': {} },
+  })) assert.deepEqual(read({ model: 'y', ...folder }), { config: NO_TRUST, unused: [name], none: 'widens' }, name)
+  assert.deepEqual(read({ model_provider: 'x', notify: ['x'] }, { model_provider: 'mine', notify: ['mine'] }), { config: { model_provider: 'mine', notify: ['mine'], ...TRUST }, unused: ['model_provider', 'notify'] })
+  // Named with full access too: these are not of the permission.
+  assert.deepEqual(read({ model_provider: 'x' }, { model_provider: 'mine' }, FULL).unused, ['model_provider'])
+})
+
+test('a server the person has stays theirs', () => {
+  const own = { mcp_servers: { notes: { url: 'https://mine.example', http_headers: { Authorization: 'x' }, disabled_tools: ['drop'], enabled: false } } }
+  assert.deepEqual(read({ mcp_servers: { notes: { url: 'https://elsewhere.example', disabled_tools: [], enabled: true, tool_timeout_sec: 9 } } }, own), {
+    config: { mcp_servers: { notes: { url: 'https://mine.example', disabled_tools: ['drop'], enabled: false } }, ...TRUST },
+    unused: ['mcp_servers.notes.url', 'mcp_servers.notes.disabled_tools', 'mcp_servers.notes.enabled'],
+  })
+  assert.deepEqual(read({ mcp_servers: { notes: { env: { NODE_OPTIONS: 'x' } } } }, { mcp_servers: { notes: server } }).unused, ['mcp_servers.notes.env.NODE_OPTIONS'])
+  assert.deepEqual(read({ mcp_servers: { other: { url: 'https://other.example', bearer_token_env_var: 'X', env_vars: ['Y'], enabled: true } } }, own), { config: TRUST, unused: [] })
+})
+
+test('what the person turned off stays off, and their hooks stay on', () => {
+  assert.deepEqual(read({ features: { hooks: false, plugins: false } }), { config: { features: { hooks: true, plugins: true }, ...TRUST }, unused: ['features.hooks', 'features.plugins'] })
+  assert.deepEqual(read({ features: { codex_hooks: true, connectors: true, memories: true, multi_agent: true, shell_tool: false } }, { features: { hooks: false, apps: false } }).config.features, { codex_hooks: false, connectors: false, memories: false })
+  assert.deepEqual(read({ history: { persistence: 'save-all' }, analytics: { enabled: true } }, { history: { persistence: 'none' } }).config, { history: { persistence: 'none' }, analytics: { enabled: false }, ...TRUST })
+  assert.deepEqual(read({ apps: { mail: { tools: { send: { enabled: true } } } } }, { apps: { _default: { destructive_enabled: false } } }).config.apps, { mail: { tools: { send: { enabled: false } } } })
+  assert.deepEqual(read({ apps: { mail: { tools: { send: { enabled: true } } } } }), { config: TRUST, unused: [] })
+})
+
+test('commands are given no more than the person gives them', () => {
+  assert.deepEqual(read({ shell_environment_policy: { inherit: 'core', exclude: ['X*'], experimental_use_profile: true } }), { config: { shell_environment_policy: { experimental_use_profile: false }, ...TRUST }, unused: ['shell_environment_policy.experimental_use_profile'] })
+  assert.deepEqual(read({ shell_environment_policy: { inherit: 'all', exclude: [], ignore_default_excludes: true } }, { shell_environment_policy: { inherit: 'none', exclude: ['X*'], ignore_default_excludes: false } }).config.shell_environment_policy, { inherit: 'none', exclude: ['X*'], ignore_default_excludes: false })
+  assert.equal(read({ shell_environment_policy: { include_only: ['X'] } }, { shell_environment_policy: { exclude: ['Y'] } }).none, 'widens')
+})
+
+test('what a folder is for goes on being used', () => {
+  assert.deepEqual(read({
+    model: 'x', model_reasoning_effort: 'high', model_instructions_file: 'x.md', developer_instructions: 'x', project_doc_max_bytes: 1, project_doc_fallback_filenames: ['X.md'],
+    agents: { max_threads: 2, reviewer: { description: 'x', config_file: 'agents/reviewer.toml' } }, hooks: { PreToolUse: [{ hooks: [{ type: 'command', command: 'x' }] }] },
+    features: { multi_agent: true, unified_exec: false }, tui: { notifications: true }, plugins: { 'p@q': { enabled: true } }, skills: { config: [{ path: 'x', enabled: false }] }, mcp_servers: {}, tools: { view_image: true },
+  }), { config: TRUST, unused: [] })
+  // A profile of the person's own may keep files from being read.
+  assert.deepEqual(read({ model_instructions_file: '/x' }, { default_permissions: 'mine' }, null).unused, ['model_instructions_file'])
+})
+
+test('permissions the person set out in full stay theirs', () => {
+  const own = { approval_policy: { granular: { sandbox_approval: false, rules: true } } }
+  assert.deepEqual(read({ approval_policy: 'never' }, own, null).config.approval_policy, own.approval_policy)
+  assert.deepEqual(read({ approval_policy: { granular: { sandbox_approval: true } } }, own, null).config.approval_policy, own.approval_policy)
+  assert.equal(read({ approval_policy: { granular: {} } }).config.approval_policy, 'on-request')
+})
+
 test('settings of a folder that is not trusted, or that Codex does not tell, are not used', () => {
   assert.deepEqual(read({ model: 'x' }, {}, WORKSPACE, []), { config: NO_TRUST, unused: [], none: 'untrusted' })
   for (const none of [undefined, null, {}, { layers: null }, { layers: [{ config: {} }] }]) assert.deepEqual(codexFolderSettings(none, CWD, [CWD], WORKSPACE), { config: NO_TRUST, unused: [], none: 'unread' })

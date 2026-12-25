@@ -3,6 +3,7 @@
 // the chat, or the person's own settings where none is, stays what it is. Codex says what each of its
 // layers of settings holds (`config/read`), and takes values for one conversation that go before them all.
 
+import { codexSettingKind, isCodexSettingTable, type CodexSettingKind } from './codexSettingKinds.ts'
 import { isRecord } from './records.ts'
 
 type Table = Record<string, unknown>
@@ -13,9 +14,9 @@ export interface CodexFolderSettings {
   /** The folder's settings that are not used, as Codex writes their names. */
   unused: string[]
   /**
-   * None of the folder's settings is used: one of them could not be put back by itself, the folder is
-   * not trusted, Codex did not say what they are, or they come with rules for commands and the chat
-   * only reads (`rules-custom`: it has a profile of the person's own, which may do no more).
+   * None of the folder's settings is used: one that is not to be has no value to go back to (`widens`),
+   * the folder is not trusted, Codex did not say what they are, or they come with rules for commands and
+   * the chat only reads (`rules-custom`: it has a profile of the person's own, which may do no more).
    */
   none?: 'widens' | 'untrusted' | 'unread' | 'rules' | 'rules-custom'
   /** The folder's rules for commands count in this conversation: because of what it is opened with (`chat`), or in each one, as Codex itself trusts the folder. */
@@ -31,12 +32,18 @@ export interface CodexChosenPermission {
 const SANDBOX = 'sandbox_workspace_write'
 const APPROVALS: readonly unknown[] = ['untrusted', 'on-request', 'on-failure', 'never']
 const SANDBOXES: readonly unknown[] = ['read-only', 'workspace-write', 'danger-full-access']
-const TOOL_APPROVALS: readonly unknown[] = ['prompt', 'writes', 'auto', 'approve']
-/** How loose a value is among them; one not known is taken for the loosest. */
-const looseness = (order: readonly unknown[], value: unknown): number => (order.includes(value) ? order.indexOf(value) : order.length)
-const looser = (order: readonly unknown[], value: unknown, than: unknown): boolean => looseness(order, value) > looseness(order, than)
-/** Switches of Codex that decide what is asked or what a sandbox keeps in. */
-const SWITCH = /approv|permission|sandbox|guardian|network|elicitation|landlock|mxc/i
+const SEARCHES: readonly unknown[] = ['disabled', 'cached', 'indexed', 'live']
+const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b)
+/** Whether a value is looser than another, of values from the tightest to the loosest; one that is not among them is, unless it is the same. */
+const looser = (order: readonly unknown[], value: unknown, than: unknown): boolean =>
+  !same(value, than) && (!order.includes(value) || !order.includes(than) || order.indexOf(value) > order.indexOf(than))
+/** Switches of Codex by their names before. */
+const FORMERLY: Record<string, string> = { apps: 'connectors', multi_agent: 'collab', memories: 'memory_tool', hooks: 'codex_hooks' }
+const OTHER_NAME = new Map(Object.entries(FORMERLY).flatMap(([name, before]) => [[name, before], [before, name]] as const))
+/** The switches that were the web search's, before `web_search`. */
+const SEARCH_SWITCHES = ['web_search', 'web_search_request', 'web_search_cached', 'web_search_indexed_default']
+/** Files whose text goes to the model. */
+const TEXT_FILES = ['model_instructions_file', 'experimental_compact_prompt_file']
 
 const at = (table: Table, path: readonly string[]): unknown => path.reduce<unknown>((o, key) => (isRecord(o) && Object.hasOwn(o, key) ? o[key] : undefined), table)
 
@@ -66,14 +73,13 @@ function merged(layers: readonly Table[]): Table {
   return out
 }
 
-/** Where Codex reads a list as the table it stands for, part by part. */
-function isTable(path: readonly string[]): boolean {
-  const [top, , part] = path
-  if (top === SANDBOX || top === 'windows' || top === 'auto_review') return path.length === 1
-  if (top === 'mcp_servers') return path.length === 2 || (path.length === 4 && part === 'tools')
-  if (top === 'apps') return path.length === 2 || (path.length > 3 && path.length % 2 === 0)
-  if (top === 'plugins') return path.length === 2 || (path.length > 3 && isTable(path.slice(2)))
-  return false
+/** How far Codex searches the web with such settings; undefined where they do not say. */
+function webSearch(settings: Table): unknown {
+  if (settings.web_search !== undefined) return settings.web_search
+  const has = (name: string) => (at(settings, ['features', name]) ?? false) !== false
+  if (has('web_search_cached')) return 'cached'
+  if (has('web_search_request') || has('web_search') || at(settings, ['tools', 'web_search']) === true) return 'live'
+  return has('web_search_indexed_default') ? 'indexed' : undefined
 }
 
 /** The person's own value of a setting for a server's or an app's tools: of the same name, or of what it falls back to. */
@@ -168,10 +174,16 @@ export function codexFolderSettings(answer: unknown, cwd: string, trusted: reado
   /** Those with no value to put in their place. */
   const stuck: string[] = []
   const name = (path: readonly string[]) => path.join('.')
-  const back = (path: readonly string[], value: unknown) => {
+  /** Those that widen nothing with full access, which asks nothing and keeps nothing in. */
+  const ofPermission = new Set<string>()
+  const back = (path: readonly string[], value: unknown, permission = false) => {
     put(config, path, value)
     unused.push(name(path))
+    if (permission) ofPermission.add(name(path))
   }
+  /** Not the folder's: the person's own, where that is a value that takes its place. */
+  const mineOrNone = (path: readonly string[], value: unknown, mine: unknown) =>
+    same(mine, value) ? undefined : mine === undefined || isRecord(mine) || isRecord(value) ? void stuck.push(name(path)) : back(path, mine)
 
   // With none chosen: the person's own, or what Codex starts with in such a folder. To say whether one is trusted would change that.
   const profile = !chosen && own.default_permissions !== undefined
@@ -189,65 +201,84 @@ export function codexFolderSettings(answer: unknown, cwd: string, trusted: reado
     if (folder.sandbox_mode === undefined && asBefore.sandbox_mode) config.sandbox_mode = sandbox
   }
 
-  const look = (value: unknown, path: string[]): void => {
-    const [top] = path as [string]
-    const last = path.at(-1)!
-    if (Array.isArray(value) && isTable(path)) return void stuck.push(name(path))
-    if (top === 'features') {
-      if (path.length < 2) return isRecord(value) ? each(value, path) : void stuck.push(name(path))
-      if (!SWITCH.test(path[1]!)) return
-      const mine = at(own, path)
-      if (JSON.stringify(mine) === JSON.stringify(value)) return
-      return mine === undefined || isRecord(mine) || isRecord(value) ? void stuck.push(name(path)) : back(path, mine)
+  // Cached is what Codex starts with, or tighter.
+  const mySearch = webSearch(own) ?? 'cached'
+  const searches = folder.web_search ?? own.web_search ?? webSearch(merged([folder, own])) ?? 'cached'
+  if (looser(SEARCHES, searches, mySearch)) {
+    put(config, ['web_search'], mySearch)
+    const said = folder.web_search !== undefined ? ['web_search'] : [...SEARCH_SWITCHES.map((s) => `features.${s}`), 'tools.web_search'].filter((s) => !isRecord(at(folder, s.split('.')) ?? {}))
+    for (const s of said) {
+      unused.push(s)
+      ofPermission.add(s)
     }
+  }
+
+  /** Whether the person's own settings have something of a kind in such a table. */
+  const has = (kind: CodexSettingKind, path: readonly string[], table = at(own, path)): boolean =>
+    isRecord(table) && Object.entries(table).some(([key, value]) => same(codexSettingKind([...path, key]), kind) || has(kind, [...path, key], value))
+  const look = (value: unknown, path: string[]): void => {
+    const [top, second] = path as [string, string | undefined]
+    const last = path.at(-1)!
+    if (top === 'web_search' || (top === 'features' && path.length === 2 && SEARCH_SWITCHES.includes(second!)) || (top === 'tools' && second === 'web_search' && typeof value === 'boolean')) return
     // Which profile is used is settled by the sandbox given; what one holds counts only where the person's own settings name one.
     if (top === 'permissions') return profile ? void stuck.push(top) : undefined
-    if (isRecord(value)) return each(value, path)
     if (path.length === 1) {
-      if (top === 'approval_policy') return looser(APPROVALS, value, approval) ? back(path, approval) : undefined
+      if (top === 'approval_policy') return looser(APPROVALS, value, approval) ? back(path, approval, true) : undefined
       if (top === 'approvals_reviewer') {
         const mine = chosen ? 'user' : own.approvals_reviewer ?? 'user'
-        return value !== 'user' && value !== mine ? back(path, mine) : undefined
+        return value !== 'user' && value !== mine ? back(path, mine, true) : undefined
       }
-      if (top === 'sandbox_mode') return profile ? void stuck.push(top) : looser(SANDBOXES, value, sandbox) ? back(path, sandbox) : undefined
+      if (top === 'sandbox_mode') return profile ? void stuck.push(top) : looser(SANDBOXES, value, sandbox) ? back(path, sandbox, true) : undefined
       if (top === 'default_permissions') {
-        if (profile) return value === own.default_permissions ? undefined : back(path, own.default_permissions)
+        if (profile) return value === own.default_permissions ? undefined : back(path, own.default_permissions, true)
         // A sandbox given goes before a profile.
-        if (value !== ':read-only') unused.push(top)
+        if (value !== ':read-only') {
+          unused.push(top)
+          ofPermission.add(top)
+        }
         if (config.sandbox_mode === undefined) config.sandbox_mode = folder.sandbox_mode !== undefined && !looser(SANDBOXES, folder.sandbox_mode, sandbox) ? folder.sandbox_mode : sandbox
+        return
       }
-      return
+      // A profile of the person's own may keep files from being read.
+      if (profile && TEXT_FILES.includes(top)) return mineOrNone(path, value, own[top])
     }
-    if (top === SANDBOX) {
+    if (isRecord(value) && (Object.keys(value).length || isCodexSettingTable(path))) return each(value, path)
+    if (top === SANDBOX && last === 'writable_roots' && path.length === 2) {
       const mine = at(own, path)
-      if (last === 'writable_roots') {
-        const roots = Array.isArray(mine) ? mine : []
-        return Array.isArray(value) && value.every((root) => roots.includes(root)) ? undefined : back(path, roots)
-      }
-      if (last === 'network_access') return value !== false && mine !== true ? back(path, false) : undefined
-      return value !== true && mine === true ? back(path, true) : undefined
+      const roots = Array.isArray(mine) ? mine : []
+      return Array.isArray(value) && value.every((root) => roots.includes(root)) ? undefined : back(path, roots, true)
     }
-    if (top === 'windows' || top === 'auto_review') {
-      const mine = at(own, path)
-      if (mine !== undefined) return mine !== value ? back(path, mine) : undefined
+    if (path.length === 2 && ((top === 'windows' && second === 'sandbox') || (top === 'auto_review' && (chosen || (own.approvals_reviewer ?? 'user') === 'user')))) {
       // What tells Codex how to review by itself counts where the person has it do so.
-      return top === 'auto_review' && !chosen && (own.approvals_reviewer ?? 'user') !== 'user' ? void stuck.push(name(path)) : undefined
+      const mine = at(own, path)
+      return mine !== undefined && !same(mine, value) ? back(path, mine, true) : undefined
     }
-    if (top !== 'mcp_servers' && top !== 'apps' && top !== 'plugins') return
-    if (last === 'default_tools_approval_mode' || last === 'approval_mode') {
-      const mine = ownOf(own, path, 'default_tools_approval_mode') ?? 'auto'
-      return looser(TOOL_APPROVALS, value, mine) ? back(path, mine) : undefined
+    const tool = path.at(-3) === 'tools' && path.length > 3
+    if ((top === 'apps' || (top === 'plugins' && path[2] === 'apps')) && (last === 'approvals_reviewer' || (tool && last === 'enabled'))) {
+      if (last === 'approvals_reviewer') {
+        const mine = ownOf(own, path, last) ?? own.approvals_reviewer ?? 'user'
+        return value !== 'user' && value !== mine ? back(path, mine, true) : undefined
+      }
+      // A tool turned on by itself is on whatever its app says of such tools.
+      const mine = at(own, path) ?? !['default_tools_enabled', 'destructive_enabled', 'open_world_enabled'].some((name) => ownOf(own, path, name) === false)
+      return value !== false && value !== mine ? back(path, mine) : undefined
     }
-    if (last === 'approvals_reviewer') {
-      const mine = ownOf(own, path, last) ?? own.approvals_reviewer ?? 'user'
-      return value !== 'user' && value !== mine ? back(path, mine) : undefined
-    }
-    if (last === 'destructive_enabled' || last === 'open_world_enabled') return value !== false && ownOf(own, path, last) === false ? back(path, false) : undefined
+
+    const kind = isRecord(value) ? undefined : codexSettingKind(path)
+    if (kind === 'used') return
+    const other = top === 'features' && path.length === 2 ? OTHER_NAME.get(second!) : undefined
+    const mine = at(own, path) ?? (other ? at(own, [top, other]) : undefined)
+    if (!kind) return mineOrNone(path, value, mine)
+    if (kind === 'own') return mine === undefined ? undefined : mineOrNone(path, value, mine)
+    if ('table' in kind) return has(kind, path.slice(0, kind.table)) ? mineOrNone(path, value, mine) : undefined
+    if ('stays' in kind) return mineOrNone(path, value, mine ?? kind.stays)
+    const least = (last === 'approval_mode' ? ownOf(own, path, 'default_tools_approval_mode') : mine ?? ownOf(own, path, last)) ?? kind.start
+    return looser(kind.order, value, least) ? back(path, least, kind.permission) : undefined
   }
   const each = (table: Table, path: string[]) => Object.entries(table).forEach(([key, value]) => look(value, [...path, key]))
   each(folder, [])
 
   if (stuck.length) return { config: { ...asBefore, ...trust('untrusted', [cwd, ...trusted]) }, unused: stuck, none: 'widens' }
-  // Full access asks nothing and keeps nothing in: none of them would widen it. They are still put back, for a permission chosen later.
-  return { config: { ...config, ...(trusted.length ? trust('trusted', [cwd, ...trusted]) : {}) }, unused: sandbox === 'danger-full-access' ? [] : unused, ...(rules ? { rules: layers.used ? 'always' : 'chat' } : {}) }
+  // Those of the permission would not widen full access. They are still put back, for a permission chosen later.
+  return { config: { ...config, ...(trusted.length ? trust('trusted', [cwd, ...trusted]) : {}) }, unused: sandbox === 'danger-full-access' ? unused.filter((name) => !ofPermission.has(name)) : unused, ...(rules ? { rules: layers.used ? 'always' : 'chat' } : {}) }
 }

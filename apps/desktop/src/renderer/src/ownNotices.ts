@@ -91,8 +91,8 @@ export function noteFolderSettings(sessionId: string, { unused, none }: Extract<
     const named = unused.slice(0, SETTINGS_NAMED).map((name) => seenText(name.length > SETTING_NAME ? `${name.slice(0, SETTING_NAME)}…` : name)).join(', ')
     const settings = unused.length > SETTINGS_NAMED ? t('{settings} and {n} more', { settings: named, n: unused.length - SETTINGS_NAMED }) : named
     return none
-      ? t('This chat does not use the Codex settings in this folder, as some would widen its permissions: {settings}', { settings })
-      : t('This chat does not use the Codex settings in this folder that would widen its permissions: {settings}', { settings })
+      ? t('This chat does not use the Codex settings in this folder, as some could widen what it may do: {settings}', { settings })
+      : t('This chat does not use the Codex settings in this folder that could widen what it may do: {settings}', { settings })
   })
 }
 

@@ -79,7 +79,7 @@ A Codex chat takes a model, effort, speed or permission mode chosen while it wor
 
 ## A folder's settings in a Codex chat
 
-A folder can have settings for Codex in `.codex/config.toml`, such as MCP servers. A chat uses them once you have said that you trust the folder, or the repository of a worktree. The permission shown on the chip stays the one chosen for the chat, or the one of your own Codex settings where none is chosen: a setting of the folder that would widen it is not used, and a line in the chat names it.
+A folder can have settings for Codex in `.codex/config.toml`, such as MCP servers. A chat uses them once you have said that you trust the folder, or the repository of a worktree. The permission shown on the chip stays the one chosen for the chat, or the one of your own Codex settings where none is chosen: a setting of the folder that would widen it, such as a live web search, is not used, and a line in the chat names it. Neither is one that would send the conversation elsewhere, change a server of your own, or that Oyakata does not know; where such a setting has no value of yours to go back to, the chat uses none of the folder's settings.
 
 Commands the folder's rules (`.codex/rules`) allow run without asking and outside the sandbox, as the question about trust says. A chat you start in **Read only** in a folder with such rules uses none of the folder's settings, and says so. Where the commands of the chat's workspace can reach the network, the chip says **network on**.
 

@@ -48,7 +48,7 @@ const folder = basename(process.cwd())
 const network = folder === 'docs-site'
 const server = { command: 'node', args: ['notes.mjs'] }
 const layers = [
-  ...(folder === 'plain' ? [] : [{ name: { type: 'project', dotCodexFolder: '.codex' }, disabledReason: 'not trusted', config: { mcp_servers: { notes: server }, ...(folder !== 'shop-api' ? {} : { approval_policy: 'never', sandbox_workspace_write: { network_access: true } }) } }]),
+  ...(folder === 'plain' ? [] : [{ name: { type: 'project', dotCodexFolder: '.codex' }, disabledReason: 'not trusted', config: { mcp_servers: { notes: server }, ...(folder !== 'shop-api' ? {} : { approval_policy: 'never', web_search: 'live', sandbox_workspace_write: { network_access: true } }) } }]),
   { name: { type: 'user', file: 'config.toml' }, config: { windows: { sandbox: 'unelevated' }, ...(network ? { sandbox_workspace_write: { network_access: true } } : {}) } },
 ]
 const ids = { 'shop-api': 1, 'docs-site': 2, plain: 3, scripts: 4 }
@@ -112,9 +112,9 @@ try {
   await card.getByRole('button', { name: 'Trust this folder' }).click()
   check('trusted, the conversation is opened with the folder’s settings', await until(() => trustOf('shop-api') === 'shop-api: trusted'), JSON.stringify(opened('shop-api')))
   const { approvalPolicy, sandbox, config } = opened('shop-api') ?? {}
-  check('in the permission chosen for the chat', approvalPolicy === 'on-request' && sandbox === 'workspace-write' && config?.approval_policy === 'on-request' && config?.sandbox_workspace_write?.network_access === false, JSON.stringify(opened('shop-api')))
+  check('in the permission chosen for the chat', approvalPolicy === 'on-request' && sandbox === 'workspace-write' && config?.approval_policy === 'on-request' && config?.sandbox_workspace_write?.network_access === false && config?.web_search === 'cached', JSON.stringify(opened('shop-api')))
   const line = pane('shop-api').locator('.chat-notice', { hasText: LEFT_OUT })
-  check('one line names the settings it does not use', await until(async () => (await line.innerText()).endsWith(': approval_policy, sandbox_workspace_write.network_access')), await pane('shop-api').innerText())
+  check('one line names the settings it does not use', await until(async () => (await line.innerText()).endsWith(': web_search, approval_policy, sandbox_workspace_write.network_access')), await pane('shop-api').innerText())
   check('once', (await line.count()) === 1)
   check('the chip names the permission', await until(async () => (await chip('shop-api')) === 'Workspace'), await chip('shop-api'))
 
