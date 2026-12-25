@@ -156,6 +156,9 @@ textarea.pr-text-field { resize: vertical; }
 .pr-thread summary { cursor: pointer; }
 .pr-thread-lines { margin: 6px 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: 12px; line-height: 1.5; }
 .pr-thread-comment { margin: 8px 0; }
+.review-suggestion { margin: 8px 0; }
+.suggestion-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
+.suggestion-actions button { margin-left: auto; }
 .pr-thread-resolved { display: inline-block; margin-left: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); }
 .review-comment-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .review-comment-path { overflow-wrap: anywhere; min-width: 0; color: var(--muted); }

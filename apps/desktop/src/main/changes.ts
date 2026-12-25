@@ -70,7 +70,7 @@ const NEW_FILES_MAX = 500
 const NONE: BranchChanges = { uncommitted: [], committed: [], base: null }
 
 const toSlash = (p: string) => p.replace(/\\/g, '/')
-const sameFolder = (a: string, b: string) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b))
+export const sameFolder = (a: string, b: string) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b))
 
 /** The folders of the app's own sessions, the only ones looked at (set from the app's state). */
 let sessionFolders: string[] = []
@@ -124,7 +124,7 @@ export function folderOk(folder: unknown): folder is string {
     sessionFolders.some((f) => sameFolder(f, folder) || insideFolders.get(f)?.some((inside) => sameFolder(inside, folder)))
 }
 
-function indexPath(path: unknown): path is string {
+export function indexPath(path: unknown): path is string {
   return typeof path === 'string' && insidePath(path) && (process.platform !== 'win32' || !/[\\:]/.test(path)) &&
     path.split('/').every((part) => part && part !== '.' && part.toLowerCase() !== '.git')
 }

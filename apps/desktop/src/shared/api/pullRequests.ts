@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about pull requests and issues on GitHub.
 
-import type { GitHubBudgetRow, GithubReference, LinkedPullRequest, ListedPullRequest, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge, ReviewToSubmit } from '@oyakata/core'
+import type { BranchFile, SuggestionRange, GitHubBudgetRow, GithubReference, LinkedPullRequest, ListedPullRequest, MergeMethod, ProjectPullRequest, PullRequest, PullRequestActivity, PullRequestCheck, PullRequestCommit, PullRequestFile, PullRequestToMerge, ReviewToSubmit } from '@oyakata/core'
 import type { GITHUB_REACTIONS } from '../api'
 
 /** The open pull requests of every repository sessions work in. `unread`: what could not be read; `error`: why the person's own, and those they are asked to review, could not; `cut`: there are more than these, only the last changed of each were read. */
@@ -42,6 +42,9 @@ export interface GitHubIssue {
 }
 
 export interface PullRequestReviewComment {
+  suggestion?: SuggestionRange
+  suggestionKey?: string
+  suggestionProblem?: string
   id: number
   replyTo?: number
   path: string
@@ -101,6 +104,7 @@ export interface PullRequestsApi {
   /** The threads on lines that are resolved, each by its first comment; null when that cannot be read. */
   resolvedPullRequestThreads(root: string, number: number): Promise<number[] | null>
   listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; more: boolean; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
+  reviewSuggestion(root: string, number: number, key: string, part: number, apply: boolean): Promise<{ folder: string; applied: boolean; file?: BranchFile } | { error: string }>
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
   pullRequestReviewView(root: string, number: number, url: string): Promise<PullRequestReviewView>

@@ -283,7 +283,7 @@ export function knownPullRequest(root: string, number: number): PullRequest | un
 }
 
 /** What `gh pr view` says of a pull request, as JSON; or why it said nothing. */
-async function viewOf(root: string, n: number): Promise<{ json: string } | { error: string }> {
+export async function viewOf(root: string, n: number): Promise<{ json: string } | { error: string }> {
   // The checks drive a stand-in for gh: a file of pull requests by number.
   const stand = process.env.OYAKATA_E2E_PULL_REQUEST_VIEW
   if (stand) {

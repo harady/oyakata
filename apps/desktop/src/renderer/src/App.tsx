@@ -23,6 +23,7 @@ import {
   aboutFolder,
   isFolderIn,
   isHere,
+  sameFolder,
   placePlatform,
   viewableFolders,
   type WindowsShellPreset,
@@ -2331,6 +2332,15 @@ export function App() {
             statuses={shownOtherwise.length ? { ...statuses, ...Object.fromEntries(shownOtherwise.map((id) => [id, listedStatusOf(id)])) } : statuses}
             worktreeAttempts={worktreeAttempts}
             onShowDraft={(id) => showSessionRef.current(id)}
+            onSuggestionChange={(folder, file) => {
+              const target = state.sessions.find((s) => !s.archived && !s.draft && sameFolder(s.cwd, folder, window.oyakata.platform))
+              if (!target) return
+              showSessionRef.current(target.id)
+              if (!changesShown) toggleSideTab('changes')
+              if (file) setCliChanges((pending) => new Map(pending).set(target.id, {
+                kind: 'open-change', folder: target.cwd, file, scope: 'unstaged', json: false,
+              }))
+            }}
             elsewhere={elsewhere}
             onGoTo={goTo}
             onOpenComputerChat={(pageId, sessionId) => {
