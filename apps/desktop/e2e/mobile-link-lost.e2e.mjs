@@ -55,13 +55,18 @@ process.stdin.resume()
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' }
 /** The relay cannot be reached: not even the page is served. */
 let unreachable = false
+let desktopAway = false
+const refused = []
 const relay = await standInRelay((req, res) => {
   if (unreachable) return req.socket.destroy()
   const path = new URL(req.url, 'http://relay').pathname
   const file = join(appDir, 'out/renderer', path === '/' ? 'mobile.html' : path)
   if (!existsSync(file)) return res.writeHead(404).end()
   res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file))
-}, () => !unreachable)
+}, () => !unreachable, () => {
+  if (desktopAway) refused.push(Date.now())
+  return !desktopAway
+})
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -230,6 +235,29 @@ try {
   await phone.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
   const awake = await shows('Docs 3', 20_000)
   check('shown again, it connects anew at once', awake < 6_000, took(awake))
+
+  // Only the computer loses its route to the test relay. Wi-Fi comes up after
+  // the wake event, just after a failed attempt. The phone stays connected to its network.
+  await app.evaluate(({ powerMonitor }) => powerMonitor.emit('suspend'))
+  desktopAway = true
+  for (const pc of relay.computers) if (!pc.closed) pc.cut()
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+  await app.evaluate(({ powerMonitor }) => powerMonitor.emit('resume'))
+  const startGap = Date.now()
+  await phone.clock.fastForward(15000)
+  await phone.clock.fastForward(4000)
+  await until(async () => refused.length >= 5, 23000)
+  console.log('TRIP before online', JSON.stringify({ attempts: refused.map((x) => x - startGap), phone: await lost.allTextContents(), list: await rows.count() }))
+  await rename('After travelling')
+  desktopAway = false
+  const backAt = Date.now()
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  const linkMs = await until(async () => relay.computers.some((pc) => !pc.closed), 25000)
+  console.log('TRIP computer link', JSON.stringify({ linkMs, count: relay.computers.filter((pc) => !pc.closed).length, phone: await lost.allTextContents() }))
+  const fresh = await shows('After travelling', 25000)
+  console.log('TRIP phone fresh', JSON.stringify({ fresh: Number.isFinite(fresh), totalMs: Date.now() - backAt, live: relay.computers.filter((pc) => !pc.closed).length, phone: await lost.allTextContents() }))
+  await rename('Docs 3')
+  await shows('Docs 3', 15000)
 
   const advice = (reason, action) => until(async () => {
     const text = await lost.innerText()
