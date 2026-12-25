@@ -3,6 +3,8 @@
 #
 #   gh workflow run linux-all-checks.yml --ref <branch>                          every check
 #   gh workflow run linux-all-checks.yml --ref <branch> -f checks="chat files"   only these
+#   gh workflow run linux-all-checks.yml --ref <branch> -f from=0.3.4            only going on from that version with
+#                                                                                sessions on another machine (e2e/far-upgrade.mjs)
 #
 # A check that fails here is one of: a fault of the app on Linux, a check that assumes Windows (a path, a
 # key, a window's height), or something the machine does not have. Each group's summary lists what failed
@@ -18,12 +20,16 @@ on:
       groups:
         description: 'The most groups, which run at the same time'
         default: '12'
+      from:
+        description: 'Only check that sessions on another machine go on when this earlier version is updated (0.3.4 or later)'
+        default: ''
 
 permissions:
   contents: read
 
 jobs:
   groups:
+    if: ${{ !inputs.from }}
     runs-on: ubuntu-latest
     outputs:
       groups: ${{ steps.split.outputs.groups }}
@@ -91,3 +97,45 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           retention-days: 7
+
+  upgrade:
+    if: inputs.from
+    name: from an earlier version
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          path: newer
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          ref: refs/tags/v${{ inputs.from }}
+          path: older
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          package_json_file: newer/package.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      # Electron's sandbox needs user namespaces, which Ubuntu's AppArmor allows only to programs it knows.
+      - name: Install the virtual screen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Build both
+        env:
+          OYAKATA_E2E_TURN: '0'
+        run: |
+          for side in older newer; do
+            (cd "$side" && pnpm install --frozen-lockfile && cd apps/desktop && node -e "require('electron')" && cd ../.. && pnpm build)
+          done
+      - name: Go from one to the other, back, and again
+        working-directory: newer/apps/desktop
+        env:
+          OLDER: ${{ github.workspace }}/older/apps/desktop
+          OYAKATA_E2E_TURN: '0'
+          OYAKATA_E2E_OWN_HOME: '1'
+        run: xvfb-run -a -s "-screen 0 1440x900x24" node e2e/far-upgrade.mjs
