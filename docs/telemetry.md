@@ -1,6 +1,8 @@
-# Usage counts
+# Usage data
 
-In a release configured to send usage counts, Oyakata shares them by default. To turn collection off, open **Settings → General → Privacy** and clear **Share usage counts**. This stops collection for all windows, cancels pending delivery and deletes the local counters and their random installation ID. If you enable it again, collection starts with a new ID. This setting does not delete events already received.
+Oyakata sends which features and settings you use, how often something fails, and how fast the app runs. Never your conversations or files. This page lists everything that is sent.
+
+A release configured to send usage data does so by default. To turn collection off, open **Settings → General → Privacy** and clear **Share usage data**. This stops collection for all windows, cancels pending delivery and deletes the local counters and their random installation ID. If you enable it again, collection starts with a new ID. This setting does not delete events already received.
 
 Set `DO_NOT_TRACK=1` or `OYAKATA_TELEMETRY_DISABLED=1` before starting Oyakata to disable collection regardless of the switch ([how](#to-send-nothing-at-all)). Development builds, CI, automated tests, runs with a separate data folder and builds without a project token do not collect or send counts.
 
@@ -12,7 +14,7 @@ The first start sends two records, that the app was installed and that it is in 
 - **macOS:** run `launchctl setenv DO_NOT_TRACK 1` in a terminal, then open Oyakata. It holds until you log out or the Mac restarts.
 - **Linux:** start it from a terminal with `DO_NOT_TRACK=1 oyakata`, or with the AppImage's file in place of `oyakata`.
 
-Then clear **Share usage counts** as well: nothing is sent from then on, with the variable or without it.
+Then clear **Share usage data** as well: nothing is sent from then on, with the variable or without it.
 
 ## What goes to the receiver
 
@@ -69,7 +71,7 @@ The request sends no cookies. Its HTTP headers are the ones the app's runtime pu
 
 `in_use` is sent when Oyakata starts, and after that at the first activity of each clock hour (UTC): a click, a key press or scrolling in one of its windows, or an agent starting, continuing or finishing work. Moving the pointer over a window does not count, and nothing about what was done is sent. An hour with no activity, or one that passed unsent because the computer slept or was offline, is not sent.
 
-`first_start` is sent at once, the first time a new installation is started: once for an installation, so not after an update, a reinstall that kept the data folder, or turning the counts off and on again. If it cannot be sent, it is tried again like a day. It, and the first `in_use`, leave before you can reach the switch in Settings; to send nothing at all, [set the variable before the first start](#to-send-nothing-at-all).
+`first_start` is sent at once, the first time a new installation is started: once for an installation, so not after an update, a reinstall that kept the data folder, or turning usage data off and on again. If it cannot be sent, it is tried again like a day. It, and the first `in_use`, leave before you can reach the switch in Settings; to send nothing at all, [set the variable before the first start](#to-send-nothing-at-all).
 
 A day's counts (`usage_day`) are sent once it is over (UTC): when Oyakata is first started on a later day, or, if it was left running, shortly after midnight. Today's counts never leave the computer today. Days that could not be sent go together in one later request, tried at the next start and every 15 minutes while running; at most the latest 30 such days are kept.
 

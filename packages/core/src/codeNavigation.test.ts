@@ -4,7 +4,7 @@ import { definesSymbol, isSymbolWord, parseGrepLines, rankHits, symbolFileEnds, 
 
 test('the files whose names can be followed', () => {
   for (const name of ['a.ts', 'b.TSX', 'c.mjs', 'd.cjs', 'e.jsx', 'f.mts']) assert.equal(symbolLanguage(name), 'js', name)
-  for (const name of ['a.py', 'README.md', 'Makefile', 'x.json']) assert.equal(symbolLanguage(name), null, name)
+  for (const name of ['a.rb', 'README.md', 'Makefile', 'x.json']) assert.equal(symbolLanguage(name), null, name)
   assert.ok(symbolFileEnds('js').includes('.tsx'))
 })
 
@@ -84,4 +84,34 @@ test('a column after letters of more than one byte is counted as the editor coun
   // And a letter outside the basic plane counts two, as in the editor.
   const far = '/* 𝒳 */ go()'
   assert.equal(parseGrepLines(`a.ts\x001\x00${Buffer.byteLength('/* 𝒳 */ ') + 1}\x00${far}\n`)[0]?.column, far.indexOf('go') + 1)
+})
+
+test('the lines that define a name in Python', () => {
+  assert.equal(symbolLanguage('tool.py'), 'py')
+  assert.equal(symbolLanguage('types.pyi'), 'py')
+  assert.ok(symbolFileEnds('py').includes('.py'))
+  const defines = (line: string, word: string) => definesSymbol(line, word, 'py')
+  const lines = (list: [string, string][]) => list
+  for (const [line, word] of lines([
+    ['def helper(x):', 'helper'],
+    ['    async def fetch(self, url: str) -> bytes:', 'fetch'],
+    ['def first[T](items: list[T]) -> T:', 'first'],
+    ['class Store:', 'Store'],
+    ['class Store(Base, metaclass=Meta):', 'Store'],
+    ['LIMIT = 10', 'LIMIT'],
+    ['handlers: dict[str, int] = {}', 'handlers'],
+    ['        self.name = name', 'name'],
+    ['    count: int', 'count'],
+    ['type Point = tuple[float, float]', 'Point'],
+  ])) assert.ok(defines(line, word), line)
+  for (const [line, word] of lines([
+    ['helper(1)', 'helper'],
+    ['from lib.tool import helper', 'helper'],
+    ['    result = helper(2)', 'result'],
+    ['if LIMIT == 10:', 'LIMIT'],
+    ['# def helper(x):', 'helper'],
+    ['    return Store()', 'Store'],
+    ['    other.name = 1', 'name'],
+    ['    key: value,', 'key'],
+  ])) assert.ok(!defines(line, word), line)
 })
