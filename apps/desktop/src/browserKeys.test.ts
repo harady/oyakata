@@ -29,6 +29,16 @@ test('a page of the browser answers to the chosen keys, and no longer to the fir
   assert.equal(browserKeyFor(press('l'), choices, 'win32'), 'address')
 })
 
+test('Ctrl+Alt with an arrow goes from a page to the pane beside, unless it was moved', () => {
+  const arrow = (key: string, mods: Partial<BrowserInput> = {}) => ({ ...press(key, { alt: true, ...mods }), code: key })
+  assert.equal(browserKeyFor(arrow('ArrowLeft'), undefined, 'win32'), 'paneLeft')
+  assert.equal(browserKeyFor(arrow('ArrowDown', { control: false, meta: true }), undefined, 'darwin'), 'paneDown')
+  assert.equal(browserKeyFor(arrow('ArrowLeft', { control: false }), undefined, 'win32'), null, 'the page goes back')
+  assert.equal(browserKeyFor(arrow('ArrowLeft', { shift: true }), undefined, 'win32'), null)
+  assert.equal(browserKeyFor(arrow('ArrowLeft'), { paneLeft: 'Ctrl+Alt+H' }, 'win32'), null)
+  assert.equal(browserKeyFor(press('h', { alt: true }), { paneLeft: 'Ctrl+Alt+H' }, 'win32'), 'paneLeft')
+})
+
 test('F6 and Shift+F6 take the keyboard out of a page, unless they were moved', () => {
   const f6 = (mods: Partial<BrowserInput> = {}) => ({ ...press('F6', { control: false, ...mods }), code: 'F6' })
   assert.equal(browserKeyFor(f6(), undefined, 'win32'), 'area-next')
