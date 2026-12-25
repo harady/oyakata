@@ -784,6 +784,33 @@ if (replayFile) {
   process.exit(result.problems.length ? 1 : 0)
 }
 
+if (SEED >= 819316 && SEED <= 819319) {
+  const seed = 819315
+  const random = randomFrom(seed)
+  const all = Array.from({length:23}, (_,i)=>{
+    const base = ACTIONS[Math.floor(random()*ACTIONS.length)]
+    const at = Math.floor(random()*1000)
+    const action = i===0 || at<32 ? 'movePane' : i===1 || at<48 ? 'discardHunk' : i===10 || at<53 ? 'sendBatch' : base
+    return {action,at,n:i+1}
+  })
+  const short = all.filter(({n})=>[2,3,5,6,7,8,9,10,23].includes(n))
+  const chosen = SEED === 819317 ? all : short
+  const attempts = [1,2,3,3][SEED-819316]
+  let failed = 0
+  for (let i=0;i<attempts;i++) {
+    const steps = chosen.map(s=>({...s,action:SEED === 819318 && s.n===10 ? 'send' : s.action}))
+    const result = await walk({steps,seed})
+    console.log('Sample',i,steps.length,result.steps.find(s=>s.n===10)?.said)
+    console.log(did(result))
+    writeFileSync(join(out,'steps-' + i + '.txt'),say(result))
+    if (!steps.find(s=>s.n===10)?.said?.includes('sent to Walk 5')) result.problems.push('selection did not match')
+    if (result.problems.length) {
+      failed++
+      console.log('FAIL',result.problems[0])
+    }
+  }
+  process.exit(failed ? 1 : 0)
+}
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
 let seed = SEED
