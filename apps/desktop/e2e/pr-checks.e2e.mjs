@@ -673,8 +673,11 @@ try {
     await sessionMenu.getByText('Merge pull request…', { exact: true }).click()
   }
   const merge = page.getByRole('dialog', { name: 'Merge pull request #7' })
+  // The suggestion above deliberately left a local edit. Start the update check clean.
+  git(loader, 'restore', '--worktree', '--', 'README.md')
+  check('only the update check introduces local changes', git(loader, 'status', '--porcelain') === '')
   // Two worktrees and a private file remote. Updating one must never publish it.
-  const folder = join(userData, 'loader')
+  const folder = loader
   const remote = join(userData, 'origin.git')
   git(repo, 'config', 'user.name', 'Test')
   git(repo, 'config', 'user.email', 'test@example.com')
