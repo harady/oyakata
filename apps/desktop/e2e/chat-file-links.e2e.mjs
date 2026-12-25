@@ -173,10 +173,12 @@ try {
     const at = await shown.boundingBox()
     assert.ok(at.width <= 560 && at.height <= 320, `${label}: ${JSON.stringify(at)}`)
   }
-  for (const [label, path] of [['Away picture', '../away.png'], ['Gone picture', 'gone.png'], ['Far picture', '//server/share/far.png']]) {
+  for (const [label, path] of [['Away picture', '../away.png'], ['Gone picture', 'gone.png']]) {
     await pictures.locator('p', { hasText: label }).scrollIntoViewIfNeeded()
     await pictures.locator('p', { hasText: `${label} · ${path}` }).waitFor({ timeout: 10_000 })
   }
+  // An address of another computer is no file here: its description alone.
+  assert.equal((await pictures.locator('p', { hasText: 'On another computer' }).innerText()).trim(), 'On another computer: Far picture')
   assert.equal(await pictures.locator('.chat-picture').count(), 3, 'only the pictures in the folder are shown')
   assert.deepEqual(await page.evaluate(async ([cwd, away]) => [
     await window.oyakata.replyImage('../away.png', cwd), await window.oyakata.replyImage(away, cwd), await window.oyakata.replyImage('target.md', cwd),
@@ -189,7 +191,7 @@ try {
   await enlarged.waitFor({ timeout: 10_000 })
   await page.keyboard.press('Escape')
   await enlarged.waitFor({ state: 'detached' })
-  console.log('PASS a picture in a reply is shown in place and opens larger; one outside the folder, missing or on another computer leaves its description and path')
+  console.log('PASS a picture in a reply is shown in place and opens larger; one outside the folder, or missing leaves its description and path, and one on another computer its description')
   // A paused frame can be marked and sent: the picture opens to be marked, and the message names the video and the time.
   const markFrame = page.locator('.md .chat-video-mark').first()
   assert.ok(await markFrame.isEnabled(), 'a paused video offers Annotate')
