@@ -544,6 +544,17 @@ async function walk({ steps: given, seed, until }) {
       // A message is given eight seconds to reach its agent (a turn of the stand-in takes about two).
       const looked = Date.now()
       await look(8000)
+      // A restart may leave a marker for a process that ended by force. If another
+      // session receives that number, let the original five-second check see both.
+      if (step.action === 'restart' && !problems.length) {
+        const agents = running()
+        const collision = agents.find((a) => agents.some((b) => b.pid === a.pid && b.session !== a.session && Math.abs(b.started - a.started) < 5000))
+        if (collision) {
+          console.log('Shared number', collision.pid, 'at step', steps.length)
+          await page.waitForTimeout(5300)
+          await look(8000)
+        }
+      }
       step.looked = Date.now() - looked
       if (problems.length) break
     }
@@ -609,13 +620,14 @@ if (replayFile) {
 const seedToCheck = 20261222
 const draw = randomFrom(seedToCheck)
 const prefix = Array.from({ length: 49 }, (_, i) => ({ action: ACTIONS[Math.floor(draw() * ACTIONS.length)], at: Math.floor(draw() * 1000), n: i + 1 }))
-const selections = [null, [1, 2, 6, 9, 17, 22, 23, 39, 40, 49], null, [9, 49]]
+const selections = [[17, 22, 6, 23], [9], [1, 6, 9, 17, 22, 23, 39]]
 let repeated = 0
 let stale = 0
 let live = 0
 do {
   const selection = selections[repeated % selections.length]
-  const result = await walk({ seed: seedToCheck, steps: prefix.filter((s) => !selection || selection.includes(s.n)).map((s) => ({ ...s })) })
+  const sequence = Array.from({ length: 12 }, () => selection.map((n) => ({ ...prefix[n - 1] }))).flat()
+  const result = await walk({ seed: seedToCheck, steps: sequence })
   repeated++
   const duplicate = result.problems.some((p) => p.includes('agents ran at once'))
   if (duplicate && result.stale) stale++
@@ -630,7 +642,7 @@ do {
   }
   rmSync(result.userData, { recursive: true, force: true })
   if (result.problems.some((p) => !p.includes('reused process number'))) process.exit(1)
-} while (Date.now() < ends && repeated < 12)
+} while (Date.now() < ends && repeated < 12 && !stale)
 console.log('Finished', { repeated, stale, live })
 process.exit(0)
 
