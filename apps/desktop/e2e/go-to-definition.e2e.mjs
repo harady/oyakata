@@ -196,6 +196,8 @@ try {
 
   /** The text of the line the cursor is on, with a mark where the cursor is (taken back after). */
   const cursorIn = async () => {
+    // The keys to the editor, its cursor where it is.
+    await page.evaluate(() => /** @type {HTMLElement | null} */ (document.querySelector('.pane .file-editor .monaco-editor .inputarea, .pane .file-editor .monaco-editor .native-edit-context'))?.focus())
     await page.keyboard.type('¦')
     const line = (await lines.innerText()).replace(/\u00a0/g, ' ').split('\n').find((l) => l.includes('¦')) ?? ''
     await page.keyboard.press('Control+Z')
@@ -214,7 +216,7 @@ try {
   // The two lines taken back, one undo at a time until the file is as it was (the editor may join them).
   // The top of the file in view (an undo may scroll), its first line as it was.
   const asItWas = async () => {
-    await page.keyboard.press('Control+Home')
+    await at(1, 1)
     await page.waitForTimeout(150)
     return (await lines.innerText()).replace(/\u00a0/g, ' ').startsWith('import { openFile }')
   }
