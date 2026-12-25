@@ -191,10 +191,10 @@ try {
   assert.equal((await pictures.locator('p', { hasText: 'On another computer' }).innerText()).trim(), 'On another computer: Far picture')
   assert.equal(await pictures.locator('.chat-picture').count(), 7, 'only the pictures in the folder are shown')
   // In a link, a press is the link's alone: the picture has no button of its own.
-  const linked = pictures.locator('p', { hasText: 'In links' })
-  for (const [label, link] of [['Paged picture', 'a[href="https://example.com/"]'], ['Filed picture', 'button.file-link']]) await linked.locator(link).getByRole('img', { name: label, exact: true }).waitFor({ timeout: 10_000 })
-  await linked.locator('a', { hasText: 'Lost picture · lost.png' }).waitFor({ timeout: 10_000 })
-  assert.equal(await linked.locator('.chat-picture button, a button').count(), 0, 'no button inside a link')
+  const inLinks = pictures.locator('p', { hasText: 'In links' })
+  for (const [label, link] of [['Paged picture', 'a[href="https://example.com/"]'], ['Filed picture', 'button.file-link']]) await inLinks.locator(link).getByRole('img', { name: label, exact: true }).waitFor({ timeout: 10_000 })
+  await inLinks.locator('a', { hasText: 'Lost picture · lost.png' }).waitFor({ timeout: 10_000 })
+  assert.equal(await inLinks.locator('.chat-picture button, a button').count(), 0, 'no button inside a link')
   assert.deepEqual(await page.evaluate(async ([cwd, away]) => [
     await window.oyakata.replyImage('../away.png', cwd), await window.oyakata.replyImage(away, cwd), await window.oyakata.replyImage('target.md', cwd),
   ], [cwd, join(cwd, '..', 'away.png')]), [null, null, null], 'nothing outside the folder is read, nor what is no picture')
