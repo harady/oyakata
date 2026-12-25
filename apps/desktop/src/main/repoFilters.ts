@@ -66,6 +66,26 @@ export function readsFiles(args: readonly string[]): boolean {
   }
 }
 
+/** Commands that talk to a remote or put a commit's files on disk, and so may need what is not here. */
+const GETS_MISSING = new Set(['checkout', 'checkout-index', 'cherry-pick', 'commit', 'fetch', 'ls-remote', 'merge', 'pull', 'push', 'read-tree', 'rebase', 'remote', 'reset', 'restore', 'revert', 'submodule', 'switch'])
+/** Commands that look at no object: what they say does not depend on trust, which is asked with some of them. */
+const NO_OBJECTS = new Set(['check-attr', 'check-ignore', 'check-ref-format', 'config', 'init', 'symbolic-ref', 'var'])
+/** Read what is in the repository only. The second is for a git from before the first. */
+const HERE_ONLY: NodeJS.ProcessEnv = { GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' }
+
+/**
+ * The variables for a command that only reads: what is in the repository already, until the folder is
+ * trusted. Undefined where nothing is to be set.
+ */
+export async function objectsRead(cwd: string, args: readonly string[], run: GitRun): Promise<NodeJS.ProcessEnv | undefined> {
+  const at = commandAt(args)
+  const command = args[at] ?? ''
+  const rest = args.slice(at + 1)
+  if (GETS_MISSING.has(command) || (command === 'worktree' && rest[0] === 'add')) return undefined
+  const looksAtNone = NO_OBJECTS.has(command) || (command === 'worktree' && rest[0] === 'list') || (command === 'rev-parse' && !rest.some((arg) => /[\^:~]/.test(arg)))
+  return run.localObjectsOnly || looksAtNone || !(await repositoryTrusted(run.about ?? cwd)) ? HERE_ONLY : undefined
+}
+
 /** The filters of the repository's own that `git <before> …` in `cwd` would find; the failure when git cannot tell. */
 async function filtersAt(cwd: string, before: readonly string[]): Promise<string[] | GitResult> {
   const listed = await git(cwd, [...before, 'config', '--null', '--list', '--show-scope', '--name-only'], 10_000)

@@ -6,7 +6,7 @@ import { endWithConsole, endWithConsolesSync } from './consoleEnd'
 import { execFileHidden, spawnHidden } from '../shared/hiddenChild'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { gitOnlyOffersTools } from './macGit'
-import { readingBeforeTrust, readsFiles } from './repoFilters'
+import { objectsRead, readingBeforeTrust, readsFiles } from './repoFilters'
 
 export interface GitResult {
   ok: boolean
@@ -26,9 +26,11 @@ export interface GitResult {
  * diff's separate index refresh so background reads do not race with staging or committing.
  * Long paths are turned on for these runs only: git for Windows stops at 260 characters unless
  * told otherwise, and then leaves such files out of the changes and cannot make a worktree.
+ * A submodule that changed is told as its two commits, and a commit without a check of who signed it:
+ * the forms the app reads.
  * The user's own configuration is not written.
  */
-export const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'core.longpaths=true']
+export const SAFE_GIT = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'diff.autoRefreshIndex=false', '-c', 'diff.submodule=short', '-c', 'log.showSignature=false', '-c', 'core.longpaths=true']
 
 /**
  * The git the app has running, by the folder each is about. On Windows a folder a process works
@@ -63,7 +65,7 @@ export async function gitIdle(folder: string, ms = 10_000): Promise<void> {
 }
 
 /** Disable optional locks and the repository's file system monitor for git spawned by gh. */
-export const SAFE_GIT_ENV: Record<string, string> = { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'core.longpaths', GIT_CONFIG_VALUE_1: 'true' }
+export const SAFE_GIT_ENV: Record<string, string> = { GIT_OPTIONAL_LOCKS: '0', GIT_CONFIG_COUNT: '4', GIT_CONFIG_KEY_0: 'core.fsmonitor', GIT_CONFIG_VALUE_0: 'false', GIT_CONFIG_KEY_1: 'core.longpaths', GIT_CONFIG_VALUE_1: 'true', GIT_CONFIG_KEY_2: 'diff.submodule', GIT_CONFIG_VALUE_2: 'short', GIT_CONFIG_KEY_3: 'log.showSignature', GIT_CONFIG_VALUE_3: 'false' }
 
 /** The error of a read left out because its folder is being taken away. */
 export const GIT_LEFT_OUT = 'Its folder is being taken away'
@@ -92,7 +94,8 @@ export interface GitRun {
 
 /**
  * Runs git in a folder. Never asks for a password: a remote that wants one is skipped. Until the
- * folder is trusted, files are read without the filters of its repository's own (see repoFilters.ts).
+ * folder is trusted, files are read without the filters of its repository's own, and only the objects
+ * that are here (see repoFilters.ts).
  */
 export async function git(cwd: string, args: string[], timeout = 20_000, input?: string, run: GitRun = {}): Promise<GitResult> {
   const about = folderKey(run.about ?? cwd)
@@ -106,7 +109,8 @@ export async function git(cwd: string, args: string[], timeout = 20_000, input?:
   try {
     const as = readsFiles(args) ? await readingBeforeTrust(cwd, args, run) : { args }
     if ('ok' in as) return as
-    const result = await runGit(cwd, as.args, timeout, input, 'env' in as ? { ...run, env: { ...run.env, ...as.env } } : run)
+    const here = await objectsRead(cwd, args, run)
+    const result = await runGit(cwd, as.args, timeout, input, { ...run, env: { ...run.env, ...here, ...('env' in as ? as.env : {}) } })
     return 'partial' in as ? { ...result, partial: true } : result
   } finally {
     finished()

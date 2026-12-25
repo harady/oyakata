@@ -152,6 +152,17 @@ test('a merge is not carried on or given up through them either', async () => {
   assert.equal(await abortGitOperation(root, 'merge', 'any'), 'stale')
 })
 
+test('a submodule that moved is shown as its two commits', async () => {
+  const root = repository()
+  setSessionFolders([root])
+  const sub = join(root, 'sub')
+  const before = git(sub, 'rev-parse', 'HEAD')
+  git(sub, 'commit', '-qam', 'second')
+  git(root, 'config', 'diff.submodule', 'diff')
+  const lines = (await changeDiff(root, 'uncommitted', 'sub'))?.lines.map((line) => line.text)
+  assert.deepEqual(lines, [`Subproject commit ${before}`, `Subproject commit ${git(sub, 'rev-parse', 'HEAD')}`])
+})
+
 test('once it is trusted, or a folder in it, they are read as git reads them', async () => {
   for (const inside of ['', 'folder']) {
     const root = repository()
