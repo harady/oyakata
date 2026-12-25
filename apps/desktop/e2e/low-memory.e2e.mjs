@@ -1,6 +1,6 @@
 // End-to-end check of what Oyakata says while the computer runs out of memory: one line that leads to
 // the list of what each session takes, where one of them can be stopped; Dismiss puts it away until
-// there was enough again. The computer's memory is not filled: the app is made to say that it is low.
+// there was enough again and an hour has passed. The computer's memory is not filled: the app is made to say that it is low.
 //
 // No real agent is started: Claude Code is a stand-in, and two of them hold memory as a build does.
 //
@@ -68,6 +68,7 @@ try {
   const button = (en, inJa) => bar.getByRole('button', { name: ja ? inJa : en, exact: true })
   check('nothing is said while there is enough memory', (await bar.count()) === 0)
 
+  if (!ja) await page.clock.install()
   await tell(true)
   check('low on memory, one line says so', await until(async () => (await bar.count()) === 1, 5_000))
   check('and it has its two buttons', (await bar.getByRole('button').count()) === 2, await bar.innerText())
@@ -93,9 +94,16 @@ try {
     check('and it stays away while the memory is low', (await bar.count()) === 0)
     await tell(false)
     await tell(true)
-    check('low again after there was enough, it is said again', await until(async () => (await bar.count()) === 1, 5_000))
+    await new Promise((r) => setTimeout(r, 500))
+    check('low again within the hour, it is not said again', (await bar.count()) === 0)
+    await page.clock.fastForward('01:01:00')
+    check('after an hour it is', await until(async () => (await bar.count()) === 1, 5_000))
     await tell(false)
     check('and it goes by itself once there is enough', await until(async () => (await bar.count()) === 0, 5_000))
+    await tell(true)
+    check('low once more, it is said', await until(async () => (await bar.count()) === 1, 5_000))
+    for (const id of ['s_api', 's_docs']) await page.evaluate((id) => window.oyakata.endProcess(id), id)
+    check('with no session left running, there is nothing to stop and nothing is said', await until(async () => (await bar.count()) === 0), await running())
   }
 } finally {
   check('the app closes', await closeApp(app, 'low memory'))
