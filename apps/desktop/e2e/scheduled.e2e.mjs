@@ -334,10 +334,10 @@ try {
   await until(() => runs().length === 4)
   check('after hours away, the times missed are recorded and only the latest runs', JSON.stringify(runs().slice(1).map((r) => r.status)) === JSON.stringify(['skipped-missed', 'skipped-missed', 'started']), JSON.stringify(runs().map((r) => r.status)))
   check('and it is given its prompt once', await until(() => ran() === 2), String(ran()))
-  // Two of the same name: each row says the day it ran, by the clock of this computer.
-  const today = new Date().toLocaleDateString('en-US', { month: 'numeric', day: 'numeric' })
+  // Two of the same name: each row says when it ran, by the clock of this computer. Both ran today, so the time.
   const days = () => page.locator('.sidebar .session', { hasText: 'Hourly check' }).locator('.s-day').allInnerTexts()
-  check('the rows of two runs say which day each ran', await until(async () => (await days()).join() === `${today},${today}`), `${await days()}, today ${today}`)
+  const times = () => sessions().filter((s) => s.title === 'Hourly check').map((s) => new Date(s.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })).sort().join()
+  check('the rows of two runs of one day say the time each ran', await until(async () => (await days()).length === 2 && (await days()).sort().join() === times()), `${await days()}, kept ${times()}`)
   await shot('scheduled-run-days.png')
 
   // A shell task kept in the background starts no session: its history says how it ended, with its last line.

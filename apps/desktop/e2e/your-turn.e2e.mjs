@@ -90,11 +90,13 @@ const cue = (sessionId, what) => giveCue(join(cueDir, sessionId), what)
 const read = (name) => (existsSync(join(cueDir, name)) ? readFileSync(join(cueDir, name), 'utf8') : '')
 
 const claude = (id, title, at) => ({ id, vendor: 'claude', cwd: repo, title, createdAt: at, lastActiveAt: RECENT + at })
+// Two runs of a scheduled task, of the last two days.
+const nights = [1, 2].map((n) => new Date().setHours(12, 0, 0, 0) - n * 86_400_000)
 writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
-    sessions: [claude('s_main', 'Main work', 1), claude('s_first', 'First to wait', 2), claude('s_second', 'Second to wait', 3)],
+    sessions: [claude('s_main', 'Main work', 1), claude('s_first', 'First to wait', 2), claude('s_second', 'Second to wait', 3), ...nights.map((createdAt, i) => ({ ...claude(`s_night_${i}`, 'Nightly look', 4 + i), createdAt, scheduledTask: 'sched-nightly' }))],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_main', tabs: ['s_main', 's_first', 's_second'] } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: `node '${agent}'` } },
@@ -171,6 +173,9 @@ try {
       check('empty submissions reached the terminal', await until(page, async () => read('s_first.typed').split('\r').length >= 4))
     }
   }
+  const nightly = await page.locator('.sidebar .session', { hasText: 'Nightly look' }).locator('.s-day').allInnerTexts()
+  const dayText = (at) => new Date(at).toLocaleDateString('en-US', { ...(new Date(at).getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }), month: 'numeric', day: 'numeric' })
+  check('two runs of one name say the day each ran', nightly.sort().join() === nights.map(dayText).sort().join(), nightly.join(' | '))
   const turn = page.locator('.sidebar .side-turn')
   check('nothing waits, so there is no "Your turn"', (await turn.count()) === 0)
 

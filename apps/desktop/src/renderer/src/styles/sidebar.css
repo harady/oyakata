@@ -163,7 +163,7 @@
 .s-title { flex: 1; min-width: 52px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The other machine a session is on. A long name is cut before the title is: the whole of it is in the tooltip. */
 .s-machine { flex: 0 1 auto; min-width: 0; max-width: 72px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
-/* The day of a scheduled task's run, on rows of the same name. */
+/* The day of a scheduled task's run, or its time, on rows of the same name. */
 .s-day { flex: none; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .s-worktree-link { align-self: center; padding: 1px 4px; border-radius: 4px; color: var(--muted); font-size: 11px; text-decoration: none; }
 .s-worktree-link:hover, .s-worktree-link:focus-visible { color: var(--ink); background: var(--accent-soft); text-decoration: underline; }
@@ -178,7 +178,7 @@
    (see rowWidth.ts). */
 .s-line { --name: 52px; --beside: calc(26px + var(--machine, 0px) + var(--day, 0px) + var(--pr, 0px) + var(--pr-more, 0px) + var(--checks, 0px) + var(--pinned, 0px) + var(--dots, 0px)); }
 .s-line:has(.s-machine) { --machine: 36px; }
-.s-line:has(.s-day) { --day: 38px; }
+.s-line:has(.s-day) { --day: 48px; }
 .s-line:has(.s-pr) { --pr: 17px; }
 .s-line:has(.s-pr:not(:has(.s-pr-number)), .pr-review, .pr-auto-merge) { --pr-more: 22px; }
 .s-line:has(.s-checks) { --checks: 23px; }

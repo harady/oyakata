@@ -684,9 +684,14 @@ function SidebarLists(props: {
     }
   }
   // Shift selects in the order shown, including children placed under their parents.
-  // The runs of scheduled tasks that share their name with another: only their day tells them apart.
+  // The runs of scheduled tasks that share their name with another: only when each ran tells them apart, the day, or the time where two ran that day.
   const runs = props.state.sessions.filter((s) => s.scheduledTask && !s.archived)
-  const sameRunNames = new Set(runs.filter((s) => runs.some((o) => o.id !== s.id && o.title === s.title)).map((s) => s.id))
+  const ranAt = new Map(runs.flatMap((s) => {
+    const named = runs.filter((o) => o.id !== s.id && o.title === s.title)
+    if (!named.length) return []
+    const day = dayOf(s.createdAt)
+    return [[s.id, named.some((o) => dayOf(o.createdAt) === day) ? new Date(s.createdAt).toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' }) : day] as const]
+  }))
   const groupRows = groups.map((group) => {
     if (group.label && isFolded(group.key)) return []
     const { open, main, more, count, rest } = splitGroup(group)
@@ -1531,7 +1536,7 @@ function SidebarLists(props: {
                               <span className="s-line" ref={rowWidth}>
                                 <AgentMark vendor={s.vendor} size={14} />
                                 <span className="s-title">{s.title}</span>
-                                {sameRunNames.has(s.id) && <time className="s-day" dateTime={new Date(s.createdAt).toISOString()} title={new Date(s.createdAt).toLocaleString(dateLocale())}>{dayOf(s.createdAt)}</time>}
+                                {ranAt.has(s.id) && <time className="s-day" dateTime={new Date(s.createdAt).toISOString()} title={new Date(s.createdAt).toLocaleString(dateLocale())}>{ranAt.get(s.id)}</time>}
                                 {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
                                 {props.linkedPullRequestsOf(s).length ? (
                                   <RowPullRequests of={[
