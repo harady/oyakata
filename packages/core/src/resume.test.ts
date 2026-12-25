@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   addSession,
   claudeLeftFiles,
+  claudeTrackedFile,
   claudeWorktreeLine,
   continueInTerminal,
   conversationIdFromHook,
@@ -157,4 +158,16 @@ test('files Claude Code left as they are by a rewind are told from what it print
   assert.equal(claudeLeftFiles(`Files rewound to state at message ${NEW}`), false)
   assert.equal(claudeLeftFiles(`Files rewound to state at message ${NEW}\nWarning: 1 tracked path was skipped: its directory changed`), true)
   assert.equal(claudeLeftFiles(`Files rewound to state at message ${NEW}\nWarning: 12 tracked paths were skipped: their directory changed`), true)
+})
+
+test('a conversation names the files Claude Code can put back', () => {
+  const backup = (realParentDir?: string) => ({ backupFileName: 'x@v1', version: 1, backupTime: '2026-12-25T10:00:00.000Z', ...(realParentDir ? { realParentDir } : {}) })
+  const line = (entry: object) => JSON.stringify(entry)
+  assert.deepEqual(
+    claudeTrackedFile(line({ type: 'file-history-snapshot', messageId: 'm', snapshot: { messageId: 'm', trackedFileBackups: { 'a.txt': backup('/w'), 'sub/b.txt': backup() } }, isSnapshotUpdate: false })),
+    [{ path: 'a.txt', parent: '/w' }, { path: 'sub/b.txt' }],
+  )
+  assert.deepEqual(claudeTrackedFile(line({ type: 'file-history-delta', messageId: 'm', trackingPath: '/other/c.txt', backup: backup('/other') })), [{ path: '/other/c.txt', parent: '/other' }])
+  // Said in a message, or in a form not known, it names nothing.
+  for (const other of [line({ type: 'user', message: { content: '{"type":"file-history-delta"}' } }), line({ type: 'file-history-snapshot' }), line({ type: 'file-history-delta', trackingPath: 1 }), '{"type":"file-history-snap', '']) assert.deepEqual(claudeTrackedFile(other), [])
 })

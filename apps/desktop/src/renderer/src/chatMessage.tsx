@@ -11,6 +11,7 @@ import { ChatImage, LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
 import { dateLocale, t } from './i18n'
 import { standIn } from './ownWords'
 import { someNames } from './someNames'
+import { FILES_KEPT_DAYS } from '../../shared/filesBefore'
 import { PullRequestAskCard, SessionMailCard } from './sessionMailCard'
 import { agoText } from './usage'
 
@@ -146,7 +147,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
       ...(now.length ? [[t('These files go back to how they were before this message:'), someNames(now.map((file) => shortPath(file.path, folder)), 10, '\n')].join('\n')] : []),
       ...(all ? [] : [t('Other files may go back too.')]),
       t('Changes you or other sessions made to them since then will be lost too. Files the agent created since then will be deleted.'),
-      t('This cannot be undone.'),
+      t('What the files hold now is kept on this computer for {n} days, so you can undo this.', { n: FILES_KEPT_DAYS }),
     ].join('\n\n'))
   }
   const go = async (mode: RewindMode, edit?: string) => {
