@@ -106,6 +106,7 @@ import { registerCloneIpc } from './cloneIpc'
 import { registerSettingsFileIpc } from './settingsFileIpc'
 import { registerMachinesIpc } from './machinesIpc'
 import { registerFarDownloadIpc } from './farDownloadIpc'
+import { memoryIsLow, onLowMemory } from '../lowMemory'
 import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
@@ -248,6 +249,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('state:saved-file-problems', () => savedFileProblems())
   ipcMain.handle('state:disk-full', () => diskIsFull())
   onDiskFull((full) => send('disk:full', full))
+  ipcMain.handle('memory:is-low', () => memoryIsLow())
+  onLowMemory((low) => send('memory:low', low))
   ipcMain.handle('state:new-pages-before', () => newPagesFromBefore())
   // A page changed it: its patch is applied, written a moment later, and passed on to the other pages.
   ipcMain.on('state:patch', (e, n: unknown, patch: unknown) => {

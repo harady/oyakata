@@ -184,7 +184,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
 
   const pick = (item: Item) => {
     if (!trigger) return
-    const next = applyPick(text, caret, trigger, item.token)
+    const next = applyPick(text, caret, trigger, item.token, paths ?? [])
     if (onExport && item.key === 'command:export' && next.text.trim() === '/export') {
       setDismissed(text)
       onExport()

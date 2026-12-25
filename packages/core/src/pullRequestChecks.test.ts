@@ -34,6 +34,23 @@ test('a pull request’s checks are read from gh, failing and running ones first
   assert.deepEqual(failingChecks(checks).map((c) => c.name), ['build', 'old'])
 })
 
+test('large check lists keep the failures and whether any checks are still running', () => {
+  const read = (first: string, last: string) => parsePullRequestChecks(JSON.stringify([
+    ...Array.from({ length: 200 }, (_, i) => ({ name: String(i), state: first })),
+    { name: 'last', state: last },
+  ]))
+  const before = read('SUCCESS', 'IN_PROGRESS')
+  assert.equal(checksMark(before), 'pending')
+  for (const state of ['FAILURE', 'CANCELLED']) {
+    const after = read('SUCCESS', state)
+    assert.equal(after.length, 200)
+    assert.equal(checksMark(after), 'fail')
+    assert.equal(ciResultAfter(before, after), 'fail')
+    assert.equal(ciResultAfter(before, read(state, 'IN_PROGRESS')), null)
+    assert.equal(checksMark(read('IN_PROGRESS', state)), 'fail')
+  }
+})
+
 test('a check’s GitHub Actions run and job, from its page', () => {
   assert.deepEqual(actionsJobOf('https://github.com/o/r/actions/runs/123/job/456'), { repo: 'o/r', run: '123', job: '456' })
   assert.deepEqual(actionsJobOf('https://github.com/Other-Team/build_checks.2/actions/runs/123/job/456?pr=7'),
