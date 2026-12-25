@@ -10,7 +10,7 @@ import { nameCarriedFiles } from './carriedFiles'
 import { setSessionFolders } from './changes'
 import { setFarFolders } from './farFolder'
 import { noteTrustSettings } from './folderTrust'
-import { isDiskFull, isUnread, keepBackup, readInTime, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
+import { isDiskFull, isUnread, keepBackup, keepBackupInTime, readInTime, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
 import { noteFirstRun } from './firstRun'
 import { setWorkingForKeepAwake } from './keepAwake'
 import { noteAgentsWorking } from './telemetry'
@@ -220,8 +220,9 @@ async function writeStateInTime(): Promise<StateWritten> {
   try {
     await mkdir(dirname(file), { recursive: true })
     await writeWhole(tmp, JSON.stringify(stateNow, null, 2))
+    if (n === stateWrites) await keepBackupInTime(file)
+    // Looked at again: a later write may have put its file in place while the backup was made.
     if (n === stateWrites) {
-      keepBackup(file)
       await renameInTime(tmp, file, () => n === stateWrites)
       writeDone(file)
     } else await unlink(tmp)

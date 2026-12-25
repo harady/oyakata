@@ -11,7 +11,7 @@
 // tried again a little later, for as long as something waits, and the window says so meanwhile.
 
 import { randomUUID } from 'node:crypto'
-import { access, chmod, chown, constants, open, readFile, rename, stat, unlink, type FileHandle } from 'node:fs/promises'
+import { access, chmod, chown, constants, copyFile, link, open, readFile, rename, stat, unlink, type FileHandle } from 'node:fs/promises'
 import { closeSync, copyFileSync, existsSync, fsyncSync, linkSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import type { SavedFileProblem } from '@oyakata/core'
@@ -283,6 +283,22 @@ export function keepBackup(file: string): void {
     } catch {
       // No backup this time; the write goes on.
     }
+  }
+}
+
+/**
+ * As keepBackup, without holding up the thread. Another write may keep its own backup meanwhile:
+ * that one stays (a copy over it could be a copy of a file over itself).
+ */
+export async function keepBackupInTime(file: string, doLink: (from: string, to: string) => Promise<void> = link): Promise<void> {
+  try {
+    await unlink(backupOf(file)).catch(() => {})
+    await doLink(file, backupOf(file))
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'EEXIST') return
+    // No second names on this disk. No backup this time if a copy cannot be made either.
+    await copyFile(file, backupOf(file), constants.COPYFILE_EXCL).catch(() => {})
   }
 }
 
