@@ -65,6 +65,9 @@ function randomFrom(seed) {
 const SESSIONS = 6
 const BENCHES = 3
 
+// On Windows the last handles can be released shortly after Electron exits.
+const removeWorld = (world) => rmSync(world.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+
 // A separate, temporary checkout without a remote. Both kinds of GitHub
 // writes go to fixture logs. Only a local suggestion may change the file.
 function makeReview(userData, sessions) {
@@ -917,7 +920,7 @@ async function shrink(found) {
   const breaks = async (candidate) => {
     if (Date.now() > ends + 10 * 60_000) return false
     const tried = await walk({ steps: candidate, seed: found.seed })
-    rmSync(tried.userData, { recursive: true, force: true })
+    removeWorld(tried)
     return tried.problems.some((p) => kind(p) === wanted)
   }
   // Leave out a part at a time, the parts halving (as delta debugging does), while time is left.
@@ -958,7 +961,7 @@ if (recovery.problems.length || recovery.input !== 2 || recovery.reached !== 1 |
   console.log('FAIL', recovery.problems.join('; ') || 'unexpected recovery counts')
   process.exit(1)
 }
-rmSync(recovery.userData, { recursive: true, force: true })
+removeWorld(recovery)
 const ends = Date.now() + MINUTES * 60_000
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
@@ -977,7 +980,7 @@ while (Date.now() < ends && !found) {
   total.couldNot += result.couldNot
   total.steps.push(...result.steps)
   if (result.problems.length) found = result
-  else rmSync(result.userData, { recursive: true, force: true })
+  else removeWorld(result)
   seed = (seed * 48271) % 2147483647
 }
 console.log(did(total))
@@ -1157,7 +1160,7 @@ async function editorWalk(seed) {
       await editorApp.evaluate(() => { globalThis.oyakataTestMainSayNo = false }).catch(() => {})
       await editorApp.close().catch(() => {})
     }
-    rmSync(userData, { recursive: true, force: true })
+    removeWorld(world)
   }
 }
 
