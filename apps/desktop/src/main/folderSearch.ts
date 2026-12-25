@@ -6,12 +6,13 @@ import { createHash } from 'node:crypto'
 import { readdirSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { join, relative, sep } from 'node:path'
+import { Worker } from 'node:worker_threads'
 import { insidePath, isNetworkPath } from '@oyakata/core'
 import { folderOk } from './changes'
 import { checkLinks, diskOnce, LeadsElsewhere, onItsDrive, type Disk } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import { git, GIT_LEFT_OUT } from './worktrees'
-import type { FileContentMatch, FileContentSearch } from '../shared/api'
+import type { FileContentMatch, FileContentSearch, WordsLook } from '../shared/api'
 
 /** A walk of a folder without git (done in the main process) lists at most this many files. */
 const FILE_LIMIT = 20000
@@ -56,10 +57,7 @@ export async function folderFiles(cwd: string): Promise<string[]> {
   return listed.err === GIT_LEFT_OUT ? [] : walk(cwd)
 }
 
-export interface WordsLookedFor {
-  matchCase?: boolean
-  /** Not inside a longer word. */
-  wholeWord?: boolean
+export interface WordsLookedFor extends WordsLook {
   /** So many files are enough: git is stopped once it has found them. */
   enough?: number
 }
@@ -70,6 +68,8 @@ export interface WordsLookedFor {
  */
 export function grepWords(words: string, look: WordsLookedFor = {}): string[] {
   const word = look.wholeWord ? ['-w'] : []
+  // A line may end as Windows has it: `$` is before that too.
+  if (look.regex) return [...word, ...(look.matchCase ? [] : ['-i']), '-P', '-e', `(*ANYCRLF)${words}`]
   if (look.matchCase) return [...word, '-F', '-e', words]
   const cases = (c: string) => [...new Set([c, c.toLowerCase(), c.toUpperCase()])].filter((x) => [...x].length === 1)
   const letters = [...words].map((c) => (/[^\x00-\x7f]/.test(c) ? cases(c) : [c]))
@@ -140,56 +140,118 @@ export async function filesWithText(root: string, words: string, look: WordsLook
 
 /** Lines shown at most. */
 const MATCHES_MOST = 100
+/** A line is shown, and its match kept, up to so many letters. */
+const SHOWN_AFTER = 120
 
-/** Find literal words in ordinary files of one session's folder. Keep the work and the reply bounded. */
-export async function findFileContents(folder: unknown, query: unknown): Promise<FileContentSearch> {
+/** What the lines are matched with, or null for a regular expression that cannot be read. */
+export function linePattern(words: string, look: WordsLook): RegExp | null {
+  const source = look.regex ? words : words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // Outside the strict reading of `u`, a sign too many with a backslash (`\-`) is taken as it is.
+  for (const flags of ['gu', 'g']) {
+    try {
+      new RegExp(source, flags)
+      return new RegExp(look.wholeWord ? `(?<!\\w)(?:${source})(?!\\w)` : source, look.matchCase ? flags : `${flags}i`)
+    } catch {
+      // Read the other way, or not at all.
+    }
+  }
+  return null
+}
+
+interface LineHit { line: number; column: number; text: string; excerpt: string }
+
+/** The lines of a text that match, found apart from the app's own thread: a regular expression can take for ever. */
+const MATCHER = `
+const { parentPort, workerData } = require('node:worker_threads')
+const { pattern, after } = workerData
+parentPort.on('message', ({ text, most }) => {
+  const hits = []
+  const lines = text.split(/\\r\\n|\\n|\\r/)
+  for (let i = 0; i < lines.length && hits.length < most; i++) {
+    for (const hit of lines[i].matchAll(pattern)) {
+      if (!hit[0]) continue
+      const start = Math.max(0, hit.index - 45), end = hit.index + after
+      hits.push({ line: i + 1, column: hit.index + 1, text: hit[0].slice(0, after), excerpt: (start ? '…' : '') + lines[i].slice(start, end) + (lines[i].length > end ? '…' : '') })
+      break
+    }
+  }
+  parentPort.postMessage(hits)
+})`
+/** One file taking longer than this ends the search, */
+const FILE_MS = 3000
+/** and so do all of them together. */
+const FILES_MS = 10_000
+
+function lineMatcher(pattern: RegExp): { lines: (text: string, most: number) => Promise<LineHit[] | null>; end: () => void } {
+  const worker = new Worker(MATCHER, { eval: true, workerData: { pattern, after: SHOWN_AFTER } })
+  let answer: (hits: LineHit[] | null) => void = () => {}
+  worker.on('message', (hits: LineHit[]) => answer(hits))
+  worker.on('error', () => answer(null))
+  let left = FILES_MS
+  return {
+    lines: (text, most) => new Promise((done) => {
+      const from = Date.now()
+      const late = setTimeout(() => answer(null), Math.max(0, Math.min(FILE_MS, left)))
+      answer = (hits) => {
+        clearTimeout(late)
+        left -= Date.now() - from
+        done(hits)
+      }
+      worker.postMessage({ text, most })
+    }),
+    end: () => void worker.terminate(),
+  }
+}
+
+/** Find words in ordinary files of one session's folder. Keep the work and the reply bounded. */
+export async function findFileContents(folder: unknown, query: unknown, how?: unknown): Promise<FileContentSearch> {
   const matches: FileContentMatch[] = []
   if (!folderOk(folder) || typeof query !== 'string' || !query.trim() || query.length > 200 || /[\0\r\n]/.test(query)) {
     return { matches, partial: false }
   }
+  const asked = (how && typeof how === 'object' ? how : {}) as WordsLook
+  const look: WordsLook = { matchCase: asked.matchCase === true, wholeWord: asked.wholeWord === true, regex: asked.regex === true }
+  const pattern = linePattern(query, look)
+  if (!pattern) return { matches, partial: false, badPattern: true }
   const root = await realpath(folder)
   if (isNetworkPath(await onItsDrive(folder, root))) return { matches, partial: false }
   const disk = diskOnce()
-  const { files, looked, more } = await filesWithText(root, query, { enough: MATCHES_MOST * 2 }, disk)
+  const { files, looked, more } = await filesWithText(root, query, { ...look, enough: MATCHES_MOST * 2 }, disk)
   // Those git found end with the lines shown; without git, so many files are read and no more.
   const limit = looked ? files.length : 2_000
   const maxFileBytes = 512 * 1024
-  const escape = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const pattern = new RegExp(escape(query), 'iu')
   let bytesLeft = 32 * 1024 * 1024
   let partial = !!more || files.length > limit
-  for (const path of files.slice(0, limit)) {
-    if (!insidePath(path)) continue
-    let data: Buffer | null
-    try {
-      await checkLinks(join(root, path), { given: root, real: root }, disk)
-      const real = await realpath(join(root, path))
-      if (!insidePath(relative(root, real).split(sep).join('/'))) continue
-      const info = await stat(real)
-      if (!info.isFile()) continue
-      if (info.size > maxFileBytes) { partial = true; continue }
-      if (info.size > bytesLeft) return { matches, partial: true }
-      data = await readBoundedFile(real, Math.min(maxFileBytes, bytesLeft))
-    } catch {
-      continue
-    }
-    if (!data) continue
-    bytesLeft -= data.length
-    if (data.includes(0)) continue
-    const source = data.toString('utf8').replace(/^\uFEFF/, '')
-    const lines = source.split(/\r\n|\n|\r/)
-    let revision: string | undefined
-    for (let line = 0; line < lines.length; line++) {
-      const text = lines[line]!
-      const hit = pattern.exec(text)
-      if (!hit) continue
-      const start = Math.max(0, hit.index - 45)
-      const end = hit.index + 120
-      revision ??= createHash('sha256').update(source).digest('hex')
-      matches.push({ path, line: line + 1, column: hit.index + 1, text: hit[0], revision,
-        excerpt: (start ? '…' : '') + text.slice(start, end) + (text.length > end ? '…' : '') })
+  const matcher = lineMatcher(pattern)
+  try {
+    for (const path of files.slice(0, limit)) {
+      if (!insidePath(path)) continue
+      let data: Buffer | null
+      try {
+        await checkLinks(join(root, path), { given: root, real: root }, disk)
+        const real = await realpath(join(root, path))
+        if (!insidePath(relative(root, real).split(sep).join('/'))) continue
+        const info = await stat(real)
+        if (!info.isFile()) continue
+        if (info.size > maxFileBytes) { partial = true; continue }
+        if (info.size > bytesLeft) return { matches, partial: true }
+        data = await readBoundedFile(real, Math.min(maxFileBytes, bytesLeft))
+      } catch {
+        continue
+      }
+      if (!data) continue
+      bytesLeft -= data.length
+      if (data.includes(0)) continue
+      const source = data.toString('utf8').replace(/^\uFEFF/, '')
+      const hits = await matcher.lines(source, MATCHES_MOST - matches.length)
+      if (!hits) return { matches, partial: true }
+      if (!hits.length) continue
+      const revision = createHash('sha256').update(source).digest('hex')
+      matches.push(...hits.map((hit) => ({ path, ...hit, revision })))
       if (matches.length === MATCHES_MOST) return { matches, partial: true }
     }
+  } finally {
+    matcher.end()
   }
   return { matches, partial }
 }
