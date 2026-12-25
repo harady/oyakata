@@ -13,9 +13,9 @@ export interface Counted {
   by: string
 }
 
-/** Those that still count. One counted later than now (the clock was put back since) does not. */
+/** Those that still count. The clock put back a little loses none; one counted far later than now (put back by more) does not hold anything up for as long. */
 export function counting(recent: readonly Counted[], now: number, limits: MinuteLimits): Counted[] {
-  return recent.filter((r) => r.at <= now && now - r.at < limits.withinMs)
+  return recent.filter((r) => Math.abs(now - r.at) < limits.withinMs)
 }
 
 /**

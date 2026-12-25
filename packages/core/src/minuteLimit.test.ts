@@ -14,7 +14,8 @@ test('each waiting goes as soon as both numbers allow it, one session’s in the
   assert.deepEqual(minuteTimes(recent, ['b', 'a'], now, limits), [now + 30_000, now + 40_000])
 })
 
-test('one counted later than now (the clock put back) holds nothing up', () => {
+test('the clock put back a little, what was done still counts; put back far, it holds nothing up', () => {
+  assert.deepEqual(minuteTimes([{ at: now + 10_000, by: 'a' }, { at: now + 10_000, by: 'a' }], ['a'], now, limits), [now + 70_000])
   assert.deepEqual(minuteTimes([{ at: now + 3_600_000, by: 'a' }, { at: now + 3_600_000, by: 'a' }], ['a'], now, limits), [now])
 })
 
