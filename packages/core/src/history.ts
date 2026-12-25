@@ -523,7 +523,7 @@ export function latestTurnsOf(vendor: HistoryVendor, tail: string, whole: boolea
     const entries = vendor === 'claude' ? parseClaudeTranscriptLine(lines[i]!) : parseCodexRolloutLine(lines[i]!)
     for (let j = entries.length - 1; j >= 0 && turns.length < count; j--) {
       const e = entries[j]!
-      const text = e.kind === 'user' || e.kind === 'text' ? e.text.trim() : ''
+      const text = e.kind === 'user' || (e.kind === 'text' && !e.update) ? e.text.trim() : ''
       if (!text) continue
       turns.push({ who: e.kind === 'user' ? 'user' : 'agent', text: text.length > chars ? `${text.slice(0, chars)}…` : text })
     }
@@ -549,7 +549,7 @@ export function pastConversationMetadata(vendor: HistoryVendor, tail: string, wh
     }
     const hasMessage = vendor === 'grok' || vendor === 'antigravity' ? !!turnOfLine(vendor, line)
       : (vendor === 'claude' ? parseClaudeTranscriptLine(line) : parseCodexRolloutLine(line))
-        .some((entry) => (entry.kind === 'user' || entry.kind === 'text') && entry.text.trim())
+        .some((entry) => (entry.kind === 'user' || (entry.kind === 'text' && !entry.update)) && entry.text.trim())
     if (hasMessage) messageCount++
   }
   return { ...(model ? { model: oneLine(model, 120) } : {}), ...(messageCount === undefined ? {} : { messageCount }) }

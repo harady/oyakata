@@ -49,6 +49,8 @@ export interface ChatText {
   codexPlan?: true
   /** The vendor's ID for the reply it is part of, when the file says (Claude Code's `msg_…`). */
   messageId?: string
+  /** A short note to the person before a call, saying how the work goes: never the turn's answer. */
+  update?: true
 }
 export interface ChatTool {
   kind: 'tool'
@@ -673,7 +675,10 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     } else if (block?.type === 'thinking') {
       // Kept with no text unless the agent was started to show it: then there is nothing to show.
       const text = str((block as { thinking?: unknown }).thinking)
-      if (text.trim()) out.push({ kind: 'thinking', id: `${uuid}:${index}`, text: truncate(text.trim(), THINKING_LIMIT) })
+      // With the display "updates", only what it tells the person before a call has text here, and its
+      // thoughts have none. With any other display, or none named, the two cannot be told apart.
+      if (text.trim() && entry.thinkingDisplay === 'updates') out.push({ kind: 'text', id: `${uuid}:${index}`, text, update: true })
+      else if (text.trim()) out.push({ kind: 'thinking', id: `${uuid}:${index}`, text: truncate(text.trim(), THINKING_LIMIT) })
     } else if (block?.type === 'tool_use') {
       const name = str(block.name) || 'Tool'
       const todos = name === 'TodoWrite' ? parseTodos(block.input) : undefined

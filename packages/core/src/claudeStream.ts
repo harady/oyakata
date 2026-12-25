@@ -41,6 +41,8 @@ export type ClaudeStreamEvent =
       sessionId: string
       model?: string
       permissionMode?: string
+      /** The version of the Claude Code that runs. */
+      version?: string
       /** Commands the session takes, without the slash. */
       slashCommands: string[]
     }
@@ -220,6 +222,8 @@ function initEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
   if (model) event.model = model
   const mode = str(o.permissionMode)
   if (mode) event.permissionMode = mode
+  const version = str(o.claude_code_version)
+  if (version) event.version = version
   return [event]
 }
 
@@ -574,6 +578,19 @@ export function claudeShowsThinking(versionOutput: string | null | undefined): b
   return claudeAtLeast(versionOutput, THINKING_DISPLAY_SINCE)
 }
 
+/** The first Claude Code seen to name the display "updates" in its conversation file. */
+const UPDATES_SINCE = [2, 1, 299] as const
+
+/**
+ * Whether this Claude Code (as above) tells the person how the work goes when it is not asked for its
+ * thoughts, and names that display in its conversation file. Its display can then be changed as it runs
+ * (see claudeThinkingDisplayLine). One before it, or whose version is not known, is never sent that
+ * change: it could take the request for one that turns its thinking off.
+ */
+export function claudeTellsUpdates(versionOutput: string | null | undefined): boolean {
+  return claudeAtLeast(versionOutput, UPDATES_SINCE)
+}
+
 /** The first Claude Code to take `--prompt-suggestions`. */
 const PROMPT_SUGGESTIONS_SINCE = [2, 1, 248] as const
 
@@ -680,6 +697,12 @@ export const claudeInterruptLine = (requestId: string): string => controlLine(re
 export const claudeContextUsageLine = (requestId: string): string => controlLine(requestId, { subtype: 'get_context_usage' })
 export const claudeSetPermissionModeLine = (requestId: string, mode: string): string =>
   controlLine(requestId, { subtype: 'set_permission_mode', mode })
+/**
+ * Has it write its thoughts as summaries from here on, or (false) go back to what it does by itself:
+ * telling how the work goes, its thoughts kept with no text. How much it thinks stays as it is.
+ */
+export const claudeThinkingDisplayLine = (requestId: string, summaries: boolean): string =>
+  controlLine(requestId, { subtype: 'set_max_thinking_tokens', thinking_display: summaries ? 'summarized' : null })
 /**
  * Its MCP servers as it runs, asked and changed through its stream's own requests (the Agent SDK's
  * mcpServerStatus, reconnectMcpServer and toggleMcpServer).

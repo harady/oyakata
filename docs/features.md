@@ -78,6 +78,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### While the agent works
 
+- The short notes Claude Code gives between its calls, saying how the work goes, show in the chat as it works and fold with that work once it has answered. To see summaries of its thoughts instead, right-click the chat's tab and choose **Thinking summaries** or **Verbose**: they show from then on.
 - By default, Enter adds your message to the current turn when the agent can take it. Otherwise the message waits in the queue.
 - Edit, reorder or cancel [queued messages](chat.md#send-while-the-agent-is-working). Attachments stay with their messages.
 - With Claude Code or Codex, you can send a queued message into a running turn without interrupting it.

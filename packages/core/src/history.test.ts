@@ -466,3 +466,14 @@ test('a conversation no command resumes opens as a chat even where terminals are
   const opencode = resumePastConversation(state, { vendor: 'opencode', id: 'ses_abc', cwd: '/w', title: 'Plan' })!
   assert.equal(opencode.session.chatOnly, undefined)
 })
+
+test('what was told of the work on the way is not one of the last turns, nor counted as a message', () => {
+  const said = (content: object[], more = {}) => JSON.stringify({ type: 'assistant', uuid: String(Math.random()), ...more, message: { content } })
+  const text = [
+    JSON.stringify({ type: 'user', uuid: 'u', message: { role: 'user', content: 'Go' } }),
+    said([{ type: 'text', text: 'Done.' }]),
+    said([{ type: 'thinking', thinking: 'Checking once more.' }], { thinkingDisplay: 'updates' }),
+  ].join('\n') + '\n'
+  assert.deepEqual(latestTurnsOf('claude', text, true, 1), [{ who: 'agent', text: 'Done.' }])
+  assert.equal(pastConversationMetadata('claude', text, true).messageCount, 2)
+})
