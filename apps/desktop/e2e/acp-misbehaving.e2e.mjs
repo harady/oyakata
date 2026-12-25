@@ -47,6 +47,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
         update({ sessionUpdate: 'plan', entries: 'none' })
         out({ method: 'session/update', params: {} })
         out({ method: 'brand/new', params: { a: 1 } })
+        out({ id: 901, method: 'brand/ask', params: { a: 1 } })
+        out({ id: 902, method: 'fs/read_text_file', params: { sessionId, path: 'a.txt' } })
         say('Seen: unknown')
         done()
       } else if (text === 'huge') {
@@ -115,6 +117,7 @@ try {
   for (const word of ['unknown', 'noise', 'twice', 'huge', 'abandon']) {
     await send(word)
     check(`${word}: the chat goes on after it`, await until(async () => (await chatOf()).includes('Seen: ' + word)), await chatOf())
+    if (word === 'unknown') check('what it asked in a way the app does not know is said, and what it asked of the app itself is not', (await chatOf()).includes('(brand/ask), so it was not answered') && !(await chatOf()).includes('fs/read_text_file'), await chatOf())
   }
   await send('after')
   check('and still answers', await until(async () => (await chatOf()).includes('Got it: after')))
