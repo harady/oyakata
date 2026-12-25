@@ -18,7 +18,7 @@ import { Over } from './phoneOver'
 import { checksText, PhoneMerge } from './phonePull'
 import { PhoneReview } from './phoneReview'
 import { PhonePush } from './phonePush'
-import { PhoneWords } from './phoneWords'
+import { OthersWords } from '../othersWords'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one (`anew`: see mobileChangesPath); undefined when the computer did not answer. */
@@ -249,7 +249,9 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
   useEffect(() => {
     if (!open) return
     const onResize = () => {
-      if (words.current && document.activeElement === words.current) go.current?.scrollIntoView({ block: 'nearest' })
+      if (!words.current || document.activeElement !== words.current) return
+      if (window.matchMedia('(max-height: 180px)').matches) words.current.scrollIntoView({ block: 'center' })
+      else go.current?.scrollIntoView({ block: 'nearest' })
     }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
@@ -368,7 +370,7 @@ function PullRequest({ pull, checks, sessionId, asked, made, onAct }: { pull: Mo
   )
 }
 
-/** A pull request's words (see PhoneWords), with the box to add a comment kept in view under them. */
+/** A pull request's words (see OthersWords), with the box to add a comment kept in view under them. */
 function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileActivity; sessionId: string; onRead: () => void }) {
   const write = phoneHas('pr-comment') ? activity.write : undefined
   const form = (replyTo?: number) => write?.login && <CommentForm sessionId={sessionId} activity={activity} login={write.login} replyTo={replyTo} onRead={onRead} />
@@ -378,13 +380,13 @@ function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileAct
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   return (
     <div className="phone-pr-words">
-      {activity.description && <PhoneWords text={activity.description} />}
+      {activity.description && <OthersWords className="phone-pr-body" text={activity.description} />}
       {!activity.description && !rows.length && <p>{t('No description, comments or reviews')}</p>}
       <ul>
         {rows.map((r, i) => (
           <li key={i}>
             <b>{r.author || '?'}</b>{r.kind ? ` · ${reviewStateText(r.kind) ?? r.kind.toLowerCase().replace(/_/g, ' ')}` : ''}{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
-            {r.body && <PhoneWords text={r.body} />}
+            {r.body && <OthersWords className="phone-pr-body" text={r.body} />}
           </li>
         ))}
       </ul>
@@ -403,7 +405,7 @@ function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileAct
             {thread.rows.map((r, i) => (
               <div key={i}>
                 <b>{r.author || '?'}</b>{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
-                <PhoneWords text={r.body} />
+                <OthersWords className="phone-pr-body" text={r.body} />
               </div>
             ))}
             {form(thread.id)}

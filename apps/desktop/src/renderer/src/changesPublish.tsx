@@ -1,8 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { elapsedText } from './chatFormat'
-import { commandKey, isHere } from '@oyakata/core'
+import { commandKey, isHere, type PullRequest } from '@oyakata/core'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
+import { readingChanges } from './changesPace'
 import { t } from './i18n'
+import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
 
 type PublishAction = 'commit' | 'push' | 'pr' | 'repository'
@@ -20,8 +22,11 @@ const NEXT_LABEL: Record<NextStep, string> = { commit: 'Commit', pull: 'Pull', p
 const STAGE_ALL = 'Stage all and commit'
 const PULLED = 'Pulled the new commits from origin.'
 
-/** Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it. */
-function usePublishState(folder: string, refresh: unknown, again: number) {
+/**
+ * Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it.
+ * GitHub is not asked again for each file written, but when `turn` changes (an agent's turn started or ended).
+ */
+function usePublishState(folder: string, refresh: unknown, turn: unknown, again: number) {
   // A fetch or a push made elsewhere (a terminal) shows when the window is looked at again.
   const [looked, setLooked] = useState(0)
   useEffect(() => {
@@ -37,7 +42,7 @@ function usePublishState(folder: string, refresh: unknown, again: number) {
   const [pullRequest, setPullRequest] = useState<{ folder: string; branch: string; exists: boolean } | null>(null)
   useEffect(() => {
     let live = true
-    window.oyakata.changesPublishState(folder).then(
+    readingChanges(folder, window.oyakata.changesPublishState(folder)).then(
       (current) => { if (live) setState({ folder, state: current }) },
       () => { if (live) setState({ folder, state: null }) })
     return () => { live = false }
@@ -53,12 +58,12 @@ function usePublishState(folder: string, refresh: unknown, again: number) {
       if (live && found[folder]) setPullRequest({ folder, branch, exists: !!found[folder]?.[branch] })
     }, () => {})
     return () => { live = false }
-  }, [folder, asks, branch, refresh, again, looked])
+  }, [folder, asks, branch, turn, again, looked])
   const known = pullRequest?.folder === folder && pullRequest.branch === branch
   return { state: current, pullRequest: known ? (pullRequest.exists ? 'exists' as const : 'none' as const) : 'unknown' as const }
 }
 
-export function ChangesPublish({ folder, disabled, inOperation, onChanged, draftSessionId, refresh, onAskAgent }: {
+export function ChangesPublish({ folder, disabled, inOperation, onChanged, draftSessionId, refresh, turn, onAskAgent }: {
   folder: string
   disabled: boolean
   /** Whether a merge or a rebase is under way: it is carried on with its own button, not with a commit. */
@@ -67,15 +72,18 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   draftSessionId?: string
   /** Anything that changes when the folder's changes do, to read the checkout's state again. */
   refresh?: unknown
+  /** Changes as an agent's turn in the folder starts or ends: it may have opened the pull request. */
+  turn?: unknown
   /** Puts a message for the session's agent in its box; the reason when that could not be done. */
   onAskAgent?: (message: string) => string | null
 }) {
   const [action, setAction] = useState<PublishAction>()
-  const [done, setDone] = useState<{ action: PublishAction | 'pull'; url?: string; amended?: boolean }>()
+  const [done, setDone] = useState<{ action: PublishAction | 'pull'; url?: string; pullRequest?: PullRequest; amended?: boolean }>()
+  const [viewed, setViewed] = useState<PullRequest>()
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
   const [pullError, setPullError] = useState<{ error: string; detail?: string }>()
-  const { state, pullRequest } = usePublishState(folder, refresh, again)
+  const { state, pullRequest } = usePublishState(folder, refresh, turn, again)
   const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
     github: !!state.github, isDefault: state.isDefault }, pullRequest) : null
   const pull = async () => {
@@ -97,6 +105,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     }
   }
   const controls = useRef<HTMLDivElement>(null)
+  const openDone = useRef<HTMLButtonElement>(null)
   const close = () => {
     const button = action && controls.current?.querySelector<HTMLButtonElement>(`[data-publish-action="${action}"]`)
     setAction(undefined)
@@ -118,8 +127,9 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     </div>
     {done && <div className="changes-publish-status" role="status">
       <span>{t(done.amended ? 'Commit amended.' : done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
-      {done.url && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
+      {done.url && <button type="button" className="mini" ref={openDone} onClick={() => (done.pullRequest ? setViewed(done.pullRequest) : window.open(done.url))}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
     </div>}
+    {viewed && <PullRequestActivityDialog root={folder} pr={viewed} onClose={() => { setViewed(undefined); openDone.current?.focus() }} />}
     {pullError && <div className="changes-publish-error" role="alert">
       <p>{t(pullError.error)}</p>
       {pullError.detail && <pre>{pullError.detail}</pre>}
@@ -129,7 +139,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       // Creating origin can succeed even if the first push fails.
       if (action === 'repository') setAgain((n) => n + 1)
     }} onDone={(result, amended) => {
-      setDone({ action, url: result.url, amended })
+      setDone({ action, url: result.url, pullRequest: result.pullRequest, amended })
       close()
       setAgain((n) => n + 1)
       onChanged()

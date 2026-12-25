@@ -100,6 +100,7 @@ import {
   listedWorkbenches,
   closePane,
   evenLayout,
+  dropPane,
   dropSession,
   dropSessionAtEdge,
   findPane,
@@ -151,6 +152,7 @@ import {
   vendorCommand,
   findModel,
   agentShown,
+  allVendors,
   type LaunchOptions,
   panesOf,
   removeSession,
@@ -179,7 +181,10 @@ import {
   undoClear,
   setLaunchParent,
   splitPane,
+  canSplit,
   updateLayout,
+  offeredAccount,
+  projectAccount,
   openDraft,
   addFolderPage,
   permissionFolderKey,
@@ -219,12 +224,14 @@ import {
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
-import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, isOverSsh, sessionRuns, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
+import { paneOfKeyboard, panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
+import { isPaneMove } from '../../shared/api/browser'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { OpenElsewhereDialog } from './openElsewhere'
 import { machinesToMoveTo, projectsToMoveTo, WorkLocationDialog } from './workLocation'
@@ -236,6 +243,7 @@ import { doneSetups, noteSetup, sessionsInSight, settleSetup } from './setupTerm
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
+import { LowMemoryBar } from './lowMemoryBar'
 import { NotificationsOffBar } from './notificationsOffBar'
 import { NotStoppedBar } from './notStopped'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
@@ -276,7 +284,7 @@ import { pullRequestTask } from './itemsPullRequests'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { linkLaunch, openSessionLink } from './appHooks/openSessionLink'
 import { keepOnlyCutReplies } from './cutReplies'
-import { keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, type NewSessionPullRequest } from './newSessionKept'
+import { hasNewSessionReference, keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
 import { anyFirstMessageWaiting } from './firstMessages'
@@ -807,6 +815,10 @@ export function App() {
       }, 100)
     })
     const offReopen = window.oyakata.onBrowserReopen(() => shortcutActions.reopenClosedPage?.())
+    // Pressed in a web page, which keeps its keys from the window.
+    const offPaneKeys = window.oyakata.onBrowserShortcut((_guest, action) => {
+      if (isPaneMove(action) && !document.querySelector('dialog:modal, .modal-backdrop, .palette-overlay')) shortcutActions[action]?.()
+    })
     return () => {
       offAgentTab()
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
@@ -815,6 +827,7 @@ export function App() {
       window.removeEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
       off()
       offReopen()
+      offPaneKeys()
     }
   }, [])
   /** Forgets another computer; whether all it kept here is gone. It leaves the list only then. */
@@ -841,7 +854,7 @@ export function App() {
     if (cliChanges.size) setSideFolders((now) => (([...cliChanges.keys()].some((id) => now.has(id))) ? new Map([...now].filter(([id]) => !cliChanges.has(id))) : now))
   }, [cliChanges])
   const openFolderRef = useRef<(folder: string, callerId: string) => CliReply>(() => ({ ok: false, message: 'oyakata: the app is still loading' }))
-  useCliRequests(stateRef, update, setCliChanges, botConversations, openFolderRef)
+  useCliRequests(stateRef, update, setCliChanges, botConversations, openFolderRef, setArchiveUndo)
   const { claudeNamesRef } = useAgentNames(state, update)
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
@@ -951,6 +964,13 @@ export function App() {
   }
   const dropAtEdge = (side: 'left' | 'right' | 'top' | 'bottom') => {
     if (!drag) return
+    if (drag.wholePane && drag.fromPaneId) {
+      const from = drag.fromPaneId
+      changeLayout((layout) => dropPane(layout, from, null, side))
+      setFocusedPaneId(from)
+      dropped()
+      return
+    }
     const placed = dropSessionAtEdge(wb.layout, drag.sessionId, side, drag.fromPaneId)
     if (placed.layout !== wb.layout) {
       changeLayout((l) => (l === wb.layout ? placed.layout : dropSessionAtEdge(l, drag.sessionId, side, drag.fromPaneId).layout))
@@ -962,7 +982,7 @@ export function App() {
     !findPane(wb.layout, paneId)?.pinnedTabs?.includes(id) || confirm(t('Close this pinned tab?'))
   const startTabDrag = (source: DragSource) => {
     setDrag({ ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId) })
-    if (wb.from && source.fromPaneId && sessionsById.has(source.sessionId)) window.oyakata.tabDragged({ sessionId: source.sessionId, workbenchId: wb.id })
+    if (!source.wholePane && wb.from && source.fromPaneId && sessionsById.has(source.sessionId)) window.oyakata.tabDragged({ sessionId: source.sessionId, workbenchId: wb.id })
   }
   const endTabDrag = () => {
     setDrag(null)
@@ -985,6 +1005,13 @@ export function App() {
    * Closing the tab the keyboard was on takes the keyboard with it. It goes to the message box of
    * the chat the pane shows then, unless it was put somewhere else meanwhile.
    */
+  /** The keyboard goes to the pane on that side, to where one writes in it. At the edge it stays. */
+  const goToPane = (side: PaneSide) => () => {
+    const to = paneToward(panesOnScreen(), paneOfKeyboard() ?? focusedId, side)
+    if (!to) return
+    setFocusedPaneId(to)
+    writtenIn(to)?.focus()
+  }
   const keyboardToFocusedPane = () =>
     setTimeout(() => {
       const now = document.activeElement
@@ -1292,12 +1319,15 @@ export function App() {
    * own session's folder, else the most recent one. `apart`: asked for from outside
    * the window, so a page open for another folder stays as the person left it.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest; apart?: boolean } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest; issue?: string; apart?: boolean } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const fallbackCwd = recentFolders(state.sessions)[0]
     // The project's own default agent, when it has one, before the general one.
-    const vendor = opts.vendor ?? defaultVendor(state.settings, opts.cwd ?? (paneCwd || fallbackCwd))
+    const wanted = opts.vendor ?? defaultVendor(state.settings, opts.cwd ?? (paneCwd || fallbackCwd))
+    const vendor = opts.issue && wanted === 'shell'
+      ? allVendors().find((v) => v.id !== 'shell' && !v.extra && agentShown(state.settings, v.id))?.id ?? 'claude'
+      : wanted
     // For an item or a pull request: its own page, never one open for something else. The page already open for it is shown again as it was left.
     const { item, pullRequest } = opts
     const itsOwn = item ? (id: string) => newSessionItem(id) === item.n : pullRequest ? (id: string) => newSessionPullRequest(id)?.url === pullRequest.url : null
@@ -1309,7 +1339,7 @@ export function App() {
       fallbackCwd,
       // Its own page is shown again also while it asks something or could not make its worktree.
       // A link's page keeps what it asks of the person: it is no page to go on with for something else.
-      preservedDrafts: new Set([...state.sessions.filter((s) => s.draft && newSessionLink(s.id)).map((s) => s.id), ...(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
+      preservedDrafts: new Set([...state.sessions.filter((s) => s.draft && (opts.issue || newSessionLink(s.id))).map((s) => s.id), ...(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
         ...[...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id),
         ...(opts.apart ? state.sessions.filter((s) => s.draft && permissionFolderKey(s.cwd) !== permissionFolderKey(opts.cwd ?? '')).map((s) => s.id) : []),
       ])]),
@@ -1318,6 +1348,10 @@ export function App() {
     }
     const id = newId('s')
     const opened = openDraft(state, input, id)
+    if (opts.issue && opened.session.id === id) {
+      setNewSessionReference(id, true)
+      saveNewSessionText(id, opts.issue)
+    }
     if (item && opened.session.id === id) {
       saveNewSessionItem(id, item.n)
       // A shell would run it.
@@ -1433,6 +1467,7 @@ export function App() {
     scheduledFolders: recentFoldersHere(state.sessions),
     scheduledFoldersThere: mainFoldersThere(state.sessions),
     toldThere: (vendor: VendorId, folder: string) => toldPermission(vendor, launchToStart(state.settings, vendor, unattendedDefaults(state.settings, vendor, folder), undefined))?.permission,
+    scheduledAccounts: (vendor: VendorId, folder: string) => ({ accounts: vendorAccounts(state.settings, vendor), chosen: projectAccount(state, vendor, folder) ?? undefined }),
     // The same as onDraftTerminal, beside a page that is no session's.
     onPageTerminal: async (paneId: string, title: string, line: string) => {
       const id = newId('s')
@@ -1482,6 +1517,7 @@ export function App() {
           const held = draft.launch
           if (same(held?.model, was.model) && same(held?.effort, was.effort) && same(held?.permission, was.permission)) {
             const vendor = defaultVendor(s.settings, cwd)
+            if (vendor === 'shell' && hasNewSessionReference(session.id)) return updateDraft(s, session.id, { cwd, useWorktree })
             return updateDraft(s, session.id, { cwd, useWorktree, vendor, launch: newSessionDefaults(s.settings, vendor, cwd) })
           }
         }
@@ -1492,6 +1528,7 @@ export function App() {
     onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
     onDraftAccount: (session: Session, account: VendorAccount | null) => update((s) => updateDraft(s, session.id, { account })),
     accountsFor: (vendor: VendorId) => vendorAccounts(state.settings, vendor),
+    offeredAccountIn: (vendor: VendorId, cwd: string) => offeredAccount(state, vendor, cwd),
     onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
     onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
     onDraftStartTogether: createStartTogether({ stateRef, update, worktreeAttempts, keepWorktreeAttempt, focusPane: setFocusedPaneId }),
@@ -1571,13 +1608,18 @@ export function App() {
     onDragStart: startTabDrag,
     onDragEnd: endTabDrag,
     onDrop: (targetPaneId: string, side: DropSide) => {
-      if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
-      setFocusedPaneId(targetPaneId)
+      const from = drag?.wholePane && drag.fromPaneId
+      if (from) changeLayout((l) => dropPane(l, from, targetPaneId, side))
+      else if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
+      setFocusedPaneId(from || targetPaneId)
       dropped()
     },
     onSplit: (paneId: string, side: 'right' | 'bottom') => {
       // Worked out from the layout on screen, so the new pane is known now and takes the focus
       // (React may run an update later, which left the focus behind on a split by keys).
+      // A pane too small to split stays as it is (a pane not on screen has no size to go by).
+      const box = document.querySelector(`.pane[data-pane-id="${CSS.escape(paneId)}"]`)?.getBoundingClientRect()
+      if (box && (box.width || box.height) && !canSplit(box.width, box.height, side)) return
       const r = splitPane(wb.layout, paneId, side)
       if (r.layout === wb.layout) return
       changeLayout((l) => (l === wb.layout ? r.layout : splitPane(l, paneId, side).layout))
@@ -1603,8 +1645,10 @@ export function App() {
       changeLayout((layout) => setTabPinned(layout, paneId, id, pinned))
     },
     onTabDrop: (paneId: string, index: number) => {
-      if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
-      setFocusedPaneId(paneId)
+      const from = drag?.wholePane && drag.fromPaneId
+      if (from) changeLayout((l) => dropPane(l, from, paneId, 'center'))
+      else if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
+      setFocusedPaneId(from || paneId)
       dropped()
     },
     onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => {
@@ -1876,9 +1920,12 @@ export function App() {
 
   const updatePullRequestState = async (root: string, branch: string, pr: PullRequest) => {
     const state = pr.state === 'closed' ? 'open' : 'closed'
+    const actor = await window.oyakata.pullRequestReviewActor(root, pr.number).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+    if (!actor.ok) return alert(t(actor.error))
     const question = state === 'open' ? 'Reopen pull request #{number}?' : 'Close pull request #{number}? The branch will be kept.'
-    if (!confirm(`${t(question, { number: pr.number })}\n${pr.url}`)) return
-    const reply = await window.oyakata.changePullRequestState(root, branch, pr.url, state).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+    const who = state === 'open' ? 'This will reopen it on GitHub as @{login} using gh.' : 'This will close it on GitHub as @{login} using gh.'
+    if (!confirm(`${t(question, { number: pr.number })}\n${pr.url}\n\n${t(who, { login: actor.login })}`)) return
+    const reply = await window.oyakata.changePullRequestState(root, branch, pr.url, state, actor.login).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
     if (!reply.ok) return alert(t(reply.error))
     changePullRequest(root, branch, pr, reply.pullRequest)
     if (state === 'open') readChecks([{ root, number: pr.number }])
@@ -2184,6 +2231,8 @@ export function App() {
     removeHoveredWorkbench: (id?: string) => {
       if (id) removeWorkbenchWithConfirmation(id)
     },
+    // With one pane the keys are left to what has the keyboard.
+    ...(paneProps.canClosePane ? { paneLeft: goToPane('left'), paneRight: goToPane('right'), paneUp: goToPane('up'), paneDown: goToPane('down') } : {}),
     nextArea: () => void moveFocusArea(1),
     previousArea: () => void moveFocusArea(-1),
     shortcuts: () => setOverlay('shortcuts'),
@@ -2271,6 +2320,7 @@ export function App() {
         onSessionResources={() => setOverlay('resources')}
       />
       <SavedFilesBar />
+      <LowMemoryBar sessionRunning={state.sessions.some((s) => !isOverSsh(s.cwd) && sessionRuns(sessionStatus(s.id)))} onOpen={() => setOverlay('resources')} />
       <NotificationsOffBar />
       <NotStoppedBar onOpen={() => setOverlay('resources')} />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${rightWidth}px` : `${sidebarWidth}px 1fr` }}>
@@ -2296,7 +2346,7 @@ export function App() {
               if (workbenchId) goTo(id, workbenchId)
               else showSessionRef.current(id)
             }}
-            onNew={(cwd) => openNew({ cwd })}
+            onNew={(cwd, issue) => openNew({ cwd, issue })}
             onScheduled={openScheduled}
             onItems={openItems}
             turns={turnCount}

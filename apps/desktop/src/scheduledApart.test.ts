@@ -7,7 +7,7 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt({ electron: 'export const powerMonitor = undefined' })
 process.env.OYAKATA_SCHEDULED_APART_TRY_MS = '3600000'
-const { endPullRequestWait, lookNow, runScheduledTaskNow, saveScheduledTask, scheduledMachineReached, scheduledTasks, startScheduledTasks, stopScheduledTasks, wakeTaskForPullRequest } = await import('./main/scheduledTasks.ts')
+const { tasksWaitingForPullRequest, scheduledTaskExists, endPullRequestWait, lookNow, runScheduledTaskNow, saveScheduledTask, scheduledMachineReached, scheduledTasks, startScheduledTasks, stopScheduledTasks, wakeTaskForPullRequest } = await import('./main/scheduledTasks.ts')
 const { PullRequestWatches, taskOfWatcher, taskWatcher } = await import('./main/pullRequestWatches.ts')
 
 const HOUR = 3_600_000
@@ -92,6 +92,47 @@ test('at a later time only the later run waits, and past its time none does', as
   assert.deepEqual(runs('box-1'), ['skipped-apart'])
   assert.deepEqual([once.started.length, Object.keys(once.kept().waiting).length, Object.keys(once.kept().apart).length], [0, 0, 0])
   stopScheduledTasks()
+})
+
+test('a machine reached just after the catch-up deadline cannot start the expired run', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due + 299_000 })
+  const { started, asked, answers, kept } = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 5 } })
+  t.after(stopScheduledTasks)
+  answers['box-1'] = null
+  scheduledMachineReached('ssh:box')
+  assert.equal(asked.length, 2)
+  t.mock.timers.setTime(due + 301_000)
+  await settled()
+  assert.deepEqual(started, [])
+  assert.deepEqual(runs('box-1'), ['skipped-apart'])
+  assert.deepEqual([kept().waiting, kept().apart], [{}, {}])
+})
+
+test('a machine reached exactly at the catch-up deadline can still start the run', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due + 299_000 })
+  const { started, answers } = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 5 } })
+  t.after(stopScheduledTasks)
+  answers['box-1'] = null
+  scheduledMachineReached('ssh:box')
+  t.mock.timers.setTime(due + 300_000)
+  await settled()
+  assert.deepEqual(started, ['box-1'])
+  assert.deepEqual(runs('box-1'), ['started'])
+})
+
+test('waiting for a free slot while connected does not expire a remote run', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due + 1000 })
+  const { started, asked } = await setup({ one: null, two: null, 'box-1': null }, {
+    one: { cwd: tmpdir() }, two: { cwd: tmpdir() }, 'box-1': { catchUpMinutes: 5 },
+  })
+  t.after(stopScheduledTasks)
+  assert.deepEqual(started, ['one', 'two'])
+  t.mock.timers.setTime(due + 600_000)
+  await lookNow()
+  await settled()
+  await lookNow()
+  assert.deepEqual(asked, ['box-1', 'box-1'])
+  assert.deepEqual(runs('box-1'), ['started'])
 })
 
 test('what waiting does not mend is said at once', async () => {
@@ -250,6 +291,53 @@ test('news that waited past the time a run may be caught up with is let go, sayi
   stopScheduledTasks()
 })
 
+test('the first successful connection after restart delivers news that may have arrived while closed', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due + 60 * 60_000 })
+  const { prompts } = await setup({ 'box-1': null }, { 'box-1': { ...onPr, catchUpMinutes: 5 } }, {
+    news: { 'box-1': due }, apart: { 'box-1': { since: due, triedAt: due } },
+  })
+  t.after(stopScheduledTasks)
+  assert.equal(await wakeTaskForPullRequest('box-1', 'NEW'), false)
+  await settled()
+  assert.equal(await wakeTaskForPullRequest('box-1', 'NEW'), true)
+  assert.deepEqual(runs('box-1'), ['started'])
+  assert.deepEqual(prompts, ['Look\n\nNEW'])
+})
+
+test('news that expires during reconnection does not start a run', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due })
+  const { started, answers, kept } = await setup({ 'box-1': APART }, { 'box-1': { ...onPr, catchUpMinutes: 5 } })
+  t.after(stopScheduledTasks)
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  await settled()
+  answers['box-1'] = null
+  t.mock.timers.setTime(due + 299_000)
+  scheduledMachineReached('ssh:box')
+  const retry = wakeTaskForPullRequest('box-1', 'ONE')
+  t.mock.timers.setTime(due + 301_000)
+  assert.equal(await retry, false)
+  await settled()
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), true)
+  assert.deepEqual(started, [])
+  assert.deepEqual(runs('box-1'), ['skipped-apart'])
+  assert.deepEqual([kept().news, kept().apart], [{}, {}])
+})
+
+test('news held for another run while connected does not expire', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due })
+  const { prompts } = await setup({ 'box-1': null }, { 'box-1': { ...onPr, catchUpMinutes: 5 } })
+  t.after(stopScheduledTasks)
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  await settled()
+  assert.equal((await runScheduledTaskNow('box-1'))?.status, 'started')
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  t.mock.timers.setTime(due + 540_000)
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  await settled()
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), true)
+  assert.deepEqual(prompts, ['Look', 'Look\n\nONE'])
+})
+
 test('newer news starts the wait anew', async () => {
   const old = Date.now() - 10 * 60_000
   await setup({ 'box-1': APART }, { 'box-1': { ...onPr, catchUpMinutes: 5 } }, { news: { 'box-1': old }, apart: { 'box-1': { since: old, triedAt: old } } })
@@ -288,6 +376,76 @@ test('the last word on a pull request is not held: it is not given again', async
   assert.equal(await wakeTaskForPullRequest('box-1', 'OVER', true), true)
   assert.deepEqual([runs('box-1'), started.length, told.length, scheduledTasks().apart], [['failed'], 0, 0, {}])
   stopScheduledTasks()
+})
+
+test('news for another machine survives a lost watch only with its matching backup', async () => {
+  for (const source of ['matching', 'absent', 'another number', 'another task', 'old watch', 'already sent', 'two matches']) {
+    const newsAt = Date.now()
+    const { dir, prompts, news, kept } = await setup({ 'box-1': null }, { 'box-1': onPr }, {
+      news: { 'box-1': newsAt }, apart: { 'box-1': { since: newsAt, triedAt: newsAt } },
+    })
+    const file = join(dir, 'pr-watches.json')
+    const watch = {
+      id: 'w1', by: taskWatcher(source === 'another task' ? 'box-2' : 'box-1'), number: source === 'another number' ? 8 : 7,
+      root: '/original', createdAt: source === 'old watch' ? 1 : newsAt - 10, until: newsAt + HOUR,
+      held: source === 'already sent' ? [] : [{ kind: 'checks', names: ['lint'], links: [] }],
+    }
+    writeFileSync(file, JSON.stringify({ version: 2, watches: [] }))
+    if (source !== 'absent') writeFileSync(file + '.bak', JSON.stringify({ version: 2, watches: source === 'two matches' ? [watch, { ...watch, root: '/other' }] : [watch] }))
+    const roots: string[] = []
+    const watches = new PullRequestWatches({
+      now: Date.now,
+      read: async (root) => {
+        roots.push(root)
+        return new Map([[7, { url: 'https://github.com/o/r/pull/7', snapshot: { state: 'open' as const, head: 'h1', checks: [], comments: [], actor: 'me' } }]])
+      },
+      wake: (by, text, last) => wakeTaskForPullRequest(taskOfWatcher(by)!, text, last),
+    })
+    try {
+      const pending = tasksWaitingForPullRequest()
+      watches.restore(file, (by) => scheduledTaskExists(taskOfWatcher(by)!), pending)
+      news.give = () => watches.lookSoon()
+      const asked: string[] = []
+      await watches.watchTasksAgain(tasksWaitingForPullRequest, async (folder) => { asked.push(folder); return '/wrong' })
+      assert.deepEqual(asked, [])
+      await watches.look()
+      scheduledMachineReached('ssh:box')
+      await settled()
+      await watches.look()
+      await settled()
+      if (source === 'matching') {
+        assert.deepEqual([...new Set(roots)], ['/original'])
+        assert.equal(prompts.length, 1)
+        assert.match(prompts[0]!, /lint/)
+        assert.deepEqual([kept().news, scheduledTasks().apart], [{}, {}])
+      } else {
+        assert.deepEqual([roots, prompts], [[], []], source)
+      }
+    } finally {
+      watches.stop()
+      stopScheduledTasks()
+    }
+  }
+})
+
+test('a watch for an unreadable task is kept intact and inactive while other watches are saved', async () => {
+  const { dir } = await setup({ 'box-1': null }, { 'box-1': { schedule: { kind: 'future' }, pullRequest: { number: 7 } } })
+  const file = join(dir, 'pr-watches.json')
+  const watch = { id: 'w1', root: '/r', number: 7, by: taskWatcher('box-1'), until: Date.now() + HOUR,
+    held: [{ kind: 'checks', names: ['lint'], links: [] }], future: true }
+  writeFileSync(file, JSON.stringify({ version: 2, watches: [watch] }))
+  let reads = 0
+  const watches = new PullRequestWatches({ now: Date.now, read: async () => { reads++; return new Map() }, wake: () => true })
+  try {
+    watches.restore(file, (by) => scheduledTaskExists(taskOfWatcher(by)!))
+    await watches.look()
+    assert.equal(reads, 0)
+    assert.deepEqual(watches.all(), [])
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).watches, [watch])
+  } finally {
+    watches.stop()
+    stopScheduledTasks()
+  }
 })
 
 test('all that came of a pull request while the machine was away goes in one run', async () => {

@@ -8,6 +8,7 @@ import { commitStamp } from './phoneStamp'
 import { git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
+import { pullRequestTemplate } from './pullRequestTemplate'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
 import type { ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
@@ -633,9 +634,14 @@ async function fromOf(repo: Repo, revision: unknown): Promise<PullRequestFrom | 
 export function previewChangesPullRequest(folder: unknown, revision: unknown): Promise<PullRequestDraftResult> {
   return inCheckout(folder, async (repo): Promise<PullRequestDraftResult> => {
     const from = await fromOf(repo, revision)
-    return from ? prepareGitHubPullRequest(repo.top, from.repository, from.branch, from.head) : stale()
+    if (!from) return stale()
+    const prepared = await prepareGitHubPullRequest(repo.top, from.repository, from.branch, from.head)
+    const template = prepared.ok ? await pullRequestTemplate(repo, `origin/${prepared.draft.base}`) : undefined
+    return prepared.ok && template && pullRequestBodyOk(template) ? { ok: true, draft: { ...prepared.draft, body: template } } : prepared
   })
 }
+
+const pullRequestBodyOk = (body: unknown) => typeof body === 'string' && body.length <= 65000 && !body.includes('\0')
 
 /** What the person wrote and was shown for a pull request, when it can be one. */
 export function pullRequestDraftOf(draft: unknown): PullRequestDraft | null {
@@ -644,7 +650,7 @@ export function pullRequestDraftOf(draft: unknown): PullRequestDraft | null {
     typeof input.base !== 'string' || !input.base || input.base.length > 1000 || typeof input.repository !== 'string' ||
     typeof input.branch !== 'string' || typeof input.head !== 'string' ||
     typeof input.title !== 'string' || !input.title.trim() || input.title.length > 256 || /[\r\n\0]/.test(input.title) ||
-    typeof input.body !== 'string' || input.body.length > 65000 || input.body.includes('\0') || (input.draft !== undefined && typeof input.draft !== 'boolean') ? null : input as PullRequestDraft
+    !pullRequestBodyOk(input.body) || (input.draft !== undefined && typeof input.draft !== 'boolean') ? null : input as PullRequestDraft
 }
 
 export const BAD_DRAFT = failed('Check the pull request title and description.')

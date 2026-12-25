@@ -2,7 +2,7 @@
 // sessions, its folder and agent chosen. Nothing of the conversations is copied, nor what was open
 // beside them (files, web pages), which was about the job they were for.
 
-import { lastAccount, sameAccountFolder, vendorAccounts, type VendorAccount } from './accounts.ts'
+import { offeredAccount, sameAccountFolder, vendorAccounts, type VendorAccount } from './accounts.ts'
 import { newId } from './ids.ts'
 import { NEW_SESSION_TITLE, nextWorkbenchColor, setActiveWorkbench, type AppState, type Session, type Workbench } from './index.ts'
 import { cleanLaunchOptions } from './launch.ts'
@@ -17,10 +17,10 @@ export function shapedSessions(state: AppState, id: string, skip: ReadonlySet<st
   return panesOf(w.layout).flatMap(tabsOf).flatMap((tab) => (skip.has(tab) ? [] : state.sessions.filter((s) => s.id === tab)))
 }
 
-/** The account a session ran with; the last one chosen, as for any new session, once it is off the settings. */
+/** The account a session ran with; the one offered, as for any new session, once it is off the settings. */
 function accountLike(state: AppState, s: Session): VendorAccount | undefined {
   if (!s.account) return undefined
-  return vendorAccounts(state.settings, s.vendor).find((a) => sameAccountFolder(a.folder, s.account?.folder)) ?? lastAccount(state.settings, s.vendor)
+  return vendorAccounts(state.settings, s.vendor).find((a) => sameAccountFolder(a.folder, s.account?.folder)) ?? offeredAccount(state, s.vendor, s.cwd)
 }
 
 /** The page a session like this one is started from: in its project, in a worktree of its own when it had one. */

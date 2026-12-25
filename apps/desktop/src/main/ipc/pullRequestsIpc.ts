@@ -6,8 +6,8 @@ import { openUrl } from '../outsideApp'
 import { answerAutoFixQuestion, autoFixOff, autoFixOn, pullRequestWatches, takeAutoFixQuestion } from '../pullRequestWatching'
 import { send } from '../mainContext'
 import { pullRequestReviewView, submitPullRequestReview } from '../pullRequestReview'
-import { changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestPage, pullRequestParts, pullRequestReviewActor, projectPullRequests, pullRequestsOf, pullRequestToTie, writePullRequestReviewComment } from '../pullRequests'
-import { autoMergePullRequest, mergePullRequest, pullRequestMergeView, pullRequestReviewers, requestPullRequestReviewers } from '../pullRequestMerge'
+import { changePullRequestState, fixChecksText, githubBudget, githubIssueBody, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, projectPullRequests, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestsOf, pullRequestToTie, resolvedThreads, writePullRequestReviewComment } from '../pullRequests'
+import { autoMergePullRequest, mergePullRequest, pullRequestMergeView, pullRequestReviewers, readyPullRequest, requestPullRequestReviewers } from '../pullRequestMerge'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   // Those of every repository together, for the items' page.
@@ -26,19 +26,25 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
   ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
   ipcMain.handle('pr:review-comments', (_e, root, number) => listPullRequestReviewComments(root, number))
+  ipcMain.handle('pr:resolved-threads', async (_e, root, number) => {
+    const threads = await resolvedThreads(root, number)
+    return threads ? [...threads].flatMap(([id, resolved]) => (resolved ? [id] : [])) : null
+  })
   ipcMain.handle('pr:review-actor', (_e, root, number) => pullRequestReviewActor(root, number))
   ipcMain.handle('pr:review-write', (_e, root, number, request) => writePullRequestReviewComment(root, number, request))
   ipcMain.handle('pr:review-view', (_e, root, number, url) => pullRequestReviewView(root, number, url))
   ipcMain.handle('pr:review-submit', (_e, root, number, url, login, review) => submitPullRequestReview(root, number, url, login, review))
   ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
   ipcMain.handle('pr:parts', (_e, root: unknown, number: unknown, part: unknown) => pullRequestParts(root, number, part))
-  ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state) => changePullRequestState(root, branch, confirmedUrl, state))
+  ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state, login) => changePullRequestState(root, branch, confirmedUrl, state, login))
   ipcMain.handle('pr:merge-view', (_e, root, branch, confirmedUrl, settled) => pullRequestMergeView(root, branch, confirmedUrl, settled === true))
-  ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head) => mergePullRequest(root, branch, confirmedUrl, method, head))
-  ipcMain.handle('pr:auto-merge', (_e, root, branch, confirmedUrl, method, head) => autoMergePullRequest(root, branch, confirmedUrl, method, head))
+  ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head, login) => mergePullRequest(root, branch, confirmedUrl, method, head, login))
+  ipcMain.handle('pr:auto-merge', (_e, root, branch, confirmedUrl, method, head, login) => autoMergePullRequest(root, branch, confirmedUrl, method, head, login))
+  ipcMain.handle('pr:ready', (_e, root, branch, confirmedUrl, login) => readyPullRequest(root, branch, confirmedUrl, login))
   ipcMain.handle('pr:reviewers', (_e, root, branch, confirmedUrl) => pullRequestReviewers(root, branch, confirmedUrl))
-  ipcMain.handle('pr:request-reviewers', (_e, root, branch, confirmedUrl, logins) => requestPullRequestReviewers(root, branch, confirmedUrl, logins))
+  ipcMain.handle('pr:request-reviewers', (_e, root, branch, confirmedUrl, logins, login) => requestPullRequestReviewers(root, branch, confirmedUrl, logins, login))
   ipcMain.handle('github:issues', (_e, folder) => githubIssues(folder))
+  ipcMain.handle('github:issue-body', (_e, folder, url) => githubIssueBody(folder, url))
   ipcMain.handle('github:references', (_e, folder) => githubReferences(folder))
   ipcMain.handle('github:pull-requests', (_e, folder, again) => projectPullRequests(folder, again))
   ipcMain.handle('github:budget', () => githubBudget())

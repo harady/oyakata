@@ -23,6 +23,7 @@ import {
   type Schedule,
   type ScheduledRun,
   type ScheduledTask,
+  type VendorAccount,
   type VendorId,
 } from '@oyakata/core'
 import type { MachineConnected, WorktreeList } from '../../shared/api'
@@ -100,14 +101,19 @@ function ApartNote({ cwd, dueAt }: { cwd: string; dueAt: number }) {
   )
 }
 
+/** The accounts to choose from, with the one a task has when it is no longer in the settings. */
+function withOwn(accounts: readonly VendorAccount[], own: VendorAccount | undefined): readonly VendorAccount[] {
+  return own && !accounts.some((a) => a.folder === own.folder) ? [...accounts, own] : accounts
+}
+
 /** A new task's starting values: this folder, the first agent, every weekday at 9:00. */
 function blankTask(cwd: string): ScheduledTask {
   return { id: newId('t'), name: '', enabled: true, schedule: { kind: 'weekdays', hour: 9, minute: 0 }, vendor: 'claude', cwd, prompt: '', createdAt: Date.now() }
 }
 
 /** A task's model, effort and permission mode: the fields a new session has, as typed here and cleaned when saved. */
-function TaskLaunchFields(props: { vendor: VendorId; command: string; cwd: string; startsIn?: string; value: LaunchOptions; onChange: (value: LaunchOptions) => void }) {
-  const { check } = useAgentCheck(props.vendor, props.command, isHere(props.cwd) && props.cwd ? props.cwd : undefined)
+function TaskLaunchFields(props: { vendor: VendorId; command: string; cwd: string; account?: string; startsIn?: string; value: LaunchOptions; onChange: (value: LaunchOptions) => void }) {
+  const { check } = useAgentCheck(props.vendor, props.command, isHere(props.cwd) && props.cwd ? props.cwd : undefined, false, props.account)
   // What the agent on another machine is set to is not known here: this computer's own is not it.
   const known = check && !isHere(props.cwd) ? { ...check, defaults: {} } : check
   return <LaunchOptionFields vendor={props.vendor} check={known} startsIn={props.startsIn} value={props.value} onChange={props.onChange} />
@@ -166,6 +172,8 @@ export function ScheduledPage(props: {
   onOpenSession: (sessionId: string) => void
   /** Whether a session is there still, to be opened. */
   hasSession: (sessionId: string) => boolean
+  /** An agent's accounts beside its usual one, and the one last chosen for it in a folder's project (none: the usual one). */
+  accountsOf: (vendor: VendorId, folder: string) => { accounts: readonly VendorAccount[]; chosen?: VendorAccount }
   /** The command an agent starts with (as the settings say), for its models. */
   commandFor: (vendor: VendorId) => string
 }) {
@@ -188,7 +196,7 @@ export function ScheduledPage(props: {
   const agent = useMissingAgent(saved && isHere(saved.cwd) ? saved.vendor : undefined, saved ? props.commandFor(saved.vendor) : '')
   const [picksFar, setPicksFar] = useState<WslFolder | boolean>(false)
   useEffect(() => {
-    if (props.chosen === 'new') setDraft((d) => (d && !list.tasks.some((x) => x.id === d.id) ? d : blankTask(props.folders[0] ?? '')))
+    if (props.chosen === 'new') setDraft((d) => (d && !list.tasks.some((x) => x.id === d.id) ? d : withAccount(blankTask(props.folders[0] ?? ''))))
     else setDraft(saved)
     setProblem('')
     setPicksFar(false)
@@ -245,6 +253,7 @@ export function ScheduledPage(props: {
       return a.name.localeCompare(b.name)
     })
   }
+  const accounts = draft ? withOwn(props.accountsOf(draft.vendor, draft.cwd).accounts, draft.account) : []
   const filterCount = Number(statusFilter !== 'all') + Number(!!agentFilter) + Number(runFilter !== 'all')
   const moveFromSearch = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
@@ -256,7 +265,26 @@ export function ScheduledPage(props: {
     props.onChoose(filteredTasks[next]!.id)
     taskRows.current?.children.item(next)?.scrollIntoView({ block: 'nearest' })
   }
-  const change = (patch: Partial<ScheduledTask>) => setDraft((d) => (d ? { ...d, ...patch } : d))
+  // One being made follows its project's account until one is picked; a saved one keeps its own while its agent is the same.
+  const accountPicked = useRef(false)
+  const withAccount = (task: ScheduledTask): ScheduledTask => {
+    accountPicked.current = false
+    return { ...task, account: props.accountsOf(task.vendor, task.cwd).chosen }
+  }
+  const change = (patch: Partial<ScheduledTask>) => {
+    // From a bot back to an agent is another agent too, also the bot's own.
+    const otherAgent = !!draft && patch.vendor !== undefined && (patch.vendor !== draft.vendor || !!draft.botId)
+    if (otherAgent) accountPicked.current = false
+    const follows = otherAgent || (patch.cwd !== undefined && isNew && !accountPicked.current)
+    setDraft((d) => {
+      if (!d) return d
+      const next = { ...d, ...patch }
+      if (next.botId) next.account = undefined
+      // Back at the agent it was saved with, a task has the account it was saved with.
+      else if (follows) next.account = saved && !saved.botId && saved.vendor === next.vendor ? saved.account : props.accountsOf(next.vendor, next.cwd).chosen
+      return next
+    })
+  }
   const otherFolder = async () => {
     const folder = await window.oyakata.pickFolder()
     if (!folder) return
@@ -301,18 +329,21 @@ export function ScheduledPage(props: {
     // Looked at again now: the earlier look may not have ended (or was for another folder).
     // On a machine that is not connected now it is not known; the run says so then.
     const repository = draft.worktree ? !!there || (await window.oyakata.listWorktrees(draft.cwd).catch(() => null)) !== null : false
-    const done = await window.oyakata.saveScheduledTask({ ...task, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved)
+    const done = await window.oyakata.saveScheduledTask({ ...task, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved).catch(() => null)
     if (!done) return setProblem(t('It could not be saved.'))
     setProblem('')
     props.onChoose(done.id)
   }
   /** Pauses or resumes the saved task at once, with no edit of the form to save. */
   const togglePaused = async () => {
-    if (saved) await window.oyakata.saveScheduledTask({ ...saved, enabled: !saved.enabled })
+    if (!saved) return
+    const done = await window.oyakata.saveScheduledTask({ ...saved, enabled: !saved.enabled }).catch(() => null)
+    setProblem(done ? '' : t('It could not be saved.'))
   }
   const remove = async () => {
     if (!draft || !confirm(t('Remove the scheduled task "{name}"? Its sessions stay.', { name: draft.name || draft.prompt.slice(0, 40) }))) return
-    await window.oyakata.removeScheduledTask(draft.id)
+    const removed = await window.oyakata.removeScheduledTask(draft.id).catch(() => false)
+    if (!removed) return setProblem(t('It could not be saved.'))
     props.onChoose(null)
   }
 
@@ -412,9 +443,21 @@ export function ScheduledPage(props: {
                 )}
               </select>
             </label>
+            {!there && !draft.botId && !draft.chat && (accounts.length > 0 || draft.account) && (
+              <label>
+                {t('Account')}
+                <select value={draft.account?.folder ?? ''} onChange={(e) => {
+                  accountPicked.current = true
+                  change({ account: accounts.find((a) => a.folder === e.target.value) })
+                }}>
+                  <option value="">{t('Default account')}</option>
+                  {accounts.map((a) => <option key={a.folder} value={a.folder} title={a.folder}>{a.name}</option>)}
+                </select>
+              </label>
+            )}
           </div>
           {hasLaunchOptions(draft.vendor) && !draft.botId && (
-            <TaskLaunchFields vendor={draft.vendor} command={props.commandFor(draft.vendor)} cwd={draft.cwd} startsIn={there ? props.toldThere(draft.vendor, draft.cwd) : undefined} value={draft.launch ?? {}} onChange={(launch) => change({ launch })} />
+            <TaskLaunchFields vendor={draft.vendor} command={props.commandFor(draft.vendor)} cwd={draft.cwd} account={there ? undefined : draft.account?.folder} startsIn={there ? props.toldThere(draft.vendor, draft.cwd) : undefined} value={draft.launch ?? {}} onChange={(launch) => change({ launch })} />
           )}
           {draft.botId ? (
             <p className="scheduled-empty">{t('The bot is given this when it is due, and wakes as for anything that comes in for it. Its own limits apply.')}</p>

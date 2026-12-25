@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { CodexMcpAdd, CodexMcpServer, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { CodexMcpAdd, CodexMcpServer, CodexReviewScope, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, AgentUpdate, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
 import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
@@ -382,8 +382,10 @@ export type UpdateStatus =
   | { kind: 'checking' }
   | { kind: 'up-to-date'; checkedAt: number }
   | { kind: 'available'; version: string }
-  | { kind: 'downloading'; version: string; percent: number }
-  | { kind: 'ready'; version: string }
+  /** `again`: what was downloaded was gone or damaged when the person asked to restart. */
+  | { kind: 'downloading'; version: string; percent: number; again?: true }
+  /** `missingRoom`: how many bytes more must be free on the disk to install it, seen when the person asked to restart. `missingOn`: on which drive (as D:), told when two are written to. */
+  | { kind: 'ready'; version: string; missingRoom?: number; missingOn?: string }
   /** The only newer version is still being built: it has no files yet. */
   | { kind: 'preparing'; version: string }
   | { kind: 'failed'; message: string }
@@ -548,6 +550,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Whether something Oyakata keeps is waiting for room on the disk, and each change of that. */
   diskFull(): Promise<boolean>
   onDiskFull(listener: (full: boolean) => void): () => void
+  /** Whether the computer is about to run out of memory, and each change of that. */
+  memoryIsLow(): Promise<boolean>
+  onLowMemory(listener: (low: boolean) => void): () => void
   /** The New session pages in the state that an earlier run of the app left. */
   newPagesFromBefore(): Promise<string[]>
   rememberModel(vendor: VendorId, model: string): void
@@ -785,6 +790,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * `newer`: from `at` on instead, for one that reads on towards the end. Null when it cannot be read.
    */
   readChatPart(vendor: VendorId, vendorSessionId: string, at: number, newer?: boolean): Promise<ChatPart | null>
+  /** Reads the entire conversation, then asks where to save its Markdown. */
+  exportChat(sessionId: string, vendorSessionId: string): Promise<'saved' | 'canceled' | 'busy' | 'unreadable' | 'failed'>
   /**
    * Where `query` is in the parts of a conversation the chat has not read (`ranges`: from where a line
    * starts to where one starts, null for the end). A newer search of the same chat replaces it: null.
@@ -877,6 +884,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>
   acpSideQuestion(req: AcpSideQuestion): Promise<CodexSideReply>
+  enterPlan(sessionId: string): Promise<{ error?: string; command?: boolean }>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
@@ -903,8 +911,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean | 'refused'>
   /** A new model, effort or mode for a running ACP chat (see acpLiveChange), without starting it again. False when it cannot take it so. */
   acpSetOptions(sessionId: string, change: { config: { configId: string; value: string }[]; mode?: string }): Promise<boolean>
-  /** Starts a review in the same Codex chat. Null branch means uncommitted changes. */
-  codexReview(sessionId: string, branch: string | null): Promise<CodexReviewResult>
+  /** Reviews uncommitted changes (null), a branch comparison, one commit or custom instructions in this chat. */
+  codexReview(sessionId: string, scope: CodexReviewScope): Promise<CodexReviewResult>
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */

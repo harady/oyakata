@@ -118,6 +118,7 @@
 .row-images-more { font-size: 11px; color: var(--muted); padding: 0 2px; }
 /* A one-line note in the conversation (interrupted, allowed, a task reported back): one grey line at the left, as where it was compacted. Only the top and bottom margins are its own: the sides are the column's. */
 .chat-notice { color: var(--muted); margin-top: 0; margin-bottom: 0; }
+.chat-warning { color: var(--warn); overflow-wrap: anywhere; }
 .chat-ci-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .chat-ci-link:hover { text-decoration: underline; }
 .chat-ci.failed .chat-ci-link { color: var(--ask); }
@@ -145,7 +146,7 @@
 .md ul, .md ol { padding-inline-start: 22px; }
 .md code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 4px; padding: 0 4px; }
 /* A file path in a reply that is on disk: a click opens it. */
-.file-link { display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
+.file-link { display: inline; padding: 0; border: 0; background: none; font: inherit; text-align: inherit; color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
 .file-link:hover { text-decoration-color: currentColor; }
 .file-link code { color: inherit; }
 .image-peek { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel, var(--bg)); box-shadow: 0 6px 20px rgba(0, 0, 0, .25); pointer-events: none; font-size: 11px; color: var(--muted); }
@@ -188,6 +189,7 @@
 .chat-tool summary:hover { background: var(--off-soft); }
 .chat-tool .tool-name { font-weight: 700; color: var(--ink); flex-shrink: 0; }
 .chat-tool .tool-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Cascadia Mono', Consolas, monospace; }
+.chat-tool .tool-progress { color: var(--ink); font-family: var(--app-font, var(--default-app-font)); }
 .chat-tool.done > summary .tool-icon { color: var(--done); }
 .chat-tool.error > summary .tool-icon { color: var(--ask); }
 .chat-tool.running > summary .tool-icon { color: var(--work); }
@@ -260,7 +262,7 @@
 .prompt-source { flex: none; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); font-size: var(--chat-text, 13px); font-weight: 600; }
 .approval-head { display: flex; align-items: baseline; gap: 6px; font-size: var(--chat-text, 13px); }
 .approval-mark { flex: none; width: 18px; height: 18px; border-radius: 50%; background: var(--ask); color: var(--on-accent); font-weight: 800; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
-.approval-summary { color: var(--muted); }
+.approval-summary { color: var(--muted); overflow-wrap: anywhere; }
 .browser-site-title { min-width: 0; overflow-wrap: anywhere; }
 .approval-summary.browser-site-own { color: var(--warn); }
 .schedule-here-card dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; }

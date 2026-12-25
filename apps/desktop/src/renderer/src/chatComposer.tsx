@@ -3,6 +3,7 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ClipboardEvent, type KeyboardEvent, type MutableRefObject } from 'react'
 import {
   acpForksChat,
+  acpLiveModes,
   parsePlace,
   keysForPlatform,
   appendChatQuote,
@@ -12,6 +13,7 @@ import {
   withReply,
   isCodexCompactCommand,
   isCodexPlanCommand,
+  planRequest,
   isNetworkPath,
   pictureGoesByPath,
   howFolderIsAdded,
@@ -231,7 +233,9 @@ export function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const trustFolder = chatTerminal().waitsForTrustOf?.(session.id)
-  const picker = usePicker(session, text, setText, ref, codex)
+  const offersExport = !chatTerminal().remote && (session.vendor === 'claude' || session.vendor === 'codex')
+  const exportDraft = offersExport && text.trim() === '/export'
+  const picker = usePicker(session, text, setText, ref, codex, offersExport ? () => void saveConversation() : undefined)
   const putInComposer = (value: string, caret = value.length) => {
     typedInBox(session.id)
     setText(value)
@@ -340,6 +344,11 @@ export function Composer(props: {
   const [planMode, setPlanMode] = useState(false)
   const [planError, setPlanError] = useState<string>()
   const changingMode = useRef(false)
+  const planWait = useRef<object | null>(null)
+  const stopPlanningRequest = () => {
+    planWait.current = null
+    setDraftQueueing(session.id, false)
+  }
   const pickerCaretAt = picker.caretAt
   const rememberCaret = (box: HTMLTextAreaElement) => {
     if (!box.value.trim()) return
@@ -487,10 +496,13 @@ export function Composer(props: {
   // one that waits until the turn ends (Codex's app server keeps its own follow-ups, edited below).
   const hold = (into: boolean) => !codex && !into && (status === 'working' || status === 'needs-approval') &&
     !chatTerminal().remote && !props.attachmentsLoading
-  const canSend = hasMessage && (!choosing || !!codexSideDraft || mcpDraft)
+  const canSend = hasMessage && (!choosing || !!codexSideDraft || mcpDraft || exportDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
+  const planning = !chatTerminal().remote && runsChatOnly(session) &&
+    (codex || session.vendor === 'claude' || (usesAcp(session) && acpLiveModes(session.vendor).includes('plan')))
+    ? planRequest(text) : undefined
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
-    !showStatus && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length) && !codexGoalCommand(text, attachments.length)
+    !exportDraft && !showStatus && !planning && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length) && !codexGoalCommand(text, attachments.length)
   const editFollowUp = async (edit: CodexFollowUpEdit) => {
     if (queuePaused && edit.kind === 'send') cancelLimitContinuation(session.id)
     const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
@@ -500,6 +512,38 @@ export function Composer(props: {
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   const sending = useRef(false)
+  const [exportNote, setExportNote] = useState<string>()
+  useEffect(() => {
+    if (exportNote !== 'Conversation saved.') return
+    const timer = setTimeout(() => setExportNote(undefined), 4000)
+    return () => clearTimeout(timer)
+  }, [exportNote])
+  async function saveConversation() {
+    if (sending.current || isDraftQueueing(session.id)) return
+    setSideError(undefined)
+    setExportNote(undefined)
+    if (status === 'working' || status === 'needs-approval') return setSideError('Wait for the current turn to finish, then try again.')
+    if (session.clearedAt || !session.vendorSessionId) return setSideError('The conversation could not be read.')
+    sending.current = true
+    setExportNote('Reading the conversation…')
+    try {
+      const result = await window.oyakata.exportChat(session.id, session.vendorSessionId)
+      if (result === 'saved') {
+        if (draftText(session.id) === text) setText('')
+        setExportNote('Conversation saved.')
+        return
+      }
+      setExportNote(undefined)
+      if (result === 'busy') setSideError('Wait for the current turn to finish, then try again.')
+      if (result === 'unreadable') setSideError('The conversation could not be read.')
+      if (result === 'failed') setSideError('It could not be saved.')
+    } catch {
+      setExportNote(undefined)
+      setSideError('It could not be saved.')
+    } finally {
+      sending.current = false
+    }
+  }
   const queueFollowUp = async () => {
     if (!canQueue || sending.current || isDraftQueueing(session.id)) return
     setDraftQueueing(session.id, true)
@@ -561,6 +605,10 @@ export function Composer(props: {
     if (sending.current || isDraftQueueing(session.id) || !hasMessage) return false
     setSideError(undefined)
     setMissingCommand(undefined)
+    if (exportDraft) {
+      await saveConversation()
+      return false
+    }
     if (mcpDraft) {
       setMcpOpen(true)
       setText('')
@@ -593,7 +641,7 @@ export function Composer(props: {
     // A chat run over ACP sends what the agent does not list as a command to the model as words, which
     // answers that it cannot, and spends its allowance doing so: a command the app knows from another
     // agent that this one has not got is not sent.
-    const named = !attachments.length && usesAcp(session) ? knownCommandIn(text) : null
+    const named = !planning && !attachments.length && usesAcp(session) ? knownCommandIn(text) : null
     if (named) {
       sending.current = true
       try {
@@ -647,8 +695,26 @@ export function Composer(props: {
     }
     // What goes to the agent: the box, under the quote of the message it replies to. A command goes
     // as typed, and the reply waits for the next message.
-    const outgoing = withReply(reply, text)
-    const replying = outgoing !== text
+    let request = planning
+    if (request) {
+      if (changingMode.current) return false
+      const waiting = {}
+      planWait.current = waiting
+      setDraftQueueing(session.id, true)
+      try {
+        const result = await window.oyakata.enterPlan(session.id).catch(() => ({ error: 'Could not change plan mode.' }))
+        if (planWait.current !== waiting || !ref.current) return false
+        setPlanError(result.error)
+        const current = draftFiles(session.id)
+        if (result.error || draftText(session.id) !== text || draftReply(session.id) !== reply || current.loading || current.files !== attachments) return false
+        if ('command' in result && result.command) request = undefined
+      } finally {
+        if (planWait.current === waiting) stopPlanningRequest()
+      }
+    }
+    const message = request ?? text
+    const outgoing = withReply(reply, message)
+    const replying = outgoing !== message
     if (chatTerminal().waiting?.refuses(session.id, outgoing, attachments.length > 0)) {
       setCannotWait(true)
       return false
@@ -677,7 +743,7 @@ export function Composer(props: {
     // The agent takes a message into its own queue and cannot give one back, so while it works the
     // app keeps the message itself: it can be cancelled, and goes when the turn ends or on Steer (Interrupt & send for an agent that takes one turn at a time).
     // One with files waits in the same line: going at once, it went before those typed first.
-    if (hold(into) && !claudeSideDraft) {
+    if (!request && hold(into) && !claudeSideDraft) {
       setText('')
       if (replying) setReply('')
       if (!attachments.length) props.onHold(outgoing.trim(), [])
@@ -857,6 +923,11 @@ export function Composer(props: {
     return false
   }
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (planWait.current && e.key === 'Escape' && !e.nativeEvent.isComposing && e.keyCode !== 229) {
+      e.preventDefault()
+      stopPlanningRequest()
+      return
+    }
     if ((e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) && !BARE_MODIFIERS.has(e.key)) typedInBox(session.id)
     if (picker.onKeyDown(e)) return
     const up = (e.key === 'ArrowUp' || e.code === 'ArrowUp') && !e.nativeEvent.isComposing &&
@@ -947,6 +1018,7 @@ export function Composer(props: {
       {approval?.questions?.length ? (
         <QuestionCard
           key={approval.id}
+          promptId={approval.id}
           sessionId={session.id}
           questions={approval.questions}
           subagent={approval.subagent}
@@ -957,6 +1029,7 @@ export function Composer(props: {
       ) : approval?.plan !== undefined ? (
         <PlanCard
           key={approval.id}
+          promptId={approval.id}
           sessionId={session.id}
           plan={approval.plan}
           subagent={approval.subagent}
@@ -1055,7 +1128,7 @@ export function Composer(props: {
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {queuePaused && (props.held.length > 0 || followUps.length > 0) && (
         <div className="composer-note ask" role="status">
-          <span>{queuePaused === 'files' ? t('Queue paused because attached files are gone: {files}. Resume sends the messages without them.', { files: [...new Set([...goneFiles, ...queueMissing(session.id)])].map((p) => p.split(/[\\/]/).pop()).join(', ') }) : queuePaused === 'closed' ? t('Queue paused because Oyakata was closed.') : queuePaused === 'stopped' ? t('Queue paused because the session was stopped.') : t('Queue paused because the last turn failed.')}</span>
+          <span>{queuePaused === 'files' ? t('Queue paused because attached files are gone: {files}. Resume sends the messages without them.', { files: [...new Set([...goneFiles, ...queueMissing(session.id)])].map((p) => p.split(/[\\/]/).pop()).join(', ') }) : queuePaused === 'closed' ? t('Queue paused because Oyakata was closed.') : queuePaused === 'stopped' ? t('Queue paused because the session was stopped.') : queuePaused === 'refused' ? filesGoing.refused ?? t('The message could not be sent. Try again in a moment.') : t('Queue paused because the last turn failed.')}</span>
           <button type="button" className="mini" disabled={!running || working || compacting || status === 'needs-approval'}
             onClick={() => {
               if (codex && followUps[0]) void editFollowUp({ kind: 'send', id: followUps[0].id })
@@ -1115,13 +1188,14 @@ export function Composer(props: {
       )}
       {chatTerminal().waiting && <WaitingMessageRows sessionId={session.id} cannotWait={cannotWait} text={text} files={attachments.length > 0} />}
       {codex && planMode && <div className="composer-note" role="status">{t('Plan mode')}</div>}
-      {codex && planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
+      {planError && <div className="composer-note ask" role="alert">{t(planError)}</div>}
       {codex && <CodexFollowUpList sessionId={session.id} entries={followUps} working={working} sendDisabled={!running || status === 'needs-approval'} onEdit={editFollowUp} />}
       {codex && followUpError && <div className="composer-note ask" role="alert">{t('Could not update the queued follow-up.')}</div>}
       {props.attachmentsTooLarge && <div className="composer-note ask" role="status">{t('A pasted file over {size} MB cannot be attached. Save it as a file and attach that.', { size: DRAFT_ATTACHMENT_MAX_BYTES / 1024 / 1024 })}</div>}
       {props.refusedFolder && <div className="composer-note ask" role="status">{t('{file} is a folder. Only files can be sent to {machine}.', { file: props.refusedFolder.name, machine: props.refusedFolder.machine })}</div>}
       {props.photoNote && <div className="composer-note ask" role="status">{t(props.photoNote)}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
+      {exportNote && <div className="composer-note" role="status">{t(exportNote)}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
       {missingCommand && <div className="composer-note ask" role="alert">{t('{agent} has no /{name}, so the message was not sent.', { agent: label, name: missingCommand })}</div>}
       {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
@@ -1210,8 +1284,8 @@ export function Composer(props: {
           <button className="mini" disabled={queueing} title={keysForPlatform(modifierSends ? t('Sends it now, while the agent works (Ctrl+Alt+Enter)') : t('Sends it now, while the agent works (Ctrl+Enter)'))} onClick={() => void submit(true)}>{immediateLabel}</button>
         ))}
         {/* While the agent works and nothing is typed, the button stops its turn (Esc in the agent). */}
-        {working && !hasMessage ? (
-          <button className="primary send stop" onClick={() => chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
+        {planWait.current || (working && !hasMessage) ? (
+          <button className="primary send stop" onClick={() => planWait.current ? stopPlanningRequest() : chatTerminal().sendEscape(session.id)} aria-label={t('Stop')} title={t('Stops the current turn (Esc)')}>
             ■
           </button>
         ) : (

@@ -12,12 +12,13 @@ import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached,
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isMobileTerminalLine, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileItemEnded, type MobileItemMerged, type MobileItemNext, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileItemEnded, type MobileItemMerged, type MobileItemNext, type MobileSession, type MobileSnapshot, type MobileStartChoices, type PhoneAccount, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
+import { forgetCardDrafts } from '../cardDrafts'
 import { ChatView } from '../chat'
 import { forgetChatDrafts } from '../chatDraft'
 import { FolderTrustWait } from '../folderTrustWait'
@@ -35,7 +36,7 @@ import { phoneChangesShown } from './phoneOver'
 import { PhoneFiles } from './phoneFolder'
 import { PhoneHistory } from './phoneHistory'
 import { PhoneLimit } from './phoneLimit'
-import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions } from './phoneStartOptions'
+import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions, type StartChosen } from './phoneStartOptions'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
 import '../styles.css'
 import './mobile.css'
@@ -79,6 +80,7 @@ function forgetComputer(): void {
   forgetPhoneMessages()
   forgetChatDrafts()
   forgetTurnAnswerDrafts()
+  forgetCardDrafts()
   forgetTheComputers()
 }
 
@@ -123,7 +125,7 @@ function App() {
   // The session whose chat is open; none: the list.
   const [open, setOpen] = useState<string | null>(null)
   // The page to start a new session on, over the list.
-  const [starting, setStarting] = useState(false)
+  const [starting, setStarting] = useState<boolean | 'behind'>(false)
   /** The item the New session page was opened for, from what comes next in Your turn. */
   const [startingItem, setStartingItem] = useState<MobileItemNext>()
   // The settings page, over the list.
@@ -273,6 +275,7 @@ function App() {
     const back = () => {
       // With the changes open over a chat, back leaves those first (see phoneChanges.tsx).
       if (!phoneChangesShown()) setOpen(null)
+      if (!history.state?.turns) setStarting((now) => now === 'behind' ? true : now)
       setSettings(false)
     }
     window.addEventListener('popstate', back)
@@ -300,7 +303,7 @@ function App() {
       const id = /(?:^|[#&])session=([A-Za-z0-9_-]{1,80})/.exec(location.hash)?.[1]
       const item = /(?:^|[#&])item=(\d{1,9})/.exec(location.hash)?.[1]
       if (!id && !item) return
-      history.replaceState(null, '', location.pathname)
+      history.replaceState(history.state, '', location.pathname)
       setNoted(id ?? notedItem(Number(item)))
     }
     fromAddress()
@@ -375,17 +378,18 @@ function App() {
     if (!noted || !listed) return
     setNoted(null)
     const item = notedItemOf(noted)
-    if (item !== null) {
-      // An item's question: "Your turn" with it in front (a chat open over it is closed).
-      setWantedItem(takeItem(item) ? null : item)
-      setStarting(false)
-      setSettings(false)
-      setOpen(null)
-      return
+    if (item !== null) setWantedItem(takeItem(item) ? null : item)
+    else if (turns.some((s) => s.id === noted && !readSent.has(turnKey(s)))) setPicked(noted)
+    else return show(noted)
+    // Your turn takes the place of a chat, or opens over an unfinished first message.
+    if (starting) {
+      // Only a chat or Settings sits directly over the list. Back from Changes or Files would reveal the chat.
+      if (starting === 'behind' && (history.state?.chat || history.state?.settings)) history.back()
+      else if (open || settings) history.replaceState({ turns: true }, '')
+      else if (starting !== 'behind') history.pushState({ turns: true }, '')
+      setStarting('behind')
     }
-    if (!turns.some((s) => s.id === noted && !readSent.has(turnKey(s)))) return show(noted)
-    setPicked(noted)
-    setStarting(false)
+    setSettings(false)
     setOpen(null)
   }, [noted, listed])
   // A chat the app asked for opens as it is, whether or not it waits for the person.
@@ -393,7 +397,6 @@ function App() {
     if (!wantedChat || !listed) return
     setWantedChat(null)
     if (!sessions.some((s) => s.id === wantedChat)) return
-    setStarting(false)
     setSettings(false)
     if (open) showInstead(wantedChat)
     else show(wantedChat)
@@ -414,7 +417,7 @@ function App() {
   // On the list, PhoneTurns includes rows held while an answer is being sent. Elsewhere use
   // the live list directly. A saved offline list must not replace a newer badge from a push.
   const live = phase.kind === 'live' && phase.connected
-  const showTurns = !starting && !settings && !opened && (turns.length > 0 || phoneHas('items'))
+  const showTurns = starting !== true && !settings && !opened && (turns.length > 0 || phoneHas('items'))
   // The tab of another computer's Oyakata is named after this one, with how many wait for the person.
   const computerName = phase.kind === 'live' ? phase.snapshot?.computer?.name : undefined
   const needsApproval = live ? turns.filter((s) => s.status === 'needs-approval').length : 0
@@ -438,16 +441,21 @@ function App() {
   const link = phase.kind === 'live' && <span className={`phone-link ${phase.connected ? 'on' : ''}`}>{phase.connected ? t('Connected') : t('Reconnecting…')}</span>
   const lost = (linkShown: boolean) => off && phase.kind === 'live' && <LinkLost failure={phase.failure} shown={phase.snapshot !== null} linkShown={linkShown} />
   const stopStarting = () => { setStarting(false); setStartingItem(undefined) }
-  if (starting && phase.kind === 'live' && phase.snapshot) {
-    return <NewSession off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => stopStarting()} onStarted={(id) => { stopStarting(); show(id) }} onResumed={(id) => { stopStarting(); showInstead(id) }} />
+  const startSession = (item?: MobileItemNext) => {
+    // New session brings the draft forward. Starting a specific item opens its own form.
+    if (starting === 'behind' && history.state?.turns) history.back()
+    if (item || starting !== 'behind') setStartingItem(item)
+    setStarting(true)
   }
-  if (settings && phase.kind === 'live' && !opened) {
-    return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
-  }
+  const chat = opened && <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} onOpenSession={showInstead} />
+  const preferences = settings && phase.kind === 'live' && !opened && (
+    <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
+  )
   const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
-  if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} onOpenSession={showInstead} />
-
-  return (
+  const form = starting && phase.kind === 'live' && phase.snapshot && (
+    <NewSession hidden={starting === 'behind' || !!chat || !!preferences} key={startingItem?.n ?? 'new'} off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => stopStarting()} onStarted={(id) => { stopStarting(); show(id) }} onResumed={showInstead} />
+  )
+  const list = !chat && !preferences && (!form || starting === 'behind') && (
     <div className={`phone ${off ? 'off' : ''}`}>
       <header className="phone-head">
         {/* Which computer this is; an app too old to say has no line. */}
@@ -456,7 +464,7 @@ function App() {
           {phase.kind === 'live' && phase.snapshot?.computer?.name && <span className="phone-computer-name">{phase.snapshot.computer.name}</span>}
         </span>
         {link}
-        {phase.kind === 'live' && phase.snapshot && <button className="phone-new" disabled={off} onClick={() => { setStartingItem(undefined); setStarting(true) }}>{t('New session')}</button>}
+        {phase.kind === 'live' && phase.snapshot && <button className="phone-new" disabled={off} onClick={() => startSession()}>{t('New session')}</button>}
         {phase.kind === 'live' && (
           <button type="button" className="phone-gear" aria-label={t('Settings')} title={t('Settings')} onClick={() => { history.pushState({ settings: true }, ''); setSettings(true) }}>⚙</button>
         )}
@@ -501,7 +509,7 @@ function App() {
           doneMore={doneMore}
           ended={ended}
           merged={merged}
-          onStart={(item) => { setStartingItem(item); setStarting(true) }}
+          onStart={startSession}
           picked={picked}
           onPick={setPicked}
           onRead={readRow}
@@ -516,6 +524,9 @@ function App() {
       {phase.kind === 'live' && phase.snapshot && <SessionList sessions={sessions} off={off} onOpen={show} />}
     </div>
   )
+  const page = chat || preferences || list
+  // Keep the same form mounted under a notification or another conversation. Back reveals the draft.
+  return form ? <><div hidden={!!page}>{form}</div>{page}</> : page
 }
 
 /**
@@ -960,7 +971,7 @@ async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boole
  * and the first message. The rest (model, permission, branch) is what a new session has on the
  * computer by default, unless chosen under Options: the app starts it as it starts a scheduled run.
  */
-function NewSession(props: { off: boolean; connected: boolean; choices: MobileStartChoices; from?: MobileItemNext; link: React.ReactNode; lost: React.ReactNode; onBack: () => void; onStarted: (id: string) => void; onResumed: (id: string) => void }) {
+function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; choices: MobileStartChoices; from?: MobileItemNext; link: React.ReactNode; lost: React.ReactNode; onBack: () => void; onStarted: (id: string) => void; onResumed: (id: string) => void }) {
   const { agents, elsewhere = [] } = props.choices
   const folders = [...props.choices.folders, ...elsewhere.map((f) => ({ path: f.path, name: `${f.name} · ${f.machine}`, git: undefined }))]
   const [vendor, setVendor] = useState(agents[0]?.id ?? '')
@@ -984,16 +995,45 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
   // For a folder on another machine, the agent there is looked for as it starts.
   const agent = useMissingAgent(elsewhere.some((f) => f.path === folder) ? undefined : chosen, '', missingOnComputer)
   const worktree = fresh && phoneHas('new-worktree') && folders.some((f) => f.path === folder && f.git)
+  // The account it runs on: its project's until another is chosen here. Not on another machine, which has its own.
+  const hasOwn = phoneHas('start-account') && !elsewhere.some((f) => f.path === folder)
+  const accounts = agents.find((a) => a.id === vendor)?.accounts ?? []
+  const [picked, setPicked] = useState<PhoneAccount | '' | null>(null)
+  // As it was when the folder was picked: a choice made on the computer meanwhile does not change it under the person.
+  const offeredIn = (path: string) => props.choices.folders.find((f) => f.path === path)?.accounts?.[vendor as (typeof agents)[number]['id']] ?? ''
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const offered = useMemo(() => offeredIn(folder), [vendor, folder])
+  const account = (hasOwn && (picked ?? offered)) || undefined
+  /** The options for another account: its models and efforts are its own. */
+  const optionsFor = (next: PhoneAccount | '' | undefined, kept: StartChosen): StartChosen => ((next || undefined)?.mark === account?.mark ? kept : { ...kept, model: '', effort: '' })
+  // Taken off the list on the computer since: still said, and refused by it.
+  const listed = account && !accounts.some((a) => a.mark === account.mark) ? [...accounts, account] : accounts
   const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
+  // A reply belongs to this draft only while it stays in front and unchanged. A notification
+  // can cover the form without unmounting it, and coming back must not revive a pending retry.
+  const pending = useRef<AbortController | null>(null)
+  useLayoutEffect(() => {
+    setBusy(false)
+    setError('')
+    return () => {
+      pending.current?.abort()
+      pending.current = null
+    }
+  }, [props.hidden, past, vendor, folder, prompt, fresh, options, account?.mark, item])
   const start = async () => {
+    if (pending.current) return
+    const request = new AbortController()
+    pending.current = request
     setBusy(true)
     setError('')
-    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree), ...(item ? { item: item.n } : {}) })
+    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree), ...(account ? { account: account.mark } : {}), ...(item ? { item: item.n } : {}) }, request.signal)
+    if (request.signal.aborted) return
+    pending.current = null
     setBusy(false)
     if (result.ok) props.onStarted(result.sessionId)
     else setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
   }
-  if (past) return <PhoneHistory connected={props.connected} link={<>{props.link}{props.lost}</>} onBack={() => history.back()} onOpen={props.onResumed} />
+  if (past) return <PhoneHistory connected={props.connected} link={<>{props.link}{props.lost}</>} onBack={() => history.back()} onOpen={(id) => { setPast(false); props.onResumed(id) }} />
   return (
     <div className="phone">
       <header className="phone-head">
@@ -1006,12 +1046,25 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
       {folders.length === 0 ? <p className="phone-note">{t('Start a session on the computer first; its folder shows here.')}</p> : (
         <form className="phone-new-form" onSubmit={(e) => { e.preventDefault(); if (ready) void start() }}>
           <label>{t('Agent')}
-            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setError(''); setOptions({ ...NOTHING_CHOSEN, from: options.from }) }}>
+            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setPicked(null); setError(''); setOptions({ ...NOTHING_CHOSEN, from: options.from }) }}>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
           </label>
+          {hasOwn && (accounts.length > 0 || account) && (
+            <label>{t('Account')}
+              <select value={account?.mark ?? ''} onChange={(e) => {
+                const next = listed.find((a) => a.mark === e.currentTarget.value) ?? ''
+                setPicked(next)
+                setOptions(optionsFor(next, options))
+                setError('')
+              }}>
+                <option value="">{t('Default account')}</option>
+                {listed.map((a) => <option key={a.mark} value={a.mark}>{a.name}</option>)}
+              </select>
+            </label>
+          )}
           <label>{t('Folder')}
-            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setError(''); setOptions(elsewhere.some((f) => f.path === e.currentTarget.value) ? { ...NOTHING_CHOSEN, permission: options.permission } : { ...options, from: '' }) }}>
+            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setError(''); setOptions(elsewhere.some((f) => f.path === e.currentTarget.value) ? { ...NOTHING_CHOSEN, permission: options.permission } : optionsFor(picked ?? offeredIn(e.currentTarget.value), { ...options, from: '' })) }}>
               {folders.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
             </select>
           </label>
@@ -1033,7 +1086,7 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
             <ApiKeyNote text={prompt} onChange={setPrompt} />
             <textarea id="phone-first-message" rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
           </div>
-          {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
+          {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} account={account?.mark ?? ''} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
           {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>

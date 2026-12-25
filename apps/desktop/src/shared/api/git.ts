@@ -1,6 +1,6 @@
 // The part of the bridge (see ../api.ts) that is about repositories, their branches and changes.
 
-import type { BranchChanges, ChangeGroup } from '@oyakata/core'
+import type { BranchChanges, ChangeGroup, PullRequest } from '@oyakata/core'
 import type { ChangePatch } from '../api'
 
 /**
@@ -116,7 +116,8 @@ export interface CheckoutBranches { current: string | undefined; local: string[]
 export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string }
 
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
-export type PublishResult = { ok: true; url?: string } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
+/** `pullRequest`: the one made, to show in the app. */
+export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
 
 /** Why a pull request was not made, where more is known than the sentence says. `open`: the branch has this one already, as GitHub gave it. `unknown`: it may have been made. */
 export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }
@@ -191,6 +192,8 @@ export interface GitApi {
   stageChangeFile(folder: string, stage: boolean, path: string, oldPath?: string, withMarks?: boolean): Promise<StageChangeResult>
   /** Stage one unstaged hunk, or unstage one staged hunk from the displayed revision. */
   stageDiffHunk(folder: string, scope: 'staged' | 'unstaged', path: string, revision: string, hunk: number): Promise<StageHunkResult>
+  /** Take one unstaged hunk of the displayed revision out of the file; what is staged stays. */
+  discardDiffHunk(folder: string, path: string, revision: string, hunk: number): Promise<StageHunkResult>
   /** The pages before and after a changed HTML file, or 'unchanged' when they are still `known`. */
   openChangePreviews(folder: string, group: ChangeGroup, path: string, oldPath: string | undefined, scope: import('@oyakata/core').UncommittedScope | undefined,
     comparison: ChangesComparison | undefined, known: string | undefined): Promise<ChangePreviews | 'unchanged' | null>

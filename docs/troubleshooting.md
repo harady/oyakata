@@ -12,6 +12,16 @@ The installer is not code-signed yet, so Windows SmartScreen may say **Windows p
 2. Open the system's own monitor: on Windows, Task Manager with **Ctrl+Shift+Esc**; on macOS, Activity Monitor (in Applications → Utilities); on Linux, your desktop's system monitor, or `top` in a terminal. Sort the processes by CPU or Memory. Check what stays busy while you wait and whether an agent, build, or browser tab is responsible.
 3. Close built-in browser tabs you have finished with. Closing a session tab leaves its agent running. When an agent is no longer needed, save any work and archive the session (right-click it in the sidebar, then **Archive**), which stops its process.
 
+## A line says the computer is running out of memory
+
+On Windows and Linux, the line shows once less than 10% of the memory is free, or less than 8 GB on a computer with more than 80 GB, for about two seconds. It goes when half as much again has been free for 30 seconds. It shows only while a session is running on this computer. After **Dismiss**, it stays away for an hour.
+
+1. Select **Resource manager**. It lists the sessions by the memory each takes with everything it started.
+2. **Stop** one you do not need now. Its conversation can be resumed later.
+3. If the sessions take little, look for another program in the system's own monitor, and close it.
+
+The line cannot always come in time: when a program takes all the memory within seconds, the computer may stop responding first. On macOS there is no such line, because macOS moves what does not fit to its disk, and the free memory does not show that it is running out.
+
 ## On Windows, free memory keeps shrinking but no program uses it
 
 This is not Oyakata's own memory, and **Measure memory usage** shows nothing large. Some graphics drivers for AMD processors with built-in graphics were reported by users to keep a reference to every program that has exited, so the memory is never given back. Oyakata and its agents start many short-lived programs, such as `git`, so such a driver may fill up sooner. This is the reports of other users, not a statement of AMD or of Oyakata, and you cannot fix it from inside the app.
@@ -104,14 +114,17 @@ On Windows, a port can be taken with no program using it: `netsh int ipv4 show e
 
 ## A new worktree has empty submodules
 
-Oyakata stops fetching submodules a minute after it began making the worktree, checkout included, so in a very large repository some may be left empty. To fetch them yourself, run `git submodule update --init --recursive` in the worktree's folder. On somebody else's branch, look at `.gitmodules` first: the command also fetches submodules the branch adds, from the addresses it names.
+Oyakata stops fetching submodules a minute after it began making the worktree, checkout included, so in a very large repository some may be left empty. To fetch them yourself:
+
+1. On somebody else's branch, look at `.gitmodules` first. The next command also fetches submodules the branch adds, from the addresses it names: do not run it if you do not know them.
+2. Run `git submodule update --init --recursive` in the worktree's folder.
 
 ## Git says a worktree is "not a valid repository"
 
-Up to version 0.3.3, deleting one worktree in Oyakata also made git forget worktrees whose folder was not there at that moment: on a drive or a network folder that was not connected, or in a repository that had been moved. Git then says `gitfile does not point to a valid repository` in them, and `git worktree repair` does not help. The files, those not committed too, and the branch are still there. To have git know the folder again, with the files left as they are:
+Up to version 0.3.3, deleting one worktree in Oyakata also made git forget worktrees whose folder was not there at that moment: on a drive or a network folder that was not connected, or in a repository that had been moved. Git then says `gitfile does not point to a valid repository` in them, and `git worktree repair` does not help. The files, those not committed too, and the branch are still there. To have git know the folder again, with the files left as they are, you make a folder for a moment and delete it again. It is called `oyakata-repair-tmp` here: if there is one of that name beside the repository, use another name.
 
-1. In the repository, run `git worktree add --no-checkout ../back <branch>`, with the branch the worktree was on.
-2. Replace the file `.git` in the worktree's folder with the file `.git` in `../back` (on Windows, both are hidden files). Delete the folder `back`.
+1. In the repository, run `git worktree add --no-checkout ../oyakata-repair-tmp <branch>`, with the branch the worktree was on. If it fails, stop here.
+2. Replace the file `.git` in the worktree's folder with the file `.git` in `../oyakata-repair-tmp` (on Windows, both are hidden files). Then delete the folder `oyakata-repair-tmp` you made in step 1, and nothing else.
 3. In the repository, run `git worktree repair <path of the worktree>`.
 4. In the worktree, run `git reset`. `git status` then shows what you had changed.
 
@@ -164,7 +177,7 @@ Whether or not they arrive, a session that needs you turns bold, shows in **Your
 
 1. Open **Settings → General → Updates** and select **Check for updates**. The line beside the version says what happened.
 2. **Could not reach the update server.** means the computer could not connect to GitHub: check the network, then try again.
-3. If it keeps failing, download the latest installer from [Releases](https://github.com/harady/oyakata/releases/latest) and run it over the installed app. Your sessions and settings are kept.
+3. If it keeps failing, download the latest installer from [Releases](https://github.com/harady/oyakata/releases/latest) and run it over the installed app. Your sessions and settings are kept, but what is running stops: let your agents finish first.
 
 ## On a Mac, Restart opens the version from before, or nothing
 

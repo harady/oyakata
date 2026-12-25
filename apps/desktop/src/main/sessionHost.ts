@@ -390,7 +390,7 @@ class HostConnection {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
     // Told once the app has its listener on (it connects before it asks for anything).
     queueMicrotask(() => {
-      for (const t of this.found.values()) if (t.status && t.source) foundStatusListener?.(t.id, { status: t.status, source: t.source, ...(t.end ? { end: t.end } : {}), ...(t.resetsAt ? { resetsAt: t.resetsAt } : {}) })
+      for (const t of this.found.values()) if (t.status && t.source) this.reportFound(t.id, { status: t.status, source: t.source, ...(t.end ? { end: t.end } : {}), ...(t.resetsAt ? { resetsAt: t.resetsAt } : {}) })
     })
     // Read as text since the greeting (see greet): said again here, the start of a character cut off
     // at the end of that piece would be lost.
@@ -403,6 +403,13 @@ class HostConnection {
     socket.on('close', () => this.close())
     // Held since the host's greeting (see greet).
     socket.resume()
+  }
+
+  /** A stop requested during connection is applied just after the greeting. Until then,
+   * neither the greeting nor a following status should put that work back on the resume list. */
+  private reportFound(id: string, status: TrackedStatus): void {
+    if (this.machine ? sessionsThere.get(id) === 'removed' : endOnceFound.has(id)) return
+    foundStatusListener?.(id, status)
   }
 
   /** Writes to a session, however much it is. */
@@ -435,7 +442,7 @@ class HostConnection {
     return !this.machine || (typeof sessionId === 'string' && this.sessions().includes(sessionId))
   }
 
-  private askedOrRunning(id: string): boolean {
+  askedOrRunning(id: string): boolean {
     return [...this.asked.values()].some((asked) => asked.id === id) || this.sessions().includes(id)
   }
 
@@ -554,7 +561,7 @@ class HostConnection {
         t.source = status.source
         t.end = status.end
         t.resetsAt = status.resetsAt
-        foundStatusListener?.(m.id, status)
+        this.reportFound(m.id, status)
         return
       }
       case 'hook-event':
@@ -1451,6 +1458,11 @@ export function foundTerminal(id: string): { agentEnded: boolean } | undefined {
   return t && { agentEnded: t.agentEnded === true }
 }
 
+/** Absence is conclusive only after the local host has reported its terminals. */
+export function hostConfirmsStopped(id: string): boolean {
+  return !connecting && !!connection && !connection.closed && !connection.askedOrRunning(id)
+}
+
 /** Processes still running in the host that this app has not taken up yet. */
 export function foundTerminalPids(): { id: string; pid: number }[] {
   return connection && !connection.closed
@@ -1622,9 +1634,10 @@ export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) 
   // Whatever asks for the host meanwhile (a session started) waits for the new one, rather than
   // finding the one ending by its note and taking it for running.
   let handOver: (next: Promise<HostConnection | null>) => void = () => {}
-  connecting = new Promise<HostConnection | null>((done) => {
+  const waiting = new Promise<HostConnection | null>((done) => {
     handOver = done
   })
+  connecting = waiting
   try {
     await endHost(ms)
     // Its terminals are reported ended once its pipe has closed, which can come a moment after its
@@ -1632,14 +1645,14 @@ export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) 
     if (c) await Promise.race([c.whenClosed, new Promise((done) => setTimeout(done, 2000))])
     // Those no window took up end with it too, said here: closing forgets them unsaid.
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
-    console.warn(`The session host was restarted from the app: it ran ${ids.length} sessions`)
   } finally {
     // The next one now, so the sessions starting again need not wait for it.
     connecting = null
-    const next = host()
-    handOver(next)
-    await next.catch(() => null)
+    handOver(host())
+    // The restart itself must hear a failure even if no session asked for the host meanwhile.
+    await waiting
   }
+  console.warn(`The session host was restarted from the app: it ran ${ids.length} sessions`)
   return ids
 }
 

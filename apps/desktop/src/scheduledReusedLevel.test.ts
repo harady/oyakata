@@ -36,3 +36,13 @@ for (const cwd of ['C:\\work\\one', 'ssh://box/home/me/one']) {
     assert.equal(await looser(cwd, 'acceptEdits', { permission: 'acceptEdits' }), false)
   })
 }
+
+test('a session of another account is not gone on in, so its mode does not count', async () => {
+  const second = { name: 'Second', folder: 'C:\\work\\second' }
+  held.session = { id: 's_1', vendor: 'claude', cwd: 'C:\\work\\one', title: '', launch: { permission: 'acceptEdits' }, chosenPermission: 'acceptEdits' }
+  held.state = { settings: {} }
+  assert.equal(await reusedLooser('s_1', { vendor: 'claude', account: second }), false)
+  held.session = { ...held.session, account: second }
+  assert.equal(await reusedLooser('s_1', { vendor: 'claude', account: second }), true)
+  assert.equal(await reusedLooser('s_1', { vendor: 'claude' }), false)
+})

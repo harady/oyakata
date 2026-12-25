@@ -12,6 +12,7 @@ Oyakata's keyboard shortcuts, as the app lists them. The same list drives the ke
 - A shortcut is the app's even while a terminal has the keyboard, except where noted.
 - While a dialog or palette is open, keys act on it, not on the sessions behind it (zoom, full screen and developer tools still work).
 - F6 and Shift+F6 go round the areas that are on screen. In a shell terminal that shows a full-screen program (vim, say), F6 goes to the program, so use another shortcut to leave it. An agent's terminal does not keep it.
+- The keys that go to the pane beside put the keyboard where you write there: the message box, the terminal or the file. A pane collapsed to its header is passed over. On Windows and macOS the file editor keeps up and down to add a cursor; other keys chosen for these go to the pane from there too. On Linux with GNOME (Ubuntu's own desktop), Ctrl+Alt with an arrow switches workspaces and never reaches the app: give these shortcuts other keys in the shortcut sheet.
 - Holding a key down repeats only next and previous tab (also of the same kind) and zoom. The others act once per press.
 - You can give a shortcut other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside it, then press the new keys; **Reset** puts the first keys back. Rows marked **Fixed** (the text box's own keys, the diff's keys) cannot be changed. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (on macOS, Command or Option) or be a function key, so it never takes the keys typed into a box.
 
@@ -46,12 +47,16 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 
 | Keys | What happens |
 | --- | --- |
-| Ctrl+\\ | Split right |
-| Ctrl+Shift+\\ | Split down |
+| Ctrl+\\ | Split right (nothing happens when the pane is too narrow to halve) |
+| Ctrl+Shift+\\ | Split down (nothing happens when the pane is too low to halve) |
 | Ctrl+Shift+W | Close the pane |
 | Ctrl+Shift+B | Make the panes the same size |
+| Ctrl+Alt+Left | Go to the pane on the left |
+| Ctrl+Alt+Right | Go to the pane on the right |
+| Ctrl+Alt+Up | Go to the pane above (in the file editor on Windows and macOS: add a cursor above) |
+| Ctrl+Alt+Down | Go to the pane below (in the file editor on Windows and macOS: add a cursor below) |
 | Ctrl+\` | Go to a tab that shows a terminal, or back (nothing happens when there is none) |
-| Ctrl+F | Find in the pane (the chat, the terminal, the browser page or the changes) |
+| Ctrl+F | Find in the pane (the chat, the terminal, the browser page, the changes or a file in the editor) |
 | Ctrl+Shift+F | Find text in the project's files |
 | Ctrl+Shift+L | Show or hide the files, changes and history |
 | Ctrl+Shift+D | Show the changes of the session |
@@ -60,9 +65,20 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | C | Add a note on a diff line |
 | Ctrl+Enter or Cmd+Enter | Send the notes to the agent working in the folder (with the changes in focus) |
 | Ctrl+L | Go to line in the editor |
+| Ctrl+H | Find and replace in the editor |
+| Ctrl+/ | Comment the selected lines in the editor, or take the comment marks off (elsewhere it opens the shortcut sheet) |
 | Alt+K | Reference the lines selected in the editor in the chat (the file must be saved) |
 | Ctrl+Shift+C | Copy the page URL (in the browser) |
 | Ctrl+Shift+S | Pick a part of the page (in the browser) |
+
+In the text of a file, the editor also has the keys most code editors share:
+
+- **F3** and **Shift+F3** go to the next and the previous match. The find box can match case, whole words or a regular expression, and look only in the selected lines.
+- **Alt+Up** and **Alt+Down** move the line, **Shift+Alt+Up** and **Shift+Alt+Down** copy it, and **Ctrl+Shift+K** deletes it.
+- **Ctrl+Enter** and **Ctrl+Shift+Enter** start a new line below and above.
+- **Ctrl+D** also selects the next place with the same text, and **Ctrl+Alt+Up** and **Ctrl+Alt+Down** add a cursor above and below: what you type goes to each of them.
+
+On macOS, replace is **Option+Command+F** and the next match is **Command+G**. On Linux, copying a line is **Ctrl+Alt+Shift+Up** or **Down**, and adding a cursor is **Shift+Alt+Up** or **Down**.
 
 ## Chat
 
@@ -92,7 +108,7 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Keys | What happens |
 | --- | --- |
 | Shift+Esc | Mark all sessions as read (not in a terminal) |
-| Ctrl+/ | Keyboard shortcuts |
+| Ctrl+/ | Keyboard shortcuts (in the text of a file in the editor: comment its lines) |
 | Ctrl+, | Settings |
 | Ctrl+Alt+1 to 9 | Switch to the workbench in that place |
 | Ctrl+Alt+0 | New workbench |

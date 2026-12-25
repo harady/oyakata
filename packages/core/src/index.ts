@@ -271,6 +271,7 @@ export * from './workbenchGroups.ts'
 export * from './chatQuote.ts'
 export * from './agentInfo.ts'
 export * from './terminalLinks.ts'
+export * from './webAddress.ts'
 export * from './layout.ts'
 export * from './launch.ts'
 export * from './fileTree.ts'
@@ -291,6 +292,7 @@ export * from './usageCount.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
 export * from './history.ts'
+import { recentFolderKey } from './history.ts'
 export * from './farConversations.ts'
 export * from './diffNotes.ts'
 export * from './documentNotes.ts'
@@ -320,6 +322,7 @@ export * from './devData.ts'
 export * from './cli.ts'
 export * from './sessionNewLaunch.ts'
 export * from './ask.ts'
+export * from './minuteLimit.ts'
 export * from './sessionSend.ts'
 export * from './flags.ts'
 export * from './farCli.ts'
@@ -339,8 +342,9 @@ export * from './scheduleAccess.ts'
 export * from './heldMail.ts'
 export * from './tabWindow.ts'
 export * from './sessionCompact.ts'
+export * from './sessionArchive.ts'
 export * from './projectFolders.ts'
-import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
+import { cleanAccount, hasAccounts, offeredAccount, sameAccountFolder, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { workbenchGroupNames } from './workbenchGroups.ts'
 import { isScratchFolder } from './projects.ts'
@@ -780,7 +784,7 @@ function mainFolderOf(s: Pick<Session, 'cwd' | 'worktree'>): string {
  * (a worktree is chosen from that folder's own worktree menu). Nor is the folder a set-up terminal
  * opened in (see Session.setup).
  */
-export function recentFolders(sessions: readonly Session[], limit = 6): string[] {
+export function recentFolders(sessions: readonly Session[], limit = 6, platform?: string): string[] {
   const used = sessions
     .filter((s) => !s.draft && !s.setup && s.cwd)
     .map((s) => ({ cwd: mainFolderOf(s), at: s.lastActiveAt ?? s.createdAt }))
@@ -788,7 +792,7 @@ export function recentFolders(sessions: readonly Session[], limit = 6): string[]
   const seen = new Set<string>()
   const out: string[] = []
   for (const { cwd } of used) {
-    const key = cwd.replace(/[\\/]+$/, '').toLowerCase()
+    const key = recentFolderKey(cwd, platform)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(cwd)
@@ -854,7 +858,7 @@ export function openDraft(
   const session: Session = { id, vendor: input.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: Date.now(), draft: true }
   const launch = input.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(input.launch))
   if (launch) session.launch = launch
-  const account = lastAccount(state.settings, input.vendor)
+  const account = offeredAccount(state, input.vendor, cwd)
   if (account) session.account = account
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (l: LayoutNode): LayoutNode => {
@@ -868,7 +872,7 @@ export function openDraft(
   return { state: updateLayout(withSession, wb.id, place), session }
 }
 
-/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account last used; `account: null` is the usual account. */
+/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account offered for it; `account: null` is the usual account. Another folder brings its own account, unless one was picked on the page. */
 export function updateDraft(state: AppState, id: string, patch: { vendor?: VendorId; cwd?: string; launch?: LaunchOptions; useWorktree?: boolean; account?: VendorAccount | null }): AppState {
   return {
     ...state,
@@ -876,10 +880,11 @@ export function updateDraft(state: AppState, id: string, patch: { vendor?: Vendo
       if (s.id !== id || !s.draft) return s
       const next: Session = { ...s }
       if (patch.vendor) next.vendor = patch.vendor
-      const account = patch.account !== undefined ? patch.account : next.vendor === s.vendor ? s.account : lastAccount(state.settings, next.vendor)
+      if (patch.cwd !== undefined) next.cwd = patch.cwd
+      const asOffered = next.vendor !== s.vendor || sameAccountFolder(s.account?.folder, offeredAccount(state, s.vendor, s.cwd)?.folder)
+      const account = patch.account !== undefined ? patch.account : asOffered ? offeredAccount(state, next.vendor, next.cwd) : s.account
       if (account && hasAccounts(next.vendor)) next.account = account
       else delete next.account
-      if (patch.cwd !== undefined) next.cwd = patch.cwd
       if (patch.useWorktree === true) next.useWorktree = true
       else if (patch.useWorktree === false) delete next.useWorktree
       if (patch.vendor || patch.launch) {
@@ -1230,7 +1235,7 @@ function parseArchivedWorkbenches(raw: unknown, sessions: readonly Session[]): A
     const layout = x && typeof x === 'object' && typeof w.id === 'string' && w.id && !ids.has(w.id) && typeof w.name === 'string' ? usableLayout(w.layout) : null
     if (!layout) return []
     const { archivedAt, pages: savedPages, pageNotes: savedNotes, ...rest } = w
-    const pages = parseBrowserPages(savedPages)
+    const pages = parseBrowserPages(savedPages, [{ layout }])
     const pageNotes = parsePageNotes(savedNotes).filter((n) => pages.some((p) => p.id === n.pageId))
     const read: ArchivedWorkbench = {
       ...readWorkbench(rest, layout),
@@ -1307,8 +1312,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (pinned === true) out.pinned = true
       if (unread === true) {
         out.unread = true
-        if (personReply === true && unreadForAgent !== true) out.personReply = true
-        if (unreadForAgent === true) out.unreadForAgent = true
+        if (personReply === true) out.personReply = true
+        if (unreadForAgent === true && !out.personReply) out.unreadForAgent = true
         else if (typeof yourTurnAt === 'number' && Number.isFinite(yourTurnAt) && yourTurnAt > 0) out.yourTurnAt = yourTurnAt
       }
     }
@@ -1364,7 +1369,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     : workbenches[0]!.id
   const settings = parseSettings((raw as { settings?: unknown }).settings)
   const diffNotes = parseDiffNotes((raw as { diffNotes?: unknown }).diffNotes)
-  const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages)
+  const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages, workbenches)
   // Notes on pages still open.
   const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
   const farConversations = parseFarConversations((raw as { farConversations?: unknown }).farConversations)
