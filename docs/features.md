@@ -84,6 +84,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With Grok Build or Antigravity, **Interrupt & send** stops the current step to send queued messages.
 - If a turn fails, unsent messages stay in the queue. Choose **Resume** to send them or let the next successful turn release them.
 - Queued messages are kept when [Oyakata restarts or its window is closed](chat.md#send-while-the-agent-is-working). If the session ran on, they go as its turn ends; if it was stopped, they wait for you.
+- A message the agent had not read when Oyakata closed is [shown as not delivered](chat.md#send-while-the-agent-is-working), and its session is marked unread. You can put it back in the box.
 - Use `/goal` in a Claude Code or Codex chat to keep the agent working toward a goal across turns. Edit or clear the goal above the message box, or pause and resume it in Codex.
 - Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
 - The model menu lists the newest model of each family and keeps older ones under **Other model**.
@@ -283,6 +284,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - If the pull request found by a session's branch is not the one you mean, choose **Link an issue or pull request…** in its menu and give a number or address. **Use the pull request of its branch** undoes it.
 - The same menu item links the issue a session works on, whose number then shows in its row. **Unlink** takes it off.
 - The pull request number shows its state. **Show pull request** opens its description, reviews, comments, commits, checks and file diffs in Oyakata, with the comments on lines by thread under the code they are about.
+- **Apply suggestion** in a line comment replaces the highlighted lines in your local copy of the pull request's branch. Save any edits to that file first. If the suggested code or the original lines changed, the file stays as it was. **Open Changes** shows the result for you to review and commit. On a phone you can read the suggested change.
 - **Write a review** in that view sends your own: comments on kept or added lines, a few words on the whole, and Comment, Approve or Request changes. All of it is shown before you press **Submit review**, stays a draft until then, and is held back if new commits arrived since you read the files.
 - **Resolve conversation** under a thread on lines marks it as resolved on GitHub, and **Unresolve conversation** takes that back.
 - Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrived since you opened the pull request.

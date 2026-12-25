@@ -4,7 +4,7 @@ import { ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { FarDownload, FilesApi } from '../shared/api'
 
 export const filesApi: FilesApi = {
-  setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
+  setFileEdits: (dirty, saving, paths) => ipcRenderer.send('editor:dirty', dirty, saving, paths),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how, at) => ipcRenderer.invoke('file:open', path, cwd, how, at),
   sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
