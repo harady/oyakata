@@ -319,7 +319,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Oyakata makes a [folder for each bot](bots.md#what-a-bot-keeps) under `bots` in its data folder, for example `bots/docs-keeper` for **Docs keeper**. The chat asks you to trust it only if something was put there before the bot first started, another folder has taken its place or the bot was made with an earlier version.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
 - Between 3:00 and 8:00, once a day, a Claude Code bot whose `MEMORY.md` has 40 or more entries has its memory tidied: its agent, with no tools, says which entries to merge, retire or move into `memory/<topic>.md`. A tidy counts as one of the bot's wakes toward its daily and usage limits.
-- In a tidy, Oyakata only removes or moves whole entries (a quarter at most) and never rewrites them. The memory as it was is kept in `memory/.history` (the latest ten); copy one back to undo.
+- In a tidy, Oyakata only removes or moves whole entries (a quarter at most) and never rewrites them. **Bot settings… → Memory history** lets you preview and restore one of the ten latest versions in `memory/.history`. Restoring also saves the current contents first.
 - A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
 - The **Bots** group is in the sidebar before you make a bot, with a **New bot** line. Hide it with **Hide this group** if you have no use for bots.
 - Open a bot from the **Bots** group to see its workbench, where the sessions it starts appear beside your conversation.
