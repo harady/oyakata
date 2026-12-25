@@ -146,7 +146,7 @@
 .md ul, .md ol { padding-inline-start: 22px; }
 .md code { font-family: 'Cascadia Mono', Consolas, monospace; font-size: var(--chat-code, 12px); background: var(--off-soft); border-radius: 4px; padding: 0 4px; }
 /* A file path in a reply that is on disk: a click opens it. */
-.file-link { display: inline; padding: 0; border: 0; background: none; font: inherit; color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
+.file-link { display: inline; padding: 0; border: 0; background: none; font: inherit; text-align: inherit; color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
 .file-link:hover { text-decoration-color: currentColor; }
 .file-link code { color: inherit; }
 .image-peek { position: fixed; z-index: 60; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel, var(--bg)); box-shadow: 0 6px 20px rgba(0, 0, 0, .25); pointer-events: none; font-size: 11px; color: var(--muted); }

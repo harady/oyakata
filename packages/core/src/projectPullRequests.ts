@@ -34,6 +34,9 @@ export const PROJECT_PULL_REQUEST_FIELDS = 'number,title,url,isDraft,author,head
 /** Pull requests the list holds at most. */
 export const PROJECT_PULL_REQUEST_LIMIT = 100
 
+/** A full page from gh pr list can leave checks out. Read that pull request on its own. */
+export const fullCheckPage = (rollup: unknown): boolean => Array.isArray(rollup) && rollup.length === 100
+
 const text = (v: unknown, most: number) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, most) : '')
 const loginOf = (v: unknown) => text((v as { login?: unknown } | null)?.login, 100)
 
@@ -52,7 +55,7 @@ function rollupCheck(item: unknown): PullRequestCheck | null {
  * stacked one right under the one it goes into. `me` is the signed-in login (empty when unknown).
  * Anything that cannot be read is left out; a page that is not on GitHub is never kept.
  */
-export function parseProjectPullRequests(json: string, me: string): ProjectPullRequest[] {
+export function parseProjectPullRequests(json: string, me: string, onFullPage?: (number: number) => void): ProjectPullRequest[] {
   let list: unknown
   try {
     list = JSON.parse(json)
@@ -80,7 +83,10 @@ export function parseProjectPullRequests(json: string, me: string): ProjectPullR
     const decision = typeof o.reviewDecision === 'string' ? o.reviewDecision.toUpperCase() : ''
     const review = decision === 'APPROVED' ? 'approved' as const : decision === 'CHANGES_REQUESTED' ? 'changes' as const : undefined
     const asked = Array.isArray(o.reviewRequests) ? o.reviewRequests.map(loginOf) : []
-    const checks = (Array.isArray(o.statusCheckRollup) ? o.statusCheckRollup.slice(0, 200) : []).flatMap((c) => rollupCheck(c) ?? [])
+    const checks = (Array.isArray(o.statusCheckRollup) ? o.statusCheckRollup : []).flatMap((c) => rollupCheck(c) ?? [])
+    const partial = fullCheckPage(o.statusCheckRollup)
+    if (partial) onFullPage?.(number)
+    const mark = checksMark(checks)
     const updated = typeof o.updatedAt === 'string' && Number.isFinite(Date.parse(o.updatedAt)) ? o.updatedAt : ''
     read.push({
       number,
@@ -94,7 +100,7 @@ export function parseProjectPullRequests(json: string, me: string): ProjectPullR
       ...(review ? { review } : {}),
       reviewRequested: !!login && asked.some((a) => a.toLowerCase() === login),
       mine: !!login && author.toLowerCase() === login,
-      checks: checksMark(checks),
+      checks: partial && mark === 'pass' ? null : mark,
     })
   }
   // A fork's branch is not one of this repository's, though it can share a name (a fork's main):
