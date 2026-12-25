@@ -156,10 +156,12 @@ try {
       Math.abs(range.getBoundingClientRect().left - actual.left) <= 2
   }
   // A video the agent made plays in its reply: its first frame and controls, never by itself.
+  // Each is asked for only as it comes near the view, and the replies below may leave them out of it.
+  for (let i = 0; i < 4; i++) await page.locator('.md .chat-video').nth(i).scrollIntoViewIfNeeded()
   await page.waitForFunction(() => [...document.querySelectorAll('.md .chat-video video')].filter((v) => v.videoWidth === 160).length === 4, undefined, { timeout: 20_000 })
   const clips = await page.locator('.md .chat-video video').evaluateAll((vs) => vs.map((v) => ({ paused: v.paused, autoplay: v.autoplay, controls: v.controls, height: v.getBoundingClientRect().height, src: v.src.slice(0, 20), label: v.getAttribute('aria-label') })))
   assert.deepEqual(clips.map((c) => [c.paused, c.autoplay, c.controls, c.height <= 320, c.src, c.label]), [['Demo clip', 'Same clip', 'Written clip', 'Third clip'].map((label) => [true, false, true, true, 'oyakata-media://play', label])].flat(), JSON.stringify(clips))
-  // Each is asked for only as it comes near the view, and this one is below the four.
+  // This one is below the four.
   await page.locator('.md .chat-video').last().scrollIntoViewIfNeeded()
   await page.locator('.md .chat-video-failed', { hasText: 'Gone clip' }).waitFor({ timeout: 10_000 })
   assert.equal(await page.locator('.md a[href^="file:"]').count(), 0, 'a file address in a link is dropped as before, not kept as a raw address')
@@ -442,7 +444,7 @@ try {
   await question.waitFor({ state: 'detached', timeout: 5_000 })
   assert.equal(await opened(), note)
   await page.locator('.md a', { hasText: 'No app' }).click()
-  const none = page.locator('dialog', { hasText: 'No app on this computer opens this link' })
+  const none = page.locator('dialog', { hasText: /No app on this (?:computer|Mac) opens this link/ })
   await none.getByText('check-none://open', { exact: true }).waitFor({ timeout: 5_000 })
   assert.equal(await none.getByRole('button', { name: 'Open', exact: true }).count(), 0)
   await captureWindow(app, join(shots, 'app-link-none.png'))
