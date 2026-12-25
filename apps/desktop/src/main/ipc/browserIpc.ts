@@ -30,7 +30,16 @@ export function registerBrowserIpc(ipcMain: IpcMain): void {
     // Suppress the viewport rails for this capture only. Cropping would change the chosen size.
     const key = await page.insertCSS(':root { scrollbar-width: none !important; }', { cssOrigin: 'user' }).catch(() => null)
     if (!key) return false
+    let timeout: ReturnType<typeof setTimeout> | undefined
     try {
+      // insertCSS resolves before the new frame is painted. Do not capture the old scrollbar.
+      const painted = await Promise.race([
+        page.executeJavaScriptInIsolatedWorld(1001, [{
+          code: 'new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))',
+        }]),
+        new Promise<boolean>((resolve) => { timeout = setTimeout(() => resolve(false), 2000) }),
+      ])
+      if (!painted || page.isDestroyed() || page.getURL() !== url) return false
       const image = await page.capturePage()
       if (image.isEmpty() || page.isDestroyed() || page.hostWebContents !== event.sender || page.getURL() !== url) return false
       const png = new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' })
@@ -41,6 +50,7 @@ export function registerBrowserIpc(ipcMain: IpcMain): void {
     } catch {
       return false
     } finally {
+      clearTimeout(timeout)
       if (!page.isDestroyed()) await page.removeInsertedCSS(key).catch(() => {})
     }
   })
