@@ -72,9 +72,11 @@ test('as the app ends too, several at once', { skip: process.platform !== 'win32
 })
 
 test('what runs beside it goes on: another git with its script, a terminal, another program', { timeout: 120_000 }, async (t) => {
+  // First: where it cannot be loaded, nothing is started.
+  const pty = createRequire(import.meta.url)('node-pty') as typeof import('node-pty')
   const other = await gitWithScripts(t)
   const program = spawnHidden(process.execPath, ['-e', 'setTimeout(() => {}, 90_000)'], { stdio: 'ignore' })
-  const pty = createRequire(import.meta.url)('node-pty') as typeof import('node-pty')
+  t.after(() => program.kill())
   const terminal = process.platform === 'win32' ? pty.spawn(process.env.ComSpec || 'cmd.exe', '/d /k', { cols: 80, rows: 24 }) : pty.spawn('/bin/sh', [], { cols: 80, rows: 24 })
   let said = ''
   let terminalEnded = false
@@ -96,7 +98,6 @@ test('what runs beside it goes on: another git with its script, a terminal, anot
     assert.ok(said.includes(answer), 'and answers')
     await other.goesOn()
   } finally {
-    program.kill()
     if (!terminalEnded) terminal.kill()
     await terminalEnds
   }
