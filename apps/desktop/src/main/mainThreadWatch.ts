@@ -5,8 +5,9 @@
 // answering, and on Windows one cannot even be moved: Windows moves a window through the thread
 // that made it, which is this one, so the mouse is held with it. What the work was is not known
 // here; `oyakata debug profile` measures that. A hold's line says what it can to tell a slow computer
-// from work of the app's own: the thread's CPU meanwhile, and the computer's free memory and
-// processors, read just after and only then.
+// from work of the app's own: the thread's CPU meanwhile, how long it waited for the files the app
+// keeps (those written and read through fileInPlace.ts, no others), and the computer's free memory
+// and processors, read just after and only then.
 //
 // Looked at every few seconds, from the thread's CPU time: Electron's main process runs its
 // Node event loop inside Chromium's, so Node's own measure of how busy the loop is reads nothing.
@@ -15,6 +16,7 @@
 
 import type { SystemRoom } from '@oyakata/core'
 import { readSystemRoom } from './goOnTurns.ts'
+import { takeFileWaits, type FileWaits } from './fileInPlace.ts'
 import { lookAtMemory } from './lowMemory.ts'
 
 /** How often it is looked at. */
@@ -51,15 +53,15 @@ export class MainThreadWatch {
 
   /**
    * One look, at `now`: it came `lateMs` later than due, and the thread used `share` of one
-   * core since the last look.
+   * core since the last look and waited for `files`.
    */
-  look(now: number, lateMs: number, share: number): void {
+  look(now: number, lateMs: number, share: number, files: FileWaits | null = null): void {
     if (lateMs >= HELD_MS) {
       this.heldUntold++
       this.heldLongest = Math.max(this.heldLongest, lateMs)
       if (now - this.toldHeldAt >= TELL_GAP_MS) {
         const more = this.heldUntold > 1 ? ` (${this.heldUntold} times since the log was last told, the longest ${seconds(this.heldLongest)})` : ''
-        this.tell(`The main process was held up for ${seconds(lateMs)}${more}; its own CPU meanwhile ${Math.round(share * 100)}% of a core`, true)
+        this.tell(`The main process was held up for ${seconds(lateMs)}${more}; its own CPU meanwhile ${Math.round(share * 100)}% of a core${filesWaited(files)}`, true)
         this.toldHeldAt = now
         this.heldUntold = 0
         this.heldLongest = 0
@@ -82,6 +84,10 @@ export class MainThreadWatch {
 
 const seconds = (ms: number): string => `${Math.round(ms / 100) / 10} s`
 
+/** Said even when it is nothing, which tells as much. */
+const filesWaited = (files: FileWaits | null): string =>
+  `, waiting for its saved files ${seconds(files?.ms ?? 0)}${files && files.ms >= 50 ? ` (${files.longest} the longest, ${seconds(files.longestMs)})` : ''}`
+
 /** A hold's line with the computer's room after it; as it is when that cannot be read. */
 export async function withRoom(line: string, read: () => Promise<SystemRoom | null> = readSystemRoom): Promise<string> {
   const room = await read().catch(() => null)
@@ -97,7 +103,7 @@ export function watchMainThread(tell: (line: string) => void = (line) => console
     const now = performance.now()
     const used = process.threadCpuUsage(cpu)
     cpu = process.threadCpuUsage()
-    watch.look(Date.now(), now - at - EVERY_MS, (used.user + used.system) / 1000 / Math.max(now - at, 1))
+    watch.look(Date.now(), now - at - EVERY_MS, (used.user + used.system) / 1000 / Math.max(now - at, 1), takeFileWaits())
     at = now
     lookAtMemory()
   }, EVERY_MS)
