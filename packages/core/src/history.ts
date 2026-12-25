@@ -572,13 +572,13 @@ export function pastConversationIn(c: PastConversation, folders: readonly string
 
 /**
  * The names people gave the sessions of the app, by the conversation each holds (`<vendor>:<id>`), an
- * archived one's too. A name the app made up, or took from the conversation, is not one of them.
+ * archived one's too. Only those chosen after it began (Session.titleSince): any other may be the
+ * conversation's own title as it was, which its record may have changed since.
  */
 export function sessionNames(sessions: readonly Session[]): Map<string, string> {
   const names = new Map<string, string>()
   for (const s of sessions) {
-    if (s.draft || !s.vendorSessionId || s.title === defaultTitle(s.vendor, s.cwd)) continue
-    if (!s.titleSince && (s.titleTracksClaude || s.titleTracksCodex || s.titleTracksAgent)) continue
+    if (s.draft || !s.vendorSessionId || !s.titleSince) continue
     const key = `${s.vendor}:${s.vendorSessionId}`
     if (!s.archived || !names.has(key)) names.set(key, s.title)
   }

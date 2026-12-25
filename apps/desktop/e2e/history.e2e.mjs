@@ -206,7 +206,7 @@ writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
-    sessions: [{ id: 's_held', vendor: 'claude', cwd: app, title: 'Held already', createdAt: Date.now() - 3_600_000, vendorSessionId: ids.held }],
+    sessions: [{ id: 's_held', vendor: 'claude', cwd: app, title: 'Held already', titleSince: Date.now() - 3_000_000, createdAt: Date.now() - 3_600_000, vendorSessionId: ids.held }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_held' } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: echo, codex: echo, grok: echo, antigravity: echo, opencode: `node "${openCode}"` } },

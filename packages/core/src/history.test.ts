@@ -17,7 +17,6 @@ import {
   pastGrokConversation,
   pastConversationIn,
   pastConversationMatches,
-  defaultTitle,
   sessionNames,
   withSessionNames,
   pastConversationMetadata,
@@ -472,15 +471,15 @@ test('a conversation no command resumes opens as a chat even where terminals are
 
 test('a conversation is listed under the name its session was given, and found by its own title too', () => {
   const c = pastClaudeConversation('/f', lines(user('Find the slow query')), lines(user('Find the slow query')), true, 1)!
-  const session = (more: object) => ({ id: 's', vendor: 'claude' as const, cwd: '/work/app', title: 'Reports', createdAt: 1, vendorSessionId: c.id, ...more })
+  const session = (more: object) => ({ id: 's', vendor: 'claude' as const, cwd: '/work/app', title: 'Reports', titleSince: 5, createdAt: 1, vendorSessionId: c.id, ...more })
   const listed = (...sessions: object[]) => withSessionNames([c], sessionNames(sessions.map(session)))[0]!
   assert.equal(listed({}).title, 'Reports')
   assert.equal(pastConversationMatches(listed({}), 'reports'), true)
   assert.equal(pastConversationMatches(listed({}), 'slow query'), true)
   // Named after its first words were taken for a name, or put away since.
-  assert.equal(listed({ titleTracksClaude: true, titleSince: 5 }).title, 'Reports')
+  assert.equal(listed({ titleTracksClaude: true }).title, 'Reports')
   assert.equal(listed({ archived: true }).title, 'Reports')
   assert.equal(listed({}, { id: 's2', title: 'Older', archived: true }).title, 'Reports')
   // No name anyone gave.
-  for (const more of [{ titleTracksClaude: true }, { titleTracksAgent: true }, { title: defaultTitle('claude', '/work/app') }, { vendorSessionId: 'other' }, { draft: true }]) assert.equal(listed(more), c, JSON.stringify(more))
+  for (const more of [{ titleSince: undefined }, { titleSince: undefined, titleTracksClaude: true }, { vendorSessionId: 'other' }, { draft: true }]) assert.equal(listed(more), c, JSON.stringify(more))
 })
