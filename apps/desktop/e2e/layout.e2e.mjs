@@ -224,6 +224,7 @@ try {
   // The space after the tabs carries both of them. A drag from a tab itself still splits it off below.
   const grip = tabbed.locator('.pane-grip')
   const fromId = panesOfSaved().find((p) => p.sessionId === 's_beta').id
+  const running = await tabbed.locator('.xterm').first().elementHandle()
   check('the header leaves room to drag the whole pane', (await grip.boundingBox()).width >= 20)
   await grip.dragTo(gamma)
   await settle(page)
@@ -231,6 +232,7 @@ try {
   check('the active tab, its pane and the tab order travel together',
     panesOfSaved().find((p) => p.id === fromId)?.sessionId === 's_beta' && savedTabs() === '["s_alpha","s_beta"]' &&
     (await tabTitles()).join(',') === 'Shell alpha,Shell beta')
+  check('moving the pane keeps its live terminal', await running.evaluate(el => el.closest('.pane')?.dataset.paneId) === fromId)
   await shot('4-pane-moved.png', tabbed.locator('.pane-head'))
   await grip.dragTo(gamma)
   await settle(page)
@@ -559,6 +561,19 @@ try {
   check('without editor tabs, Ctrl+Alt+W takes the selected session out of the split without stopping it',
     (await page.locator('.pane').count()) === 2 &&
     await page.locator('.sidebar .session', { hasText: 'Shell beta' }).isVisible())
+
+  // Move a new session across panes before sending its first message.
+  const pair = page.locator('.pane')
+  await pair.first().locator('.tab-new').click()
+  const draft = page.locator('.new-page textarea').first()
+  await draft.fill('A message in progress')
+  const draftPane = page.locator('.pane', { has: draft })
+  const beforeDraft = await draftPane.boundingBox()
+  await draftPane.locator('.pane-grip').dragTo(pair.last())
+  await settle(page)
+  const afterDraft = await draftPane.boundingBox()
+  check('an unsent message moves with the pane', await draft.inputValue() === 'A message in progress' &&
+    (beforeDraft.x !== afterDraft.x || beforeDraft.y !== afterDraft.y))
 } finally {
   await app.close().catch(() => {})
 }
