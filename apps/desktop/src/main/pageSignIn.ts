@@ -18,8 +18,8 @@ interface Ask extends PageSignIn {
 
 interface Guest {
   asks: Ask[]
-  /** The tab is on its way to another page. So is a new one, whose first load may begin before it is watched. */
-  going: boolean
+  /** Where the tab is on its way to; 'first' for a new one, whose first load may begin before it is watched. */
+  going: string | null
   /** Sites the person did not answer for this page: what else it loads from there does not ask again. */
   refused: Set<string>
   tell: (ask: PageSignIn | null) => void
@@ -33,6 +33,14 @@ let last = 0
 
 const bare = (host: string): string => host.replace(/^\[|\]$/g, '').toLowerCase()
 const onThisComputer = (host: string): boolean => host === 'localhost' || host.endsWith('.localhost') || host === '::1' || /^127(\.\d+){3}$/.test(host)
+
+/** An address as it is asked for: what comes after # stays here, and so does a name before the site. */
+function asked(address: string): string {
+  if (!URL.canParse(address)) return address
+  const url = new URL(address)
+  url.hash = url.username = url.password = ''
+  return url.href
+}
 
 /**
  * The site that asks, or null when it is not to be asked for: the name shown is always that of the one
@@ -48,12 +56,13 @@ function siteAsking(address: string, auth: { host: string; port: number }, page:
 
 /** Watches a page of the browser; `tell` shows the panel, or takes it down. */
 export function watchPageSignIn(guest: WebContents, tell: (ask: PageSignIn | null) => void): void {
-  const state: Guest = { asks: [], going: true, refused: new Set(), tell, told: null, waiting: new Set() }
+  const state: Guest = { asks: [], going: 'first', refused: new Set(), tell, told: null, waiting: new Set() }
   guests.set(guest, state)
   guest.on('login', (event, details, auth, answer) => {
     // A proxy is answered from the environment, if at all (see index.ts).
     if (auth.isProxy || event.defaultPrevented) return
-    const page = state.going && details.isRequestForNavigation
+    // A frame's page is asked for in the same way: only the address the tab itself goes to is its page.
+    const page = details.isRequestForNavigation && (state.going === 'first' ? !guest.getURL() : state.going === asked(details.url))
     const url = siteAsking(details.url, auth, page, guest.mainFrame.origin)
     if (!url || (!page && state.refused.has(url.origin))) return
     event.preventDefault()
@@ -65,14 +74,17 @@ export function watchPageSignIn(guest: WebContents, tell: (ask: PageSignIn | nul
   })
   guest.on('did-start-navigation', (details) => {
     if (!details.isMainFrame || details.isSameDocument) return
-    state.going = true
+    state.going = asked(details.url)
     state.refused.clear()
     drop(state, () => true)
   })
-  guest.on('did-navigate', () => { state.going = false })
+  guest.on('did-redirect-navigation', (details) => {
+    if (details.isMainFrame) state.going = asked(details.url)
+  })
+  guest.on('did-navigate', () => { state.going = null })
   // Stopped while it waited.
   guest.on('did-stop-loading', () => {
-    if (guest.getURL()) state.going = false
+    if (guest.getURL()) state.going = null
     drop(state, (a) => a.page)
   })
   guest.once('destroyed', () => drop(state, () => true))
