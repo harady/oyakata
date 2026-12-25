@@ -97,8 +97,8 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
         return setError(now.ok && now.merge.blocker === 'checking' ? '' : changed)
       }
     }
-    const reply = await (action === 'merge' ? window.oyakata.mergePullRequest(root, branch, pr.url, chosen!, merge.head)
-      : window.oyakata.autoMergePullRequest(root, branch, pr.url, action === 'auto-on' ? chosen! : null, merge.head))
+    const reply = await (action === 'merge' ? window.oyakata.mergePullRequest(root, branch, pr.url, chosen!, merge.head, view.login)
+      : window.oyakata.autoMergePullRequest(root, branch, pr.url, action === 'auto-on' ? chosen! : null, merge.head, view.login))
       .catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
     setSending(false)
     if (!reply.ok) return setError(reply.error)
@@ -167,10 +167,10 @@ export function PullRequestReviewersDialog({ root, branch, pr, onClose }: Target
   const logins = [...new Set([...picked, ...(extra ? [extra] : [])])].filter((login) => !isAsked(login))
   const toggle = (login: string) => setPicked((now) => now.includes(login) ? now.filter((l) => l !== login) : [...now, login])
   const send = async () => {
-    if (!logins.length || sending) return
+    if (!view?.ok || !logins.length || sending) return
     setSending(true)
     setError('')
-    const reply = await window.oyakata.requestPullRequestReviewers(root, branch, pr.url, logins)
+    const reply = await window.oyakata.requestPullRequestReviewers(root, branch, pr.url, logins, view.login)
       .catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
     setSending(false)
     if (!reply.ok) return setError(reply.error)

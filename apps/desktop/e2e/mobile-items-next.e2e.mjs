@@ -133,6 +133,10 @@ try {
 
   // Start opens the New session page: nothing starts until it is sent.
   const before = started()
+  await phone.getByRole('button', { name: 'New session' }).click()
+  await phone.locator('.phone-new-form textarea').fill('Unrelated draft')
+  await phone.evaluate(() => (location.hash = 'item=1'))
+  check('a note opens Your turn above the draft', await until(() => next.first().isVisible()))
   await next.first().getByRole('button', { name: 'Start now' }).click()
   const form = phone.locator('.phone-new-form')
   const words = await until(async () => (await form.locator('textarea').inputValue()).startsWith(`${TITLES[1]}\n\nWith new pictures`))
