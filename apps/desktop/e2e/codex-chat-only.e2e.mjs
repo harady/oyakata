@@ -1696,6 +1696,19 @@ try {
     JSON.stringify(m.params.edits) === JSON.stringify([{ keyPath: 'hooks.state', value: { 'hooks.json:pre_tool_use:0:0': { trusted_hash: 'sha256:2' } }, mergeStrategy: 'upsert' }]))))
   check('the review closes, and one changed meanwhile is said to run in new chats', await until(async () =>
     (await review.count()) === 0 && await hooksNote.getByText('The hooks you trusted run in new chats, not in this one.').isVisible()))
+  // Codex's server knows no commands: what its own terminal does for these, the app does.
+  const said = () => sent().flatMap((m) => (m.params?.input ?? []).map((x) => x.text ?? ''))
+  await box.fill('/init')
+  await box.press('Enter')
+  check('/init asks for an AGENTS.md in words', await until(() => said().some((words) => words.startsWith('Write an AGENTS.md for this folder'))) && !said().includes('/init'))
+  await settled(page)
+  const threadsThen = sent().filter((m) => m.method === 'thread/start').length
+  const startsBeforeNew = appServers()
+  await box.fill('/new')
+  await box.press('Enter')
+  check('/new starts another conversation in the session', await until(() => sent().filter((m) => m.method === 'thread/start').length === threadsThen + 1) &&
+    await until(async () => !(await history.innerText()).includes('Write an AGENTS.md')) && appServers() === startsBeforeNew + 1)
+  check('and is not sent as words, nor left in the box', !said().includes('/new') && (await box.inputValue()) === '')
   await app.close()
   await checkAdoptedHandoff()
 } finally {

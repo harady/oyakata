@@ -54,6 +54,21 @@ export function isCodexCompactCommand(text: string, attachmentCount: number): bo
   return attachmentCount === 0 && text.trim() === '/compact'
 }
 
+/** /new leaves the conversation for another in the same session. Its terminal does that itself; the server knows no commands. */
+export function isCodexNewCommand(text: string, attachmentCount: number): boolean {
+  return attachmentCount === 0 && text.trim() === '/new'
+}
+
+/** /init is a request to the agent, which Codex's terminal writes out. */
+export function isCodexInitCommand(text: string, attachmentCount: number): boolean {
+  return attachmentCount === 0 && text.trim() === '/init'
+}
+
+export const CODEX_INIT_REQUEST =
+  'Write an AGENTS.md for this folder: a short guide for coding agents that work in it. If there is one already, leave it as it is and tell me so. ' +
+  'Otherwise look through the files first, then cover how they are laid out, the commands to build, test and run them, the coding style, how tests are written, ' +
+  'and how commits and pull requests are written. Use headings, keep it under 400 words, and write only what holds here.'
+
 /** Bare /plan toggles the mode. A request after it only turns planning on. */
 export function isCodexPlanCommand(text: string, attachmentCount: number): boolean {
   return attachmentCount === 0 && text.trim() === '/plan'

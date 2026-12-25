@@ -11,7 +11,10 @@ import {
   formatChatQuote,
   replyExcerpt,
   withReply,
+  CODEX_INIT_REQUEST,
   isCodexCompactCommand,
+  isCodexInitCommand,
+  isCodexNewCommand,
   isCodexPlanCommand,
   planRequest,
   isNetworkPath,
@@ -142,6 +145,8 @@ export function Composer(props: {
   conversationGone?: boolean
   /** Goes on in a copy of the conversation, which another program has open. */
   onContinueInCopy?: () => void
+  /** Leaves the conversation for a new one in this session. */
+  onNewConversation?: () => void
   /** Set when the agent of the machine it was moved to gave no answer yet: opens the choice of where the chat works. */
   onMoveBack?: () => void
   session: Session
@@ -502,7 +507,10 @@ export function Composer(props: {
   const planning = !chatTerminal().remote && runsChatOnly(session) &&
     (codex || session.vendor === 'claude' || (usesAcp(session) && acpLiveModes(session.vendor).includes('plan')))
     ? planRequest(text) : undefined
-  const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
+  // What Codex's own terminal would do for these: a chat without one does it here.
+  const startsNew = usesCodexAppServer(session) && isCodexNewCommand(text, attachments.length)
+  const written = usesCodexAppServer(session) && isCodexInitCommand(text, attachments.length) ? CODEX_INIT_REQUEST : text
+  const canQueue = codex && !startsNew && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
     !exportDraft && !showStatus && !planning && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length) && !codexGoalCommand(text, attachments.length)
   const editFollowUp = async (edit: CodexFollowUpEdit) => {
     if (queuePaused && edit.kind === 'send') cancelLimitContinuation(session.id)
@@ -551,7 +559,7 @@ export function Composer(props: {
     setSendQueued(false)
     try {
       const added = await sendWithAttachments(session.id, attachments, (prepared) =>
-        editFollowUp({ kind: 'add', text: withReply(reply, text), attachments: prepared }))
+        editFollowUp({ kind: 'add', text: withReply(reply, written), attachments: prepared }))
       if (!added) {
         setFollowUpError(true)
         return
@@ -677,6 +685,18 @@ export function Composer(props: {
       }, () => setPlanError('Could not change plan mode.')).finally(() => { changingMode.current = false })
       return false
     }
+    if (startsNew) {
+      if (!props.onNewConversation) setSideError('Start a new conversation on the computer.')
+      else if (status === 'working' || status === 'needs-approval' || isCompacting(session.id)) setSideError('Wait for the current turn to finish, then try again.')
+      // They were written for this conversation, and would go to the new one.
+      else if (followUps.length) setSideError('Send or delete the waiting messages first.')
+      else {
+        setText('')
+        setFailed(false)
+        props.onNewConversation()
+      }
+      return false
+    }
     // Codex's /goal changes the goal beside the conversation, as its own command does.
     const goalCommand = codex ? codexGoalCommand(text, attachments.length) : null
     if (goalCommand) {
@@ -713,7 +733,7 @@ export function Composer(props: {
         if (planWait.current === waiting) stopPlanningRequest()
       }
     }
-    const message = request ?? text
+    const message = request ?? written
     const outgoing = withReply(reply, message)
     const replying = outgoing !== message
     if (chatTerminal().waiting?.refuses(session.id, outgoing, attachments.length > 0)) {

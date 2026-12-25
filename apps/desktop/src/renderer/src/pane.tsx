@@ -1288,6 +1288,7 @@ export function Pane(props: {
                 onShowTerminal={() => props.onSetView(session, 'terminal')}
                 onRewind={(req) => props.onRewind(session, req)}
                 onUndoClear={() => props.onUndoClear(session)}
+                onNewConversation={() => props.onStartFresh(session)}
                 openSessionNamed={props.openSessionNamed}
               />}
             </div>

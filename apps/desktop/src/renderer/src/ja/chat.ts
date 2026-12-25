@@ -61,6 +61,8 @@ export const chat: Readonly<Record<string, string>> = {
   'Could not compact the conversation: {error}': '会話を圧縮できませんでした：{error}',
   'Allowed, as full access was turned on': 'フルアクセスにしたので通しました',
   'Wait for Codex to open the conversation, then try again.': 'Codex が会話を開いてから、もう一度お試しください。',
+  'Start a new conversation on the computer.': '新しい会話は、パソコンで始めてください。',
+  'Send or delete the waiting messages first.': '先に、待っているメッセージを送信するか削除してください。',
   'Wait for the current turn to finish, then try again.': 'いまのターンが終わってから、もう一度お試しください。',
   'Compaction was interrupted.': '圧縮が中断されました。',
   'Codex could not finish compaction.': 'Codex が圧縮を完了できませんでした。もう一度お試しください。',
