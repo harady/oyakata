@@ -280,9 +280,10 @@ export async function readOutsideImage(path: unknown): Promise<ImageFile> {
 /**
  * One text file outside the sessions' folders, to read only, asked for by a press on its name in a
  * chat (`cwd`: the folder that name is taken from) or in its tab. `known`: where it led when it was
- * asked for; leading elsewhere now, it is not read. A file of this computer only, as for an image.
+ * asked for; leading elsewhere now, it is not read. `seen`: the stamp of what is shown now, not read
+ * again when it is the same. A file of this computer only, as for an image.
  */
-export async function readOutsideText(path: unknown, cwd?: unknown, known?: unknown): Promise<OutsideText> {
+export async function readOutsideText(path: unknown, cwd?: unknown, known?: unknown, seen?: unknown): Promise<OutsideText> {
   const named = sessionPath(path, cwd)
   if (!isLocalPath(named)) return { error: 'unreadable' }
   const full = resolve(named)
@@ -296,12 +297,14 @@ export async function readOutsideText(path: unknown, cwd?: unknown, known?: unkn
     const found = await stat(real)
     if (!found.isFile()) return { error: 'unreadable' }
     if (found.size > TEXT_MAX) return { error: 'large' }
+    const stamp = `${found.mtimeMs}:${found.size}`
+    if (stamp === seen) return { same: true }
     // A log may grow while it is read: tried once more.
     const data = await readBoundedFile(real, TEXT_MAX) ?? await readBoundedFile(real, TEXT_MAX)
     if (!data) return { error: 'unreadable' }
     if (await realPlace(full) !== real) return { error: 'moved' }
     const read = textIn(data)
-    return 'error' in read ? read : { path: full, real, text: read.text.startsWith(BOM) ? read.text.slice(1) : read.text }
+    return 'error' in read ? read : { path: full, real, stamp, text: read.text.startsWith(BOM) ? read.text.slice(1) : read.text }
   } catch {
     return { error: 'unreadable' }
   }

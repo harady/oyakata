@@ -1,5 +1,6 @@
-// What files held just before the app had them put back to an earlier state, so that the person can
-// bring it back: their own unsaved-in-Git lines may be gone with the agent's. One folder for each time,
+// What files held just before the app had them put back to an earlier state (a chat's code, discarded
+// changes), so that the person can bring it back: their own lines, not in Git yet, may go with the
+// agent's. One folder for each time,
 // with a copy of each file and an index, on this computer alone and for FILES_KEPT_MS at most. The
 // index is written last: a folder without one was not finished, and nothing was put back after it.
 //
@@ -35,7 +36,10 @@ interface KeptFile {
 
 interface Kept {
   id: string
-  sessionId: string
+  /** What put them back: a session's chat, or the changes of a folder (see changesOwner). */
+  owner: string
+  /** The turn whose changes were undone, when that is what it was. */
+  turnId?: string
   at: number
   files: KeptFile[]
 }
@@ -60,7 +64,7 @@ const samePath = (one: string, other: string): boolean =>
   one === other || (process.platform !== 'linux' && one.toLowerCase() === other.toLowerCase())
 
 /** What stands at a path: its data, 'none', or 'other' for all that is not a plain file reached through folders alone. */
-async function look(path: string): Promise<{ data: Buffer; mode: number } | 'none' | 'other'> {
+export async function lookAt(path: string): Promise<{ data: Buffer; mode: number } | 'none' | 'other'> {
   try {
     const found = await lstat(path)
     if (!found.isFile() || !samePath(await realpath(dirname(path)), dirname(path))) return 'other'
@@ -80,7 +84,7 @@ async function look(path: string): Promise<{ data: Buffer; mode: number } | 'non
 }
 
 async function markNow(path: string): Promise<string | null | 'other'> {
-  const now = await look(path)
+  const now = await lookAt(path)
   return now === 'none' ? null : now === 'other' ? 'other' : mark(now.data)
 }
 
@@ -103,7 +107,7 @@ export async function claudeTrackedFiles(record: string | null, cwd: string): Pr
 async function writeIndex(kept: Kept): Promise<void> {
   const file = join(folderOf(kept.id), 'index.json')
   const data = Buffer.from(JSON.stringify(kept))
-  if ((await look(file)) === 'none') await writeWhole(file, data, 0o600)
+  if ((await lookAt(file)) === 'none') await writeWhole(file, data, 0o600)
   else await replaceFile(file, data, null)
 }
 
@@ -111,7 +115,7 @@ async function writeIndex(kept: Kept): Promise<void> {
  * Copies files as they are now, each copy read again before it counts. Nothing of them is changed.
  * `unkept`: those that could not be copied. With any, nothing is kept unless `anyway`.
  */
-export async function keepFilesBefore(sessionId: string, paths: readonly string[], anyway = false, now = Date.now()): Promise<{ id: string | null; unkept: string[] }> {
+export async function keepFilesBefore(owner: string, paths: readonly string[], anyway = false, now = Date.now(), turnId?: string): Promise<{ id: string | null; unkept: string[] }> {
   const id = `${now}-${randomUUID()}`
   const files: KeptFile[] = []
   const unkept: string[] = []
@@ -120,7 +124,7 @@ export async function keepFilesBefore(sessionId: string, paths: readonly string[
     await mkdir(root, { recursive: true, mode: 0o700 })
     await mkdir(folderOf(id), { mode: 0o700 })
     for (const path of paths) {
-      const found = await look(path)
+      const found = await lookAt(path)
       if (found === 'none') {
         files.push({ path, before: null, size: 0 })
         continue
@@ -146,7 +150,7 @@ export async function keepFilesBefore(sessionId: string, paths: readonly string[
       return { id: null, unkept }
     }
     underWay.add(id)
-    await writeIndex({ id, sessionId, at: now, files })
+    await writeIndex({ id, owner, ...(turnId ? { turnId } : {}), at: now, files })
     return { id, unkept }
   } catch {
     underWay.delete(id)
@@ -159,7 +163,7 @@ async function readKept(id: string): Promise<Kept | null> {
   if (!ID.test(id)) return null
   try {
     const kept = JSON.parse(await readFile(join(folderOf(id), 'index.json'), 'utf8')) as Kept
-    return kept.id === id && typeof kept.sessionId === 'string' && Array.isArray(kept.files) ? kept : null
+    return kept.id === id && typeof kept.owner === 'string' && Array.isArray(kept.files) ? kept : null
   } catch {
     return null
   }
@@ -205,19 +209,19 @@ export async function tidyFilesBefore(spare?: string, now = Date.now()): Promise
   }
 }
 
-/** The last files put back in a session that can still be brought back to how they were; null when none. */
-export async function filesBeforeOf(sessionId: string, now = Date.now()): Promise<FilesBefore | null> {
+/** The last files put back for an owner that can still be brought back to how they were; null when none. */
+export async function filesBeforeOf(owner: string, now = Date.now()): Promise<FilesBefore | null> {
   for (const id of await ids()) {
     if (underWay.has(id) || now - Number(id.slice(0, 13)) > FILES_KEPT_MS) continue
     const kept = await readKept(id)
-    if (kept?.sessionId === sessionId) return { id, files: kept.files.map((file) => file.path) }
+    if (kept?.owner === owner) return { id, files: kept.files.map((file) => file.path), ...(kept.turnId ? { turnId: kept.turnId } : {}) }
   }
   return null
 }
 
-/** Forgets what was kept for a session, as its person closed the note. */
-export async function dropFilesBefore(sessionId: string): Promise<void> {
-  for (const id of await ids()) if (!underWay.has(id) && (await readKept(id))?.sessionId === sessionId) await remove(id)
+/** Forgets what was kept for an owner, as its person closed the note. */
+export async function dropFilesBefore(owner: string): Promise<void> {
+  for (const id of await ids()) if (!underWay.has(id) && (await readKept(id))?.owner === owner) await remove(id)
 }
 
 /**
@@ -243,7 +247,7 @@ export async function bringFilesBack(id: string, over: boolean, trash: (path: st
 }
 
 async function bringBack(id: string, file: KeptFile, trash: (path: string) => Promise<void>): Promise<boolean> {
-  const now = await look(file.path)
+  const now = await lookAt(file.path)
   if (now === 'other') return false
   if (file.before === null || !file.copy) {
     if (now !== 'none') await trash(file.path)

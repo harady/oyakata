@@ -1,5 +1,5 @@
 // End-to-end check of Go to Definition (F12) and Find All References (Shift+F12) in the file editor,
-// in a repository of many TypeScript files (and a Python one): F12 on a name opens the file that defines it, at its line,
+// in a repository of many TypeScript files (and Python and Go ones): F12 on a name opens the file that defines it, at its line,
 // a file not yet committed included, and Alt+Left goes back; Shift+F12 shows its uses in the editor's peek; a name
 // defined nowhere says so, and more uses than are shown say they are cut; lines added and not saved yet, and
 // letters of more than one byte before the name, still lead to the name; and the window goes on being drawn
@@ -46,6 +46,9 @@ writeFileSync(join(work, 'src', 'use.py'), 'from lib.tool import helper\n\nprint
 // A stub file, which the editor does not know as Python by itself; and a class whose attribute is used in it.
 writeFileSync(join(work, 'src', 'stub.pyi'), 'from lib.tool import helper\n\ndef wrap(x: int) -> int: ...\nvalue = helper\n')
 writeFileSync(join(work, 'src', 'box.py'), 'class Box:\n    def __init__(self, name):\n        self.name = name\n\n    def show(self):\n        return self.name\n')
+// Go: a method of a type in one package, called in another.
+writeFileSync(join(work, 'lib', 'store.go'), 'package lib\n\ntype Store struct {\n\tName string\n}\n\nfunc (s *Store) Open(path string) error {\n\treturn nil\n}\n')
+writeFileSync(join(work, 'src', 'use.go'), 'package main\n\nfunc run(s *lib.Store) {\n\ts.Open("x")\n}\n')
 // A function's own names: a parameter with the name of an import, written over lines; the import used
 // out of that function; and a member of the same name as a variable of the file's.
 writeFileSync(join(work, 'src', 'own.ts'), "import { openFile } from '../lib/files'\nexport function run(\n  openFile: Opener,\n) {\n  return openFile('a')\n}\nexport const later = openFile('b')\nexport function use(store: Store) {\n  const open = 2\n  return store.open() + open\n}\n")
@@ -71,8 +74,9 @@ const state = (tabs) => writeFileSync(join(userData, 'state.json'), JSON.stringi
 const python = `file:${join(work, 'src', 'use.py')}`
 const stub = `file:${join(work, 'src', 'stub.pyi')}`
 const box = `file:${join(work, 'src', 'box.py')}`
+const goFile = `file:${join(work, 'src', 'use.go')}`
 const ownFile = `file:${join(work, 'src', 'own.ts')}`
-state([tab, python, stub, box, ownFile])
+state([tab, python, stub, box, goFile, ownFile])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -308,7 +312,7 @@ try {
   const py = await until(async () => (await shows('tool.py').count()) > 0 && (await shown()).some((l) => l.includes('def helper(')))
   const pyAt = py ? await cursorIn() : ''
   check('in Python, F12 opens the module that defines the name, at it', py && pyAt.includes('def ¦helper('), `${py ? 'tool.py opened' : 'tool.py not opened'}: ${pyAt}`)
-  if (py) await page.keyboard.press('Control+W')
+  if (py) await page.keyboard.press('ControlOrMeta+W')
 
   // From a stub file (.pyi) too.
   await page.locator('.pane .tab', { hasText: 'stub.pyi' }).click()
@@ -317,7 +321,7 @@ try {
   await page.keyboard.press('F12')
   const fromStub = await until(async () => (await shows('tool.py').count()) > 0 && (await shown()).some((l) => l.includes('def helper(')))
   check('from a Python stub file (.pyi) too', fromStub, fromStub ? 'tool.py opened' : 'tool.py not opened')
-  if (fromStub) await page.keyboard.press('Control+W')
+  if (fromStub) await page.keyboard.press('ControlOrMeta+W')
 
   // An attribute set in the same file: F12 on self.name goes to where it is given its value.
   await page.locator('.pane .tab', { hasText: 'box.py' }).click()
@@ -363,6 +367,16 @@ try {
   const methodAt = method ? await cursorIn() : ''
   check('F12 on a member goes to the method, not to a variable of the same name', method && methodAt.includes('¦open() {'), methodAt)
   if (method) await page.keyboard.press('ControlOrMeta+W')
+
+  // Go: F12 on a method called opens where it is defined, at its name.
+  await page.locator('.pane .tab', { hasText: 'use.go' }).click()
+  await until(async () => (await shown()).some((l) => l.includes('s.Open(')))
+  await at(4, 5)
+  await page.keyboard.press('F12')
+  const go = await until(async () => (await shows('store.go').count()) > 0 && (await shown()).some((l) => l.includes('func (s *Store) Open(')))
+  const goAt = go ? await cursorIn() : ''
+  check('in Go, F12 opens where a method is defined, at its name', go && goAt.includes('func (s *Store) ¦Open('), `${go ? 'store.go opened' : 'store.go not opened'}: ${goAt}`)
+  if (go) await page.keyboard.press('ControlOrMeta+W')
 
   // Against: the same tabs opened by hand, without a search, launched again.
   await app.close()
