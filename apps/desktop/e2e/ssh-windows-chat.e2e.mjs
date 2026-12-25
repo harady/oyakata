@@ -162,7 +162,8 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [{ id: 's_chat', vendor: 'claude', cwd: `ssh://${host}/${slashed(folder)}`, title: 'Chat on Windows', createdAt: 1, view: 'chat', chatOnly: true }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_chat' } }],
   activeWorkbenchId: 'wb_main',
-  settings: {},
+  // Set for this computer: not what runs there.
+  settings: { commands: { claude: 'C:\\only-here\\claude.exe' } },
 }))
 // On the PATH of that user there, as npm's folder is: what a new connection there gives programs.
 const psText = (text) => `'${text.replace(/'/g, "''")}'`

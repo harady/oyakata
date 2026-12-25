@@ -819,7 +819,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('claude:rewind-files', async (_e, req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }) => {
     const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
     const there = parsePlace(req.cwd)
-    if (rewind && there?.machine) return rewindFilesThere(there.machine, req.cwd, there.path, req.command.trim() || 'claude', rewind)
+    if (rewind && there?.machine) return rewindFilesThere(there.machine, req.cwd, there.path, rewind)
     if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
     const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
     if (!(await folderTrusted(savedSettings(), 'claude', req.cwd, env))) return { ok: false, output: TRUST_FIRST }

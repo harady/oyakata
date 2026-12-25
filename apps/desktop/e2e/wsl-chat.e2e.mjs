@@ -149,7 +149,8 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [{ id: 's_chat', vendor: 'claude', cwd: place, title: 'Chat in WSL', createdAt: 1, view: 'chat', chatOnly: true }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_chat' } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { claude: 'claude' } },
+  // Set for this computer: not what runs there.
+  settings: { commands: { claude: 'C:\\only-here\\claude.exe' } },
 }))
 
 let failed = 0

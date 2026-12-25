@@ -1,7 +1,7 @@
 // A chat's files put back as they were before one of its messages, by Claude Code itself, where the
 // chat is on another machine: Claude Code there kept them, so it is the one asked.
 
-import { CLAUDE_FILE_CHECKPOINTS_ENV, folderTrustedHere } from '@oyakata/core'
+import { CLAUDE_FILE_CHECKPOINTS_ENV, folderTrustedHere, vendorStart } from '@oyakata/core'
 import type { StartPiped } from '../shared/pipedProgram'
 import { savedSettings } from './appState'
 import { TRUST_FIRST } from './folderTrust'
@@ -34,7 +34,8 @@ export function rewoundBy(start: StartPiped, args: readonly string[], limitMs = 
 }
 
 /** `place`: the chat's folder as the app names it; `cwd`: its path on `machine`. */
-export async function rewindFilesThere(machine: Machine, place: string, cwd: string, command: string, args: readonly string[]): Promise<{ ok: boolean; output: string }> {
+export async function rewindFilesThere(machine: Machine, place: string, cwd: string, args: readonly string[]): Promise<{ ok: boolean; output: string }> {
+  const { command } = vendorStart(savedSettings(), { vendor: 'claude', cwd: place })
   const start = await machineSide(machine, command, cwd, CLAUDE_FILE_CHECKPOINTS_ENV)
   if (!start) return { ok: false, output: CUT_OFF }
   // After its environment is known: a machine found to be another one is trusted anew.
