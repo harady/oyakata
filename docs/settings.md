@@ -18,7 +18,7 @@ Names are as the screen shows them in English; with Japanese chosen, the screen 
 | **Editor minimap** | Shows the small overview along the side of the editor. | Off |
 | **Insert final newline on save** | Adds a line end at the end of a file when saving, if it has none. | Off |
 | **Format on save** | Formats JSON, CSS, SCSS, Less, HTML, JavaScript and TypeScript files with the editor’s own formatters when you press Ctrl+S or **Save**. Auto save leaves the text as it is. Formatters of the project, such as Prettier, are not run. | Off |
-| **Spell check** | Underlines misspelled words in what you write, in Oyakata and in pages of the built-in browser. On Linux, it uses a dictionary downloaded from Google the first time; turned off, none is downloaded. | On |
+| **Spell check** | Underlines misspelled words in what you write, in Oyakata and in pages of the built-in browser. On Linux, it needs [a dictionary downloaded from Google](privacy.md#what-oyakata-sends). | On |
 | **Subscription usage** | Hiding an agent stops usage checks for its accounts, except for the usual account while an active bot needs it for its wake limit. Show the agent again to refresh. Click the bar and choose **Used** (% used) or **Left** (% left). | All shown, Used |
 | **Show Bots in the sidebar** | Shows the Bots group with no bot made yet too, with a **New bot** line to start one. Turn it off to hide the group until you make a bot; a group with bots in it stays. | On |
 | **Chat text size** | The size of the text in the chat view: Standard or Large. | Standard |
