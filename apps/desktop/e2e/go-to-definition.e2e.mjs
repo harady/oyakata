@@ -307,7 +307,7 @@ try {
   const py = await until(async () => (await shows('tool.py').count()) > 0 && (await shown()).some((l) => l.includes('def helper(')))
   const pyAt = py ? await cursorIn() : ''
   check('in Python, F12 opens the module that defines the name, at it', py && pyAt.includes('def ¦helper('), `${py ? 'tool.py opened' : 'tool.py not opened'}: ${pyAt}`)
-  if (py) await page.keyboard.press('Control+W')
+  if (py) await page.keyboard.press('ControlOrMeta+W')
 
   // From a stub file (.pyi) too.
   await page.locator('.pane .tab', { hasText: 'stub.pyi' }).click()
@@ -316,7 +316,7 @@ try {
   await page.keyboard.press('F12')
   const fromStub = await until(async () => (await shows('tool.py').count()) > 0 && (await shown()).some((l) => l.includes('def helper(')))
   check('from a Python stub file (.pyi) too', fromStub, fromStub ? 'tool.py opened' : 'tool.py not opened')
-  if (fromStub) await page.keyboard.press('Control+W')
+  if (fromStub) await page.keyboard.press('ControlOrMeta+W')
 
   // An attribute set in the same file: F12 on self.name goes to where it is given its value.
   await page.locator('.pane .tab', { hasText: 'box.py' }).click()
@@ -340,7 +340,7 @@ try {
   const go = await until(async () => (await shows('store.go').count()) > 0 && (await shown()).some((l) => l.includes('func (s *Store) Open(')))
   const goAt = go ? await cursorIn() : ''
   check('in Go, F12 opens where a method is defined, at its name', go && goAt.includes('func (s *Store) ¦Open('), `${go ? 'store.go opened' : 'store.go not opened'}: ${goAt}`)
-  if (go) await page.keyboard.press('Control+W')
+  if (go) await page.keyboard.press('ControlOrMeta+W')
 
   // Against: the same tabs opened by hand, without a search, launched again.
   await app.close()
