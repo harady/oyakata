@@ -1,8 +1,8 @@
 import { claudeInputEmpty, codexInputEmpty, selectorOpen, type ChatAttachment, type TurnSource } from '@oyakata/core'
 import { t } from './i18n'
 import { firstMessageDone, firstMessageWaiting } from './firstMessages'
-import { keepFirstMessage } from './heldMessages'
-import { entries, firstMessages, lastInputAt, mailHolds, isHeld, inputWithin, outputAt, untrusted } from './terminalState'
+import { keepFirstMessage, layFirstAside } from './heldMessages'
+import { entries, firstMessages, lastInputAt, mailHolds, hostRestarting, isHeld, inputWithin, outputAt, untrusted } from './terminalState'
 import type { Entry, FirstMessage } from './terminalTypes'
 import { replaying, screenLines } from './terminalScreen'
 import { hostSlow } from './hostSlow'
@@ -49,6 +49,18 @@ function drawnAt(sessionId: string, e: Entry): number {
 }
 
 /**
+ * The session host was restarted, and this session is not started again for it (its Restart was pressed
+ * meanwhile, say): its first message waits for that no more. It goes to the agent that runs, which may have
+ * drawn all it does by now, or is told as not sent where none does.
+ */
+export function hostRestartOver(sessionId: string): void {
+  if (!hostRestarting.delete(sessionId)) return
+  const e = entries.get(sessionId)
+  const first = firstMessages.get(sessionId)
+  if (first && e && !e.starting && e.status !== 'exited' && e.status !== 'not-started') first.takenUp = true
+}
+
+/**
  * Sends a session's first message (a handoff brief, or what was written on the New session
  * page, with its attached files) once its agent has started and drawn its prompt: the
  * terminal has printed something and then stayed still for a moment. With `turnCome`, only once
@@ -65,6 +77,8 @@ function drawnAt(sessionId: string, e: Entry): number {
  * One of the person's or of an agent's that nobody hears the end of is kept beyond this page until
  * it goes (keepFirstMessage). `left`: it is one a page before this one kept, sent as it would have
  * been, or, with 'box', only put in the agent's box, once that is empty and the agent at rest.
+ * Its session put away meanwhile (its workbench sleeps, say), it is laid aside until that is taken up
+ * again (see giveFirstBack).
  */
 export function sendWhenReady(
   sessionId: string,
@@ -76,8 +90,13 @@ export function sendWhenReady(
   left?: 'send' | 'box',
 ): void {
   const giveUpAt = Date.now() + mostMs
-  if (!onDone && !turnCome && (files.source === 'composer' || files.source === 'session-new')) {
+  // Whoever is told by then whether it went is told only once a chat has opened its conversation and taken it.
+  const whileOpening = () => (mostMs === Infinity ? undefined : Math.max(0, giveUpAt - Date.now()))
+  const kept = !onDone && !turnCome && (files.source === 'composer' || files.source === 'session-new')
+  if (kept) {
     keepFirstMessage(sessionId, { text, vendor: files.vendor, ...(files.attachments.length ? { attachments: files.attachments } : {}) })
+    // Put in the box for the person to send: so it is for a page after this one too.
+    if (left === 'box') layFirstAside(sessionId)
   }
   const old = firstMessages.get(sessionId)
   if (old) clearInterval(old.timer)
@@ -89,8 +108,18 @@ export function sendWhenReady(
     let tick = since
     const timer = setInterval(() => {
       const e = entries.get(sessionId)
-      const running = !!e && e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)
+      if (kept && !e) {
+        clearInterval(timer)
+        layFirstAside(sessionId)
+        return firstMessageDone(sessionId)
+      }
       const now = Date.now()
+      // Its agent ends with the session host, and starts again on the new one: it waits for that.
+      if (!turnCome && hostRestarting.has(sessionId)) {
+        since = tick = now
+        return
+      }
+      const running = !!e && e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)
       // Time this look came late does not count (see above).
       if (sleptThrough(now - tick)) since += now - tick
       tick = now
@@ -101,11 +130,13 @@ export function sendWhenReady(
       clearInterval(timer)
       keepFirstMessage(sessionId, null)
       firstMessageDone(sessionId)
-      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments, files.source)).then((sent) => onDone?.(sent))
+      void Promise.resolve(running && sendMessage(sessionId, text, files.vendor, files.attachments, files.source, undefined, undefined, false, whileOpening())).then((sent) => onDone?.(sent))
     }, 100)
     return
   }
   let tick = Date.now()
+  // One just started may have no pane yet to make its entry.
+  let seen = left === 'box'
   const m: FirstMessage = {
     text,
     vendor: files.vendor,
@@ -117,8 +148,22 @@ export function sendWhenReady(
     since: tick,
     timer: setInterval(() => {
       const e = entries.get(sessionId)
+      if (e) seen = true
+      else if (kept && seen) {
+        clearInterval(m.timer)
+        firstMessages.delete(sessionId)
+        layFirstAside(sessionId)
+        return firstMessageDone(sessionId)
+      }
       const d = e?.drawing
       const now = Date.now()
+      // Its agent ends with the session host, and starts again on the new one: ready only once that draws.
+      if (!turnCome && hostRestarting.has(sessionId)) {
+        m.since = tick = now
+        m.lastOutputAt = 0
+        m.toldWaiting = m.takenUp = m.selectorClosedAt = undefined
+        return
+      }
       // Time this look came late does not count (see above).
       if (sleptThrough(now - tick)) m.since += now - tick
       tick = now
@@ -139,14 +184,8 @@ export function sendWhenReady(
       if (isHeld(sessionId) || (e && untrusted.has(sessionId)) || waitsForHost(sessionId, e) || (turnCome && !d?.opened)) m.since = now
       if (m.toBox) {
         // Nobody waits for it: it is never given up while its session is here, and says nothing.
-        // Put away meanwhile (its worktree sleeps, say): what is kept stays, for when it is taken up again.
-        if (!e) {
-          clearInterval(m.timer)
-          firstMessages.delete(sessionId)
-          return firstMessageDone(sessionId)
-        }
         // It may have drawn all it does before this began; a shell still starting it has not come to rest.
-        if (!d?.opened || replaying(d) || now - Math.max(m.lastOutputAt, outputAt.get(sessionId) ?? 0) < READY_AFTER_QUIET_MS) return
+        if (!e || !d?.opened || replaying(d) || now - Math.max(m.lastOutputAt, outputAt.get(sessionId) ?? 0) < READY_AFTER_QUIET_MS) return
         if (!['waiting', 'quiet', ...(m.lastOutputAt ? ['running'] : [])].includes(e.status) || inputWithin(sessionId, READY_AFTER_QUIET_MS) || mailHolds.has(sessionId)) return
         const screen = screenLines(sessionId)
         if (!screen.some((line) => line.trim()) || selectorOpen(screen)) return
@@ -161,7 +200,7 @@ export function sendWhenReady(
       // A session started a moment ago is known to run in the stream mode only once its pane has
       // made its entry: then it takes the message as soon as it runs, with no screen to wait for.
       if (e?.stream) {
-        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)) finish(() => sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source))
+        if (e.status !== 'not-started' && e.status !== 'exited' && (!turnCome || turnCome() === true)) finish(() => sendMessage(sessionId, m.text, m.vendor, m.attachments, files.source, undefined, undefined, false, whileOpening()))
         return
       }
       if (!e || !d?.opened || replaying(d) || e.status === 'not-started') return

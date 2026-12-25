@@ -18,6 +18,7 @@ import {
   JsonLineSplitter,
   chatInput,
   claudeContextUsageLine,
+  claudeFilesToRestoreLine,
   claudeMcpReconnectLine,
   claudeMcpStatusLine,
   claudeMcpToggleLine,
@@ -29,6 +30,7 @@ import {
   claudeAllowLine,
   claudeInterruptLine,
   claudePermissionFromHook,
+  claudeSetPermissionModeLine,
   claudeStreamAnswerLine,
   claudeStreamAnswerMode,
   claudeStreamApproval,
@@ -83,11 +85,15 @@ interface StreamSession {
    * with each message, not before the first), and each one an answer or the chip puts it in.
    */
   tellPermission: (permission: string) => void
+  /** Tells the windows the model it was set to here, as it names it (see AgentInfo.modelSet). */
+  tellModelSet: (model: string) => void
   tellRefused: (refused: OptionRefused) => void
   /** The model its settings last refused, said once. */
   refusedModel?: string
   /** The mode last told so. */
   permission?: string
+  /** A change of its mode not answered yet, and the mode it goes back to when refused. */
+  changing?: { before: string | undefined } | undefined
   /** Who waits for the answer to a request of the app's own, by its id. */
   waiting: Map<string, (event: Extract<ClaudeStreamEvent, { kind: 'control-response' }>) => void>
   /** The chat's approval for each thing it asked and still waits for, by its request. */
@@ -146,13 +152,18 @@ export function streamStarted(
     s.permission = permission
     page('agent:info', sessionId, { permission })
   }
+  /** The mode it says it runs in. Said before it answered a change, it is the one before that change. */
+  const heardPermission = (permission: string) => {
+    if (s.changing) s.changing.before = permission
+    else tellPermission(permission)
+  }
   const tellRefused = (refused: OptionRefused) => {
     // Said again as its next turn begins.
     if (refused.option === 'model' && s.refusedModel === refused.asked) return
     if (refused.option === 'model') s.refusedModel = refused.asked
     page('stream:event', sessionId, refused)
   }
-  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, unheard: [], input: new ClaudeInput(), commands: [], tellPermission, tellRefused, waiting: new Map(), asked: new Map(), browserAsked: new Map() }
+  const s: StreamSession = { p, lines: new JsonLineSplitter(), status: {}, tasks, unheard: [], input: new ClaudeInput(), commands: [], tellPermission, tellModelSet: (modelSet) => page('agent:info', sessionId, { modelSet }), tellRefused, waiting: new Map(), asked: new Map(), browserAsked: new Map() }
   sessions.set(sessionId, s)
   // Its answer names the skills and commands it takes, plugins' and MCP servers' among them, before
   // anything is sent. It answers each time it is asked, so one taken up is asked again.
@@ -195,12 +206,12 @@ export function streamStarted(
         if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
         if (event.kind === 'init') {
           const mode = claudePermissionFromHook(event.permissionMode)
-          if (mode) tellPermission(mode)
+          if (mode) heardPermission(mode)
         }
         // Its answer to the hello names the mode it runs in before anything is sent: its own
         // settings and the flags of the command it was started with may differ from what was chosen.
         if (event.kind === 'control-response' && event.permissionMode) {
-          tellPermission(event.permissionMode)
+          heardPermission(event.permissionMode)
           // Settings that turn this mode off start it in another without a word.
           if (startedIn === 'bypassPermissions' && event.permissionMode !== startedIn) tellRefused({ kind: 'option-refused', vendor: 'claude', option: 'permission', asked: startedIn, own: true })
           startedIn = undefined
@@ -397,6 +408,23 @@ export function streamAtRest(sessionId: string): boolean {
   return sessions.get(sessionId)?.input.atRest() ?? false
 }
 
+/** How long the answer to a change of its mode is waited for: one still starting can take long to answer. */
+const MODE_WAIT_MS = 120_000
+
+/** A prompt following /plan must wait for confirmation of the permission change. */
+export async function streamEnterPlan(sessionId: string): Promise<boolean | 'busy' | 'command'> {
+  const s = sessions.get(sessionId)
+  if (!s) return false
+  if (s.commands.some((c) => c.name === 'plan' && c.kind === 'skill')) return 'command'
+  if (!s.input.atRest()) return 'busy'
+  if (s.changing) return false
+  if (s.permission === 'plan') return true
+  const reply = await askStream(s, 'options', (id) => claudeSetPermissionModeLine(id, 'plan'), 15_000)
+  if (!reply?.ok || (reply.permissionMode && reply.permissionMode !== 'plan') || sessions.get(sessionId) !== s || s.changing) return false
+  s.tellPermission('plan')
+  return s.input.atRest() ? true : 'busy'
+}
+
 /**
  * Changes its model or permission mode as it runs (see claudeStreamLiveChange). `ok` is false when it
  * does not run. `model` is the model it says it runs now, when a model was set: an alias such as
@@ -411,11 +439,17 @@ export async function streamSetOptions(sessionId: string, change: { model?: stri
     ? askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ model }, () => id)[0]!, 10_000) // a model change is always one line
     : null
   const { permission } = rest
-  const before = s.permission
   if (permission && claudeStreamLiveChangeLines({ permission }, () => 'x').length) {
-    void askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ permission }, () => id)[0]!, 10_000).then((reply) => {
+    const changing: NonNullable<StreamSession['changing']> = { before: s.permission }
+    s.changing = changing
+    void askStream(s, 'options', (id) => claudeStreamLiveChangeLines({ permission }, () => id)[0]!, MODE_WAIT_MS).then((reply) => {
+      if (s.changing === changing) s.changing = undefined
+      const { before } = changing
       const refused = claudeChangeRefused({ permission }, reply?.error)
       if (!refused || sessions.get(sessionId) !== s) return
+      // One chosen after it, not answered yet, goes back to a mode it runs in, not to this one.
+      const later = s.changing
+      if (later && later.before === mode) later.before = before
       if (before && s.permission === mode) s.tellPermission(before)
       s.tellRefused(refused)
     })
@@ -426,6 +460,7 @@ export async function streamSetOptions(sessionId: string, change: { model?: stri
   const refused = model ? claudeChangeRefused({ model }, answer?.error) : null
   if (model !== undefined) s.refusedModel = undefined
   if (refused && sessions.get(sessionId) === s) s.tellRefused(refused)
+  if (answer?.ok && answer.model && sessions.get(sessionId) === s) s.tellModelSet(answer.model)
   return { ok: true, ...(answer?.ok && answer.model ? { model: answer.model } : {}) }
 }
 
@@ -457,6 +492,14 @@ export async function streamContext(sessionId: string): Promise<ClaudeContextBre
   if (!s) return null
   const reply = await askStream(s, 'context', claudeContextUsageLine, 10_000)
   return sessions.get(sessionId) === s ? reply?.breakdown ?? null : null
+}
+
+/** Which files putting them back to before a message would change; null when it does not say. */
+export async function streamFilesToRestore(sessionId: string, messageId: string): Promise<string[] | null> {
+  const s = sessions.get(sessionId)
+  if (!s) return null
+  // It answers at once. One that does not know the question may not answer at all.
+  return (await askStream(s, 'files', (id) => claudeFilesToRestoreLine(id, messageId), 1500))?.filesChanged ?? null
 }
 
 /** Lets it work in one more folder, as `/add-dir` does in a terminal. False when it did not take. */

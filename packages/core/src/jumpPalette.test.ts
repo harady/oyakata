@@ -39,6 +39,20 @@ test('typing finds sessions by title, agent or folder; title matches first', () 
   assert.deepEqual(jumpItems(state, statusOf, 'draft', null), [])
 })
 
+test('equivalent spellings find session titles, folders, branches and pull request titles', () => {
+  const path = '/work/cafe\u0301'
+  const sessions = [
+    session('a', 'Caf\u00e9', 1),
+    session('b', 'Docs', 2, { cwd: path }),
+    session('c', 'Code', 3, { worktree: { root: '/work', path: '/work/c-folder', branch: 'fix/cafe\u0301' } }),
+    session('d', 'Review', 4),
+  ]
+  const pr = (s: Session) => s.id === 'd' ? { number: 12, title: 'Update cafe\u0301' } : undefined
+  for (const query of ['caf\u00e9', 'Cafe\u0301']) {
+    assert.deepEqual(jumpItems({ ...state, sessions }, statusOf, query, null, pr).map((i) => i.session.id), ['a', 'd', 'c', 'b'])
+  }
+})
+
 test('an exact pull request number finds its session without matching longer numbers', () => {
   const pullNumbers: Record<string, number> = { a: 42, b: 420, e: 42 }
   const items = jumpItems(state, statusOf, ' #42 ', null, (item) => pullNumbers[item.id] ? { number: pullNumbers[item.id]! } : undefined)

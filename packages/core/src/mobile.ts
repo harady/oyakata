@@ -7,6 +7,7 @@
 //
 // This is what the page is sent, and the rules the app holds it to.
 
+import { accountMark, projectAccount, vendorAccounts, type VendorAccount } from './accounts.ts'
 import { statusWithReply, turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
@@ -18,6 +19,7 @@ import type { SessionStatus, TurnEnd } from './status.ts'
 import { isScratchFolder, NO_PROJECT_KEY, projectKey, sameProjects, type SameProjects } from './projects.ts'
 import { cleanStartingPoint, folderToTrust, projectFolder } from './worktrees.ts'
 import { itemAsks, itemsDoneUnseen, type Item } from './items.ts'
+import type { MobileItemEnded, MobileItemMerged } from './mobileItems.ts'
 import type { KeyStep } from './agentPrompts.ts'
 import type { SessionLimit } from './limitWait.ts'
 import { DENIAL_REASON_MAX, type ApprovalAnswer } from './approval.ts'
@@ -214,13 +216,17 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
 }
 
 /** What the phone is sent: the sessions to list, and the language to speak. */
+/** An agent's account as a phone is told of it: its name, and what it is asked for by (see accountMark), never its folder. */
+export interface PhoneAccount { mark: string; name: string }
+
 /** What a phone may start a session from: the folders last worked in, and the agents to run in one. */
 export interface MobileStartChoices {
-  /** `git`: the folder is in a Git repository, so a session can start in a new worktree of it (said by an app that knows; see `new-worktree`). */
-  folders: { path: string; name: string; git?: true }[]
+  /** `git`: the folder is in a Git repository, so a session can start in a new worktree of it (said by an app that knows; see `new-worktree`). `accounts`: by agent, the one last chosen in its project, when not the usual one. */
+  folders: { path: string; name: string; git?: true; accounts?: Partial<Record<VendorId, PhoneAccount>> }[]
   /** Folders on other machines, each with its machine's name: apart from `folders`, so that a page too old to show the name offers none. */
   elsewhere?: { path: string; name: string; machine: string }[]
-  agents: { id: VendorId; label: string }[]
+  /** `accounts`: its accounts beside the usual one, when it has any (see `start-account`). */
+  agents: { id: VendorId; label: string; accounts?: PhoneAccount[] }[]
 }
 
 export interface MobileSnapshot {
@@ -240,6 +246,9 @@ export interface MobileSnapshot {
   /** The items a bot did for the person, done and not yet seen (see items.ts), the first done first, up to MOBILE_DONE_LISTED, and the rest by number and when each was done (read one by one, /api/item-done); absent when there are none. */
   done?: MobileItemDone[]
   doneRest?: { n: number; at: number }[]
+  /** The items that ended with others to come after them (one done and not yet seen is in `done` too), and those whose pull requests were merged; absent when there are none. */
+  ended?: MobileItemEnded[]
+  merged?: MobileItemMerged[]
 }
 
 /** An item a bot did for the person, done and not yet seen: in Your turn until marked read. */
@@ -319,7 +328,7 @@ export function mobileItemAsks(items: readonly Item[], titleOf: (sessionId: stri
  * of different versions as a rule when a relay serves the page: add a name here with each new thing
  * a page asks for, and have the page offer it only where phoneFeatures has it.
  */
-export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'message-waits', 'usage-limit', 'read-elsewhere', 'git-push', 'pull-merge', 'pull-review', 'new-pull'] as const
+export const PHONE_FEATURES = ['photos', 'changes', 'composer', 'chat-parts', 'start-stopped', 'mark-read', 'items', 'quick-commands', 'terminal-screen', 'terminal-message', 'items-done', 'agent-presence', 'files', 'new-worktree', 'read-files', 'archive', 'commit', 'pr-comment', 'start-options', 'message-once', 'start-once', 'message-waits', 'usage-limit', 'read-elsewhere', 'git-push', 'pull-merge', 'pull-review', 'new-pull', 'history', 'items-next', 'start-account'] as const
 
 /** Only the computer adds Enter. A paste must not carry another Enter or a terminal key. */
 export function isMobileTerminalLine(text: unknown): text is string {
@@ -371,6 +380,10 @@ export interface MobileStart {
   from?: string
   /** What was chosen of the model, effort and permission mode (see mobileStart.ts); the rest is as the app starts it. */
   launch?: Pick<LaunchOptions, 'model' | 'effort' | 'permission'>
+  /** The mark of the agent's account it runs on (see PhoneAccount); none: the usual one. */
+  account?: string
+  /** The item it is started from (its number): the session is linked to it. */
+  item?: number
 }
 
 /** What a phone chose of the options, or null when any of it is not such a choice: it is refused, never started with less than was asked. */
@@ -395,6 +408,8 @@ export function parseMobileStart(raw: unknown): MobileStart | null {
   const launch = startLaunch(a.launch)
   const from = a.worktree === true && a.from !== undefined ? cleanStartingPoint(a.from) : undefined
   if (!launch || (a.worktree === true && a.from !== undefined && !from)) return null
+  if (a.account !== undefined && !(typeof a.account === 'string' && a.account && a.account.length <= 100)) return null
+  if (a.item !== undefined && !(typeof a.item === 'number' && Number.isInteger(a.item))) return null
   return {
     vendor: a.vendor as VendorId,
     folder: a.folder,
@@ -402,6 +417,8 @@ export function parseMobileStart(raw: unknown): MobileStart | null {
     ...(a.worktree === true ? { worktree: true as const } : {}),
     ...(from ? { from } : {}),
     ...(Object.keys(launch).length ? { launch } : {}),
+    ...(typeof a.account === 'string' ? { account: a.account } : {}),
+    ...(typeof a.item === 'number' ? { item: a.item } : {}),
   }
 }
 
@@ -416,12 +433,26 @@ function foldersElsewhere(state: AppState, limit = 6): NonNullable<MobileStartCh
     })
 }
 
+const phoneAccount = (a: VendorAccount): PhoneAccount => ({ mark: accountMark(a), name: a.name })
+
 function startChoices(state: AppState): MobileStartChoices {
   const elsewhere = foldersElsewhere(state)
+  const agents = VENDORS.filter((v) => !v.extra && v.id !== 'shell').map((v) => {
+    const accounts = vendorAccounts(state.settings, v.id).map(phoneAccount)
+    return { id: v.id, label: v.label, ...(accounts.length ? { accounts } : {}) }
+  })
+  const more = agents.filter((a) => a.accounts)
+  const accountsIn = (path: string) => {
+    const chosen = more.flatMap((a) => {
+      const own = projectAccount(state, a.id, path)
+      return own ? [[a.id, phoneAccount(own)]] : []
+    })
+    return chosen.length ? { accounts: Object.fromEntries(chosen) as Partial<Record<VendorId, PhoneAccount>> } : {}
+  }
   return {
-    folders: recentFoldersHere(state.sessions).map((path) => ({ path, name: folderName(path) })),
+    folders: recentFoldersHere(state.sessions).map((path) => ({ path, name: folderName(path), ...accountsIn(path) })),
     ...(elsewhere.length ? { elsewhere } : {}),
-    agents: VENDORS.filter((v) => !v.extra && v.id !== 'shell').map((v) => ({ id: v.id, label: v.label })),
+    agents,
   }
 }
 
@@ -433,6 +464,11 @@ export function mobileStartFolder(state: AppState, start: MobileStart): string |
   const choices = startChoices(state)
   if (!choices.agents.some((a) => a.id === start.vendor)) return null
   return [...choices.folders, ...(choices.elsewhere ?? [])].find((f) => f.path === start.folder)?.path ?? null
+}
+
+/** The account a phone's request runs on: undefined for the usual one, null when the one it was shown is not there any more, whatever its name is used for now. */
+export function mobileStartAccount(state: AppState, vendor: VendorId, mark: string | undefined): VendorAccount | undefined | null {
+  return mark === undefined ? undefined : (vendorAccounts(state.settings, vendor).find((a) => accountMark(a) === mark) ?? null)
 }
 
 /** A folder's key for telling projects apart: the case folded when it is a Windows path. */

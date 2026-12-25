@@ -69,7 +69,7 @@ export function readShellEnv(shell: string, execPath: string, timeoutMs = SHELL_
       killTree(child, { group: true })
       finish(null)
     })
-    child.stdout?.on('data', (d: Buffer) => (output += d.toString()))
+    child.stdout?.setEncoding('utf8').on('data', (text: string) => (output += text))
     child.on('error', () => finish(null))
     child.on('close', () => finish(parseShellEnv(output)))
   })

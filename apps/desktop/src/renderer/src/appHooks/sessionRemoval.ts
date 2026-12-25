@@ -1,6 +1,10 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react'
-import { archiveSession, folderName, isPlaceIn, parsePlace, removeSession, sessionBefore, withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type Session, type SessionBefore, type SessionWorktree } from '@oyakata/core'
+import {
+  archiveSession, folderName, isPlaceIn, keepArchivedWorkbench, parsePlace, putSessionBack, removeSession, restoreSessionMarks, sessionBefore, unarchiveSession, undoArchivedWorkbench,
+  withoutOtherWorktrees, worktreesNotTold, worktreesToDelete, type AppState, type ArchivedWorkbench, type Session, type SessionBefore, type SessionWorktree, type WorkbenchBefore,
+} from '@oyakata/core'
 import { askArchiveCommand, runArchiveCommand } from '../archiveCommandDialog'
+import { archiveHasChanges } from '../archiveWorktree'
 import * as terminals from '../terminalPool'
 import { t } from '../i18n'
 import { fileList, linksNote, sayStayed } from '../appHelpers'
@@ -14,6 +18,40 @@ export interface SessionUndo {
   removed?: true
   sessions: SessionBefore[]
   at: number
+  /** The workbench put away whole, its sessions with it (they are not among `sessions`). */
+  workbench?: WorkbenchBefore
+  /** The workbench deleted from the archive with these sessions. */
+  archivedWorkbench?: ArchivedWorkbench
+}
+
+/** Whether there is still something Undo would bring back. */
+export function canUndo({ removed, sessions, at, workbench, archivedWorkbench }: SessionUndo, state: AppState): boolean {
+  const archived = (id: string) => !!state.archivedWorkbenches?.some((w) => w.id === id)
+  if (workbench) return archived(workbench.id)
+  if (removed) return sessions.some(({ session }) => !state.sessions.some((s) => s.id === session.id)) || (!!archivedWorkbench && !archived(archivedWorkbench.id))
+  return state.sessions.some((session) => session.archived && session.archivedAt === at && sessions.some((before) => before.session.id === session.id))
+}
+
+/** What was just put away or removed, as the note with Undo says it. */
+export function undoNote({ removed, sessions, workbench, archivedWorkbench }: SessionUndo): string {
+  if (workbench) return t('Archived "{title}". You can restore it from Archived at any time.', { title: workbench.name })
+  if (archivedWorkbench) return t('Removed "{title}"', { title: archivedWorkbench.name })
+  const one = sessions.length === 1 ? sessions[0]!.session.title : null
+  if (removed) return one !== null ? t('Removed "{title}"', { title: one }) : t('Removed {count} sessions', { count: sessions.length })
+  return one !== null ? t('Archived "{title}"', { title: one }) : t('Archived {count} sessions', { count: sessions.length })
+}
+
+/** The state with it undone. A removed session comes back to the list and where it was shown, and starts again when shown. */
+export function undone(state: AppState, { removed, sessions, at, workbench, archivedWorkbench }: SessionUndo): AppState {
+  if (workbench) return undoArchivedWorkbench(state, workbench)
+  if (removed) {
+    const back = sessions.reduce(putSessionBack, state)
+    return archivedWorkbench ? keepArchivedWorkbench(back, archivedWorkbench) : back
+  }
+  return sessions.reduce((s, { session }) => {
+    if (!s.sessions.some((current) => current.id === session.id && current.archived && current.archivedAt === at)) return s
+    return restoreSessionMarks(unarchiveSession(s, session.id), session)
+  }, state)
 }
 
 export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>; state: AppState; update: (fn: (s: AppState) => AppState) => void; setArchiveUndo: Dispatch<SetStateAction<SessionUndo | null>> }) {
@@ -50,7 +88,7 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     const session = stateRef.current?.sessions.find((s) => s.id === id)
     if (!session || session.archived) return
     const tree = session.worktree
-    const dirty = tree && (await Promise.all([tree, ...(tree.others ?? [])].map((o) => window.oyakata.worktreeHasChanges(o.root, o.path).catch(() => false)))).includes(true)
+    const dirty = tree && await archiveHasChanges(tree, window.oyakata.worktreeHasChanges)
     const current = stateRef.current?.sessions.find((s) => s.id === id)
     if (!current || current.archived || current.worktree?.path !== tree?.path || current.worktree?.root !== tree?.root) return
     const working = terminals.mayBeWorking(id)
@@ -276,5 +314,5 @@ export function createSessionRemoval(ctx: { stateRef: RefObject<AppState | null>
     sayStayed(id, notTold)
     return null
   }
-  return { archiveSessions, archiveWithWorktree, removeSelectedWithWorktrees, removeWithWorktree }
+  return { archiveSessions, archiveWithWorktree, removeOne, removeSelectedWithWorktrees, removeWithWorktree }
 }

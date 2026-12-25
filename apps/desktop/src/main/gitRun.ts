@@ -86,6 +86,8 @@ export interface GitRun {
   started?: (stop: () => void) => void
   /** What a stoppable git writes, as it comes (its hooks' output among it). */
   output?: (text: string) => void
+  /** What a stoppable git writes to its standard output only, as it comes (all of it: `out` keeps its end). */
+  stdout?: (text: string) => void
 }
 
 /**
@@ -163,6 +165,7 @@ function runStoppableGit(cwd: string, args: string[], timeout: number, input: st
     child.stdout?.setEncoding('utf8').on('data', (d: string) => {
       out = (out + d).slice(-STOPPABLE_OUTPUT_MAX)
       run.output?.(d)
+      run.stdout?.(d)
     })
     child.stderr?.setEncoding('utf8').on('data', (d: string) => {
       err = (err + d).slice(-STOPPABLE_OUTPUT_MAX)

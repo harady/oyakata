@@ -1,6 +1,6 @@
 # Supported agents
 
-Oyakata starts the official command-line program of each agent, as you installed it and signed in to it. It does not bundle them and never asks for a key. Install the ones you want, sign in from a normal terminal once, and they show up in **＋ New session**.
+Oyakata starts each agent's own command-line program. It does not bundle them and never asks for a key. By default, **New session** lists Claude Code, Codex, Grok Build and Antigravity even before you install them. Install the ones you want and sign in from a terminal.
 
 How much Oyakata can show for an agent depends on the agent. There are three levels.
 

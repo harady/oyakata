@@ -5,6 +5,7 @@
 import type { AttentionSummary, SessionStatus } from './status.ts'
 
 import { parseRelayInvite } from './relay.ts'
+import { isPersonsTurn } from './yourTurn.ts'
 
 export interface OtherComputer {
   id: string
@@ -40,6 +41,8 @@ export interface ComputerList {
   /** Whether the page reaches its computer now; if not, these are the sessions it saw last. */
   live: boolean
   sessions: ComputerListSession[]
+  /** The page is not paired with its computer (any more): none of its sessions are to be shown. */
+  unpaired?: true
 }
 
 export interface ComputerListSession {
@@ -51,6 +54,8 @@ export interface ComputerListSession {
   /** Missing for a status this app does not know (from a newer one). */
   status?: SessionStatus
   unread: boolean
+  /** With `unread`: what it finished was a turn another agent asked for, not one of the person's. */
+  forAgent?: true
   /** When it last changed to what it is doing now. */
   since: number
 }
@@ -82,7 +87,7 @@ function listText(value: unknown, max: number): string | null {
 /** A session as a row takes it, or null for one that is not a session. */
 function listRow(s: unknown): ComputerListSession | null {
   if (!s || typeof s !== 'object') return null
-  const { id, title, projectName, vendor, status, unread, since } = s as Record<string, unknown>
+  const { id, title, projectName, vendor, status, unread, forAgent, replyWaits, since } = s as Record<string, unknown>
   if (typeof id !== 'string' || !LIST_ID.test(id) || typeof vendor !== 'string' || !LIST_VENDOR.test(vendor)) return null
   const project = listText(projectName, LIST_TEXT_MAX)
   return {
@@ -90,8 +95,10 @@ function listRow(s: unknown): ComputerListSession | null {
     title: listText(title, LIST_TEXT_MAX) ?? '',
     ...(project ? { projectName: project } : {}),
     vendor,
-    ...(typeof status === 'string' && Object.hasOwn(STATUSES, status) ? { status: status as SessionStatus } : {}),
+    // At rest or not started with its last answer still unread, it is shown as finished, as on that computer.
+    ...(replyWaits === true ? { status: 'waiting' as const } : typeof status === 'string' && Object.hasOwn(STATUSES, status) ? { status: status as SessionStatus } : {}),
     unread: unread === true,
+    ...(unread === true && forAgent === true ? { forAgent: true as const } : {}),
     since: typeof since === 'number' && Number.isFinite(since) && since > 0 ? since : 0,
   }
 }
@@ -119,7 +126,8 @@ export function readComputerList(value: unknown): ComputerList | null {
   if (!value || typeof value !== 'object') return null
   const { rev, live, sessions } = value as Record<string, unknown>
   if (typeof rev !== 'string' || !LIST_REV.test(rev) || typeof live !== 'boolean' || !Array.isArray(sessions)) return null
-  return { rev, live, sessions: listRows(sessions.slice(0, COMPUTER_LIST_MAX), COMPUTER_LIST_MAX) }
+  const { unpaired } = value as Record<string, unknown>
+  return { rev, live, sessions: listRows(sessions.slice(0, COMPUTER_LIST_MAX), COMPUTER_LIST_MAX), ...(unpaired === true ? { unpaired: true as const } : {}) }
 }
 
 /** The page's answer, as text no longer than it may be (see computerListAsk), read as a list; null when it is none. */
@@ -132,8 +140,8 @@ export function readComputerListText(text: unknown): ComputerList | null {
   }
 }
 
-/** Waits for the person: asks, or has finished and is not seen yet. */
-const waitsForYou = (s: ComputerListSession) => s.status === 'needs-approval' || (s.unread && s.status !== 'working' && s.status !== 'background')
+/** Waits for the person, as that computer counts it (see phoneTurns); one whose status this app does not know, by its answer alone. */
+const waitsForYou = (s: ComputerListSession) => s.vendor !== 'shell' && isPersonsTurn(s.status ?? 'waiting', s.unread, s.forAgent === true)
 
 /** A computer's sessions as its rows go: those waiting for the person first, the longest waiting at the top; then the rest, the latest first. */
 export function computerListRows(sessions: readonly ComputerListSession[]): ComputerListSession[] {
@@ -146,9 +154,9 @@ export function computerListRows(sessions: readonly ComputerListSession[]): Comp
  * What a page tells the app of its sessions (see mobile/pageList.ts): only what a row shows, its text
  * as the app takes it, those that go first in the rows when there are more than may be told.
  */
-export function computerListText(rev: string, live: boolean, sessions: readonly unknown[]): string {
+export function computerListText(rev: string, live: boolean, sessions: readonly unknown[], unpaired = false): string {
   const rows = computerListRows(listRows(sessions, Infinity)).slice(0, COMPUTER_LIST_MAX)
-  return JSON.stringify({ rev, live, sessions: rows })
+  return JSON.stringify({ rev, live, sessions: rows, ...(unpaired ? { unpaired: true } : {}) })
 }
 
 /**
@@ -161,6 +169,9 @@ export function computerListAsk(rev: string | null): string {
   const since = rev !== null && LIST_REV.test(rev) ? rev : ''
   return `typeof window.oyakataList !== 'function' ? null : (async () => { try { const said = await window.oyakataList(${JSON.stringify(since)}); return typeof said === 'string' && said.length <= ${COMPUTER_LIST_TEXT_MAX} ? said : '' } catch { return '' } })()`
 }
+
+/** What opens a listed session's chat in its computer's page (#chat= there), or null for an ID that is not one. */
+export const computerChatOpen = (id: string): string | null => (LIST_ID.test(id) ? `location.hash = ${JSON.stringify(`#chat=${id}`)}` : null)
 
 // The scheme, the host and the port, then the computer's own ID where a relay stands between
 // (several computers can be behind one address).

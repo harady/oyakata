@@ -31,7 +31,7 @@ export function parsePullRequestChecks(json: string): PullRequestCheck[] {
   }
   if (!Array.isArray(list)) return []
   const out: PullRequestCheck[] = []
-  for (const item of list.slice(0, 200)) {
+  for (const item of list) {
     if (!item || typeof item !== 'object') continue
     const o = item as Record<string, unknown>
     const name = typeof o.name === 'string' ? o.name.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 200) : ''
@@ -42,7 +42,21 @@ export function parsePullRequestChecks(json: string): PullRequestCheck[] {
     const workflow = typeof o.workflow === 'string' ? o.workflow.trim().slice(0, 200) : ''
     out.push({ name, state, ...(link ? { link } : {}), ...(workflow ? { workflow } : {}) })
   }
-  return out.sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.name.localeCompare(b.name))
+  return limitChecks(out).sort((a, b) => ORDER[a.state] - ORDER[b.state] || a.name.localeCompare(b.name))
+}
+
+/** Keep the list bounded without changing its result or announcing completion while a check still runs. */
+export function limitChecks(checks: PullRequestCheck[]): PullRequestCheck[] {
+  const limit = 200
+  if (checks.length <= limit) return checks
+  const pending = checks.filter((c) => c.state === 'pending')
+  const kept = failingChecks(checks).slice(0, pending.length ? limit - 1 : limit)
+  kept.push(...pending.slice(0, limit - kept.length))
+  for (const check of checks) {
+    if (kept.length === limit) break
+    if (check.state === 'pass' || check.state === 'skipped') kept.push(check)
+  }
+  return kept
 }
 
 /** Pull requests whose checks are read at most, and those one question asks for. */
@@ -67,8 +81,8 @@ export interface ChecksTarget { owner: string; name: string; number: number }
 
 /** What GitHub says of one, in the answer to checksQuestion. */
 export interface ChecksAnswer {
-  /** [] when it has none, 'more' when it has more than a question gives. */
-  checks: PullRequestCheck[] | 'more'
+  /** [] when it has none, 'more' when it has more than a question gives, null when GitHub does not let them be read. */
+  checks: PullRequestCheck[] | 'more' | null
   mergeable?: Mergeable
   review?: 'approved' | 'changes' | 'required'
   /** When anything of it last changed, in milliseconds. */
@@ -176,6 +190,8 @@ function answerOf(pr: Record<string, unknown> | null): ChecksAnswer | null {
   if (pr.statusCheckRollup === null) return { checks: [], ...more }
   const contexts = record(record(pr.statusCheckRollup)?.contexts)
   if (!Array.isArray(contexts?.nodes)) return null
+  // A fine-grained token cannot read check runs: each comes as null. Those left would not tell how the checks stand.
+  if (contexts.nodes.includes(null)) return { checks: null, ...more }
   if (record(contexts.pageInfo)?.hasNextPage === true) return { checks: 'more', ...more }
   return { checks: parsePullRequestChecks(JSON.stringify(latestRuns(contexts.nodes))), ...more }
 }

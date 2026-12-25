@@ -1,13 +1,13 @@
 import { app, type IpcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, cleanStartingPoint, folderTrustedHere, isHere, isValidOptionValue, isValidVendorSessionId, parsePlace, parseState, type Session, vendorCommand, vendorEnv, vendorStart } from '@oyakata/core'
+import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, folderTrustedHere, isHere, isValidOptionValue, isValidVendorSessionId, parsePlace, parseState, type Session, vendorCommand, vendorEnv, vendorStart } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion, CodexSideReply, SideExchange } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
-import { acpCancel, acpSend, acpSetOptions } from '../acpSessions'
+import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions } from '../acpSessions'
 import { appState, savedSettings } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
-import { streamAddDirectory, streamAtRest, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
-import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
+import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
 import { openCodexSideCopy } from '../codexSideQuestion'
@@ -17,6 +17,7 @@ import { sideProgramHere } from '../sideProgram'
 import type { StartPiped } from '../../shared/pipedProgram'
 import { movingSessions, ptys, unconfirmedCodex } from '../mainContext'
 import { isFullPath } from '../pathChecks'
+import { sentOnceOpen, type OnceOpen } from '../sentOnceOpen'
 import { chatKind } from '../sessionKind'
 import { notePersonStopped, notePersonWrote } from '../personStopped'
 
@@ -70,7 +71,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
       : []
     return files.map((a) => ({ path: a.path, image: a.image === true }))
   }
-  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown, onlyAtRest: unknown) => {
+  ipcMain.handle('stream:send', (_e, sessionId: unknown, text: unknown, attachments: unknown, source: unknown, onlyAtRest: unknown, whileOpening: unknown) => {
     if (typeof sessionId !== 'string' || typeof text !== 'string' || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return false
     // Told to stop, it may still take what is written to it for as long as it takes to end, and never read it.
     if (!ptys.has(sessionId)) return false
@@ -80,11 +81,16 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const codex = kind === 'codex'
     // Asked here, as it is sent: a message from another window or the phone may have come just before.
     if (onlyAtRest === true && (acp || !(codex ? codexServerAtRest(sessionId) : streamAtRest(sessionId)))) return false
+    const opening = codex ? codexServerOpening(sessionId) : acp && acpOpening(sessionId)
+    if (opening && whileOpening === 'refuse') return false
     if (PERSON_SOURCES.has(source as string)) notePersonWrote(sessionId)
-    if (codex) return codexServerSend(sessionId, text, clean, source)
-    const sent = acp ? acpSend(sessionId, text, clean, source) : streamSend(sessionId, text, clean)
-    if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
-    return sent
+    const send = (onceOpen?: OnceOpen): boolean => {
+      if (codex) return codexServerSend(sessionId, text, clean, source, undefined, onceOpen)
+      const sent = acp ? acpSend(sessionId, text, clean, source, onceOpen) : streamSend(sessionId, text, clean)
+      if (sent && (text.trim() || clean.length)) notePrompt(sessionId, source)
+      return sent
+    }
+    return opening && typeof whileOpening === 'number' ? sentOnceOpen(Math.min(Math.max(whileOpening, 0), 600_000), send) : send()
   })
   ipcMain.handle('stream:interrupt', (_e, sessionId: unknown) => {
     if (typeof sessionId !== 'string') return false
@@ -144,6 +150,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('stream:add-directory', (_e, sessionId: unknown, folder: unknown) =>
     typeof sessionId === 'string' && chatKind(sessionId) === 'stream' && typeof folder === 'string' && isFullPath(folder) ? streamAddDirectory(sessionId, folder) : false)
+  ipcMain.handle('stream:files-to-restore', (_e, sessionId: unknown, messageId: unknown) =>
+    typeof sessionId === 'string' && isValidVendorSessionId(messageId) ? streamFilesToRestore(sessionId, messageId) : null)
   ipcMain.handle('stream:context', (_e, sessionId: unknown) => typeof sessionId === 'string' ? streamContext(sessionId) : null)
 
   // A running Claude chat's MCP servers, and reconnecting or turning one on or off (see streamMcp).
@@ -192,6 +200,22 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     if (!(await folderTrusted(state?.settings, session.vendor, session.cwd, env))) return null
     return copyAcpConversation(session.vendor, session.vendorSessionId, { cwd: session.cwd, command: line.command, args: line.args, env, version: app.getVersion() })
   })
+  ipcMain.handle('stream:enter-plan', async (_e, sessionId: unknown) => {
+    const failed = { error: 'Could not change plan mode.' }
+    if (typeof sessionId !== 'string' || !ptys.has(sessionId) || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return failed
+    const kind = chatKind(sessionId)
+    if (kind === 'codex') return codexPlanMode(sessionId, 'plan')
+    let result: boolean | 'command' | 'busy'
+    if (kind === 'stream') result = await streamEnterPlan(sessionId)
+    else if (kind === 'acp') {
+      const vendor = parseState(appState())?.sessions.find((s) => s.id === sessionId)?.vendor
+      if (!vendor || !acpLiveModes(vendor).includes('plan')) return failed
+      result = await acpEnterPlan(sessionId)
+    } else return failed
+    if (result === 'command') return { command: true }
+    if (result === 'busy') return { error: 'Wait for the current turn to finish, then try again.' }
+    return result ? {} : failed
+  })
   ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
   ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
   ipcMain.handle('codex:turn-diff', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null)
@@ -235,9 +259,8 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     if (kind === 'move' && (by === -1 || by === 1)) return editCodexFollowUp(sessionId, { kind, id, by })
     return false
   })
-  ipcMain.handle('codex:review', (_e, sessionId: unknown, branch: unknown) => {
-    const base = branch === null ? null : cleanStartingPoint(branch)
-    if (typeof sessionId !== 'string' || base === undefined || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'failed'
-    return codexServerReview(sessionId, base)
+  ipcMain.handle('codex:review', (_e, sessionId: unknown, scope: unknown) => {
+    if (typeof sessionId !== 'string' || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return 'failed'
+    return codexServerReview(sessionId, scope)
   })
 }

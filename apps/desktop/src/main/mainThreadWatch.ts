@@ -15,6 +15,7 @@
 
 import type { SystemRoom } from '@oyakata/core'
 import { readSystemRoom } from './goOnTurns.ts'
+import { lookAtMemory } from './lowMemory.ts'
 
 /** How often it is looked at. */
 const EVERY_MS = 2000
@@ -98,6 +99,7 @@ export function watchMainThread(tell: (line: string) => void = (line) => console
     cpu = process.threadCpuUsage()
     watch.look(Date.now(), now - at - EVERY_MS, (used.user + used.system) / 1000 / Math.max(now - at, 1))
     at = now
+    lookAtMemory()
   }, EVERY_MS)
   timer.unref()
   return () => clearInterval(timer)

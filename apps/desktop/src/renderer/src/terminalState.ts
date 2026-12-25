@@ -81,6 +81,8 @@ export const firstMessages = new Map<string, FirstMessage>()
 
 /** Chats that did not start because their folder is not trusted yet. */
 export const untrusted = new Set<string>()
+/** Sessions that end as the session host is restarted, until each starts again: their first message waits for that. */
+export const hostRestarting = new Set<string>()
 
 /** The shell each Shell session's terminal was started with (changing the setting does not change a running one). One started before this was kept is not here: its shell is not known. */
 const STARTED_SHELL_KEY = 'oyakata:started-shell:'

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, SPLIT_PANES_MAX, isFolderIn, isHere, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted, projectFolder } from '@oyakata/core'
+import { sessionArchiveRefusal, newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, SPLIT_PANES_MAX, isFolderIn, isHere, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectAccount, projectMuted, projectFolder } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
 import { knownPlace } from '../sameProjects'
 import { startProblem } from '../missingAgent'
@@ -9,8 +9,11 @@ import type { EmptySubmodule } from '../../../shared/api'
 import { noteEmptySubmodules, noteOlderBase, noteUntrusted } from '../worktreeSetupBar'
 import { makeWorktree, whyNotMade, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
+import { createSessionRemoval, type SessionUndo } from './sessionRemoval'
+import { heldOf } from '../heldMessages'
+import { archiveReply } from '../archiveWorktree'
 
-export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>, openFolder: RefObject<(folder: string, callerId: string) => CliReply>) {
+export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>, openFolder: RefObject<(folder: string, callerId: string) => CliReply>, setArchiveUndo: Dispatch<SetStateAction<SessionUndo | null>>) {
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>
@@ -24,6 +27,18 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
         }
         const current = stateRef.current
         if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
+        if (request.kind === 'archive-started') {
+          const target = current.sessions.find((s) => s.id === request.target)
+          if (!target || !current.sessions.some((s) => s.id === sessionId && !s.archived && !s.draft)) {
+            return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the session is no longer in the app' })
+          }
+          const pending = heldOf(target.id).length > 0 || terminals.messagePending(target.id) || terminals.composingIn(target.id) || terminals.mayBeWorking(target.id)
+          const refusal = sessionArchiveRefusal(sessionId, target, terminals.statusOf(target.id), pending, request.stoppedConversation)
+          if (refusal) return window.oyakata.answerCli(id, { ok: false, message: refusal })
+          createSessionRemoval({ stateRef, state: current, update, setArchiveUndo }).archiveSessions([target])
+          void archiveReply(target, window.oyakata.worktreeHasChanges).then((message) => window.oyakata.answerCli(id, { ok: true, message }))
+          return
+        }
         if (request.kind === 'file-list') {
           const reply = listFileTabs(current, sessionId, request.json, (path) => EditorDocument.find(path)?.dirty ?? false)
           return window.oyakata.answerCli(id, reply)
@@ -108,8 +123,9 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const defaults = newSessionDefaults(current.settings, vendor, project)
     // The agent there is not this computer's: which models it takes is not known here.
     if (!isHere(base) && (request.model !== undefined || request.effort !== undefined)) return { ok: false, message: 'oyakata: --model and --effort are for a folder on this computer; leave them out for one on another machine' }
-    // It stays with the account of a caller of the same agent (see addStartedSession).
-    const account = vendor === caller.vendor && isHere(base) ? caller.account?.folder : undefined
+    // It stays with the account of a caller of the same agent (see addStartedSession); another agent has the one last chosen for it in the project.
+    const chosen = !isHere(base) ? undefined : vendor === caller.vendor ? caller.account : (projectAccount(current, vendor, project) ?? undefined)
+    const account = chosen?.folder
     // Each agent's own default, as its settings set it: the caller's runs in it when none was
     // chosen, and the new one starts in it when the app passes none.
     const [callerDefault, startedDefault] = await Promise.all([
@@ -189,7 +205,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const launch = vendor === 'shell' ? undefined : { ...finalOptions.launch, ...(finalPermission.permission ? { permission: finalPermission.permission } : {}) }
     const view = newSessionView(latest.settings, vendor, request.view)
     // A bot's work goes beside its conversation, in its workbench's other pane.
-    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view, apart: botConversations.current?.has(callerId) === true, split: request.split }
+    const input = { id: newId('s'), vendor, cwd, title: request.name, launch, worktree, now: Date.now(), view, apart: botConversations.current?.has(callerId) === true, split: request.split, account: chosen }
     const { session, shown } = addStartedSession(stateRef.current ?? current, callerId, input)
     update((s) => addStartedSession(s, callerId, input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)
@@ -208,7 +224,7 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
     const where = worktree ? (worktree.existing ? `, in the worktree ${worktreeLabel(worktree)}` : `, in a new worktree ${worktreeLabel(worktree)} (branch ${worktree.branch})`) : ''
     // What was asked for, by the name the app shows it by.
     const model = request.model && (findModel(list?.models ?? [], request.model)?.label ?? request.model)
-    const how = [vendorById(vendor).label, model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
+    const how = [vendorById(vendor).label, session.account && `account ${session.account.name}`, model, request.effort && effortLabel(request.effort), mode].filter(Boolean).join(', ')
     const reports = request.report ? '; it tells this session each time it finishes a turn or waits for a person' : ''
     const place = !request.split || shown === 'pane' ? (request.split ? '; it is in a pane beside this session' : '') : shown === 'tab' ? `; it is a tab: the workbench has ${SPLIT_PANES_MAX} panes already` : '; it is in no pane: this session is on no workbench'
     const older = olderBase ? `; ${olderBase} could not be fetched, so the worktree starts from the copy fetched earlier` : ''

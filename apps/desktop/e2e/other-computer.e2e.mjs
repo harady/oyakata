@@ -278,14 +278,125 @@ try {
   // ---- What the page tells this app of its sessions, to list them here ----
   let told = null
   check('the page tells its sessions, with only what a row shows', await until(async () => (told = JSON.parse(await inTab('window.oyakataList("")') || 'null'))?.sessions?.some((x) => x.id === 's_build' && x.title === 'Build' && x.status === 'needs-approval'), 20_000)
-    && told.live === true && told.sessions.length === 2 && told.sessions.every((x) => Object.keys(x).every((k) => ['id', 'title', 'projectName', 'vendor', 'status', 'unread', 'since'].includes(k))), JSON.stringify(told))
+    && told.live === true && told.sessions.length === 2 && told.sessions.every((x) => Object.keys(x).every((k) => ['id', 'title', 'projectName', 'vendor', 'status', 'unread', 'forAgent', 'since'].includes(k))), JSON.stringify(told))
   await inTab(`void (window.nextList = window.oyakataList(${JSON.stringify(told.rev)}).then((l) => JSON.parse(l).rev))`)
   check('asked with what it told, it waits for a change', (await inTab('Promise.race([window.nextList, new Promise((r) => setTimeout(() => r("waiting"), 1000))])')) === 'waiting')
-  // A chat asked for by the app opens as it is, even one that waits in "Your turn".
+  // Listed here under its name: what waits for the person first.
+  const rows = page.locator('.computer-sessions .session')
+  const sidebarText = () => page.locator('.sidebar').innerText().catch((e) => e.message)
+  check('the sidebar lists them under its name, what waits first', await until(async () => (await page.locator('.computer-sessions .section-name').textContent().catch(() => '')) === name && (await rows.count()) === 2 && (await rows.first().innerText()).includes('Build'), 20_000), await sidebarText())
+  check('with its state, and how many wait there beside its name', (await rows.first().locator('.status').innerText()).includes('Needs you') && (await page.locator('.computer-sessions .wb-badge').innerText()) === '! 1', await sidebarText())
+  check('its names are written nowhere here', !readFileSync(join(bookData, 'state.json'), 'utf8').includes('s_build'))
+  await picture('other-computer-7-sidebar.png')
+  const past = await page.locator('.computer-sessions').evaluate((section) => {
+    const body = section.closest('.app').querySelector('.body')
+    const was = body.style.gridTemplateColumns
+    body.style.gridTemplateColumns = '180px 1fr'
+    const names = [...section.querySelectorAll('.s-project')].map((e) => [e, e.textContent])
+    for (const [e] of names) e.textContent = 'a-project-with-a-long-name'
+    return new Promise((done) => setTimeout(() => {
+      const more = [...section.querySelectorAll('.s-line')].map((e) => e.scrollWidth - e.clientWidth)
+      for (const [e, name] of names) e.textContent = name
+      body.style.gridTemplateColumns = was
+      done(more)
+    }, 300))
+  })
+  check('its rows stay inside the narrowest sidebar', past.length === 2 && past.every((n) => n <= 0), JSON.stringify(past))
+  // A row clicked opens that chat in the tab, as it is, even one that waits in "Your turn".
   await inTab('history.back()')
   check('back at the list', await until(async () => (await inTab("document.querySelectorAll('.phone-session').length")) === 2))
-  await inTab("location.hash = '#chat=s_build'")
-  check('#chat= opens that chat', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 10_000), (await text()).slice(0, 300))
+  await inTab("document.querySelector('.phone-new').click()")
+  await until(() => inTab("!!document.querySelector('#phone-first-message')"))
+  await inTab(`{
+    const field = document.querySelector('#phone-first-message')
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, 'Draft from the notebook')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }`)
+  await rows.first().click()
+  check('a sidebar session opens over New session', await until(() => inTab("!!document.querySelector('.phone-chat .approval')")))
+  await inTab('history.back()')
+  check('back from the sidebar session restores the draft', await until(() => inTab("!document.querySelector('.phone-chat') && document.querySelector('#phone-first-message')?.value === 'Draft from the notebook'")))
+  await inTab("document.querySelector('.phone-back').click()")
+  await until(() => inTab("!!document.querySelector('.phone-sessions')"))
+  await rows.first().click()
+  check('a row clicked opens its chat', await until(async () => (await inTab("document.querySelectorAll('.phone-chat .approval button').length")) > 0, 10_000), (await text()).slice(0, 300))
+
+  // Moving to another session in the sidebar leaves both kinds of unfinished text on this page.
+  {
+    const switchTo = async (name) => {
+      await rows.filter({ hasText: name }).click()
+      if (!await until(() => inTab(`document.querySelector('.phone-chat-title')?.innerText === '${name}'`))) throw new Error('Chat did not open: ' + name)
+    }
+    const line = '.phone-terminal textarea'
+    const commit = '.phone-commit textarea'
+    const write = (selector, value) => inTab(`{
+      const field = document.querySelector('${selector}')
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, '${value}')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    }`)
+    const read = (selector) => inTab(`document.querySelector('${selector}')?.value`)
+    const openChanges = async () => {
+      await until(() => inTab("!!document.querySelector('.phone-changes')"))
+      await inTab("document.querySelector('.phone-changes').click()")
+      await until(() => inTab("!!document.querySelector('.phone-commit')"))
+    }
+    const openCommit = async () => {
+      await openChanges()
+      await inTab("document.querySelector('.phone-commit > button')?.click()")
+      await until(() => inTab("!!document.querySelector('.phone-commit textarea')"))
+    }
+    // Supply output and a changed file without running a shell or changing the home folder.
+    await inTab(`{
+      window.originalFetch = window.fetch
+      window.fetch = async (path, init) => {
+        if (String(path).startsWith('/api/terminal?')) return Response.json({ text: 'Ready' })
+        if (String(path).startsWith('/api/changes?')) return Response.json({ changes: {
+          total: { files: 1, added: 1, removed: 0 }, stamp: 'one',
+          uncommitted: [{ path: 'notes.txt', added: 1, removed: 0 }], committed: [],
+          unlisted: { committed: 0, uncommitted: 0 }
+        } })
+        return window.originalFetch(path, init)
+      }
+      void 0
+    }`)
+    await switchTo('Docs')
+    await until(() => inTab("document.querySelector('.phone-terminal textarea')?.disabled === false"))
+    await write(line, 'Unsent line')
+    await openCommit()
+    await write(commit, 'Docs draft')
+    await switchTo('Build')
+    await openCommit()
+    check('another session in the same folder has its own commit message', await read(commit) === '')
+    await write(commit, 'Build draft')
+    await switchTo('Docs')
+    check('the sidebar restores the terminal draft', await read(line) === 'Unsent line')
+    await openChanges()
+    check('opening Changes shows the commit draft without another click', await read(commit) === 'Docs draft')
+    await switchTo('Build')
+    await switchTo('Docs')
+    await openCommit()
+    check('the commit draft survives another switch after just viewing Changes', await read(commit) === 'Docs draft')
+    await inTab("document.querySelector('.phone-over .phone-back').click()")
+    await until(() => inTab("!document.querySelector('.phone-over')"))
+    await openCommit()
+    check('closing Changes still discards the message', await read(commit) === '')
+    await switchTo('Build')
+    await openCommit()
+    check('the other commit draft stays separate', await read(commit) === 'Build draft')
+    await inTab("document.querySelector('.phone-over .phone-back').click()")
+    await until(() => inTab("!document.querySelector('.phone-over')"))
+    await switchTo('Docs')
+    await write(line, 'A second line')
+    await switchTo('Build')
+    await switchTo('Docs')
+    check('a terminal draft also survives switching directly from the chat', await read(line) === 'A second line')
+    await inTab("document.querySelector('.phone-chat .phone-back').click()")
+    await until(() => inTab("!!document.querySelector('.phone-sessions')"))
+    await switchTo('Docs')
+    check('closing a terminal still discards its draft', await read(line) === '')
+    await switchTo('Build')
+    await inTab("window.fetch = window.originalFetch; delete window.originalFetch")
+  }
 
   // ---- What waits there is told here ----
   const tabCount = () => page.locator('.web-tab .wb-badge').allInnerTexts().then((all) => all.join())
@@ -308,8 +419,11 @@ try {
   const onPhone = settings.getByRole('checkbox', { name: 'Open Oyakata on the phone' })
   await onPhone.uncheck()
   check('cut off, nothing old is counted', await until(async () => (await benchCount()) === '', 20_000), await benchCount())
+  check('and its rows stay, grey and with no state, while it is reached again', await until(async () => (await page.locator('.computer-sessions .sessions.unreached .session').count()) === 2 && (await page.locator('.computer-sessions .status, .computer-sessions .wb-badge').count()) === 0 && (await page.locator('.computer-sessions .section-current').textContent()) === 'Reconnecting…', 20_000), await sidebarText())
+  await picture('other-computer-8-sidebar-away.png')
   await onPhone.check()
   check('and it is counted again once it is back', await until(async () => (await benchCount()) === '✓ 1', 40_000), await benchCount())
+  check('its rows are not grey once it is back', await until(async () => (await page.locator('.computer-sessions .sessions.unreached').count()) === 0 && (await rows.count()) === 2), await sidebarText())
   await homePage.keyboard.press('Escape')
   await page.locator('.workbench').first().click()
   await page.locator('.web-tab', { hasText: name }).click()
@@ -423,6 +537,61 @@ try {
   await page.locator('.web-tab', { hasText: name }).click()
   check('after a restart it opens again, still paired', await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 30_000), `${(await text()).slice(0, 300)} ${JSON.stringify(await page.evaluate(() => [...document.querySelectorAll('webview, .web-tab, .pane')].map((e) => e.outerHTML.slice(0, 250))))} ${JSON.stringify(bookState().browserPages)}`)
 
+  // ---- What it costs this app when the list there changes all the time ----
+  // Said, not checked: 20 seconds as it is, then 20 with the page loaded again telling 200 sessions
+  // anew each time it is asked, as often as the app asks (a second after each answer).
+  const cpuOver = async (ms) => {
+    await book.evaluate(({ app }) => void app.getAppMetrics())
+    await new Promise((r) => setTimeout(r, ms))
+    return book.evaluate(({ app }) => app.getAppMetrics().map((m) => ({ type: m.type, cpu: m.cpu.percentCPUUsage })))
+  }
+  const cpuSaid = (all) => `${all.reduce((n, m) => n + m.cpu, 0).toFixed(1)}% in all (${all.filter((m) => m.cpu >= 0.1).map((m) => `${m.type} ${m.cpu.toFixed(1)}%`).join(', ') || 'each under 0.1%'})`
+  const loadTabWith = (code) => book.evaluate(({ webContents, session }, code) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.session !== session.fromPartition('persist:oyakata-browser'))
+    // Before the app asks it anything: the app asks once the page is ready, and has asked where it comes from.
+    if (code) guest.once('dom-ready', () => void guest.executeJavaScript(code))
+    guest.reload()
+  }, code)
+  const still = await cpuOver(20_000)
+  await loadTabWith(`(() => {
+    window.timesAsked = 0
+    const rows = Array.from({ length: 200 }, (_, n) => ({ id: 's' + n, title: 'Session ' + n, projectName: 'frontend', vendor: 'claude', status: n % 7 ? 'waiting' : 'needs-approval', unread: n % 3 === 0, since: 1000 + n }))
+    window.oyakataList = () => JSON.stringify({ rev: 'busy:' + ++window.timesAsked, live: true, sessions: rows.map((r) => ({ ...r, since: r.since + window.timesAsked })) })
+  })()`)
+  await until(async () => (await page.locator('.computer-sessions .session').count()) > 2, 20_000)
+  const busy = await cpuOver(20_000)
+  console.log(`  CPU of the app over 20 s: ${cpuSaid(still)} as it is; ${cpuSaid(busy)} with 200 sessions told anew ${await inTab('window.timesAsked').catch(() => '?')} times (window hidden: ${await page.evaluate(() => document.hidden)})`)
+  await loadTabWith(null)
+  await until(async () => (await inTab("document.querySelectorAll('.phone-session, .phone-chat').length")) > 0, 30_000)
+  check('loaded again, its own list is shown again', await until(async () => (await page.locator('.computer-sessions .session').count()) === 2, 20_000), await sidebarText())
+
+  // ---- The workbench that holds its tab made again, put away and brought back ----
+  const bench = (list, called) => page.locator(`${list} .workbench`, { has: page.locator('.wb-name', { hasText: called }) })
+  // The app was started again since `rows` was made: these are of the page there is now.
+  const listedNow = page.locator('.computer-sessions .session')
+  const inUse = '.workbench-list:not(.archived-workbenches)'
+  const fromMenu = async (row, item) => {
+    await row.click({ button: 'right' })
+    await page.locator('.menu-item, [role="menuitem"]').filter({ hasText: item }).first().click()
+  }
+  const yes = (d) => void d.accept()
+  page.on('dialog', yes)
+  await fromMenu(bench(inUse, 'Main'), /^New one in the same shape/)
+  check('one in the same shape has no tab of it, and its sessions stay listed once', await until(async () => (await page.locator('.pane .new-page').count()) === 1 && (await page.locator('.web-tab').count()) === 0)
+    && bookState().browserPages?.filter((p) => p.computer).length === 1 && (await page.locator('.computer-sessions').count()) === 1 && (await listedNow.count()) === 2, await sidebarText())
+  await fromMenu(bench(inUse, 'Main'), /^Archive workbench/)
+  check('its workbench put away, its sessions leave the sidebar', await until(async () => (await bench(inUse, 'Main').count()) === 0 && (await page.locator('.computer-sessions').count()) === 0), await sidebarText())
+  check('and its page is loaded no more', await until(() => book.evaluate(({ webContents, session }, partition) => !webContents.getAllWebContents().some((w) => w.session === session.fromPartition(partition)), partition)))
+  check('its tab is kept with the workbench', await until(() => bookState().archivedWorkbenches?.[0]?.pages?.some((p) => p.computer)), JSON.stringify(bookState().archivedWorkbenches))
+  const shelf = page.getByRole('region', { name: 'Archived' }).locator('.project-toggle')
+  if ((await shelf.getAttribute('aria-expanded')) !== 'true') await shelf.click()
+  await fromMenu(bench('.archived-workbenches', 'Main'), 'Restore workbench')
+  check('restored, its tab is back and still paired', await until(async () => (await page.locator('.web-tab', { hasText: name }).count()) === 1 && (await inTab("document.querySelectorAll('.phone-session').length")) === 2, 30_000), await text())
+  check('and its sessions are listed again', await until(async () => (await listedNow.count()) === 2 && (await page.locator('.computer-sessions .sessions.unreached').count()) === 0, 20_000), await sidebarText())
+  await listedNow.first().click()
+  check('a row clicked opens its chat there', await until(async () => (await inTab("document.querySelectorAll('.phone-chat').length")) > 0, 10_000), await text())
+  page.off('dialog', yes)
+
   // ---- Removed at home ----
   await homePage.getByRole('button', { name: 'Settings' }).click()
   await settings.locator('.settings-nav').getByRole('button', { name: 'Phone' }).click()
@@ -430,6 +599,7 @@ try {
   await settings.locator('.mobile-devices li').getByRole('button', { name: 'Remove' }).click()
   const cut = await until(async () => (await text()).includes('not paired'), 5_000)
   check('removed at home, it is cut off at once', cut, `${Date.now() - from} ms; ${(await text()).slice(0, 200)}`)
+  check('and its sessions leave the sidebar, not left grey', await until(async () => (await page.locator('.computer-sessions .session').count()) === 0, 10_000), await sidebarText())
   await homePage.keyboard.press('Escape')
 
   // ---- Paired again in the same tab, then forgotten here ----
@@ -455,6 +625,7 @@ try {
   await book.evaluate(({ ipcMain }) => void ipcMain._invokeHandlers.set('browser:forget-computer', globalThis.realForget))
   await again.getByRole('button', { name: `Forget ${name}` }).click()
   check('forgotten, its tab closes and it leaves the list', await until(async () => (await page.locator('.web-tab', { hasText: name }).count()) === 0 && (await again.locator('.other-computer-open').count()) === 0))
+  check('and its sessions leave the sidebar', await until(async () => (await page.locator('.computer-sessions').count()) === 0))
   // Looked at from a file, not the page: outside its tab the page keeps a service worker, and the
   // next to open the address may wait for that without end.
   const kept = await page.evaluate(async ({ partition, src }) => {

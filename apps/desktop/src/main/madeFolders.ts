@@ -3,10 +3,10 @@
 // by its place, so one deleted and made again, or put in its place, is asked about as any other.
 
 import { randomBytes } from 'node:crypto'
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, lstatSync, readdirSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
 import { dirname, isAbsolute, join } from 'node:path'
-import { renameSyncInTime, writeWholeSync } from './fileInPlace'
+import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace'
 import { sameFolder } from './worktrees'
 
 /**
@@ -22,7 +22,7 @@ let made: MadeFolder[] = []
 export function startMadeFolders(at: string): void {
   file = at
   try {
-    const raw: unknown = JSON.parse(readFileSync(at, 'utf8'))
+    const raw = readJsonKeepingUnreadable(at)
     made = Array.isArray(raw)
       ? raw.filter((m): m is MadeFolder => !!m && typeof m.path === 'string' && isAbsolute(m.path) && typeof m.id === 'string')
         .map((m) => ({ path: m.path, id: m.id, ...(Array.isArray(m.own) ? { own: m.own.filter((name) => typeof name === 'string') } : {}), ...(m.started === true ? { started: true as const } : {}) }))
@@ -35,11 +35,9 @@ export function startMadeFolders(at: string): void {
 function save(): void {
   if (!file) return
   try {
-    const tmp = `${file}.tmp`
-    writeWholeSync(tmp, JSON.stringify(made, null, 2))
-    renameSyncInTime(tmp, file)
+    writeFileInPlaceSync(file, JSON.stringify(made, null, 2))
   } catch {
-    // Kept in memory; written with the next change.
+    // Kept in memory; written with the next change, or not in this run where the file could not be read.
   }
 }
 

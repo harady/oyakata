@@ -54,6 +54,9 @@ Click **+** beside **Workbenches**, or press **Ctrl+Alt+0**. A new workbench is 
 - Click a session in the **Projects** list to show it in the pane you last used.
 - Or drag a session onto a pane. Dropping it on a pane's edge opens a new pane there.
 - **New session** adds the new session to the workbench you are in.
+- To move a pane with several tabs, all at once, drag the empty space beside the **+** in its header. Drop it in the middle of another pane to swap the two, or on an edge to put it on that side. Dragging a tab moves just that tab.
+
+To go to the pane on one side and write there at once, press **Ctrl+Alt** with an arrow key (**Cmd+Option** on a Mac; on Linux with GNOME, [choose other keys](keyboard-shortcuts.md)).
 
 You can split, resize and re-arrange the panes freely. The layout is saved as you change it.
 
@@ -69,6 +72,10 @@ Double-click a workbench to rename it, or right-click it and choose **Rename…*
 
 ![A workbench's right-click menu](images/workbenches-menu.png)
 
+## Make another in the same shape
+
+For a job like one you did before, right-click its workbench and choose **New one in the same shape**. The new workbench comes right below it, in the same group, and has the same panes at the same sizes, with a New session page for each session: its folder, agent and account are chosen, so you can start with the first message. A session that had a worktree of its own gets a new one. Pages you have not used yet are there again after Oyakata restarts; close the ones you do not need. The conversations are not copied, nor the files and web pages that were open beside them.
+
 ## Open in its own window
 
 Right-click a workbench that is not on screen in any window and choose **Open in new window** to see two workbenches side by side, for example on two monitors. If the workbench is already open in another window, the menu offers **Go to its window**. Clicking its name also goes to that window. The windows you leave open when you quit open again at the next start, each with its workbench.
@@ -82,6 +89,19 @@ A workbench you are not looking at still runs its sessions. When you are done wi
 - A session that another awake workbench also shows keeps running.
 - A sleeping workbench leaves the list for **Show more** at its end. There it is marked **Sleeping**. Opening it wakes it, returns it to the list, and starts its stopped sessions again: an agent that can resume continues its conversation, and a plain terminal opens as a new shell.
 - A workbench on screen in a window can't be put to sleep: **Sleep** is shown dimmed in its menu, and says so.
+
+## Archive
+
+When a job is done, right-click its workbench and choose **Archive workbench**. This stops its sessions and puts the workbench away whole: its name and color, how its panes and tabs were arranged, and its sessions. **Undo** in the note that follows brings it back at once.
+
+Later, open **Archived** at the end of the sidebar. Each workbench is one row there, with the day it was put away, the last one first. Click a row to see its sessions, and a session to read its conversation. To go on with the job, right-click the row and choose **Restore workbench**: it returns to the list, arranged as it was, and an agent that can resume continues its conversation.
+
+- Oyakata asks first, by name, when a session is working or waits for your answer, when there is an answer you have not read, and when a scheduled task goes on in one of its chats. Such a task stops at its next time, and stays stopped after you restore the workbench. Files you have not saved are asked about too; if you keep them, nothing is put away.
+- A session that another workbench also shows is not stopped or archived. It is shown in both again once you restore this one.
+- Worktrees and their changes stay where they are. A command running in a plain terminal stops, and a restored terminal opens as a new shell.
+- An agent may delete its own old conversations: Claude Code does so after 30 days unless you change that in its settings. The archive then still has the name, the day and the sessions, but the conversation can no longer be read or continued.
+- **Remove…** in the same menu removes the row and its sessions. A session that has a worktree asks before its files go.
+- The last workbench, and a bot's own, cannot be archived. A workbench open in another window is archived from there.
 
 ## Remove
 

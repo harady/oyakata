@@ -2,17 +2,19 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
+import { fitContrast } from './xtermContrast'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
-import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
+import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, WEB_ADDRESS, type Session } from '@oyakata/core'
 import type { TerminalSize } from '../../shared/api'
 import { t } from './i18n'
+import { draggedFromList } from './dragOut'
 import { droppedFiles } from './files'
 import { entries, currentPool, poolElement, settingsSource, composing, lastInputAt, typedAfterMail, firstMessages, outputAt, startedIn } from './terminalState'
 import type { Drawing, Entry } from './terminalTypes'
 import { forgetInfo, mergeInfo } from './terminalStores'
 import { hoveredLink, showLinkMenu, openLink, pointAt, providePathLinks } from './terminalLinks'
-import { appearance, terminalTheme } from './terminalAppearance'
+import { appearance, minimumContrast, terminalTheme } from './terminalAppearance'
 import { replaying, bottomLines, claudeCursorAtPromptStart, screenLines } from './terminalScreen'
 import { pasteFiles } from './terminalSend'
 import { sendLeftoverMailFirst, LEFTOVER_KEY_DELAY_MS } from './terminalMail'
@@ -83,6 +85,9 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
     d.claudeDraftCancelAt = undefined
     // A hidden view may have opened at xterm's default size. Decode positions and wraps at the PTY's size.
     if (size && (d.term.cols !== size.cols || d.term.rows !== size.rows)) d.term.resize(size.cols, size.rows)
+    // Drawn as it started, before it was found running (its output kept on disk): that is in what comes now.
+    const { baseY, cursorX, cursorY } = d.term.buffer.active
+    if (data && (baseY || cursorX || cursorY)) d.term.reset()
   } else if (d.awaitingReplay) {
     // Live data sent just before the page parked is also in the replay.
     return
@@ -193,7 +198,7 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     drawBoldTextInBrightColors: look.boldBright,
     scrollback: look.scrollback,
     theme: terminalTheme(),
-    minimumContrastRatio: look.forcedColors ? 7 : 1,
+    minimumContrastRatio: minimumContrast(look),
     // Search marks its matches with decorations.
     allowProposedApi: true,
     // Links a program marks as such (OSC 8), as the web addresses below.
@@ -221,6 +226,7 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     new WebLinksAddon((e, uri) => openLink(e, url(uri), term), {
       hover: (e, uri) => pointAt(host, e, url(uri)),
       leave: () => pointAt(host, null, null),
+      urlRegex: WEB_ADDRESS,
     }),
   )
   term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done, () => startedIn.get(session.id) ?? session.cwd) })
@@ -360,6 +366,8 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     ev.dataTransfer.dropEffect = 'copy'
   })
   host.addEventListener('drop', (ev) => {
+    // A file of the app's file list is the pane's to write in (see pane.tsx).
+    if (draggedFromList()) return
     if (!ev.dataTransfer?.types.includes('Files')) return
     ev.preventDefault()
     typeFiles(Array.from(ev.dataTransfer.files))
@@ -384,7 +392,8 @@ export function openTerminal(e: Drawing): void {
   if (e.opened) return
   e.term.open(e.host)
   e.opened = true
-  // Marked on its element, for a check that the change still fits the xterm the app ships.
+  // Marked on its element, for a check that the changes still fit the xterm the app ships.
   e.host.dataset.quietSelection = quietSelectionRedraws(e.term) ? 'on' : 'off'
+  e.host.dataset.contrastFit = fitContrast(e.term) ? 'on' : 'off'
 }
 

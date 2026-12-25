@@ -79,12 +79,20 @@ const text = () => inPage(`document.getElementById('text')?.value`)
 /** Presses on the page's text box and types there, with input as a mouse and a keyboard send it. */
 const write = async () => {
   await until(async () => (await text()) === '')
-  await app.evaluate(async ({ webContents }, other) => {
-    const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() !== other)
-    const at = { x: 60, y: 40, button: 'left', clickCount: 1 }
-    page.sendInputEvent({ type: 'mouseDown', ...at })
-    page.sendInputEvent({ type: 'mouseUp', ...at })
+  // A page takes no input before it is first drawn: press until the box has the focus.
+  const focused = await until(async () => {
+    await app.evaluate(({ webContents }, other) => {
+      const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() !== other)
+      const at = { x: 60, y: 40, button: 'left', clickCount: 1 }
+      page.sendInputEvent({ type: 'mouseDown', ...at })
+      page.sendInputEvent({ type: 'mouseUp', ...at })
+    }, url('/other'))
     await new Promise((r) => setTimeout(r, 200))
+    return inPage(`document.activeElement?.id === 'text'`)
+  })
+  if (!focused) throw new Error("the page's text box was pressed and did not take the focus")
+  await app.evaluate(({ webContents }, other) => {
+    const page = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() !== other)
     for (const keyCode of 'note') {
       page.sendInputEvent({ type: 'keyDown', keyCode })
       page.sendInputEvent({ type: 'char', keyCode })
@@ -176,6 +184,11 @@ try {
   check('quitting: asked', await until(async () => (await app.evaluate(() => globalThis.oyakataTestMainQuestions)).join() === QUESTION))
   await win.waitForTimeout(500)
   check('quitting: No keeps the app and what was written', child.exitCode === null && (await text()) === 'note')
+
+  await inPage('setTimeout(() => { for (const end = Date.now() + 4000; Date.now() < end; ); }, 0); 1')
+  await quit(true)
+  check('quitting while the page is held up: asked all the same', await until(async () => (await app.evaluate(() => globalThis.oyakataTestMainQuestions)).join() === QUESTION, 10_000))
+  check('and No keeps what was written', child.exitCode === null && (await text()) === 'note')
 
   await tab.click({ button: 'middle' })
   check('closing the tab: Yes closes it', await until(async () => (await win.locator('.pane .tab.web-tab').count()) === 0))

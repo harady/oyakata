@@ -213,6 +213,23 @@ try {
     return (await pr.innerText()).includes('1 failed, 1 running, 1 passed')
   }, 30_000), (await list.innerText()).replace(/\s+/g, ' ').slice(0, 300))
   check('at the top, its title and that it is open', (await pr.innerText()).replace(/\s+/g, ' ').startsWith('Home page Open for review Checks of pull request #7'), (await pr.innerText()).slice(0, 100))
+  // The person is out, and the window on the computer hidden: it reads nothing of GitHub meanwhile.
+  const pageHidden = (hidden) => page.evaluate((hidden) => {
+    if (hidden) Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    else delete document.hidden
+  }, hidden)
+  const had = readFileSync(pullChecks, 'utf8')
+  await pageHidden(true)
+  await phone.waitForTimeout(20_500)
+  writeFileSync(pullChecks, JSON.stringify({ ...JSON.parse(had), 7: [{ name: 'screen checks', bucket: 'pass', state: 'SUCCESS' }] }))
+  await list.getByRole('button', { name: 'Refresh' }).click()
+  check('with the window hidden, Refresh reads them of GitHub again', await until(async () => (await pr.innerText()).includes('1 passed') && !(await pr.innerText()).includes('failed'), 6000), (await pr.innerText()).slice(0, 300))
+  writeFileSync(pullChecks, had)
+  await phone.waitForTimeout(20_500)
+  await list.getByRole('button', { name: 'Back' }).click()
+  await bar.click()
+  check('and so does opening the changes', await until(async () => (await pr.innerText()).includes('1 failed, 1 running, 1 passed'), 6000), (await pr.innerText()).slice(0, 300))
+  await pageHidden(false)
   check('those not passed are named, the failed one a link to its page', (await pr.locator('li').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim()).join(' | ') === '✕ screen checks | ● unit tests' && (await pr.getByRole('link', { name: 'screen checks' }).getAttribute('href')) === 'https://github.com/example/web/actions/runs/1/job/2')
   check('it can be reviewed and merged from there (see mobile-merge.e2e.mjs), and its words read', (await pr.getByRole('button').allInnerTexts()).join('|') === 'Review…|Merge…|Read the description, comments and reviews')
   // Read when asked, the newest first.

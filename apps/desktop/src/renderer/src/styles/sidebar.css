@@ -171,8 +171,8 @@
 /* In a row, the session's name is what stays. The words of its status are there whole or not at all, only
    its mark, never cut: --beside is what the rest of the row takes, --name what the name keeps at least
    (less of it when the session needs the person, whose words go last). What gives way stays in the
-   tooltips and for screen readers. */
-.session { container-type: inline-size; }
+   tooltips and for screen readers. --row is the row's width, and data-narrow the widths it is not over
+   (see rowWidth.ts). */
 .s-line { --name: 52px; --beside: calc(26px + var(--machine, 0px) + var(--pr, 0px) + var(--pr-more, 0px) + var(--checks, 0px) + var(--pinned, 0px) + var(--dots, 0px)); }
 .s-line:has(.s-machine) { --machine: 36px; }
 .s-line:has(.s-pr) { --pr: 17px; }
@@ -183,7 +183,7 @@
 .s-line .wb-dots { flex: 0 1 auto; min-width: 0; overflow: hidden; }
 .s-line .status:has(.st-word) {
   flex: none; overflow: clip; overflow-clip-margin: content-box;
-  width: calc-size(max-content, max(24px, min(size, (100cqw - var(--beside) - var(--name) - size) * 9999)));
+  width: calc-size(max-content, max(24px, min(size, (var(--row) - var(--beside) - var(--name) - size) * 9999)));
 }
 .s-line .status:has(.st-word) > * { flex: none; }
 .s-line .st-icon { min-width: 10px; text-align: center; }
@@ -191,23 +191,17 @@
 .s-line:has(.st-needs-approval) { --name: 34px; }
 .session .st-gone { flex: 0 1 auto; display: block; overflow: hidden; text-overflow: ellipsis; }
 /* With a pull request, its number and the workbenches' dots go first. */
-@container (max-width: 280px) {
-  .s-line:has(.s-pr) { --dots: 0px; }
-  .s-line:has(.s-pr) .wb-dots { display: none; }
-  .s-line .s-pr { position: relative; }
-  .s-line .s-pr-number { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-}
-@container (max-width: 140px) {
-  .s-line { gap: 4px; }
-  .s-line:has(.wb-dots) { --dots: 0px; }
-  .s-line .s-title { min-width: 40px; }
-  .s-line .wb-dots { display: none; }
-  .s-line .s-checks { margin-left: 0; }
-}
-@container (max-width: 110px) {
-  .s-line .s-title { min-width: 24px; }
-  .s-line .s-pin, .s-line .s-pr:has(+ .s-checks) { display: none; }
-}
+.s-line[data-narrow~='280']:has(.s-pr) { --dots: 0px; }
+.s-line[data-narrow~='280']:has(.s-pr) .wb-dots { display: none; }
+.s-line[data-narrow~='280'] .s-pr { position: relative; }
+.s-line[data-narrow~='280'] .s-pr-number { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.s-line[data-narrow~='140'] { gap: 4px; }
+.s-line[data-narrow~='140']:has(.wb-dots) { --dots: 0px; }
+.s-line[data-narrow~='140'] .s-title { min-width: 40px; }
+.s-line[data-narrow~='140'] .wb-dots { display: none; }
+.s-line[data-narrow~='140'] .s-checks { margin-left: 0; }
+.s-line[data-narrow~='110'] .s-title { min-width: 24px; }
+.s-line[data-narrow~='110'] .s-pin, .s-line[data-narrow~='110'] .s-pr:has(+ .s-checks) { display: none; }
 /* Idle is grey: only what is working, needs you or is done gets a color. */
 .st-running { background: var(--off-soft); color: var(--muted); }
 .st-working, .st-background { background: var(--work-soft); color: var(--work); }
@@ -226,3 +220,10 @@
 .wb-badge.limit { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
 .wb-badge.failed { background: var(--ask-soft); color: var(--ask); }
 
+
+/* The sessions of another computer open in a tab: its project beside the name, all grey while it is not reached. */
+.computer-sessions .s-line:has(.s-project) { --machine: 36px; }
+.computer-sessions .section-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.computer-sessions .s-project { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.computer-sessions .sessions.unreached .session { color: var(--muted); }
+.computer-sessions .computer-old { font-size: 12px; margin: 2px 10px 6px; }

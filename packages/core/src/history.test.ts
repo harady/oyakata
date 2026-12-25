@@ -219,6 +219,8 @@ test('found by every word typed, in its title, folder, branch or prompts; and by
   assert.equal(pastConversationMatches(c, 'slow QUERY'), true)
   assert.equal(pastConversationMatches(c, 'slow main'), true)
   assert.equal(pastConversationMatches(c, 'slow nothing'), false)
+  assert.equal(pastConversationMatches({ ...c, title: 'Cafe\u0301' }, 'caf\u00e9 slow'), true)
+  assert.equal(pastConversationMatches({ ...c, title: 'Caf\u00e9' }, 'cafe\u0301'), true)
   assert.equal(pastConversationIn(c, null), true)
   assert.equal(pastConversationIn(c, ['/work']), true)
   assert.equal(pastConversationIn(c, ['/work/ap', '/other']), false)
@@ -412,6 +414,11 @@ test('the folders of past conversations: newest first, each once, no scheduled r
     ['C:\\work\\web', 'c:/work/api/'],
   )
   assert.deepEqual(foldersOfConversations([]), [])
+  assert.deepEqual(foldersOfConversations([
+    at('/work/App', 1), at('/work/app', 2), at('/work/App/', 3),
+    at('/work/a\\b', 4), at('/work/a/b', 5),
+  ], 'linux'), ['/work/a/b', '/work/a\\b', '/work/App/', '/work/app'])
+  assert.deepEqual(foldersOfConversations([at('/work/App', 1), at('/work/app', 2)], 'darwin'), ['/work/app'])
 })
 
 test('the latest turns as of a time leave out what was written after it', () => {

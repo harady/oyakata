@@ -1,6 +1,6 @@
 // The right-click and ⋯ menus of the app's window: a pane's actions, a workbench's and a session's
 // row in the sidebar, how the sidebar lists sessions, and a tab's.
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import {
   keysForPlatform,
   WINDOWS_SHELL_PRESETS,
@@ -135,9 +135,25 @@ export function PaneActionsMenu(props: {
   )
 }
 
+/** A menu opened with the keyboard, from `from`: it takes the keyboard, and gives it back however it closes. */
+function useMenuFromKeys(ref: RefObject<HTMLElement | null>, onClose: () => void, from: HTMLElement | undefined) {
+  useMenuDismiss(ref, onClose, from)
+  useLayoutEffect(() => {
+    if (from) ref.current?.querySelector<HTMLElement>('.menu-item')?.focus()
+  }, [ref, from])
+  return (fn: () => void) => () => {
+    onClose()
+    // Before what was picked: that may take the keyboard further (a name to type).
+    from?.focus()
+    fn()
+  }
+}
+
 /** A workbench's menu in the sidebar (right-click on its row). */
 export function WorkbenchRowMenu(props: {
   at: { x: number; y: number }
+  /** The row it was opened from with the keyboard. */
+  keyboardFrom?: HTMLElement
   /** The one this window shows. */
   here: boolean
   /** Shown in another window. */
@@ -146,6 +162,10 @@ export function WorkbenchRowMenu(props: {
   /** Put to sleep already. */
   asleep: boolean
   onSleep: () => void
+  /** Making a new one in its shape; not offered for one with no session. */
+  onSameShape?: () => void
+  /** Putting it away whole, and how many sessions that stops; not offered for one that cannot be. */
+  archive?: { sessions: number; run: () => void }
   /** Putting it behind "Show more" (or back in the list), its sessions running as before; not offered for one asleep, which is behind it already. */
   more?: { behind: boolean; toggle: () => void }
   onOpen: () => void
@@ -158,12 +178,8 @@ export function WorkbenchRowMenu(props: {
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  useMenuDismiss(ref, props.onClose)
+  const pick = useMenuFromKeys(ref, props.onClose, props.keyboardFrom)
   const place = useInWindow(ref, props.at.x, props.at.y)
-  const pick = (fn: () => void) => () => {
-    props.onClose()
-    fn()
-  }
   return (
     <div
       ref={ref}
@@ -172,6 +188,7 @@ export function WorkbenchRowMenu(props: {
       aria-label={t('Workbench')}
       style={place}
       onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>
         {props.elsewhere ? (
@@ -180,6 +197,9 @@ export function WorkbenchRowMenu(props: {
           !props.here && <MenuItem label={t('Open in new window')} onPick={pick(props.onOpen)} />
         )}
         <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
+        {props.onSameShape && (
+          <MenuItem label={t('New one in the same shape')} detail={t('Copies its panes, folders and agents. The conversations start anew.')} onPick={pick(props.onSameShape)} />
+        )}
         <MenuSub label={t('Move to group')}>
           {props.groups.names.map((name) => (
             <MenuItem key={name} label={name} checked={props.groups.current === name} onPick={pick(() => props.groups.onPick(name))} />
@@ -198,10 +218,7 @@ export function WorkbenchRowMenu(props: {
               title={t(c)}
               className="wb-dot wb-swatch"
               data-color={c}
-              onClick={() => {
-                props.onColor(c)
-                props.onClose()
-              }}
+              onClick={pick(() => props.onColor(c))}
             />
           ))}
         </div>
@@ -211,6 +228,11 @@ export function WorkbenchRowMenu(props: {
           <MenuItem label={t('Sleep')} unavailable={props.here || props.elsewhere}
             detail={props.here || props.elsewhere ? t('It can’t sleep while a window shows it.') : t('Stops its sessions to free memory and CPU. Opening it wakes it.')}
             onPick={pick(props.onSleep)} />
+        )}
+        {props.archive && (
+          <MenuItem label={t('Archive workbench')}
+            detail={props.archive.sessions ? t('Stops its sessions ({n}) and puts the job away whole. You can restore it later.', { n: props.archive.sessions }) : t('Puts the job away whole. You can restore it later.')}
+            onPick={pick(props.archive.run)} />
         )}
         {props.canRemove && (
           <>
@@ -226,6 +248,7 @@ export function WorkbenchRowMenu(props: {
 /** A group heading's menu in the list of workbenches (right-click on it). */
 export function WorkbenchGroupMenu(props: {
   at: { x: number; y: number }
+  keyboardFrom?: HTMLElement
   canMoveUp: boolean
   canMoveDown: boolean
   onRename: () => void
@@ -234,14 +257,10 @@ export function WorkbenchGroupMenu(props: {
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  useMenuDismiss(ref, props.onClose)
+  const pick = useMenuFromKeys(ref, props.onClose, props.keyboardFrom)
   const place = useInWindow(ref, props.at.x, props.at.y)
-  const pick = (fn: () => void) => () => {
-    props.onClose()
-    fn()
-  }
   return (
-    <div ref={ref} className="options-menu tab-menu workbench-menu" role="menu" aria-label={t('Group')} style={place} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={ref} className="options-menu tab-menu workbench-menu" role="menu" aria-label={t('Group')} style={place} onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => menuKeys(e.nativeEvent)}>
       <MenuList>
         <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
         <MenuItem label={t('Move up')} unavailable={!props.canMoveUp} onPick={pick(() => props.onMove(false))} />
@@ -259,6 +278,8 @@ export function SessionRowMenu(props: {
   keyboardFrom?: HTMLButtonElement
   session: Session
   pullRequest?: PullRequest
+  /** The repository and branch that pull request is of. */
+  pullRequestAt?: { root: string; branch: string }
   onPullRequestActivity: (root: string, pr: PullRequest) => void
   /** Those of the other repositories the session works in (one with none has no `pr`). */
   otherPullRequests: readonly { root: string; branch: string; pr: PullRequest | undefined }[]
@@ -304,7 +325,7 @@ export function SessionRowMenu(props: {
     onClose()
     fn()
   }
-  const { session, pullRequest } = props
+  const { session, pullRequest, pullRequestAt } = props
   const { worktree } = session
   return (
     <div
@@ -325,25 +346,25 @@ export function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Open in split view')} hint={keysForPlatform(t('Alt+click'))} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {props.onSleepWorktree && <MenuItem label={t('Sleep worktree')} onPick={pick(props.onSleepWorktree)} />}
-        {pullRequest && worktree && (
+        {pullRequest && pullRequestAt && (
           <>
             <MenuItem
               label={t('Open pull request #{number}', { number: String(pullRequest.number) })}
               detail={t(PULL_REQUEST_STATE_LABEL[pullRequest.state])}
-              onPick={pick(() => void window.oyakata.openPullRequest(worktree.root, worktree.branch))}
+              onPick={pick(() => void window.oyakata.openPullRequest(pullRequestAt.root, pullRequestAt.branch))}
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
-            <MenuItem label={t('Show pull request')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
+            <MenuItem label={t('Show pull request')} onPick={pick(() => props.onPullRequestActivity(pullRequestAt.root, pullRequest))} />
             {(pullRequest.state === 'open' || pullRequest.state === 'draft') && <>
-              <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', worktree.root, worktree.branch, pullRequest))} />
-              <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', worktree.root, worktree.branch, pullRequest))} />
+              <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', pullRequestAt.root, pullRequestAt.branch, pullRequest))} />
+              <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', pullRequestAt.root, pullRequestAt.branch, pullRequest))} />
               {props.autoFix && <MenuItem toggle checked={props.autoFix.on} label={t('Auto-fix')}
                 detail={t('Its agent answers failing checks, conflicts with the base branch and new review comments by itself, when it is waiting')} onPick={pick(props.autoFix.toggle)} />}
             </>}
             {pullRequest.state !== 'merged' && <MenuItem
               label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
-              onPick={pick(() => void props.onPullRequestState(worktree.root, worktree.branch, pullRequest))}
+              onPick={pick(() => void props.onPullRequestState(pullRequestAt.root, pullRequestAt.branch, pullRequest))}
             />}
           </>
         )}

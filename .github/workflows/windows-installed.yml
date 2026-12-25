@@ -6,7 +6,7 @@ on:
       version:
         description: Published version to install
         required: true
-        default: '0.3.4'
+        default: '0.3.5'
       runner:
         description: Test machine image
         type: choice
@@ -30,12 +30,12 @@ permissions:
 
 jobs:
   install:
-    # Both this and `running` need a newer published version than the one they start from: not when the branch is built as the newer one.
+    # This installs a published version alone: nothing of the branch when that is built as the newer one.
     if: ${{ !inputs.candidate }}
     runs-on: ${{ inputs.runner || 'windows-latest' }}
     timeout-minutes: 12
     env:
-      VERSION: ${{ inputs.version || '0.3.4' }}
+      VERSION: ${{ inputs.version || '0.3.5' }}
       SUFFIX: ${{ inputs.arch == 'arm64' && '-arm64' || '' }}
       OYAKATA_HIDDEN: '1'
       OYAKATA_LANGUAGE: en
@@ -92,9 +92,9 @@ jobs:
           'No installed app entry or shortcuts remain'
 
   running:
-    if: ${{ inputs.arch != 'arm64' && !inputs.candidate }}
+    if: ${{ inputs.arch != 'arm64' }}
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     env:
       VERSION: ${{ inputs.from || '0.1.16' }}
       OYAKATA_LANGUAGE: en
@@ -119,6 +119,18 @@ jobs:
           gh release download "v$env:VERSION" --repo harady/oyakata --pattern "Oyakata-Setup-$env:VERSION.exe" --output "$root/setup.exe"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "CHECK_ROOT=$root" >> $env:GITHUB_ENV
+      - name: Build this branch as the version it updates to
+        if: ${{ inputs.candidate }}
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node apps/desktop/e2e/candidate-version.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm --filter @oyakata/desktop exec electron-vite build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm --filter @oyakata/desktop exec electron-builder --win --publish never
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "CANDIDATE=$((Resolve-Path apps/desktop/dist).Path)" >> $env:GITHUB_ENV
       # After updating itself the app is started through the Windows shell, which does not pass the job's
       # environment on. A variable of the user reaches it, so the test machine is not counted as a user.
       - name: Turn usage counts off for every program of this user
@@ -136,7 +148,7 @@ jobs:
         from: ${{ fromJSON(inputs.candidate && format('["{0}"]', inputs.from) || '["0.1.4","0.1.13","0.1.23"]') }}
     env:
       FROM: ${{ matrix.from }}
-      VERSION: ${{ inputs.version || '0.3.4' }}
+      VERSION: ${{ inputs.version || '0.3.5' }}
       OYAKATA_HIDDEN: '1'
       OYAKATA_LANGUAGE: en
       DO_NOT_TRACK: '1'
@@ -188,7 +200,7 @@ jobs:
         from: ${{ fromJSON(inputs.candidate && format('["{0}"]', inputs.from) || '["0.1.4","0.1.13","0.1.23"]') }}
     env:
       FROM: ${{ matrix.from }}
-      VERSION: ${{ inputs.version || '0.3.4' }}
+      VERSION: ${{ inputs.version || '0.3.5' }}
       OYAKATA_HIDDEN: '1'
       OYAKATA_LANGUAGE: en
       DO_NOT_TRACK: '1'

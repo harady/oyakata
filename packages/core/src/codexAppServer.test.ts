@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  isCodexPlanCommand,
+  planRequest,
   cleanCodexNextTurn,
   cleanCodexTurnOverrides,
   codexNextTurnStill,
@@ -13,6 +15,7 @@ import {
   codexLimitReset,
   codexOwnWritableRoots,
   codexRequirementsRefuse,
+  codexReviewTarget,
   codexThreadOptions,
   codexThreadPreset,
   codexThreadActive,
@@ -23,10 +26,23 @@ import {
   nextStatus,
   parseCodexServerLine,
   CODEX_OVERLONG_LINE,
+  CodexEditPreviews,
   JsonLineSplitter,
   type ApprovalAnswer,
   type CodexServerEvent,
 } from './index.ts'
+
+test('a review has exactly one target, with a full commit ID or nonempty instructions', () => {
+  const sha = 'ab'.repeat(20)
+  assert.deepEqual(codexReviewTarget(null), { type: 'uncommittedChanges' })
+  assert.deepEqual(codexReviewTarget('main'), { type: 'baseBranch', branch: 'main' })
+  assert.deepEqual(codexReviewTarget({ type: 'commit', sha }), { type: 'commit', sha })
+  assert.deepEqual(codexReviewTarget({ type: 'custom', instructions: '  Check the UI\nand tests ' }),
+    { type: 'custom', instructions: 'Check the UI\nand tests' })
+  for (const scope of ['--all', '', { type: 'commit', sha: 'HEAD' }, { type: 'commit', sha, instructions: 'extra' },
+    { type: 'custom', instructions: '   ' }, { type: 'custom', instructions: 'a'.repeat(16_001) },
+    { type: 'custom', instructions: 'extra', sha }]) assert.equal(codexReviewTarget(scope), null)
+})
 
 // Lines as codex-cli 0.172.0's app-server wrote them, cut down to the fields that matter, with IDs
 // and paths shortened.
@@ -204,6 +220,65 @@ test('a command or a file change to allow becomes the chat’s approval, and its
   const edit = one(APPROVE_EDIT)
   assert.equal(edit.kind === 'approval' && edit.toolName, 'Edit')
   assert.equal(edit.kind === 'approval' && edit.detail, 'Write the notes')
+})
+
+test('file approval shows the matching change from this thread, turn and item only', () => {
+  const edits = new CodexEditPreviews()
+  const ids = { threadId: 't', turnId: 'a', itemId: 'patch' }
+  const change = { path: '/work/colors.js', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@\n-gray\n+teal\n' }
+  const item = { type: 'fileChange', id: ids.itemId, changes: [change] }
+  const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }), edits)
+  const ask = (extra = {}) => {
+    const [event] = parseCodexServerLine(JSON.stringify({ method: 'item/fileChange/requestApproval', id: 1, params: { ...ids, ...extra } }), edits)
+    assert.ok(event?.kind === 'approval')
+    return codexServerApproval('a', 's', event)
+  }
+  for (const extra of [{}, { reason: 'Save' }, { grantRoot: '/work' }, { reason: 'Save', grantRoot: '/work' }]) {
+    assert.equal(ask(extra).diffUnavailable, true)
+  }
+  read('item/started', { ...ids, item })
+  for (const other of [{ threadId: 'other' }, { turnId: 'other' }, { itemId: 'other' }]) {
+    assert.equal(ask(other).detail, 'Apply the changes it made')
+  }
+  const card = ask()
+  assert.equal(card.summary, change.path)
+  assert.equal(card.diffUnavailable, undefined)
+  assert.equal(card.file, change.path)
+  assert.equal(card.detail, '- gray\n+ teal')
+  assert.equal(ask({ reason: 'Change color', grantRoot: '/work' }).detail, 'Write access to /work\nChange color\n' + card.detail)
+  read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, diff: change.diff + '@@ -9 +9 @@\n-blue\n+green\n' }] })
+  assert.equal(ask().detail, '@@ -1 +1 @@\n- gray\n+ teal\n@@ -9 +9 @@\n- blue\n+ green')
+  read('item/fileChange/patchUpdated', { ...ids, changes: [
+    { path: 'before', kind: { type: 'delete' }, diff: 'old\n' },
+    { path: 'after', kind: { type: 'add' }, diff: 'new\nline\n' },
+  ] })
+  assert.equal(ask().detail, '--- before\n- old\n\n+++ after\n+ new\n+ line')
+  assert.equal(ask().file, undefined)
+  read('item/completed', { ...ids, item })
+  assert.equal(ask().file, undefined)
+  read('item/started', { ...ids, item })
+  read('turn/completed', { threadId: 't', turn: { id: 'a', status: 'completed' } })
+  assert.equal(ask().file, undefined)
+  read('item/started', { ...ids, item })
+  read('item/fileChange/patchUpdated', { ...ids, changes: [null] })
+  assert.equal(ask().file, undefined)
+  read('item/started', { ...ids, item: { ...item, changes: [{ ...change, diff: 'x'.repeat(10000) }] } })
+  assert.equal(ask({ reason: 'Save' }).detail, '… (6005 more characters)\nSave\n' + 'x'.repeat(3995))
+  read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, diff: 'x'.repeat(10000) }, { ...change, path: 'other.js' }] })
+  assert.equal(ask().summary, '/work/colors.js, other.js')
+  assert.match(ask({ grantRoot: '/work' }).detail, /^… \(\d+ more characters\)\nWrite access to \/work\n/)
+  assert.equal(ask({ grantRoot: '/work' }).summary, '/work/colors.js, other.js')
+  read('item/fileChange/patchUpdated', { ...ids, changes: Array.from({ length: 8 }, (_, i) => ({ ...change, path: i + '.js' })) })
+  assert.equal(ask().summary, '0.js, 1.js, 2.js')
+  assert.equal(ask().moreFiles, 5)
+  const deep = 'nested/'.repeat(25)
+  read('item/fileChange/patchUpdated', { ...ids, changes: ['a', 'b'].map((name) => ({ ...change, path: deep + name })) })
+  assert.equal(ask().summary, deep + 'a')
+  assert.equal(ask().moreFiles, 1)
+  read('item/fileChange/patchUpdated', { ...ids, changes: [{ ...change, kind: { type: 'update', move_path: '/work/theme.js' }, diff: '' }] })
+  assert.equal(ask().summary, '/work/colors.js → /work/theme.js')
+  parseCodexServerLine(CODEX_OVERLONG_LINE, edits)
+  assert.equal(ask().file, undefined)
 })
 
 test('a sandbox retry keeps the command item but has its own request and decisions', () => {
@@ -395,6 +470,14 @@ test('going back to Codex’s own default is not something a turn can ask for', 
   assert.equal(codexTurnOverrides({}, { permission: 'nonsense' }), null)
 })
 
+test('a planning request takes only the words after the command and preserves line breaks', () => {
+  assert.equal(planRequest('  /plan  map the files\nthen list tests  '), 'map the files\nthen list tests')
+  assert.equal(planRequest('/plan\ncheck the tests'), 'check the tests')
+  for (const other of ['/plan', '/plan  ', '/planner task', '/plan.md', 'ask /plan first']) assert.equal(planRequest(other), undefined)
+  assert.equal(isCodexPlanCommand('/plan ', 0), true)
+  assert.equal(isCodexPlanCommand('/plan', 1), false)
+})
+
 test('only what a turn takes is passed on', () => {
   assert.deepEqual(cleanCodexTurnOverrides({ model: 'b', effort: 'high', serviceTier: 'priority', approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess', extra: 1 }, cwd: '/x' }), {
     model: 'b',
@@ -440,8 +523,10 @@ test('a permission the requirements do not allow is told apart from other warnin
   const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }))
   assert.deepEqual(read('configWarning', { summary: said, details: null }), [{ kind: 'permission-refused' }])
   assert.deepEqual(read('warning', { threadId: 't', message: said }), [{ kind: 'permission-refused' }])
-  assert.deepEqual(read('warning', { threadId: 't', message: 'Something else' }), [])
-  assert.deepEqual(read('configWarning', { summary: 'Configured value for `web_search_mode` is disallowed by requirements; …' }), [])
+  assert.deepEqual(read('warning', { threadId: 't', message: 'Something else' }), [{ kind: 'warning', threadId: 't', message: 'Something else' }])
+  assert.deepEqual(read('warning', { message: 'Computer-wide' }), [])
+  assert.deepEqual(read('configWarning', { summary: 'Check this', path: '/work/.codex/config.toml' }), [{ kind: 'warning', message: 'Check this', configPath: '/work/.codex/config.toml' }])
+  assert.deepEqual(read('configWarning', { summary: 'Unrecognized setting' }), [{ kind: 'warning', message: 'Unrecognized setting' }])
 })
 
 test('a thread whose workspace requests Codex reviews itself is not the preset that asks the person', () => {
@@ -475,4 +560,18 @@ test('what waits for the next turn is read as it was saved, and holds only while
   assert.deepEqual(codexNextTurnStill(kept, { model: 'c', permission: 'read-only' }).turn, Object.fromEntries(Object.entries(change!).filter(([name]) => name !== 'model')))
   assert.deepEqual(codexNextTurnStill(kept, undefined).turn, { serviceTier: null })
   for (const raw of [undefined, null, 'x', {}, { now: { model: 'a' } }, { turn: { cwd: '/x' } }]) assert.equal(cleanCodexNextTurn(raw), undefined)
+})
+
+test('MCP progress names one call in one turn and carries only a bounded line', () => {
+  const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }))
+  const call = { threadId: 'thread', turnId: 'turn', itemId: 'one' }
+  const item = { type: 'mcpToolCall', id: 'one' }
+  for (const ended of [false, true]) {
+    assert.deepEqual(read(ended ? 'item/completed' : 'item/started', { threadId: 'thread', turnId: 'turn', item }).at(-1), { kind: 'mcp-call', ...call, ended })
+  }
+  const update = (extra: object) => read('item/mcpToolCall/progress', { ...call, message: '  Page\n three ', ...extra })
+  assert.deepEqual(update({}), [{ kind: 'mcp-progress', ...call, message: 'Page three' }])
+  for (const missing of ['threadId', 'turnId', 'itemId', 'message']) assert.deepEqual(update({ [missing]: '' }), [])
+  const event = update({ message: 'a'.repeat(510) + '🐾🐾' })[0]
+  assert.ok(event?.kind === 'mcp-progress' && event.message === 'a'.repeat(510) + '…')
 })

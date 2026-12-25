@@ -14,9 +14,20 @@ export interface FileContentMatch {
   excerpt: string
 }
 
+/** How the words are looked for in a folder's files. */
+export interface WordsLook {
+  matchCase?: boolean
+  /** Not inside a longer word. */
+  wholeWord?: boolean
+  /** The words are a regular expression. */
+  regex?: boolean
+}
+
 export interface FileContentSearch {
   matches: FileContentMatch[]
   partial: boolean
+  /** The regular expression cannot be read. */
+  badPattern?: true
 }
 
 export interface ChangePatch extends RecordedPatch {
@@ -46,6 +57,25 @@ export interface FolderTextSearch {
   limited: boolean
 }
 
+/** A line that holds a name, relative to `SymbolSearch.folder` (forward slashes). */
+export interface SymbolHitLine {
+  path: string
+  line: number
+  column: number
+  text: string
+}
+
+/** A name's definitions, and with them all its uses when they were asked for (see main/codeNavigation.ts). */
+export interface SymbolSearch {
+  folder: string
+  definitions: SymbolHitLine[]
+  references: SymbolHitLine[]
+  /** More were found than are given back, or the search ran out of time. */
+  limited: boolean
+  /** How long the search took. */
+  ms: number
+}
+
 /** What the window can ask for and is told of files and folders, and their previews. */
 export interface FilesApi {
   /** A small picture of an image file, as a data URL; null when it is not one. */
@@ -70,6 +100,10 @@ export interface FilesApi {
   folderEntries(folder: string, sub: string): Promise<FolderListing | FolderApart | null>
   /** Copies files and folders dropped from the file manager into a folder of a session's folder, writing over nothing; null when it is not one. */
   copyIntoFolder(folder: string, sub: string, sources: string[]): Promise<CopiedIn | null>
+  /** Gets a file ready to be dragged, as the button goes down on it. */
+  readyDragOut(path: string): void
+  /** Goes on with a drag of the page as one of the system's, of the file itself, which other programs take a copy of. */
+  dragFileOut(path: string): void
   /** What git says of a session's folder's files (see parseFileMarks); null outside git. */
   folderStatus(folder: string): Promise<{ out: string; under: string } | null>
   /** Tells onFolderChanged when something in a session's folder changes, until unwatchFolder. False when it cannot be watched. */
@@ -111,6 +145,10 @@ export interface FilesApi {
   onFarDownloads(cb: (rows: FarDownload[]) => void): () => void
   actOnFarDownload(id: string, action: BrowserDownloadAction): Promise<boolean>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
+  /** Where a name in a session's file is defined, or also used; null when it cannot be looked for there. */
+  /** `id`: a number of the caller's, to stop the search by with stopFindSymbol (its answer is then null or cut). */
+  findSymbol(path: string, word: string, kind: 'definitions' | 'references', id?: number): Promise<SymbolSearch | null>
+  stopFindSymbol(id: number): void
   /**
    * Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same).
    * A file not there is written only `anew`, and then only while nothing is there.
@@ -120,7 +158,7 @@ export interface FilesApi {
   fileExists(path: string, cwd?: string): Promise<boolean>
   /** Whether a full path is a folder of this computer. */
   isFolder(path: string): Promise<boolean>
-  findFileContents(folder: string, query: string): Promise<FileContentSearch>
+  findFileContents(folder: string, query: string, look?: WordsLook): Promise<FileContentSearch>
   /** Unsaved file edits and writes still in progress in this window. */
-  setFileEdits(dirty: boolean, saving: boolean): void
+  setFileEdits(dirty: boolean, saving: boolean, paths: string[]): void
 }

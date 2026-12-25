@@ -418,6 +418,8 @@ await visit('next-day', async (t) => {
     await t.must(async () => (await t.terminal()).includes('still-here'), 'the answer')
   })
 })
+// The app opened again after an update too, which macOS starts without this check's environment.
+if (existsSync(join(data, 'telemetry-counts.json'))) problems.push('the app collected usage counts')
 models.close()
 log(`\nSUMMARY | ${process.platform} ${display ?? ''} | ${problems.length ? `STOPPED AT: ${problems.join(' ; ')}` : 'ALL THROUGH'}`)
 process.exit(problems.length ? 1 : 0)

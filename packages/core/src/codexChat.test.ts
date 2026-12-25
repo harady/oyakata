@@ -1,9 +1,35 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { codexToolSummary, hasChatView, isCodexInjected, parseCodexRolloutLine, reduceChat } from './index.ts'
+import { codexToolSummary, hasChatView, isCodexInjected, parseCodexRolloutLine, reduceChat, streamingReplyText } from './index.ts'
 
 const item = (payload: object) => JSON.stringify({ timestamp: '2026-01-01T00:00:00Z', type: 'response_item', payload })
 const read = (...lines: string[]) => reduceChat([], lines.flatMap((l, i) => parseCodexRolloutLine(l, `@${i}`)))
+
+test('the saved plan replaces the streamed body even when the file omits its item ID', () => {
+  const body = '# Steps\n\n1. Read\n2. Check'
+  const plan = item({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '<proposed_plan>\r\n' + body + '\n</proposed_plan>\n' }] })
+  const saved = read(plan)
+  assert.equal(saved[0]?.kind === 'text' && saved[0].text, body)
+  const reply = { messageId: 'plan-1', blocks: [{ index: 0, text: body + '\n' }], ended: true as const }
+  assert.deepEqual(streamingReplyText(reply, saved), [])
+  const next = item({ type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Again' }] })
+  assert.deepEqual(streamingReplyText(reply, read(plan, next)), [body + '\n'])
+  assert.deepEqual(streamingReplyText({ ...reply, blocks: [{ index: 0, text: '# Steps\n\n3. Other' }] }, saved), ['# Steps\n\n3. Other'])
+})
+
+test('only a whole plan in an assistant reply loses its delimiters', () => {
+  const plan = '<proposed_plan>\nExample\n</proposed_plan>'
+  for (const text of ['Example:\n' + plan, plan + '\nMore', '<proposed_plan>\nUnfinished', '<proposed_plan>\n</proposed_plan>']) {
+    const [message] = read(item({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }))
+    assert.equal(message?.kind === 'text' && message.text, text)
+  }
+  const code = '    <proposed_plan>\n    keep indentation\n    </proposed_plan>\n\n~~~xml\n' + plan + '\n~~~'
+  const [wrapped] = read(item({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: '<proposed_plan>\r\n' + code + '\r\n</proposed_plan>' }] }))
+  assert.equal(wrapped?.kind === 'text' && wrapped.text, code)
+  const quoted = 'Explain this:\n' + plan
+  const [user] = read(item({ type: 'message', role: 'user', content: [{ type: 'input_text', text: quoted }] }))
+  assert.equal(user?.kind === 'user' && user.text, quoted)
+})
 
 test('Codex has a chat view', () => {
   assert.equal(hasChatView('codex'), true)
@@ -99,6 +125,33 @@ test('tool calls get their output, matched by call ID', () => {
       edits: [{ path: 'src/a.ts', added: 1, removed: 1, lines: [{ kind: 'del', text: 'x' }, { kind: 'add', text: 'y' }] }],
     },
   ])
+})
+
+test('the edit row and its diff point to the destination of a moved file', () => {
+  const patch = '*** Begin Patch\n*** Update File: src/old.ts\n*** Move to: src/new name.ts\n@@\n-old\n+new\n*** End Patch'
+  for (const call of [
+    { type: 'custom_tool_call', input: patch },
+    { type: 'custom_tool_call', name: 'exec', input: 'await tools.apply_patch(' + JSON.stringify(patch) + ')' },
+    { type: 'function_call', arguments: JSON.stringify({ input: patch }) },
+  ]) {
+    const [edit] = read(item({ name: 'apply_patch', ...call, call_id: 'edit' }))
+    assert.ok(edit?.kind === 'tool')
+    assert.equal(edit.edits?.[0]?.path, 'src/new name.ts')
+    assert.equal(edit.summary, 'src/new name.ts')
+  }
+})
+
+test('a literal code-mode patch shows its file and the lines to change', () => {
+  const patch = '*** Begin Patch\n*** Update File: colors.js\n@@\n-gray\n+teal\n*** End Patch'
+  const direct = item({ type: 'custom_tool_call', name: 'apply_patch', input: patch, call_id: 'p' })
+  const script = (input: string) => item({ type: 'custom_tool_call', name: 'exec', input, call_id: 'p' })
+  const wrapped = 'text(await tools.apply_patch(' + JSON.stringify(patch) + '))'
+  assert.deepEqual(read(script(wrapped)), read(direct))
+  assert.deepEqual(read(script('await tools.apply_patch(' + JSON.stringify(patch) + ')')), read(direct))
+  const [dynamic] = read(script('await tools.apply_patch(variable)'))
+  assert.ok(dynamic?.kind === 'tool' && !dynamic.edits)
+  const [more] = read(script(wrapped + '; other()'))
+  assert.ok(more?.kind === 'tool' && !more.edits)
 })
 
 test('code mode scripts are named by the tool they call', () => {

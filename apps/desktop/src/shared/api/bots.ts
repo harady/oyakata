@@ -1,6 +1,11 @@
 // The part of the bridge (see ../api.ts) that is about bots, items and scheduled tasks.
 
-import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ScheduledRun, ScheduledTask, ScheduleHereAsk } from '@oyakata/core'
+import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ItemMergedFound, ScheduledRun, ScheduledTask, ScheduleHereAsk } from '@oyakata/core'
+
+export interface BotMemoryHistory {
+  current: string
+  versions: { at: number; text: string }[]
+}
 
 /** What a bot's row says of its waking by itself (see main/botWakes.ts). */
 export interface BotWakeInfo {
@@ -39,7 +44,7 @@ export interface BotsApi {
    * Scheduled tasks' runs this window is to start (see startScheduledRun in the main process), and
    * bots' wakes (what came in, for their work conversations: see startBotWork), taken once.
    */
-  scheduledStarts(): Promise<({ n: number; task: ScheduledTask; replacedSeen?: number } | { n: number; bot: BotWorkStart })[]>
+  scheduledStarts(): Promise<({ n: number; task: ScheduledTask; item?: number; replacedSeen?: number } | { n: number; bot: BotWorkStart })[]>
   /**
    * One of them started (or why not); for a bot's wake, whether what it was given went, or that the
    * work conversation to be replaced is in use, so nothing was changed (`inUse`).
@@ -69,6 +74,8 @@ export interface BotsApi {
   itemSeen(n: number, closedAt: number): void
   /** Takes up a bot's suggestion: its bot is given it. */
   takeItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
+  /** The items this window finds asked whether their merged pull requests make them done, for the phones to ask too. */
+  itemsMergedFound(found: ItemMergedFound[]): void
   /** Moves an item to a bot (its ID) or to the person ('person'). While its owner is at work it is not moved unless `anyway`: `busy` names them. */
   assignItem(n: number, to: string, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: string }>
   /** Adds an item of the person's own; `after`: the item it comes after, or null. Its number. */
@@ -81,6 +88,10 @@ export interface BotsApi {
   itemNotDoneBy(n: number, urls: string[]): Promise<{ ok: true } | { ok: false; error: string }>
   /** The person marks it done. While a session it links to is at work it is not, unless `anyway` (`busy`). */
   finishItem(n: number, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: true }>
+  /** The person cancels it, with the same `busy` first; those that came after it take its place. */
+  cancelItem(n: number, anyway?: boolean): Promise<{ ok: true } | { ok: false; error: string; busy?: true }>
+  /** The person opens a closed one again. */
+  reopenItem(n: number): Promise<{ ok: true } | { ok: false; error: string }>
   /** Links a session the person starts from an item to it; the item is that session's to move when nobody else has it. */
   linkItemSession(n: number, sessionId: string): Promise<{ ok: true } | { ok: false; error: string }>
   /** Dismisses a bot's suggestion. */
@@ -90,7 +101,7 @@ export interface BotsApi {
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
   /** `editing`: the form of a task that exists is being saved, so whether it is paused stays as it is. */
   saveScheduledTask(task: ScheduledTask, editing?: boolean): Promise<ScheduledTask | null>
-  removeScheduledTask(id: string): Promise<void>
+  removeScheduledTask(id: string): Promise<boolean>
   /** Runs a task now, apart from its schedule. */
   runScheduledTaskNow(id: string): Promise<ScheduledRun | null>
   onScheduledChanged(listener: () => void): () => void
@@ -101,6 +112,9 @@ export interface BotsApi {
   onWaitingTaskPromptsChanged(listener: () => void): () => void
   /** The bots made (see bots.ts in the main process). */
   bots(): Promise<Bot[]>
+  hasBotMemoryHistory(id: string): Promise<boolean>
+  botMemoryHistory(id: string): Promise<BotMemoryHistory | null>
+  restoreBotMemory(id: string, at: number, preview: string, current: string): Promise<boolean>
   /** Makes a bot and its folder. Its workbench and first conversation are then the page's to add, with the ids given. */
   createBot(draft: BotDraft): Promise<{ ok: true; bot: Bot } | { ok: false; error: string }>
   updateBot(id: string, change: BotChange): Promise<{ ok: true; bot: Bot } | { ok: false; error: string }>

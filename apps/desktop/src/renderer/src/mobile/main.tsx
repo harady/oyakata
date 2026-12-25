@@ -3,6 +3,8 @@
 // a pairing code (`#pair=…` in the address, from the QR code in Settings → Phone), it keeps the
 // token it gets for it and sends it with every request; it never uses cookies.
 
+import { itemMessage, withoutItemDone } from '../itemFirstMessage'
+import { endedKey, mergedKey, PhoneEndedRow, PhoneMergedRow, PhoneNext } from './phoneItems'
 import { answerPhoneItem, archivePhoneSession, installPhoneBridge, markItemSeen, readItemDone, markTurnRead, phoneFetch, phoneHas, phoneLink, readFromComputer, readLines, RETRY_FIRST_MS, RETRY_MOST_MS, sendPhoneMessage, sendTerminalLine, setPhoneFeatures, setPhoneRelay, setPhoneStatuses, setPhoneToken, forgetPhoneMessages, giveBackLeftWaiting, setPhoneConnected, setPhoneSeenAt, settlePhoneMessages, startPhoneSession, takeApprovalEvent, waitingMessages, watchPhoneLink } from './bridge'
 import { pause, tryNow } from './linkWatch'
 import { tellComputerList } from './pageList'
@@ -10,12 +12,13 @@ import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached,
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isMobileTerminalLine, ITEM_DONE_SHOWN, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileItemEnded, type MobileItemMerged, type MobileItemNext, type MobileSession, type MobileSnapshot, type MobileStartChoices, type PhoneAccount, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
+import { forgetCardDrafts } from '../cardDrafts'
 import { ChatView } from '../chat'
 import { forgetChatDrafts } from '../chatDraft'
 import { FolderTrustWait } from '../folderTrustWait'
@@ -29,10 +32,12 @@ import { agoText } from '../usage'
 import { reconnectingWords, useReconnecting } from '../reconnecting'
 import { ReconnectingBadge } from '../reconnectingBadge'
 import { PhoneChanges } from './phoneChanges'
+import { forgetSidebarDrafts, useSidebarDraft } from './sidebarDraft'
 import { phoneChangesShown } from './phoneOver'
 import { PhoneFiles } from './phoneFolder'
+import { PhoneHistory } from './phoneHistory'
 import { PhoneLimit } from './phoneLimit'
-import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions } from './phoneStartOptions'
+import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions, type StartChosen } from './phoneStartOptions'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
 import '../styles.css'
 import './mobile.css'
@@ -75,7 +80,9 @@ window.addEventListener('storage', (e) => {
 function forgetComputer(): void {
   forgetPhoneMessages()
   forgetChatDrafts()
+  forgetSidebarDrafts()
   forgetTurnAnswerDrafts()
+  forgetCardDrafts()
   forgetTheComputers()
 }
 
@@ -120,7 +127,9 @@ function App() {
   // The session whose chat is open; none: the list.
   const [open, setOpen] = useState<string | null>(null)
   // The page to start a new session on, over the list.
-  const [starting, setStarting] = useState(false)
+  const [starting, setStarting] = useState<boolean | 'behind'>(false)
+  /** The item the New session page was opened for, from what comes next in Your turn. */
+  const [startingItem, setStartingItem] = useState<MobileItemNext>()
   // The settings page, over the list.
   const [settings, setSettings] = useState(false)
   // Whether the offer to be told of agents is still up (no second offer beside it).
@@ -268,6 +277,7 @@ function App() {
     const back = () => {
       // With the changes open over a chat, back leaves those first (see phoneChanges.tsx).
       if (!phoneChangesShown()) setOpen(null)
+      if (!history.state?.turns) setStarting((now) => now === 'behind' ? true : now)
       setSettings(false)
     }
     window.addEventListener('popstate', back)
@@ -295,7 +305,7 @@ function App() {
       const id = /(?:^|[#&])session=([A-Za-z0-9_-]{1,80})/.exec(location.hash)?.[1]
       const item = /(?:^|[#&])item=(\d{1,9})/.exec(location.hash)?.[1]
       if (!id && !item) return
-      history.replaceState(null, '', location.pathname)
+      history.replaceState(history.state, '', location.pathname)
       setNoted(id ?? notedItem(Number(item)))
     }
     fromAddress()
@@ -323,7 +333,7 @@ function App() {
   }
 
   const sessions = phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []
-  useEffect(() => tellComputerList(phase.kind === 'live' && phase.connected, phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : []), [phase])
+  useEffect(() => tellComputerList(phase.kind === 'live' && phase.connected, phase.kind === 'live' ? (phase.snapshot?.sessions ?? []) : [], phase.kind === 'unpaired'), [phase])
   const turns = phoneTurns(sessions).filter((s) => answered.get(s.id) !== s.since)
   // Items' questions, from a computer that has items (an older one sends none).
   const asks = phase.kind === 'live' && phoneHas('items') ? (phase.snapshot?.asks ?? []) : []
@@ -332,9 +342,15 @@ function App() {
   // that same ending (done again, it is read again).
   const listedDone = phase.kind === 'live' && phoneHas('items-done') ? (phase.snapshot?.done ?? []) : []
   const doneRest = phase.kind === 'live' && phoneHas('items-done') ? (phase.snapshot?.doneRest ?? []) : []
+  // What comes after items that ended, and those whose pull requests were merged.
+  const endedNow = phase.kind === 'live' && phoneHas('items-next') ? (phase.snapshot?.ended ?? []) : []
+  const merged = phase.kind === 'live' && phoneHas('items-next') ? (phase.snapshot?.merged ?? []) : []
+  const itemRows = mobileItemsOnlyEnded({ done: listedDone, doneRest, ended: endedNow }).length + merged.length
   const [doneAlone, setDoneAlone] = useState<MobileItemDone | null>(null)
   const readPast = doneAlone && doneRest.some((r) => r.n === doneAlone.n && r.at === doneAlone.at) && !listedDone.some((d) => d.n === doneAlone.n) ? doneAlone : null
   const done = readPast ? [...listedDone, readPast] : listedDone
+  // One of the rest of those done waits for its row, as on the computer.
+  const ended = endedNow.filter((e) => e.n === readPast?.n || !doneRest.some((r) => r.n === e.n))
   const doneMore = doneRest.length - (readPast ? 1 : 0)
   /** Puts item n in front: true when done now; false when it is not listed, listed with an ending already marked as read, or being read on its own (wanted until then). */
   const takeItem = (n: number): boolean => {
@@ -364,17 +380,18 @@ function App() {
     if (!noted || !listed) return
     setNoted(null)
     const item = notedItemOf(noted)
-    if (item !== null) {
-      // An item's question: "Your turn" with it in front (a chat open over it is closed).
-      setWantedItem(takeItem(item) ? null : item)
-      setStarting(false)
-      setSettings(false)
-      setOpen(null)
-      return
+    if (item !== null) setWantedItem(takeItem(item) ? null : item)
+    else if (turns.some((s) => s.id === noted && !readSent.has(turnKey(s)))) setPicked(noted)
+    else return show(noted)
+    // Your turn takes the place of a chat, or opens over an unfinished first message.
+    if (starting) {
+      // Only a chat or Settings sits directly over the list. Back from Changes or Files would reveal the chat.
+      if (starting === 'behind' && (history.state?.chat || history.state?.settings)) history.back()
+      else if (open || settings) history.replaceState({ turns: true }, '')
+      else if (starting !== 'behind') history.pushState({ turns: true }, '')
+      setStarting('behind')
     }
-    if (!turns.some((s) => s.id === noted && !readSent.has(turnKey(s)))) return show(noted)
-    setPicked(noted)
-    setStarting(false)
+    setSettings(false)
     setOpen(null)
   }, [noted, listed])
   // A chat the app asked for opens as it is, whether or not it waits for the person.
@@ -382,7 +399,6 @@ function App() {
     if (!wantedChat || !listed) return
     setWantedChat(null)
     if (!sessions.some((s) => s.id === wantedChat)) return
-    setStarting(false)
     setSettings(false)
     if (open) showInstead(wantedChat)
     else show(wantedChat)
@@ -403,11 +419,11 @@ function App() {
   // On the list, PhoneTurns includes rows held while an answer is being sent. Elsewhere use
   // the live list directly. A saved offline list must not replace a newer badge from a push.
   const live = phase.kind === 'live' && phase.connected
-  const showTurns = !starting && !settings && !opened && (turns.length > 0 || phoneHas('items'))
+  const showTurns = starting !== true && !settings && !opened && (turns.length > 0 || phoneHas('items'))
   // The tab of another computer's Oyakata is named after this one, with how many wait for the person.
   const computerName = phase.kind === 'live' ? phase.snapshot?.computer?.name : undefined
   const needsApproval = live ? turns.filter((s) => s.status === 'needs-approval').length : 0
-  const waiting = live ? turns.length - needsApproval + asks.length + done.length + doneMore : 0
+  const waiting = live ? turns.length - needsApproval + asks.length + done.length + doneMore + itemRows : 0
   useEffect(() => {
     if (!inAppTab || !computerName) return
     const title = otherComputerTitle(computerName, { needsApproval, waiting })
@@ -421,21 +437,27 @@ function App() {
     window.addEventListener('hashchange', say)
     return () => window.removeEventListener('hashchange', say)
   }, [computerName, needsApproval, waiting])
-  useTurnBadge(phase.kind === 'unpaired' ? 0 : live && !showTurns ? turns.length + asks.length + done.length + doneMore : null)
+  useTurnBadge(phase.kind === 'unpaired' ? 0 : live && !showTurns ? turns.length + asks.length + done.length + doneMore + itemRows : null)
   // Nothing that would be sent can be pressed, and what is shown is marked as old.
   const off = useStillLost(phase.kind === 'live' && !phase.connected)
   const link = phase.kind === 'live' && <span className={`phone-link ${phase.connected ? 'on' : ''}`}>{phase.connected ? t('Connected') : t('Reconnecting…')}</span>
   const lost = (linkShown: boolean) => off && phase.kind === 'live' && <LinkLost failure={phase.failure} shown={phase.snapshot !== null} linkShown={linkShown} />
-  if (starting && phase.kind === 'live' && phase.snapshot) {
-    return <NewSession off={off} choices={phase.snapshot.start} link={<>{link}{lost(true)}</>} onBack={() => setStarting(false)} onStarted={(id) => { setStarting(false); show(id) }} />
+  const stopStarting = () => { setStarting(false); setStartingItem(undefined) }
+  const startSession = (item?: MobileItemNext) => {
+    // New session brings the draft forward. Starting a specific item opens its own form.
+    if (starting === 'behind' && history.state?.turns) history.back()
+    if (item || starting !== 'behind') setStartingItem(item)
+    setStarting(true)
   }
-  if (settings && phase.kind === 'live' && !opened) {
-    return <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
-  }
+  const chat = opened && <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} onOpenSession={showInstead} />
+  const preferences = settings && phase.kind === 'live' && !opened && (
+    <PhoneSettings computer={phase.snapshot?.computer} older={phase.snapshot !== null && !PHONE_FEATURES.every(phoneHas)} onBack={() => history.back()} onUnpair={unpair} />
+  )
   const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
-  if (opened) return <ChatScreen off={off} session={opened} lost={lost(false)} onBack={() => history.back()} onOpenSession={showInstead} />
-
-  return (
+  const form = starting && phase.kind === 'live' && phase.snapshot && (
+    <NewSession hidden={starting === 'behind' || !!chat || !!preferences} key={startingItem?.n ?? 'new'} off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => stopStarting()} onStarted={(id) => { stopStarting(); show(id) }} onResumed={showInstead} />
+  )
+  const list = !chat && !preferences && (!form || starting === 'behind') && (
     <div className={`phone ${off ? 'off' : ''}`}>
       <header className="phone-head">
         {/* Which computer this is; an app too old to say has no line. */}
@@ -444,7 +466,7 @@ function App() {
           {phase.kind === 'live' && phase.snapshot?.computer?.name && <span className="phone-computer-name">{phase.snapshot.computer.name}</span>}
         </span>
         {link}
-        {phase.kind === 'live' && phase.snapshot && <button className="phone-new" disabled={off} onClick={() => setStarting(true)}>{t('New session')}</button>}
+        {phase.kind === 'live' && phase.snapshot && <button className="phone-new" disabled={off} onClick={() => startSession()}>{t('New session')}</button>}
         {phase.kind === 'live' && (
           <button type="button" className="phone-gear" aria-label={t('Settings')} title={t('Settings')} onClick={() => { history.pushState({ settings: true }, ''); setSettings(true) }}>⚙</button>
         )}
@@ -487,6 +509,9 @@ function App() {
           asks={asks}
           done={done}
           doneMore={doneMore}
+          ended={ended}
+          merged={merged}
+          onStart={startSession}
           picked={picked}
           onPick={setPicked}
           onRead={readRow}
@@ -501,6 +526,9 @@ function App() {
       {phase.kind === 'live' && phase.snapshot && <SessionList sessions={sessions} off={off} onOpen={show} />}
     </div>
   )
+  const page = chat || preferences || list
+  // Keep the same form mounted under a notification or another conversation. Back reveals the draft.
+  return form ? <><div hidden={!!page}>{form}</div>{page}</> : page
 }
 
 /**
@@ -615,6 +643,11 @@ function PhoneTurns(props: {
   asks: readonly MobileItemAsk[]
   done: readonly MobileItemDone[]
   doneMore: number
+  /** The items that ended with others to come after them (one of `done` among them has them in its row), and those whose pull requests were merged. */
+  ended: readonly MobileItemEnded[]
+  merged: readonly MobileItemMerged[]
+  /** Opens the New session page for an item; nothing starts until it is sent. */
+  onStart: (item: MobileItemNext) => void
   picked: string | null
   onPick: (id: string | null) => void
   /** Marks a row as read with `mark`, and lets go of it if it is still the one picked; whether it was marked. */
@@ -626,11 +659,16 @@ function PhoneTurns(props: {
   // until then, as on the computer (yourTurn.tsx), so what became of the answer can be seen.
   const [held, setHeld] = useState<ReadonlyMap<number, MobileItemAsk>>(new Map())
   const asks = [...props.asks, ...[...held.values()].filter((h) => !props.asks.some((a) => a.n === h.n))]
-  // A done item picked is open alone (it is read, not answered).
-  const doneOpen = props.done.some((d) => doneKey(d) === props.picked)
+  // A done item picked is open alone (it is read, not answered), and so is a question about what comes next.
+  const endedRows = mobileItemsOnlyEnded({ done: props.done, ended: props.ended })
+  const doneOpen = [...props.done.map(doneKey), ...endedRows.map(endedKey), ...props.merged.map(mergedKey)].some((key) => key === props.picked)
   const open = doneOpen ? undefined : (props.turns.find((s) => s.id === props.picked) ?? (asks.find((a) => askKey(a) === props.picked) ? null : props.turns[0]))
   const openAsk = open || doneOpen ? null : (asks.find((a) => askKey(a) === props.picked) ?? asks[0])
   const now = Date.now()
+  const nextOf = (d: MobileItemDone) => props.ended.find((e) => e.n === d.n)
+  // With no turn or question to open, the first of these that asks something is.
+  const firstAsked = open || openAsk ? undefined : [...props.done.filter(nextOf).map(doneKey), ...endedRows.map(endedKey), ...props.merged.map(mergedKey)][0]
+  const openRow = doneOpen ? props.picked : firstAsked
   // Finished turns being marked as read (until their row goes), or that could not be.
   const [marks, setMarks] = useState<ReadonlyMap<string, 'sent' | 'failed'>>(new Map())
   const movedAt = useRef(0)
@@ -660,13 +698,13 @@ function PhoneTurns(props: {
   }, [doneRows.join(' '), above])
   // How an item ended, in full, read once its row is opened (the list has its start only).
   const [results, setResults] = useState<ReadonlyMap<string, string>>(new Map())
-  const pickedDone = props.done.find((d) => doneKey(d) === props.picked)
+  const pickedDone = props.done.find((d) => doneKey(d) === openRow)
   useEffect(() => {
     if (!pickedDone?.cut || results.has(doneKey(pickedDone))) return
     const key = doneKey(pickedDone)
     // Its ending as shown, not a newer one.
     void readItemDone(pickedDone.n, pickedDone.at).then((full) => { if (full) setResults((all) => new Map(all).set(key, full.result ?? '')) })
-  }, [props.picked])
+  }, [openRow])
   useLayoutEffect(() => {
     movedAt.current = Date.now()
     setMarks((all) => (all.size ? new Map([...all].filter(([key]) => rows.split('\n').includes(key))) : all))
@@ -686,7 +724,7 @@ function PhoneTurns(props: {
     const ok = await props.onRead(key, key, () => markItemSeen(d.n, d.at))
     if (!ok) setMarks((all) => (all.has(key) ? new Map(all).set(key, 'failed') : all))
   }
-  const count = props.turns.length + asks.length + props.done.length + props.doneMore
+  const count = props.turns.length + asks.length + props.done.length + props.doneMore + endedRows.length + props.merged.length
   useTurnBadge(props.live ? count : null)
   if (count === 0) return null
   return (
@@ -746,10 +784,10 @@ function PhoneTurns(props: {
             )}
           </li>
         ))}
-        {doneShown.map((d) => (
-          <li key={doneKey(d)} className={doneKey(d) === props.picked ? 'open' : ''}>
+        {doneShown.map((d, i) => (
+          <li key={doneKey(d)} className={doneKey(d) === openRow ? 'open' : ''}>
             <div className="turn-row">
-              <button type="button" className="turn-pick" aria-expanded={doneKey(d) === props.picked} onClick={() => props.onPick(doneKey(d))}>
+              <button type="button" className="turn-pick" aria-expanded={doneKey(d) === openRow} onClick={() => props.onPick(doneKey(d))}>
                 <span className="item-mark" aria-hidden>#{d.n}</span>
                 <span className="turn-title">{d.title}</span>
                 <span className="turn-meta">{[t('Item'), t('Done'), agoText(d.at, now)].join(' · ')}</span>
@@ -757,8 +795,15 @@ function PhoneTurns(props: {
               <button type="button" className="mini" disabled={props.off || settling.has(doneKey(d)) || marks.get(doneKey(d)) === 'sent'} onClick={() => void doneRead(d)}>{t('Mark as read')}</button>
             </div>
             {marks.get(doneKey(d)) === 'failed' && <p className="warn" role="status">{t('It could not be marked as read.')}</p>}
-            {doneKey(d) === props.picked && <p className="turn-done">{results.get(doneKey(d)) ?? d.result ?? t('Done')}</p>}
+            {doneKey(d) === openRow && <p className="turn-done">{results.get(doneKey(d)) ?? d.result ?? t('Done')}</p>}
+            {doneKey(d) === openRow && nextOf(d) && <PhoneNext of={nextOf(d)!} off={props.off} above={`${above} ${i}`} onStart={props.onStart} />}
           </li>
+        ))}
+        {endedRows.map((e, i) => (
+          <PhoneEndedRow key={endedKey(e)} of={e} open={endedKey(e) === openRow} now={now} off={props.off} above={`${above + doneShown.length + i}`} onPick={() => props.onPick(endedKey(e))} onStart={props.onStart} />
+        ))}
+        {props.merged.map((m, i) => (
+          <PhoneMergedRow key={mergedKey(m)} of={m} open={mergedKey(m) === openRow} now={now} off={props.off} above={`${above + doneShown.length + endedRows.length + i}`} onPick={() => props.onPick(mergedKey(m))} onSettled={() => props.onPick(null)} />
         ))}
       </ol>
       {doneLater > 0 && <p className="turn-more">{t('{n} more items done; they show here as these are read.', { n: doneLater })}</p>}
@@ -928,46 +973,100 @@ async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boole
  * and the first message. The rest (model, permission, branch) is what a new session has on the
  * computer by default, unless chosen under Options: the app starts it as it starts a scheduled run.
  */
-function NewSession(props: { off: boolean; choices: MobileStartChoices; link: React.ReactNode; onBack: () => void; onStarted: (id: string) => void }) {
+function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; choices: MobileStartChoices; from?: MobileItemNext; link: React.ReactNode; lost: React.ReactNode; onBack: () => void; onStarted: (id: string) => void; onResumed: (id: string) => void }) {
   const { agents, elsewhere = [] } = props.choices
   const folders = [...props.choices.folders, ...elsewhere.map((f) => ({ path: f.path, name: `${f.name} · ${f.machine}`, git: undefined }))]
   const [vendor, setVendor] = useState(agents[0]?.id ?? '')
-  const [folder, setFolder] = useState(folders[0]?.path ?? '')
-  const [prompt, setPrompt] = useState('')
+  const [folder, setFolder] = useState((folders.find((f) => f.path === props.from?.folder) ?? folders[0])?.path ?? '')
+  // Opened from an item (what comes next, in Your turn): the session is linked to it when it starts.
+  const [item, setItem] = useState(props.from)
+  const [prompt, setPrompt] = useState(() => (props.from ? itemMessage(props.from, !!props.from.takes) : ''))
   // In a new worktree: offered for a folder in a Git repository, off at first.
   const [fresh, setFresh] = useState(false)
   const [options, setOptions] = useState(NOTHING_CHOSEN)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  // Past conversations, over this page: what is written here stays. The phone's back leaves them.
+  const [past, setPast] = useState(false)
+  useEffect(() => {
+    const back = () => setPast(false)
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [])
   const chosen = agents.find((a) => a.id === vendor)?.id
   // For a folder on another machine, the agent there is looked for as it starts.
   const agent = useMissingAgent(elsewhere.some((f) => f.path === folder) ? undefined : chosen, '', missingOnComputer)
   const worktree = fresh && phoneHas('new-worktree') && folders.some((f) => f.path === folder && f.git)
+  // The account it runs on: its project's until another is chosen here. Not on another machine, which has its own.
+  const hasOwn = phoneHas('start-account') && !elsewhere.some((f) => f.path === folder)
+  const accounts = agents.find((a) => a.id === vendor)?.accounts ?? []
+  const [picked, setPicked] = useState<PhoneAccount | '' | null>(null)
+  // As it was when the folder was picked: a choice made on the computer meanwhile does not change it under the person.
+  const offeredIn = (path: string) => props.choices.folders.find((f) => f.path === path)?.accounts?.[vendor as (typeof agents)[number]['id']] ?? ''
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const offered = useMemo(() => offeredIn(folder), [vendor, folder])
+  const account = (hasOwn && (picked ?? offered)) || undefined
+  /** The options for another account: its models and efforts are its own. */
+  const optionsFor = (next: PhoneAccount | '' | undefined, kept: StartChosen): StartChosen => ((next || undefined)?.mark === account?.mark ? kept : { ...kept, model: '', effort: '' })
+  // Taken off the list on the computer since: still said, and refused by it.
+  const listed = account && !accounts.some((a) => a.mark === account.mark) ? [...accounts, account] : accounts
   const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
+  // A reply belongs to this draft only while it stays in front and unchanged. A notification
+  // can cover the form without unmounting it, and coming back must not revive a pending retry.
+  const pending = useRef<AbortController | null>(null)
+  useLayoutEffect(() => {
+    setBusy(false)
+    setError('')
+    return () => {
+      pending.current?.abort()
+      pending.current = null
+    }
+  }, [props.hidden, past, vendor, folder, prompt, fresh, options, account?.mark, item])
   const start = async () => {
+    if (pending.current) return
+    const request = new AbortController()
+    pending.current = request
     setBusy(true)
     setError('')
-    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree) })
+    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree), ...(account ? { account: account.mark } : {}), ...(item ? { item: item.n } : {}) }, request.signal)
+    if (request.signal.aborted) return
+    pending.current = null
     setBusy(false)
     if (result.ok) props.onStarted(result.sessionId)
     else setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
   }
+  if (past) return <PhoneHistory connected={props.connected} link={<>{props.link}{props.lost}</>} onBack={() => history.back()} onOpen={(id) => { setPast(false); props.onResumed(id) }} />
   return (
     <div className="phone">
       <header className="phone-head">
         <button className="phone-back" onClick={props.onBack} aria-label={t('Back')}>‹</button>
         <span className="phone-chat-title">{t('New session')}</span>
         {props.link}
+        {phoneHas('history') && <button type="button" className="phone-new" disabled={props.off} onClick={() => { history.pushState({ past: true }, ''); setPast(true) }}>{t('History')}</button>}
+        {props.lost}
       </header>
       {folders.length === 0 ? <p className="phone-note">{t('Start a session on the computer first; its folder shows here.')}</p> : (
         <form className="phone-new-form" onSubmit={(e) => { e.preventDefault(); if (ready) void start() }}>
           <label>{t('Agent')}
-            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setError(''); setOptions({ ...NOTHING_CHOSEN, from: options.from }) }}>
+            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setPicked(null); setError(''); setOptions({ ...NOTHING_CHOSEN, from: options.from }) }}>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
           </label>
+          {hasOwn && (accounts.length > 0 || account) && (
+            <label>{t('Account')}
+              <select value={account?.mark ?? ''} onChange={(e) => {
+                const next = listed.find((a) => a.mark === e.currentTarget.value) ?? ''
+                setPicked(next)
+                setOptions(optionsFor(next, options))
+                setError('')
+              }}>
+                <option value="">{t('Default account')}</option>
+                {listed.map((a) => <option key={a.mark} value={a.mark}>{a.name}</option>)}
+              </select>
+            </label>
+          )}
           <label>{t('Folder')}
-            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setError(''); setOptions(elsewhere.some((f) => f.path === e.currentTarget.value) ? { ...NOTHING_CHOSEN, permission: options.permission } : { ...options, from: '' }) }}>
+            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setError(''); setOptions(elsewhere.some((f) => f.path === e.currentTarget.value) ? { ...NOTHING_CHOSEN, permission: options.permission } : optionsFor(picked ?? offeredIn(e.currentTarget.value), { ...options, from: '' })) }}>
               {folders.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
             </select>
           </label>
@@ -980,10 +1079,16 @@ function NewSession(props: { off: boolean; choices: MobileStartChoices; link: Re
           {/* The label does not hold the note: a tap on its words would press the note's button. */}
           <div className="phone-first-message">
             <label htmlFor="phone-first-message">{t('First message')}</label>
+            {item && (
+              <div className="composer-note" role="note">
+                <span>{t('Will be linked to item #{n}: {title}', { n: item.n, title: item.title })}</span>
+                <button type="button" className="mini" onClick={() => { setPrompt(withoutItemDone(prompt, item.n)); setItem(undefined) }}>{t('Do not link')}</button>
+              </div>
+            )}
             <ApiKeyNote text={prompt} onChange={setPrompt} />
             <textarea id="phone-first-message" rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
           </div>
-          {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
+          {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} account={account?.mark ?? ''} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
           {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>
@@ -997,8 +1102,8 @@ const TERMINAL_POLL_MS = 3_000
 
 /** The draft stays on the phone. Only the button sends it, never Enter, a poll or a reconnect. */
 function TerminalComposer({ id, disabled }: { id: string; disabled: boolean }) {
-  const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  const [draft, setDraft] = useSidebarDraft('terminal:' + id, !sending)
   const [failed, setFailed] = useState(false)
   const valid = isMobileTerminalLine(draft)
   const send = async () => {

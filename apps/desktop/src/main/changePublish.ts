@@ -8,9 +8,10 @@ import { commitStamp } from './phoneStamp'
 import { git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
+import { pullRequestTemplate } from './pullRequestTemplate'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
-import type { ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -411,8 +412,8 @@ export function confirmHistoryChange(folder: unknown, change: unknown, message: 
   })
 }
 
-export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
+  return inCheckout(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
     return pushTip(repo, state.head)
@@ -439,9 +440,6 @@ export async function originHas(repo: Repo, branch: string, oid: string): Promis
   if (!(await gitIn(repo, ['cat-file', '-e', `${tip}^{commit}`])).ok) return 'unknown'
   return (await gitIn(repo, ['merge-base', '--is-ancestor', oid, tip])).ok ? 'there' : 'missing'
 }
-
-/** `why`: what kept it from being pushed, where it is known: origin has commits that are not here, or it was cut off part way. */
-type PushResult = PublishResult & { why?: 'diverged' | 'stopped' }
 
 /** Push the confirmed commit to one explicit ref, without mirror pushes or extra tags. */
 export async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = LONG_WRITE_MS): Promise<PushResult> {
@@ -480,8 +478,42 @@ async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {
   return { ...failed('Git could not fetch from origin. Check the connection and permissions.'), ...(detail ? { detail } : {}) }
 }
 
-export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+/** Merge the confirmed base into the local checkout, leaving any conflicts there for Changes. */
+export function updateCheckout(folder: string, repository: string, branch: string, head: string, base: string, fixture?: string): Promise<UpdateBranchResult> {
+  return inCheckout(folder, async (repo): Promise<UpdateBranchResult> => {
+    if (branch === base || !base || !(await gitIn(repo, ['check-ref-format', `refs/heads/${base}`])).ok) return stale()
+    const { previewTrusted } = await import('./folderTrust')
+    if (!await previewTrusted(repo.top)) return failed(TRUST_FIRST)
+    const state = await snapshot(repo)
+    if (!state?.origin?.fetchRaw || state.head.branch !== branch || state.head.oid !== head || state.occupied) return stale()
+    const origin = state.origin
+    if (fixture !== undefined ? !fixture || origin.raw !== fixture || origin.fetchRaw !== fixture :
+      origin.github?.toLowerCase() !== repository || safeEndpoint(origin.fetchRaw!)?.github?.toLowerCase() !== repository) return stale()
+    const clean = async () => {
+      const status = await gitIn(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'])
+      return status.ok && !status.out
+    }
+    const dirty = () => failed('Commit or set aside your changes before updating the branch.')
+    if (!await clean()) return dirty()
+    const fetched = await fetchOrigin(repo, base)
+    if (!fetched.ok) return fetched
+    const latest = await gitIn(repo, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])
+    // The pull request's base SHA can predate newer commits. Pin the tip just fetched from origin.
+    const tip = latest.out.trim()
+    if (!latest.ok || !OID.test(tip)) return stale()
+    if (!await clean()) return dirty()
+    const after = await snapshot(repo)
+    if (!after || after.occupied || after.revision !== state.revision || !await previewTrusted(repo.top)) return stale()
+    const result = await writeGit(repo, ['merge', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore', '--ff', '--commit', tip, '--'])
+    if (result.ok) return { ok: true, conflicts: 0 }
+    const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
+    if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
+    return failed('Git could not merge the base branch. Check Changes before trying again.')
+  })
+}
+
+export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
+  return inCheckout(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision) return stale()
     const branch = state.head.branch
@@ -499,7 +531,7 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     if (merged.ok) return { ok: true }
     if (merged.err === TRUST_FIRST) return failed(TRUST_FIRST)
     const text = `${merged.out}\n${merged.err}`
-    if (/not possible to fast-forward|diverging/i.test(text)) return failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
+    if (/not possible to fast-forward|diverging/i.test(text)) return { ...failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.'), why: 'diverged' }
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
     const detail = gitFailureLines(text)
     return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }
@@ -633,9 +665,14 @@ async function fromOf(repo: Repo, revision: unknown): Promise<PullRequestFrom | 
 export function previewChangesPullRequest(folder: unknown, revision: unknown): Promise<PullRequestDraftResult> {
   return inCheckout(folder, async (repo): Promise<PullRequestDraftResult> => {
     const from = await fromOf(repo, revision)
-    return from ? prepareGitHubPullRequest(repo.top, from.repository, from.branch, from.head) : stale()
+    if (!from) return stale()
+    const prepared = await prepareGitHubPullRequest(repo.top, from.repository, from.branch, from.head)
+    const template = prepared.ok ? await pullRequestTemplate(repo, `origin/${prepared.draft.base}`) : undefined
+    return prepared.ok && template && pullRequestBodyOk(template) ? { ok: true, draft: { ...prepared.draft, body: template } } : prepared
   })
 }
+
+const pullRequestBodyOk = (body: unknown) => typeof body === 'string' && body.length <= 65000 && !body.includes('\0')
 
 /** What the person wrote and was shown for a pull request, when it can be one. */
 export function pullRequestDraftOf(draft: unknown): PullRequestDraft | null {
@@ -644,7 +681,7 @@ export function pullRequestDraftOf(draft: unknown): PullRequestDraft | null {
     typeof input.base !== 'string' || !input.base || input.base.length > 1000 || typeof input.repository !== 'string' ||
     typeof input.branch !== 'string' || typeof input.head !== 'string' ||
     typeof input.title !== 'string' || !input.title.trim() || input.title.length > 256 || /[\r\n\0]/.test(input.title) ||
-    typeof input.body !== 'string' || input.body.length > 65000 || input.body.includes('\0') || (input.draft !== undefined && typeof input.draft !== 'boolean') ? null : input as PullRequestDraft
+    !pullRequestBodyOk(input.body) || (input.draft !== undefined && typeof input.draft !== 'boolean') ? null : input as PullRequestDraft
 }
 
 export const BAD_DRAFT = failed('Check the pull request title and description.')

@@ -41,6 +41,16 @@
 .wb-group-head { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; border: 0; background: transparent; border-radius: 8px; padding: 3px 8px; text-align: left; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: none; }
 .wb-group-head:hover { color: var(--ink); background: var(--panel); }
 .wb-count { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* In a workbench's row its name is what stays: its count goes first, whole (what does not fit beside the
+   empty box before it wraps, out of sight; the row's tooltip says it), then the end of its badge. */
+.workbench:not(.bot) > .wb-name { min-width: calc-size(max-content, min(size, 34px)); }
+.workbench:not(.bot) > .wb-count { flex: 0 9999 auto; min-width: 0; display: flex; flex-wrap: wrap; height: 1lh; overflow: hidden; }
+.workbench:not(.bot) > .wb-count::before { content: ''; width: .1px; height: 1lh; }
+.workbench:not(.bot) > .wb-badge { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* In a narrow one the room of its × is the name's too: pointed at, the × is over the row's end. */
+.workbench-list li[data-narrow~='170']:has(.wb-badge) { position: relative; }
+.workbench-list li[data-narrow~='170']:has(.wb-badge) > .row-action { position: absolute; inset: 0 0 0 auto; background: var(--panel); }
+.workbench-list li[data-narrow~='170']:has(.wb-badge) > .workbench { gap: 4px; padding-right: 4px; }
 /* A workbench put to sleep: its row dimmed, saying so. */
 .workbench-list li.asleep .wb-name { opacity: 0.55; }
 .wb-asleep { flex: none; font-size: 11px; color: var(--muted); }
@@ -79,6 +89,11 @@
 /* Tabs in a pane */
 .pane-head.tabbed { padding: 0 8px 0 0; align-items: stretch; }
 .pane-head.tabbed > :not(.pane-tabs) { align-self: center; }
+/* With Cancel in it: where the tabs would be left less than a whole tab, buttons go below them, at the right. */
+.pane-head.tabbed:has(> .draft-cancel) { flex-wrap: wrap; justify-content: flex-end; row-gap: 2px; }
+.pane-head.tabbed:has(> .draft-cancel) > .pane-tabs { flex-basis: 160px; }
+/* All of them together, rather than the last one alone. */
+@container (max-width: 330px) { .pane-head.tabbed:has(> .draft-cancel) > .pane-tabs { flex-basis: calc(100% - 40px); } }
 .pane-tabs { flex: 1; min-width: 0; display: flex; }
 .tab-row { flex: 0 1 auto; min-width: 0; display: flex; overflow-x: auto; overflow-y: hidden; }
 .tab-row::-webkit-scrollbar { height: 4px; }
@@ -97,6 +112,11 @@
 .tab.dragging { opacity: .5; }
 .tab.drop-before::before, .tab-end.drop-before::before { content: ''; position: absolute; left: -1px; top: 3px; bottom: 3px; width: 2px; border-radius: 1px; background: var(--accent); }
 .tab-end { position: relative; flex: 1 0 28px; background: var(--head); }
+.tab-end.move-pane { display: flex; flex-basis: 52px; }
+.pane-grip { flex: 1; min-width: 22px; cursor: grab; display: flex; justify-content: flex-end; align-items: center; }
+.pane-grip::after { content: ''; width: 10px; height: 15px; margin-right: 5px; opacity: 0; background: radial-gradient(circle, var(--muted) 1px, transparent 1.3px) 0 0 / 5px 5px; }
+.pane-head:hover .pane-grip::after, .drag-source .pane-grip::after { opacity: .6; }
+.pane-grip:hover::after { opacity: 1; }
 .tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 /* Keep the full name as one readable, measurable label. Only its painted copy truncates in parts. */
 .tab-name { position: relative; display: block; }

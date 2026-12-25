@@ -376,6 +376,15 @@ try {
   await shrinkItem().click()
   check('a wide page is shrunk so that all of it shows in the pane', await until(win, async () =>
     (await inPage(cached, 'window.innerWidth')) >= 1900), String(await inPage(cached, 'window.innerWidth')) + ' ' + await win.evaluate(() => document.querySelector('.web-frame:not(.hidden) webview')?.dataset.shrink))
+  const copiedSize = () => app.evaluate(async ({ nativeImage }) => {
+    const png = await globalThis.oyakataTestClipboardImage?.getType('image/png')
+    return png && nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer())).getSize()
+  })
+  const copyItem = widthMenu.getByRole('menuitem', { name: 'Copy visible area as image' })
+  await widthButton.click()
+  check('opening the menu alone leaves the clipboard alone', !(await copiedSize()))
+  await copyItem.click()
+  check('a shrunk page copies at the displayed width', await until(win, async () => (await copiedSize())?.width === paneWidth))
   // Electron shares a page zoom among the pages of one host, so a same-site tab follows the shrink while it is on.
   await widthButton.click()
   check('the menu shows it on', (await shrinkItem().getAttribute('aria-checked')) === 'true')
@@ -532,6 +541,49 @@ try {
   check('the custom size is shown for its own tab and does not reload it', await resetSize.isVisible() &&
     (await inPage(cached, 'window.viewportMark')) === true &&
     (await inPage(home, 'window.innerWidth')) === otherWidth && (await inPage(home, 'window.innerHeight')) === otherHeight)
+  // The hidden app normally leaves the clipboard alone. Exercise the real write only on a disposable runner.
+  const hosted = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'
+  if (hosted) await app.evaluate(() => { process.env.OYAKATA_E2E_COPY_IMAGE = '1' })
+  // The last column of this tall page should be green too, without a scrollbar or the pane behind it.
+  await inPage(cached, "document.documentElement.style.cssText = 'background:#008000;min-height:1800px'; true")
+  await widthButton.click()
+  await copyItem.click()
+  check('copying takes the page at its chosen size without the toolbar', await until(win, async () => {
+    const size = await copiedSize()
+    return size?.width === 360 && size.height === 240 && await cachedPane.getByRole('status').filter({ hasText: 'Copied' }).isVisible()
+  }))
+  if (hosted) {
+    const size = await app.evaluate(async ({ clipboard, nativeImage }) => {
+      delete process.env.OYAKATA_E2E_COPY_IMAGE
+      const item = (await clipboard.read()).find((entry) => entry.types.includes('image/png'))
+      if (!item) return null
+      const png = await item.getType('image/png')
+      return nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer())).getSize()
+    })
+    check('the system clipboard returns the copied page at 360 by 240', size?.width === 360 && size.height === 240, JSON.stringify(size))
+  }
+  check('only the page reaches both edges of the picture', await app.evaluate(async ({ nativeImage }) => {
+    const png = await globalThis.oyakataTestClipboardImage.getType('image/png')
+    const pixels = nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer())).toBitmap()
+    return [0, 359, 360 * 239, 360 * 240 - 1].every((i) => pixels.readUInt32LE(i * 4) === 0xff008000)
+  }))
+  check('the page has its own scrollbar style again', await inPage(cached, 'getComputedStyle(document.documentElement).scrollbarWidth === "auto"'))
+  await inPage(cached, "document.documentElement.style.cssText = ''; true")
+  // Make just the next capture fail. A failed copy leaves the previous image intact.
+  await app.evaluate(({ webContents }, url) => {
+    const guest = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL() === url)
+    const capture = guest.capturePage
+    guest.capturePage = async () => {
+      guest.capturePage = capture
+      throw new Error('Capture unavailable')
+    }
+    globalThis.oyakataTestClipboardImage = undefined
+  }, cached)
+  await widthButton.click()
+  await copyItem.click()
+  await cachedPane.getByRole('status').filter({ hasText: 'Could not copy the image.' }).waitFor({ timeout: 8000 })
+  check('a failed capture does not write an image or report success', !(await copiedSize()) &&
+    !(await cachedPane.getByRole('status').filter({ hasText: 'Copied' }).count()))
   await openSizeDialog()
   check('editing a custom size starts with the applied dimensions', (await widthField.inputValue()) === '360' && (await heightField.inputValue()) === '240')
   await heightField.fill('1200')

@@ -10,16 +10,17 @@ Object.assign(globalThis, { page })
 loadAsBuilt({
   './i18n': 'export const t = (text) => text',
   './firstMessages': 'export const firstMessageDone = () => {}, firstMessageWaiting = () => {}',
-  './terminalState': `export const entries = new Map(), firstMessages = new Map(), lastInputAt = new Map(), outputAt = new Map(), mailHolds = new Map(), untrusted = new Set()
+  './terminalState': `export const entries = new Map(), firstMessages = new Map(), lastInputAt = new Map(), outputAt = new Map(), mailHolds = new Map(), untrusted = new Set(), hostRestarting = new Set()
 export const isHeld = () => false, inputWithin = () => false`,
   './terminalScreen': 'export const replaying = () => false, screenLines = (_id, _count, options) => (options?.withoutDim ? page.screen : page.drawn ?? page.screen)',
   './hostSlow': 'export const hostSlow = () => false',
   './terminalSend': 'export const machineOf = () => null, sendMessage = (_id, text) => { page.sent.push(text); return true }',
 })
-mock.timers.enable({ apis: ['setInterval', 'Date'], now: 1_000_000 })
-const { sendWhenReady } = await import('./renderer/src/terminalFirstMessage.ts')
+mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_000_000 })
+const { hostRestartOver, sendWhenReady } = await import('./renderer/src/terminalFirstMessage.ts')
+const { giveFirstBack, keepFirstMessage, setFirstTaker } = await import('./renderer/src/heldMessages.ts')
 // @ts-expect-error stood in for above
-const { entries, firstMessages, outputAt } = await import('./terminalState')
+const { entries, firstMessages, hostRestarting, outputAt } = await import('./terminalState')
 
 const RULE = '─'.repeat(60)
 const claude = (typed = '') => ['⏺ Done so far', RULE, `❯ ${typed}`, RULE, '  [model]']
@@ -82,4 +83,85 @@ test('one with words being written in its box is left alone', () => {
 test('one that waited for the person is asked once its box is empty, however long that takes', () => {
   assert.equal(askedWith(claude('and then the'), { then: claude() }), 1)
   assert.equal(askedWith([' Which one?', ' ❯ 1. This', '   2. That', ' Enter to select · Esc to cancel'], { then: claude() }), 1)
+})
+
+test('one whose session is put away before its agent is ready is given back once it is taken up again', () => {
+  const given: unknown[] = []
+  setFirstTaker((id, message, anew) => given.push([id, message.text, anew]))
+  for (const stream of [false, true]) {
+    page.screen = [' Do you trust the files in this folder?', ' ❯ 1. Yes, proceed', '   2. No, exit', ' Enter to confirm · Esc to cancel']
+    page.sent = []
+    const started = { vendor: 'claude', status: stream ? 'not-started' : 'running', stream, drawing: { opened: true, term: { write: () => {} } } }
+    entries.set('s', started)
+    outputAt.set('s', Date.now())
+    sendWhenReady('s', 'First words', undefined, { vendor: 'claude', attachments: [], source: 'session-new' })
+    mock.timers.tick(3000)
+    entries.delete('s')
+    // Asleep for longer than an agent has to get ready.
+    for (let i = 0; i < 400; i++) mock.timers.tick(300)
+    entries.set('s', { ...started, status: 'running' })
+    giveFirstBack('s')
+    giveFirstBack('s')
+    mock.timers.tick(3000)
+    assert.deepEqual(given.splice(0), [['s', 'First words', 'away']])
+    assert.deepEqual(page.sent, [])
+    keepFirstMessage('s', null)
+    giveFirstBack('s')
+    mock.timers.tick(3000)
+    assert.deepEqual(given, [], 'and not twice')
+  }
+})
+
+test('one whose session is not started again after the session host was restarted waits no more', () => {
+  for (const stream of [false, true]) {
+    for (const runs of [true, false]) {
+      page.sent = []
+      const done: boolean[] = []
+      const said: string[] = []
+      const e = { vendor: 'claude', status: 'not-started', stream, starting: false, drawing: { opened: true, term: { write: (text: string) => said.push(text) } } }
+      entries.set('s', e)
+      page.screen = claude()
+      hostRestarting.add('s')
+      sendWhenReady('s', 'First words', (sent) => done.push(sent), { vendor: 'claude', attachments: [], source: 'session-new' })
+      // Started by hand meanwhile, its agent has drawn its prompt and prints nothing more; or it ended for good.
+      e.status = runs ? 'running' : 'exited'
+      outputAt.set('s', Date.now())
+      for (let i = 0; i < 400; i++) mock.timers.tick(300)
+      assert.deepEqual([page.sent, said], [[], []])
+      hostRestartOver('s')
+      mock.timers.tick(3000)
+      assert.deepEqual(page.sent, runs ? ['First words'] : [])
+      assert.equal(firstMessages.has('s'), false, 'it waits no more')
+      if (!runs && !stream) assert.match(said.join(''), /could not send the first message/)
+    }
+  }
+  entries.delete('s')
+})
+
+test('one waiting as the session host is restarted goes once to the agent started again, ready', () => {
+  for (const stream of [false, true]) {
+    page.sent = []
+    const done: boolean[] = []
+    const e = { vendor: 'claude', status: stream ? 'not-started' : 'running', stream, drawing: { opened: true, term: { write: () => {} } } }
+    entries.set('s', e)
+    page.screen = [' Do you trust the files in this folder?', ' ❯ 1. Yes, proceed', '   2. No, exit', ' Enter to confirm · Esc to cancel']
+    sendWhenReady('s', 'First words', (sent) => done.push(sent), { vendor: 'claude', attachments: [], source: 'session-new' })
+    mock.timers.tick(3000)
+    // The host ends, slowly, with its agent; others start again before this one.
+    hostRestarting.add('s')
+    e.status = 'exited'
+    page.screen = claude()
+    for (let i = 0; i < 400; i++) mock.timers.tick(300)
+    assert.deepEqual([page.sent, done], [[], []], 'not given up, nor sent to nobody')
+    hostRestarting.delete('s')
+    e.status = 'running'
+    mock.timers.tick(3000)
+    if (!stream) {
+      assert.deepEqual(page.sent, [], 'nothing is drawn by the new one yet')
+      firstMessages.get('s').lastOutputAt = Date.now()
+      mock.timers.tick(3000)
+    }
+    assert.deepEqual(page.sent, ['First words'])
+  }
+  entries.delete('s')
 })

@@ -23,6 +23,7 @@ import {
   codexInitializeLines,
   codexPreset,
   codexRequestLine,
+  codexReviewTarget,
   codexRequirementsRefuse,
   codexServerAnswerLine,
   codexServerApproval,
@@ -40,6 +41,7 @@ import {
   codexLimitReset,
   isCodexCompactCommand,
   parseCodexServerLine,
+  CodexEditPreviews,
   type AgentGoal,
   type ChatAttachment,
   type ClaudeStreamEvent,
@@ -50,9 +52,12 @@ import {
 } from '@oyakata/core'
 import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import { botOfSession } from './bots'
+import { codexToolProgress } from './codexToolProgress'
 import { CodexTasks } from './codexTasks'
+import { codexChatWarnings } from './codexChatWarnings'
 import { givenFoldersOf } from './givenFolders'
 import { keepCodexQueue, leftCodexQueue } from './queuedMessages'
+import type { OnceOpen } from './sentOnceOpen'
 import type { Terminal } from './sessionHost'
 import { sameFolder } from './worktrees'
 import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult, CodexTurnDiff } from '../shared/api'
@@ -86,7 +91,7 @@ interface CodexSession {
   steering: Set<() => void>
   compact: () => void
   /** Chat messages waiting to start a regular turn, including those sent during a review. */
-  queued: { input: ReturnType<typeof codexUserInput>; source: unknown }[]
+  queued: { input: ReturnType<typeof codexUserInput>; source: unknown; onceOpen?: OnceOpen }[]
   showQueued: (pending: boolean) => void
   startingTurn?: StartingTurn
   reviewTurnId?: string
@@ -127,6 +132,8 @@ interface CodexSession {
   report: (event: ClaudeStreamEvent) => void
   followUps: CodexFollowUp[]
   nextFollowUp: number
+  /** A steer refused after the turn ends must get its place before follow-ups go automatically. */
+  pendingChatSteers: number
   advanceFollowUps: boolean
   /** One of them is being edited: none goes by itself until that is done. */
   followUpsHeld?: boolean
@@ -209,8 +216,12 @@ export function codexServerStarted(
   retained?: { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions },
 ): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
+  const updates = codexToolProgress((event) => page('stream:event', sessionId, event))
   const approvalIds = new Map<string | number, string>()
+  const edits = new CodexEditPreviews()
   let refusedSaid = false
+  const source = start ?? retained
+  const warnings = codexChatWarnings(source?.far ? undefined : source?.cwd, (event) => page('stream:event', sessionId, event))
   const left = leftCodexQueue(sessionId)
   const s: CodexSession = {
     p,
@@ -247,6 +258,7 @@ export function codexServerStarted(
       return { id: i + 1, text, attachments, ...(gone.length ? { gone } : {}) }
     }),
     nextFollowUp: left.messages.length + 1,
+    pendingChatSteers: 0,
     advanceFollowUps: false,
     // One that ran on goes on with them, unless its last turn turns out not to have ended well (see below).
     followUpsClosed: left.closed && !retained,
@@ -262,7 +274,10 @@ export function codexServerStarted(
       page('codex:goal-changed', sessionId, goal)
     },
   }
-  sessions.get(sessionId)?.tasks.end()
+  const overtaken = sessions.get(sessionId)
+  overtaken?.tasks.end()
+  // Started again before the end of the one before was heard: what waited for that one to open did not go.
+  for (const kept of overtaken?.queued.splice(0) ?? []) kept.onceOpen?.lost()
   sessions.set(sessionId, s)
   if (s.threadId) s.tasks.setThread(s.threadId)
   if (s.followUps.length) reportFollowUps()
@@ -336,6 +351,7 @@ export function codexServerStarted(
     s.threadId = threadId
     s.threadOpened = true
     s.tasks.setThread(threadId)
+    updates.open(threadId)
     // Its goal, kept beside the conversation: Codex tells of it as it changes, not of one set before.
     quietRequest('thread/goal/get', { threadId }, (result) => {
       if (s.threadId === threadId && sessions.get(sessionId) === s) s.setGoal(codexGoal((result as { goal?: unknown } | undefined)?.goal))
@@ -343,6 +359,7 @@ export function codexServerStarted(
     // Taken up: the commands it left running started before this app was attached.
     if (s.adopted) s.tasks.recover()
     onThread(threadId)
+    warnings.open(threadId)
     drainChatQueue(sessionId, s)
   }
   if (start) {
@@ -436,7 +453,7 @@ export function codexServerStarted(
     let turn: string | null = null
     let compacting = false
     for (const line of new JsonLineSplitter(CODEX_OVERLONG_LINE).push(data)) {
-      for (const event of parseCodexServerLine(line)) {
+      for (const event of parseCodexServerLine(line, edits)) {
         if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'question') asks.set(event.rpcId, line)
         else if (event.kind === 'request-resolved') asks.delete(event.rpcId)
         else if (event.kind === 'turn-start' && !event.subagent) turn = line
@@ -463,7 +480,8 @@ export function codexServerStarted(
     if (sessions.get(sessionId) !== s) return
     let tasksChanged = false
     for (const line of again ? stillOpen(data) : s.lines.push(data)) {
-      for (const event of parseCodexServerLine(line)) {
+      for (const event of parseCodexServerLine(line, edits)) {
+        updates.accept(event)
         if (s.tasks.accept(event)) tasksChanged = true
         // An agent it started: its turns and its reply are its task's, not the chat's.
         if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) continue
@@ -600,6 +618,9 @@ export function codexServerStarted(
             })
             break
           }
+          case 'warning':
+            warnings.accept(event)
+            break
           case 'permission-refused':
             // Said of its own settings too, when nothing was chosen here.
             if (!refusedSaid && start?.options?.permission) {
@@ -644,7 +665,7 @@ export function codexServerEnded(sessionId: string, p: Terminal): void {
     s.followUps = []
     s.reportFollowUps()
   }
-  s.queued.length = 0
+  for (const kept of s.queued.splice(0)) kept.onceOpen?.lost()
   if (s.startingTurn) s.answers.get(s.startingTurn.id)?.(undefined)
   // What it never said it took did not go in, as far as is known.
   for (const stopped of [...s.steering]) stopped()
@@ -824,7 +845,7 @@ export function editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): b
 }
 
 function advanceFollowUps(sessionId: string, s: CodexSession): void {
-  if (s.advanceFollowUps && !s.followUpsHeld && !s.turnId && s.followUps.length && !s.followUps.some((f) => f.gone)) sendFollowUp(sessionId, s, 0)
+  if (s.advanceFollowUps && !s.pendingChatSteers && !s.followUpsHeld && !s.turnId && s.followUps.length && !s.followUps.some((f) => f.gone)) sendFollowUp(sessionId, s, 0)
 }
 
 function canSendFollowUp(sessionId: string, s: CodexSession): boolean {
@@ -838,11 +859,15 @@ function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
   // Out of what is kept before it goes: closed in this moment, it may not arrive, but never goes twice.
   s.followUpsClosed = false
   keepFollowUps(sessionId, s)
+  const steering = !!s.turnId
   const restore = () => {
     if (sessions.get(sessionId) !== s) return
-    s.advanceFollowUps = false
+    // A completed turn may already have released the queue while the steer was pending.
+    // A rejected turn start must never release itself again.
+    if (!steering) s.advanceFollowUps = false
     s.followUps.splice(Math.min(at, s.followUps.length), 0, item)
     s.reportFollowUps()
+    if (steering) advanceFollowUps(sessionId, s)
   }
   const sent = codexServerSend(sessionId, item.text, item.attachments, 'composer', restore)
   if (sent) {
@@ -851,12 +876,13 @@ function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
   return sent
 }
 
-export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: boolean; error?: string } {
+export function codexPlanMode(sessionId: string, toggle: boolean | 'plan'): { enabled: boolean; error?: string } {
   const s = sessions.get(sessionId)
   const enabled = s?.mode === 'plan'
   if (!toggle) return { enabled }
   if (!s?.threadId || !s.model) return { enabled, error: 'Wait for Codex to open the conversation, then try again.' }
   if (s.turnId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) return { enabled, error: 'Wait for the current turn to finish, then try again.' }
+  if (toggle === 'plan' && enabled) return { enabled }
   s.mode = enabled ? 'default' : 'plan'
   s.report({ kind: 'codex-plan-mode', enabled: !enabled })
   return { enabled: !enabled }
@@ -864,13 +890,15 @@ export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: bo
 
 /**
  * Sends a message from the chat: a new turn, or more for the turn under way. Images go by their
- * paths; other files are named at its top. False when the session does not run.
+ * paths; other files are named at its top. False when the session does not run. `onceOpen` hears what
+ * became of one that waits for the conversation to open (see codexServerOpening).
  */
-export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: unknown, onRejected?: () => void): boolean {
+export function codexServerSend(sessionId: string, text: string, attachments: readonly ChatAttachment[], source: unknown, onRejected?: () => void, onceOpen?: OnceOpen): boolean {
   const s = sessions.get(sessionId)
   if (!s) return false
   if (!onRejected && isCodexCompactCommand(text, attachments.length)) {
     s.compact()
+    onceOpen?.goes()
     return true
   }
   const images = attachments.filter((a) => a.image).map((a) => a.path)
@@ -880,14 +908,16 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   const input = codexUserInput(body, images)
   if (stillOpening(s) || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) {
     if (onRejected) return false
-    s.queued.push({ input, source })
+    s.queued.push({ input, source, ...(onceOpen ? { onceOpen } : {}) })
     if (s.queued.length === 1) s.showQueued(true)
   } else if (s.turnId) {
     // A regular turn can be steered. A review must finish before any chat message goes through.
     const id = s.nextId++
     const undo = s.submitted(source)
+    s.pendingChatSteers++
     s.answers.set(id, (_result, error) => {
-      if (!error) return
+      s.pendingChatSteers--
+      if (!error) return advanceFollowUps(sessionId, s)
       undo?.()
       if (onRejected) return onRejected()
       // Not taken into this turn (just over, or a review this app did not see begin): it starts the next one.
@@ -900,6 +930,7 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
       s.p.write(codexRequestLine(id, 'turn/steer', { threadId: s.threadId, input, expectedTurnId: s.turnId }) + '\n')
     } catch {
       s.answers.delete(id)
+      s.pendingChatSteers--
       undo?.()
       return false
     }
@@ -1033,6 +1064,12 @@ function stillOpening(s: CodexSession): boolean {
   return !s.threadId || (!s.adopted && !s.threadOpened)
 }
 
+/** Whether the session's server runs and has not opened the conversation yet: a message waits until then, and goes with it if that fails. */
+export function codexServerOpening(sessionId: string): boolean {
+  const s = sessions.get(sessionId)
+  return !!s && stillOpening(s)
+}
+
 /** Whether the session has nothing under way and nothing waiting: a message sent now begins a turn of its own. */
 export function codexServerAtRest(sessionId: string): boolean {
   const s = sessions.get(sessionId)
@@ -1041,9 +1078,10 @@ export function codexServerAtRest(sessionId: string): boolean {
 
 function drainChatQueue(sessionId: string, s: CodexSession): void {
   if (stillOpening(s) || s.turnId || s.startingTurn || s.reviewTurnId || s.compaction) return
-  const next = s.queued.shift()
-  if (!next) return
-  startChatTurn(sessionId, s, next.input, next.source)
+  if (!s.queued.length) return
+  let next = s.queued.shift()
+  while (next?.onceOpen?.goes() === false) next = s.queued.shift()
+  if (next) startChatTurn(sessionId, s, next.input, next.source)
   if (!s.queued.length) s.showQueued(false)
 }
 
@@ -1181,13 +1219,14 @@ function overridePermission(overrides: Record<string, unknown>): string | undefi
 }
 
 /** Requests an inline review. The server writes the findings to the conversation as a reply. */
-export async function codexServerReview(sessionId: string, branch: string | null): Promise<CodexReviewResult> {
+export async function codexServerReview(sessionId: string, scope: unknown): Promise<CodexReviewResult> {
+  const target = codexReviewTarget(scope)
+  if (!target) return 'failed'
   const s = sessions.get(sessionId)
   if (!s?.threadId) return 'not-ready'
   if (s.turnId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) return 'busy'
   // review/start cannot apply policy overrides. A regular turn must apply the user's new policy first.
   if (s.nextTurn.approvalPolicy !== undefined || s.nextTurn.sandboxPolicy !== undefined) return 'permissions-pending'
-  const target = branch === null ? { type: 'uncommittedChanges' } : { type: 'baseBranch', branch }
   return new Promise((resolve) => {
     // A slow reply can time out in the UI. The turn stays reserved until the server answers.
     const timeout = setTimeout(() => resolve('failed'), 15_000)

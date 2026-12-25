@@ -54,12 +54,15 @@ export type ClaudeStreamEvent =
   | { kind: 'retried' }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
+  | { kind: 'codex-warning'; threadId: string; message: string; withdrawn?: true }
   /** An explicit Codex compaction requested by the user. */
   | { kind: 'compaction'; startedAt: number }
   | { kind: 'compaction-failed'; message: string }
   | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
   /** The app allowed what Codex asked in the turn under way, as full access was chosen in it; off as the next turn starts. */
   | { kind: 'codex-allowed'; on: boolean }
+  /** No message clears this call's progress. */
+  | { kind: 'codex-progress'; threadId: string; itemId: string; message?: string }
   /**
    * A model or permission mode that was chosen is not allowed: by the organization's settings, or
    * by settings that may be the person's `own`. `used`: the model that takes its place.
@@ -132,6 +135,8 @@ export type ClaudeStreamEvent =
   | { kind: 'context'; model?: string; usedTokens: number; compacted?: true }
   /** The answer to a request the app sent. The context request distinguishes the full window from the compaction threshold. */
   | { kind: 'control-response'; requestId: string; ok: boolean; error?: string; backgrounded?: boolean; fullWindow?: number; autoCompactWindow?: number; breakdown?: ClaudeContextBreakdown; mcpServers?: LiveMcpServer[]; flagDirectories?: string[]; model?: string
+      /** The files putting them back would change (see claudeFilesToRestoreLine). */
+      filesChanged?: string[]
       /** The permission mode it runs in, as its answer to the hello names it (checked with 2.1.353), as one of its permission choices. */
       permissionMode?: string }
   /**
@@ -326,6 +331,8 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
     const within = max && max > 0 ? max : size
     const breakdown = within && within > 0 ? contextBreakdown(r.response, within) : undefined
     const permissionMode = isRecord(r.response) ? streamPermissionMode(r.response.current_permission_mode) : undefined
+    const filesChanged = isRecord(r.response) && r.response.canRewind === true && Array.isArray(r.response.filesChanged)
+      ? r.response.filesChanged.filter((path): path is string => typeof path === 'string') : undefined
     const flagDirectories = isRecord(r.response) && Array.isArray(r.response.sources) ? flagSettingsDirectories(r.response.sources) : undefined
     // The model a set_model request now runs: an alias is read by the version that runs, so it can be an older one.
     const model = isRecord(r.response) ? str(r.response.model) : undefined
@@ -339,6 +346,7 @@ function controlResponse(r: unknown): ClaudeStreamEvent[] {
       ...(mcpServers ? { mcpServers } : {}),
       ...(permissionMode ? { permissionMode } : {}),
       ...(flagDirectories ? { flagDirectories } : {}),
+      ...(filesChanged ? { filesChanged } : {}),
       ...(model ? { model } : {}),
       ...(backgrounded !== undefined ? { backgrounded } : {}),
     }]
@@ -679,6 +687,13 @@ export const claudeSetPermissionModeLine = (requestId: string, mode: string): st
 export const claudeMcpStatusLine = (requestId: string): string => controlLine(requestId, { subtype: 'mcp_status' })
 export const claudeMcpReconnectLine = (requestId: string, serverName: string): string => controlLine(requestId, { subtype: 'mcp_reconnect', serverName })
 export const claudeMcpToggleLine = (requestId: string, serverName: string, enabled: boolean): string => controlLine(requestId, { subtype: 'mcp_toggle', serverName, enabled })
+/**
+ * Asks which files putting them back to before the user's message `messageId` would change, and
+ * changes none (checked with 2.1.358). These are the files its edits ever touched in the conversation
+ * that are not now as they were then, whoever changed them since.
+ */
+export const claudeFilesToRestoreLine = (requestId: string, messageId: string): string =>
+  controlLine(requestId, { subtype: 'rewind_files', user_message_id: messageId, dry_run: true })
 /** The settings it runs with, each source apart. */
 export const claudeGetSettingsLine = (requestId: string): string => controlLine(requestId, { subtype: 'get_settings' })
 /**
@@ -823,6 +838,10 @@ export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEv
 export function streamingReplyText(reply: StreamingReply, items: readonly ChatItem[]): string[] {
   const shown = reply.blocks.filter((b) => b.text.trim())
   if (!shown.length) return []
+  // A Codex plan can arrive in the file without the streamed item's ID.
+  // Only the latest item may replace it, and only with the same complete body.
+  const last = items.at(-1)
+  if (last?.kind === 'text' && last.codexPlan && shown.length === 1 && last.text.trim() === shown[0]?.text.trim()) return []
   const recorded = reply.messageId ? items.flatMap((i) => (i.kind === 'text' && i.messageId === reply.messageId ? [i.text] : [])) : []
   return shown.filter((b) => !recorded.some((t) => t.startsWith(b.text.trimEnd()))).map((b) => b.text)
 }

@@ -23,6 +23,12 @@
 .palette kbd { font-family: 'Cascadia Mono', Consolas, monospace; font-size: 11px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; background: var(--field); color: var(--ink); }
 .palette-input { margin: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); padding: 8px 12px; font: inherit; font-size: 14px; outline: 0; }
 .palette-input:focus { border-color: var(--focus); }
+/* A box with its own buttons at its end: the border is round both. */
+.palette-find { display: flex; align-items: center; gap: 4px; margin: 10px; padding-right: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); }
+.palette-find:focus-within { border-color: var(--focus); }
+.palette-find .palette-input { flex: 1; min-width: 0; margin: 0; border: 0; background: none; }
+.palette-find .mini { min-width: 28px; }
+.palette-find .mini.on { background: var(--off-soft); border-color: var(--focus); color: var(--ink); font-weight: 700; }
 .palette-section { margin: 2px 16px 4px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .palette-list { list-style: none; margin: 0; padding: 0 6px 8px; overflow-y: auto; }
 .palette-list .palette-section { margin-inline: 10px; }
@@ -100,6 +106,8 @@
 .session-edit { width: 100%; }
 /* Archived sessions, folded at the end of the list. */
 .project.archived .session { opacity: .75; }
+.project.archived .workbench > .chevron { flex: none; width: 10px; color: var(--muted); }
+.wb-archived-at { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .setting .checks { display: flex; flex-direction: column; gap: 6px; }
 .setting .checks .check { justify-content: space-between; gap: 12px; }
 

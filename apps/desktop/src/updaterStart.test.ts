@@ -4,7 +4,8 @@
 // timers are stand-ins: nothing is fetched or installed.
 
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -50,14 +51,24 @@ const updater = {
     return { isUpdateAvailable: updater.available }
   },
 }
+/** What unpacks an update on a Mac. */
+const squirrel = {
+  heard: new Map<string, () => void>(),
+  on: (name: string, listener: () => void) => squirrel.heard.set(name, listener),
+  checks: 0,
+  checkForUpdates: () => {
+    squirrel.checks++
+  },
+}
 Object.assign(globalThis, {
-  standInApp: { isPackaged: true, getAppPath: () => appFolder, getVersion: () => '0.1.7', on: (_name: string, listener: () => void) => quitAsked.push(listener) },
+  standInApp: { isPackaged: true, getAppPath: () => appFolder, getVersion: () => '0.1.7', getPath: () => join(appFolder, 'not there', 'app.exe'), on: (_name: string, listener: () => void) => quitAsked.push(listener) },
   standInNet: { fetch: async (url: string) => new Response(github.get(url) ?? null, { status: github.has(url) ? 200 : 404 }) },
   standInPower: { on: (_name: string, listener: () => void) => woken.push(listener) },
   standInUpdater: updater,
+  standInSquirrel: squirrel,
 })
 loadAsBuilt({
-  electron: 'export const app = globalThis.standInApp, net = globalThis.standInNet, powerMonitor = globalThis.standInPower, autoUpdater = { on() {} }',
+  electron: 'export const app = globalThis.standInApp, net = globalThis.standInNet, powerMonitor = globalThis.standInPower, autoUpdater = globalThis.standInSquirrel',
   'electron-updater': 'globalThis.standInUpdater.loads++; export default { autoUpdater: globalThis.standInUpdater }',
 })
 
@@ -267,6 +278,122 @@ test('changing mode cancels pending checks and restores automatic downloads', as
     assert.equal(updater.downloads, 1)
     assert.equal(module.updateStatus().kind, 'ready')
   })
+})
+
+// On a Mac it is Squirrel that says whether an update can be installed.
+const looked = { skip: process.platform === 'darwin' }
+
+test('a downloaded update that is gone or damaged is downloaded again before the app closes for it', looked, async () => {
+  await withUpdater('damaged', async (module) => {
+    const file = join(appFolder, 'setup.exe')
+    const download = { file, downloadedFileInfo: { sha512: createHash('sha512').update('installer').digest('base64') } }
+    Object.assign(updater, { downloadedUpdateHelper: download })
+    writeFileSync(file, 'installer')
+    const told: unknown[] = []
+    module.startUpdater((status) => told.push(status), undefined, true)
+    updater.available = true
+    await elapse(module)
+    assert.equal(await module.readyToInstall(), true)
+    assert.equal(updater.downloads, 1)
+
+    writeFileSync(file, 'instal')
+    const again = updater.downloadUpdate
+    let left = true
+    updater.downloadUpdate = async () => {
+      left = existsSync(file)
+      await again()
+    }
+    told.length = 0
+    assert.equal(await module.readyToInstall(), false)
+    updater.downloadUpdate = again
+    assert.equal(left, false, 'the damaged file is not taken for the update')
+    assert.equal(updater.downloads, 2)
+    assert.deepEqual(told, [{ kind: 'downloading', version: '0.1.8', percent: 0, again: true }, { kind: 'ready', version: '0.1.8' }])
+
+    // What comes is damaged again: electron-updater refuses it. Said, and not downloaded over and over.
+    writeFileSync(file, 'instal')
+    updater.downloadUpdate = async () => {
+      updater.downloads++
+      throw Error('sha512 checksum mismatch')
+    }
+    assert.equal(await module.readyToInstall(), false)
+    assert.equal(module.updateStatus().kind, 'failed')
+    assert.equal(await module.readyToInstall(), false)
+    assert.equal(updater.downloads, 3, 'once for each time it was asked for')
+    updater.downloadUpdate = again
+  })
+})
+
+test('on a Mac, an update Squirrel could not unpack is downloaded again before the app lets go of anything', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' })
+  try {
+    await withUpdater('unpacked', async (module) => {
+      const file = join(appFolder, 'update.zip')
+      writeFileSync(file, 'update')
+      Object.assign(updater, { downloadedUpdateHelper: { file, downloadedFileInfo: null } })
+      const told: unknown[] = []
+      module.startUpdater((status) => told.push(status), undefined, true)
+      updater.available = true
+      await elapse(module)
+
+      let answer: boolean | undefined
+      const asking = module.readyToInstall().then((can) => (answer = can))
+      await pause(20)
+      assert.equal(answer, undefined, 'waits while Squirrel unpacks it')
+      told.length = 0
+      squirrel.heard.get('error')!()
+      await asking
+      assert.equal(answer, false)
+      assert.equal(existsSync(file), false, 'the same file is not taken again')
+      assert.equal(updater.downloads, 2)
+      assert.deepEqual(told, [{ kind: 'downloading', version: '0.1.8', percent: 0, again: true }, { kind: 'ready', version: '0.1.8' }])
+
+      squirrel.heard.get('update-downloaded')!()
+      assert.equal(await module.readyToInstall(), true)
+      squirrel.heard.get('error')!()
+      assert.equal(await module.readyToInstall(), true, 'the one unpacked is still there')
+      assert.equal(squirrel.checks, 0, 'electron-updater had it unpacked')
+    })
+    await withUpdater('unpacked-when-asked', async (module) => {
+      module.startUpdater(() => {}, undefined, false)
+      updater.available = true
+      await elapse(module)
+      const asking = module.readyToInstall()
+      assert.equal(squirrel.checks, 1, 'not installed on quitting, it is unpacked only now')
+      squirrel.heard.get('update-downloaded')!()
+      assert.equal(await asking, true)
+    })
+    await withUpdater('unpacked-silent', async (module) => {
+      module.startUpdater(() => {}, undefined, true)
+      updater.available = true
+      await elapse(module)
+      const asking = module.readyToInstall()
+      const limit = [...waiting].find((t) => t.ms === 2 * MINUTE)!
+      limit.run()
+      assert.equal(await asking, false, 'Squirrel is not waited for without end')
+    })
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+  }
+})
+
+test('an update that is gone is not begun on quitting, and one that is there is', looked, async () => {
+  for (const there of [true, false]) {
+    await withUpdater(`quit-${there}`, async (module) => {
+      const file = join(appFolder, 'quit.exe')
+      if (there) writeFileSync(file, 'installer')
+      else rmSync(file, { force: true })
+      Object.assign(updater, { downloadedUpdateHelper: { file, downloadedFileInfo: { sha512: createHash('sha512').update('installer').digest('base64') } } })
+      module.startUpdater(() => {}, undefined, true)
+      assert.equal(module.lookBeforeInstallOnQuit(), null, 'nothing is ready')
+      updater.available = true
+      await elapse(module)
+      await module.lookBeforeInstallOnQuit()
+      assert.equal(updater.autoInstallOnAppQuit, there)
+      assert.equal(module.lookBeforeInstallOnQuit(), null, 'quitting waits for it once')
+    })
+  }
 })
 
 after(() => rmSync(appFolder, { recursive: true, force: true }))

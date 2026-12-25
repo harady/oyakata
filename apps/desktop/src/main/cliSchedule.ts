@@ -6,7 +6,10 @@ import {
   botSendPermission,
   editedTask,
   findScheduledTask,
+  hasAccounts,
+  isHere,
   newId,
+  projectAccount,
   projectFolder,
   parseState,
   scheduleAddPermission,
@@ -15,7 +18,7 @@ import {
   scheduleStopRefusal,
   sessionNewLaunch,
   vendorCommand,
-  sessionNewRefusal,
+  minuteRefusal, SESSION_NEW_LIMITS,
   unattendedDefaults,
   type CliReply,
   type PullRequestSnapshot,
@@ -24,6 +27,7 @@ import {
   type ScheduleCaller,
   type ScheduleEditRequest,
   type ScheduleRequest,
+  type VendorAccount,
   type VendorId,
   WATCH_LONGEST_MS,
 } from '@oyakata/core'
@@ -45,19 +49,19 @@ let recent: { at: number; by: string }[] = []
 function counted(by: string): string | null {
   const at = Date.now()
   recent = recent.filter((r) => at - r.at < 60_000)
-  const refusal = sessionNewRefusal(recent, by, at)
-  if (refusal) return 'oyakata: too many tasks added or run in the last minute; try again shortly'
+  const refusal = minuteRefusal(recent, by, at, SESSION_NEW_LIMITS, { own: `this session has added or run ${SESSION_NEW_LIMITS.perSession} tasks`, all: `${SESSION_NEW_LIMITS.overall} tasks were added or run` })
+  if (refusal) return refusal
   recent.push({ at, by })
   return null
 }
 
-async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cwd: string, botId?: string): Promise<ScheduleCaller | null> {
+async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cwd: string, botId?: string, account?: string): Promise<ScheduleCaller | null> {
   const asking = sessionById(sessionId)
   if (!asking) return null
   const givenTo = botId ? listBots().find((b) => b.id === botId) : undefined
   const its = givenTo?.homeSessionId ? sessionById(givenTo.homeSessionId) : undefined
   const botDefault = givenTo ? await defaultPermission(givenTo.vendor, givenTo.folder, its?.account?.folder) : undefined
-  const [caller, started, tree] = await Promise.all([defaultPermission(asking.vendor, asking.cwd, asking.account?.folder), defaultPermission(vendor, cwd), worktreeOf(cwd)])
+  const [caller, started, tree] = await Promise.all([defaultPermission(asking.vendor, asking.cwd, asking.account?.folder), defaultPermission(vendor, cwd, account), worktreeOf(cwd)])
   const project = projectFolder({ cwd, worktree: tree ?? undefined })
   // Taken after the wait, so a setting changed meanwhile counts.
   const state = parseState(appState())
@@ -67,6 +71,14 @@ async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cw
   const conversation = bot && state.sessions.find((s) => s.id === bot.homeSessionId)
   const sendToBot = bot ? botSendPermission(state, session, conversation ?? { vendor: bot.vendor, launch: bot.launch, title: bot.name }, bot, ended, { caller, bot: botDefault }) : undefined
   return { session, ended, sendToBot, defaults: unattendedDefaults(state.settings, vendor, project), agentDefaults: { caller, started }, allowSkipping: allowsSkippingPermissions(state.settings) }
+}
+
+/** The account of a task a session makes: as of a session it starts, its own for the same agent, else the one last chosen in the project. */
+function accountFor(sessionId: string, vendor: VendorId, folder: string): VendorAccount | undefined {
+  const state = parseState(appState())
+  const by = state?.sessions.find((s) => s.id === sessionId)
+  if (!state || !by || !isHere(folder) || !hasAccounts(vendor)) return undefined
+  return by.vendor === vendor ? by.account : (projectAccount(state, vendor, folder) ?? undefined)
 }
 
 /** Tasks that wait for a pull request at one time: each is read every couple of minutes while it waits. */
@@ -83,7 +95,7 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   const found = findScheduledTask(tasks, request.task)
   if ('error' in found) return { ok: false, message: found.error }
   if (request.action === 'edit') return change(sessionId, found, request, ended, folder, prompt)
-  const caller = await callerFor(sessionId, ended, found.vendor, found.cwd, found.botId)
+  const caller = await callerFor(sessionId, ended, found.vendor, found.cwd, found.botId, found.account?.folder)
   if (!caller) return GONE
   // As it is now: removed or changed while the settings were read.
   const task = scheduledTasks().tasks.find((t) => t.id === found.id)
@@ -91,15 +103,15 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   const refusal = request.action === 'pause' || request.action === 'remove' ? scheduleStopRefusal(caller, task, request.action) : scheduleStartRefusal(caller, task, request.action === 'resume')
   if (refusal) return { ok: false, message: refusal }
   if (request.action === 'remove') {
-    removeScheduledTask(task.id)
+    if (!removeScheduledTask(task.id)) return { ok: false, message: 'oyakata: the task could not be removed' }
     return { ok: true, message: `Removed the scheduled task "${task.name}"` }
   }
   if (request.action === 'pause') {
-    saveScheduledTask({ ...task, enabled: false })
+    if (!saveScheduledTask({ ...task, enabled: false })) return { ok: false, message: 'oyakata: the task could not be paused' }
     return { ok: true, message: `Paused "${task.name}"` }
   }
   if (request.action === 'resume') {
-    saveScheduledTask({ ...task, enabled: true })
+    if (!saveScheduledTask({ ...task, enabled: true })) return { ok: false, message: 'oyakata: the task could not be resumed' }
     return { ok: true, message: `Resumed "${task.name}"` }
   }
   const limit = counted(sessionId)
@@ -118,20 +130,21 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
  * A task runs later with nobody there, so a wrong name is said now. While the CLI's own list is still
  * being read, a model only it knows would be refused, so it is asked again, a few times.
  */
-async function launchRefusal(request: { agent: VendorId; model?: string; effort?: string }, folder: string, defaults: ScheduleCaller['defaults']): Promise<string | null> {
+async function launchRefusal(request: { agent: VendorId; model?: string; effort?: string }, folder: string, defaults: ScheduleCaller['defaults'], account?: string): Promise<string | null> {
   if (request.model === undefined && request.effort === undefined) return null
   const command = vendorCommand(savedSettings(), request.agent)
-  let list = await checkAgent(request.agent, command, false, folder)
+  let list = await checkAgent(request.agent, command, false, folder, false, account)
   for (let round = 0; list.renewing && round < 5; round++) {
     await new Promise((resolve) => setTimeout(resolve, 1000))
-    list = await checkAgent(request.agent, command, false, folder)
+    list = await checkAgent(request.agent, command, false, folder, false, account)
   }
   const options = sessionNewLaunch({ agent: request.agent, model: request.model, effort: request.effort }, defaults, list)
   return 'error' in options ? options.error : null
 }
 
 async function add(sessionId: string, request: ScheduleAddRequest, ended: boolean, folder: string, prompt: string): Promise<CliReply> {
-  const caller = await callerFor(sessionId, ended, request.agent, folder)
+  const account = accountFor(sessionId, request.agent, folder)
+  const caller = await callerFor(sessionId, ended, request.agent, folder, undefined, account?.folder)
   if (!caller) return GONE
   if (scheduledTasks().tasks.some((t) => t.name.toLowerCase() === request.name.toLowerCase())) {
     return { ok: false, message: `oyakata: a scheduled task is named "${request.name}" already; remove it first or pick another name` }
@@ -141,7 +154,7 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
   // Nobody is asked here: the person trusts the folder first.
   const asks = await taskAsksAbout({ vendor: request.agent, precheck: request.precheck, schedule: request.schedule, pullRequest: request.pullRequest, cwd: folder })
   if (asks) return { ok: false, message: `oyakata: ${asks} is not trusted yet, so a task with a check is not added there. Ask the person to start a chat in it and trust it first.` }
-  const wrong = await launchRefusal(request, folder, caller.defaults)
+  const wrong = await launchRefusal(request, folder, caller.defaults, account?.folder)
   if (wrong) return { ok: false, message: wrong }
   const limit = counted(sessionId)
   if (limit) return { ok: false, message: limit }
@@ -162,6 +175,7 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
     prompt,
     // The mode is always kept, so a later change of the app's default does not loosen the task.
     launch: { model: request.model, effort: request.effort, permission: permission.permission },
+    account,
     precheck: request.precheck,
     pullRequest: request.pullRequest,
     createdAt: Date.now(),
@@ -170,11 +184,11 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
   if (request.pullRequest && waitsFor) {
     const added = pullRequestWatches()?.add({ root: waitsFor.root, number: request.pullRequest.number, by: taskWatcher(task.id), signals: request.pullRequest.signals, forMs: WATCH_LONGEST_MS, baseline: waitsFor.baseline })
     if (!added?.ok) {
-      removeScheduledTask(task.id)
+      if (!removeScheduledTask(task.id)) return { ok: false, message: `oyakata: the watch failed and the task "${task.name}" (${task.id}) could not be removed` }
       return { ok: false, message: `oyakata: ${added ? added.error : 'the app is still loading'}` }
     }
   }
-  return { ok: true, message: `Added the scheduled task "${task.name}" (${task.id})${permission.note ? `, ${permission.note}` : ''}` }
+  return { ok: true, message: `Added the scheduled task "${task.name}" (${task.id})${account ? `, account ${account.name}` : ''}${permission.note ? `, ${permission.note}` : ''}` }
 }
 
 /**
@@ -185,7 +199,8 @@ async function change(sessionId: string, task: ScheduledTask, request: ScheduleE
   const as = JSON.stringify(task)
   const next = editedTask(task, request, folder, prompt)
   if ('error' in next) return { ok: false, message: next.error }
-  const [before, caller] = await Promise.all([callerFor(sessionId, ended, task.vendor, task.cwd, task.botId), callerFor(sessionId, ended, next.vendor, next.cwd, next.botId)])
+  if (next.vendor !== task.vendor) next.account = accountFor(sessionId, next.vendor, next.cwd)
+  const [before, caller] = await Promise.all([callerFor(sessionId, ended, task.vendor, task.cwd, task.botId, task.account?.folder), callerFor(sessionId, ended, next.vendor, next.cwd, next.botId, next.account?.folder)])
   if (!before || !caller) return GONE
   const refusal = scheduleStopRefusal(before, task, 'change')
   if (refusal) return { ok: false, message: refusal }
@@ -203,7 +218,7 @@ async function change(sessionId: string, task: ScheduledTask, request: ScheduleE
   const asks = await taskAsksAbout(next)
   if (asks) return { ok: false, message: `oyakata: ${asks} is not trusted yet, so a task with a check is not set to run there. Ask the person to start a chat in it and trust it first.` }
   if (request.model !== undefined || request.effort !== undefined) {
-    const wrong = await launchRefusal({ agent: next.vendor, model: next.launch?.model, effort: next.launch?.effort }, next.cwd, caller.defaults)
+    const wrong = await launchRefusal({ agent: next.vendor, model: next.launch?.model, effort: next.launch?.effort }, next.cwd, caller.defaults, next.account?.folder)
     if (wrong) return { ok: false, message: wrong }
   }
   let waitsFor: { root: string; baseline: PullRequestSnapshot } | undefined
@@ -227,7 +242,7 @@ async function change(sessionId: string, task: ScheduledTask, request: ScheduleE
     const added = pullRequestWatches()?.add({ root: waitsFor.root, number: request.pullRequest.number, by: taskWatcher(task.id), signals: request.pullRequest.signals, forMs: WATCH_LONGEST_MS, baseline: waitsFor.baseline })
     if (!added?.ok) {
       const { pullRequest: _none, ...without } = saved
-      saveScheduledTask(without, true)
+      if (!saveScheduledTask(without, true)) return { ok: false, message: `oyakata: the watch failed and the pull request setting could not be cleared from "${saved.name}"` }
       return { ok: false, message: `oyakata: "${saved.name}" was changed, but does not wait for the pull request: ${added ? added.error : 'the app is still loading'}` }
     }
   }

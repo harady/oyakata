@@ -12,9 +12,11 @@ import { pathToFileURL } from 'node:url'
 import { shell, type IpcMain, type WebContents } from 'electron'
 import { copyName, insidePath, isNetworkPath, isPdfFile, isProtectedFile, readConflicts, runsWhenOpened, type CopiedIn, type SavedFile } from '@oyakata/core'
 import { fileBlame } from './blame'
+import { findSymbol, stopFindSymbol } from './codeNavigation'
 import { clashIn } from './conflictMarks'
 import { farChanged, farCreate, farDelete, farDocumentImage, farEntries, farImageFile, farReached, farRename, farSave, farSearch, farStatus, farText, isFar, showsFar, unwatchFar, watchFar } from './farFiles'
 import { onFarFolderChanged, onLookAgainFar, setFarWatched } from './farFolder'
+import { registerDragOut } from './dragOut'
 import { asSessionNames, changeDiff, folderOk, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { pastedImageExtension } from './attachments'
 import { onItsDrive, realInside } from './drivePath'
@@ -335,6 +337,7 @@ export async function copyIntoFolder(folder: unknown, sub: unknown, sources: unk
 }
 
 export function registerFileIpc(ipcMain: IpcMain): void {
+  registerDragOut(ipcMain)
   onFarFolderChanged(farChanged)
   onLookAgainFar((machine) => void farReached(machine))
   setFarWatched(showsFar)
@@ -355,6 +358,9 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   ipcMain.handle('files:trash-entry', (_e, folder, path) => trashFolderEntry(folder, path))
   ipcMain.handle('files:delete-far-entry', (_e, folder, path) => farDelete(folder, path))
   ipcMain.handle('files:find-text', (_e, folder, sub, query) => (isFar(folder) ? farSearch(folder, sub, query) : searchFolderText(folder, sub, query)))
+  // On another machine: not yet.
+  ipcMain.handle('files:find-symbol', (e, path, word, kind, id) => (isFar(path) ? null : findSymbol(path, word, kind, typeof id === 'number' ? `${e.sender.id}:${id}` : undefined)))
+  ipcMain.on('files:find-symbol-stop', (e, id) => { if (typeof id === 'number') stopFindSymbol(`${e.sender.id}:${id}`) })
   ipcMain.handle('files:write', (_e, path: unknown, text: unknown, expected: unknown, bom: unknown, anew: unknown) => (isFar(path) ? farSave(path, text, expected, bom, anew) : writeTextFile(path, text, expected, bom, anew)))
   ipcMain.handle('files:list', (_e, folder: unknown, sub: unknown) => (isFar(folder) ? farEntries(folder, sub) : folderEntries(folder, sub)))
   ipcMain.handle('files:status', (_e, folder: unknown) => (isFar(folder) ? farStatus(folder) : folderStatus(folder)))

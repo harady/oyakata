@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { addRuns, apartTryAfterMs, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, lastRunGivenToBot, nextDue, parseCron, parseSchedule, parseTask, pastCatchUp, runsUnseenCommand, SCHEDULED_RUNS_KEPT, whyUnreachedLine, type ScheduledRun, type Schedule } from './scheduled.ts'
+import { addRuns, apartTryAfterMs, cleanCatchUpMinutes, lastLine, cleanPrecheck, decideDue, dueBetween, lastRunGivenToBot, nextDue, parseCron, parseSchedule, parseTask, pastCatchUp, runsUnseenCommand, SCHEDULED_RUNS_KEPT, whyUnreachedLine, type ScheduledRun, type Schedule } from './index.ts'
 import { toldPermission } from './settings.ts'
 
 // Local times, so the checks read the same in any time zone. 2026-12-07 is a Monday.
@@ -126,6 +126,14 @@ test('a task keeps its pull request trigger only when it is a number, with the s
   assert.deepEqual(parseTask({ ...base, pullRequest: { number: 9 } })?.pullRequest, { number: 9 })
   for (const bad of [{ number: 0 }, { number: 1.5 }, { number: '4' }, 'x', null]) assert.equal(parseTask({ ...base, pullRequest: bad })?.pullRequest, undefined)
   assert.equal(parseTask({ ...base, vendor: 'shell', pullRequest: { number: 9 } })?.pullRequest, undefined)
+})
+
+test('a task keeps the account its runs use, where there can be one', () => {
+  const second = { name: 'Second', folder: '/home/me/.claude-second' }
+  const base = { id: 't1', name: 'Fix', schedule: { kind: 'manual' }, vendor: 'claude', cwd: '/r', prompt: 'p', account: second }
+  assert.deepEqual(parseTask(base)?.account, second)
+  assert.equal('account' in parseTask({ ...base, account: undefined })!, false)
+  for (const other of [{ vendor: 'shell' }, { vendor: 'antigravity' }, { botId: 'b1' }, { cwd: 'wsl://Ubuntu/home/me/r' }, { chat: { sessionId: 's1' } }, { account: { name: 'Second', folder: 'not/full' } }]) assert.equal(parseTask({ ...base, ...other })?.account, undefined, JSON.stringify(other))
 })
 
 test('a task due every minute, back after more than a week, still runs for the latest minute', () => {

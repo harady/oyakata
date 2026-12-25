@@ -1,10 +1,10 @@
 // What the phone's page is given and may ask for, put together from the app's parts, and its start.
 
 import { app, powerMonitor } from 'electron'
-import { mobilePort, PHONE_ACT_MS, ptys, send, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
+import { mobilePort, PHONE_ACT_MS, ptys, send, sendStatePatch, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { agentsFound, canHandOffNow, handOffOffers, handOffTargets, hasLaunchOptions, mobileLimit, type HandOffOffer, parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
+import { applyStatePatch, diffState, savedState, agentsFound, canHandOffNow, handOffOffers, handOffTargets, hasLaunchOptions, mobileLimit, type HandOffOffer, parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, mobileItemsEnded, itemOffered, isScratchFolder, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartAccount, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
 import type { TailscaleState } from '../shared/api'
 import { actInWindow, ANSWER_START_MS, phoneAct, startScheduledRun } from './pageActs'
 import { readOlderChat, readToolDetail, unwatchChat, watchChat } from './chatWatch'
@@ -18,6 +18,7 @@ import { agentEndedHere } from './sessionRuntime'
 import { notifyItemAsk, sendPhoneLine, setUnread, turnEndedAt } from './attention'
 import { shownLines } from './terminalRead'
 import { allItems, answerKeptItem, itemAnswerSent, itemAnswerStarting, seeKeptItem } from './items'
+import { itemActFromPhone, itemsMergedNow, ownerGone } from './ipc/itemsIpc'
 import { listBots } from './bots'
 import { agentInstalled } from './agentPresence'
 import { farSessionFolder, type FarStop } from './farSessionFolder'
@@ -34,13 +35,16 @@ import { makePhonePull, phoneCanMakePull, phoneNewPull, phonePullWords } from '.
 import { phonePush, phonePushArrived, pushFromPhone } from './phonePush'
 import { phoneCommit } from './phoneCommit'
 import { phonePull, phonePullAct, phoneReview } from './phonePull'
+import { tiedPullRequests } from './pullRequests'
 import { changesElsewhere, fileElsewhere, folderElsewhere, isElsewhere } from './phoneElsewhere'
+import { phoneHistory, phonePastDetails, phoneResume } from './phoneHistory'
 import { phoneFile, phoneFolder } from './phoneFiles'
 import { writeFoundTerminal, type RecentOutput } from './sessionHost'
 import { chatsShownChanged, phoneChats } from './viewers'
-import { appState, savedSettings, sessionById } from './appState'
+import { appState, keepState, savedSettings, sessionById } from './appState'
 import { lastAnswer } from './sessionRead'
-import { discoveredCommands, folderFiles } from './composerSources'
+import { discoveredCommands } from './composerSources'
+import { folderFiles } from './folderSearch'
 import { acpCommands } from './acpSessions'
 import { streamCommands, streamStillAsks } from './claudeStreamSessions'
 
@@ -93,16 +97,17 @@ function markGitFolders(folders: { path: string; git?: true }[]): void {
 }
 
 /** What a phone may choose for a new session, read as the computer's own New session page reads it, with what applies when nothing is chosen. */
-async function phoneStartOptions(asked: string, folder: string): Promise<MobileStartOptions | null> {
+async function phoneStartOptions(asked: string, folder: string, accountAsked?: string): Promise<MobileStartOptions | null> {
   const state = parseState(appState())
   const vendor = asked as VendorId
   const cwd = state ? mobileStartFolder(state, { vendor, folder, prompt: '' }) : null
-  if (!state || !cwd) return null
+  const account = state && mobileStartAccount(state, vendor, accountAsked)
+  if (!state || !cwd || account === null) return null
   const { settings } = state
   if (!isHere(cwd)) return mobileStartOptionsElsewhere(settings, vendor, toldPermission(vendor, launchToStart(settings, vendor, unattendedDefaults(settings, vendor, cwd), await defaultPermission(vendor, cwd))))
   const [agent, own, worktree, branches] = await Promise.all([
-    checkAgent(vendor, vendorCommand(settings, vendor), false, cwd),
-    defaultPermission(vendor, cwd),
+    checkAgent(vendor, vendorCommand(settings, vendor), false, cwd, false, account?.folder),
+    defaultPermission(vendor, cwd, account?.folder),
     worktreeOf(cwd),
     startingPoints(cwd, (root) => repositoryPreference(settings, root, process.platform)?.base),
   ])
@@ -182,8 +187,19 @@ function phoneSnapshot(): MobileSnapshot {
   }
   const asks = mobileItemAsks(allItems(), (id) => state.sessions.find((s) => s.id === id)?.title)
   const { done, rest } = mobileItemsDone(allItems())
-  return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}), ...(done.length ? { done } : {}), ...(rest.length ? { doneRest: rest } : {}) }
+  // The folder of the session last linked to it, as the New session page is opened with, when a phone may start in it.
+  const ofBots = new Set(listBots().flatMap((b) => [b.homeSessionId, b.workSessionId]))
+  const offered = new Set([...shown.start.folders, ...(shown.start.elsewhere ?? [])].map((f) => f.path))
+  const ended = mobileItemsEnded(allItems(), (item) => ownerGone(item.n), (item) => {
+    const last = item.links.sessions.flatMap((id) => state.sessions.find((s) => s.id === id) ?? []).filter((s) => s.cwd && !isScratchFolder(s.cwd) && !ofBots.has(s.id)).at(-1)
+    return last && [last.worktree?.root, last.cwd].find((f): f is string => !!f && offered.has(f))
+  })
+  const merged = itemsMergedNow()
+  return { ...shown, computer: { name: computerName(), version: app.getVersion() }, ...(asks.length ? { asks } : {}), ...(done.length ? { done } : {}), ...(rest.length ? { doneRest: rest } : {}), ...(ended.length ? { ended } : {}), ...(merged.length ? { merged } : {}) }
 }
+
+/** The items a session a phone asked for is being started from: asked for twice, only the first is. */
+const startingItems = new Set<number>()
 
 /** The items' questions, and the items done for the person, the phones were told of, so each new one is told once (see mobilePushItem). */
 const pushedAsks = new Set<string>()
@@ -221,6 +237,16 @@ export function noteItemsToldBefore(): void {
 function pushedFrom(sessionId: string): string | undefined {
   const session = sessionById(sessionId)
   return session && !session.archived && !session.draft && !isElsewhere(session) ? session.cwd : undefined
+}
+
+/** Changes the state as it is now, and tells the windows. */
+function changeState(change: (state: AppState) => AppState): void {
+  const raw = appState()
+  const state = parseState(raw, { drafts: true })
+  const patch = state && diffState(savedState(state), savedState(change(state)))
+  if (!patch) return
+  keepState(applyStatePatch(raw, patch))
+  sendStatePatch(patch)
 }
 
 /** Starts the phone's page, and the way in through a relay, where they are on. */
@@ -266,6 +292,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       asksPerson: (sessionId) => statuses.get(sessionId)?.status === 'needs-approval' || waitingForTrust.has(sessionId),
       itemSeen: (n, at) => seeKeptItem(n, at),
       itemDone: (n, at) => mobileItemDone(allItems(), n, at),
+      itemAct: itemActFromPhone,
       markRead: (sessionId, since) => {
         if (!phoneMayMarkRead(phoneSnapshot().sessions, sessionId, since)) return false
         setUnread(sessionId, false)
@@ -291,10 +318,35 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         // Only a mode the phone was offered, looked at again now: the settings may have forbidden it since.
         const permission = start.launch?.permission
         if (permission && !phonePermissions(state?.settings, start.vendor).some((p) => p.id === permission)) return { ok: false, error: 'That permission mode is not available.' }
+        const account = state && mobileStartAccount(state, start.vendor, start.account)
+        if (account === null) return { ok: false, error: 'That account is not available any more. Choose another. Nothing was started.' }
         // The phone was removed while its folder there was got ready: nothing is started (and it is told nothing).
         if (!stillPaired()) return { ok: false, error: 'This phone is not paired any more.' }
-        return startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.launch ? { launch: start.launch } : {}), ...(start.worktree ? { worktree: true } : {}), ...(start.from ? { worktreeFrom: start.from } : {}) }, replacedSeen)
+        const { item } = start
+        const run = () => startScheduledRun({ id: PHONE_START_TASK_ID, name: '', enabled: true, schedule: { kind: 'manual' }, vendor: start.vendor, cwd, prompt: start.prompt, createdAt: Date.now(), ...(start.launch ? { launch: start.launch } : {}), ...(account ? { account } : {}), ...(start.worktree ? { worktree: true } : {}), ...(start.from ? { worktreeFrom: start.from } : {}) }, { item, replacedSeen })
+        if (item === undefined) return run()
+        // Answered on the computer or another phone since the page was opened: nothing starts a second time.
+        const offered = itemOffered(allItems(), item)
+        if (!offered || offered.full || startingItems.has(item)) return { ok: false, error: 'This item was started or left for later meanwhile. Nothing was started.' }
+        startingItems.add(item)
+        return run().finally(() => startingItems.delete(item))
       },
+      history: (asked) => phoneHistory(asked, () => parseState(appState())),
+      pastDetails: async (vendor, id) => {
+        const state = parseState(appState())
+        return state && phonePastDetails(state, vendor, id)
+      },
+      resumePast: (vendor, id, stillPaired) => phoneResume(vendor, id, {
+        state: () => parseState(appState()),
+        listed: (sessionId) => phoneSnapshot().sessions.some((s) => s.id === sessionId),
+        there: async (state, cwd, agent) => {
+          const found = await farSessionFolder(cwd, agent, state, askedOfMachine)
+          if (!('error' in found)) return null
+          return found.why === 'trust' ? 'Its folder on {machine} is not trusted yet. Resume this conversation on your computer first.' : STOPPED_THERE[found.why === 'unknown' ? 'connect' : found.why]
+        },
+        change: changeState,
+        stillPaired,
+      }),
       pendingApprovals: () => pendingApprovals(),
       lastAnswer: async (sessionId) => {
         const session = sessionById(sessionId)
@@ -325,10 +377,10 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         }
         return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
       },
-      changes: (sessionId, file, phone) => {
+      changes: (sessionId, file, phone, anew) => {
         const session = sessionById(sessionId)
         if (isElsewhere(session)) return changesElsewhere(() => sessionById(sessionId), phone, file)
-        return phoneChanges(session?.cwd, file, session?.worktree, (branch) => phoneCanMakePull(session?.cwd, session?.worktree, branch))
+        return phoneChanges(session?.cwd, file, session?.worktree, (branch) => phoneCanMakePull(session?.cwd, session?.worktree, branch), anew ? tiedPullRequests(parseState(appState())?.sessions ?? []) : undefined)
       },
       prActivity: (sessionId) => {
         const session = sessionById(sessionId)
@@ -376,14 +428,13 @@ export function startPhone({ phoneTerminal, recentOutput }: {
         if (!kept.ok) return kept
         const status = statuses.get(kept.sessionId)?.status ?? 'not-started'
         const there = !!sessionById(kept.sessionId)
-        // Not running, it is started, and the answer sent once its agent is ready: what is told (here
-        // and in the item's log) is whether it went then, not that it was taken to send.
+        // Not running, it is started, and the answer sent once its agent is ready; running, its chat
+        // may still be opening its conversation. What is told (here and in the item's log) is whether
+        // it went then, not that it was taken to send.
         const starts = there && (status === 'not-started' || status === 'exited')
         if (starts) itemAnswerStarting(n)
-        const act = { kind: 'message' as const, text: kept.message }
-        const sent = there && (starts
-          ? (await actInWindow(kept.sessionId, { ...act, start: true, untilSent: true }, ANSWER_START_MS).catch(() => false)) === true
-          : await phoneAct(kept.sessionId, act).catch(() => false))
+        const act = { kind: 'message' as const, text: kept.message, ...(starts ? { start: true as const } : {}), untilSent: true as const }
+        const sent = there && (await actInWindow(kept.sessionId, act, ANSWER_START_MS).catch(() => false)) === true
         itemAnswerSent(n, sent)
         return { ok: true, sent }
       },

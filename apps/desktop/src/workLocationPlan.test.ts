@@ -2,15 +2,16 @@
 
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
+import { createInitialState, otherProjectFolders, setRepositoryPreference } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { workLocationPlan } = await import('./main/worktrees.ts')
+const { openedByLink, toWhereOpened, workLocationPlan } = await import('./main/worktrees.ts')
 
 const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-move-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -74,4 +75,25 @@ test('no move to where it is, to a file or to a folder that is not there', async
   assert.equal(await workLocationPlan(app, app), null)
   assert.equal(await workLocationPlan(app, join(app, 'part', 'file.txt')), null)
   assert.equal(await workLocationPlan(app, join(base, 'gone')), null)
+})
+
+test('a project opened through a link is found again in a worktree there already, and back where it was opened', async () => {
+  const link = join(base, 'link')
+  symlinkSync(app, link, 'junction')
+  const opened = join(link, 'part')
+  const { settings } = setRepositoryPreference(createInitialState(), opened, { folders: [plain] }, process.platform)
+  const there = await workLocationPlan(opened, appTree)
+  assert.deepEqual([there?.blocked, there?.root, there?.to.cwd], [null, app, join(appTree, 'part')])
+  assert.deepEqual(await toWhereOpened({ cwd: opened }, there!), there)
+  const openedAt = openedByLink({ cwd: opened }, app)
+  const moved = { cwd: there!.to.cwd, worktree: { root: app, path: appTree, branch: 'feature', existing: true as const, openedAt } }
+  assert.deepEqual(otherProjectFolders(settings, moved), [plain])
+  const back = await workLocationPlan(moved.cwd, app)
+  assert.equal(back?.to.cwd, join(app, 'part'))
+  assert.equal((await toWhereOpened(moved, back!)).to.cwd, opened)
+  // The link gone, or leading elsewhere: the folder itself.
+  assert.equal((await toWhereOpened({ ...moved, worktree: { ...moved.worktree, openedAt: join(base, 'gone', 'part') } }, back!)).to.cwd, join(app, 'part'))
+  assert.equal((await toWhereOpened({ ...moved, worktree: { ...moved.worktree, openedAt: link } }, back!)).to.cwd, join(app, 'part'))
+  // Opened as it is: nothing to keep.
+  assert.equal(openedByLink({ cwd: join(app, 'part') }, app), undefined)
 })

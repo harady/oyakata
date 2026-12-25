@@ -3,165 +3,22 @@
 // failing ones. Asking only puts the message in the session's box: the person reads it and sends it.
 
 import { useEffect, useId, useRef, useState } from 'react'
-import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestActivityRow, type PullRequestCheck } from '@oyakata/core'
-import { GITHUB_REACTIONS, type PullRequestReviewComment } from '../../shared/api'
-import { dateLocale, t } from './i18n'
+import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestCheck } from '@oyakata/core'
+import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
+import { canLeaveEdit, type EditState } from './pullRequestDescription'
+import { PullRequestConversation } from './pullRequestConversation'
 import { PullRequestCommits, PullRequestFiles, useParts } from './pullRequestParts'
 import { ReviewForm, useReviewDraft } from './pullRequestReview'
-import { reviewStateText } from './reviewState'
 
 const STATE_LABEL: Record<CheckState, string> = { pass: 'Passed', fail: 'Failed', pending: 'Running', skipped: 'Skipped', cancelled: 'Cancelled' }
 const STATE_ICON: Record<CheckState, string> = { pass: '✓', fail: '✕', pending: '●', skipped: '–', cancelled: '✕' }
-
-function ActivityRows(props: { title: string; empty: string; rows: readonly PullRequestActivityRow[] }) {
-  return <section className="pr-activity-section" aria-label={props.title}>
-    <h2>{props.title}</h2>
-    {props.rows.length === 0 ? <p className="hint">{props.empty}</p> : <ul>
-      {props.rows.map((row, i) => <li key={i}>
-        <header><b>{row.author || t('Unknown author')}</b>
-          {reviewStateText(row.state) && <span>{reviewStateText(row.state)}</span>}
-          {row.at && <time dateTime={row.at}>{new Date(row.at).toLocaleString(dateLocale())}</time>}
-        </header>
-        {row.body && <p>{row.body}</p>}
-      </li>)}
-    </ul>}
-  </section>
-}
-
-function InlineReviewComments({ root, number, url }: { root: string; number: number; url: string }) {
-  const [load, setLoad] = useState(0)
-  const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.listPullRequestReviewComments>>>()
-  const [action, setAction] = useState<{ comment: PullRequestReviewComment; kind: 'reply' | 'reaction'; above: number }>()
-  const [actor, setActor] = useState<Awaited<ReturnType<typeof window.oyakata.pullRequestReviewActor>>>()
-  const [body, setBody] = useState('')
-  const [reaction, setReaction] = useState<ReviewCommentReaction>('+1')
-  const [sending, setSending] = useState(false)
-  const [error, setError] = useState('')
-  const [posted, setPosted] = useState('')
-  useEffect(() => {
-    if (!load) return
-    let live = true
-    void window.oyakata.listPullRequestReviewComments(root, number).then(
-      (result) => { if (live) setResult(result) },
-      () => { if (live) setResult({ ok: false, error: 'The GitHub request failed.' }) },
-    )
-    return () => { live = false }
-  }, [load, root, number])
-  useEffect(() => {
-    if (!action) return
-    let live = true
-    void window.oyakata.pullRequestReviewActor(root, number).then(
-      (result) => { if (live) setActor(result) },
-      () => { if (live) setActor({ ok: false, error: 'The GitHub request failed.' }) },
-    )
-    return () => { live = false }
-  }, [action, root, number])
-  const start = (comment: PullRequestReviewComment, kind: 'reply' | 'reaction') => {
-    setActor(undefined)
-    setBody('')
-    setReaction('+1')
-    setError('')
-    setPosted('')
-    setAction({ comment, kind, above: result?.ok ? Math.max(0, ...result.comments.map((c) => c.id)) : 0 })
-  }
-  const send = async () => {
-    if (!action || !actor?.ok || sending) return
-    setSending(true)
-    setError('')
-    const target = { url, login: actor.login, id: action.comment.id }
-    try {
-      const result = await window.oyakata.writePullRequestReviewComment(root, number, action.kind === 'reply'
-        ? { ...target, kind: 'reply', body, above: action.above }
-        : { ...target, kind: 'reaction', reaction })
-      if (!result.ok) {
-        setError(result.error)
-      } else {
-        setPosted(action.kind === 'reply' ? 'Reply sent.' : 'Reaction added.')
-        setAction(undefined)
-        setLoad((count) => count + 1)
-      }
-    } catch {
-      setError('The GitHub request failed.')
-    } finally {
-      setSending(false)
-    }
-  }
-  return <section className="pr-activity-section" aria-label={t('Inline review comments')}>
-    <h2>{t('Inline review comments')}</h2>
-    {!load ? <button type="button" className="mini" onClick={() => setLoad(1)}>{t('Load inline review comments')}</button>
-      : !result ? <p className="hint" role="status">{t('Loading…')}</p>
-      : !result.ok ? <div>
-        <p className="hint" role="status">{t(result.error)}</p>
-        <button type="button" className="mini" onClick={() => { setResult(undefined); setLoad((count) => count + 1) }}>{t('Try again')}</button>
-      </div>
-      : result.comments.length === 0 ? <p className="hint">{t('No inline review comments yet.')}</p> : <ul>
-        {result.comments.map((comment) => <li key={comment.id}>
-          <header><b>{comment.author || t('Unknown author')}</b>
-            <span className="review-comment-path">{comment.path}{comment.line ? ':' + comment.line : ''}</span>
-            {comment.replyTo !== undefined && <span>{t('Thread reply')}</span>}
-            {comment.reactions > 0 && <span>{t('{n} reactions', { n: comment.reactions })}</span>}
-          </header>
-          <p>{comment.body}</p>
-          <div className="review-comment-actions">
-            {comment.replyTo === undefined && <button type="button" className="mini" disabled={sending}
-              onClick={() => start(comment, 'reply')}>{t('Reply…')}</button>}
-            <button type="button" className="mini" disabled={sending}
-              onClick={() => start(comment, 'reaction')}>{t('Add reaction…')}</button>
-          </div>
-          {action?.comment.id === comment.id && <div className="review-comment-form">
-            <p role="status">{actor?.ok ? t('This will be posted to GitHub as @{login} using gh.', { login: actor.login })
-              : t(actor?.error ?? 'Reading the GitHub account…')}</p>
-            {action.kind === 'reply' ? <textarea aria-label={t('Reply')} rows={3}
-              maxLength={8000} value={body} disabled={sending} onChange={(event) => setBody(event.currentTarget.value)} />
-              : <select aria-label={t('Reaction')} value={reaction} disabled={sending}
-                onChange={(event) => setReaction(event.currentTarget.value as ReviewCommentReaction)}>
-                {GITHUB_REACTIONS.map((name) => <option key={name} value={name}>{t(REACTION_LABEL[name])}</option>)}
-              </select>}
-            {error && <p role="alert">{t(error)}</p>}
-            <div className="review-comment-actions">
-              <button type="button" className="primary" disabled={!actor?.ok || sending || (action.kind === 'reply' && !body.trim())}
-                onClick={() => void send()}>{t(action.kind === 'reply' ? 'Send reply' : 'Add reaction')}</button>
-              <button type="button" className="mini" disabled={sending} onClick={() => setAction(undefined)}>{t('Cancel')}</button>
-            </div>
-          </div>}
-        </li>)}
-      </ul>}
-    {posted && <p role="status">{t(posted)}</p>}
-  </section>
-}
-
-type ReviewCommentReaction = typeof GITHUB_REACTIONS[number]
-const REACTION_LABEL: Record<ReviewCommentReaction, string> = {
-  '+1': '👍 Thumbs up', '-1': '👎 Thumbs down', laugh: '😄 Laugh', confused: '😕 Confused',
-  heart: '❤️ Heart', hooray: '🎉 Hooray', rocket: '🚀 Rocket', eyes: '👀 Eyes',
-}
 
 type PullRequestTab = 'conversation' | 'commits' | 'checks' | 'files'
 const PULL_REQUEST_TABS: readonly { id: PullRequestTab; label: string }[] = [
   { id: 'conversation', label: 'Conversation' }, { id: 'commits', label: 'Commits' },
   { id: 'checks', label: 'Checks' }, { id: 'files', label: 'Files changed' },
 ]
-
-/** The reviews and comments of a pull request, and its comments on lines: its Conversation tab. */
-function PullRequestConversation({ root, pr }: { root: string; pr: PullRequest }) {
-  const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.pullRequestActivity>>>()
-  useEffect(() => {
-    let live = true
-    void window.oyakata.pullRequestActivity(root, pr.number).then(
-      (result) => { if (live) setResult(result) },
-      () => { if (live) setResult({ ok: false, error: 'The GitHub request failed.' }) },
-    )
-    return () => { live = false }
-  }, [root, pr.number])
-  return <>
-    {result?.ok ? <>
-      <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
-      <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
-    </> : <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>}
-    <InlineReviewComments key={pr.url} root={root} number={pr.number} url={pr.url} />
-  </>
-}
 
 /** A pull request's checks, read when its tab is first shown. */
 function PullRequestChecks({ root, pr }: { root: string; pr: PullRequest }) {
@@ -193,6 +50,8 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   const title = useId()
   const closeButton = useRef<HTMLButtonElement>(null)
   const [tab, setTab] = useState<PullRequestTab>('conversation')
+  const [headline, setHeadline] = useState(pr.title)
+  const [edit, setEdit] = useState<EditState>('reading')
   const [shown, setShown] = useState<ReadonlySet<PullRequestTab>>(() => new Set(['conversation']))
   const tabs = useRef<(HTMLButtonElement | null)[]>([])
   const canReview = pr.state === 'open' || pr.state === 'draft'
@@ -217,6 +76,7 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     setTab('conversation')
   }, [sentReviews])
   const close = () => {
+    if (!canLeaveEdit(edit)) return
     dialog.current?.close()
     onClose()
   }
@@ -233,15 +93,15 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
   >
     <header className="modal-head">
       <h1 id={title}>{t('Pull request #{number}', { number: pr.number })}</h1>
-      {canReview && <button type="button" className="mini" aria-expanded={reviewing} onClick={() => setReviewing((on) => !on)}>
+      {canReview && <button type="button" className="mini" disabled={edit !== 'reading'} aria-expanded={reviewing} onClick={() => setReviewing((on) => !on)}>
         {comments ? t('Write a review ({n})', { n: comments }) : t('Write a review')}
       </button>}
       <button type="button" className="mini" onClick={() => window.open(pr.url)}>{t('Open on GitHub')}</button>
       <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
     </header>
-    {pr.title && <p className="pr-view-title">{pr.title}</p>}
+    {headline && <p className="pr-view-title">{headline}</p>}
     {sentReviews > 0 && !reviewing && <p className="pr-review-sent" role="status">{t('Review sent.')}</p>}
-    {canReview && reviewing && <ReviewForm root={root} pr={pr} draft={draft} files={files} onClose={() => setReviewing(false)}
+    {canReview && reviewing && edit === 'reading' && <ReviewForm root={root} pr={pr} draft={draft} files={files} onClose={() => setReviewing(false)}
       onReadAgain={() => { setFilesRound((n) => n + 1); choose('files') }} />}
     <div className="pr-view-tabs" role="tablist" aria-label={t('Pull request #{number}', { number: pr.number })}
       onKeyDown={(event) => {
@@ -258,7 +118,8 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
     </div>
     {PULL_REQUEST_TABS.filter((x) => shown.has(x.id)).map((x) => <div key={x.id} role="tabpanel" id={`${title}-${x.id}-panel`}
       aria-labelledby={`${title}-${x.id}`} className="pr-view-panel" hidden={tab !== x.id}>
-      {x.id === 'conversation' ? <PullRequestConversation key={sentReviews} root={root} pr={pr} />
+      {x.id === 'conversation' ? <PullRequestConversation key={sentReviews} root={root} pr={pr}
+        onTitle={setHeadline} onState={setEdit} editing={edit !== 'reading'} />
         : x.id === 'checks' ? <PullRequestChecks root={root} pr={pr} />
         : x.id === 'commits' ? <PullRequestCommits root={root} pr={pr} />
         : <PullRequestFiles reply={files} pr={pr} notes={canReview ? draft.notesOn : undefined} />}

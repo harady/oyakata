@@ -19,6 +19,7 @@ import { userInfo } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { COMMAND, shownKeys } from './commandKey.mjs'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { checkFilesThere, downloadTo } from './farFiles.mjs'
 import { farMachine, LINK } from './farMachine.mjs'
@@ -188,6 +189,24 @@ try {
     const own = userInfo()
     check('it is the person’s own shell, with their home', await until(async () => (await text()).includes(`HOME=${own.homedir}=${own.shell}=END`), 30_000), (await text()).slice(-400))
     await shot('running')
+    // A file of that machine, named in its terminal, opens in the editor at its line.
+    await page.keyboard.type('seq 90 > lines.txt; echo "./lines.txt:40"')
+    await page.keyboard.press('Enter')
+    const named = page.locator('.pane .xterm-rows > div', { hasText: /^\.\/lines\.txt:40/ })
+    await named.waitFor({ timeout: 30_000 })
+    const box = await named.boundingBox()
+    await page.mouse.move(box.x + 20, box.y - 20)
+    await page.mouse.move(box.x + 20, box.y + box.height / 2, { steps: 5 })
+    await page.locator(`.pane .term-host[title="${shownKeys('Ctrl+click to open')}"]`).waitFor({ timeout: 15_000 }).catch(() => {})
+    await page.keyboard.down(COMMAND)
+    await page.mouse.click(box.x + 20, box.y + box.height / 2)
+    await page.keyboard.up(COMMAND)
+    const linesTab = page.locator('.pane .tab.file-tab', { hasText: 'lines.txt' })
+    const lineShown = page.locator('.pane .file-editor .active-line-number').first()
+    check('a file its terminal names opens in the editor at its line', await until(async () => (await linesTab.count()) === 1 && (await lineShown.textContent({ timeout: 500 }).catch(() => '')) === '40', 30_000), await linesTab.count())
+    if (await linesTab.count()) await linesTab.locator('.tab-x').click()
+    rmSync(join(there, 'work', 'my app', 'lines.txt'), { force: true })
+    await page.locator('.pane .xterm').first().click()
     await checkChangesThere(page, check, until, gitIn(join(there, 'work', 'my app')), { shot, pushes: true })
     // Its connection is cut, and none can be made for a while.
     const side = page.locator('.right-side')
@@ -223,9 +242,26 @@ try {
     console.log(`     it took ${Date.now() - began} ms`)
     await files.locator('[data-path="many"]').click()
 
+    // Go to Definition in a file there: not searched yet, and it says so (F12 is not the developer tools there either).
+    writeFileSync(join(work, 'far.ts'), 'export const x = thing()\n')
+    await until(() => files.locator('[data-path="far.ts"]').isVisible(), 30_000)
+    await files.locator('[data-path="far.ts"]').dblclick()
+    const editor = page.locator('.pane .file-editor')
+    await until(async () => /thing/.test(await editor.locator('.view-lines').innerText()), 30_000)
+    await editor.locator('.view-lines').click()
+    await page.keyboard.press('Control+Home')
+    for (let i = 0; i < 19; i++) await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('F12')
+    const note = editor.locator('.monaco-editor-overlaymessage')
+    check('F12 in a file there says it is not available there yet', await until(async () => /not available yet for files on another computer/.test(await note.innerText().catch(() => '')), 10_000), await note.innerText().catch(() => ''))
+    check('and does not open the developer tools', !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isDevToolsOpened())))
+    await page.keyboard.press('Escape')
+    // Its tab closed, for the one editor below.
+    await page.keyboard.press('Control+W')
+    await until(async () => (await page.locator('.pane .tab', { hasText: 'far.ts' }).count()) === 0)
+
     // The connection is cut with the files shown: they stay in view, and are followed again after it.
     await files.locator('[data-path="a.txt"]').dblclick()
-    const editor = page.locator('.pane .file-editor')
     await until(async () => /three/.test(await editor.locator('.view-lines').innerText()), 30_000)
     const apart = files.getByText(/^Not connected to dev-box\./)
     writeFileSync(join(root, 'down'), '')
