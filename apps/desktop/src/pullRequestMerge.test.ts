@@ -42,7 +42,7 @@ loadAsBuilt({
   './farFiles': 'export const isFar = () => false',
   './farRepositories': 'export const farRepositoryName = async () => null, repositoryToAgree = 0',
   './farWorktrees': 'export const farHeadOfOurs = 0, farRepositoryRoot = 0',
-  './worktrees': 'export const git = 0, repositoryRoot = 0, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
+  './worktrees': 'export const git = 0, skippedChanges = 0, repositoryRoot = 0, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
 })
 const { pullRequestsOf } = await import('./main/pullRequests.ts')
 const { autoMergePullRequest, mergePullRequest } = await import('./main/pullRequestMerge.ts')
