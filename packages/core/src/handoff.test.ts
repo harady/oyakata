@@ -120,6 +120,8 @@ test('a conversation handed on again keeps the words and work of each agent befo
   assert.match(lines(hand('Codex', [user(pasted!), said('Seen')]))!, /^User: \[image: \/app\/chat-images\/a1\.png\] Build it\n/)
   // An image that did not come with it is still said to be missing.
   assert.match(lines(hand('Codex', [user((second as { text: string }).text)]))!, /^User: \[1 image not passed on\] Build it/)
+  // Brackets of the person's own stay.
+  assert.match(lines(hand('Codex', [hand('Claude', [user('[] is what it returns')])]))!, /^User: \[\] is what it returns\n/)
   // What was left out before is counted with what is left out now.
   const long = [user('The task'), ...Array.from({ length: 300 }, (_, i) => said(`step ${i} ${'x'.repeat(80)}`))]
   const once = hand('Claude', long, '/c/1.jsonl', 6000)

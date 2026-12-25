@@ -135,7 +135,7 @@ const NO_MESSAGES = '(No messages were found.)'
 const LEFT_OUT = /^ {2}\(… (\d+) earlier lines? left out …\)$/
 const leftOut = (n: number): string => `  (… ${n} earlier line${n > 1 ? 's' : ''} left out …)`
 /** What pictureNote writes, at the start of a message. */
-const PICTURE_NOTE = /^User: \[(?:image ([\d, ]+) attached to this message)?(?:; )?(?:(\d+) (?:more )?images? not passed on)?\]/
+const PICTURE_NOTE = /^User: \[(?=image |\d)(?:image ([\d, ]+) attached to this message)?(?:; )?(?:(\d+) (?:more )?images? not passed on)?\]/
 const FILE_LINE = /^The (?:full conversation|conversation with (.+) before it) is in (.+) \(JSON Lines, read only\)/gm
 
 /** A message, an answer or a call of a conversation. */
