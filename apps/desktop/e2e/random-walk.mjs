@@ -94,7 +94,7 @@ const file = join(dir, id + '.jsonl')
 // A forced exit leaves this file behind. A new stand-in with the same process
 // number must replace its old owner's marker, even when the session changed.
 const alive = join(${JSON.stringify(pids)}, String(process.pid))
-if (process.env.OYAKATA_CLI_URL) writeFileSync(join(${JSON.stringify(userData)}, process.env.OYAKATA_SESSION_ID + '.address'), process.env.OYAKATA_CLI_URL)
+if (process.env.OYAKATA_CLI_URL) writeFileSync(join(${JSON.stringify(userData)}, process.env.OYAKATA_SESSION_ID + '.address'), process.env.OYAKATA_CLI_URL, { mode: 0o600 })
 // What started it, said where two run at once for one session.
 writeFileSync(alive, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now() }))
 process.on('exit', () => rmSync(alive, { force: true }))
@@ -424,6 +424,14 @@ async function walk({ steps: given, seed, until }) {
     const to = active[(step.at + 1) % active.length]
     const address = new URL(readFileSync(join(world.userData, from.id + '.address'), 'utf8'))
     if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1') throw Error('expected a local stand-in')
+    // A stand-in can outlive the listener it started with. Use the current port from
+    // this test's data directory before sending, so no request needs to be repeated.
+    const file = join(world.userData, 'cli-port')
+    const port = existsSync(file) && readFileSync(file, 'utf8').trim()
+    if (port && /^\d{1,5}$/.test(port) && port !== address.port) {
+      address.port = port
+      console.log('Using the new port after a restart at step', step.n)
+    }
     const letter = (i) => 'walk-letter-' + step.n + '-' + i
     const ask = (i) => fetch(address, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
