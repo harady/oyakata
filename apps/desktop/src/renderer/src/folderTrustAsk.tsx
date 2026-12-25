@@ -56,7 +56,7 @@ function TrustDialog({ folder, onAnswer }: { folder: string; onAnswer: (trusted:
       <div className="folder-trust">
         <strong>{t('Do you trust the files in this folder?')}</strong>
         <FolderTrustPath folder={folder} />
-        <span>{t('Git can run commands set up in this folder, such as its hooks. Trust it only if you know where it came from.')}</span>
+        <span>{t('Git and agents can run commands set up in this folder, such as its hooks. Trust it only if you know where it came from.')}</span>
         <span className="folder-trust-answers">
           <button type="button" className="mini" onClick={() => onAnswer(false)}>{t('Cancel')}</button>
           <button type="button" className="primary" onClick={() => onAnswer(true)}>{t('Trust this folder')}</button>
