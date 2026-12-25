@@ -3,7 +3,7 @@
 // there too: a folder of a session, a path that stays in the repository, no filters before it is
 // trusted, and nothing written unless the checkout is still as it was shown.
 
-import { changesPublishState, checkoutBranches, commitAllChanges, commitStagedChanges, confirmHistoryChange, pullRequestFrom, pullChangesBranch, pushChangesBranch, changesPushProgress, stopChangesPush, switchBranch } from '../changePublish'
+import { changesPublishState, checkoutBranches, commitAllChanges, commitStagedChanges, confirmHistoryChange, pullRequestFrom, mergeChangesBranch, pullChangesBranch, pushChangesBranch, changesPushProgress, stopChangesPush, switchBranch } from '../changePublish'
 import { abortGitOperation, branchChanges, changeConflict, changeStamps, changeDiff, changeImages, comparisonBranches, comparisonCommits, continueGitOperation, discardChangeFile, discardDiffHunk, folderOk, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
 import { discardChangeFiles, stageChangeFiles } from '../changesAtOnce'
 import { repositoriesInside } from '../repositoriesInside'
@@ -44,5 +44,6 @@ export const changeActions = {
   'changes:push': pushChangesBranch,
   'changes:stop-push': stopChangesPush,
   'changes:pull': pullChangesBranch,
+  'changes:merge-origin': mergeChangesBranch,
   'changes:switch': switchBranch,
 }

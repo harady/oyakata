@@ -4,12 +4,13 @@
 // the name. Nothing runs before the person asks, and nothing is kept after.
 
 /** The languages read so far, by the end of a file's name. */
-const LANGUAGES: Record<string, 'js'> = {
+const LANGUAGES: Record<string, SymbolLanguage> = {
   '.ts': 'js', '.tsx': 'js', '.mts': 'js', '.cts': 'js',
   '.js': 'js', '.jsx': 'js', '.mjs': 'js', '.cjs': 'js',
+  '.py': 'py', '.pyi': 'py',
 }
 
-export type SymbolLanguage = 'js'
+export type SymbolLanguage = 'js' | 'py'
 
 /** The language of a file, when its names can be followed; null for any other. */
 export function symbolLanguage(path: string): SymbolLanguage | null {
@@ -49,11 +50,29 @@ function jsDefinitions(word: string): RegExp[] {
   ]
 }
 
+/** The shapes of a line that defines `word` in Python. */
+function pyDefinitions(word: string): RegExp[] {
+  const w = escape(word)
+  return [
+    // def f(…), async def f(…), def f[T](…), class C: and class C(…): at any depth.
+    new RegExp(`^\\s*(?:async\\s+)?def\\s+${w}\\s*[(\\[]`),
+    new RegExp(`^\\s*class\\s+${w}(?!\\w)`),
+    // A name given a value at the top of a module (not a function's own, which are indented): NAME = …, name: T = …
+    new RegExp(`^${w}\\s*(?::[^=]+)?=(?!=)`),
+    // An attribute given its value: self.name = …
+    new RegExp(`^\\s*self\\.${w}\\s*(?::[^=]+)?=(?!=)`),
+    // A field declared with its type, as in a class or a dataclass: name: T
+    new RegExp(`^\\s*${w}\\s*:\\s*[\\w.[\\]|, ]*[\\w\\]]\\s*$`),
+    // type T = … (Python 3.12).
+    new RegExp(`^\\s*type\\s+${w}\\s*[=[]`),
+  ]
+}
+
 /** Whether a line defines `word`. */
 export function definesSymbol(line: string, word: string, language: SymbolLanguage): boolean {
   // A comment is not a definition.
-  const code = line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
-  return code !== '' && jsDefinitions(word).some((shape) => shape.test(code))
+  const code = language === 'py' ? line.replace(/^\s*#.*$/, '') : line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
+  return code !== '' && (language === 'py' ? pyDefinitions(word) : jsDefinitions(word)).some((shape) => shape.test(code))
 }
 
 /** A line that holds the name. `path` is relative to the folder searched, with forward slashes. */
