@@ -148,6 +148,31 @@ export async function personTrusted(settings: AppSettings | undefined, folder: s
 }
 
 /**
+ * The folders the person said here they trust that `folder` is, or is in: of its own, or of the
+ * repository it is a worktree of. As personTrusted has it: no agent's own record counts.
+ */
+export async function trustedFoldersAround(settings: AppSettings | undefined, folder: string): Promise<string[]> {
+  if (process.env.OYAKATA_TRUST_ALL_FOLDERS === '1') return [folder]
+  const root = await repositoryWithCheckout(folder)
+  const found = new Set<string>()
+  for (const at of [folder, madeFrom(folder), root]) for (const trusted of at ? trustedAround(settings, at) : []) if (await leadsThere(settings, trusted)) found.add(trusted)
+  return [...found]
+}
+
+/**
+ * Whether a folder of this computer may bring settings of its own for Codex: a `.codex` in it or in
+ * one it is in, other than the person's own. Codex says which count; this only saves asking.
+ */
+export function mayBringCodexSettings(folder: string, codexHome = process.env.CODEX_HOME): boolean {
+  const own = [join(homedir(), '.codex'), ...(codexHome ? [codexHome] : [])]
+  for (let at = normalize(folder); ; at = dirname(at)) {
+    const settings = join(at, '.codex')
+    if (existsSync(settings) && !own.some((home) => sameFolder(home, settings))) return true
+    if (dirname(at) === at) return false
+  }
+}
+
+/**
  * The folder the person is asked about before a terminal of `vendor` starts in `folder`, or in a
  * new worktree of its repository; null when nothing is asked.
  */
