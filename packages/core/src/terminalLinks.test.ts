@@ -120,6 +120,46 @@ test('a link in a message points to a file only when it names one on this comput
   assert.equal(isNetworkPath('C:\\a'), false)
 })
 
+test('names in other scripts are paths, and the sentence around them is not', () => {
+  // Each reading of a path, the one to try first in front.
+  const readings = (text: string) => findPathsInLine(text).map((p) => [p, ...(p.others ?? [])].map((r) => text.slice(r.start, r.end)))
+  assert.deepEqual(readings('docs/設計.md'), [['docs/設計.md']])
+  assert.deepEqual(readings('docs/設計.mdを見て'), [['docs/設計.md']])
+  assert.deepEqual(readings('「資料/サーバー・設定.md」'), [['資料/サーバー・設定.md', '/サーバー・設定.md']])
+  assert.deepEqual(readings('cafés/menú.txt'), [['cafés/menú.txt']])
+  assert.deepEqual(readings('app/[設計]/a.ts'), [['app/[設計]/a.ts']])
+  assert.deepEqual(readings('docs/v1.2版.md'), [['docs/v1.2版.md', 'docs/v1.2']])
+  // The folder such a path begins with is not offered in its place.
+  assert.deepEqual(readings('C:\\Users\\me\\デスクトップ\\a.png を見て'), [['C:\\Users\\me\\デスクトップ\\a.png']])
+  // The sentence may go on without a space on either side: what is on disk tells.
+  assert.deepEqual(readings('変更はsrc/設計.mdです'), [['変更はsrc/設計.md', 'src/設計.md']])
+  assert.deepEqual(readings('変更はsrc/app.ts:12です'), [['変更はsrc/app.ts:12', 'src/app.ts:12']])
+  assert.deepEqual(readings('/home/me/Makefileを見て'), [['/home/me/Makefileを見て', '/home/me/Makefile']])
+  assert.deepEqual(readings('変更は/home/私/a.ts'), [['変更は/home/私/a.ts', '/home/私/a.ts']])
+  // More than one, joined by a word.
+  assert.deepEqual(readings('docs/a.mdとdocs/設計.mdとsrc/b.ts'), [['docs/a.md'], ['docs/設計.md'], ['src/b.ts']])
+  const placed = findPathsInLine('docs/設計.md:3:4')[0]!
+  assert.deepEqual([placed.path, placed.line, placed.column], ['docs/設計.md', 3, 4])
+  // Commands, web addresses and words with a slash are not paths here either.
+  for (const text of ['/compactを実行', 'または/そして', 'AとB/C', 'https://example.com/資料/a.md を']) assert.deepEqual(readings(text), [], text)
+})
+
+test('a chat gives each reading of such a path, by where it is in the words', () => {
+  assert.deepEqual(pathPieces('先にdocs/設計.mdを見て'), [
+    { text: '先にdocs/設計.md', path: '先にdocs/設計.md', others: [{ start: 2, end: 12, path: 'docs/設計.md' }] },
+    { text: 'を見て' },
+  ])
+  assert.deepEqual(pathPieces('docs/設計.md'), [{ text: 'docs/設計.md', path: 'docs/設計.md' }])
+})
+
+test('a very long line of such text is read quickly', () => {
+  for (const text of ['あ'.repeat(20_000) + '/a', 'あい/'.repeat(5_000), 'aあ.b'.repeat(5_000) + '/', '変更は設計にあります。a/b '.repeat(2_000)]) {
+    const began = performance.now()
+    findPathsInLine(text)
+    assert.ok(performance.now() - began < 2_000)
+  }
+})
+
 test('a chat message is cut into plain words and the file paths it names', () => {
   assert.deepEqual(pathPieces('See src/app.ts:12 and docs/notes.md.'), [
     { text: 'See ' },

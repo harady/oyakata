@@ -3,6 +3,7 @@
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
 import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type HistoryVendor, type MobileHistory, type MobileHistoryAsk, type MobilePastDetails, type MobileResume, type MobileItemAct, type MobileItemActed, type MobileItemDone, type MobileNewPullAnswer, type MobileNewPullAsk, type MobileNewPullDone, mobileNewPullPath, type MobileNewPullWords, type MobilePullAsk, type MobilePullDone, type MobilePush, type MobilePushArrived, mobilePushArrivedPath, mobilePushPath, type MobilePushResult, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type ReviewVerdict, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
+import { reportOpenChats } from '../approvals'
 import { setChatTerminal } from '../chatTerminal'
 import { setReconnecting } from '../reconnecting'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
@@ -170,6 +171,8 @@ export function setPhoneSeenAt(at: number): void {
 /** Whether the page has the computer now; reached again, the messages that waited for it go. */
 export function setPhoneConnected(now: boolean): void {
   if (connected && !now) seenAt = phoneLink.lastHeard()
+  // The computer forgets what this phone shows when its events stream closes.
+  if (!connected && now) reportOpenChats()
   connected = now
   waitingMessages.tell()
   if (now) waitingMessages.runAll()
@@ -446,9 +449,12 @@ const clearedListeners = new Set<(id: string, sessionId: string) => void>()
 /** What the app's stream says of approvals: those open now, one opened, or one answered. */
 export function takeApprovalEvent(message: Record<string, unknown>): void {
   if (message.kind === 'approvals' && Array.isArray(message.approvals)) {
-    for (const r of approvals.values()) for (const l of clearedListeners) l(r.id, r.sessionId)
+    // The whole list, as when the stream is back: one still open is not cleared, nor what is being written for it.
+    const open = message.approvals as ApprovalRequest[]
+    const gone = [...approvals.values()].filter((r) => !open.some((o) => o.id === r.id))
     approvals.clear()
-    for (const r of message.approvals as ApprovalRequest[]) {
+    for (const r of gone) for (const l of clearedListeners) l(r.id, r.sessionId)
+    for (const r of open) {
       approvals.set(r.id, r)
       for (const l of requestListeners) l(r)
     }

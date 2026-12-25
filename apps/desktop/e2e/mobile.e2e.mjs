@@ -571,7 +571,15 @@ try {
 
   // A new session from the phone: an agent, a folder worked in lately, and the first message.
   const before = saved().sessions.length
+  const shortViewport = await phone.context().newCDPSession(phone)
+  await shortViewport.send('Emulation.setDeviceMetricsOverride', { width: 866, height: 180, deviceScaleFactor: 1, mobile: false })
+  const shortPage = () => phone.evaluate(() => matchMedia('(max-height: 180px)').matches)
+  check('a short page still offers New session outside a chat', await until(async () => await shortPage() &&
+    await phone.getByRole('button', { name: 'New session' }).isVisible()), await phone.evaluate(() => innerHeight))
   await phone.getByRole('button', { name: 'New session' }).click()
+  check('Back stays available on the short New session page', await shortPage() && await phone.getByRole('button', { name: 'Back', exact: true }).isVisible())
+  await shortViewport.send('Emulation.clearDeviceMetricsOverride')
+  await shortViewport.detach()
   check('a new session is asked for on the phone with an agent and a recent folder to pick', await phone.locator('.phone-new-form select').count() === 2 && (await phone.locator('.phone-new-form select').nth(1).innerText()).trim().length > 0)
   check('and cannot be started with no message', await phone.getByRole('button', { name: 'Start', exact: true }).isDisabled())
   // Hold a retry's answer until the person has edited the form or opened another one.

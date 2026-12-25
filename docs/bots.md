@@ -21,12 +21,14 @@ To make one from scratch, leave **Start from** on **No template** and write the 
 
 At each run the bot gets that text as if a message had come in for it. It wakes after thirty seconds, within its wake and usage limits, and no new session starts.
 
-What it does then is in its work conversation, not in the one you write in. To read it, choose **Open session** beside the last run under **Runs**, or right-click the bot and choose **Open its work conversation**. A run whose turn ended with an error, such as a sign-in that ran out, shows as **Failed** with the reason.
+To see what the bot did, right-click it and choose **Open its work conversation**. This is separate from your chat with the bot. Under **Runs**, **Open session** appears beside the most recent run delivered to the bot, even if a later run was skipped. A run whose turn ended with an error, such as a sign-in that ran out, shows as **Failed** with the reason.
 
 ## What a bot keeps
 
-- Each bot works in `bots/<name>` under Oyakata's data folder, which Oyakata makes for it. Its chat does not ask whether you trust that folder, unless something else was put in it before the bot first started or another folder has taken its place. A bot made with an earlier version asks once.
+- Oyakata makes a folder for each bot under `bots` in its data folder. For example, the first **Docs keeper** uses `bots/docs-keeper`. Its chat does not ask whether you trust that folder, unless something else was put in it before the bot first started or another folder has taken its place. A bot made with an earlier version asks once.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently, and loads the bot's notes in `MEMORY.md`.
+- To read the notes, right-click the bot, choose **Bot settings…**, then **Open its memory**. If you change the role in **Bot settings…**, it takes effect in the next conversation.
+- To recover notes after a tidy, open **Memory history** in **Bot settings…**, choose a date and check the preview. **Restore this version** replaces `MEMORY.md` immediately. The previous contents become the newest entry, so you can restore them too. Topic files stay as they are. If the bot changed its notes in the meantime, review the latest version before trying again.
 - Open a bot from the **Bots** group to see its workbench. Sessions it starts appear beside your conversation. To have the conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu.
 
 More about what a bot may do and how often it wakes is in [Features](features.md#bots).

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEventHandler, type ReactNode } from 'react'
 import type { DiffLine } from '@oyakata/core'
+import { placeAfter } from './diffPlace'
 import { t } from './i18n'
 
 const FIND_EVENT = 'oyakata:find-in-changes'
@@ -9,6 +10,8 @@ export interface DiffHit {
   line: number
   start: number
   end: number
+  /** The step (or the search) that led to it, which brings it into view. None when the files changed under it. */
+  step?: object
 }
 
 interface LoadedDiff {
@@ -71,12 +74,22 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
     return () => setOpenDiffs((count) => count - 1)
   }, [])
   const matches = useMemo(() => matchesIn(diffs, query), [diffs, query])
+  // The match last shown, for the same step: it is followed as the files change.
+  const last = useRef<{ selection: object; hit: DiffHit & { diff: LoadedDiff } } | null>(null)
   const { selected, match } = useMemo(() => {
-    const selected = Math.min(selection.index, matches.length - 1)
+    const before = last.current?.selection === selection ? last.current.hit : undefined
+    const followed = before ? matches.findIndex((m) => m.diff.row === before.diff.row && m.start === before.start &&
+      m.line === placeAfter(before.diff.lines, m.diff.lines, before.line)) : -1
+    const selected = followed >= 0 ? followed : Math.min(selection.index, matches.length - 1)
     const hit = request ? matches[selected] : undefined
     // Stepping to the same hit still reveals it if its file was collapsed.
-    return { selected, match: hit && { ...hit } }
+    return { selected, match: hit && { ...hit, step: !before ? selection : followed >= 0 ? before.step : undefined } }
   }, [matches, request, selection])
+  const chosen = useRef(selected)
+  useLayoutEffect(() => {
+    chosen.current = selected
+    if (match) last.current = { selection, hit: match }
+  }, [selected, match, selection])
   const context = useMemo(() => ({ register, match, registerOpen, collapseVersion }), [register, match, registerOpen, collapseVersion])
   useEffect(() => {
     const el = scope.current
@@ -84,6 +97,7 @@ export function ChangesFindScope({ children, onKeyDown }: { children: ReactNode;
       const focused = document.activeElement
       if (focused instanceof HTMLElement && focused !== search.current) opener.current = focused
       setRequest((current) => current + 1)
+      setSelection({ index: Math.max(0, chosen.current) })
     }
     el?.addEventListener(FIND_EVENT, open)
     return () => el?.removeEventListener(FIND_EVENT, open)

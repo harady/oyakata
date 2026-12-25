@@ -25,7 +25,8 @@ import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
 import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
-import { discoveredCommands, findFileContents, folderFiles } from '../composerSources'
+import { discoveredCommands } from '../composerSources'
+import { findFileContents, folderFiles } from '../folderSearch'
 import { farImage, farNamed, isFar } from '../farFiles'
 import { showsElsewhere } from '../farPages'
 import { missingFarFolders } from '../farWorktrees'
@@ -105,6 +106,7 @@ import { registerCloneIpc } from './cloneIpc'
 import { registerSettingsFileIpc } from './settingsFileIpc'
 import { registerMachinesIpc } from './machinesIpc'
 import { registerFarDownloadIpc } from './farDownloadIpc'
+import { memoryIsLow, onLowMemory } from '../lowMemory'
 import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
@@ -247,6 +249,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('state:saved-file-problems', () => savedFileProblems())
   ipcMain.handle('state:disk-full', () => diskIsFull())
   onDiskFull((full) => send('disk:full', full))
+  ipcMain.handle('memory:is-low', () => memoryIsLow())
+  onLowMemory((low) => send('memory:low', low))
   ipcMain.handle('state:new-pages-before', () => newPagesFromBefore())
   // A page changed it: its patch is applied, written a moment later, and passed on to the other pages.
   ipcMain.on('state:patch', (e, n: unknown, patch: unknown) => {
@@ -639,7 +643,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   )
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))
   ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
-  ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown) => findFileContents(folder, query))
+  ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown, look: unknown) => findFileContents(folder, query, look))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )

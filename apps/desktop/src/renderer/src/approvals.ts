@@ -3,6 +3,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react'
 import type { ApprovalAnswer, ApprovalRequest } from '@oyakata/core'
+import { forgetCardDraft } from './cardDrafts'
 import { chatTerminal } from './chatTerminal'
 import { createListeners } from './listeners'
 
@@ -34,6 +35,7 @@ function start(): void {
   })
   window.oyakata.onApprovalCleared((id, sessionId) => {
     reading.delete(sessionId)
+    forgetCardDraft(id)
     if (bySession.get(sessionId)?.id !== id) return
     bySession.delete(sessionId)
     changed()
@@ -61,6 +63,11 @@ function tellChatsShown(): void {
   }, SETTLE_MS)
 }
 
+/** Reports the chats on screen, including those still mounted when a phone reconnects. */
+export function reportOpenChats(): void {
+  if (chatsShown.size) window.oyakata.setChatsShown([...chatsShown.keys()])
+}
+
 /** Says that a session's chat is on screen while the calling component is mounted. */
 export function useChatShown(sessionId: string): void {
   useEffect(() => {
@@ -68,7 +75,7 @@ export function useChatShown(sessionId: string): void {
     const first = !chatsShown.has(sessionId)
     chatsShown.set(sessionId, (chatsShown.get(sessionId) ?? 0) + 1)
     // Shown: told at once, so a question that arrives right away is held for it.
-    if (first) window.oyakata.setChatsShown([...chatsShown.keys()])
+    if (first) reportOpenChats()
     return () => {
       const n = (chatsShown.get(sessionId) ?? 1) - 1
       if (n > 0) chatsShown.set(sessionId, n)
