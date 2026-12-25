@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync, statfsSync, truncateSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -44,11 +45,30 @@ test('what is missing is told from the disk; nothing is when it cannot be read',
   const at = { platform: 'win32' as const, app: folder, temp: folder }
   const free = () => { const disk = statfsSync(folder); return disk.bavail * disk.bsize }
   const need = 2 * words.length + ROOM_TO_SPARE
-  const missing = await missingRoom(file, at)
+  const { bytes: missing, drive } = await missingRoom(file, at)
+  assert.equal(drive, undefined, 'with one drive there is nothing to tell apart')
   // Other programs write meanwhile: only that it is about what the disk says.
   assert.ok(Math.abs(missing - Math.max(0, need - free())) < 500e6, `${missing} missing with ${free()} free`)
-  assert.equal(await missingRoom(join(folder, 'gone.exe'), at), 0)
-  assert.equal(await missingRoom(file, { ...at, app: join(folder, 'no such folder') }), 0)
+  assert.deepEqual(await missingRoom(join(folder, 'gone.exe'), at), { bytes: 0 })
+  assert.deepEqual(await missingRoom(file, { ...at, app: join(folder, 'no such folder') }), { bytes: 0 })
+})
+
+test('with two drives, the one that is short is told', async (t) => {
+  // The app on D:, the temporary folder on C:. Disks are made up: 300 MB is asked of each at least.
+  const free: Record<string, number> = {}
+  const fs = await import('node:fs/promises')
+  t.mock.method(fs.default, 'stat', async (path: string) => ({ dev: path[0] === 'D' ? 2 : 1, size: 100e6 }))
+  t.mock.method(fs.default, 'readdir', async () => [])
+  t.mock.method(fs.default, 'statfs', async (path: string) => ({ bavail: free[path[0]!], bsize: 1 }))
+  syncBuiltinESMExports()
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports() })
+  const at = { platform: 'win32' as const, app: 'D:\\app', temp: 'c:\\temp' }
+  Object.assign(free, { D: 0, c: 1e9 })
+  assert.deepEqual(await missingRoom('c:\\setup.exe', at), { bytes: ROOM_TO_SPARE, drive: 'D:' })
+  Object.assign(free, { D: 1e9, c: 0 })
+  assert.deepEqual(await missingRoom('c:\\setup.exe', at), { bytes: 100e6 + ROOM_TO_SPARE, drive: 'C:' })
+  Object.assign(free, { D: 1e9, c: 1e9 })
+  assert.deepEqual(await missingRoom('c:\\setup.exe', at), { bytes: 0 })
 })
 
 test('the space to free is rounded up', () => {

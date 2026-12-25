@@ -784,6 +784,7 @@ function statusText(status: UpdateStatus, info: AppInfo | null, onQuit: boolean,
     case 'downloading':
       return t('Downloading {version}… {percent}%', { version: status.version, percent: status.percent })
     case 'ready':
+      if (status.missingRoom && status.missingOn) return t('Not enough space on {drive} to install {version}. Free up {size}, then restart.', { drive: status.missingOn, version: status.version, size: roomText(status.missingRoom) })
       if (status.missingRoom) return t('Not enough disk space to install {version}. Free up {size}, then restart.', { version: status.version, size: roomText(status.missingRoom) })
       return onQuit
         ? t('{version} is ready. It is installed when you restart or quit.', { version: status.version })

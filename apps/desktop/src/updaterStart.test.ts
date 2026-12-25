@@ -299,6 +299,18 @@ test('a downloaded update that is gone or damaged is downloaded again before the
     assert.equal(left, false, 'the damaged file is not taken for the update')
     assert.equal(updater.downloads, 2)
     assert.deepEqual(told, [{ kind: 'downloading', version: '0.1.8', percent: 0, again: true }, { kind: 'ready', version: '0.1.8' }])
+
+    // What comes is damaged again: electron-updater refuses it. Said, and not downloaded over and over.
+    writeFileSync(file, 'instal')
+    updater.downloadUpdate = async () => {
+      updater.downloads++
+      throw Error('sha512 checksum mismatch')
+    }
+    assert.equal(await module.readyToInstall(), false)
+    assert.equal(module.updateStatus().kind, 'failed')
+    assert.equal(await module.readyToInstall(), false)
+    assert.equal(updater.downloads, 3, 'once for each time it was asked for')
+    updater.downloadUpdate = again
   })
 })
 

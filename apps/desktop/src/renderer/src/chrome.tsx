@@ -153,7 +153,9 @@ function Brand() {
           onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}
         >
           {update.missingRoom
-            ? t('Free up {size} to update · Restart', { size: roomText(update.missingRoom) })
+            ? update.missingOn
+              ? t('Free up {size} on {drive} to update · Restart', { size: roomText(update.missingRoom), drive: update.missingOn })
+              : t('Free up {size} to update · Restart', { size: roomText(update.missingRoom) })
             : t('Update {version} ready · Restart', { version: update.version })}
         </button>
       )}

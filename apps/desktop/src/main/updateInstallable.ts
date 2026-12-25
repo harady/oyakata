@@ -5,7 +5,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readdir, stat, statfs } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, win32 } from 'node:path'
 
 const MB = 1024 * 1024
 /** Kept free besides what is counted: the newer version may be larger, and other programs write meanwhile. */
@@ -50,21 +50,27 @@ async function sizeOfFolder(folder: string): Promise<number> {
   return bytes
 }
 
-/** How many bytes are missing on the disk to install the file; 0 when there is room, or when it cannot be told. */
-export async function missingRoom(file: string, system: { platform: NodeJS.Platform; app: string; temp: string; appImage?: string }): Promise<number> {
+/** What is missing to install the file. `drive` (as D:) is told when two drives are written to: which one is short. */
+export interface Missing { bytes: number; drive?: string }
+
+/** How many bytes are missing on a disk to install the file; 0 when there is room, or when it cannot be told. */
+export async function missingRoom(file: string, system: { platform: NodeJS.Platform; app: string; temp: string; appImage?: string }): Promise<Missing> {
   try {
     const windows = system.platform === 'win32'
-    if (!windows && !system.appImage) return 0
+    if (!windows && !system.appImage) return { bytes: 0 }
     const [from, to] = windows ? [system.temp, system.app] : [dirname(file), dirname(system.appImage!)]
     const sameDisk = (await stat(from)).dev === (await stat(to)).dev
     const sizes = { download: (await stat(file)).size, installed: windows ? await sizeOfFolder(system.app) : 0 }
-    let missing = 0
+    const driveOf = (path: string) => win32.parse(path).root.replace(/\\$/, '').toUpperCase()
+    const drives = windows && driveOf(system.temp) !== driveOf(system.app)
+    let missing: Missing = { bytes: 0 }
     for (const { folder, bytes } of roomFor(system, sizes, sameDisk)) {
       const disk = await statfs(folder)
-      missing = Math.max(missing, bytes - disk.bavail * disk.bsize)
+      const short = bytes - disk.bavail * disk.bsize
+      if (short > missing.bytes) missing = { bytes: short, ...(drives && { drive: driveOf(folder) }) }
     }
     return missing
   } catch {
-    return 0
+    return { bytes: 0 }
   }
 }

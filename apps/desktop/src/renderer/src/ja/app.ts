@@ -247,6 +247,7 @@ export const app: Readonly<Record<string, string>> = {
   'No update files in the update folder yet.': 'アップデート用のフォルダーに、まだアップデートのファイルがありません。',
   'No release found.': 'リリースが見つかりません。',
   'Could not reach the update server. Check your internet connection, then check for updates again.': 'アップデートのサーバーに接続できません。インターネットの接続を確認してから、もう一度アップデートを確認してください。',
+  'Free up {size} on {drive} to update · Restart': 'アップデートには、{drive} にあと {size} の空きが必要です · 再起動',
   'Free up {size} to update · Restart': 'アップデートには、あと {size} の空きが必要です · 再起動',
   'Oyakata did not restart: there is not enough disk space to install the update.': 'ディスクの空きが足りないため、再起動しませんでした。',
   'Downloading update {version} again…': 'アップデート {version} をもう一度ダウンロード中…',

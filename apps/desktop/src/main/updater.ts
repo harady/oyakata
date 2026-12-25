@@ -50,7 +50,7 @@ import { updateFileAsked } from './updateFolderFiles'
 import { verifyUpdateSignature } from './updateSignature'
 import { findLatest, GITHUB, githubStandIn, releaseFiles, releasesAddress, updateChannelFile, updateFileName, type LatestFound } from './updateSource'
 import { endWhenSilent } from './updateTimeout'
-import { isWhole, missingRoom } from './updateInstallable'
+import { isWhole, missingRoom, type Missing } from './updateInstallable'
 import { downloadsOnMac, MAC_UNPACK_NONE, mayCheck, onMacUnpack, type MacUnpack, type MacUnpackEvent, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './updateState'
 
 /** Long enough for the window and its sessions to be there first. */
@@ -471,14 +471,14 @@ interface DownloadedFile { file: string | null; downloadedFileInfo: { sha512: st
  * Whether the installer of the update that is ready can do its work: once the app has closed for it,
  * nobody is left to say that it could not (see updateInstallable.ts). macOS unpacks it beforehand.
  */
-async function lookAtInstaller(): Promise<{ whole: boolean; missingRoom: number; file: string | null }> {
-  if (mac) return { whole: true, missingRoom: 0, file: null }
+async function lookAtInstaller(): Promise<{ whole: boolean; missing: Missing; file: string | null }> {
+  if (mac) return { whole: true, missing: { bytes: 0 }, file: null }
   const kept = (loaded as unknown as { downloadedUpdateHelper?: DownloadedFile | null } | undefined)?.downloadedUpdateHelper
   const file = kept?.file ?? null
   const sha512 = kept?.downloadedFileInfo?.sha512
-  if (!file || !sha512 || !(await isWhole(file, sha512))) return { whole: false, missingRoom: 0, file }
+  if (!file || !sha512 || !(await isWhole(file, sha512))) return { whole: false, missing: { bytes: 0 }, file }
   const system = { platform: process.platform, app: dirname(app.getPath('exe')), temp: tmpdir(), appImage: process.env.APPIMAGE }
-  return { whole: true, missingRoom: await missingRoom(file, system), file }
+  return { whole: true, missing: await missingRoom(file, system), file }
 }
 
 /**
@@ -486,7 +486,7 @@ async function lookAtInstaller(): Promise<{ whole: boolean; missingRoom: number;
  * When not, the app stays and its status says why; a file gone or damaged is downloaded again.
  */
 export async function readyToInstall(): Promise<boolean> {
-  const { whole, missingRoom, file } = await lookAtInstaller()
+  const { whole, missing, file } = await lookAtInstaller()
   const ready = current()
   if (ready.kind !== 'ready') return false
   if (!whole) {
@@ -497,9 +497,9 @@ export async function readyToInstall(): Promise<boolean> {
     await downloadNow()
     return false
   }
-  if (missingRoom > 0) {
-    console.error(`Not enough room on the disk to install the update: ${missingRoom} bytes more are needed`)
-    set({ kind: 'ready', version: ready.version, missingRoom })
+  if (missing.bytes > 0) {
+    console.error(`Not enough room on the disk ${missing.drive ?? ''} to install the update: ${missing.bytes} bytes more are needed`)
+    set({ kind: 'ready', version: ready.version, missingRoom: missing.bytes, ...(missing.drive && { missingOn: missing.drive }) })
     return false
   }
   return true
@@ -512,8 +512,8 @@ export async function readyToInstall(): Promise<boolean> {
 export function lookBeforeInstallOnQuit(): Promise<void> | null {
   if (mac || installing || lookedOnQuit || status.kind !== 'ready' || !loaded?.autoInstallOnAppQuit) return null
   lookedOnQuit = true
-  return lookAtInstaller().then(({ whole, missingRoom }) => {
-    if (whole && missingRoom <= 0) return
+  return lookAtInstaller().then(({ whole, missing }) => {
+    if (whole && missing.bytes <= 0) return
     console.error(whole ? 'The update is not installed on quitting: not enough room on the disk' : 'The update is not installed on quitting: its file is gone or damaged')
     if (loaded) loaded.autoInstallOnAppQuit = false
   })
