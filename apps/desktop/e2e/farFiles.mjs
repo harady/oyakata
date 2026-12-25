@@ -8,7 +8,8 @@ import { join } from 'node:path'
 import { tempFolder } from './testData.mjs'
 
 /** Says something of a file to the stand-in for an agent, which says it again: its reply names the file. */
-export async function nameFileInChat(page, check, until) {
+/** `place`: the session's folder, as the app names it. */
+export async function nameFileInChat(page, check, until, app, place) {
   const box = page.locator('.composer textarea')
   await until(() => box.isEnabled(), 60_000)
   await box.fill('look at `./a.txt` and `./none.txt`')
@@ -26,6 +27,12 @@ export async function nameFileInChat(page, check, until) {
   await page.locator('.link-menu .menu-item').filter({ hasText: /^Attach to chat/ }).click()
   check('attached from its menu, the message names the file by where it is there', await until(async () => (await box.inputValue()).trim() === '@a.txt'), await box.inputValue())
   await box.fill('')
+  const { opened, forget } = openedBy(app)
+  await forget()
+  await fileLinks(page).last().click({ button: 'right' })
+  await page.locator('.link-menu .menu-item').filter({ hasText: /^Open in VS Code$/ }).click()
+  check('named with ./, it opens in VS Code by where it is there', await until(async () => (await opened())?.path === `${addressOf(place)}/a.txt:1`), JSON.stringify(await opened()))
+  await forget()
 }
 const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasText: 'a.txt' })
 

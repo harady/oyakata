@@ -253,7 +253,7 @@ try {
   check('the agent there reads the file attached', await until(async () => (await said()).includes(`read ${pasted.length}`), 60_000), (await said().catch(() => '')).slice(-600))
   check('by the path it has there', /\.oyakata\/data\/[0-9a-f]+\/sessions\/s_chat\/attached-[0-9a-f]+\/pasted-/.test(await said()), (await said()).slice(-600))
 
-  await nameFileInChat(page, check, until)
+  await nameFileInChat(page, check, until, app, place)
   await checkCodePutBackThere(page, check, until, { read: readThere, write: (name, text) => there.write(`${folder}/${name}`, text), remove: (name) => there.run('rm', '-f', '--', `${folder}/${name}`) })
 
   // Closed (its session ends), and opened again: the conversation, read from its file there.

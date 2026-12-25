@@ -3,13 +3,13 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { MenuItem, MenuList } from './agents'
-import { openFileWith, useEditors } from './files'
+import { NOT_FOUND_THERE, openFileWith, useEditors } from './files'
 import { t } from './i18n'
 import { openInBrowser } from './browserOpen'
 import { downloadFar } from './farDownload'
-import { farFile } from './farFile'
+import { farFile, farPlace } from './farFile'
 import { farLinkText, openFromSession } from './farLinks'
-import { fileAddress, folderName, insidePath, machineKey } from '@oyakata/core'
+import { fileAddress, folderName, insidePath, isHere, machineKey, parsePlace } from '@oyakata/core'
 import { editorOpens } from '../../shared/openThere'
 import { insertChatReference } from './chatDraft'
 import * as terminals from './terminalPool'
@@ -159,11 +159,17 @@ export function TerminalLinkMenu(props: {
   // A file of another machine is opened here to read. Of the programs of this computer, only an editor that
   // connects to that machine by itself is given it.
   const here = !isUrl && !far
-  const chat = paths && props.chatSession && chatTakesFiles(props.chatSession) && (here || (far && props.chatFolder && machineKey(props.chatFolder) === machineKey(far.place))) ? props.chatSession : null
+  const chat = paths && props.chatSession && chatTakesFiles(props.chatSession) && (here || (props.chatFolder && machineKey(props.chatFolder) === machineKey(isHere(link.target) ? (link.cwd ?? '') : link.target))) ? props.chatSession : null
+  /** Does it with where the file is there, or says that it is not found. */
+  const withPlace = (then: (place: string) => void) => void farPlace(link.target, link.cwd).then((place) => (place ? then(place) : sayWhy(NOT_FOUND_THERE)))
   const attach = (sessionId: string, full: string) => {
     if (!far) return window.dispatchEvent(new CustomEvent(ATTACH_EVENT, { detail: { sessionId, paths: [full] } }))
     // It is there already: the agent is told where, as by one picked after an @.
-    insertChatReference(sessionId, `@${pathsOf(far.place, props.chatFolder).relative?.replaceAll('\\', '/') ?? far.path}`)
+    withPlace((place) => insertChatReference(sessionId, `@${pathsOf(place, props.chatFolder).relative?.replaceAll('\\', '/') ?? parsePlace(place)?.path ?? place}`))
+  }
+  const openIn = (how: string) => {
+    if (!far) return void openFileWith(link.target, link.cwd, how, link.position).then(sayWhy)
+    withPlace((place) => void openFileWith(place, undefined, how, link.position ?? (props.isFolder ? undefined : { line: 1 })).then(sayWhy))
   }
   return (
     <div
@@ -180,11 +186,11 @@ export function TerminalLinkMenu(props: {
         {previewable && <MenuItem label={t('Open preview to the side')} onPick={pick(() => props.onPreviewHtml(absolute))} />}
         {inApp && <MenuItem label={t('Open in Oyakata')} onPick={pick(() => openFromSession(inApp, link.sessionId, props.onOpenBrowser ?? openInBrowser))} />}
         {!isUrl && editors.filter((editor) => !far || editorOpens(editor.id, far.place)).map((editor) => (
-          <MenuItem key={editor.id} label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => void openFileWith(far?.place ?? link.target, far ? undefined : link.cwd, `editor:${editor.id}`, link.position ?? (far && !props.isFolder ? { line: 1 } : undefined)).then(sayWhy))} />
+          <MenuItem key={editor.id} label={t('Open in {editor}', { editor: editor.label })} onPick={pick(() => openIn(`editor:${editor.id}`))} />
         ))}
         {here && <MenuItem label={revealLabel()} onPick={pick(() => void openFileWith(link.target, link.cwd, 'reveal').then(sayWhy))} />}
         {/* One of another machine is saved on this computer first. */}
-        {far && !props.isFolder && <MenuItem label={t('Download…')} onPick={pick(() => void downloadFar(far.place))} />}
+        {far && !props.isFolder && <MenuItem label={t('Download…')} onPick={pick(() => withPlace((place) => void downloadFar(place)))} />}
         {/* To the agent: the file in the chat's message box, as if dropped on it. */}
         {chat && paths && <MenuItem label={t('Attach to chat')} onPick={pick(() => attach(chat, paths.full))} />}
         {/* The file itself, to paste in the file manager; beside it, its path as text. */}

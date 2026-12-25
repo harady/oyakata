@@ -12,3 +12,14 @@ export function farFile(target: string, cwd?: string): { place: string; path: st
       : `${cwd!.replace(/[\\/]+$/, '')}/${target}`
   return { place, path: parsePlace(place)?.path ?? target }
 }
+
+/**
+ * Where the file is there, for what is given its place: one named by `./`, `../` or `~/` is asked
+ * for on that machine, which knows what they stand for. Null when it is not in the session's folder there.
+ */
+export async function farPlace(target: string, cwd?: string): Promise<string | null> {
+  const far = farFile(target, cwd)
+  if (!far) return null
+  if (parsePlace(far.place) && !/^~[\\/]/.test(target)) return far.place
+  return window.oyakata.chatEditorPath(target, cwd ?? '').catch(() => null)
+}

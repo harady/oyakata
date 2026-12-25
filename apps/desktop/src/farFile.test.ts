@@ -2,7 +2,7 @@
 
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { farFile } from './renderer/src/farFile.ts'
+import { farFile, farPlace } from './renderer/src/farFile.ts'
 
 const linux = 'ssh://dev-box/home/me/app'
 const windows = 'ssh://pc/C:/Users/me/app'
@@ -22,4 +22,20 @@ test('a whole path is one of that machine', () => {
   assert.deepEqual(farFile('/etc/hosts', linux), { place: 'ssh://dev-box/etc/hosts', path: '/etc/hosts' })
   assert.deepEqual(farFile('C:\\Users\\me\\app\\a.ts', windows), { place: `${windows}/a.ts`, path: 'C:/Users/me/app/a.ts' })
   assert.deepEqual(farFile(`${linux}/a.ts`), { place: `${linux}/a.ts`, path: '/home/me/app/a.ts' })
+})
+
+test('one named by ./, ../ or ~/ is asked for there, before anything is given its place', async () => {
+  const asked: string[] = []
+  const chatEditorPath = (path: string, cwd: string) => {
+    asked.push(`${path} in ${cwd}`)
+    return Promise.resolve(path.endsWith('gone.ts') ? null : `${linux}/src/a.ts`)
+  }
+  Object.assign(globalThis, { window: { oyakata: { chatEditorPath } } })
+  assert.equal(await farPlace('src/a.ts', linux), `${linux}/src/a.ts`)
+  assert.equal(await farPlace('/etc/hosts', linux), 'ssh://dev-box/etc/hosts')
+  assert.equal(asked.length, 0)
+  for (const path of ['./src/a.ts', '../app/src/a.ts', '~/app/src/a.ts', '.\\src\\a.ts']) assert.equal(await farPlace(path, linux), `${linux}/src/a.ts`, path)
+  assert.equal(await farPlace('./gone.ts', linux), null)
+  assert.deepEqual(asked, ['./src/a.ts', '../app/src/a.ts', '~/app/src/a.ts', '.\\src\\a.ts', './gone.ts'].map((path) => `${path} in ${linux}`))
+  assert.equal(await farPlace('a.ts', '/home/me'), null)
 })
