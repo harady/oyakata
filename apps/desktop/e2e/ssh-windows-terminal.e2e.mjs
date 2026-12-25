@@ -109,6 +109,7 @@ try {
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the terminal shows', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
+  check('with what it printed before', await until(async () => (await text()).includes(`SELF=${self}=END`), 60_000), (await text()).slice(-400))
   for (let tries = 0; tries < 4; tries++) {
     await type('"AGAIN=$PID=END"')
     if (await until(async () => /AGAIN=\d+=END/.test(await text()), 15_000)) break

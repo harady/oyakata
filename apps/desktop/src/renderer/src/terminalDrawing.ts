@@ -84,6 +84,9 @@ export function drawOutput(id: string, e: Entry, d: Drawing, data: string, again
     d.claudeDraftCancelAt = undefined
     // A hidden view may have opened at xterm's default size. Decode positions and wraps at the PTY's size.
     if (size && (d.term.cols !== size.cols || d.term.rows !== size.rows)) d.term.resize(size.cols, size.rows)
+    // Drawn as it started, before it was found running (its output kept on disk): that is in what comes now.
+    const { baseY, cursorX, cursorY } = d.term.buffer.active
+    if (data && (baseY || cursorX || cursorY)) d.term.reset()
   } else if (d.awaitingReplay) {
     // Live data sent just before the page parked is also in the replay.
     return
