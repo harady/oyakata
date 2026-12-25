@@ -6,6 +6,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import { githubMarkdown } from '../../shared/markdownFlavor'
 import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
+import { remarkWebAddresses } from './remarkWebAddresses'
 import { mayNameWindowsPath, remarkWindowsPaths } from './remarkWindowsPaths'
 import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition, type TextPiece } from '@oyakata/core'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
@@ -398,8 +399,8 @@ function MessageTable({ children }: { children: ReactNode }) {
   )
 }
 
-const REMARK_PLUGINS = [githubMarkdown, remarkMath, remarkLineBreaks, remarkFilePaths]
-const REMARK_PLUGINS_WITH_PATHS = [githubMarkdown, remarkMath, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS = [githubMarkdown, remarkMath, remarkWebAddresses, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS_WITH_PATHS = [githubMarkdown, remarkMath, remarkWebAddresses, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
 
 /**
  * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the

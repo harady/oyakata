@@ -415,10 +415,33 @@ try {
     await staleResult.waitFor({ timeout: 5000 }).then(() => true, () => false) && disk(contentPath) === changedContents)
   await shot('editor-search-changed-on-disk.png')
   await page.keyboard.press(command('Control+Shift+F'))
+  check('opened again, the search has the words and results it was left with', await hit.waitFor({ timeout: 5000 }).then(() => true, () => false) &&
+    await contentQuery.inputValue() === 'literal [one].')
+  check('and finds the line in the updated file by itself, the same result still chosen',
+    await until(page, async () => (await hit.innerText()).includes('src/content-match.txt:3') && await hit.getAttribute('aria-selected') === 'true'),
+    await contents.innerText())
+  // Upper and lower case, whole words, a regular expression.
+  const sign = (name) => contents.getByRole('button', { name, exact: true })
+  await sign('Match case').click()
+  check('a button looks again at once: with upper and lower case told apart nothing matches',
+    await until(page, async () => (await contents.innerText()).includes('No matching lines')) && await sign('Match case').getAttribute('aria-pressed') === 'true')
+  await contentQuery.fill('Literal [on')
+  await contentQuery.press('Enter')
+  check('words written as they are in the file match', await until(page, async () => await contents.getByRole('option').count() === 2), await contents.innerText())
+  await sign('Match whole word').click()
+  check('but not as a part of a word', await until(page, async () => (await contents.innerText()).includes('No matching lines')))
+  await sign('Match whole word').click()
+  await sign('Regular expression').click()
+  check('a regular expression that cannot be read says so in the list',
+    await until(page, async () => (await contents.innerText()).includes('The regular expression is not valid.')))
+  await contentQuery.fill('^\\s+Literal .one.\\. (original|inserted)')
+  await contentQuery.press('Enter')
+  check('a regular expression finds its lines', await until(page, async () => await contents.getByRole('option').count() === 2), await contents.innerText())
+  await shot('editor-search-kept.png')
+  await sign('Match case').click()
+  await sign('Regular expression').click()
   await contentQuery.fill('literal [one].')
   await contentQuery.press('Enter')
-  check('searching again finds the line in the updated file',
-    await until(page, async () => (await hit.innerText()).includes('src/content-match.txt:3')))
   await hit.click()
   check('opening a result takes the caret to the match', await until(page, async () =>
     (await editorText()).includes('Literal [one].') && await page.locator('.file-editor .monaco-editor').evaluate((element) => element.contains(document.activeElement))))
@@ -430,8 +453,6 @@ try {
   await page.keyboard.press('Enter')
   const reopenSavedResult = async () => {
     await page.keyboard.press(command('Control+Shift+F'))
-    await contentQuery.fill('literal [one].')
-    await contentQuery.press('Enter')
     await hit.waitFor()
     await hit.click()
   }

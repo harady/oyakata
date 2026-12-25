@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type Key
 import {
   keysForPlatform,
   commandKey,
-  folderKey,
+  recentFolderKey,
   parentFolder,
   type SetupStep,
   folderName,
@@ -1147,12 +1147,13 @@ const RECENT_FOLDERS = 8
 
 /** The app's own folders, then the agents' that are not among them, up to `limit` in all. */
 function withAgentFolders(own: readonly string[], agents: readonly string[], limit: number): string[] {
-  const seen = new Set(own.map(folderKey))
+  const seen = new Set(own.map((folder) => recentFolderKey(folder)))
   const out = [...own]
   for (const folder of agents) {
     if (out.length >= limit) break
-    if (seen.has(folderKey(folder))) continue
-    seen.add(folderKey(folder))
+    const key = recentFolderKey(folder)
+    if (seen.has(key)) continue
+    seen.add(key)
     out.push(folder)
   }
   return out
