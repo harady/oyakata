@@ -12,7 +12,7 @@ import {
   type ShownCache,
   isOverSsh,
   formatChatQuote,
-  filesChangedSince,
+  filesToRestore,
   latestTodos,
   claudeGoal,
   steeredIn,
@@ -142,9 +142,9 @@ export function ChatView(props: {
   const rewind = useMemo(
     () =>
       onRewind && session.chatOnly && session.vendorSessionId && (session.vendor === 'claude' || codexRewind)
-        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, filesSince: (messageId: string) => codexRewind ? [] : filesChangedSince(itemsNow.current, messageId) }
+        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, filesToRestore: async (messageId: string) => codexRewind ? [] : filesToRestore(itemsNow.current, messageId, await window.oyakata.streamFilesToRestore(session.id, messageId).catch(() => null)) }
         : null,
-    [onRewind, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy, edits],
+    [onRewind, session.id, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy, edits],
   )
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.

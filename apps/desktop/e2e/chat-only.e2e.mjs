@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { questionsOf } from './dialogs.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { command } from './commandKey.mjs'
 
@@ -233,6 +234,12 @@ if (args.includes('--no-session-persistence')) {
           { name: 'stand-in:helper', description: '(stand-in) Helps with the stand-in work', argumentHint: '<what>' },
         ]
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
+        continue
+      }
+      // Which files putting the code back would change: one it edited earlier too, changed by hand since.
+      if (m.type === 'control_request' && m.request.subtype === 'rewind_files' && m.request.dry_run) {
+        const filesChanged = [join(process.cwd(), 'note.txt'), join(process.cwd(), 'earlier.txt')]
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { canRewind: true, filesChanged, insertions: 1, deletions: 1 } } })
         continue
       }
       // Its settings, asked before a folder is added, and the change that adds it.
@@ -1550,12 +1557,24 @@ await page.evaluate(() => {
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
   check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Fork from here|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
   check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
+  check('a file it only edited earlier is named too, as Claude Code says it changes', (await rewindMenu.innerText()).includes('earlier.txt'), await rewindMenu.innerText())
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind-code.png') })
   const copyRecords = await copiedRecords(copyId, before)
   const writeRecord = copyRecords.filter((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '') === JSON.stringify([{ type: 'text', text: 'write' }])).at(-1)
   const launchesBefore = launches().length
-  await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
   const rewound = () => launches().slice(launchesBefore).find((a) => a.includes('--rewind-files'))
+  const restoring = questionsOf(page)
+  await restoring.clear()
+  await restoring.sayNoTo('Restore code')
+  for (const name of ['Restore code and conversation', 'Restore code']) {
+    await rewindMenu.getByRole('menuitem', { name, exact: true }).click()
+    await until(async () => (await restoring.asked()).some((q) => q.startsWith(name + '?')) && (await rewindMenu.getByRole('menuitem', { name, exact: true }).isEnabled()))
+  }
+  const said = await restoring.asked()
+  check('either way of putting the code back asks once, naming the files and what is lost', said.length === 2 && said.every((q) => q.includes('note.txt') && q.includes('earlier.txt') && q.includes('you or other sessions')), JSON.stringify(said))
+  check('and nothing is put back after a no', !rewound() && (await rewindMenu.count()) === 1, JSON.stringify(rewound()))
+  await restoring.sayNoTo(null)
+  await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
   check('the files are put back by Claude Code itself, to before that message', await until(() => !!rewound()), JSON.stringify(launches().slice(launchesBefore)))
   check('in this conversation, at that message', JSON.stringify(rewound()) === JSON.stringify(['-p', '--resume', copyId, '--rewind-files', writeRecord?.uuid]), JSON.stringify(rewound()))
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))
