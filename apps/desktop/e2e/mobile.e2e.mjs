@@ -366,6 +366,22 @@ try {
   })
   check('with the page made shorter (the keyboard up), the message box stays in sight at the bottom', fits)
   check('the page asks to be made shorter when the keyboard is up', (await phone.evaluate(() => document.querySelector('meta[name=viewport]')?.getAttribute('content') ?? '')).includes('interactive-widget=resizes-content'))
+  // On its side, with the keyboard up and without, and many lines written: the last one stays in sight.
+  const lastLine = () => phone.evaluate(() => {
+    const box = document.querySelector('.phone-chat textarea')
+    const at = box.getBoundingClientRect()
+    return at.top >= 0 && at.bottom <= innerHeight && box.scrollTop + box.clientHeight >= box.scrollHeight - 5
+  })
+  const headShown = () => phone.locator('.phone-chat > .phone-head').isVisible()
+  await phoneSize(71)
+  check('on its side with the keyboard up, the message box is in sight, the lines above it away', await until(async () => (await lastLine()) && !(await headShown())))
+  await phoneBox.fill(Array.from({ length: 9 }, (_, i) => `line ${i + 1}`).join('\n'))
+  await phoneBox.press('End')
+  await phoneBox.pressSequentially('.')
+  check('nor does the line being written leave it when there are many', await until(lastLine))
+  await phoneSize(308)
+  await phoneBox.pressSequentially('.')
+  check('with the keyboard put away, the lines above are back, and the line being written in sight', await until(async () => (await lastLine()) && (await headShown())))
   await phoneSize(844)
   await phoneBox.fill('hello from the phone')
   await phoneBox.press('Enter')
@@ -491,6 +507,15 @@ try {
     const reach = await card.locator('button').evaluateAll((all) => all.filter((b) => { const r = b.getBoundingClientRect(); return r.bottom > innerHeight || r.top < 0 }).length)
     check('and the buttons stay on the screen with a long command', reach === 0, String(reach))
     const order = await card.locator('.approval-actions > *').evaluateAll((all) => all.map((e) => e.textContent.trim().slice(0, 12)))
+    // On its side, with many lines written meanwhile.
+    await phoneBox.fill(Array.from({ length: 9 }, (_, i) => `line ${i + 1}`).join('\n'))
+    await phoneSize(308)
+    check('on its side, Yes can be pressed whatever is written in the message box', await until(() => card.getByRole('button', { name: 'Yes', exact: true }).evaluate((b) => {
+      const r = b.getBoundingClientRect()
+      return [r.top + 3, r.bottom - 3].every((y) => document.elementFromPoint(r.left + r.width / 2, y) === b)
+    })))
+    await phoneSize(844)
+    await phoneBox.fill('')
     check('Yes comes first and No right after it', order[0] === 'Yes' && order[1].startsWith('No'), order.join(' | '))
   }
   {
