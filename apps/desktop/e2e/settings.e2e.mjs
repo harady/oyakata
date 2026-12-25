@@ -700,7 +700,7 @@ try {
   await channelSetting.scrollIntoViewIfNeeded()
   await offer('ready', { missingRoom: 612e6 })
   check('the space an update is short of is said in Japanese', await topBarSays('アップデートには、あと 650 MB の空き容量が必要です · 再起動') === 'アップデートには、あと 650 MB の空き容量が必要です · 再起動')
-  check('the settings give the amount to free in Japanese', await modal.locator('.update-status').innerText() === '1.2.3 をインストールするための空き容量が、ディスク に足りません。あと 650 MB 空けてから再起動してください。')
+  check('the settings give the amount to free in Japanese', await modal.locator('.update-status').innerText() === '1.2.3 をインストールするための空き容量が、ディスクに足りません。あと 650 MB 空けてから再起動してください。')
   await modal.locator('.update-status').scrollIntoViewIfNeeded()
   await shot('settings-update-no-room-ja.png')
   await offer('ready', { missingRoom: 612e6, missingOn: 'D:' })
