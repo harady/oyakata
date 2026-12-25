@@ -1,4 +1,5 @@
 // A checkout with a submodule: what changed inside it is told apart in Changes, and the rest is committed.
+// A push that names a commit of it that is only here says so first.
 import { _electron as electron } from 'playwright-core'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -32,6 +33,10 @@ const library = repository('library')
 const shop = repository('shop')
 git(shop, 'submodule', '--quiet', 'add', library, 'libs/ui')
 git(shop, 'commit', '-qm', 'Add the library')
+const origin = join(userData, 'shop.git')
+git(userData, 'init', '-q', '--bare', '-b', 'main', origin)
+git(shop, 'remote', 'add', 'origin', origin)
+git(shop, 'push', '-q', 'origin', 'main')
 writeFileSync(join(shop, 'libs', 'ui', 'button.txt'), 'wide\n')
 writeFileSync(join(shop, 'page.txt'), 'uses the button\n')
 
@@ -72,11 +77,29 @@ try {
   await dialog.getByRole('button', { name: 'Stage all and commit', exact: true }).click()
   await side.getByText('Commit created.').waitFor()
   check('which is made, and leaves the submodule as it was', git(shop, 'show', '--format=', '--name-only') === 'page.txt' && git(shop, 'status', '--porcelain') === 'M libs/ui')
-  await row('page.txt').waitFor({ state: 'detached' })
+  await side.getByRole('region', { name: 'Unstaged changes' }).locator('.changes-file', { hasText: 'page.txt' }).waitFor({ state: 'detached' })
   await side.getByRole('button', { name: 'Commit…', exact: true }).click()
   await page.getByText('The only changes are inside submodules.').waitFor()
   await page.screenshot({ path: join(shots, 'changes-submodules-none.png') })
   check('with nothing else changed, the commit says where those changes are committed', true)
+  await page.keyboard.press('Escape')
+
+  // The library's own commit is made, and the shop is moved to it. Only the shop is pushed.
+  git(join(shop, 'libs', 'ui'), 'commit', '-qam', 'A wide button')
+  git(shop, 'commit', '-qam', 'Use the newer library')
+  const push = page.getByRole('dialog', { name: 'Push branch to origin' })
+  await side.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByText('libs/ui is at a commit that no remote of it is known to have.').waitFor()
+  await page.screenshot({ path: join(shots, 'changes-submodules-push.png') })
+  await push.getByRole('button', { name: 'Push anyway', exact: true }).click()
+  await side.getByText('Branch pushed to origin.', { exact: true }).waitFor()
+  check('a push that names a commit of the submodule only here says so, and can still be made', git(origin, 'rev-parse', 'main') === git(shop, 'rev-parse', 'HEAD'))
+  // Once the library has it, a push is as any other.
+  git(join(shop, 'libs', 'ui'), 'push', '-q', 'origin', 'HEAD:refs/heads/wide')
+  git(shop, 'commit', '-q', '--allow-empty', '-m', 'One more')
+  await side.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Push to origin', exact: true }).waitFor()
+  check('and says nothing once it is on its remote', !(await push.innerText()).includes('libs/ui'))
 } finally {
   await app.close()
 }
