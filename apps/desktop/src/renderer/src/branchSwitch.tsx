@@ -6,6 +6,7 @@ import { isHere, type BranchChanges } from '@oyakata/core'
 import { BranchRecovery, existingCheckout, type BranchTree } from './branchRecovery'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys } from './agents'
+import { trusting } from './folderTrustAsk'
 import { HEAD_CHANGED_EVENT, headDetail, headLabel, useGitHead } from './gitHead'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
@@ -44,8 +45,8 @@ export function BranchSwitch(props: {
     if (!commit) setFailure(undefined)
     setNotice('')
     setPending(true)
-    const ask = (confirmed: boolean): Promise<SwitchBranchResult> =>
-      window.oyakata.switchBranch(folder, name, create, props.working(), confirmed, commit)
+    const ask = (confirmed: boolean): Promise<SwitchBranchResult | undefined> =>
+      trusting(() => window.oyakata.switchBranch(folder, name, create, props.working(), confirmed, commit), setPending)
         .catch(() => ({ ok: false, error: 'The Git operation failed.' }))
     try {
       if (elsewhere) {
@@ -55,10 +56,11 @@ export function BranchSwitch(props: {
         return
       }
       let result = await ask(false)
-      if (!result.ok && result.error === 'agents-at-work') {
+      if (result && !result.ok && result.error === 'agents-at-work') {
         if (!confirm([t('An agent is working in this folder. Switch the branch anyway?'), name].join('\n\n'))) return
         result = await ask(true)
       }
+      if (!result) return
       const branch = failure?.blocked?.branch
       if (!result.ok) setFailure({ ...result, name })
       else setFailure(undefined)

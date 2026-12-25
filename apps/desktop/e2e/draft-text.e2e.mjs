@@ -1,9 +1,10 @@
 // "Generate with AI" in the commit dialog asks the session's own agent, Claude Code or Codex, for the
 // message. Both are stand-ins here: each answers the way its CLI does (Claude Code on its output,
-// Codex in the file it is told to write its last message to) and notes how it was asked.
+// Codex in the file it is told to write its last message to) and notes how it was asked, and with the
+// folder of which account.
 import { _electron as electron } from 'playwright-core'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +17,8 @@ const userData = tempFolder()
 const repo = join(userData, 'work')
 const asked = join(userData, 'asked.jsonl')
 const agent = join(userData, 'agent.mjs')
+const second = join(userData, 'second')
+mkdirSync(second)
 const git = (args) => {
   const result = spawnSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true })
   if (result.status !== 0) throw new Error(result.stderr || String(result.error))
@@ -34,13 +37,17 @@ git(['add', 'notes.txt'])
 
 // Asked for a draft, it answers and ends; started as a session, it waits.
 writeFileSync(agent, `
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 const args = process.argv.slice(2)
 const codex = args[0] === 'exec'
 if (!codex && !args.includes('-p')) setInterval(() => {}, 1000)
 else {
   const input = readFileSync(0, 'utf8')
-  appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ args, input }) + '\\n')
+  appendFileSync(${JSON.stringify(asked)}, JSON.stringify({ args, input, home: codex ? process.env.CODEX_HOME : process.env.CLAUDE_CONFIG_DIR }) + '\\n')
+  if (existsSync(${JSON.stringify(join(second, 'signed-out'))})) {
+    console.log('Not logged in · Please run /login')
+    process.exit(1)
+  }
   const text = (codex ? 'Draft by Codex' : 'Draft by Claude Code') + '\\n\\nWritten from the staged change.'
   if (codex) {
     process.stderr.write('codex: working on it\\n')
@@ -52,18 +59,25 @@ else {
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2, chosenPermissions: true,
   sessions: [{ id: 's_codex', vendor: 'codex', cwd: repo, title: 'Codex work', createdAt: 1 },
-    { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude work', createdAt: 2 },
+    { id: 's_claude', vendor: 'claude', cwd: repo, title: 'Claude work', createdAt: 2, account: { name: 'Second', folder: second } },
     { id: 's_shell', vendor: 'shell', cwd: repo, title: 'Shell work', createdAt: 3 }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_codex', tabs: ['s_codex', 's_claude', 's_shell'] } }],
   activeWorkbenchId: 'wb_main',
   // Double quotes: on Windows a draft's command line goes through cmd.exe.
-  settings: { commands: { claude: `node "${agent}"`, codex: `node "${agent}"` } },
+  settings: { accounts: { claude: [{ name: 'Second', folder: second }] }, commands: { claude: `node "${agent}"`, codex: `node "${agent}"` } },
 }))
+
+// GitHub is a stand-in, for the draft of a pull request.
+const pulls = join(userData, 'pulls.json')
+const github = join(userData, 'create.json')
+writeFileSync(pulls, '[]')
+writeFileSync(github, '{}')
 
 // Nobody trusted the folder yet: this check answers for itself what the others are given for all folders.
 const { OYAKATA_TRUST_ALL_FOLDERS: _, ...environment } = process.env
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
   ...environment, CODEX_HOME: userData, CLAUDE_CONFIG_DIR: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: userData,
+  OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_CREATE_PR: github,
 } })
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -109,6 +123,7 @@ try {
   const codexRun = askedFor().find((r) => r.args[0] === 'exec')
   check('Codex is asked once, in its read-only sandbox, keeping no session', !!codexRun &&
     ['--ephemeral', '--sandbox', 'read-only', '--output-last-message', '-'].every((a) => codexRun.args.includes(a)), JSON.stringify(codexRun?.args))
+  check('a session with no account chosen has the usual one asked', codexRun?.home === userData, codexRun?.home)
   check('the staged change is given as its input, not on its command line', !!codexRun && codexRun.input.includes('the staged change') &&
     !codexRun.args.some((a) => a.includes('the staged change')))
   const leftOver = existsSync(codexRun?.args[codexRun.args.indexOf('--output-last-message') + 1] ?? '')
@@ -117,11 +132,29 @@ try {
   await page.locator('.pane .tab-title', { hasText: /^Claude work$/ }).click()
   asksBefore = askedFor().length
   await refused('Claude Code')
-  writeFileSync(join(userData, '.claude.json'), JSON.stringify({ projects: { [repo.split('\\').join('/')]: { hasTrustDialogAccepted: true } } }))
+  writeFileSync(join(second, '.claude.json'), JSON.stringify({ projects: { [repo.split('\\').join('/')]: { hasTrustDialogAccepted: true } } }))
   const fromClaude = await draft()
   check('in a Claude Code session, the draft is Claude Code\'s answer', fromClaude === 'Draft by Claude Code\n\nWritten from the staged change.', JSON.stringify(fromClaude))
   const claudeRun = askedFor().find((r) => r.args.includes('-p'))
+  check("a session's own account is asked for its draft", claudeRun?.home === second, claudeRun?.home)
   check('Claude Code is asked with no tools', !!claudeRun && claudeRun.args.includes('--tools'), JSON.stringify(claudeRun?.args))
+
+  const refusedFor = async (why) => {
+    const before = askedFor().length
+    await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
+    await dialog.getByText('notes.txt', { exact: true }).waitFor()
+    await dialog.getByRole('button', { name: 'Generate with AI' }).click()
+    const said = await dialog.getByRole('alert').first().innerText({ timeout: 15_000 }).catch(() => '')
+    check(`${why}, it says so and no other account is asked`, said.includes('Claude Code is not signed in.') && !(await message.inputValue()) &&
+      askedFor().slice(before).every((r) => r.home === second), `${said} ${JSON.stringify(askedFor().slice(before).map((r) => r.home))}`)
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+  }
+  writeFileSync(join(second, 'signed-out'), '')
+  await refusedFor("signed out of the session's account")
+  rmSync(join(second, 'signed-out'))
+  renameSync(second, second + '-away')
+  await refusedFor("with the folder of the session's account gone")
+  renameSync(second + '-away', second)
 
   await page.locator('.pane .tab-title', { hasText: /^Shell work$/ }).click()
   await sidebar.getByRole('button', { name: 'Commit…', exact: true }).click()
@@ -129,6 +162,22 @@ try {
   check('a session of another kind offers no draft', await dialog.getByRole('button', { name: 'Generate with AI' }).count() === 0)
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   check('nothing was committed', git(['rev-list', '--count', 'HEAD']) === '1')
+
+  // A pushed branch with no pull request yet.
+  git(['switch', '-qc', 'feature/notes'])
+  git(['commit', '-qm', 'Change the notes'])
+  git(['remote', 'add', 'origin', 'https://github.com/example/web.git'])
+  git(['update-ref', 'refs/remotes/origin/main', 'main'])
+  git(['update-ref', 'refs/remotes/origin/feature/notes', 'HEAD'])
+  git(['branch', '-q', '--set-upstream-to', 'origin/feature/notes'])
+  writeFileSync(github, JSON.stringify({ login: 'dana', repo: 'example/web', base: 'main', published: git(['rev-parse', 'HEAD']), url: 'https://github.com/example/web/pull/12' }))
+  await page.locator('.pane .tab-title', { hasText: /^Claude work$/ }).click()
+  await sidebar.getByRole('button', { name: 'Create pull request…', exact: true }).click()
+  const pull = page.getByRole('dialog', { name: 'Create pull request' })
+  await pull.getByRole('button', { name: 'Generate with AI' }).click()
+  const title = pull.getByRole('textbox', { name: 'Pull request title' })
+  for (const end = Date.now() + 30_000; Date.now() < end && !(await title.inputValue()).startsWith('Draft by'); ) await page.waitForTimeout(50)
+  check("so are a pull request's words written by the session's account", (await title.inputValue()) === 'Draft by Claude Code' && askedFor().at(-1).home === second, `${await title.inputValue()} ${askedFor().at(-1).home}`)
 } catch (error) {
   failures++
   console.log('FAIL ' + (error instanceof Error ? error.message : String(error)))

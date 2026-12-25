@@ -29,6 +29,16 @@ export interface ComparisonCommit {
   subject: string
 }
 
+/** What changed inside a submodule, between the commit it was at and what is compared with it. */
+export interface SubmoduleChanges {
+  files: import('@oyakata/core').BranchFile[]
+  /** The commit it was at; absent for one just added. */
+  before?: string
+  after?: string
+  /** More new files than are listed. */
+  more?: true
+}
+
 export interface ImageChange {
   /** null for an absent side; 'unavailable' for a side too large or unreadable. */
   before: string | null
@@ -131,13 +141,17 @@ export interface BlockedSwitch {
   partial?: boolean
 }
 
+/** Nothing was done yet: the person is asked first whether they trust the folder `trust`. */
+export type NeedsTrust = { ok: false; error: string; trust: string }
+
 export interface SwitchCommit { revision: string; message: string }
 /** `detail` is what git said. The error `agents-at-work` asks for a confirmation. `committed`: the work was committed, whatever came next. */
-export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string; blocked?: BlockedSwitch; committed?: true }
+export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string; blocked?: BlockedSwitch; committed?: true; trust?: string }
 
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
 /** `pullRequest`: the one made, to show in the app. */
-export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
+/** `said`: Git's own line that says why, shown before `error` (a commit it could not sign). */
+export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; said?: string; detail?: string; repositoryCreated?: true | 'unknown'; trust?: string }
 /** Of a push or a pull. `why`: what stopped it, where it is known: origin has commits that are not here, or it was cut off part way. */
 export type PushResult = PublishResult & { why?: 'diverged' | 'stopped'; canMerge?: true }
 
@@ -153,8 +167,8 @@ export interface AtOnceResult {
 }
 
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
-/** `marks`: these files are staged with conflict markers left in them, so it was not carried on. */
-export type ContinueResult = OperationResult | { marks: string[] }
+/** `marks`: these files are staged with conflict markers left in them, so it was not carried on. `trust`: as in NeedsTrust. */
+export type ContinueResult = OperationResult | { marks: string[] } | { trust: string }
 
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
 
@@ -206,7 +220,7 @@ export interface GitApi {
   /** Stops the push under way in a folder, with the hooks it runs. False when none runs there. */
   stopChangesPush(folder: string): Promise<boolean>
   /** How long the push under way in a folder has run, and the last line it or its hooks wrote; null when none runs. */
-  changesPushProgress(folder: string): Promise<{ seconds: number; last: string } | null>
+  changesPushProgress(folder: string): Promise<{ seconds: number; last: string; keyWindow?: true } | null>
   /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
   pullChangesBranch(folder: string, revision: string): Promise<PushResult>
   mergeChangesBranch(folder: string, revision: string): Promise<UpdateBranchResult>
@@ -239,6 +253,10 @@ export interface GitApi {
     comparison: ChangesComparison | undefined, known: string | undefined): Promise<ChangePreviews | 'unchanged' | null>
   /** Resolve a diff path to a file that still exists in this session's working folder. */
   changeFilePath(folder: string, path: string): Promise<string | null>
+  /** The files changed inside a submodule; null when they cannot be read. `oldPath`: where the submodule was, if it moved. */
+  submoduleChanges(folder: string, group: ChangeGroup, path: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, oldPath?: string): Promise<SubmoduleChanges | null>
+  /** The lines changed in one of them; null when it cannot be shown line by line. */
+  submoduleDiff(folder: string, group: ChangeGroup, path: string, file: string, oldFile?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison, oldPath?: string): Promise<import('@oyakata/core').RecordedPatch | null>
   /** The two image versions for one file in this changes view. */
   changeImages(folder: string, group: ChangeGroup, path: string, oldPath?: string, scope?: import('@oyakata/core').UncommittedScope, comparison?: ChangesComparison): Promise<ImageChange | null>
   changeConflict(folder: string, path: string): Promise<ChangeConflict | null>

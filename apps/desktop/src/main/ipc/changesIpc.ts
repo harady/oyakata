@@ -1,4 +1,4 @@
-import { isHere, machineKey, parsePlace, type BranchChanges } from '@oyakata/core'
+import { isHere, machineKey, parsePlace, placeText, type BranchChanges } from '@oyakata/core'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { discardChangeFile, discardDiffHunk } from '../changes'
 import { discardChangeFiles } from '../changesAtOnce'
@@ -20,6 +20,11 @@ import type { PullRequestDraft } from '../../shared/api'
 
 const elsewhere = (folder: unknown): folder is string => typeof folder === 'string' && !isHere(folder)
 const APART: BranchChanges = { uncommitted: [], committed: [], base: null, unread: true, apart: true }
+/** The folder to be trusted first, as this computer knows it: the answer has it as its own machine does. */
+const placed = (folder: string, answer: unknown): unknown => {
+  const trust = answer && typeof answer === 'object' && 'trust' in answer ? answer.trust : undefined
+  return typeof trust === 'string' ? { ...(answer as object), trust: placeText(parsePlace(folder)!.machine, trust) } : answer
+}
 /** Cut off, something asked for may have been done all the same. */
 const CUT_OFF = { ok: false, error: 'That machine is not connected, or was cut off before it answered. Look at the changes again before you repeat this.' }
 
@@ -39,7 +44,7 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
     if (!elsewhere(folder)) return (changeActions[call] as (...given: unknown[]) => Promise<unknown>)(folder, ...args)
     showsElsewhere(e.sender)
     const answer = await askFar(folder, call, (path) => [path, ...args])
-    if (answer.ok) return answer.value
+    if (answer.ok) return placed(folder, answer.value)
     if (answer.why === 'apart') return cutOff
     throw new Error(answer.message)
   }
@@ -50,6 +55,8 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   ipcMain.handle('changes:commits', read('changes:commits', []))
   ipcMain.handle('changes:operation', read('changes:operation', null))
   ipcMain.handle('changes:diff', read('changes:diff', null))
+  ipcMain.handle('changes:submodule', read('changes:submodule', null))
+  ipcMain.handle('changes:submodule-diff', read('changes:submodule-diff', null))
   ipcMain.handle('changes:images', read('changes:images', null))
   ipcMain.handle('changes:conflict', read('changes:conflict', null))
   ipcMain.handle('changes:stamps', read('changes:stamps', []))
@@ -75,7 +82,14 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   ipcMain.handle('changes:commit-all', act('changes:commit-all', CUT_OFF))
   ipcMain.handle('changes:push', act('changes:push', CUT_OFF))
   ipcMain.handle('changes:stop-push', act('changes:stop-push', false))
-  ipcMain.handle('changes:push-progress', read('changes:push-progress', null))
+  const progress = read('changes:push-progress', null)
+  // A window gpg opens on another machine is not behind this one: not said of a folder there.
+  ipcMain.handle('changes:push-progress', async (e, folder: unknown) => {
+    const now = await progress(e, folder)
+    if (!elsewhere(folder) || !now || typeof now !== 'object') return now
+    const { keyWindow: _there, ...rest } = now as { keyWindow?: unknown }
+    return rest
+  })
   ipcMain.handle('changes:pull', act('changes:pull', CUT_OFF))
   ipcMain.handle('changes:merge-origin', act('changes:merge-origin', CUT_OFF))
   ipcMain.handle('changes:preview-pr', (_e, folder: unknown, revision) => (elsewhere(folder) ? previewFarPullRequest(folder, revision) : previewChangesPullRequest(folder, revision)))

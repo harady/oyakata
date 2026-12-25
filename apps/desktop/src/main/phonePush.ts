@@ -7,6 +7,7 @@ import { basename, isAbsolute } from 'node:path'
 import { PHONE_PUSH_MAX, phonePathHidden, type MobilePush, type MobilePushArrived, type MobilePushResult } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
 import { aheadOf, changesPushProgress, hash, inCheckout, originHas, positionOf, pushTip, SHORT_WRITE_MS, snapshot } from './changePublish'
+import { repositoryTrusted } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
 import { submodulesToPush } from './submodulesToPush'
 
@@ -19,7 +20,7 @@ const sent = new Map<string, { branch: string; oid: string; origin: string }>()
 const SENT_KEPT = 50
 const sentKey = (repo: Repo, stamp: string): string => `${repo.gitDir}\n${stamp}`
 
-/** A folder not trusted yet offers no push, as its changes are not all shown either. */
+/** A folder not trusted yet whose changes are not all shown offers no push. */
 export async function trustedRepo(folder: string | undefined): Promise<Repo | null> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   return repo && !(await ownFiltersBeforeTrust(repo.top)) ? repo : null
@@ -76,7 +77,10 @@ export async function phonePush(folder: string | undefined): Promise<MobilePush 
 
 /** Pushes what the person was shown, if it is still that. */
 export async function pushFromPhone(folder: string | undefined, stamp: string): Promise<MobilePushResult> {
-  if (!(await trustedRepo(folder))) return { ok: false, why: 'changed' }
+  const at = folderOk(folder) ? await repoOf(folder) : null
+  // Answered on the computer (see folderTrustAsk.tsx); then it is pressed here again.
+  if (!at) return { ok: false, why: 'changed' }
+  if (!(await repositoryTrusted(at.top))) return { ok: false, why: 'untrusted' }
   const done = await inCheckout(folder, async (repo): Promise<MobilePushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || stampOf(state) !== stamp) return { ok: false, why: 'changed' }

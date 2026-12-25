@@ -258,6 +258,7 @@
   "usage-breakdown": 9,
   "usage-in-chat": 13,
   "waiting-far-restart": 40,
+  "chat-before-connected": 90,
   "windows": 20,
   "workbench-groups": 4,
   "workbench-keys": 3,

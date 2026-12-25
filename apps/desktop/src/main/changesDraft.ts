@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { draftPrompt, parseCommitDraft, parsePullRequestDraft, RECENT_SUBJECTS, vendorEnv, type DraftInput, type DraftKind } from '@oyakata/core'
 import { savedSettings, sessionById } from './appState'
 import { failed, hash, inCheckout, snapshot, stale } from './changePublish'
@@ -23,8 +24,11 @@ export function draftChangesText(folder: unknown, revision: unknown, kind: unkno
   if (!isDraftAgent(agent)) return Promise.resolve(failed('Drafts are written by Claude Code or Codex only.'))
   if (what === 'pr' && (typeof base !== 'string' || !/^[\w][\w./-]{0,199}$/.test(base) || base.includes('..'))) return Promise.resolve(failed('A draft could not be written.'))
   return inCheckout(folder, async (repo): Promise<ChangesTextDraftResult> => {
-    // The agent runs in the checkout, with what the checkout sets up for it.
-    if (!(await folderTrusted(savedSettings(), agent, repo.top, vendorEnv(savedSettings(), agent, session?.account)))) return failed(TRUST_FIRST)
+    // The agent runs in the checkout, with what the checkout sets up for it, on the account of the session.
+    const settings = savedSettings()
+    const env = vendorEnv(settings, agent, session?.account)
+    if (session?.account && !existsSync(session.account.folder)) return failed(`${DRAFT_AGENTS[agent]} is not signed in.`)
+    if (!(await folderTrusted(settings, agent, repo.top, env))) return failed(TRUST_FIRST)
     const state = await snapshot(repo)
     if (!state) return stale()
     const input: DraftInput = { kind: what, branch: state.head.branch, stat: '', diff: '' }
@@ -55,7 +59,7 @@ export function draftChangesText(folder: unknown, revision: unknown, kind: unkno
       input.commits = log.ok ? subjects(log.out) : undefined
       input.template = template
     }
-    const answer = await askAgentOnce(agent, draftPrompt(input), repo.top)
+    const answer = await askAgentOnce(agent, draftPrompt(input), repo.top, env)
     if (!answer.ok) return failed(answer.error)
     if (what === 'commit') {
       const message = parseCommitDraft(answer.text)
