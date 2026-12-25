@@ -416,7 +416,11 @@ export function pushChangesBranch(folder: unknown, revision: unknown): Promise<P
   return inCheckout(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
-    return pushTip(repo, state.head)
+    const result = await pushTip(repo, state.head)
+    if (!result.ok && result.why === 'diverged' && state.origin.fetchRaw === state.origin.raw) {
+      return { ...result, error: 'Origin has different commits. Merge them into this branch to continue.', canMerge: true }
+    }
+    return result
   })
 }
 
@@ -492,27 +496,42 @@ export function updateCheckout(folder: string, repository: string, branch: strin
     const origin = state.origin
     if (fixture !== undefined ? !fixture || origin.raw !== fixture || origin.fetchRaw !== fixture :
       origin.github?.toLowerCase() !== repository || safeEndpoint(origin.fetchRaw!)?.github?.toLowerCase() !== repository) return stale()
-    const clean = async () => {
-      const status = await gitIn(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'])
-      return status.ok && !status.out
-    }
-    const dirty = () => failed('Commit or set aside your changes before updating the branch.')
-    if (!await clean()) return dirty()
-    const fetched = await fetchOrigin(repo, base)
-    if (!fetched.ok) return fetched
-    const latest = await gitIn(repo, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])
-    // The pull request's base SHA can predate newer commits. Pin the tip just fetched from origin.
-    const tip = latest.out.trim()
-    if (!latest.ok || !OID.test(tip)) return stale()
-    if (!await clean()) return dirty()
-    const after = await snapshot(repo)
-    if (!after || after.occupied || after.revision !== state.revision || !await previewTrusted(repo.top)) return stale()
-    const result = await writeGit(repo, ['merge', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore', '--ff', '--commit', tip, '--'])
-    if (result.ok) return { ok: true, conflicts: 0 }
-    const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
-    if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
-    return failed('Git could not merge the base branch. Check Changes before trying again.')
+    return mergeFromOrigin(repo, state.revision, base)
   })
+}
+
+/** Only on an explicit request after a refusal. Never merge a different upstream into the push branch. */
+export function mergeChangesBranch(folder: unknown, revision: unknown): Promise<UpdateBranchResult> {
+  return inCheckout(folder, async (repo): Promise<UpdateBranchResult> => {
+    const state = await snapshot(repo)
+    if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision || state.origin.raw !== state.origin.fetchRaw) return stale()
+    return mergeFromOrigin(repo, state.revision, state.head.branch, true)
+  })
+}
+
+async function mergeFromOrigin(repo: Repo, revision: string, base: string, sameBranch = false): Promise<UpdateBranchResult> {
+  const { previewTrusted } = await import('./folderTrust')
+  if (!await previewTrusted(repo.top)) return failed(TRUST_FIRST)
+  const clean = async () => {
+    const status = await gitIn(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'])
+    return status.ok && !status.out
+  }
+  const dirty = () => failed('Commit or set aside your changes before updating the branch.')
+  if (!await clean()) return dirty()
+  const fetched = await fetchOrigin(repo, base)
+  if (!fetched.ok) return fetched
+  const latest = await gitIn(repo, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])
+  // The pull request's base SHA can predate newer commits. Pin the tip just fetched from origin.
+  const tip = latest.out.trim()
+  if (!latest.ok || !OID.test(tip)) return stale()
+  if (!await clean()) return dirty()
+  const after = await snapshot(repo)
+  if (!after || after.occupied || after.revision !== revision || !await previewTrusted(repo.top)) return stale()
+  const result = await writeGit(repo, ['merge', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore', '--ff', '--commit', tip, '--'])
+  if (result.ok) return { ok: true, conflicts: 0 }
+  const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
+  if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
+  return failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.')
 }
 
 export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {
@@ -534,7 +553,10 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     if (merged.ok) return { ok: true }
     if (merged.err === TRUST_FIRST) return failed(TRUST_FIRST)
     const text = `${merged.out}\n${merged.err}`
-    if (/not possible to fast-forward|diverging/i.test(text)) return failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
+    if (/not possible to fast-forward|diverging/i.test(text)) {
+      if (state.origin.raw === state.origin.fetchRaw) return { ...failed('Origin has different commits. Merge them into this branch to continue.'), canMerge: true }
+      return failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
+    }
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
     const detail = gitFailureLines(text)
     return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }

@@ -1,7 +1,7 @@
 // The part of the bridge (see ../api.ts) that is about repositories, their branches and changes.
 
 import type { BranchChanges, ChangeGroup, PullRequest } from '@oyakata/core'
-import type { ChangePatch } from '../api'
+import type { ChangePatch, UpdateBranchResult } from '../api'
 
 /**
  * What a folder has checked out: a branch, or no branch (a detached HEAD) at a commit, with
@@ -117,7 +117,7 @@ export type SwitchBranchResult = { ok: true } | { ok: false; error: string; deta
 
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
 /** `pullRequest`: the one made, to show in the app. */
-export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
+export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; canMerge?: true; repositoryCreated?: true | 'unknown' }
 
 /** Why a pull request was not made, where more is known than the sentence says. `open`: the branch has this one already, as GitHub gave it. `unknown`: it may have been made. */
 export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }
@@ -185,6 +185,7 @@ export interface GitApi {
   changesPushProgress(folder: string): Promise<{ seconds: number; last: string } | null>
   /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
   pullChangesBranch(folder: string, revision: string): Promise<PublishResult>
+  mergeChangesBranch(folder: string, revision: string): Promise<UpdateBranchResult>
   /** The account, base and default title a new pull request would use. */
   previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
   /** Create the pull request shown in the draft, for the pushed branch. */

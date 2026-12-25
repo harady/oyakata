@@ -286,6 +286,7 @@ try {
   await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await push.getByRole('alert').getByText(/Origin has different commits/).waitFor()
+  await push.getByRole('button', { name: 'Merge from origin' }).waitFor()
   check('an older branch cannot overwrite the new remote commit', git(origin, ['rev-parse', headRef]) === remoteHead)
   await push.getByRole('button', { name: 'Cancel' }).click()
 
@@ -369,6 +370,46 @@ try {
   await sidebar.getByRole('alert').getByText(/Origin has different commits/).waitFor()
   check('Pull refuses diverged commits and leaves the branch as it was, with no merge', commits(repo) === diverged &&
     git(repo, ['rev-list', '--merges', '-n', '1', 'HEAD']) === '')
+  await next.getByText('Merge from origin', { exact: true }).waitFor()
+  await capture('pull-diverged')
+  git(repo, ['switch', '-qc', 'another-branch'])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await next.getByText('Push', { exact: true }).waitFor()
+  check('another branch does not inherit the refused pull', !await sidebar.getByText(/Origin has different commits/).count())
+  git(repo, ['switch', '-q', branch])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await next.getByText('Pull', { exact: true }).waitFor()
+  await next.click()
+  await next.getByText('Merge from origin', { exact: true }).waitFor()
+  await next.click()
+  await sidebar.getByText(/Nothing has been pushed yet/).waitFor()
+  const incoming = commits(other)
+  check('merging after Pull keeps both commits and leaves origin alone',
+    git(repo, ['rev-parse', 'HEAD^1']) === diverged && git(repo, ['rev-parse', 'HEAD^2']) === incoming && git(origin, ['rev-parse', headRef]) === incoming)
+  await next.getByText('Push', { exact: true }).waitFor()
+  await capture('integrated')
+
+  // A rejected push offers the same explicit merge. Conflicts stay in Changes.
+  for (const [cwd, text] of [[other, 'theirs'], [repo, 'ours']]) {
+    writeFileSync(join(cwd, 'both.txt'), text)
+    git(cwd, ['add', 'both.txt'])
+    git(cwd, ['commit', '-qm', 'Edit on ' + text])
+  }
+  git(other, ['push', '-q', 'origin', branch])
+  const theirs = commits(other)
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  const integrate = push.getByRole('button', { name: 'Merge from origin' })
+  await integrate.waitFor()
+  await capture('push-diverged')
+  await integrate.click()
+  await sidebar.getByText(/caused a conflict in one file/).waitFor()
+  await sidebar.getByRole('button', { name: 'Compare and resolve both.txt' }).waitFor()
+  await sidebar.getByRole('button', { name: 'Abort merge…' }).waitFor()
+  check('merging after a rejected push leaves conflicts for review without pushing',
+    git(repo, ['ls-files', '--unmerged']).includes('both.txt') && git(origin, ['rev-parse', headRef]) === theirs)
+  await capture('integrate-conflict')
+  git(repo, ['merge', '--abort'])
   git(repo, ['reset', '-q', '--hard', remoteHead])
 
   // Pull is always there, and checks origin itself: nothing has fetched here yet.

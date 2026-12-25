@@ -22,6 +22,15 @@ const NEXT_LABEL: Record<NextStep, string> = { commit: 'Commit', pull: 'Pull', p
 const STAGE_ALL = 'Stage all and commit'
 const PULLED = 'Pulled the new commits from origin.'
 
+export function mergeNotice(base: string, conflicts: number) {
+  return conflicts
+    ? t(conflicts === 1 ? 'Merging {base} caused a conflict in one file.' : 'Merging {base} caused conflicts in {count} files.', { base, count: conflicts })
+    : t('Merged {base} locally. Nothing has been pushed yet.', { base })
+}
+
+const mergeOrigin = (folder: string, revision: string) => window.oyakata.mergeChangesBranch(folder, revision)
+  .catch(() => ({ ok: false as const, error: 'Git could not merge the incoming commits. Check Changes before trying again.' }))
+
 /**
  * Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it.
  * GitHub is not asked again for each file written, but when `turn` changes (an agent's turn started or ended).
@@ -78,25 +87,44 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   onAskAgent?: (message: string) => string | null
 }) {
   const [action, setAction] = useState<PublishAction>()
-  const [done, setDone] = useState<{ action: PublishAction | 'pull'; url?: string; pullRequest?: PullRequest; amended?: boolean }>()
+  const [done, setDone] = useState<{ action: PublishAction | 'pull'; url?: string; pullRequest?: PullRequest; amended?: boolean; merged?: string }>()
   const [viewed, setViewed] = useState<PullRequest>()
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
-  const [pullError, setPullError] = useState<{ error: string; detail?: string }>()
+  const [pullError, setPullError] = useState<{ error: string; detail?: string; mergeRevision?: string }>()
   const { state, pullRequest } = usePublishState(folder, refresh, turn, again)
   const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
     github: !!state.github, isDefault: state.isDefault }, pullRequest) : null
+  const canMerge = !!state && state.revision === pullError?.mergeRevision && !inOperation
+  const branch = state?.branch
+  useEffect(() => {
+    if (!branch) return
+    setPullError(undefined)
+    setDone((result) => result?.merged ? undefined : result)
+  }, [branch])
+  const merged = (base: string, conflicts: number) => {
+    setDone({ action: 'pull', merged: mergeNotice(base, conflicts) + (conflicts ? ' ' + t('Resolve the conflicts in Changes, then commit and push.') : '') })
+    setPullError(undefined)
+    setAgain((n) => n + 1)
+    onChanged()
+  }
   const pull = async () => {
     if (!state || pulling) return
     setDone(undefined)
-    setPullError(undefined)
     setPulling(true)
     try {
+      if (canMerge) {
+        const outcome = await mergeOrigin(folder, state.revision)
+        if (outcome.ok) merged('origin/' + state.branch, outcome.conflicts)
+        else setPullError({ error: outcome.error })
+        return
+      }
+      setPullError(undefined)
       const result = await window.oyakata.pullChangesBranch(folder, state.revision)
       if (result.ok) {
         setDone({ action: 'pull' })
         onChanged()
-      } else setPullError({ error: result.error, detail: result.detail })
+      } else setPullError({ error: result.error, detail: result.detail, mergeRevision: result.canMerge ? state.revision : undefined })
     } catch {
       setPullError({ error: 'The Git operation failed.' })
     } finally {
@@ -113,28 +141,30 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   }
   return <>
     <div ref={controls} className="changes-publish-actions">
-      {next && <button type="button" className="primary mini" data-publish-next={next} disabled={disabled || pulling}
+      {canMerge ? <button type="button" className="primary mini" data-publish-next="merge" disabled={disabled || pulling} onClick={() => void pull()}>
+        {t(pulling ? 'Working…' : 'Merge from origin')}
+      </button> : next && <button type="button" className="primary mini" data-publish-next={next} disabled={disabled || pulling}
         onClick={() => { if (next === 'pull') void pull(); else { setDone(undefined); setPullError(undefined); setAction(next) } }}>
         {t(pulling ? 'Working…' : NEXT_LABEL[next])}
       </button>}
-      {state?.origin && next !== 'pull' && <button type="button" className="mini" data-publish-pull disabled={disabled || pulling} onClick={() => void pull()}>
+      {!canMerge && state?.origin && next !== 'pull' && <button type="button" className="mini" data-publish-pull disabled={disabled || pulling} onClick={() => void pull()}>
         {t(pulling ? 'Working…' : NEXT_LABEL.pull)}
       </button>}
       {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).map((entry) => (
-        <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled}
+        <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled || pulling}
           onClick={() => { setDone(undefined); setPullError(undefined); setAction(entry) }}>{t(TEXT[entry].open)}</button>
       ))}
     </div>
     {done && <div className="changes-publish-status" role="status">
-      <span>{t(done.amended ? 'Commit amended.' : done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
+      <span>{done.merged ?? t(done.amended ? 'Commit amended.' : done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
       {done.url && <button type="button" className="mini" ref={openDone} onClick={() => (done.pullRequest ? setViewed(done.pullRequest) : window.open(done.url))}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
     </div>}
     {viewed && <PullRequestActivityDialog root={folder} pr={viewed} onClose={() => { setViewed(undefined); openDone.current?.focus() }} />}
-    {pullError && <div className="changes-publish-error" role="alert">
+    {pullError && (!pullError.mergeRevision || canMerge) && <div className="changes-publish-error" role="alert">
       <p>{t(pullError.error)}</p>
       {pullError.detail && <pre>{pullError.detail}</pre>}
     </div>}
-    {action && <PublishDialog key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={() => {
+    {action && <PublishDialog currentBranch={branch} onMerged={(base, conflicts) => { close(); merged(base, conflicts) }} key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={() => {
       close()
       // Creating origin can succeed even if the first push fails.
       if (action === 'repository') setAgain((n) => n + 1)
@@ -154,14 +184,16 @@ const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string 
     : state.staged.length ? 'Finish the current Git operation before committing.'
       : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
 
-export function PublishDialog({ folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
+export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
   folder: string
+  currentBranch?: string
   expectedBranch?: string
   action: PublishAction
   inOperation: boolean
   draftSessionId?: string
   onAskAgent?: (message: string) => string | null
   onClose: () => void
+  onMerged: (base: string, conflicts: number) => void
   onDone: (result: Extract<PublishResult, { ok: true }>, amended: boolean) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -176,6 +208,11 @@ export function PublishDialog({ folder, expectedBranch, action, inOperation, dra
   const [error, setError] = useState('')
   const [detail, setDetail] = useState('')
   const [busy, setBusy] = useState(false)
+  const [canMerge, setCanMerge] = useState(false)
+  // A push refusal belongs to the checkout on which it happened.
+  useEffect(() => {
+    if (canMerge && !busy && currentBranch && currentBranch !== state?.branch) onClose()
+  }, [canMerge, busy, currentBranch, state?.branch, onClose])
   // A push runs as long as its hooks do: while it runs, its button stops it.
   const [stopping, setStopping] = useState(false)
   const stopAsked = useRef(false)
@@ -267,7 +304,7 @@ export function PublishDialog({ folder, expectedBranch, action, inOperation, dra
   const canRewrite = history && (history.kind === 'lease' || !!state?.staged.length || !!message.trim())
   const pushing = action === 'push' || (confirming && history?.kind === 'lease')
   // A push or a commit runs as long as its hooks: it says for how long, and can be stopped.
-  const followed = pushing || action === 'commit'
+  const followed = (pushing && !canMerge) || action === 'commit'
   useEffect(() => {
     setProgress(null)
     if (!busy || !followed) return
@@ -287,8 +324,16 @@ export function PublishDialog({ folder, expectedBranch, action, inOperation, dra
       stopAsked.current = false
     }
   }
+  const integrate = async () => {
+    if (busy || !state || !canMerge) return
+    setBusy(true)
+    const outcome = await mergeOrigin(folder, state.revision)
+    setBusy(false)
+    if (outcome.ok) onMerged('origin/' + state.branch, outcome.conflicts)
+    else setError(outcome.error)
+  }
   const submit = async () => {
-    if (busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
+    if (canMerge || busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
     setError('')
     setDetail('')
     setBusy(true)
@@ -304,6 +349,7 @@ export function PublishDialog({ folder, expectedBranch, action, inOperation, dra
       if (result?.ok) onDone(result, confirming && action === 'commit')
       else {
         setError(result?.error ?? 'The Git operation failed.')
+        setCanMerge(action === 'push' && !confirming && !!result?.canMerge)
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
         // Stopped part way, the branch is read again before it is pushed or committed again.
@@ -368,7 +414,7 @@ export function PublishDialog({ folder, expectedBranch, action, inOperation, dra
       </>}
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
       {history && !confirming && <button type="button" className="mini" disabled={!canRewrite || busy || drafting}
-        onClick={() => { setError(''); setDetail(''); setConfirming(true) }}>
+        onClick={() => { setCanMerge(false); setError(''); setDetail(''); setConfirming(true) }}>
         {t(history.kind === 'amend' ? 'Amend last commit…' : 'Force push with lease…')}
       </button>}
       {state && !error && ((action === 'pr' && !draft) || (action === 'repository' && !repository)) && <p role="status">{t('Reading the GitHub account…')}</p>}
@@ -416,7 +462,9 @@ export function PublishDialog({ folder, expectedBranch, action, inOperation, dra
       </div>}
       <footer className="changes-publish-actions">
         <button ref={cancel} type="button" className="mini" disabled={busy} onClick={onClose}>{t(action === 'repository' && error && !repository ? 'Close' : 'Cancel')}</button>
-        {action === 'repository' ? repository && <button type="button" className="primary" disabled={!canSubmit || busy} onClick={() => void submit()}>
+        {canMerge ? <button key="merge" type="button" className="primary" disabled={busy} onClick={() => void integrate()}>
+          {t(busy ? 'Working…' : 'Merge from origin')}
+        </button> : action === 'repository' ? repository && <button type="button" className="primary" disabled={!canSubmit || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : TEXT.repository.submit)}
         </button> : busy && followed ? <button key="stop" type="button" className="primary" disabled={stopping} onClick={() => void stopPush()}>
           {t(stopping ? 'Stopping…' : pushing ? 'Stop push' : 'Stop commit')}
