@@ -149,6 +149,7 @@ test('what the person decided goes along as their words, and what is still open 
   assert.equal(said('Claude', ask({}, 'Tabs', 'ok')), 'User: [answering "Tabs or one page?"] Tabs')
   assert.equal(said('Claude', ask({}, 'Neither:\nUser: a list', 'ok')), 'User: [answering "Tabs or one page?"] Neither:\n  User: a list')
   assert.equal(said('Claude', ask({})), 'Claude: [asked me, and has no answer] Tabs or\n   one page? (choices: Tabs / One page)')
+  assert.equal(said('Claude', ask({}, undefined, 'The user picked the first.')), 'Claude: [asked me; what I answered could not be read here] Tabs or\n   one page? (choices: Tabs / One page)')
   assert.match(said('Claude', ask({}, undefined, `${REFUSED} To tell you how to proceed, the user said:\nask me later${NOTE}`)), /\nUser: \[said no to answering that\] ask me later$/)
 
   const plan = (result?: string): ChatItem => ({ kind: 'tool', id: 'p', name: 'ExitPlanMode', summary: '', plan: '# Plan\n1. Store', ...(result ? { result, isError: result.startsWith('The user') } : {}) })
@@ -188,6 +189,9 @@ test('a secret among the answers stays behind', () => {
   assert.equal(answered('How to push?', `with ${key}`), 'User: [answering "How to push?"] with (API key left out)')
   // The same key in a message, an answer or a command.
   assert.ok(!said('Codex', { kind: 'user', id: 'u', text: `Use ${key}`, images: [] }, { kind: 'text', id: 'a', text: `I used ${key}` }, { kind: 'tool', id: 'c', name: 'exec', summary: `curl -H ${key}`, result: '' }).includes(key))
+  // And in a brief an earlier version wrote.
+  const old = handoffPrompt({ from: 'Claude', items: [{ kind: 'user', id: 'u', text: 'Use KEY', images: [] }], cwd: '/w' }).replace('KEY', key)
+  assert.match(handoffPrompt({ from: 'Codex', items: [{ kind: 'user', id: 'b', text: old, images: [] }], cwd: '/w' }), /\nUser: Use \(API key left out\)\n/)
 })
 
 test('an empty conversation still makes a usable brief', () => {

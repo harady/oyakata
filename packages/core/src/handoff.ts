@@ -2,9 +2,9 @@
 //
 // The receiving agent is a fresh session of the other vendor in the same
 // folder. Its first message is written here: a short brief, then the
-// conversation so far as plain text, with what the person decided in it (read from the source vendor's own
-// conversation file through the chat view's parsers), and where that file is
-// for anything left out. The project's files carry the work itself; the
+// conversation so far as plain text, with what the person decided in it (read
+// from the source vendor's own conversation file through the chat view's
+// parsers), and where that file is for anything left out. The project's files carry the work itself; the
 // brief carries the context. Nothing is written to either vendor's files or
 // to the project. A conversation that was itself handed over opens with such
 // a brief: it is taken apart again, so that a third agent reads the words and
@@ -72,8 +72,8 @@ const quoted = (text: string): string => `"${clip(text.replace(/\s+/g, ' '), QUE
  * must not take it for the other agent's idea. One the agent asked for as a secret, or typed to a question
  * about one, stays behind.
  */
-function askLine(ask: ChatAsk, from: string): string {
-  if (!ask.answer) return `${from}: [asked me, and has no answer] ${indent(clip(ask.question, QUESTION_LIMIT))}${ask.options ? ` (choices: ${ask.options.join(' / ')})` : ''}`
+function askLine(ask: ChatAsk, from: string, unread: boolean): string {
+  if (!ask.answer) return `${from}: [asked me${unread ? '; what I answered could not be read here' : ', and has no answer'}] ${indent(clip(ask.question, QUESTION_LIMIT))}${ask.options ? ` (choices: ${ask.options.join(' / ')})` : ''}`
   const offered = ask.options?.includes(ask.answer) || ask.answer.split(', ').every((part) => ask.options?.includes(part))
   if (ask.secret || (!offered && ASKS_SECRET.test(ask.question))) return `User: [answered ${quoted(ask.question)}; the answer may be a secret and is not passed on]`
   return `User: [answering ${quoted(ask.question)}] ${typed(ask.answer)}`
@@ -83,7 +83,9 @@ function askLine(ask: ChatAsk, from: string): string {
 function decisionLines(tool: ChatTool, from: string): string[] {
   const no = refusalOf(tool)
   const saidNo = (to: string) => (no && !no.stopped ? [`User: [said no to ${to}]${no.reason ? ` ${typed(no.reason)}` : ''}`] : [])
-  if (tool.asks) return [...tool.asks.map((ask) => askLine(ask, from)), ...saidNo('answering that')]
+  // A result with an answer to none of them words it in a way not known here.
+  const unread = !tool.isError && !!tool.result && !tool.asks?.some((ask) => ask.answer)
+  if (tool.asks) return [...tool.asks.map((ask) => askLine(ask, from, unread)), ...saidNo('answering that')]
   if (tool.plan) {
     // Handed to another agent to approve, its result is no error either.
     const approved = !tool.isError && /^User has approved\b/.test(tool.result ?? '')
@@ -155,7 +157,7 @@ function partsOf(items: readonly ChatItem[], from: string): Part[] {
   const lastList = items.findLast((item): item is ChatTool => item.kind === 'tool' && !!item.todos)
   const open = lastList?.todos?.filter((todo) => todo.status !== 'completed') ?? []
   const parts = items.flatMap((item): Part[] => {
-    if (item.kind === 'user' && parseHandoff(item.text)) return briefParts(item.text, item.images)
+    if (item.kind === 'user' && parseHandoff(item.text)) return briefParts(withoutApiKeys(item.text, KEY_LEFT_OUT), item.images)
     if (item === lastList && open.length) {
       const all = lastList.todos!.length
       return [words(`${from}: [to-do list, ${all - open.length} of ${all} done] still open: ${clip(open.map((todo) => todo.text.replace(/\s+/g, ' ')).join('; '), REPORT_LIMIT)}`)]
