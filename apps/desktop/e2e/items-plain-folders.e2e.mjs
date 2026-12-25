@@ -26,6 +26,9 @@ for (const name of ['docs', 'site', 'local']) {
   git(join(data, name), 'commit', '-q', '--allow-empty', '-m', 'first')
   if (name !== 'local') git(join(data, name), 'remote', 'add', 'origin', `https://github.com/example/${name}.git`)
 }
+// A fork: what asks for a review is where it was made from.
+git(join(data, 'docs'), 'remote', 'set-url', 'origin', 'https://github.com/me/docs.git')
+git(join(data, 'docs'), 'remote', 'add', 'upstream', 'https://github.com/example/docs.git')
 git(join(data, 'site'), 'switch', '-q', '-c', 'fix/menu')
 
 const url = (repo, n) => `https://github.com/example/${repo}/pull/${n}`

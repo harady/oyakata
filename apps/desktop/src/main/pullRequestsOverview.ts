@@ -10,6 +10,7 @@ import { githubRepositoryOf } from './changePublish'
 import { farRepositoryName } from './farRepositories'
 import { farRepositoryRoot } from './farWorktrees'
 import { folderBranches, folderRepositories } from './folderBranches'
+import { githubNameAt } from './githubName'
 import { keepSearched, knownPullRequest, personalPullRequests, pullRequestsOfSessions } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
 import { sessionWatcher } from './pullRequestWatches'
@@ -27,6 +28,14 @@ async function nameOf(root: string): Promise<string | null | undefined> {
   if (!isHere(root)) names.set(root, await farRepositoryName(root))
   else if (!names.has(root)) names.set(root, await githubRepositoryOf(root).catch(() => null))
   return names.get(root)
+}
+
+/** Repositories whose names are asked of git at a time: each starts programs, and there may be dozens. */
+const NAMED_AT_ONCE = 6
+async function inTurns<T, R>(all: readonly T[], work: (one: T) => Promise<R>): Promise<R[]> {
+  const done: R[] = []
+  for (let i = 0; i < all.length; i += NAMED_AT_ONCE) done.push(...await Promise.all(all.slice(i, i + NAMED_AT_ONCE).map(work)))
+  return done
 }
 
 /** The repositories of sessions in ordinary folders, and the folders whose machine did not say which they are in. */
@@ -57,7 +66,9 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
   const [branches, ordinary] = await Promise.all([folderBranches(folders.filter(isHere)), ordinaryFolders(folders)])
   const { list, unread, roots: branchRoots, unreadRoots } = await pullRequestsOfSessions(state.sessions, () => undefined, again ? 0 : undefined, branches)
   const roots = [...new Set([...branchRoots, ...ordinary.roots])]
-  const named = await Promise.all(roots.map(nameOf))
+  const named = await inTurns(roots, nameOf)
+  // The repository a fork was made from: where no branch of one's own is checked out, nothing else tells of it.
+  const parents = await inTurns(ordinary.roots.filter(isHere), async (root) => [root, await githubNameAt(root).catch(() => null)] as const)
   // Where its pull requests are is not always where it is pushed to (a fork), so those found count too.
   const repositories = new Map<string, string>()
   /** The main folder of each repository: the first, when there is more than one. */
@@ -70,6 +81,10 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
   for (const [i, name] of named.entries()) if (name) {
     repositories.set(name.toLowerCase(), name)
     offer(name, roots[i]!)
+  }
+  for (const [root, name] of parents) if (name) {
+    repositories.set(name.toLowerCase(), name)
+    offer(name, root)
   }
   for (const pr of list) {
     const at = pullRequestRepository(pr.url)
