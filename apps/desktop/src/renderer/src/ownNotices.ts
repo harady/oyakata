@@ -61,25 +61,18 @@ export function forgetUnanswered(sessionId: string): void {
 }
 
 /** The agent (`agent`), or an MCP server of its, asked for something the chat has no card for. */
-export function noteUnanswered(sessionId: string, agent: string, { what, server }: Extract<ClaudeStreamEvent, { kind: 'ask-unanswered' }>): void {
+export function noteUnanswered(sessionId: string, agent: string, { what, server, permission }: Extract<ClaudeStreamEvent, { kind: 'ask-unanswered' }>): void {
   // The agent's and the server's own words: kept short, with each letter that cannot be seen as its code.
   const short = (words: string) => shownText(words.length > 60 ? words.slice(0, 60) + '…' : words)
   const said = unanswered.get(sessionId) ?? new Set()
-  const key = JSON.stringify([what, server])
+  const key = JSON.stringify([what, server, permission])
   if (said.has(key)) return
   unanswered.set(sessionId, said.add(key))
-  note(sessionId, 'unanswered', () => server
+  note(sessionId, 'unanswered', () => server && permission
+    ? t('The MCP server {server} needs a permission that this chat cannot show. The tool was not run.', { server: short(server) })
+    : server
     ? t('The MCP server {server} asked for something that this chat cannot show, so it was not answered. If you need it, ask for the same in a terminal.', { server: short(server) })
     : t('{agent} asked for something that this chat cannot show ({what}), so it was not answered. If you need it, ask for the same in a terminal.', { agent, what: short(what) || '?' }))
-}
-
-/** An MCP server asked for something the chat cannot show: said, as the tool goes on without an answer. */
-export function noteMcpUnanswered(sessionId: string, { server, asked }: Extract<ClaudeStreamEvent, { kind: 'mcp-unanswered' }>): void {
-  note(sessionId, 'mcp-unanswered', () => asked === 'permission'
-    ? t('The MCP server {server} needs a permission that this chat cannot show. The tool was not run.', { server })
-    : asked === 'link'
-      ? t('The MCP server {server} asked you to open a link. This chat cannot show it yet, so it was not answered. To answer it, switch to the terminal and ask again.', { server })
-      : t('The MCP server {server} asked you to fill in a form. This chat cannot show it yet, so it was not answered. To answer it, switch to the terminal and ask again.', { server }))
 }
 
 function refusedText({ vendor, option, asked, used, own }: Refused): string {

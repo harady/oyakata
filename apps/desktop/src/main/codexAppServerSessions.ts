@@ -41,6 +41,7 @@ import {
   codexGoal,
   codexLimitReset,
   codexHooksReview,
+  asksThePerson,
   codexMcpLetGoLine,
   codexTrustHooksParams,
   isCodexCompactCommand,
@@ -58,6 +59,7 @@ import {
   type AgentInfo,
 } from '@oyakata/core'
 import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
+import { MCP_ASKS } from './claudeStreamSessions'
 import { botOfSession } from './bots'
 import { codexToolProgress } from './codexToolProgress'
 import { CodexTasks } from './codexTasks'
@@ -574,7 +576,7 @@ export function codexServerStarted(
     let compacting = false
     for (const line of new JsonLineSplitter(CODEX_OVERLONG_LINE).push(data)) {
       for (const event of parseCodexServerLine(line, edits)) {
-        if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'mcp-approval' || event.kind === 'question' || event.kind === 'mcp-unanswered' || event.kind === 'unsupported-request') asks.set(event.rpcId, line)
+        if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'mcp-approval' || event.kind === 'mcp-ask' || event.kind === 'question' || event.kind === 'mcp-unanswered' || event.kind === 'unsupported-request') asks.set(event.rpcId, line)
         else if (event.kind === 'request-resolved') asks.delete(event.rpcId)
         else if (event.kind === 'turn-start' && !event.subagent) turn = line
         else if (event.kind === 'turn-end' && !event.subagent) {
@@ -713,6 +715,7 @@ export function codexServerStarted(
           case 'approval':
           case 'permissions':
           case 'mcp-approval':
+          case 'mcp-ask':
           case 'question': {
             const ask = event
             if (ask.kind === 'permissions' && (ask.threadId !== s.threadId || ask.turnId !== s.turnId)) {
@@ -720,8 +723,8 @@ export function codexServerStarted(
               break
             }
             // Full access chosen during this turn: what it asks to run, change or be given is
-            // allowed as it comes. A question still waits for the person.
-            if (ask.kind !== 'question' && s.allowTurn && s.allowTurn === s.turnId) {
+            // allowed as it comes. A question still waits for the person, and so does what an MCP server asks.
+            if (ask.kind !== 'question' && ask.kind !== 'mcp-ask' && s.allowTurn && s.allowTurn === s.turnId) {
               write(codexServerAnswerLine(ask, { behavior: 'allow' }))
               if (!pendingApprovals().some((request) => request.sessionId === sessionId)) s.p.approvalAnswered()
               if (!s.toldAllowed) {
@@ -735,6 +738,8 @@ export function codexServerStarted(
             if (name) approval.subagent = name
             if (approvalIds.has(ask.rpcId)) break
             approvalIds.set(ask.rpcId, approval.id)
+            // It may come between two turns: the session then goes back to what it was once it is answered.
+            if (ask.kind === 'mcp-ask') s.p.statusHook({ name: 'PermissionRequest', sessionId: '', agentId: MCP_ASKS })
             holdStreamApproval(approval, (answer) => {
               approvalIds.delete(ask.rpcId)
               if (sessions.get(sessionId) === s) write(codexServerAnswerLine(ask, answer))
@@ -753,16 +758,20 @@ export function codexServerStarted(
             break
           case 'request-resolved': {
             const id = approvalIds.get(event.rpcId)
+            const asked = id && pendingApprovals().find((request) => request.id === id)
             if (id) dropApproval(id)
             approvalIds.delete(event.rpcId)
+            // Taken back: no tool of the session's own goes on to say that it no longer waits.
+            if (asked && asked.mcpAsk && !approvalIds.size) s.p.approvalAnswered()
             break
           }
           case 'mcp-unanswered':
             write(codexMcpLetGoLine(event.rpcId))
-            page('stream:event', sessionId, { kind: 'mcp-unanswered', server: event.server, asked: event.asked } satisfies ClaudeStreamEvent)
+            page('stream:event', sessionId, { kind: 'ask-unanswered', what: 'elicitation', server: event.server, ...(event.permission ? { permission: true as const } : {}) } satisfies ClaudeStreamEvent)
             break
           case 'unsupported-request':
             write(codexServerDeclineLine(event.rpcId, event.method))
+            if (asksThePerson(event.method)) page('stream:event', sessionId, { kind: 'ask-unanswered', what: event.method } satisfies ClaudeStreamEvent)
             break
           case 'rate-limits':
             s.rateLimits = event.rateLimits

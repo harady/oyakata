@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { app as menu } from '../src/renderer/src/ja/app.ts'
 import { common } from '../src/renderer/src/ja/common.ts'
-import { git as words } from '../src/renderer/src/ja/git.ts'
+import { ja as words } from '../src/renderer/src/i18n.ja.ts'
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'

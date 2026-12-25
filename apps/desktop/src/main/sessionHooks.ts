@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
-import { claudeSettingsArg, commandWords, withUserClaudeSettings, ACCOUNT_ENV_NAMES, type AgentHookEvent, botClaudePermissions, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, withKnownLimit, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash } from '@oyakata/core'
+import { claudeSettingsArg, commandWords, withUserClaudeSettings, ACCOUNT_ENV_NAMES, type AgentHookEvent, botClaudePermissions, claudeSecretServer, CLAUDE_HTML_TOOL, CLAUDE_SECRET_TOOL, codexGuideConfig, claudeHookSettings, type ClaudePeer, claudeStatusLineRelay, CLI_PORT_FILE, CLI_PORT_FILE_VAR, CLI_RUNTIME_VAR, CLI_SCRIPT_NAME, CLI_SESSION_VAR, CLI_TOKENS_DIR, CLI_URL_VAR, cliTokensFileName, CODEX_GUIDE_POINTER, codexHookArgs, codexHookRelay, codexPermissionRelay, codexSetsDeveloperInstructions, type AgentInfo, claudeStatusLineUncounted, compactedContextUsage, withKnownLimit, type ContextUsage, isOwnGrokHookFile, parseClaudePeer, parseClaudeStatusLineInfo, parseEnvLines, peerNameFor, pickClaudeStatusLine, quoteShellArg, sessionEnv, allVendors, withCliEnv, withCliTokenHash, withCodexProcessOfItsOwn } from '@oyakata/core'
 import { cliTokenHash, hookEndpoints, type HookServer } from '../host/hookServer'
 import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import type { FarRelays } from '@oyakata/core'
@@ -259,7 +259,7 @@ export const givenOwnTools = (sessionId: string): boolean => existsSync(join(ses
  */
 export function withStatusHooks(req: SpawnRequest): { command: string; statusSource: StatusSource; settingsFile?: string; mcpConfigFile?: string } {
   if (!req.command || !AGENT_VENDORS.has(req.vendor)) return { command: req.command, statusSource: 'none' }
-  const fallback = { command: req.command, statusSource: 'activity' as const }
+  const fallback = { command: req.vendor === 'codex' ? withCodexProcessOfItsOwn(req.command, process.platform) : req.command, statusSource: 'activity' as const }
   const hookServer = hooks()
   // A bot's conversation: the folders it works in, and its own `oyakata` commands allowed.
   const bot = req.vendor === 'claude' ? botOfSession(req.sessionId) : null

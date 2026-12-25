@@ -369,6 +369,8 @@ export interface AppSettings {
   updateMode?: 'notify' | 'off'
   /** Install a downloaded update when Oyakata quits. Missing means yes; only `false` is stored. */
   installUpdatesOnQuit?: false
+  /** Mark misspelled words in what is written, here and in the built-in browser. Missing means yes; only `false` is stored. */
+  spellCheck?: false
   /** Compact a large Claude Code conversation resting near an hour (see compactsAtRest). Missing means yes; only `false` is stored. */
   compactIdleClaude?: false
   /** A chat its usage limit stops goes on by itself once that is lifted (see limitWait.ts). Off unless turned on. */
@@ -449,6 +451,11 @@ export function updateModeOf(settings: AppSettings | undefined): UpdateMode {
 /** Which releases the app updates to (stable unless latest is chosen). */
 export function updateChannelOf(settings: AppSettings | undefined): UpdateChannel {
   return settings?.updateChannel === 'latest' ? 'latest' : 'stable'
+}
+
+/** Whether misspelled words are marked (on unless turned off). */
+export function checksSpelling(settings: AppSettings | undefined): boolean {
+  return settings?.spellCheck !== false
 }
 
 /** Whether a downloaded update is installed when Oyakata quits (on unless turned off). */
@@ -1017,6 +1024,7 @@ export function updateSettings(
     allowSkippingPermissions?: boolean
     agentStatusHooks?: boolean
     installUpdatesOnQuit?: boolean
+    spellCheck?: boolean
     updateChannel?: UpdateChannel
     updateMode?: UpdateMode
     compactIdleClaude?: boolean
@@ -1144,6 +1152,10 @@ export function updateSettings(
     if (!(key in patch)) continue
     if (patch[key] === true) next[key] = true
     else delete next[key]
+  }
+  if ('spellCheck' in patch) {
+    if (patch.spellCheck === false) next.spellCheck = false
+    else delete next.spellCheck
   }
   if ('terminalBoldBright' in patch) {
     if (patch.terminalBoldBright === false) next.terminalBoldBright = false
@@ -1570,6 +1582,7 @@ const SETTINGS_KEYS = [
   'sessionViews',
   'shell',
   'shortcutKeys',
+  'spellCheck',
   'terminalBoldBright',
   'terminalClipboardWrites',
   'terminalColorTheme',
@@ -1639,6 +1652,7 @@ export function parseSettings(raw: unknown): AppSettings {
   if (r.editorMinimap === true) settings.editorMinimap = true
   if (r.editorFinalNewline === true) settings.editorFinalNewline = true
   if (r.editorFormatOnSave === true) settings.editorFormatOnSave = true
+  if (r.spellCheck === false) settings.spellCheck = false
   if (r.allowSkippingPermissions === false) settings.allowSkippingPermissions = false
   if (r.agentStatusHooks === false) settings.agentStatusHooks = false
   if (isScrollbackChoice(r.terminalScrollback) && r.terminalScrollback !== DEFAULT_TERMINAL_SCROLLBACK) settings.terminalScrollback = r.terminalScrollback

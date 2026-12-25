@@ -395,8 +395,6 @@ export const chat: Readonly<Record<string, string>> = {
   'The MCP server {server} asked for something that this chat cannot show, so it was not answered. If you need it, ask for the same in a terminal.': 'MCP サーバー {server} が求めた内容は、このチャットでは表示できないため、返答していません。必要なら、ターミナルで同じことを頼んでください。',
   '{agent} is not running': '{agent} は動いていません',
   'The MCP server {server} needs a permission that this chat cannot show. The tool was not run.': 'MCP サーバー {server} が求めた許可を、このチャットでは表示できません。ツールは実行していません。',
-  'The MCP server {server} asked you to open a link. This chat cannot show it yet, so it was not answered. To answer it, switch to the terminal and ask again.': 'MCP サーバー {server} が、リンクを開くよう求めました。このチャットではまだ表示できないため、返答していません。返答するには、ターミナルに切り替えて、もう一度頼んでください。',
-  'The MCP server {server} asked you to fill in a form. This chat cannot show it yet, so it was not answered. To answer it, switch to the terminal and ask again.': 'MCP サーバー {server} が、フォームへの入力を求めました。このチャットではまだ表示できないため、返答していません。返答するには、ターミナルに切り替えて、もう一度頼んでください。',
   '{agent} wants to use {tool}': '{agent} が {tool} を使おうとしています',
   '{agent} asks to use {tool}': '{agent} が {tool} を使ってよいか聞いています',
   '{agent} requests additional permissions': '{agent} が追加の権限を求めています',

@@ -6,6 +6,8 @@ Run `oyakata help` for the short list, and `oyakata guide` for the guide the age
 
 Every agent is told, in a short note, that it runs inside Oyakata and can use this command. Claude Code and Codex get it when they start; the other agents get it with the first message of a new conversation, without it showing in the chat.
 
+To use the command from a Codex you start yourself in a shell session, start it with `codex --no-daemon`. Without it, Codex runs its commands in a process that its terminals share, and `oyakata` answers that it cannot tell which session it was run in.
+
 Sessions and scheduled tasks are given by name or by ID. `session read`, `watch`, `compact` and `archive` also take the session as `--to <name>` or `--name <name>` (`send` takes `--to`), and `session compact` takes what to keep as `--keep <text>`. Use the ID when a name is long or two share it. Session and workbench names are one line, up to 200 characters (task names, 120). Commands that list things take `--json` to print JSON for a script.
 
 Starting sessions and sending messages are limited so that a loop cannot flood the app: one session may start at most 3 others a minute (5 for all sessions together), and `oyakata ask` has a limit of the same size of its own. Past it, the command is refused and says in how many seconds there is room. Messages go out at most 3 a minute from one session and 20 from all together. One over that is not refused: the answer says it is held and in about how many seconds it goes in, and it goes by itself, in the order sent, also after Oyakata restarts. One session may have 5 waiting; a sixth is refused. Compacting counts as a message; it, and a message to a bot, is refused rather than held.

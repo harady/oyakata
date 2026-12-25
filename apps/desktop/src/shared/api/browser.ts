@@ -33,6 +33,18 @@ export type PaneMove = (typeof PANE_MOVES)[number]
 export const isPaneMove = (action: string): action is PaneMove => (PANE_MOVES as readonly string[]).includes(action)
 export type BrowserShortcut = PaneMove | 'find' | 'address' | 'new-tab' | 'annotate' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
 
+/** A site of a tab that asks for a user name and a password itself (HTTP authentication). */
+export interface PageSignIn {
+  id: number
+  /** Its host, with the port when it is not the usual one: where what is typed goes. */
+  site: string
+  origin: string
+  /** What is typed goes there encrypted, or stays on this computer. */
+  secure: boolean
+  /** What was typed before was not accepted. */
+  again: boolean
+}
+
 /** What the window can ask for and is told of the browser tabs. */
 export interface BrowserApi {
   /** The branches a new worktree of the folder's repository may start from (newest first), and the default one; null outside a repository. */
@@ -46,6 +58,10 @@ export interface BrowserApi {
   onBrowserLeaving(cb: (guestId: number, byPerson: boolean) => void): () => void
   /** The page may be left now. `again`: what the page itself set out to do (a link, say) is done again. */
   leaveBrowserPage(guestId: number, again: boolean): Promise<void>
+  /** The site of a page asks for a user name and a password, or (null) no longer does. */
+  onBrowserSignIn(cb: (guestId: number, ask: PageSignIn | null) => void): () => void
+  /** The person's answer to it; without a name and a password, the page goes on without them. */
+  answerBrowserSignIn(guestId: number, id: number, username?: string, password?: string): void
   /** Of these pages, about to be closed, the names (site or file) of those holding something unsaved. */
   browserPagesWithDrafts(guestIds: number[]): Promise<string[]>
   /** The keys chosen for shortcuts (settings.shortcutKeys), so a page of the browser answers to them too. */

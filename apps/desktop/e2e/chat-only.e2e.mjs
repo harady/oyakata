@@ -700,6 +700,8 @@ await page.evaluate(() => {
   check('nothing but its launch was asked of it: its version, once, is not a session', launches().filter((a) => a.includes('--version')).length === 0, JSON.stringify(launches()))
   const thoughtRow = page.locator('.chat-thinking').first()
   const transcriptMenu = page.locator('.tab-menu[aria-label="Tab"]')
+  const tabHint = (await page.locator('.pane .tab').first().getAttribute('title')) ?? ''
+  check('its tab does not offer the terminal it does not have', tabHint.includes('Double-click to rename') && !tabHint.includes('as its terminal'), tabHint)
   const sessionTab = page.locator('.pane .tab, .pane .pane-title').first()
   await sessionTab.click({ button: 'right' })
   check('Normal is selected and hides the thinking rows', await transcriptMenu.getByRole('menuitemradio', { name: 'Normal', exact: true }).getAttribute('aria-checked') === 'true' && (await thoughtRow.count()) === 0)

@@ -6,7 +6,7 @@ How to install Oyakata on Windows, macOS and Linux, how its updates arrive, and 
 
 Run `Oyakata-Setup-<version>.exe`, or on Windows on Arm `Oyakata-Setup-<version>-arm64.exe` (the x64 one runs there too, emulated and slower, and keeps updating as x64). It installs for your user only (no administrator rights) and adds Start menu and desktop shortcuts. The installer is not code-signed yet, so Windows SmartScreen asks the first time; choose **More info**, then **Run anyway**.
 
-To remove it, uninstall **Oyakata** in Windows's list of installed apps. That ends the sessions that are running too. Your sessions, settings and logs stay in `%APPDATA%\Oyakata`; delete that folder to remove them too. The settings and conversations of your agents are theirs and stay as they are: see [Going on without Oyakata](history.md#going-on-without-oyakata). Running a newer installer over the app keeps your data, but closes the app with its sessions first; an update from the app itself, below, leaves them running.
+To remove it, uninstall **Oyakata** in Windows's list of installed apps. That ends the sessions that are running too. Your sessions, settings and logs stay in `%APPDATA%\Oyakata`; delete that folder to remove them too. [What it changes on your computer](#what-it-changes-on-your-computer) lists what else stays. The settings and conversations of your agents are theirs and stay as they are: see [Going on without Oyakata](history.md#going-on-without-oyakata). Running a newer installer over the app keeps your data, but closes the app with its sessions first; an update from the app itself, below, leaves them running.
 
 In **Settings → General → Updates → Automatic updates**, choose **Download automatically** (the default), **Notify only** to see a **Download** button in the top bar, or **Off** to stop automatic checks, including checks of a local update folder. **Check for updates** works in all three modes. In **Notify only** and **Off**, select **Download update** to start the download. Changing this setting leaves downloads already in progress and the **When you quit** setting alone.
 
@@ -28,6 +28,26 @@ After quitting completely, they resume when Oyakata starts again.
 Each version is published first as a pre-release, which only Latest takes. A day later, if no serious problem was found, it becomes the stable release with the same files. Switching back to Stable keeps the version you have until a stable one is newer. To install updates only from the button in the top bar, turn off **When you quit: Install a downloaded update**.
 
 **Update from** can point at a folder instead of GitHub Releases, for installers you build yourself with `pnpm dist` (the folder needs `latest.yml` next to the installer). Your installed copy then offers each new build the same way, and you choose when to restart into it. With automatic checks enabled the folder is watched, so a new build put there is offered within seconds. A build can also carry its folder from the start (in `apps/desktop`, run `pnpm build`, then `pnpm exec electron-builder --win "-c.extraMetadata.updateFolder=<folder>"`), so the copy installed from it needs no setting.
+
+### What it changes on your computer
+
+On Windows, Oyakata puts its files in these places, all of them your user's own:
+
+| Where | What | After you uninstall it |
+| --- | --- | --- |
+| `%LOCALAPPDATA%\Programs\oyakata`, with shortcuts in the Start menu and on the desktop | The app | Removed |
+| `%LOCALAPPDATA%\oyakata-updater` | Downloaded updates | Removed |
+| `%LOCALAPPDATA%\Oyakata\host` | The program that keeps your sessions running | Removed |
+| `%LOCALAPPDATA%\Oyakata\files-before` | Copies that let you undo discarded or restored files, made only when you do that | Stays, if it holds any. Delete it when you no longer need to undo |
+| `%APPDATA%\Oyakata` | Your sessions, settings and logs | Stays |
+| `Oyakata\scratch` in your home folder | Folders of sessions with **No project** | Stays: your work is in it |
+| The worktrees you had made | Your work | Stay |
+| `~/.oyakata` inside WSL, and on each machine you reach over SSH, if you ran sessions there | The program that runs those sessions, about 130 MB | Stays: see [What Oyakata puts there](another-machine.md#what-oyakata-puts-there) for how to remove it |
+
+- In the registry it adds its entry in the list of installed apps and the `oyakata:` links, removed when you uninstall it, and an entry for its notifications, which stays and does nothing then. Windows also keeps a few records of its own about any app that was there.
+- It adds no service or scheduled task to Windows and does not change `PATH`. It starts with Windows only if you turn on **Open at login**.
+- The settings of your agents, those you do not use too, stay as they are unless you change one from Oyakata's own screens. The agents write their conversations and logs in their own folders, as in any terminal.
+- It listens for connections on this computer only (`127.0.0.1`), never on your network.
 
 ## macOS
 

@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import {
   archivesFinishedPullRequests, CHAT_TEXT_CHOICES, CHAT_WIDTH_CHOICES, chatTextSize, chatWidth, compactsIdleClaude, continuesAfterRestart, continuesLimitedChats,
   DEFAULT_BROWSER_IDLE_HOURS, DEFAULT_BRANCH_PREFIX, defaultSessionView, defaultVendor, editorWordWrap, effortLabel, FOLLOW_UP_CHOICES, followUpsOf,
-  hidesBotsSection, hidesDetachedWorktrees, installsUpdatesOnQuit, KEEP_AWAKE_CHOICES, keepAwakeMode, keepsProcessorsFree, keysForPlatform,
+  checksSpelling, hidesBotsSection, hidesDetachedWorktrees, installsUpdatesOnQuit, KEEP_AWAKE_CHOICES, keepAwakeMode, keepsProcessorsFree, keysForPlatform,
   LANGUAGE_CHOICES, languageSetting, lowersAgentPriority, NOTIFICATION_SOUNDS, notificationDelivery, planSettingsFile, sendsWithModifierEnter,
   SHORTCUTS, suggestsPrompts, takeSettingsFile, TERMINAL_COLOR_THEMES, TERMINAL_CURSOR_CHOICES, terminalFontSize, terminalLook,
   terminalScrollback, THEME_CHOICES, themeSetting, updateChannelOf, updateModeOf, vendorById,
@@ -60,6 +60,7 @@ const WORDS: Record<SettingsFileKey, { name: () => string; say: (s: AppSettings)
   editorMinimap: { name: () => t('Editor minimap'), say: (s) => onOff(s.editorMinimap === true) },
   editorFinalNewline: { name: () => t('Insert final newline on save'), say: (s) => onOff(s.editorFinalNewline === true) },
   editorFormatOnSave: { name: () => t('Format on save'), say: (s) => onOff(s.editorFormatOnSave === true) },
+  spellCheck: { name: () => t('Spell check'), say: (s) => onOff(checksSpelling(s)) },
   defaultVendor: { name: () => t('Agent for new sessions'), say: (s) => agentLabel(defaultVendor(s)) },
   defaultSessionView: { name: () => t('Start sessions in'), say: (s) => (defaultSessionView(s) === 'terminal' ? t('Terminal') : t('Chat')) },
   sessionViews: {
@@ -124,6 +125,7 @@ const WORDS: Record<SettingsFileKey, { name: () => string; say: (s: AppSettings)
 /** What the main process keeps for itself of these settings, told as the settings page tells it. */
 function tellMain(settings: AppSettings, changed: readonly SettingsFileKey[]): void {
   if (changed.includes('keepAwake')) window.oyakata.setKeepAwake(keepAwakeMode(settings))
+  if (changed.includes('spellCheck')) window.oyakata.setSpellCheck(checksSpelling(settings))
   if (changed.includes('installUpdatesOnQuit')) window.oyakata.setInstallUpdatesOnQuit(installsUpdatesOnQuit(settings))
   if (changed.includes('updateMode')) window.oyakata.setUpdateMode(updateModeOf(settings))
   if (changed.includes('updateChannel')) window.oyakata.setUpdateChannel(updateChannelOf(settings))

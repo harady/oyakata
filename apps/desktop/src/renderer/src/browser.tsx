@@ -22,6 +22,7 @@ import { leavingPageName } from '../../shared/leavingPage'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
+import { followSignIns, PageSignInPanel, signInListeners, signInOf } from './pageSignIn'
 import { useForAWhile } from './forAWhile'
 import { loadJson, saveJson } from './storage'
 import { moveFocusArea } from './focusAreas'
@@ -416,7 +417,8 @@ function askToLeave(guestId: number, byPerson: boolean): void {
 }
 
 export function guestIdOf(pageId: string): number | undefined {
-  return navs.get(pageId)?.guestId
+  // A page whose site asks who the person is has loaded nothing yet, but is there.
+  return navs.get(pageId)?.guestId ?? signInOf(views.get(pageId))?.guestId
 }
 
 function useNav(pageId: string): PageNav {
@@ -510,6 +512,7 @@ export function BrowserLayer(props: { pages: readonly BrowserPage[]; openPages?:
     changed()
   }), [])
   useEffect(() => window.oyakata.onBrowserLeaving(askToLeave), [])
+  useEffect(followSignIns, [])
   // A page let go of (its tab closed) is forgotten.
   const pages = usePagesKept(props.pages, props.openPages, props.outOfSight)
   const ids = pages.map((p) => p.id).join('\n')
@@ -643,6 +646,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
   const viewport = useViewportSize(page.id)
   const load = useSyncExternalStore(computerListeners.subscribe, () => computerLoads.get(page.id) ?? 0)
   const nav = useNav(page.id)
+  const signIn = useSyncExternalStore(signInListeners.subscribe, () => signInOf(views.get(page.id))?.ask ?? null)
   const shrink = useShrinks(browserOrigin(nav.url))
   const onChange = useRef(props.onChange)
   onChange.current = props.onChange
@@ -901,7 +905,8 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     : size
   return (
     <div ref={holder} className={`web-frame${r ? '' : ' hidden'}${viewport ? ' sized' : ''}`} data-page={page.id} style={style}>
-      {failed && (
+      {signIn && <PageSignInPanel key={signIn.id} guestId={signInOf(views.get(page.id))?.guestId ?? -1} ask={signIn} shown={r !== null} view={views.get(page.id)} />}
+      {failed && !signIn && (
         <div className="web-failed" role="alert">
           <p>{failed.gone ? t('This page stopped working.') : failed.away ? t('{name} cannot be reached. This tab loads again once it can be.', { name: page.title || page.url }) : t('This page could not be loaded.')}</p>
           {failed.reason && <p className="web-failed-reason">{failed.reason}</p>}
