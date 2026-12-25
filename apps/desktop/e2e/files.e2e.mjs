@@ -425,15 +425,15 @@ try {
     const box = el.getBoundingClientRect()
     return line.top >= box.top && line.top < box.top + 40
   })))
-  const beside = diff.getByRole('button', { name: 'Before and after side by side' })
-  if (await beside.isVisible()) {
-    await beside.click()
-    filled = await fills()
-    check('before and after side by side, it does too', whole(filled) && filled.height > 400, JSON.stringify(filled))
-    await beside.click()
-  } else check('there is room for before and after side by side', false)
   const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
   const high = await page.evaluate(() => innerHeight)
+  // Offered where the pane is wide enough for it.
+  await app.evaluate(({ BrowserWindow }, [, height]) => BrowserWindow.getAllWindows()[0].setSize(2400, height), size)
+  const beside = diff.getByRole('button', { name: 'Before and after side by side' })
+  await beside.click()
+  filled = await fills()
+  check('before and after side by side, it does too', whole(filled) && filled.height > 400 && await lines.evaluate((el) => el.classList.contains('side-by-side')), JSON.stringify(filled))
+  await beside.click()
   await app.evaluate(({ BrowserWindow }, [width]) => BrowserWindow.getAllWindows()[0].setSize(width, 480), size)
   await until(page, async () => await page.evaluate(() => innerHeight) < 500)
   filled = await fills()
