@@ -75,7 +75,7 @@ async function callerFor(sessionId: string, ended: boolean, vendor: VendorId, cw
 function accountFor(sessionId: string, vendor: VendorId, folder: string): VendorAccount | undefined {
   const state = parseState(appState())
   const by = state?.sessions.find((s) => s.id === sessionId)
-  return state && by && accountStartedBy(state, by, vendor, folder)
+  return state && by ? accountStartedBy(state, by, vendor, folder) : undefined
 }
 
 /** Tasks that wait for a pull request at one time: each is read every couple of minutes while it waits. */

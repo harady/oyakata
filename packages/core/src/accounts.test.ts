@@ -4,6 +4,7 @@ import {
   accountEnv,
   accountFolders,
   accountOfFolder,
+  accountStartedBy,
   addStartedSession,
   cleanAccounts,
   createInitialState,
@@ -28,6 +29,17 @@ import {
 const work = { name: 'Work', folder: 'C:\\Users\\me\\.claude-work' }
 const home = { name: 'Home', folder: '/home/me/.claude-home' }
 const withWork = (): AppState => setVendorAccounts(createInitialState(), 'claude', [work, home])
+
+test("an agent started for a session has that session's account, or for another agent the one last chosen in the project", () => {
+  const state = rememberAccount(withWork(), 'claude', home, '/dev/shop')
+  const by = { vendor: 'claude' as const, account: work }
+  assert.deepEqual(accountStartedBy(state, by, 'claude', '/dev/shop'), work)
+  assert.equal(accountStartedBy(state, { vendor: 'claude' }, 'claude', '/dev/shop'), undefined, "the usual one is the session's too")
+  assert.deepEqual(accountStartedBy(state, { vendor: 'codex', account: work }, 'claude', '/dev/shop'), home)
+  assert.equal(accountStartedBy(state, { vendor: 'codex' }, 'claude', '/dev/other'), undefined, 'the usual one where none was chosen')
+  assert.equal(accountStartedBy(state, by, 'claude', 'ssh://box/dev/shop'), undefined, 'another machine has its own')
+  assert.equal(accountStartedBy(state, by, 'grok', '/dev/shop'), undefined)
+})
 
 test('keeps only accounts with a name and a full folder path, each once', () => {
   assert.deepEqual(cleanAccounts([work, { name: ' Home\n', folder: ' /home/me/.claude-home ' }, { name: 'Again', folder: 'c:/users/me/.claude-work/' }, { name: 'Work', folder: '/other' }]), [work, home])

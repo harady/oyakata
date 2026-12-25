@@ -350,7 +350,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - `oyakata session new --split` shows it in a pane beside the caller, not as a tab behind it.
 - `oyakata session new --cwd ssh://…` or `wsl://…` starts one [on another machine](another-machine.md) you have worked on, or says what stopped it.
 - [`oyakata session archive`](cli.md#oyakata-session-archive-name-or-id) puts away a finished session that the calling session started. You can restore it from Archived.
-- `oyakata ask` gets a read-only opinion from another agent in the same folder.
+- `oyakata ask` gets a read-only opinion from another agent in the same folder. It is asked with the account a session started from this one would have.
 - `oyakata session send --wait` prints the answer and gives scripts distinct exit codes for success, failure and timeout.
 - `oyakata file list` shows open files in the workbench, selected tabs and unsaved edits. It omits file contents.
 - `oyakata terminal read <name>` lets an agent see recent commands and output in a terminal under its usual permissions.
