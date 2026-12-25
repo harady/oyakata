@@ -91,6 +91,7 @@ export const files: Readonly<Record<string, string>> = {
   'Failed to insert image.': '画像の挿入に失敗しました。',
   'Use the file on disk': 'ディスクのほうを取る',
   'Keep my edits (overwrite)': 'ここでの変更を残す（上書き）',
+  'This file format cannot be previewed here.': 'この形式のファイルはここではプレビューできません。',
   'This file is not text.': 'このファイルは文字のファイルではありません。',
   'This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.': 'このファイルは UTF-8 のテキストではありません。保存で壊れるのを防ぐため、ここでは開きません。',
   'This file is too large to open here.': 'このファイルは大きすぎて、ここでは開けません。',
