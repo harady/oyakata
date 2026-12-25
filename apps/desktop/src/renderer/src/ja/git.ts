@@ -183,6 +183,8 @@ export const git: Readonly<Record<string, string>> = {
   'Enter the GitHub user names to ask.': '頼む人の GitHub のユーザー名を入れてください。',
   'GitHub could not ask them: each must be able to see the repository, and not be its author.': 'GitHub が頼めませんでした。リポジトリを見られる人で、プルリクエストを書いた人でないことが要ります。',
   'GitHub issues': 'GitHub Issue',
+  'Issues': 'Issue 一覧',
+  'No issue description.': 'Issue の説明はありません。',
   'Find issues': 'Issue を検索',
   'Issue state': 'Issue の状態',
   'All issues': 'すべての Issue',

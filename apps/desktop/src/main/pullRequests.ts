@@ -780,6 +780,30 @@ export async function githubIssues(folder: unknown): Promise<{ ok: true; issues:
   }
 }
 
+/** Only read the issue the person opened. The repository may have changed since listing it. */
+export async function githubIssueBody(folder: unknown, url: unknown): Promise<{ ok: true; body: string } | { ok: false; error: string }> {
+  const failed = { ok: false, error: GITHUB_READ_MESSAGES.failed } as const
+  const number = typeof url === 'string' && /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/([1-9]\d*)$/i.exec(url)?.[1]
+  if (!number || !Number.isSafeInteger(Number(number))) return failed
+  const of = await repositoryOf(folder)
+  if ('error' in of) return { ok: false, error: of.error }
+  try {
+    const fixture = process.env.OYAKATA_E2E_GITHUB_ISSUES
+    let row: { url?: unknown; body?: unknown } | undefined
+    if (fixture) {
+      row = JSON.parse(readFileSync(fixture, 'utf8')).find((issue: GitHubIssue) => issue.number === Number(number))
+    } else {
+      const result = await gh(of.root, ['issue', 'view', number, '--json', 'url,body'], 512 * 1024)
+      if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+      row = JSON.parse(result.out)
+    }
+    if (!row || row.url !== url || typeof row.body !== 'string') return failed
+    return { ok: true, body: row.body }
+  } catch {
+    return failed
+  }
+}
+
 const REFERENCE_LIMIT = 40
 /** The list for the `#` picker is read again no sooner than this; one that failed, no sooner than the second. */
 const REFERENCES_FRESH_MS = 60_000

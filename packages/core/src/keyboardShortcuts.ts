@@ -83,6 +83,10 @@ export type ShortcutId =
   | 'goToLine'
   | 'referenceSelection'
   | 'copyPageUrl'
+  | 'paneLeft'
+  | 'paneRight'
+  | 'paneUp'
+  | 'paneDown'
   | 'nextArea'
   | 'previousArea'
 
@@ -122,6 +126,10 @@ export const SHORTCUTS: readonly Shortcut[] = [
   { id: 'splitDown', keys: 'Ctrl+Shift+\\', label: 'Split down', group: 'Panes' },
   { id: 'closePane', keys: 'Ctrl+Shift+W', label: 'Close pane', group: 'Panes' },
   { id: 'evenPanes', keys: 'Ctrl+Shift+B', label: 'Make the panes the same size', group: 'Panes' },
+  { id: 'paneLeft', keys: 'Ctrl+Alt+ArrowLeft', label: 'Go to the pane on the left', group: 'Panes' },
+  { id: 'paneRight', keys: 'Ctrl+Alt+ArrowRight', label: 'Go to the pane on the right', group: 'Panes' },
+  { id: 'paneUp', keys: 'Ctrl+Alt+ArrowUp', label: 'Go to the pane above', group: 'Panes' },
+  { id: 'paneDown', keys: 'Ctrl+Alt+ArrowDown', label: 'Go to the pane below', group: 'Panes' },
   { id: 'terminalPane', keys: 'Ctrl+`', label: 'Switch to the terminal or back', group: 'Panes' },
   { id: 'goToLine', local: true, keys: 'Ctrl+L', label: 'Go to line in the editor', group: 'Panes' },
   { keys: 'Ctrl+H', label: 'Find and replace in the editor', group: 'Panes' },
@@ -178,6 +186,9 @@ const isShiftBackslash = (e: KeyPress) => e.key === '|' || (e.key === '_' && e.c
 const ascii = (e: KeyPress) => /^[!-~]$/.test(e.key)
 const letter = (e: KeyPress, l: string) => (ascii(e) ? e.key.toLowerCase() === l : e.code === `Key${l.toUpperCase()}`)
 const slash = (e: KeyPress) => (ascii(e) ? e.key === '/' : e.code === 'Slash')
+
+/** The way to the pane beside, by the arrow held with Ctrl+Alt. */
+const PANE_KEYS: Partial<Record<string, ShortcutId>> = { ArrowLeft: 'paneLeft', ArrowRight: 'paneRight', ArrowUp: 'paneUp', ArrowDown: 'paneDown' }
 
 /** Shortcuts that act again while their keys are held down; the rest act once per press. */
 const REPEATING: ReadonlySet<ShortcutId> = new Set(['nextTab', 'previousTab', 'nextSameKindTab', 'previousSameKindTab', 'zoomIn', 'zoomOut'])
@@ -240,6 +251,9 @@ function orderedCombo(combo: string): string {
   return [...MODIFIER_ORDER.filter((m) => parts.includes(m)), key].join('+')
 }
 
+/** The arrow keys as they are printed on a keyboard. */
+const ARROWS: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' }
+
 /** The modifiers' signs on a Mac, in the order its menus write them. */
 const MAC_SIGNS = [['Ctrl', '⌃'], ['Alt', '⌥'], ['Shift', '⇧'], ['Cmd', '⌘']] as const
 
@@ -257,7 +271,8 @@ function withMacSigns(text: string): string {
  * them: on a Mac, the signs its menus use, with Command for Ctrl, except Control+Tab and
  * Control+`, which stay. A list of choices (`Ctrl+L / Cmd+L`) loses the ones that then read the same.
  */
-export function keysForPlatform(text: string, mac: boolean = isMac()): string {
+export function keysForPlatform(written: string, mac: boolean = isMac()): string {
+  const text = written.replace(/\bArrow(?:Left|Right|Up|Down)\b/g, (key) => ARROWS[key]!)
   if (!mac) return text
   const named = text.replace(/\bCtrl\+(?!(Alt\+)?(Shift\+)?(Tab\b|`))/g, 'Cmd+')
   if (!named.includes(' / ')) return withMacSigns(named)
@@ -297,6 +312,7 @@ export function matchShortcut(press: KeyPress, mac: boolean = isMac()): Shortcut
     if (!ctrl && !shift && letter(e, 'm') && !e.getModifierState?.('AltGraph')) return 'modelMenu'
     if (!ctrl || shift || e.getModifierState?.('AltGraph')) return null
     if (/^[0-9]$/.test(e.key)) return 'workbenchSlot'
+    if (PANE_KEYS[e.key]) return PANE_KEYS[e.key]!
     if (e.key === ']') return 'nextSameKindTab'
     if (e.key === '[') return 'previousSameKindTab'
     if (letter(e, 'p')) return 'pinChat'
