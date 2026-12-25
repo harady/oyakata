@@ -190,7 +190,7 @@ try {
   check('the phone pairs through the relay and lists the sessions', (await until(async () => (await rows.count()) === 2)) < Infinity)
   check('nothing says it is lost while it is not', (await lost.count()) === 0)
   const rename = async (to) => {
-    await page.locator('.sidebar .session', { hasText: 'Docs' }).first().click({ button: 'right' })
+    await page.locator('.sidebar .session[data-session-id="s_docs"]').first().click({ button: 'right' })
     await page.locator('.session-menu .menu-item', { hasText: 'Rename…' }).click()
     await page.locator('.sidebar input').fill(to)
     await page.locator('.sidebar input').press('Enter')
