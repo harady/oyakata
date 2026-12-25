@@ -50,7 +50,7 @@ import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { setResolveProxy } from './netRoute'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
+import { delegated, endAsKept, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepAgentPace } from './keepAgentPace'
 import { inventoryCommand } from './cliInventory'
@@ -580,6 +580,8 @@ app.whenReady().then(async () => {
     // Of another machine, cut off: it has not ended while it is reconnected, and is taken up when it is back.
     if (ptys.has(id) || takenUpSoon(id) || (status.status === 'exited' && reconnecting(id))) return
     const before = statuses.get(id)?.status ?? 'not-started'
+    const end = endAsKept(id, status.status, status.end)
+    if (end !== status.end) status = { ...status, end }
     statuses.set(id, status)
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
     send('agent:status', id, status.status, status.source, false, status.end, status.resetsAt)

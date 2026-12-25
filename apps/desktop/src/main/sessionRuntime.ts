@@ -11,7 +11,7 @@ import { openScheduleAsks, releaseScheduleHere } from './scheduleHere'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
 import { agentsWorkingChanged, appState, forgetStoppedWork, isWorkingStatus, keepState, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
-import { notePrompt, noteStatus } from './attention'
+import { endAsKept, notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
 import { refreshChatFolders } from './chatWatch'
@@ -507,7 +507,7 @@ export function createSessionRuntime() {
         if (status.status === 'exited' && reconnecting(req.sessionId)) return send('agent:status', req.sessionId, 'exited', status.source, false)
         const before = statuses.get(req.sessionId)?.status ?? 'not-started'
         // A chat's stream says which limit it is at before its turn ends, whatever its hook says.
-        const end = endWithLimit(req.sessionId, status.end)
+        const end = endAsKept(req.sessionId, status.status, endWithLimit(req.sessionId, status.end))
         if (end !== status.end) status = { ...status, end }
         statuses.set(req.sessionId, status)
         if (before !== status.status) noteMoved(req.sessionId)

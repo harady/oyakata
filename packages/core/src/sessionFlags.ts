@@ -26,7 +26,7 @@ function updateSession(state: AppState, id: string, fn: (s: Session) => Session)
 }
 
 /** Sets or clears a flag that is stored only when on. */
-function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'askedByAgent' | 'personPending' | 'personReply' | 'endedMidway' | 'archived'>(s: Session, key: K, on: boolean): Session {
+function withFlag<K extends 'pinned' | 'unread' | 'unreadForAgent' | 'askedByAgent' | 'personPending' | 'personReply' | 'endedMidway' | 'limitEnded' | 'archived'>(s: Session, key: K, on: boolean): Session {
   if (Boolean(s[key]) === on) return s
   const next: Session = { ...s }
   if (on) next[key] = true
@@ -70,7 +70,7 @@ export function archiveSession(state: AppState, id: string, now = Date.now()): A
   const next = updateSession(state, id, (s) => {
     const put = withTurnAt(withFlag(withFlag(withFlag(withFlag(s, 'archived', true), 'pinned', false), 'unread', false), 'unreadForAgent', false), undefined)
     if (put === s) return s
-    const { personReply: _reply, endedMidway: _ended, personPending: _pending, limitWait: _wait, ...rest } = put
+    const { personReply: _reply, endedMidway: _ended, limitEnded: _limit, personPending: _pending, limitWait: _wait, ...rest } = put
     return { ...rest, archivedAt: now }
   })
   if (next === state) return state
@@ -187,6 +187,8 @@ export interface AttentionMarks {
   personReplies?: readonly string[]
   /** Of those, the ones whose agent ended in the middle of the turn. */
   endedMidway?: readonly string[]
+  /** Those whose last turn their usage limit stopped. */
+  limitEnded?: readonly string[]
   /** Those another agent was the last to speak to (see delegatedTurns.ts). */
   askedByAgent?: readonly string[]
   lastActive: Readonly<Record<string, number>>
@@ -206,6 +208,7 @@ export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppS
   const replies = new Set(marks.personReplies)
   const askedByAgent = new Set(marks.askedByAgent)
   const endedMidway = new Set(marks.endedMidway)
+  const limitEnded = new Set(marks.limitEnded)
   let changed = false
   const sessions = state.sessions.map((s) => {
     let next = withFlag(s, 'unread', unread.has(s.id) && !s.archived)
@@ -213,6 +216,7 @@ export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppS
     next = withFlag(next, 'personPending', !s.archived && pending.has(s.id))
     next = withFlag(next, 'personReply', !!next.unread && replies.has(s.id))
     next = withFlag(next, 'endedMidway', !!next.personReply && endedMidway.has(s.id))
+    next = withFlag(next, 'limitEnded', !s.archived && limitEnded.has(s.id))
     next = withFlag(next, 'askedByAgent', askedByAgent.has(s.id))
     next = withTurnAt(next, next.unread && !next.unreadForAgent ? marks.yourTurnAt?.[s.id] : undefined)
     const at = marks.lastActive[s.id]
