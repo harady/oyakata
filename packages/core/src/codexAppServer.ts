@@ -76,6 +76,7 @@ export type CodexServerEvent =
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
+  | { kind: 'warning'; threadId?: string; message: string; configPath?: string }
   /** An administrator's requirements do not allow the permission it was told to run in: it runs in one they do. */
   | { kind: 'permission-refused' }
   /** A request failed (the network, the service) and Codex tries again: which try, and how many at most when it says. */
@@ -216,9 +217,15 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       return threadId && goal !== undefined ? [{ kind: 'goal', threadId, goal }] : []
     }
     case 'configWarning':
-    case 'warning':
+    case 'warning': {
       // As codex-cli 0.180.0 says it, once for each of the settings a permission is made of.
-      return /^Configured value for `(?:approval_policy|permission_profile|sandbox_mode)` is disallowed by requirements/.test(str(p.summary) ?? str(p.message) ?? '') ? [{ kind: 'permission-refused' }] : []
+      if (/^Configured value for `(?:approval_policy|permission_profile|sandbox_mode)` is disallowed by requirements/.test(str(p.summary) ?? str(p.message) ?? '')) return [{ kind: 'permission-refused' }]
+      const message = (str(method === 'configWarning' ? p.summary : p.message) ?? '').replace(/\s+/g, ' ').trim()
+      const threadId = str(p.threadId)
+      const configPath = method === 'configWarning' && p.threadId == null ? str(p.path) : undefined
+      if (!message || (!threadId && method !== 'configWarning')) return []
+      return [{ kind: 'warning', message, ...(threadId ? { threadId } : configPath ? { configPath } : {}) }]
+    }
     case 'error': {
       const message = isRecord(p.error) ? str(p.error.message) : undefined
       if (p.willRetry === true) {

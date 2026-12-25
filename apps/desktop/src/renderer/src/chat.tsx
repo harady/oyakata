@@ -329,8 +329,8 @@ export function ChatView(props: {
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
   const ownNotices = useOwnNotices(session.id)
   const blocks = useMemo(
-    () => withOwnNotices(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), ownNotices, session.clearedAt),
-    [shownItems, busy, sawWorking, view, ownNotices, session.clearedAt],
+    () => withOwnNotices(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), ownNotices, session.clearedAt, session.vendorSessionId),
+    [shownItems, busy, sawWorking, view, ownNotices, session.clearedAt, session.vendorSessionId],
   )
   const todos = useMemo(() => latestTodos(items), [items])
   const unansweredThere = useMemo(() => session.vendor === 'codex' && !!session.movedFrom && unansweredSinceHandOver(items), [items, session.vendor, session.movedFrom])

@@ -51,6 +51,7 @@ import {
 import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import { botOfSession } from './bots'
 import { CodexTasks } from './codexTasks'
+import { codexChatWarnings } from './codexChatWarnings'
 import { givenFoldersOf } from './givenFolders'
 import { keepCodexQueue, leftCodexQueue } from './queuedMessages'
 import type { OnceOpen } from './sentOnceOpen'
@@ -212,6 +213,8 @@ export function codexServerStarted(
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const approvalIds = new Map<string | number, string>()
   let refusedSaid = false
+  const source = start ?? retained
+  const warnings = codexChatWarnings(source?.far ? undefined : source?.cwd, (event) => page('stream:event', sessionId, event))
   const left = leftCodexQueue(sessionId)
   const s: CodexSession = {
     p,
@@ -344,6 +347,7 @@ export function codexServerStarted(
     // Taken up: the commands it left running started before this app was attached.
     if (s.adopted) s.tasks.recover()
     onThread(threadId)
+    warnings.open(threadId)
     drainChatQueue(sessionId, s)
   }
   if (start) {
@@ -601,6 +605,9 @@ export function codexServerStarted(
             })
             break
           }
+          case 'warning':
+            warnings.accept(event)
+            break
           case 'permission-refused':
             // Said of its own settings too, when nothing was chosen here.
             if (!refusedSaid && start?.options?.permission) {

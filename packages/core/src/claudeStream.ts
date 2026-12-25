@@ -54,6 +54,7 @@ export type ClaudeStreamEvent =
   | { kind: 'retried' }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
+  | { kind: 'codex-warning'; threadId: string; message: string; withdrawn?: true }
   /** An explicit Codex compaction requested by the user. */
   | { kind: 'compaction'; startedAt: number }
   | { kind: 'compaction-failed'; message: string }

@@ -352,6 +352,7 @@ export function ChatMessage(props: { item: ChatItem }) {
     case 'tool':
       return <ToolRow tool={item} />
     case 'notice':
+      if (item.warning) return <p className="chat-notice chat-warning"><span aria-hidden="true">⚠ </span>{item.text}</p>
       // Where the conversation was compacted: one grey line, with how much it held before.
       if (item.compaction) {
         const from = item.compaction.fromTokens

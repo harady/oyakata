@@ -440,8 +440,10 @@ test('a permission the requirements do not allow is told apart from other warnin
   const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }))
   assert.deepEqual(read('configWarning', { summary: said, details: null }), [{ kind: 'permission-refused' }])
   assert.deepEqual(read('warning', { threadId: 't', message: said }), [{ kind: 'permission-refused' }])
-  assert.deepEqual(read('warning', { threadId: 't', message: 'Something else' }), [])
-  assert.deepEqual(read('configWarning', { summary: 'Configured value for `web_search_mode` is disallowed by requirements; …' }), [])
+  assert.deepEqual(read('warning', { threadId: 't', message: 'Something else' }), [{ kind: 'warning', threadId: 't', message: 'Something else' }])
+  assert.deepEqual(read('warning', { message: 'Computer-wide' }), [])
+  assert.deepEqual(read('configWarning', { summary: 'Check this', path: '/work/.codex/config.toml' }), [{ kind: 'warning', message: 'Check this', configPath: '/work/.codex/config.toml' }])
+  assert.deepEqual(read('configWarning', { summary: 'Unrecognized setting' }), [{ kind: 'warning', message: 'Unrecognized setting' }])
 })
 
 test('a thread whose workspace requests Codex reviews itself is not the preset that asks the person', () => {
