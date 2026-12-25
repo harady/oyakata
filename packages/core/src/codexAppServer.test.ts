@@ -476,3 +476,17 @@ test('what waits for the next turn is read as it was saved, and holds only while
   assert.deepEqual(codexNextTurnStill(kept, undefined).turn, { serviceTier: null })
   for (const raw of [undefined, null, 'x', {}, { now: { model: 'a' } }, { turn: { cwd: '/x' } }]) assert.equal(cleanCodexNextTurn(raw), undefined)
 })
+
+test('MCP progress names one call in one turn and carries only a bounded line', () => {
+  const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }))
+  const call = { threadId: 'thread', turnId: 'turn', itemId: 'one' }
+  const item = { type: 'mcpToolCall', id: 'one' }
+  for (const ended of [false, true]) {
+    assert.deepEqual(read(ended ? 'item/completed' : 'item/started', { threadId: 'thread', turnId: 'turn', item }).at(-1), { kind: 'mcp-call', ...call, ended })
+  }
+  const update = (extra: object) => read('item/mcpToolCall/progress', { ...call, message: '  Page\n three ', ...extra })
+  assert.deepEqual(update({}), [{ kind: 'mcp-progress', ...call, message: 'Page three' }])
+  for (const missing of ['threadId', 'turnId', 'itemId', 'message']) assert.deepEqual(update({ [missing]: '' }), [])
+  const event = update({ message: 'a'.repeat(510) + '🐾🐾' })[0]
+  assert.ok(event?.kind === 'mcp-progress' && event.message === 'a'.repeat(510) + '…')
+})

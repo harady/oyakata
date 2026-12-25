@@ -50,6 +50,8 @@ const finishFailedCompaction = join(userData, 'finish-failed-compaction')
 const finishLimit = join(userData, 'finish-limit')
 const networkBack = join(userData, 'network-back')
 const commandGo = join(userData, 'command-go')
+const finishLookup = join(userData, 'finish-lookup')
+const finishIndex = join(userData, 'finish-index')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
@@ -258,6 +260,24 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       if (lateStart) {
         await reply('Got it: ' + text)
         out(started)
+      } else if (text === 'Check both catalogs') {
+        const tools = [['lookup', 'search'], ['index', 'sync']]
+        for (const [id, tool] of tools) {
+          record({ type: 'function_call', call_id: id, name: 'mcp__catalog__' + tool, arguments: '{}' })
+          out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'mcpToolCall', id, server: 'catalog', tool } } })
+        }
+        const report = (itemId, message) => out({ method: 'item/mcpToolCall/progress', params: { threadId, turnId: turn, itemId, message } })
+        report('lookup', 'Reading page 1')
+        report('index', 'Indexing 6 of 12')
+        report('lookup', 'Reading page 2')
+        await waitForSignal(${JSON.stringify(finishLookup)})
+        const end = (id) => out({ method: 'item/completed', params: { threadId, turnId: turn, item: { type: 'mcpToolCall', id } } })
+        end('lookup')
+        report('lookup', 'Already finished')
+        await waitForSignal(${JSON.stringify(finishIndex)})
+        end('index')
+        for (const [call_id] of tools) record({ type: 'function_call_output', call_id, output: 'Done' })
+        await reply('Both catalogs are ready.')
       } else if (text === 'Show recorded changes') {
         const note = (diff, thread = threadId) => out({ method: 'turn/diff/updated', params: { threadId: thread, turnId: turn, diff } })
         const added = (path, value) => [
@@ -702,6 +722,24 @@ try {
   check('status shows the current rate limit from the usage bar', await until(() => contextMenu.getByText('Week · 35% used').isVisible()))
   await page.screenshot({ path: join(shotsDir, 'codex-status.png') })
   await page.keyboard.press('Escape')
+
+  await box.fill('Check both catalogs')
+  await box.press('Enter')
+  const run = page.locator('.chat-tool-run.running').last()
+  await run.locator(':scope > summary').click()
+  const calls = run.locator('.tool-run-calls .chat-tool')
+  const progressOf = (name) => calls.filter({ hasText: name }).locator('.tool-progress')
+  check('each running tool shows its own latest update', await until(async () =>
+    await progressOf('catalog search').innerText() === 'Reading page 2' && await progressOf('catalog sync').innerText() === 'Indexing 6 of 12'))
+  const area = await page.locator('.chat-list').boundingBox()
+  if (area) await captureWindow(app, join(shotsDir, 'codex-mcp-progress.png'), Object.fromEntries(Object.entries(area).map(([key, n]) => [key, Math.round(n)])))
+  writeFileSync(finishLookup, '')
+  check('ending one call clears only its update before the log catches up', await until(async () =>
+    await progressOf('catalog search').count() === 0 && await progressOf('catalog sync').isVisible()))
+  writeFileSync(finishIndex, '')
+  check('progress disappears when both calls finish', await until(async () =>
+    await page.getByText('Both catalogs are ready.', { exact: true }).isVisible() && await page.locator('.tool-progress').count() === 0))
+  await settled(page)
 
   const originalRollout = join(codexHome, 'sessions', '2026', '11', '30', 'rollout-2026-11-30T09-00-00-' + THREAD + '.jsonl')
   const originalBytes = readFileSync(originalRollout)
