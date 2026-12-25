@@ -65,7 +65,7 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; choices?: CommandChoice[] }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[] }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** Questions to answer (request_user_input). */
   | { kind: 'question'; rpcId: RpcId; threadId?: string; itemId: string; questions: CodexQuestion[] }
@@ -354,10 +354,12 @@ function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?:
     const reason = str(p.reason)
     const root = str(p.grantRoot)
     const preview = method === 'item/fileChange/requestApproval' ? edits?.read(method, p) : undefined
-    const detail = [root && preview && !preview.file && preview.summary, reason, root ? `Write access to ${root}` : undefined, root && preview?.file, preview?.detail].filter(Boolean).join('\n') || 'Apply the changes it made'
-    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: root || preview?.summary || 'File changes', detail: clip(detail, preview?.omitted),
+    const detail = [root ? `Write access to ${root}` : undefined, reason, preview?.detail].filter(Boolean).join('\n') || 'Apply the changes it made'
+    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: preview?.summary || root || 'File changes', detail: clip(detail, preview?.omitted),
+      ...(root && preview ? { grantRoot: root } : {}),
+      ...(preview?.moreFiles ? { moreFiles: preview.moreFiles } : {}),
       ...(!preview ? { diffUnavailable: true as const } : {}),
-      ...(!root && preview?.file ? { file: preview.file } : {}) }]
+      ...(preview?.file ? { file: preview.file } : {}) }]
   }
   const raw = p.command
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
@@ -391,9 +393,13 @@ function commandChoices(decisions: unknown[], proposed: unknown): CommandChoice[
   return choices
 }
 
-const clip = (text: string, omitted = 0) => {
-  const more = text.length + omitted - DETAIL_LIMIT
-  return more > 0 ? `${text.slice(0, DETAIL_LIMIT)}\n… (${more} more characters)` : text
+const clip = (text: string, omitted?: number) => {
+  const more = text.length + (omitted ?? 0) - DETAIL_LIMIT
+  if (more <= 0) return text
+  const prefix = text.slice(0, DETAIL_LIMIT)
+  const notice = '… (' + more + ' more characters)'
+  // On an edit card the end of the diff is below the scroll area.
+  return omitted === undefined ? prefix + '\n' + notice : notice + '\n' + prefix
 }
 
 type PermissionPath = { access: 'read' | 'write'; path: { type: 'path'; path: string } }
@@ -511,6 +517,8 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
   }
   const suggestions = choicesFor(ask).map(commandSuggestion)
   return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.file ? { file: ask.file } : {}),
+    ...(ask.grantRoot ? { grantRoot: ask.grantRoot } : {}),
+    ...(ask.moreFiles ? { moreFiles: ask.moreFiles } : {}),
     ...(ask.diffUnavailable ? { diffUnavailable: ask.diffUnavailable } : {}), suggestions, answerInTerminal: false, viaStream: true }
 }
 

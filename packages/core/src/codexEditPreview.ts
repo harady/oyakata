@@ -1,6 +1,6 @@
 import { isRecord, str } from './records.ts'
 
-type Preview = { summary: string; detail: string; file?: string; omitted: number }
+type Preview = { summary: string; detail: string; file?: string; omitted: number; moreFiles: number }
 export const DETAIL_LIMIT = 4000
 
 /** Updates arrive as unified diffs. Additions and removals carry the whole file, unmarked. */
@@ -27,7 +27,7 @@ function preview(changes: unknown): Preview | undefined {
     if (kind === 'update' && !diff && !move) return
     if (changes.length === 1 && !move) file = path
     const heading = move ? path + ' → ' + move : path
-    if (changes.length > 1 && paths.length + heading.length <= 1000) {
+    if (changes.length === 1 || (listed < 3 && paths.length + heading.length <= 160)) {
       paths += (paths ? ', ' : '') + heading
       listed++
     }
@@ -46,8 +46,7 @@ function preview(changes: unknown): Preview | undefined {
       start = end + 1
     }
   }
-  if (changes.length > 1 && listed < changes.length) paths += ' … (+' + (changes.length - listed) + ')'
-  return { summary: file ?? (paths || 'File changes'), ...(file ? { file } : {}), detail, omitted: length - detail.length }
+  return { summary: paths || 'File changes', ...(file ? { file } : {}), detail, omitted: length - detail.length, moreFiles: changes.length - listed }
 }
 
 /** One app-server stream. A file change and its request can be separated by work in other threads. */

@@ -16,7 +16,7 @@ const inJapanese = (text: string, values?: Record<string, string | number>) => f
 test('a missing edit diff is marked even with a reason or requested folder', () => {
   for (const detail of ['Save', 'Write access to /work', 'Save\nWrite access to /work']) {
     const request = { toolName: 'Edit', summary: '/work', detail }
-    assert.equal(requestDetail({ ...request, diffUnavailable: true }, en), detail + '\nDiff: Unknown')
+    assert.equal(requestDetail({ ...request, diffUnavailable: true }, en), 'Diff: Unknown\n' + detail)
     assert.equal(requestDetail(request, en), detail)
   }
 })

@@ -42,6 +42,10 @@ export interface ApprovalRequest {
   detail: string
   /** No matching diff was available for this edit request. */
   diffUnavailable?: true
+  /** Files beyond the list of edit targets shown above the diff. */
+  moreFiles?: number
+  /** The folder requested separately from the files in the summary. */
+  grantRoot?: string
   /** Consecutive pending approvals in the same chat, available for the person to review together. */
   followingApprovals?: ApprovalRequest[]
   /** Additional access, shown separately from the agent's reason. */
