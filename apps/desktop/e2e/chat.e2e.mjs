@@ -49,7 +49,7 @@ const history = [
   { type: 'assistant', uuid: 'h4t', message: { content: [{ type: 'tool_use', id: 'toolu_todo', name: 'TodoWrite', input: { todos: [{ content: 'Read the roadmap', status: 'completed', activeForm: 'Reading the roadmap' }, { content: 'Draft the summary', status: 'in_progress', activeForm: 'Drafting the summary' }, { content: 'Check the links', status: 'pending', activeForm: 'Checking the links' }] } }] } },
   // A message another session sent: it is shown as a card with its sender's name, not as the user's words.
   { type: 'user', uuid: 'h4m', message: { role: 'user', content: [{ type: 'text', text: mailFromAnotherSession }] } },
-  { type: 'user', uuid: 'h4h', message: { role: 'user', content: [{ type: 'text', text: handedOver }] } },
+  { type: 'user', uuid: 'h4h', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==' } }, { type: 'text', text: handedOver }] } },
   { type: 'user', uuid: 'h5', isSidechain: true, message: { content: 'a subagent prompt that must not show' } },
 ]
 const rtlMessage = 'هل نستخدم هذا الملف؟'
@@ -657,6 +657,7 @@ try {
   const handoffCard = chat.locator('.chat-mail[aria-label="Handoff from Claude"]')
   check('the message that hands a task over is a card headed by the agent it came from', await handoffCard.count() === 1 && (await handoffCard.locator('.chat-mail-head').innerText()).replace(/\s+/g, ' ').trim() === 'Claude handed over a task')
   check('it is not shown as the user’s own message', await chat.locator('.chat-user-text', { hasText: 'I am handing you a task' }).count() === 0)
+  check('with the image that came with it', await chat.locator('.chat-mail-row', { has: handoffCard }).locator('.chat-images img').count() === 1)
   check('its long conversation is cut, with the rest a click away', !(await handoffCard.innerText()).includes('Read file 30') && (await handoffCard.getByRole('button', { name: 'Show more' }).count()) === 1)
   const tool = chat.locator('.chat-tool').first()
   check('the tool call shows its name and what it worked on', (await tool.locator('summary').innerText()).replace(/\s+/g, ' ').includes('Glob docs/*.md'))
