@@ -19,3 +19,10 @@ test('they end where the diff leaves lines out', () => {
   assert.deepEqual(numbers(at(3), at(22)), [3, 4])
   assert.deepEqual(numbers(at(22), at(3)), [21, 22])
 })
+
+test('they end before a line that takes no comment, and do not go on past it', () => {
+  const but = (n: number) => (from: number, to: number) => linesBetween(lines, at(from), at(to), (l) => l.newNo !== n).map((l) => l.newNo)
+  assert.deepEqual(but(3)(1, 4), [1, 2])
+  assert.deepEqual(but(3)(4, 1), [4])
+  assert.deepEqual(but(4)(1, 3), [1, 2, 3])
+})

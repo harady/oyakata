@@ -126,6 +126,9 @@ export async function readWhole(c: Conversation, toolIds: readonly string[]): Pr
   c.listeners.tell()
 }
 
+/** How long a conversation asked for as its chat is drawn is followed, should the chat not be shown (see useConversation). */
+const SHOWN_EARLY_MS = 3000
+
 /** Conversations kept while no chat shows them. */
 const KEEP_HIDDEN = 8
 
@@ -370,6 +373,10 @@ function show(c: Conversation): () => void {
 /** Follows the session's conversation file while the chat is shown; kept a while after (see Conversation). */
 export function useConversation(session: Session): ConversationView {
   const c = conversationFor(session)
+  // Asked for as the chat is first drawn, not once it is: the end of a long conversation takes its
+  // reader a while, which then goes on while the rest of the pane is drawn. Let go of soon after,
+  // should this draw never be shown; the chat's own show below keeps it.
+  if (c.shown === 0) setTimeout(show(c), SHOWN_EARLY_MS)
   useEffect(() => show(c), [c])
   return useSyncExternalStore(c.listeners.subscribe, () => c.view)
 }

@@ -26,6 +26,7 @@ import {
   limitChecks,
   logTail,
   parseGitHubBudget,
+  parseCommitsBetween,
   parsePullRequestActivity,
   parsePullRequestChecks,
   parseChecksAnswer,
@@ -79,7 +80,7 @@ import { farHeadOfOurs, farRepositoryRoot } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { git, repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 import { headOfOurs, type WatchRead } from './pullRequestWatches'
-import { GITHUB_REACTIONS, type FixChecksReply, type FolderBranch, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestPartsReply, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type PullRequestMade, type PullRequestNotMade, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type CommitsBetween, type FixChecksReply, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestPartsReply, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type PullRequestMade, type PullRequestNotMade, type RepositoryDraft, type ReviewCommentWrite, type FolderBranch } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -303,10 +304,26 @@ export function keepSearched(root: string, pr: PullRequest): void {
 export function knownPullRequest(root: string, number: number): PullRequest | undefined {
   const ofBranch = Object.values(found.get(root) ?? {}).find((pr) => pr.number === number)
   if (ofBranch) return ofBranch
+  return listedPullRequest(root, (pr) => pr.number === number) ?? landed.get(landedKey(root, number)) ?? searched.get(root)?.get(number)
+}
+
+/** Those merged here that only the project's list knew: the list has the open ones only. */
+const landed = new Map<string, PullRequest>()
+const landedKey = (root: string, number: number) => `${root}\n${number}`
+
+/** One the project's list read, as a branch's is held. */
+export function listedPullRequest(root: string, is: (pr: { number: number; url: string; head: string }) => boolean): PullRequest | undefined {
   const listed = projectPullsRead.get(root)?.reply
-  const pr = listed?.ok ? listed.pulls.find((p) => p.number === number) : undefined
-  if (!pr) return searched.get(root)?.get(number)
-  return { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) }
+  const pr = listed?.ok ? listed.pulls.find(is) : undefined
+  return pr && (landed.get(landedKey(root, pr.number)) ?? { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) })
+}
+
+/** What became of a pull request changed here: held for its branch when it is that branch's, and the project's list is read anew. */
+export function pullRequestChanged(root: string, branch: string, pr: PullRequest): void {
+  const pulls = found.get(root)
+  if (pulls?.[branch]?.url === pr.url) found.set(root, { ...pulls, [branch]: pr })
+  else if (pr.state === 'merged') landed.set(landedKey(root, pr.number), pr)
+  forgetProjectPullRequests()
 }
 
 /** What `gh pr view` says of a pull request, as JSON; or why it said nothing. */
@@ -492,8 +509,9 @@ const PARTS_LIMIT = 100
  * request already found for the repository. The isolated test serves them from a file (only in
  * a hidden run).
  */
-export async function pullRequestParts(root: unknown, number: unknown, part: unknown): Promise<PullRequestPartsReply> {
+export async function pullRequestParts(root: unknown, number: unknown, part: unknown, since?: unknown): Promise<PullRequestPartsReply> {
   const target = reviewResource(root, number)
+  if (target && part === 'files' && since) return filesBetween(target, since)
   if (!target || (part !== 'commits' && part !== 'files')) return { ok: false, error: 'There is no such pull request.' }
   try {
     const stand = process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_PULL_REQUEST_PARTS : undefined
@@ -510,6 +528,53 @@ export async function pullRequestParts(root: unknown, number: unknown, part: unk
     return part === 'commits'
       ? { ok: true, part, commits: parsePullRequestCommits(list.slice(0, PARTS_LIMIT)), more }
       : { ok: true, part, files: parsePullRequestFiles(list.slice(0, PARTS_LIMIT)), more, head: filesHead(list) }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  }
+}
+
+/** The names of the files a pull request changed as it stood at one of its commits; undefined when not all are known. */
+async function filesAt(target: NonNullable<ReturnType<typeof reviewResource>>, commit: string, stand?: Record<string, unknown>): Promise<string[] | undefined> {
+  const read = async (path: string) => {
+    const result = await gh(target.root, ['api', '--hostname', 'github.com', path], 16 * 1024 * 1024)
+    return result.failed ? undefined : JSON.parse(result.out) as unknown
+  }
+  try {
+    const base = stand ? 'base' : ((await read(target.pull)) as { base?: { sha?: unknown } } | undefined)?.base?.sha
+    if (typeof base !== 'string') return undefined
+    const answer = stand ? stand[`${base}...${commit}`] : await read(`${target.repository}/compare/${base}...${commit}?per_page=1`)
+    const files = (answer as { files?: unknown } | undefined)?.files
+    if (!Array.isArray(files) || files.length >= COMPARED_FILES_MOST) return undefined
+    return parsePullRequestFiles(files).flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path]))
+  } catch {
+    return undefined
+  }
+}
+/** GitHub names no more files than this in a comparison, and does not say when there are more. */
+const COMPARED_FILES_MOST = 300
+
+/** The files changed after one commit of a pull request up to another: what is new since the person last looked. */
+async function filesBetween(target: NonNullable<ReturnType<typeof reviewResource>>, since: unknown): Promise<PullRequestPartsReply> {
+  const { from, to } = (typeof since === 'object' ? since : {}) as Partial<Record<keyof CommitsBetween, unknown>>
+  const commit = (sha: unknown): sha is string => typeof sha === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)
+  if (!commit(from) || !commit(to)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  try {
+    const stand = process.env.OYAKATA_HIDDEN === '1' ? process.env.OYAKATA_E2E_PULL_REQUEST_PARTS : undefined
+    const compare = stand ? (JSON.parse(readFileSync(stand, 'utf8')) as { compare?: Record<string, unknown> }).compare ?? {} : undefined
+    let answer: unknown
+    if (compare) {
+      answer = compare[`${from}...${to}`]
+    } else {
+      const result = await gh(target.root, ['api', '--hostname', 'github.com', `${target.repository}/compare/${from}...${to}?per_page=${PARTS_LIMIT}`], 16 * 1024 * 1024)
+      // A commit of a branch written anew may be gone altogether.
+      if (result.failed) return result.kind === 'not-found' ? { ok: true, part: 'files', files: [], more: false, rewritten: true } : { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
+      answer = JSON.parse(result.out)
+    }
+    const between = parseCommitsBetween(answer)
+    if (!between) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const before = between.merged ? await filesAt(target, from, compare) : undefined
+    return { ok: true, part: 'files', files: between.files.slice(0, PARTS_LIMIT), more: between.files.length > PARTS_LIMIT, head: to,
+      ...(between.rewritten ? { rewritten: true } : {}), ...(between.merged ? { merged: true } : {}), ...(before ? { before } : {}) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
@@ -924,7 +989,7 @@ const projectPullsRead = new Map<string, { at: number; asked: number; reply: Pro
 let projectPullsAsked = 0
 let projectPullsOutdated = 0
 /**
- * A review was sent: a list opened next is read anew, as the review may no longer be asked for. Until
+ * One was reviewed, or changed: a list opened next is read anew, as the review may no longer be asked for. Until
  * then the pull requests of the one kept are still known (see knownPullRequest): one may be open.
  */
 export function forgetProjectPullRequests(): void {
