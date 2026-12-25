@@ -228,6 +228,8 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
               : t('Go on from before this message, which is put back in the box. The conversation as it is now stays in the history.')}
           </p>
           {codex && <p className="chat-rewind-note">{t('Files stay as they are. Both chats use the same files.')}</p>}
+          {/* Without this, going back past work done by a command alone would seem to undo it too. */}
+          {!codex && files.length === 0 && <p className="chat-rewind-note">{t('Files stay as they are.')}</p>}
           {files.length > 0 && (
             <div className="chat-rewind-files">
               <p className="chat-rewind-note">{t('Putting the code back changes these files:')}</p>

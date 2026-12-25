@@ -38,8 +38,10 @@ function splitLines(text: string): string[] {
 
 /** A line diff of two texts (longest common subsequence), as added, removed and kept lines. */
 export function lineDiff(before: string, after: string): DiffLine[] {
-  const a = splitLines(before)
-  const b = splitLines(after)
+  return compareLines(splitLines(before), splitLines(after))
+}
+
+function compareLines(a: string[], b: string[]): DiffLine[] {
   if (a.length > COMPARE_LIMIT || b.length > COMPARE_LIMIT) {
     return [...a.map((text) => ({ kind: 'del' as const, text })), ...b.map((text) => ({ kind: 'add' as const, text }))]
   }
@@ -78,6 +80,20 @@ function edit(path: string, lines: DiffLine[], whole?: boolean): FileEdit {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
+
+/** ACP can send two whole files. Keep a little context so an edit near the end survives the display limit. */
+export function acpEdit({ path, oldText, newText }: { path: string; oldText?: string; newText: string }): FileEdit {
+  const a = splitLines(oldText ?? '')
+  const b = splitLines(newText)
+  const shared = Math.min(a.length, b.length)
+  let start = 0
+  while (start < shared && a[start] === b[start]) start++
+  let tail = 0
+  while (tail < shared - start && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++
+  const from = Math.max(0, start - 3)
+  const skip = Math.max(0, tail - 3)
+  return edit(path, compareLines(a.slice(from, a.length - skip), b.slice(from, b.length - skip)), oldText === undefined)
+}
 
 /** The edits a Claude Code call makes (Edit, MultiEdit, Write, NotebookEdit); empty for any other call. */
 export function claudeEdits(name: string, input: unknown): FileEdit[] {
