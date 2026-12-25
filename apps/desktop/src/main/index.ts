@@ -662,7 +662,7 @@ app.whenReady().then(async () => {
   const hostFound = prepareSessionHost()
   // What was held for sessions when the app last went goes to them once the app knows which the
   // host runs still (or that it could not find out): till then nothing held is typed in or written.
-  void hostFound.then(restoreHeldMail, restoreHeldMail)
+  void hostFound.then(restoreHeldMail, () => restoreHeldMail())
   hookSetup.oldSettingsCleared = hostFound.then(async (ids) => {
     const keep = new Set(ids.map((id) => sessionHooksDir(id)))
     try {
