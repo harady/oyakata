@@ -83,7 +83,7 @@
 .phone-pr-body .md-table { overflow-x: auto; }
 .phone-pr-words .phone-pr-body a { color: var(--accent); padding: 0; }
 .phone-pr-words .phone-pr-body code { color: inherit; }
-.phone-link-place { color: var(--muted); font-size: 12px; }
+.link-place { color: var(--muted); font-size: 12px; }
 /* Under the last of them, and at the foot of the screen while there is more below. */
 /* The list ends 16px short of the screen (.phone-files), which would show a strip of what is behind. */
 .phone-pr-add { position: sticky; bottom: -16px; margin: 0 -16px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--panel); }

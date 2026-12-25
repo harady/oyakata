@@ -55,7 +55,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Accounts and defaults
 
 - Add another Claude Code or Codex account in **Settings → Agents** and choose it when starting a session. Each account keeps its own sign-in, settings and conversations in a separate folder.
-- Copies of a session keep its account. Scheduled tasks and sessions started from a phone use the default account.
+- Oyakata remembers the account you last chose for each project and agent, and offers it again there. The page shows which account a session will use before it starts. A session that an agent starts with `oyakata session new` uses its caller's account, or, for another agent, the one remembered for the project.
+- Copies of a session keep its account. A scheduled task has an account of its own, chosen on its page: a new task starts with the one remembered for its project, and tasks made before keep the default account. A session started from a phone has the same choice on its page there.
 - Choose a model, effort and permission mode where supported. Oyakata offers those choices again the next time you start that agent.
 - Oyakata remembers your permission mode for each folder and agent. Plan mode and changes the agent makes itself do not override that preference.
 - When Settings do not allow skipping permissions, Claude Code is not started if its command would run it in Bypass permissions, and is stopped if it reports running in it anyway. The permission chip says why.
@@ -66,6 +67,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Send a message
 
+- With Claude Code, Codex, Antigravity or Grok Build, type `/plan` followed by your request in a local desktop chat started without a terminal. Oyakata waits for plan mode before sending the request. If the switch fails, the message stays in the box. A custom Claude Code command named `plan` takes precedence.
 - Type `/` for commands and skills, `@` to find a file or another session (its name goes in with the command that reads it, so the agent reads the conversation only when it needs to), or `#` to pick a pull request or issue of the repository (on the computer; its address and title go in). You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
 - On the desktop, choose `/export` to [save a conversation as Markdown](chat.md#save-a-conversation).
 - When a message holds what looks like an API key, a line above the box says so and **Remove** takes it out, on the computer and the phone; you can still send it ([which keys it knows](chat.md#send-a-message)).
@@ -82,6 +84,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With Grok Build or Antigravity, **Interrupt & send** stops the current step to send queued messages.
 - If a turn fails, unsent messages stay in the queue. Choose **Resume** to send them or let the next successful turn release them.
 - Queued messages are kept when [Oyakata restarts or its window is closed](chat.md#send-while-the-agent-is-working). If the session ran on, they go as its turn ends; if it was stopped, they wait for you.
+- A message the agent had not read when Oyakata closed is [shown as not delivered](chat.md#send-while-the-agent-is-working), and its session is marked unread. You can put it back in the box.
 - Use `/goal` in a Claude Code or Codex chat to keep the agent working toward a goal across turns. Edit or clear the goal above the message box, or pause and resume it in Codex.
 - Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
 - The model menu lists the newest model of each family and keeps older ones under **Other model**.
@@ -97,16 +100,20 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Answer a prompt
 
 - Answer permission requests in the chat. Claude Code also shows questions and plans for you to approve.
+- When Codex asks to edit files, the card shows which files and the diff.
+- What you have picked or written on a card stays while you look at another tab or workbench, until the request is answered or taken back.
 - When a subagent asks for permission, an answer or a plan review, its name appears at the top of the card if known. You can see it in chat, in **Your turn** and on your phone.
 - **No** declines immediately. For Claude Code or a Codex terminal shown as a chat, use the arrow beside **No** to choose **Decline with reason**.
 - With the chat focused and no draft, press 1 through 9 outside a text field to pick a question card option. If several answers are allowed, each key toggles a choice.
 - Codex asks separately before retrying a command outside its sandbox. If you save a command prefix as a rule, it applies across Codex chats and folders.
+- A Codex [chat](chat.md) shows warnings for its conversation and project once, leaving out notices about computer-wide settings.
 - In a Claude Code chat, **Save securely** on a private request saves a secret to a temporary file. The agent receives its path.
 
 ### Review the answer
 
 - Drag the scrollbar to jump to a different part of a long conversation. Ctrl+F searches the chat.
 - Read tables, diagrams and formulas in replies. Expand a group of tool calls to see the steps behind an answer.
+- In a Codex [chat](chat.md), an MCP tool that reports progress shows its latest update while it runs.
 - Inspect each turn's changed files and diffs. Press F7 or Shift+F7 to move between changes.
 - Hover over a local PNG or JPEG path in a reply for a preview when the file is small enough and inside the session folder.
 - Open an image to zoom in or step through several images. In a chat, choose **Annotate** to mark points or boxes and **Add to message** to include the marked copy and notes.
@@ -138,6 +145,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - Save a layout under a name and switch [workbenches](workbenches.md) in one click. Sessions keep running and can appear on several workbenches.
 - Drag a tab to a pane's edge to split the pane. Drag borders to resize panes or press Ctrl+Shift+B to make them equal.
+- To move a pane with several tabs, drag the space beside the **+** in its header. Drop in the middle of another pane to swap places, or at an edge to move the group there. Dragging a tab still moves just that tab.
 - Collapse a stacked pane to its header or **Maximize** one pane to fill the workbench. Sessions in the other panes keep running.
 - Open a workbench in its own window, or drag a single tab out. Closing a detached tab's window puts the tab back.
 - Drag workbenches into your preferred order or sort by name or last use.
@@ -211,7 +219,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - Choose **View → New browser tab** or **Open in Oyakata** on a link to view a page beside your agent.
 - To run a dev server from `.claude/launch.json`, right-click a chat tab, choose **Terminal → Quick commands…** and select a preview. In a folder you have not trusted yet, it shows the command and asks first. Return to that chat to see each running preview and its address: the `url` of its configuration, or its port on localhost. A configuration with a `url` on this computer and no command opens the server you already run, and starts nothing. One that cannot be used is left out, with the reason; the others still work.
-- For a running preview, choose **Open in browser**, **Stop** or, with several, **Stop all previews**. Stopping one closes its terminal and leaves other programs on the requested port alone.
+- For a running preview, choose **Open in browser**, **Stop** or, with several, **Stop all previews**. If you open a local preview before its server is listening, the tab retries a refused connection for up to ten seconds after launch. Stopping one closes its terminal and leaves other programs on the requested port alone.
 - A page with unsaved changes asks before you leave it, close its tab or quit, as in other browsers. An agent working in the tab is told instead, and the page stays as it is.
 - A Claude Code chat can open a page in a tab of its own, read it, press and fill things. A card asks you for each site first; see [Privacy](privacy.md) for what it can and cannot do there.
 - Pick elements on a page and send notes to an agent. **Include page details** adds each element's size, styles and HTML.
@@ -245,6 +253,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Review and publish changes
 
 - Press Ctrl+Shift+D, or choose **Changes** in the right sidebar. The Changes panel follows the files as they are written and separates uncommitted edits from commits on the branch.
+- Choose **↗** above an open diff in the Changes panel to open the file in the editor on the change you are looking at.
+- In **Changes**, select a single commit to see its author, date and message above the changed files. Expand **Commit message** to read a long explanation.
 - In a local Codex chat, choose **Review with Codex**. Under **Review scope**, pick uncommitted changes, a branch to compare against, a recent commit, or **Write instructions**. Choose **Start review** to get the result in the same chat.
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
@@ -256,6 +266,9 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Resolve a conflict yourself with **Compare and resolve** in Changes: choose a side, or both, at each place in the editor. See [Resolve a merge conflict](chat.md#resolve-a-merge-conflict).
 - When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message. A file that still has conflict markers is asked about before it is staged or committed.
 - Stage, unstage or discard edits, then commit, push and open a pull request from Changes, as a draft if you like. The main button suggests the next step.
+- With **Unstaged changes** chosen, **Stage hunk** and **Discard hunk…** act on one place of a file. Discarding asks first, and leaves the rest of the file and what is staged as they are.
+- **Stage all**, **Unstage all** and **Discard all…** act on every file listed, except those that still conflict. Discarding asks first and moves new files to the trash (on another machine they are deleted); other changes cannot be brought back.
+- The description of a new pull request starts with the repository's template, if it has one, and **Open the pull request** shows the one just made in Oyakata.
 - **Commit** with nothing staged lists every change, new files marked, for you to look through before **Stage all and commit**. If a file changes meanwhile, nothing is committed and the list is shown again.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
 - On a non-default branch, **Amend last commit** updates an unpublished commit with staged changes or a new message. Leave the message blank to keep the original.
@@ -269,11 +282,16 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With the GitHub CLI, browse repository issues and pull requests from a session's menu. Filter pull requests by those awaiting your review, your own or all open ones.
 - Read an issue in Oyakata and choose **Start session** to put its link and title in a new first message. You can also type `#` in **New session** to pick an issue or pull request before sending.
 - Signed in to the GitHub CLI with more than one account, a repository the active one cannot see is read with another that can. A comment, a review, a merge or another change to a pull request names the account it goes as first. The active account of `gh` stays as it is.
+- A session in an ordinary folder of this computer shows the pull request of the branch checked out there, with the same menu but for **Auto-fix**, and follows when the branch changes. None shows on the default branch, or when the pull request comes from someone else’s branch of the same name.
 - If the pull request found by a session's branch is not the one you mean, choose **Link an issue or pull request…** in its menu and give a number or address. **Use the pull request of its branch** undoes it.
 - The same menu item links the issue a session works on, whose number then shows in its row. **Unlink** takes it off.
-- The pull request number shows its state. **Show pull request** opens the discussion, reviews, commits, checks and file diffs in Oyakata.
+- The pull request number shows its state. **Show pull request** opens its description, reviews, comments, commits, checks and file diffs in Oyakata, with the comments on lines by thread under the code they are about.
+- **Apply suggestion** in a line comment replaces the highlighted lines in your local copy of the pull request's branch. Save any edits to that file first. If the suggested code or the original lines changed, the file stays as it was. **Open Changes** shows the result for you to review and commit. On a phone you can read the suggested change.
 - **Write a review** in that view sends your own: comments on kept or added lines, a few words on the whole, and Comment, Approve or Request changes. All of it is shown before you press **Submit review**, stays a draft until then, and is held back if new commits arrived since you read the files.
+- **Resolve conversation** under a thread on lines marks it as resolved on GitHub, and **Unresolve conversation** takes that back.
 - Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrived since you opened the pull request.
+- **Merge pull request…** on a draft offers **Ready for review** first; then you can merge it in the same window.
+- On the desktop, select **Delete … on GitHub after merging** to remove the remote branch after a manual merge. Oyakata remembers your choice per repository and keeps your local branch and worktrees.
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
 - When a run of checks finishes, the chat shows one line with its result (passed, or failed with the checks that did); choosing it opens the pull request. It goes when you write your next message or a new run starts.
 - **Fix failing checks** puts the failures in your message box for review.
@@ -410,7 +428,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - Search [Settings](settings.md) to change the theme, accent color, fonts, notifications or defaults for new sessions. Choose English or Japanese under **General → Language**.
 - Export your settings and workbenches to a file, and import it on another computer or to go back. You see [what will change](settings.md#settings-file) first, and keys, commands and folders are never in it.
-- In **Terminal**, customize the cursor, colors, scrollback and clipboard access, and whether bold text is drawn in bright colors.
+- In **Terminal**, customize the cursor, colors, scrollback and clipboard access, and whether bold text is drawn in bright colors. Text in a color too close to what is behind it is drawn darker or lighter, so that it can be read.
 - Under **Agents → Project tools**, check, add, remove, turn off or sign in to the MCP servers of Claude Code and Codex. [How each agent's servers are listed and changed](settings.md#agents).
 - Oyakata uses the system proxy for update checks, usage counts, the usage bar and the in-app browser.
 - On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass.

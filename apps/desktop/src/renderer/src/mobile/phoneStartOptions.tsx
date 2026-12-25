@@ -26,11 +26,11 @@ export function chosenToSend(chosen: StartChosen, worktree: boolean): Pick<Mobil
 /** The branches listed at most: more are found by searching, as on the computer. */
 const LISTED_BRANCHES = 30
 
-export function PhoneStartOptions(props: { vendor: string; folder: string; worktree: boolean; chosen: StartChosen; onChange: (chosen: StartChosen) => void }) {
-  const { vendor, folder, worktree, chosen, onChange } = props
+export function PhoneStartOptions(props: { vendor: string; folder: string; account: string; worktree: boolean; chosen: StartChosen; onChange: (chosen: StartChosen) => void }) {
+  const { vendor, folder, account, worktree, chosen, onChange } = props
   const [open, setOpen] = useState(false)
   const [round, setRound] = useState(0)
-  const asked = `${vendor}\n${folder}`
+  const asked = `${vendor}\n${folder}\n${account}`
   // `options` undefined: the computer did not answer.
   const [read, setRead] = useState<{ asked: string; options: MobileStartOptions | undefined } | null>(null)
   // Read only once opened: a start with nothing chosen asks the computer for none of it.
@@ -39,9 +39,9 @@ export function PhoneStartOptions(props: { vendor: string; folder: string; workt
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     const ask = async () => {
-      const options = (await readFromComputer(`/api/start-options?vendor=${encodeURIComponent(vendor)}&folder=${encodeURIComponent(folder)}`)) as MobileStartOptions | undefined
+      const options = (await readFromComputer(`/api/start-options?vendor=${encodeURIComponent(vendor)}&folder=${encodeURIComponent(folder)}${account ? `&account=${encodeURIComponent(account)}` : ''}`)) as MobileStartOptions | undefined
       if (!live) return
-      setRead({ asked: `${vendor}\n${folder}`, options })
+      setRead({ asked, options })
       if (options?.renewing) timer = setTimeout(() => void ask(), 2_000)
     }
     void ask()
@@ -49,7 +49,7 @@ export function PhoneStartOptions(props: { vendor: string; folder: string; workt
       live = false
       clearTimeout(timer)
     }
-  }, [open, vendor, folder, round])
+  }, [open, vendor, folder, account, asked, round])
   const answered = read?.asked === asked
   const options = answered ? read.options : undefined
   const model = options?.models.find((m) => m.id === chosen.model)

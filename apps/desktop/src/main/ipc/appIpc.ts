@@ -1,6 +1,6 @@
 // The rest of what the pages ask the main process for, registered as the app gets ready: the state,
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, shell } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
@@ -207,10 +207,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
   registerPageStorage()
-  ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean) => {
+  ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean, paths: unknown) => {
     const entry = appWindows.get(e.sender.id)
     if (!entry) return
     entry.hasFileEdits = dirty === true
+    entry.editedPaths = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : undefined
     if (saving === true) {
       if (!entry.fileSaves) {
         let finish!: () => void
@@ -547,7 +548,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   // A small picture of an image the chat names, for a hover; only inside the session's folder (see imagePeek).
   ipcMain.handle('file:image-peek', (_e, path: unknown, cwd: unknown) => imagePeek(sessionPath(path, cwd), cwd))
-  registerChangesIpc(ipcMain)
+  registerChangesIpc(ipcMain, (path) => shell.trashItem(path))
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)
   registerCloneIpc(ipcMain)

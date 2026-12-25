@@ -3,6 +3,7 @@
 // while it is still the one the person confirmed.
 
 import { appendFileSync, readFileSync } from 'node:fs'
+import { canDeleteMergedBranch, deleteGitHubBranch } from './mergedBranch'
 import { MERGE_METHODS, isGitHubLogin, mergeMethodOf, pullRequestAsked, pullRequestToMerge, reviewerChoices, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { PullRequestMergeView, PullRequestReviewers, PullRequestStateReply } from '../shared/api'
 import { GITHUB_READ_MESSAGES, LOOK_AGAIN_MS, changing, checksKey, checksRead, found, gh, ghLogin, ghRead, githubCredential, looking, noAnswer, pullRequestReviewActor, type LandFixture } from './pullRequests'
@@ -70,15 +71,21 @@ export async function pullRequestMergeView(root: unknown, branch: unknown, confi
     if (!login.ok) return login
     // Without the repository's settings every way is offered, and GitHub refuses one it does not allow.
     const settings = repo.ok ? repo.value : null
-    let merge = pullRequestToMerge(pull.value, settings, target.pr.number)
+    let current = pull.value
+    let merge = pullRequestToMerge(current, settings, target.pr.number)
     for (let looks = 0; settled && merge?.blocker === 'checking' && looks < CHECKING_LOOKS; looks++) {
       await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
       const now = stand ? { ok: true as const, value: landFixture()?.pull } : await ghRead(target.root, target.pull)
       if (!now.ok) return now
-      merge = pullRequestToMerge(now.value, settings, target.pr.number)
+      current = now.value
+      merge = pullRequestToMerge(current, settings, target.pr.number)
     }
     if (merge?.merged && target.pr.state !== 'merged') found.set(target.root, { ...found.get(target.root), [target.branch]: { ...target.pr, state: 'merged' } })
-    return merge ? { ok: true, merge, login: login.login } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const offer = merge && !merge.blocker && !merge.autoMerge &&
+      canDeleteMergedBranch(current, settings, target.repo.slice(6), target.pr.number, target.branch, merge.head) &&
+      (stand || await unprotected(target, merge.head))
+    const branchNotice = offer && !stand ? await otherPulls(target) : undefined
+    return merge ? { ok: true, merge, login: login.login, ...(branchNotice ? { branchNotice } : offer ? { canDeleteBranch: true as const } : {}) } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
@@ -86,10 +93,10 @@ export async function pullRequestMergeView(root: unknown, branch: unknown, confi
 
 /**
  * Merges the branch's pull request the way the person chose, only while its head is the commit
- * they saw (GitHub refuses it otherwise). The branch is kept: a worktree may still have it out.
+ * they saw (GitHub refuses it otherwise). Only the remote branch may be deleted, by choice.
  * `login`: only as this account.
  */
-export async function mergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown, login: unknown): Promise<PullRequestStateReply> {
+export async function mergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown, login: unknown, remove = false): Promise<PullRequestStateReply> {
   if (typeof root !== 'string' || !MERGE_METHODS.some((m) => m === method) || typeof head !== 'string' || !COMMIT.test(head)) {
     return { ok: false, error: 'There is no such pull request.' }
   }
@@ -101,6 +108,7 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     const stand = landFixture()
     const as = await credentialOf(target.root, target.pr.number, stand, login, ACCOUNT_CHANGED)
     if (!as.ok) return as
+    let confirmed = !!stand
     let refused: 'moved' | 'not-ready' | undefined
     if (stand) {
       appendFileSync(landFixturePath() + '.writes', JSON.stringify({ merge: target.pull, method, head }) + '\n')
@@ -108,7 +116,8 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     } else {
       const sent = await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'PUT', `${target.pull}/merge`, '--input', '-', '--jq', '.merged'],
         64 * 1024, false, { token: as.token, input: JSON.stringify({ merge_method: method, sha: head }) })
-      const lost = sent.failed ? noAnswer(sent) : sent.out.trim() !== 'true'
+      confirmed = !sent.failed && sent.out.trim() === 'true'
+      const lost = sent.failed ? noAnswer(sent) : !confirmed
       if (sent.failed && !lost) {
         refused = /HTTP 409/.test(sent.err) ? 'moved' : /HTTP 405/.test(sent.err) ? 'not-ready' : undefined
         if (!refused) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
@@ -129,11 +138,74 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     const pullRequest: PullRequest = { ...target.pr, state: 'merged' }
     found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
     checksRead.delete(checksKey(target.root, target.pr.number))
-    return { ok: true, pullRequest }
+    if (!remove) return { ok: true, pullRequest }
+    const branchIssue = confirmed ? await removeAfterMerge(target, head, as.token, stand) : BRANCH_KEPT
+    return { ok: true, pullRequest, ...(branchIssue ? { branchIssue } : {}) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } finally {
     changing.delete(root)
+  }
+}
+
+type MergeTarget = NonNullable<Awaited<ReturnType<typeof shownPullRequest>>>
+
+/** Do not offer deletion when rules might prevent it, or the branch has already moved. */
+async function unprotected(target: MergeTarget, head: string): Promise<boolean> {
+  const read = await ghRead(target.root, `${target.repo}/branches/${encodeURIComponent(target.branch)}`).catch(() => null)
+  const info = read?.ok ? read.value as { protected?: boolean; commit?: { sha?: string } } | null : null
+  return info?.protected === false && info.commit?.sha === head
+}
+
+/** Deleting a branch can close a pull request stacked on it or one aimed at another base. */
+async function otherPulls(target: MergeTarget) {
+  const unknown = {
+    before: 'The branch will be kept because Oyakata could not check for other open pull requests.',
+    after: 'Merged. The branch was kept because Oyakata could not check for other open pull requests.',
+  }
+  const used = {
+    before: 'The branch will be kept because another open pull request uses it.',
+    after: 'Merged. The branch was kept because another open pull request uses it.',
+  }
+  const read = async (filter: string) => {
+    const reply = await ghRead(target.root, target.repo + '/pulls?state=open&' + filter).catch(() => null)
+    return reply?.ok && Array.isArray(reply.value) ? reply.value : null
+  }
+  // One base match is enough. The head query can also return the pull request being merged.
+  const owner = target.repo.split('/')[1]
+  const [bases, heads] = await Promise.all([
+    read('base=' + encodeURIComponent(target.branch) + '&per_page=1'),
+    read('head=' + encodeURIComponent(owner + ':' + target.branch) + '&per_page=2'),
+  ])
+  if (bases?.length || heads?.some((pr) => Number.isSafeInteger(pr?.number) && pr.number !== target.pr.number)) return used
+  if (!bases || !heads || heads.length > 1 || heads.some((pr) => pr?.number !== target.pr.number)) return unknown
+}
+
+const BRANCH_KEPT = 'Merged. The branch was kept because its details or permissions could not be confirmed.'
+const CHECK_BRANCH = 'Merged. GitHub did not confirm deletion. Check the branch on GitHub.'
+
+/** A failed deletion must never look like a failed merge. Only a directly confirmed merge gets here. */
+async function removeAfterMerge(target: MergeTarget, head: string, token: string | undefined, stand?: LandFixture): Promise<string | undefined> {
+  try {
+    const read = async (resource: string) => {
+      const result = await ghRead(target.root, resource)
+      return result.ok ? result.value : null
+    }
+    const [pull, settings] = stand ? [{ ...stand.pull as object, merged: true }, stand.repo] :
+      await Promise.all([read(target.pull), read(target.repo)])
+    const repo = target.repo.slice(6)
+    if ((pull as { merged?: unknown } | null)?.merged !== true ||
+      !canDeleteMergedBranch(pull, settings, repo, target.pr.number, target.branch, head)) return BRANCH_KEPT
+    if (stand) {
+      appendFileSync(landFixturePath() + '.writes', JSON.stringify({ deleteBranch: target.branch, repo, head }) + '\n')
+      return
+    }
+    if (!token || !await unprotected(target, head)) return BRANCH_KEPT
+    const notice = await otherPulls(target)
+    if (notice) return notice.after
+    if (!await deleteGitHubBranch(repo, target.branch, head, token)) return CHECK_BRANCH
+  } catch {
+    return CHECK_BRANCH
   }
 }
 
@@ -220,6 +292,57 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
     if (on ? set !== method : set !== undefined) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
     const { autoMerge: _was, ...rest } = target.pr
     const pullRequest: PullRequest = set ? { ...rest, autoMerge: set } : rest
+    found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
+    return { ok: true, pullRequest }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  } finally {
+    changing.delete(root)
+  }
+}
+
+const READY = `mutation($id: ID!) {
+  markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } }
+}`
+
+/** Marks the branch's pull request, a draft, ready for review. Only for the one that was shown, while it is open. `login`: only as this account. */
+export async function readyPullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, login: unknown): Promise<PullRequestStateReply> {
+  if (typeof root !== 'string') return { ok: false, error: 'There is no such pull request.' }
+  if (changing.has(root)) return { ok: false, error: 'A pull request is already being updated.' }
+  changing.add(root)
+  try {
+    const target = await shownPullRequest(root, branch, confirmedUrl)
+    if (!target || (target.pr.state !== 'open' && target.pr.state !== 'draft')) return { ok: false, error: CHANGED }
+    const stand = landFixture()
+    const read = async () => {
+      const pull = stand ? { ok: true as const, value: stand.pull } : await ghRead(target.root, target.pull)
+      return pull.ok ? { ok: true as const, now: pullRequestToMerge(pull.value, null, target.pr.number) } : pull
+    }
+    const before = await read()
+    if (!before.ok) return before
+    if (before.now?.blocker === 'closed') return { ok: false, error: CHANGED }
+    if (!before.now?.node) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    // Made ready elsewhere meanwhile, there is nothing left to ask for.
+    if (before.now.blocker === 'draft') {
+      const as = await credentialOf(target.root, target.pr.number, stand, login, 'The GitHub account changed. Reopen this action and try again.')
+      if (!as.ok) return as
+      if (stand) appendFileSync(landFixturePath() + '.writes', JSON.stringify({ ready: target.pull }) + '\n')
+      else {
+        const sent = await gh(target.root, ['api', '--hostname', 'github.com', 'graphql', '--input', '-'],
+          64 * 1024, false, { token: as.token, input: JSON.stringify({ query: READY, variables: { id: before.now.node } }) })
+        if (sent.failed) {
+          if (!noAnswer(sent)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+          // With no answer it may be ready all the same.
+          await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+          const after = await read()
+          if (!after.ok || !after.now) return { ok: false, why: 'unknown', error: 'GitHub did not answer, so it is not known whether the pull request is ready for review. Look at GitHub before you try again.' }
+          // Closed or merged by someone else meanwhile: not open, whatever became of the request.
+          if (after.now.blocker === 'closed') return { ok: false, error: CHANGED }
+          if (after.now.blocker === 'draft') return { ok: false, error: 'GitHub did not answer. Oyakata checked, and the pull request is still a draft. Try again.' }
+        }
+      }
+    }
+    const pullRequest: PullRequest = { ...target.pr, state: 'open' }
     found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
     return { ok: true, pullRequest }
   } catch {

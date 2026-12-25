@@ -117,6 +117,8 @@ export function NewSessionPage(props: {
   /** The chosen agent's accounts beside its usual one (see core's accounts.ts), and choosing one (null: the usual one). */
   accounts: readonly VendorAccount[]
   onPickAccount: (account: VendorAccount | null) => void
+  /** The accounts of another agent the message also goes to, and the one it would start with here. */
+  accountsOf: (vendor: VendorId) => { accounts: readonly VendorAccount[]; offered?: VendorAccount }
   /** Starts the session; resolves to why it could not (its worktree could not be made), or null. */
   onStart: (message: string, view: SessionView, attachments: readonly PendingAttachment[], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   /** Starts it as a chat, and one for each of `others` with the same message, each in a new worktree; resolves as onStart. */
@@ -324,6 +326,11 @@ export function NewSessionPage(props: {
   // Nor for a link's message: the others would start in the modes the person has them in.
   const canGoTogether = !link && chat && !there && !missing && typeof repository === 'string' && !choice.mode && !forPullRequest
   const also = canGoTogether && worktree ? alsoChosen.filter((v) => v !== session.vendor) : []
+  // With several there is no chip to say it: the account of each agent that has more than one.
+  const alsoAccounts = also.length === 0 ? '' : [session.vendor, ...also].flatMap((v) => {
+    const { accounts, offered } = v === session.vendor ? { accounts: props.accounts, offered: session.account } : props.accountsOf(v)
+    return accounts.length || offered ? [`${vendorById(v).label}: ${offered?.name ?? t('Default account')}`] : []
+  }).join(' · ')
   const toggleAlso = (vendor: VendorId) => {
     if (also.includes(vendor)) return setAlsoChosen(also.filter((v) => v !== vendor))
     if (inTree && trees) props.onPickFolder(trees.root)
@@ -672,7 +679,7 @@ export function NewSessionPage(props: {
         )}
         {also.length > 0 && (
           <div className="composer-note" role="status">
-            <span>{t('Sends the same message to {count} agents. Each starts in a new worktree of its own, and uses its own plan or credit.', { count: also.length + 1 })}</span>
+            <span>{t('Sends the same message to {count} agents. Each starts in a new worktree of its own, and uses its own plan or credit.', { count: also.length + 1 })}{alsoAccounts && <><br />{alsoAccounts}</>}</span>
           </div>
         )}
         {link && <LinkNote link={link} text={text} vendor={session.vendor} folderChosen={!!session.cwd} />}

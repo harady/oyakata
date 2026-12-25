@@ -18,6 +18,8 @@ export interface RepositoryPreference {
   folder: string
   base?: string
   mergeMethod?: MergeMethod
+  /** The GitHub repository where the person chose to delete branches after a manual merge. */
+  deleteMergedIn?: string
   /** `text` is only with the shape `text`: up to two letters, or one emoji. */
   badge?: { shape: (typeof PROJECT_BADGES)[number]['id']; color: string; text?: string }
   /** The agent a new session here starts with; missing means the general default. */
@@ -93,12 +95,14 @@ function cleanPreference(raw: unknown): RepositoryPreference | undefined {
   const launch = cleanProjectLaunch(r.launch)
   const muted = r.muted === true
   const folders = cleanProjectFolders(r.folders, r.folder)
-  if (!base && !badge && !mergeMethod && !agent && !launch && !muted && !folders) return undefined
+  const deleteMergedIn = typeof r.deleteMergedIn === 'string' && /^[\w.-]+\/[\w.-]+$/.test(r.deleteMergedIn) ? r.deleteMergedIn : undefined
+  if (!base && !badge && !mergeMethod && !deleteMergedIn && !agent && !launch && !muted && !folders) return undefined
   return {
     folder: r.folder,
     ...(base ? { base } : {}),
     ...(badge ? { badge } : {}),
     ...(mergeMethod ? { mergeMethod } : {}),
+    ...(deleteMergedIn ? { deleteMergedIn } : {}),
     ...(agent ? { agent } : {}),
     ...(launch ? { launch } : {}),
     ...(muted ? { muted } : {}),

@@ -153,6 +153,28 @@ try {
   })
   check('back in sight, they are', await until(async () => (await names()).includes('while-away.txt')))
 
+  // While the panel is read again and again, a hunk can be pressed at any moment.
+  await side.locator('select', { has: page.locator('option[value="unstaged"]') }).selectOption('unstaged')
+  await row('a-short.txt').locator('.changes-file-row').click()
+  const stage = row('a-short.txt').getByRole('button', { name: 'Stage hunk from line 1' })
+  await stage.waitFor()
+  await until(() => stage.isEnabled())
+  await stage.evaluate((button) => {
+    const seen = globalThis.heldUp = { disabled: 0, gone: 0 }
+    const look = () => { if (!button.isConnected) seen.gone++; else if (button.disabled) seen.disabled++ }
+    globalThis.heldUpWatch = new MutationObserver(look)
+    globalThis.heldUpWatch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] })
+  })
+  for (const n of [1, 2, 3]) {
+    put('busy.txt', 'line\n'.repeat(n))
+    await until(async () => await row('busy.txt').count() > 0 && (await row('busy.txt').locator('.changes-nums').textContent()).includes('+' + n))
+  }
+  const heldUp = await page.evaluate(() => { globalThis.heldUpWatch.disconnect(); return globalThis.heldUp })
+  check('the button of a hunk stays, and stays enabled, as the panel is read again', heldUp.disabled === 0 && heldUp.gone === 0, JSON.stringify(heldUp))
+  await stage.dblclick()
+  check('pressed twice in a row, the hunk is staged and nothing is said', await until(() => git('diff', '--cached', '--name-only').trim() === 'a-short.txt') &&
+    await until(async () => await row('a-short.txt').count() === 0) && await side.locator('[role="alert"]').count() === 0)
+
   git('add', '.')
   git('commit', '-q', '-m', 'second')
   check('a commit made in a terminal empties the list', await until(async () => !(await names()).includes('b-long.txt')), await names())

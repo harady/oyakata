@@ -54,12 +54,15 @@ export type ClaudeStreamEvent =
   | { kind: 'retried' }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
+  | { kind: 'codex-warning'; threadId: string; message: string; withdrawn?: true }
   /** An explicit Codex compaction requested by the user. */
   | { kind: 'compaction'; startedAt: number }
   | { kind: 'compaction-failed'; message: string }
   | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
   /** The app allowed what Codex asked in the turn under way, as full access was chosen in it; off as the next turn starts. */
   | { kind: 'codex-allowed'; on: boolean }
+  /** No message clears this call's progress. */
+  | { kind: 'codex-progress'; threadId: string; itemId: string; message?: string }
   /**
    * A model or permission mode that was chosen is not allowed: by the organization's settings, or
    * by settings that may be the person's `own`. `used`: the model that takes its place.
@@ -823,6 +826,10 @@ export function reduceStreamingReply(prev: StreamingReply, event: ClaudeStreamEv
 export function streamingReplyText(reply: StreamingReply, items: readonly ChatItem[]): string[] {
   const shown = reply.blocks.filter((b) => b.text.trim())
   if (!shown.length) return []
+  // A Codex plan can arrive in the file without the streamed item's ID.
+  // Only the latest item may replace it, and only with the same complete body.
+  const last = items.at(-1)
+  if (last?.kind === 'text' && last.codexPlan && shown.length === 1 && last.text.trim() === shown[0]?.text.trim()) return []
   const recorded = reply.messageId ? items.flatMap((i) => (i.kind === 'text' && i.messageId === reply.messageId ? [i.text] : [])) : []
   return shown.filter((b) => !recorded.some((t) => t.startsWith(b.text.trimEnd()))).map((b) => b.text)
 }

@@ -18,7 +18,9 @@ import { Over } from './phoneOver'
 import { checksText, PhoneMerge } from './phonePull'
 import { PhoneReview } from './phoneReview'
 import { PhonePush } from './phonePush'
-import { PhoneWords } from './phoneWords'
+import { ReviewWords } from '../reviewWords'
+import { OthersWords } from '../othersWords'
+import { hasSidebarDraft, useSidebarDraft } from './sidebarDraft'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one (`anew`: see mobileChangesPath); undefined when the computer did not answer. */
@@ -232,9 +234,10 @@ const COMMIT_WHY: Record<MobileCommitWhy | 'unanswered', string> = {
 
 /** All that is not committed, as one commit with words the person writes. */
 function CommitBox(props: { sessionId: string; stamp: string; count: number; note: string; onNote: (note: '' | 'made' | 'unanswered', lost?: string) => void; onDone: () => void }) {
-  const [open, setOpen] = useState(false)
-  const [message, setMessage] = useState('')
+  const key = 'commit:' + props.sessionId
+  const [open, setOpen] = useState(() => hasSidebarDraft(key))
   const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useSidebarDraft(key, open && !busy)
   // Why it failed: said here alone, as it goes with the box (what is left to commit).
   const [failed, setFailed] = useState('')
   const said = failed || props.note
@@ -370,7 +373,7 @@ function PullRequest({ pull, checks, sessionId, asked, made, onAct }: { pull: Mo
   )
 }
 
-/** A pull request's words (see PhoneWords), with the box to add a comment kept in view under them. */
+/** A pull request's words (see OthersWords), with the box to add a comment kept in view under them. */
 function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileActivity; sessionId: string; onRead: () => void }) {
   const write = phoneHas('pr-comment') ? activity.write : undefined
   const form = (replyTo?: number) => write?.login && <CommentForm sessionId={sessionId} activity={activity} login={write.login} replyTo={replyTo} onRead={onRead} />
@@ -380,13 +383,13 @@ function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileAct
   ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
   return (
     <div className="phone-pr-words">
-      {activity.description && <PhoneWords text={activity.description} />}
+      {activity.description && <OthersWords className="phone-pr-body" text={activity.description} />}
       {!activity.description && !rows.length && <p>{t('No description, comments or reviews')}</p>}
       <ul>
         {rows.map((r, i) => (
           <li key={i}>
             <b>{r.author || '?'}</b>{r.kind ? ` · ${reviewStateText(r.kind) ?? r.kind.toLowerCase().replace(/_/g, ' ')}` : ''}{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
-            {r.body && <PhoneWords text={r.body} />}
+            {r.body && <OthersWords className="phone-pr-body" text={r.body} />}
           </li>
         ))}
       </ul>
@@ -405,7 +408,7 @@ function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileAct
             {thread.rows.map((r, i) => (
               <div key={i}>
                 <b>{r.author || '?'}</b>{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
-                <PhoneWords text={r.body} />
+                <ReviewWords body={r.body} suggestion={r.suggestion} />
               </div>
             ))}
             {form(thread.id)}

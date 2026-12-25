@@ -52,7 +52,9 @@ import {
 } from '@oyakata/core'
 import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } from './approvals'
 import { botOfSession } from './bots'
+import { codexToolProgress } from './codexToolProgress'
 import { CodexTasks } from './codexTasks'
+import { codexChatWarnings } from './codexChatWarnings'
 import { givenFoldersOf } from './givenFolders'
 import { keepCodexQueue, leftCodexQueue } from './queuedMessages'
 import type { OnceOpen } from './sentOnceOpen'
@@ -214,9 +216,12 @@ export function codexServerStarted(
   retained?: { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions },
 ): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
+  const updates = codexToolProgress((event) => page('stream:event', sessionId, event))
   const approvalIds = new Map<string | number, string>()
   const edits = new CodexEditPreviews()
   let refusedSaid = false
+  const source = start ?? retained
+  const warnings = codexChatWarnings(source?.far ? undefined : source?.cwd, (event) => page('stream:event', sessionId, event))
   const left = leftCodexQueue(sessionId)
   const s: CodexSession = {
     p,
@@ -346,6 +351,7 @@ export function codexServerStarted(
     s.threadId = threadId
     s.threadOpened = true
     s.tasks.setThread(threadId)
+    updates.open(threadId)
     // Its goal, kept beside the conversation: Codex tells of it as it changes, not of one set before.
     quietRequest('thread/goal/get', { threadId }, (result) => {
       if (s.threadId === threadId && sessions.get(sessionId) === s) s.setGoal(codexGoal((result as { goal?: unknown } | undefined)?.goal))
@@ -353,6 +359,7 @@ export function codexServerStarted(
     // Taken up: the commands it left running started before this app was attached.
     if (s.adopted) s.tasks.recover()
     onThread(threadId)
+    warnings.open(threadId)
     drainChatQueue(sessionId, s)
   }
   if (start) {
@@ -474,6 +481,7 @@ export function codexServerStarted(
     let tasksChanged = false
     for (const line of again ? stillOpen(data) : s.lines.push(data)) {
       for (const event of parseCodexServerLine(line, edits)) {
+        updates.accept(event)
         if (s.tasks.accept(event)) tasksChanged = true
         // An agent it started: its turns and its reply are its task's, not the chat's.
         if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) continue
@@ -610,6 +618,9 @@ export function codexServerStarted(
             })
             break
           }
+          case 'warning':
+            warnings.accept(event)
+            break
           case 'permission-refused':
             // Said of its own settings too, when nothing was chosen here.
             if (!refusedSaid && start?.options?.permission) {
@@ -865,12 +876,13 @@ function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
   return sent
 }
 
-export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: boolean; error?: string } {
+export function codexPlanMode(sessionId: string, toggle: boolean | 'plan'): { enabled: boolean; error?: string } {
   const s = sessions.get(sessionId)
   const enabled = s?.mode === 'plan'
   if (!toggle) return { enabled }
   if (!s?.threadId || !s.model) return { enabled, error: 'Wait for Codex to open the conversation, then try again.' }
   if (s.turnId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) return { enabled, error: 'Wait for the current turn to finish, then try again.' }
+  if (toggle === 'plan' && enabled) return { enabled }
   s.mode = enabled ? 'default' : 'plan'
   s.report({ kind: 'codex-plan-mode', enabled: !enabled })
   return { enabled: !enabled }

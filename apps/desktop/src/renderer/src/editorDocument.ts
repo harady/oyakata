@@ -60,14 +60,18 @@ export function pendingFileSaves(paths: readonly string[]): Promise<void[]> | un
 
 let reportedDirty = false
 let reportedSaving = false
+let reportedPaths: string[] = []
 function reportFileEdits() {
   const open = [...documents.values()]
   const dirty = open.some((doc) => doc.dirty)
   const saving = open.some((doc) => !!doc.saving)
-  if (dirty === reportedDirty && saving === reportedSaving) return
+  const paths = [...documents].filter(([, doc]) => doc.dirty || doc.saving).map(([path]) => path)
+  if (dirty === reportedDirty && saving === reportedSaving && paths.length === reportedPaths.length &&
+      paths.every((path, i) => path === reportedPaths[i])) return
   reportedDirty = dirty
   reportedSaving = saving
-  window.oyakata.setFileEdits(dirty, saving)
+  reportedPaths = paths
+  window.oyakata.setFileEdits(dirty, saving, paths)
 }
 
 export function forgetFileEdits(path: string) {

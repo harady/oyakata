@@ -43,6 +43,9 @@ import {
   parsePullRequestFiles,
   parsePullRequestNumbers,
   parsePullRequests,
+  branchOwners,
+  BRANCH_OWNER_SETTINGS,
+  BRANCH_TIP_REFS,
   parsePullRequestView,
   parseProjectPullRequests,
   PROJECT_PULL_REQUEST_FIELDS,
@@ -69,7 +72,7 @@ import { githubAccounts, repositoryNotSeen } from './githubAccounts'
 import { githubNameAt } from './githubName'
 import { LOOK_AGAIN_MS, pullRequestReviewActor, REVIEW_COMMENTS_LIMIT, reviewFixture, reviewResource, reviewRow } from './pullRequestComments'
 // What other parts of the app take from here, as before the comments on pull requests had a file of their own.
-export { listPullRequestReviewComments, LOOK_AGAIN_MS, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequestComments'
+export { listPullRequestReviewComments, LOOK_AGAIN_MS, pullRequestReviewActor, resolvedThreads, resolvePullRequestThread, reviewResource, writePullRequestReviewComment } from './pullRequestComments'
 import { farRepositoryName, repositoryToAgree } from './farRepositories'
 import { farHeadOfOurs, farRepositoryRoot } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'
@@ -117,6 +120,18 @@ async function pullRequestByNumber(root: string, number: number): Promise<PullRe
   return result.failed ? undefined : parsePullRequestNumbers(`[${result.out}]`)[number]
 }
 
+/** Whose each branch of a repository here is, by its git settings and commits; not known on another machine. */
+async function ownersAt(root: string): Promise<ReturnType<typeof branchOwners> | undefined> {
+  if (!isLocalPath(root)) return undefined
+  try {
+    const [settings, refs] = await Promise.all([['config', '-z', '--get-regexp', BRANCH_OWNER_SETTINGS], ['for-each-ref', ...BRANCH_TIP_REFS]]
+      .map((args) => git(root, args, 10_000, undefined, { optional: true })))
+    return settings!.ok ? branchOwners(settings!.out, refs!.ok ? refs!.out : '') : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function look(root: string): Promise<void> {
   if (changing.has(root)) return Promise.resolve()
   const running = looking.get(root)
@@ -124,9 +139,9 @@ function look(root: string): Promise<void> {
   const wanted = tied.get(root)
   tiedSeen.set(root, tiedKey(root))
   lookedAt.set(root, Date.now())
-  const p = listOf(root)
-    .then(async (json) => {
-      const byBranch = parsePullRequests(json)
+  const p = Promise.all([listOf(root), ownersAt(root)])
+    .then(async ([json, ownerOf]) => {
+      const byBranch = parsePullRequests(json, ownerOf)
       // A branch whose pull request a person named gets that one, whatever branch it comes from: every
       // action on it (merge, close, review) is then done on that pull request.
       if (wanted?.size) {
@@ -282,7 +297,7 @@ export function knownPullRequest(root: string, number: number): PullRequest | un
 }
 
 /** What `gh pr view` says of a pull request, as JSON; or why it said nothing. */
-async function viewOf(root: string, n: number): Promise<{ json: string } | { error: string }> {
+export async function viewOf(root: string, n: number): Promise<{ json: string } | { error: string }> {
   // The checks drive a stand-in for gh: a file of pull requests by number.
   const stand = process.env.OYAKATA_E2E_PULL_REQUEST_VIEW
   if (stand) {
@@ -349,8 +364,12 @@ type GhResult = { out: string; failed: false } | { out: string; err: string; kin
 /** The commands of gh that find their repository by the folder they run in; the others name it, or need none. */
 const BY_FOLDER = ['pr', 'issue']
 
+/** Whether GitHub refused what was asked in GraphQL: it says so in the answer itself, with no HTTP status. A timeout of its own is told there too, and may be done all the same. */
+const refusedInWords = (sent: Extract<GhResult, { failed: true }>) =>
+  /"errors"\s*:/.test(sent.out) && !/something went wrong|timeout|timed out/i.test(sent.out)
+
 /** A write that ended with no answer from GitHub: neither refused by it nor never sent, so it may be done all the same. */
-export const noAnswer = (sent: Extract<GhResult, { failed: true }>) =>
+export const noAnswer = (sent: Extract<GhResult, { failed: true }>) => !refusedInWords(sent) &&
   !['rate-limited', 'missing-cli', 'authentication'].includes(sent.kind) && !/HTTP 4\d\d/.test(sent.err)
 
 const accounts = githubAccounts({
@@ -1006,6 +1025,15 @@ export async function notePullRequest(root: string, branch: string, pr: PullRequ
   // A lookup begun before it was made does not know of it, and would take it away.
   await looking.get(root)
   found.set(root, { ...found.get(root), [branch]: pr })
+}
+
+/** The pull request made of a folder's branch, noted for that folder so that its view opens at once; undefined when its address says none. */
+export async function noteMadePullRequest(folder: string, draft: PullRequestDraft, address: string | undefined): Promise<PullRequest | undefined> {
+  const number = address ? pullRequestAsked(address)?.number : undefined
+  if (!address || !number) return undefined
+  const pr: PullRequest = { number, url: address, title: draft.title.trim(), state: draft.draft ? 'draft' : 'open', own: true }
+  await notePullRequest(folder, draft.branch, pr)
+  return pr
 }
 
 /** A branch's pull request, with its checks as last read if it is open and has any: what is held, nothing asked of GitHub. */

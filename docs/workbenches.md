@@ -54,6 +54,9 @@ Click **+** beside **Workbenches**, or press **Ctrl+Alt+0**. A new workbench is 
 - Click a session in the **Projects** list to show it in the pane you last used.
 - Or drag a session onto a pane. Dropping it on a pane's edge opens a new pane there.
 - **New session** adds the new session to the workbench you are in.
+- To move a pane with several tabs, all at once, drag the empty space beside the **+** in its header. Drop it in the middle of another pane to swap the two, or on an edge to put it on that side. Dragging a tab moves just that tab.
+
+To go to the pane on one side and write there at once, press **Ctrl+Alt** with an arrow key (**Cmd+Option** on a Mac; on Linux with GNOME, [choose other keys](keyboard-shortcuts.md)).
 
 You can split, resize and re-arrange the panes freely. The layout is saved as you change it.
 

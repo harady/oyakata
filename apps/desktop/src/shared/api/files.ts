@@ -160,5 +160,5 @@ export interface FilesApi {
   isFolder(path: string): Promise<boolean>
   findFileContents(folder: string, query: string, look?: WordsLook): Promise<FileContentSearch>
   /** Unsaved file edits and writes still in progress in this window. */
-  setFileEdits(dirty: boolean, saving: boolean): void
+  setFileEdits(dirty: boolean, saving: boolean, paths: string[]): void
 }

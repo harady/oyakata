@@ -3,10 +3,10 @@ import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion, CodexSideReply, SideExchange } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
-import { acpCancel, acpOpening, acpSend, acpSetOptions } from '../acpSessions'
+import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions } from '../acpSessions'
 import { appState, savedSettings } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
-import { streamAddDirectory, streamAtRest, streamContext, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
+import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
 import { openClaudeSideCopy } from '../claudeSideQuestion'
 import { openAcpSideCopy } from '../acpSideQuestion'
@@ -197,6 +197,22 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const env = { ...process.env, ...line.env, ...vendorEnv(state?.settings, session.vendor, session.account) }
     if (!(await folderTrusted(state?.settings, session.vendor, session.cwd, env))) return null
     return copyAcpConversation(session.vendor, session.vendorSessionId, { cwd: session.cwd, command: line.command, args: line.args, env, version: app.getVersion() })
+  })
+  ipcMain.handle('stream:enter-plan', async (_e, sessionId: unknown) => {
+    const failed = { error: 'Could not change plan mode.' }
+    if (typeof sessionId !== 'string' || !ptys.has(sessionId) || movingSessions.has(sessionId) || unconfirmedCodex.has(sessionId)) return failed
+    const kind = chatKind(sessionId)
+    if (kind === 'codex') return codexPlanMode(sessionId, 'plan')
+    let result: boolean | 'command' | 'busy'
+    if (kind === 'stream') result = await streamEnterPlan(sessionId)
+    else if (kind === 'acp') {
+      const vendor = parseState(appState())?.sessions.find((s) => s.id === sessionId)?.vendor
+      if (!vendor || !acpLiveModes(vendor).includes('plan')) return failed
+      result = await acpEnterPlan(sessionId)
+    } else return failed
+    if (result === 'command') return { command: true }
+    if (result === 'busy') return { error: 'Wait for the current turn to finish, then try again.' }
+    return result ? {} : failed
   })
   ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
   ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
