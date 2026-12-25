@@ -1010,13 +1010,13 @@ async function editorWalk(seed) {
   const { userData, work } = world
   const trace = join(userData, 'editor-events.jsonl')
   const start = join(work, 'source.' + ext)
-  const other = join(work, 'other.' + ext)
+  const other = join(work, 'notes.md')
   const names = ['walkTarget', 'walkSwitch', 'walkClose', 'walkQuit', 'walkRestart', 'walkRemove']
   const source = names.map((s) => s + '()').join('\n') + '\n'
   const marker = 'draft' + seed
   execFileSync('git', ['init', '-q', '--template='], { cwd: work, windowsHide: true })
   writeFileSync(start, source)
-  writeFileSync(other, '// another file\n')
+  writeFileSync(other, '# Notes\n\nFirst line.\n')
   writeFileSync(join(work, 'target.' + ext), names.map((s) => 'export function ' + s + '() {}').join('\n') + '\n')
   // Leave time to change tabs while the search is still in flight.
   const copies = join(work, 'calls')
@@ -1055,7 +1055,7 @@ async function editorWalk(seed) {
     page = await editorApp.firstWindow()
     await page.locator('.file-editor .view-lines').first().waitFor({ timeout: 30_000 })
   }
-  const tab = (base) => page.locator('.pane .tab', { hasText: base + '.' + ext })
+  const tab = (base) => page.locator('.pane .tab', { hasText: base === 'other' ? 'notes.md' : base + '.' + ext })
   const selected = async (base) => (await tab(base).getAttribute('aria-selected', { timeout: 800 })) === 'true'
   const lines = () => page.locator('.file-editor .view-lines').first()
   const disk = () => readFileSync(start, 'utf8').replaceAll('\r\n', '\n')
@@ -1175,34 +1175,38 @@ async function editorWalk(seed) {
 async function externalEdits(app, page, file, seed) {
   const text = () => readFileSync(file, 'utf8').replaceAll('\r\n', '\n')
   const lines = page.locator('.file-editor .view-lines').first()
-  const shown = async (part) => (await lines.innerText({ timeout: 500 })).includes(part)
+  const shown = async (part) => (await lines.innerText({ timeout: 500 })).replaceAll('\u00a0', ' ').includes(part)
   const take = page.getByRole('button', { name: 'Use the file on disk', exact: true })
-  const counts = { refreshed: 0, conflicts: 0, updated: 0, missed: 0 }
-  for (let n = 1; n <= 12; n++) {
+  const counts = { refreshed: 0, conflicts: 0, updated: 0, missed: 0, askedEarly: 0 }
+  for (let n = 1; n <= 48; n++) {
     await advanceMainTime(app, 2000)
-    const mine = '//mine' + seed + '_' + n
-    const outside = '//away' + seed + '_' + n
-    const draft = '//more' + n
+    const mine = ' Mine ' + n + '.'
+    const part = 'The agent, round ' + n + '.'
+    const outside = '# Notes\n\n' + part + '\n'
+    const draft = 'More' + n + '.'
     const require = (ok, why) => {
       if (!ok) throw Error(why + ' at round ' + n + ', disk ' + JSON.stringify(text().slice(0, 120)))
     }
     await lines.click({ position: { x: 12, y: 8 }, timeout: 3000 })
-    await page.keyboard.press(command('Control+A'))
-    await page.keyboard.insertText(mine)
+    await page.keyboard.press(command('Control+End'))
+    await page.keyboard.type(mine)
     await page.keyboard.press(command('Control+S'))
     const until = Date.now() + 3000
-    while (text() !== mine && Date.now() < until) await page.waitForTimeout(1)
-    require(text() === mine, 'initial save was not seen')
-    // Same size, different text. Do not wait for the file watcher.
+    while (!text().includes(mine) && Date.now() < until) {}
+    require(text().includes(mine), 'initial save was not seen')
+    // Replace it as soon as the new text is on disk, without waiting for the save reply.
     writeFileSync(file, outside)
     if (n % 4 === 1) {
-      if (await waitFor(() => shown(outside), 8000)) {
+      await waitFor(async () => await shown(part) || await take.isVisible(), 8000)
+      if (await shown(part)) {
         require(text() === outside, 'outside text reverted after refresh')
         counts.refreshed++
         continue
+      } else if (await take.isVisible() && await shown(mine.trim())) counts.askedEarly++
+      else {
+        counts.missed++
+        console.log('Missed refresh', seed, n)
       }
-      counts.missed++
-      console.log('Missed refresh', seed, n)
     }
     if (n % 4 === 3) await page.waitForTimeout(30)
     if (n % 4 === 0) await page.waitForTimeout(180)
@@ -1211,17 +1215,17 @@ async function externalEdits(app, page, file, seed) {
     await page.keyboard.press(command('Control+S'))
     const settled = await waitFor(async () => await take.isVisible() || text() !== outside, 5000)
     const current = text()
-    require(current.includes(outside), 'outside edit disappeared on Save')
+    require(current.replace(draft, '') === outside, 'outside edit disappeared on Save')
     require(settled, 'Save neither updated the file nor offered a choice')
     if (current === outside) {
       require(await waitFor(() => shown(draft), 1500), 'draft disappeared on conflict')
       await take.click({ timeout: 3000 })
-      require(await waitFor(async () => !await take.isVisible() && await shown(outside) && !await shown(draft), 3000),
+      require(await waitFor(async () => !await take.isVisible() && await shown(part) && !await shown(draft), 3000),
         'taking the outside text did not finish')
       require(text() === outside, 'taking the outside text changed the file')
       counts.conflicts++
     } else {
-      require(current === outside + draft, 'Save changed more than the new edit')
+      require(current.includes(draft), 'Save did not preserve the new edit')
       counts.updated++
     }
   }
