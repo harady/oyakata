@@ -93,7 +93,9 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
 
 /** A message the user sent from the chat: the agent does not echo it back as it runs. */
 export function acpChatUserMessage(chat: AcpChat, text: string, images: readonly string[], at: number): AcpChat {
-  const id = `acp-sent-${chat.n + 1}`
+  // With its time: counted afresh after a restart, it could have the ID an earlier one had, and be
+  // taken for that one (see SentMessage's `before`).
+  const id = `acp-sent-${at}-${chat.n + 1}`
   return { items: [...chat.items, { kind: 'user', id, text, images: [...images], at }], open: null, n: chat.n + 1 }
 }
 

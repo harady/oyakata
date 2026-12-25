@@ -105,13 +105,27 @@ test('the edit row and its diff point to the destination of a moved file', () =>
   const patch = '*** Begin Patch\n*** Update File: src/old.ts\n*** Move to: src/new name.ts\n@@\n-old\n+new\n*** End Patch'
   for (const call of [
     { type: 'custom_tool_call', input: patch },
+    { type: 'custom_tool_call', name: 'exec', input: 'await tools.apply_patch(' + JSON.stringify(patch) + ')' },
     { type: 'function_call', arguments: JSON.stringify({ input: patch }) },
   ]) {
-    const [edit] = read(item({ ...call, name: 'apply_patch', call_id: 'edit' }))
+    const [edit] = read(item({ name: 'apply_patch', ...call, call_id: 'edit' }))
     assert.ok(edit?.kind === 'tool')
     assert.equal(edit.edits?.[0]?.path, 'src/new name.ts')
     assert.equal(edit.summary, 'src/new name.ts')
   }
+})
+
+test('a literal code-mode patch shows its file and the lines to change', () => {
+  const patch = '*** Begin Patch\n*** Update File: colors.js\n@@\n-gray\n+teal\n*** End Patch'
+  const direct = item({ type: 'custom_tool_call', name: 'apply_patch', input: patch, call_id: 'p' })
+  const script = (input: string) => item({ type: 'custom_tool_call', name: 'exec', input, call_id: 'p' })
+  const wrapped = 'text(await tools.apply_patch(' + JSON.stringify(patch) + '))'
+  assert.deepEqual(read(script(wrapped)), read(direct))
+  assert.deepEqual(read(script('await tools.apply_patch(' + JSON.stringify(patch) + ')')), read(direct))
+  const [dynamic] = read(script('await tools.apply_patch(variable)'))
+  assert.ok(dynamic?.kind === 'tool' && !dynamic.edits)
+  const [more] = read(script(wrapped + '; other()'))
+  assert.ok(more?.kind === 'tool' && !more.edits)
 })
 
 test('code mode scripts are named by the tool they call', () => {

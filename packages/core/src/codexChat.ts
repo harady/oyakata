@@ -87,6 +87,18 @@ function patchDetails(raw: string) {
   return { summary: summary || oneLine(raw), ...(edits.length ? { edits } : {}) }
 }
 
+/** A code-mode call with just one literal patch. Never run a script or guess what a computed argument contains. */
+function scriptPatch(input: string): string {
+  const call = /^(?:text\(\s*)?await\s+tools\.apply_patch\(\s*("(?:[^"\\]|\\.)*")\s*\)\s*\)?;?$/.exec(input.trim())
+  if (!call) return ''
+  try {
+    const patch = JSON.parse(call[1]!) as string
+    return patch.startsWith('*** Begin Patch') && patch.trimEnd().endsWith('*** End Patch') ? patch : ''
+  } catch {
+    return ''
+  }
+}
+
 /** A tool call's name and one line saying what it works on. */
 export function codexToolSummary(toolName: string, input: string): { name: string; summary: string } {
   let args: Obj = {}
@@ -109,6 +121,10 @@ export function codexToolSummary(toolName: string, input: string): { name: strin
       const script = input.replace(/^\/\/ @exec:.*$/m, '')
       const inner = /\btools\.(\w+)\s*\(/.exec(input)?.[1]
       if (!inner) return { name: 'Script', summary: oneLine(script) }
+      if (inner === 'apply_patch') {
+        const patch = scriptPatch(script)
+        if (patch) return codexToolSummary(inner, patch)
+      }
       const quoted = /["']?\b(?:command|cmd|path|query|prompt|title)["']?\s*:\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`[^`]*`)/.exec(input)?.[1]
       let text = quoted ? quoted.slice(1, -1) : ''
       if (quoted?.startsWith('"')) {
@@ -251,6 +267,10 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
       if (payload.name === 'apply_patch') return [{ kind: 'tool', id: str(payload.call_id) || id, name: 'Edit', ...patchDetails(raw) }]
       const { name, summary } = codexToolSummary(str(payload.name) || 'Tool', raw)
       const todos = payload.name === 'update_plan' ? parseTodos(parseArgs(raw)) : undefined
+      if (payload.name === 'exec' && name === 'Edit') {
+        const patch = scriptPatch(raw.replace(/^\/\/ @exec:.*$/m, ''))
+        if (patch) return [{ kind: 'tool', id: str(payload.call_id) || id, name, ...patchDetails(patch) }]
+      }
       // Questions put to the user, answered by the call's output.
       const asks = payload.name === 'request_user_input' ? askQuestions(parseArgs(raw)) : undefined
       return [{ kind: 'tool', id: str(payload.call_id) || id, name, summary: todos ? todoSummary(todos) : summary, ...(todos ? { todos } : {}), ...(asks ? { asks } : {}) }]

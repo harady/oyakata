@@ -516,6 +516,18 @@ export function largestPane(node: LayoutNode): PaneNode {
   return best!.pane
 }
 
+/** Narrowest (and lowest) a pane is made by a split, in pixels: room for its message box beside its buttons, or a few lines of a terminal. */
+export const MIN_SPLIT_PANE = 140
+
+/**
+ * Whether a pane of this width and height has room to be split on the given side: both halves,
+ * past the 6 px border between them, keep MIN_SPLIT_PANE. As in a terminal that splits panes,
+ * a pane with no room is left as it is, rather than split into slivers nothing can be typed in.
+ */
+export function canSplit(width: number, height: number, side: 'right' | 'bottom'): boolean {
+  return ((side === 'right' ? width : height) - 6) / 2 >= MIN_SPLIT_PANE
+}
+
 /** Which way to split a pane so the two halves stay closest to square, given its width and height. */
 export function splitSideFor(width: number, height: number): 'right' | 'bottom' {
   return width >= height ? 'right' : 'bottom'

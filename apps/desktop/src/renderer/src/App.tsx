@@ -179,6 +179,7 @@ import {
   undoClear,
   setLaunchParent,
   splitPane,
+  canSplit,
   updateLayout,
   openDraft,
   addFolderPage,
@@ -219,7 +220,7 @@ import {
   vendorAccounts,
   type VendorAccount,
 } from '@oyakata/core'
-import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, isOverSsh, sessionRuns, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
@@ -236,6 +237,7 @@ import { doneSetups, noteSetup, sessionsInSight, settleSetup } from './setupTerm
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
+import { LowMemoryBar } from './lowMemoryBar'
 import { NotificationsOffBar } from './notificationsOffBar'
 import { NotStoppedBar } from './notStopped'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
@@ -841,7 +843,7 @@ export function App() {
     if (cliChanges.size) setSideFolders((now) => (([...cliChanges.keys()].some((id) => now.has(id))) ? new Map([...now].filter(([id]) => !cliChanges.has(id))) : now))
   }, [cliChanges])
   const openFolderRef = useRef<(folder: string, callerId: string) => CliReply>(() => ({ ok: false, message: 'oyakata: the app is still loading' }))
-  useCliRequests(stateRef, update, setCliChanges, botConversations, openFolderRef)
+  useCliRequests(stateRef, update, setCliChanges, botConversations, openFolderRef, setArchiveUndo)
   const { claudeNamesRef } = useAgentNames(state, update)
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It
@@ -1578,6 +1580,9 @@ export function App() {
     onSplit: (paneId: string, side: 'right' | 'bottom') => {
       // Worked out from the layout on screen, so the new pane is known now and takes the focus
       // (React may run an update later, which left the focus behind on a split by keys).
+      // A pane too small to split stays as it is (a pane not on screen has no size to go by).
+      const box = document.querySelector(`.pane[data-pane-id="${CSS.escape(paneId)}"]`)?.getBoundingClientRect()
+      if (box && (box.width || box.height) && !canSplit(box.width, box.height, side)) return
       const r = splitPane(wb.layout, paneId, side)
       if (r.layout === wb.layout) return
       changeLayout((l) => (l === wb.layout ? r.layout : splitPane(l, paneId, side).layout))
@@ -2271,6 +2276,7 @@ export function App() {
         onSessionResources={() => setOverlay('resources')}
       />
       <SavedFilesBar />
+      <LowMemoryBar sessionRunning={state.sessions.some((s) => !isOverSsh(s.cwd) && sessionRuns(sessionStatus(s.id)))} onOpen={() => setOverlay('resources')} />
       <NotificationsOffBar />
       <NotStoppedBar onOpen={() => setOverlay('resources')} />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${rightWidth}px` : `${sidebarWidth}px 1fr` }}>

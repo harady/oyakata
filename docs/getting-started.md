@@ -54,7 +54,9 @@ The first time a chat starts in a folder you have not trusted yet, it asks **Do 
 
 **Start in the terminal** (Ctrl+Enter) opens the agent's own terminal instead of the chat; [Using the chat](chat.md#move-between-chat-and-terminal) says how to move between the two later.
 
-If you chose **Terminal** in **Settings → New sessions → Start sessions in**, the two shortcuts swap. With **Settings → General → Send messages with** turned on, Ctrl+Enter starts the default view and Ctrl+Alt+Enter starts the other. Enter adds a new line.
+If the agent starts in **Terminal** by default, the two shortcuts swap. Check **Start sessions in** for that agent under **Settings → Agents**. **Use global setting** follows **Settings → New sessions → Start sessions in**.
+
+With **Settings → General → Send messages with** turned on, Ctrl+Enter starts the default view and Ctrl+Alt+Enter starts the other. Enter adds a new line. The buttons show the keys that apply to your session.
 
 The chips at the bottom right of the pane show the model, effort and permission mode the agent runs with. Select one to change it.
 

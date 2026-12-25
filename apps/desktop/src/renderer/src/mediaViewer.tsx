@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { SHOW_MEDIA_EVENT, type ShownMedia } from './files'
 import { t } from './i18n'
 import { annotateVideoFrame, useFrameReady } from './videoFrame'
@@ -18,6 +18,8 @@ function Player({ media, close }: { media: ShownMedia; close: () => void }) {
   const [url, setUrl] = useState('')
   const [failed, setFailed] = useState(false)
   const player = useRef<HTMLVideoElement>(null)
+  // The second half of a double press on the file lands here, on the player the first half opened: it closes nothing.
+  const pressedAround = (e: MouseEvent) => { if (e.target === e.currentTarget && e.detail < 2) close() }
   const ready = useFrameReady(player, url)
   const name = media.path.split(/[\\/]/).pop() || media.path
   useEffect(() => {
@@ -42,9 +44,9 @@ function Player({ media, close }: { media: ShownMedia; close: () => void }) {
   return (
     <dialog ref={dialog} className="media-viewer image-viewer-backdrop" aria-label={name}
       onCancel={(e) => { e.preventDefault(); close() }}>
-      <section className="image-viewer" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
+      <section className="image-viewer" onClick={pressedAround}>
         <button type="button" className="image-viewer-close" autoFocus aria-label={t('Close')} onClick={close}>×</button>
-        <div className="media-viewer-body" onClick={(e) => { if (e.target === e.currentTarget) close() }}>
+        <div className="media-viewer-body" onClick={pressedAround}>
           {failed ? <p role="alert">{t('This file could not be played.')}</p> :
             url && <Control ref={player as never} controls preload="metadata" crossOrigin="anonymous" src={url} aria-label={name} onError={() => setFailed(true)} />}
         </div>
