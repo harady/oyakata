@@ -27,7 +27,7 @@ const WORDS = {
   en: {
     side: 'Files, changes and history', open: 'Commit…', dialog: 'Commit staged changes', message: 'Commit message', commit: 'Commit', cancel: 'Cancel',
     locked: "The commit has to be signed, and the key's passphrase cannot be typed here.",
-    gone: 'The commit has to be signed, and the key Git is set to sign with (user.signingkey) was not found on this computer.',
+    gone: 'The commit has to be signed, and the key Git is set to sign with (user.signingkey) was not found on the computer the repository is on.',
     unsigned: 'The commit has to be signed, and Git could not sign it.',
     window: "A window asking for the key's passphrase may be open behind this one.",
     hooks: 'Git and its hooks are still at work.', hook: 'A Git hook may have refused it.',
@@ -35,7 +35,7 @@ const WORDS = {
   ja: {
     side: 'ファイル・変更・履歴', open: 'コミット…', dialog: 'ステージ済みの変更をコミット', message: 'コミットメッセージ', commit: 'コミット', cancel: 'キャンセル',
     locked: 'コミットには署名が必要ですが、鍵のパスフレーズはここでは入力できません。',
-    gone: 'コミットには署名が必要ですが、Git が署名に使う鍵（user.signingkey）がこのコンピューターに見つかりませんでした。',
+    gone: 'コミットには署名が必要ですが、Git が署名に使う鍵（user.signingkey）がリポジトリのあるコンピューターに見つかりませんでした。',
     unsigned: 'コミットには署名が必要ですが、Git が署名できませんでした。',
     window: '鍵のパスフレーズを聞くウィンドウが、この画面の後ろに出ているかもしれません。',
     hooks: 'Git とフックがまだ動いています。', hook: 'フック',

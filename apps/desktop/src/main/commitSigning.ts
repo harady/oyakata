@@ -19,8 +19,8 @@ export async function signingOf(repo: Repo): Promise<Signing> {
   return kind === 'ssh' || kind === 'x509' ? kind : 'openpgp'
 }
 
-export const KEY_LOCKED = "The commit has to be signed, and the key's passphrase cannot be typed here. Unlock the key on this computer (ssh-add for an SSH key; for GPG, sign once in a terminal), then commit again."
-export const KEY_NOT_FOUND = 'The commit has to be signed, and the key Git is set to sign with (user.signingkey) was not found on this computer.'
+export const KEY_LOCKED = "The commit has to be signed, and the key's passphrase cannot be typed here. Unlock the key on the computer the repository is on (ssh-add for an SSH key; for GPG, sign once in a terminal), then commit again."
+export const KEY_NOT_FOUND = 'The commit has to be signed, and the key Git is set to sign with (user.signingkey) was not found on the computer the repository is on.'
 export const NOT_SIGNED = 'The commit has to be signed, and Git could not sign it.'
 
 /** Said by Git, gpg or ssh-keygen only when signing failed. */
