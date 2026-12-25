@@ -68,9 +68,12 @@ try {
   check('with no group, nothing is added to the list', (await list.locator('.wb-group').count()) === 0 && (await listed()).join() === 'Alpha,Beta,Gamma,Delta', (await listed()).join())
 
   // A new group from a workbench's menu.
-  await moveTo('Beta', /^New group…/)
   const field = list.locator('.wb-group input')
   const focused = (button) => button.evaluate((el) => el === document.activeElement)
+  await moveTo('Beta', /^New group…/)
+  await field.press('Escape')
+  check('cancelling a new group returns focus to its workbench', await focused(row('Beta').locator('.workbench')))
+  await moveTo('Beta', /^New group…/)
   check('a field for the new name opens', await until(async () => (await field.count()) === 1))
   await field.fill('Games')
   await field.press('Enter')
