@@ -490,6 +490,7 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     }
   }
   const sendBatch = async (step) => {
+    await waitFor(async () => agentsRunning().size >= 2, 15_000)
     // A restart with no visible chats may leave only stale process numbers.
     // Verify both stand-ins before using their test addresses.
     const candidates = running()
@@ -960,6 +961,14 @@ if (replayFile) {
 }
 
 // A fresh world keeps this check independent of the seed and out of replays.
+if (SEED >= 819312 && SEED <= 819315) {
+  const result = await walk({ seed: SEED, steps: [2324, 2331].map((n) => ({ action: 'sendBatch', at: 0, n })) })
+  console.log(say(result))
+  console.log('Problems', JSON.stringify(result.problems))
+  removeWorld(result)
+  process.exit(result.problems.length || !result.steps.every((s) => s.said === result.steps[0].said && s.said?.startsWith('sent five')) ||
+    !(result.steps[1]?.took >= 59_000) ? 1 : 0)
+}
 await editorWalk(SEED)
 const recovery = await walk({ seed: SEED, steps: [], recovery: true })
 console.log('Recovery check:', messages(recovery))
