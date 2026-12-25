@@ -126,6 +126,39 @@ try {
   assert.deepEqual(readFileSync(view + '.writes', 'utf8').trim().split('\n').map(JSON.parse), [
     { pullRequestId: 'pr7', title: 'New title' }, { pullRequestId: 'pr7', body: '' },
   ])
+  // Hold the review reply until after the person tries to edit the description.
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  stand()
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.removeHandler('pr:review-view')
+    ipcMain.handle('pr:review-view', () => ({ ok: true, head: 'a'.repeat(40), login: 'maple', own: true }))
+    ipcMain.removeHandler('pr:review-submit')
+    ipcMain.handle('pr:review-submit', () => new Promise((resolve) => {
+      globalThis.finishReview = () => resolve({ ok: true })
+    }))
+  })
+  await open()
+  const write = button(words['Write a review'])
+  await write.click()
+  await dialog.locator('.pr-review textarea').fill('Ready to try.')
+  await button(words['Submit review']).click()
+  await button(common['Sending…']).waitFor()
+  const edit = button(common.Edit)
+  const started = await edit.isEnabled()
+  if (started) {
+    await edit.click()
+    await body.fill('Show the first page while the rest loads.')
+  }
+  await app.evaluate(() => globalThis.finishReview())
+  await dialog.locator('.pr-review-sent').waitFor()
+  if (started) assert.deepEqual(await body.evaluateAll((nodes) => nodes.map((n) => n.value)), ['Show the first page while the rest loads.'])
+  assert.equal(started, false)
+  await edit.click()
+  await body.fill('Describe the next page.')
+  assert.equal(await write.isDisabled(), true)
+  await button(common.Cancel).click()
+  assert.equal(await write.isEnabled(), true)
   console.log('all passed')
 } finally {
   await closeApp(app)
