@@ -6,7 +6,7 @@
 //
 // Only sessions something was kept for are looked at, one after another.
 
-import { isOverSsh, undelivered, usesAcp, type ChatItem, type SentMessage, type Session, type SessionStatus } from '@oyakata/core'
+import { isHere, isOverSsh, undelivered, usesAcp, type ChatItem, type SentMessage, type Session, type SessionStatus } from '@oyakata/core'
 import { useSyncExternalStore } from 'react'
 import { createListeners } from './listeners.ts'
 import { keepSentCards, keptSessions, restoredSentCards } from './sentCards.ts'
@@ -61,8 +61,8 @@ export async function lookAtKept(parts: KeptParts, mine: Promise<boolean>): Prom
   await Promise.all(kept.ids().map(async (id) => {
     const s = session(id)
     if (!s) return
-    // Over ssh the agent may run on out of reach, and one over ACP has no conversation to read until it runs.
-    if (isOverSsh(s.cwd) || usesAcp(s) || (await parts.running(id).catch(() => true))) ranOn.add(id)
+    // On another machine the agent may run on, not reached yet as the page opens, and one over ACP has no conversation to read until it runs.
+    if (!isHere(s.cwd) || usesAcp(s) || (await parts.running(id).catch(() => true))) ranOn.add(id)
     else ended.add(id)
   }))
   if (!ended.size && !ranOn.size) return
