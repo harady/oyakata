@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  isCodexPlanCommand,
+  planRequest,
   cleanCodexNextTurn,
   cleanCodexTurnOverrides,
   codexNextTurnStill,
@@ -468,6 +470,14 @@ test('going back to Codex’s own default is not something a turn can ask for', 
   assert.equal(codexTurnOverrides({}, { permission: 'nonsense' }), null)
 })
 
+test('a planning request takes only the words after the command and preserves line breaks', () => {
+  assert.equal(planRequest('  /plan  map the files\nthen list tests  '), 'map the files\nthen list tests')
+  assert.equal(planRequest('/plan\ncheck the tests'), 'check the tests')
+  for (const other of ['/plan', '/plan  ', '/planner task', '/plan.md', 'ask /plan first']) assert.equal(planRequest(other), undefined)
+  assert.equal(isCodexPlanCommand('/plan ', 0), true)
+  assert.equal(isCodexPlanCommand('/plan', 1), false)
+})
+
 test('only what a turn takes is passed on', () => {
   assert.deepEqual(cleanCodexTurnOverrides({ model: 'b', effort: 'high', serviceTier: 'priority', approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess', extra: 1 }, cwd: '/x' }), {
     model: 'b',
@@ -550,4 +560,18 @@ test('what waits for the next turn is read as it was saved, and holds only while
   assert.deepEqual(codexNextTurnStill(kept, { model: 'c', permission: 'read-only' }).turn, Object.fromEntries(Object.entries(change!).filter(([name]) => name !== 'model')))
   assert.deepEqual(codexNextTurnStill(kept, undefined).turn, { serviceTier: null })
   for (const raw of [undefined, null, 'x', {}, { now: { model: 'a' } }, { turn: { cwd: '/x' } }]) assert.equal(cleanCodexNextTurn(raw), undefined)
+})
+
+test('MCP progress names one call in one turn and carries only a bounded line', () => {
+  const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }))
+  const call = { threadId: 'thread', turnId: 'turn', itemId: 'one' }
+  const item = { type: 'mcpToolCall', id: 'one' }
+  for (const ended of [false, true]) {
+    assert.deepEqual(read(ended ? 'item/completed' : 'item/started', { threadId: 'thread', turnId: 'turn', item }).at(-1), { kind: 'mcp-call', ...call, ended })
+  }
+  const update = (extra: object) => read('item/mcpToolCall/progress', { ...call, message: '  Page\n three ', ...extra })
+  assert.deepEqual(update({}), [{ kind: 'mcp-progress', ...call, message: 'Page three' }])
+  for (const missing of ['threadId', 'turnId', 'itemId', 'message']) assert.deepEqual(update({ [missing]: '' }), [])
+  const event = update({ message: 'a'.repeat(510) + '🐾🐾' })[0]
+  assert.ok(event?.kind === 'mcp-progress' && event.message === 'a'.repeat(510) + '…')
 })

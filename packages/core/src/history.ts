@@ -21,7 +21,7 @@ import { takeOutOfArchive } from './archivedWorkbenches.ts'
 import { farConversationHeld } from './farConversations.ts'
 import { newId } from './ids.ts'
 import { cleanName } from './names.ts'
-import { isHere } from './place.ts'
+import { isHere, placePlatform } from './place.ts'
 import { isSessionConversationId, isValidVendorSessionId, planLaunch } from './resume.ts'
 import { vendorsWith } from './vendorAbilities.ts'
 import { newSessionViewFields } from './settings.ts'
@@ -662,17 +662,31 @@ export function folderKey(folder: string): string {
   return folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }
 
+/** The app and its pages both list recent folders. Remote paths follow the other machine. */
+function herePlatform(): string {
+  const host = globalThis as { process?: { platform?: string }; navigator?: { platform?: string } }
+  if (host.process?.platform) return host.process.platform
+  const platform = host.navigator?.platform ?? ''
+  return /^Win/i.test(platform) ? 'win32' : /^Mac/i.test(platform) ? 'darwin' : 'linux'
+}
+
+/** A Linux folder can differ in case or have a backslash in its name. */
+export function recentFolderKey(folder: string, platform = herePlatform()): string {
+  if (placePlatform(folder, platform) === 'linux' && !/^(?:[a-z]:|\\\\|\/\/)/i.test(folder)) return folder.replace(/\/+$/, '')
+  return folderKey(folder)
+}
+
 /**
  * The folders the agents' conversations were begun in, newest first, each once, for the New
  * session page to offer where the app's own history has few. Runs a schedule began, and folders
  * Claude Code made for its own worktrees (it names them itself), are not what a person chose.
  */
-export function foldersOfConversations(list: readonly Pick<PastConversation, 'cwd' | 'updatedAt' | 'scheduledTask'>[]): string[] {
+export function foldersOfConversations(list: readonly Pick<PastConversation, 'cwd' | 'updatedAt' | 'scheduledTask'>[], platform = herePlatform()): string[] {
   const seen = new Set<string>()
   const out: string[] = []
   for (const c of [...list].sort((a, b) => b.updatedAt - a.updatedAt)) {
     if (c.scheduledTask || !c.cwd || /[\\/]\.claude[\\/]worktrees[\\/]/.test(c.cwd)) continue
-    const key = folderKey(c.cwd)
+    const key = recentFolderKey(c.cwd, platform)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(c.cwd)

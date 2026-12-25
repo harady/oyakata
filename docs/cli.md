@@ -171,6 +171,8 @@ oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --pr
 oyakata schedule add --name "New commits" --agent codex --cron "0 */2 * * *" --file review.md --precheck "node has-new-commits.js"
 ```
 
+With more than one account of an agent, a task added for the caller's own agent uses the caller's account, and one for another agent uses the account last chosen for it in the project. The answer and `schedule list` name it, and you can change it on the Scheduled page.
+
 ### `oyakata schedule add --here --name <name> <when> --prompt <text>`
 
 Sends the prompt (or the text of `--file`) to the current chat at the times you choose. Leave out the agent, folder and launch options. You cannot use `--manual` here.
