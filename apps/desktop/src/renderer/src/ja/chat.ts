@@ -328,6 +328,7 @@ export const chat: Readonly<Record<string, string>> = {
   'Manage allow and deny tool permission rules': 'ツールの許可・拒否のルールを管理',
   'Edit CLAUDE.md files and memory settings': 'CLAUDE.md とメモリの設定を編集',
   'Manage MCP servers': 'MCP サーバーを管理',
+  '/{command} works only in a terminal, not in a chat.': '/{command} はターミナルでだけ使えます。チャットでは動きません。',
   'View hook configurations for tool events': 'フックの設定を表示',
   'The settings in {file} (hooks, permissions and the rest) have no effect because of a mistake in it: {why}': '{file} に誤りがあるため、このファイルの設定（フックや権限など）は効いていません：{why}',
   '1 Codex hook does not run until you review it.': 'Codex のフックが 1 件、確認待ちです。確認するまで動きません。',

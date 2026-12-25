@@ -415,7 +415,8 @@ export function ChatMessage(props: { item: ChatItem }) {
       if (item.markdown) {
         return <ReportRow text={item.text} start={item.command === 'context' ? contextReportStart(item.text) : item.text} />
       }
-      // Printed by a command such as /rename, in columns at times, so kept in a fixed-width face.
+      if (item.needsTerminal) return <p className="chat-notice">{t('/{command} works only in a terminal, not in a chat.', { command: item.command ?? '' })}</p>
+      // Printed by a command such as /usage, in columns at times, so kept in a fixed-width face.
       return <pre className={`chat-command-output${item.isError ? ' error' : ''}`}>{item.isError ? standIn(item.text, t) : item.text}</pre>
   }
 }
