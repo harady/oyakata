@@ -1,7 +1,7 @@
 // When a scheduled task runs, in words.
 
 import type { Schedule } from '@oyakata/core'
-import { t } from './i18n'
+import { inOneLine, t } from './i18n'
 
 export const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -17,7 +17,7 @@ export function scheduleWords(s: Schedule): string {
     case 'weekdays':
       return t('Weekdays at {time}', { time: `${s.hour}:${pad(s.minute)}` })
     case 'weekly':
-      return t('{days} at {time}', { days: s.days.map((d) => t(DAY_NAMES[d]!)).join(', '), time: `${s.hour}:${pad(s.minute)}` })
+      return t('{days} at {time}', { days: inOneLine(s.days.map((d) => t(DAY_NAMES[d]!))), time: `${s.hour}:${pad(s.minute)}` })
     case 'cron':
       return t('Custom ({expression})', { expression: s.expression })
     case 'manual':

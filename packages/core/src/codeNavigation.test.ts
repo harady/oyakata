@@ -289,3 +289,107 @@ test("a function's own names, seen from where a name is used", () => {
   assert.deepEqual(own("from m import Error\ndef f():\n    raise make(\n        Error=Error,\n    )", 'Error', 'py', 2), { own: [], elsewhere: [] })
   assert.deepEqual(own('def f():\n    global count\n    count = 1\n    return count', 'count', 'py', 2), { own: [], elsewhere: [] })
 })
+
+test('the lines that define a name in C#', () => {
+  assert.equal(symbolLanguage('Store.cs'), 'cs')
+  const defines = (line: string, word: string) => definesSymbol(line, word, 'cs')
+  const lines = (list: [string, string][]) => list
+  for (const [line, word] of lines([
+    ['public class Store {', 'Store'],
+    ['internal sealed partial class Store<T> : Base', 'Store'],
+    ['public record Point(int X, int Y);', 'Point'],
+    ['public readonly record struct P(int X);', 'P'],
+    ['namespace App.Data;', 'Data'],
+    ['public interface IStore', 'IStore'],
+    ['enum Color { Red }', 'Color'],
+    ['    public bool Open(string path)', 'Open'],
+    ['    public async Task<List<int>> LoadAsync<T>(int n) where T : class', 'LoadAsync'],
+    ['    private static int[] Counts() => new int[0];', 'Counts'],
+    ['    public Store(string name) : base(name)', 'Store'],
+    ['    public delegate void Handler(object sender);', 'Handler'],
+    ['    (int, string) Pair() { return (1, "a"); }', 'Pair'],
+  ])) assert.ok(defines(line, word), line)
+  for (const [line, word] of lines([
+    ['        return Open(path);', 'Open'],
+    ['        await LoadAsync(1);', 'LoadAsync'],
+    ['        var s = new Store("a");', 'Store'],
+    ['        store.Open("x");', 'Open'],
+    ['        Open("x");', 'Open'],
+    ['        // public bool Open(string path)', 'Open'],
+    ['        if (Open(x)) {', 'Open'],
+    ['        x = count;', 'count'],
+    ['        throw new Error(Name);', 'Name'],
+    ['using App.Data;', 'Data'],
+    // A query's clauses and a pattern's words before a call.
+    ['            select Open(x);', 'Open'],
+    ['            where IsOk(x)', 'IsOk'],
+    ['            orderby Rank(x)', 'Rank'],
+    ['            join b in all on Key(a) equals Key(b)', 'Key'],
+    ['            case Shape s when Check(s):', 'Check'],
+    ['        return p is Point(0) or Point(1);', 'Point'],
+    ['        if (p is not Point(1) and not Point(2)) { }', 'Point'],
+  ])) assert.ok(!defines(line, word), line)
+  // A field or a property is one only in a type: not a variable in a method.
+  const file = [
+    'namespace App;',
+    'public class Store',
+    '{',
+    '    private readonly int count;',
+    '    public string Name { get; set; }',
+    '    public int Total => count * 2;',
+    '    public event EventHandler Changed;',
+    '    public int Run(string path)',
+    '    {',
+    '        var result = Open(path);',
+    '        int? maybe = null;',
+    '        return count;',
+    '    }',
+    '}',
+    'interface IStore { string Name { get; } }',
+  ]
+  const at = (word: string) => file.flatMap((line, i) => definesSymbolAt(file, i, word, 'cs') ? [i + 1] : [])
+  for (const [word, lines] of [['count', [4]], ['Name', [5]], ['Total', [6]], ['Changed', [7]], ['result', []], ['maybe', []]] as const) assert.deepEqual(at(word), lines, word)
+  // A type with a comma or a named tuple in it, a comment after a field, and a class whose { stands alone under a where clause.
+  const more = [
+    'public class Index<T>',
+    '    where T : class',
+    '{',
+    '    private Dictionary<string, int> map;',
+    '    public (int, int) Pair { get; set; }',
+    '    private string plain; // note',
+    '    private readonly List<(string Name, int Count)> rows = new();',
+    '    void Make()',
+    '    {',
+    '        Dictionary<string, int> local = new();',
+    '    }',
+    '}',
+  ]
+  const atMore = (word: string) => more.flatMap((line, i) => definesSymbolAt(more, i, word, 'cs') ? [i + 1] : [])
+  for (const [word, lines] of [['map', [4]], ['Pair', [5]], ['plain', [6]], ['rows', [7]], ['local', []], ['T', []]] as const) assert.deepEqual(atMore(word), lines, word)
+  // Attributes, constraints on a record and a method, auto-properties, an event and a property in a block.
+  const shapes = [
+    '[Serializable]',
+    'public sealed record Entry<TKey, TValue>(TKey Key, TValue Value)',
+    '    where TKey : notnull',
+    '    where TValue : class, new()',
+    '{',
+    '    [JsonPropertyName("name")] public string Name { get; init; } = "";',
+    '    [Obsolete("x, y")]',
+    '    public required int Count { get; set; }',
+    '    public IReadOnlyDictionary<string, List<int>> Index { get; private set; } = new Dictionary<string, List<int>>();',
+    '    public event EventHandler<(int A, int B)>? Changed;',
+    '    private static readonly int[,] grid = new int[2, 2]; // cells',
+    '    public T Find<T>(string key) where T : class, IDisposable',
+    '    {',
+    '        int[,] local = new int[1, 1];',
+    '        return default!;',
+    '    }',
+    '    public string Label',
+    '    {',
+    '        get => Name;',
+    '    }',
+    '}',
+  ]
+  const atShapes = (word: string) => shapes.flatMap((line, i) => definesSymbolAt(shapes, i, word, 'cs') ? [i + 1] : [])
+  for (const [word, lines] of [['Entry', [2]], ['Name', [6]], ['Count', [8]], ['Index', [9]], ['Changed', [10]], ['grid', [11]], ['Find', [12]], ['Label', [17]], ['local', []], ['TKey', []], ['IDisposable', []], ['Serializable', []]] as const) assert.deepEqual(atShapes(word), lines, word)
+})

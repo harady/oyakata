@@ -3,8 +3,8 @@
 .line-counts .added { color: var(--diff-add); }
 .line-counts .removed { color: var(--diff-del); }
 .diff-box { margin: 4px 0 4px 18px; }
-.diff-tools { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-bottom: 2px; color: var(--muted); font-size: 11px; }
-.diff-tools .diff-count { margin-right: auto; }
+.diff-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; margin-bottom: 2px; color: var(--muted); font-size: 11px; }
+.diff-tools .diff-count { margin-right: auto; white-space: nowrap; }
 .diff-tools .mini { min-width: 24px; padding: 0 6px; font-family: 'Cascadia Mono', Consolas, monospace; }
 .diff-tools .mini[aria-pressed='true'] { background: var(--off-soft); color: var(--ink); border-color: var(--line); }
 .diff { position: relative; margin: 0; max-height: 320px; overflow: auto; background: var(--off-soft); border: 1px solid var(--line); border-radius: 6px; padding: 6px 0; font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: var(--chat-code, 12px); line-height: 1.5; }

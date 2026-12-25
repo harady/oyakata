@@ -1,7 +1,7 @@
 // Asked before going on with a conversation that another program has open (see claudeOpenElsewhere.ts).
 import { useEffect, useId, useRef } from 'react'
 import type { PastConversation } from '@oyakata/core'
-import { t } from './i18n'
+import { sentences, t } from './i18n'
 
 export function OpenElsewhereDialog(props: { conversation: PastConversation; onClose: () => void; onContinue: (copy: boolean) => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -16,7 +16,7 @@ export function OpenElsewhereDialog(props: { conversation: PastConversation; onC
     onCancel={(event) => { event.preventDefault(); close() }}>
     <header className="modal-head"><h1 id={title}>{t('This conversation is open somewhere else')}</h1></header>
     <p><strong>{props.conversation.title}</strong></p>
-    <p>{t('Another app or a terminal has it open.')} {t('To go on with the original, close it there first.')}</p>
+    <p>{sentences(t('Another app or a terminal has it open.'), t('To go on with the original, close it there first.'))}</p>
     <div className="open-elsewhere-choice">
       <button type="button" className="primary" autoFocus aria-describedby={title + 'copy'} onClick={() => close(() => props.onContinue(true))}>{t('Continue in a copy')}</button>
       <span id={title + 'copy'}>{t('The copy has everything said so far, and the original stays as it is.')}</span>

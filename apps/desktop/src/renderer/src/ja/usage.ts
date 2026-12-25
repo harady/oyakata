@@ -10,7 +10,7 @@ export const usage: Readonly<Record<string, string>> = {
   'Handed off to {agent}.': '{agent} に引き継ぎました。',
   'Open the new session': '引き継ぎ先を開く',
   'Hand off…': '引き継ぐ…',
-  'The computer did not answer in time.': 'コンピューターから時間内に返事がありませんでした。',
+  'The computer did not answer in time.': 'コンピューターから時間内に応答がありませんでした。',
   'That could not be changed. Try again in a moment.': '変更できませんでした。少し待ってから、もう一度お試しください。',
   'It was not handed off. Its conversation may not be readable now, or that agent not available.': '引き継げませんでした。会話をいま読み取れないか、そのエージェントを使えない可能性があります。',
   'At its limit': '上限に達しています',
@@ -63,7 +63,7 @@ export const usage: Readonly<Record<string, string>> = {
   'Unknown folder': 'フォルダー不明',
   'Not in the total or the share': '合計と割合に含まれません',
   'No price': '単価なし',
-  'Price not published': '単価が公開されていません',
+  'Price not published': '単価は未公開',
   'Model not recorded': 'モデルの記録なし',
   "Antigravity's prices are not published, so its use is counted in tokens only. Grok Build is not counted: its records do not keep what each request used.":
     'Antigravity は単価が公開されていないため、トークン数だけを表示します。Grok Build は記録に 1 回ごとの使用量が残らないため、集計していません。',
