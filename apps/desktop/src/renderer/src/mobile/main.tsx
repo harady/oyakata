@@ -24,6 +24,7 @@ import { forgetChatDrafts } from '../chatDraft'
 import { FolderTrustWait } from '../folderTrustWait'
 import { unsentFirstMessage, waitingFirstMessage } from '../firstMessages'
 import { setLanguage, systemLanguage, t } from '../i18n'
+import { quietText } from '../quietText'
 import { loadItem, loadJson, saveItem, saveJson } from '../storage'
 import { forgetTheComputers, TOKEN_KEY, UNHEARD_KEY } from './phoneKeeps'
 import { forgetTurnAnswerDrafts, TurnAnswer } from '../turnAnswer'
@@ -614,7 +615,7 @@ function StatusBadge(props: { of: MobileSession }) {
       <span className="st-icon" aria-hidden="true">
         {STATUS_ICON[status]}
       </span>
-      {t(STATUS_SHORT_LABEL[status])}
+      {status === 'working' && props.of.quiet !== undefined ? quietText(props.of.quiet).short : t(STATUS_SHORT_LABEL[status])}
     </span>
   )
 }
@@ -748,7 +749,7 @@ function PhoneTurns(props: {
             {marks.get(turnKey(s)) === 'failed' && <p className="warn" role="status">{t('It could not be marked as read.')}</p>}
             {s === open && (
               <fieldset className="phone-answer" disabled={props.off}>
-                <TurnAnswer key={s.id} session={s} status={s.status} since={s.since} send={(text) => sendPhoneMessage(s.id, text)} onSent={() => props.onSent(s)} />
+                <TurnAnswer key={s.id} session={s} status={s.status} since={s.since} send={(text) => sendPhoneMessage(s.id, text, s.since)} onSent={() => props.onSent(s)} />
               </fieldset>
             )}
           </li>

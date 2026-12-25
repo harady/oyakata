@@ -5,8 +5,10 @@ import { discardChangeFiles } from '../changesAtOnce'
 import { repositoriesInside } from '../repositoriesInside'
 import { changeActions, changeCalls } from '../farCalls/changes'
 import { askFar, farRepositoriesInside } from '../farFolder'
+import { isFar } from '../farFiles'
 import { keptBeforeDiscard } from '../keptBeforeDiscard'
 import { showsElsewhere } from '../farPages'
+import { farRepositoryNameSoon } from '../farRepositories'
 import { previewFarPullRequest, publishFarPullRequest } from '../farPullRequest'
 import { githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository } from '../changePublish'
 import { draftChangesText } from '../changesDraft'
@@ -68,7 +70,7 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   ipcMain.handle('changes:undo-commit', act('changes:undo-commit', CUT_OFF))
   ipcMain.handle('changes:preview-repository', (_e, folder, revision) => previewChangesRepository(folder, revision))
   ipcMain.handle('changes:publish-repository', (_e, folder, revision, draft) => publishChangesRepository(folder, revision, draft))
-  ipcMain.handle('changes:github-repository', (_e, folder) => githubRepositoryOf(folder))
+  ipcMain.handle('changes:github-repository', (_e, folder) => (isFar(folder) ? farRepositoryNameSoon(folder) : githubRepositoryOf(folder)))
   ipcMain.handle('changes:commit', act('changes:commit', CUT_OFF))
   ipcMain.handle('changes:commit-all', act('changes:commit-all', CUT_OFF))
   ipcMain.handle('changes:push', act('changes:push', CUT_OFF))

@@ -45,7 +45,7 @@ export function sideProgramThere(start: StartFar, far: Pick<FarReady, 'helper'>,
       }
     })
     void program.ended.then(() => ended(null))
-    say({ words: [...commandWords(command), ...args], cwd, env })
+    say({ words: [...commandWords(command), ...args], cwd, env, ...(on.errorsToo ? { errorsToo: true } : {}) })
     return {
       write: (text) => say({ write: text }),
       end: () => say({ end: true }),

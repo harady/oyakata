@@ -69,7 +69,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - With Claude Code, Codex, Antigravity or Grok Build, type `/plan` followed by your request in a local desktop chat started without a terminal. Oyakata waits for plan mode before sending the request. If the switch fails, the message stays in the box. A custom Claude Code command named `plan` takes precedence.
 - In a Codex chat started without a terminal, `/new` starts another conversation in the same session, and `/init` has Codex write an `AGENTS.md`. The conversation you leave stays in **History**.
-- Type `/` for commands and skills, `@` to find a file or another session (its name goes in with the command that reads it, so the agent reads the conversation only when it needs to), or `#` to pick a pull request or issue of the repository (on the computer; its address and title go in). You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
+- Type `/` for commands and skills (in Codex, `$` for skills alone), `@` to find a file or another session (its name goes in with the command that reads it, so the agent reads the conversation only when it needs to), or `#` to pick a pull request or issue of the repository (on the computer; its address and title go in). You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
 - On the desktop, choose `/export` to [save a conversation as Markdown](chat.md#save-a-conversation).
 - When a message holds what looks like an API key, a line above the box says so and **Remove** takes it out, on the computer and the phone; you can still send it ([which keys it knows](chat.md#send-a-message)).
 - If the agent cannot accept an image, Oyakata tells you when it will send the file path instead.
@@ -124,7 +124,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Try another approach
 
-- In a Claude Code chat, **Rewind to here** on a message you sent takes back the conversation, the code or both. Before it puts the code back, it lists every file that changes and asks, as your own later changes to those files go too; **Undo file changes** brings them back for 7 days.
+- In a Claude Code chat, **Rewind to here** on a message you sent takes back the conversation, the code or both. Before it puts the code back, it lists every file that changes and asks, as your own later changes to those files go too; for files on this computer, **Undo file changes** brings them back for 7 days.
 - Where you can rewind, **Fork from here** opens a copy just before the selected message, with the text ready to edit. Both conversations use the same files.
 - **Edit message** sends the revised text from that point in the same tab for Claude Code or a new tab for Codex. Files and drafts stay as they were.
 - In Antigravity, `/fork` copies the conversation into a new tab. Grok Build cannot copy a conversation.
@@ -170,6 +170,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ## Status and notifications
 
 - Check the tab or sidebar to see who is working, needs approval or is waiting for you. A turn that did not finish says **Limit reached** (your plan's usage limit) or **Failed**, until the next one goes through. When an agent reports no status, Oyakata [estimates it from terminal activity](how-agents-run.md).
+- An agent at work that has not moved for 30 minutes says for how long, such as **Quiet 34m**, in the sidebar and on your phone. It may only be busy with a long command, so nothing is stopped or announced, and time your computer slept is not counted.
 - Expand a session's subagents to see what each one did.
 - If an agent needs you or finishes while you're elsewhere, or away from the computer, you get a notification and the session turns bold.
 - To quiet one project, right-click its heading and choose **Mute notifications**. Its sessions send no notification, sound or phone alert; they still turn bold and show in **Your turn**.
@@ -183,6 +184,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - When an agent stops running in the middle of your turn, a notification says so and its session waits in **Your turn**; your reply starts it again. Several that stop together share one notification, and one you stop yourself is not announced.
 - A screen reader announces the names of other sessions that need your input or have finished a turn for you. Nearby changes are announced together, without reading the replies.
 - **Mark as read** clears a finished reply from the list. Approvals and questions stay until you answer.
+- A reply you answer here counts as read, and so does a session that only asked you something. An earlier reply you have not looked at keeps its session bold.
 - Automatic work can leave unread messages without adding a turn for you.
 
 ### Organize the sidebar
@@ -204,7 +206,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Right-click a local file in **Files** and choose **Save as…** to keep a separate copy. Save any edits first and keep working in the original tab.
 - Drag a file from the **Files** panel to your file manager, a web page or another app to give it a copy. Dropped on a chat it is attached, and on a terminal its path is written; folders, links and files on another machine stay in the app.
 - An image opened as a tab (with `oyakata open`, for example) shows its picture, and a GIF plays. Press it to zoom. An SVG has **Show source** too. A file outside the session's folder is not shown in a tab by itself: choose **Open in another app**, or **Show here** for an image or a text file on this computer.
-- Press the name of a text file outside the session's folder in a chat to read it in a tab marked **Read-only**: only that file, and it cannot be changed there. A file that may hold passwords or keys, by its name, is not shown.
+- Press the name of a text file outside the session's folder in a chat to read it in a tab marked **Read-only**: only that file, which follows what is written to it and cannot be changed there. A file that may hold passwords or keys, by its name, is not shown.
+- Press a link in a chat that another app opens, such as a note's or an e-mail address: Oyakata shows the app and the whole address, and opens it only when you choose **Open**. Links that open the system's settings or run something are plain text.
 - Choose **Reply** under a message you sent to go on from it; your next message goes with it quoted. See [chat](chat.md).
 - A CSV file whose cells are separated by semicolons or tabs, as spreadsheets write it where a comma is the decimal mark, is shown as a table too, and stays that way when a cell is changed.
 - Change a cell in a CSV or TSV table preview: double-click it or press Enter or F2, then Enter keeps the change and Esc drops it. The arrow keys and Tab move between cells, and only the changed cell's text in the file changes, saved like any other edit.
@@ -212,7 +215,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Find and replace in the file you edit with Ctrl+F and Ctrl+H, by case, whole word or regular expression. Comment, move, copy and delete lines, and type in several places at once, with [the keys most code editors share](keyboard-shortcuts.md#panes-search-and-changes).
 - With **Format on save** turned on in Settings, Ctrl+S formats JSON, CSS, HTML, JavaScript and TypeScript files.
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
-- Go to where a name is defined, or see where it is used, in TypeScript, JavaScript and Python files with F12 and Shift+F12. The session's folder is searched only when you ask, so nothing keeps running; see [the editor keys](keyboard-shortcuts.md#panes-search-and-changes).
+- Go to where a name is defined, or see where it is used, in TypeScript, JavaScript, Python and Go files with F12 and Shift+F12. The session's folder is searched only when you ask, so nothing keeps running; see [the editor keys](keyboard-shortcuts.md#panes-search-and-changes).
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past conversations of Claude Code and Codex (across accounts), Grok Build and Antigravity in **History**, by what was said in them too; those of OpenCode and Kimi Code can be found by title. The search shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).

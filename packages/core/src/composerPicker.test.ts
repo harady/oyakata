@@ -46,6 +46,12 @@ test('a slash at the start, or after a space, opens the command picker; an @ ope
   assert.equal(pickerTrigger('see src/main.ts'), null)
   assert.equal(pickerTrigger('mail me@example.com'), null)
   assert.equal(pickerTrigger('/compact now'), null)
+  // In Codex a `$` names a skill, at the start or after a space; elsewhere it is only a dollar.
+  assert.deepEqual(pickerTrigger('$', true), { kind: 'skill', query: '', start: 0 })
+  assert.deepEqual(pickerTrigger('then $add-m', true), { kind: 'skill', query: 'add-m', start: 5 })
+  for (const text of ['US$5', 'then $add-model it', '$HOME/bin', '$$']) assert.equal(pickerTrigger(text, true), null, text)
+  assert.equal(pickerTrigger('$add'), null)
+  assert.deepEqual(applyPick('use /add', 8, pickerTrigger('use /add')!, '$add-model'), { text: 'use $add-model ', caret: 15 })
 })
 
 test('a pick replaces the trigger and the rest of the typed word with the token and one space', () => {

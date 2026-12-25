@@ -9,7 +9,21 @@
 // Playwright counts it as a window, and now and then it came first: the check then failed on a
 // closed page, with the app running on.
 
+//
+// And it hands run-all.mjs what a check says it did not look at: a line that starts with `skipped: ` (the
+// whole check) or `skipped in part: `. Such a check passes, and must not read as if it had looked at all of it.
+
+import { appendFileSync } from 'node:fs'
 import { _electron } from 'playwright-core'
+
+const skips = process.env.OYAKATA_E2E_SKIPPED
+if (skips) {
+  const log = console.log
+  console.log = (...args) => {
+    if (typeof args[0] === 'string' && /^skipped(?: in part)?: /.test(args[0])) appendFileSync(skips, args[0].split('\n')[0] + '\n')
+    log(...args)
+  }
+}
 
 /** Whether a program that ended so crashed: it gave up (134, as Node ends then), Windows ended it (0xC0000005 and the like), or a signal of its own did. */
 const crashed = (code, signal) => code === 134 || (code ?? 0) >= 0x80000000 || ['SIGABRT', 'SIGILL', 'SIGSEGV', 'SIGBUS', 'SIGTRAP'].includes(signal)

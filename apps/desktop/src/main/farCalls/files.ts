@@ -8,6 +8,7 @@ import { isProtectedFile, type SavedFile } from '@oyakata/core'
 import { folderOk, sessionFolderHolding } from '../changes'
 import { replaceFile } from '../fileInPlace.ts'
 import { createFolderEntry, deleteFolderEntry, renameFolderEntry } from '../folderEntry'
+import { findFileContentsIn, folderFiles } from '../folderSearch'
 import { documentImage, fileInSession, filePiece, folderEntries, folderStatus, namedFile, readTextFile, searchFolderText, sessionImage } from '../readFiles'
 import { noteShown, unwatchShown, watchShown } from '../shownFolders'
 import { writeTextFile } from '../writeFiles'
@@ -35,6 +36,9 @@ export const fileCalls = {
   'files:create-entry': (_tell: () => void, folder: unknown, sub: unknown, name: unknown, directory: unknown) => createFolderEntry(folder, sub, name, directory),
   'files:rename-entry': (_tell: () => void, folder: unknown, path: unknown, name: unknown) => renameFolderEntry(folder, path, name),
   'files:delete-entry': (_tell: () => void, folder: unknown, path: unknown) => deleteFolderEntry(folder, path),
+  'files:all': async (_tell: () => void, folder: unknown) => (folderOk(folder) ? folderFiles(folder) : []),
+  /** `window`: the app's, which shows one search at a time. */
+  'files:find-contents': (_tell: () => void, folder: unknown, query: unknown, look: unknown, window: unknown) => findFileContentsIn(Number(window), folder, query, look),
   'files:find-text': (_tell: () => void, folder: unknown, sub: unknown, query: unknown) => searchFolderText(folder, sub, query),
   'files:document-image': (_tell: () => void, document: unknown, ref: unknown) => documentImage(document, ref).catch(() => null),
   'files:image': (_tell: () => void, path: unknown) => sessionImage(path),

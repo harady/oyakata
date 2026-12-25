@@ -60,7 +60,7 @@ import { noteSetup, setSetupKeeper, setupRunOf, setupSessionOf } from './worktre
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted, hostRestarting } from './terminalState'
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
-import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
+import { notStarted, noteQuiet, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, hostRestartOver, sendWhenReady } from './terminalFirstMessage'
@@ -158,6 +158,14 @@ function wireIpc(): void {
     if (status !== 'exited') e.exit = undefined
     e.statusSource = source
     if (status !== e.status) setStatus(id, status)
+  })
+  let heardQuiet = false
+  window.oyakata.onQuietSessions((quiet) => {
+    heardQuiet = true
+    noteQuiet(quiet)
+  })
+  void window.oyakata.quietSessions().then((quiet) => {
+    if (!heardQuiet) noteQuiet(quiet)
   })
   // A chat with no terminal says it as it prints.
   window.oyakata.onStreamEvent((id, event) => {

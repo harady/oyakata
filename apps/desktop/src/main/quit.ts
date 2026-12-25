@@ -5,7 +5,7 @@ import { existsSync, writeFileSync } from 'node:fs'
 import { createConnection } from 'node:net'
 import { join } from 'node:path'
 import { leaveAll, releaseAll } from './approvals'
-import { stateWriteOnItsWay, writeStateNow } from './appState'
+import { stateWriteOnItsWay, workingWriteOnItsWay, writeStateNow, writeWorkingNow } from './appState'
 import { stopAsks } from './ask'
 import { unwatchAllChats } from './chatWatch'
 import { stopWatchingClaudeNames } from './claudeNames'
@@ -279,6 +279,7 @@ export const hostState = { keepSessionsOnQuit: process.env.OYAKATA_KEEP_SESSIONS
 export function writeAsSessionEnds(): void {
   keepMailForNextStart()
   writeStateNow()
+  writeWorkingNow()
   saveTerminalHistoryNow()
 }
 
@@ -354,6 +355,9 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // written yet is written then.
     const stateWriting = stateWriteOnItsWay()
     if (stateWriting) return waitFor(stateWriting)
+    // Likewise the list of the turns to go on with at the next start.
+    const workingWriting = workingWriteOnItsWay()
+    if (workingWriting) return waitFor(workingWriting)
     const draftWrites = draftAttachments.flushing()
     if (draftWrites) return waitFor(draftWrites)
     // An update that cannot be installed is not begun: it would leave the app in pieces.
@@ -380,6 +384,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     if (hostState.left) {
       // The host's endpoint stays with it: the Grok relay's note of it too.
       writeStateNow()
+      writeWorkingNow()
       saveTerminalHistoryNow()
       stopTray()
       ptys.clear()
@@ -408,6 +413,7 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     // files held by it. Quitting goes on once it has ended (or after a few seconds).
     if (sessionHostRunning()) return waitFor(stopSessionHostAndWait(HOST_END_WAIT_MS))
     writeStateNow()
+    writeWorkingNow()
     saveTerminalHistoryNow()
     stopTray()
     // Those on other machines that stay for an update are left to their hosts there, and what they

@@ -102,7 +102,6 @@ function ProjectToolsSettings({ state }: { state: AppState }) {
         </SettingRow>
         {tools === null && <p className="hint" role="status">{t('Project tools could not be read.')}</p>}
         {tools && <>
-          <p className="hint">{t('Read-only project declarations. The agent determines which entries it loads.')}</p>
           <h4>{t('MCP servers: {agent}', { agent: 'Claude Code' })}</h4>
           <McpServers folder={folder} declared={tools.servers} />
           <h4>{t('MCP servers: {agent}', { agent: 'Codex' })}</h4>
@@ -254,7 +253,7 @@ function AccountRows(props: { vendor: AccountVendor; settings: AppSettings | und
         </div>
       )}
       {refused && <p className="hint" role="alert">{t('Use a name and a full folder path that no other account here has.')}</p>}
-      <p className="hint">{t('Each account has a folder of its own for its sign-in, settings and conversations. Choose one on the New session page, and sign in there with {agent} itself. Oyakata does not read or store the sign-in.', { agent: vendorProgram(vendor) })}</p>
+      <p className="hint">{t('Each account has a folder of its own for its sign-in, settings and conversations. Choose one on the New session page, and sign in there with {agent} itself.', { agent: vendorProgram(vendor) })}</p>
     </details>
   )
 }

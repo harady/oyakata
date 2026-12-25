@@ -8,6 +8,9 @@ import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
 import { remarkWebAddresses } from './remarkWebAddresses'
 import { mayNameWindowsPath, remarkWindowsPaths } from './remarkWindowsPaths'
+import { appLinkScheme, shownAppLink } from '../../shared/appLinks'
+import { askAppLink } from './appLinkDialog'
+import { shownLinkAddress } from './linkAddress'
 import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition, type TextPiece } from '@oyakata/core'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { ChatLocation } from './chatContexts'
@@ -262,6 +265,7 @@ function chatUrl(url: string, key?: string): string {
   if (key === 'src' && /^file:\/\//i.test(url) && mediaType(url)?.startsWith('video/')) return url
   // A link's backslashes are encoded by now, and a video's.
   if (/^[a-z]:%5c/i.test(url) && (key === 'href' || (key === 'src' && mediaType(url)?.startsWith('video/')))) return url
+  if (key === 'href' && appLinkScheme(url)) return url
   return isDrivePath(url) ? url : defaultUrlTransform(url)
 }
 
@@ -321,6 +325,14 @@ function ChatVideo({ path, alt }: { path: string; alt: string }) {
 function WebLink({ href, children }: { href: string | undefined; children?: ReactNode }) {
   const sessionId = useContext(ChatLocation).origin?.sessionId ?? ''
   const webAddress = href && /^https?:\/\//i.test(href) ? href : null
+  // The phone's browser asks about an e-mail by itself; another app's link means nothing there.
+  const appLink = appLinkScheme(href)
+  const remote = chatTerminal().remote
+  // An address that leads nowhere from here is not drawn as a link that does nothing.
+  if (!href || (appLink && remote && appLink !== 'mailto')) return <>{children}</>
+  if (appLink && !remote) {
+    return <a href={href} title={shownLinkAddress(shownAppLink(href))} onClick={(e) => { e.preventDefault(); void askAppLink(href) }} onAuxClick={(e) => e.preventDefault()}>{children}</a>
+  }
   return (
     <a
       href={href}
