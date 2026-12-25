@@ -90,7 +90,7 @@ process.stdin.on('data', (d) => {
       const write = /^write (\\S+)$/.exec(text)
       if (write) {
         const child = { agent_id: 'notes-helper', agent_type: 'Notes helper' }
-        const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' }, ...child })
+        const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' }, ...(write[1] === 'notes.txt' && { permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }] }), ...child })
         const reply = res ? await res.text() : ''
         const d = reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined
         say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none') + (d?.message ? ' — ' + d.message : ''))
@@ -506,7 +506,11 @@ try {
     check('each choice on the phone’s permission card is at least 44px', small.length === 0, small.join(', '))
     const reach = await card.locator('button').evaluateAll((all) => all.filter((b) => { const r = b.getBoundingClientRect(); return r.bottom > innerHeight || r.top < 0 }).length)
     check('and the buttons stay on the screen with a long command', reach === 0, String(reach))
-    const order = await card.locator('.approval-actions > *').evaluateAll((all) => all.map((e) => e.textContent.trim().slice(0, 12)))
+    // The choices as they are laid out, each with the room above it.
+    const laid = () => card.locator('.approval-actions button').evaluateAll((all) => all.map((e) => ({ name: e.textContent.trim().slice(0, 12), top: e.getBoundingClientRect().top, bottom: e.getBoundingClientRect().bottom })).sort((a, b) => a.top - b.top))
+    // What allows more than this once is kept 16px from the answers to it, so a slip does not widen it.
+    const apart = (all) => all.length === 4 && all[3].top - Math.max(...all.slice(0, 3).map((b) => b.bottom)) >= 15.5
+    const upright = await laid()
     // On its side, with many lines written meanwhile.
     await phoneBox.fill(Array.from({ length: 9 }, (_, i) => `line ${i + 1}`).join('\n'))
     await phoneSize(308)
@@ -515,9 +519,11 @@ try {
       return [r.top + 3, r.bottom - 3].every((y) => document.elementFromPoint(r.left + r.width / 2, y) === b)
     })
     check('on its side, Yes and No can both be pressed whatever is written in the message box', await until(async () => (await whole('Yes')) && (await whole('No'))))
+    const side = await laid()
+    check('there, what allows more stays below them and apart', apart(side), JSON.stringify(side))
     await phoneSize(844)
     await phoneBox.fill('')
-    check('Yes comes first and No right after it', order[0] === 'Yes' && order[1].startsWith('No'), order.join(' | '))
+    check('upright, Yes comes first, No right after it, and what allows more last and apart', upright[0].name === 'Yes' && upright[1].name === 'No' && apart(upright), JSON.stringify(upright))
   }
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
