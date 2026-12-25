@@ -898,16 +898,24 @@ export async function projectPullRequests(folder: unknown, again: unknown): Prom
   // Opened again soon, the list is the one just read; reading again asks GitHub anew.
   const had = projectPullsRead.get(root)
   if (again !== true && had && Date.now() - had.at < PROJECT_PULLS_FRESH_MS) return had.reply
+  const asked = ++projectPullsAsked
   const reply = await readProjectPullRequests(root)
-  if (reply.ok) projectPullsRead.set(root, { at: Date.now(), reply })
+  // One asked before the answer that is kept, or before a review was sent, is older than what is known.
+  if (reply.ok && asked > projectPullsOutdated && asked > (projectPullsRead.get(root)?.asked ?? 0)) projectPullsRead.set(root, { at: Date.now(), asked, reply })
   return reply
 }
 
 /** A project's list is read from GitHub again no sooner than this, unless the person asks. */
 const PROJECT_PULLS_FRESH_MS = 30_000
-const projectPullsRead = new Map<string, { at: number; reply: ProjectPullRequestsReply }>()
+const projectPullsRead = new Map<string, { at: number; asked: number; reply: ProjectPullRequestsReply }>()
+/** The reads are numbered as they are asked; one up to `projectPullsOutdated` is not kept. */
+let projectPullsAsked = 0
+let projectPullsOutdated = 0
 /** A review was sent: a list opened next is read anew, as the review may no longer be asked for. */
-export const forgetProjectPullRequests = (): void => projectPullsRead.clear()
+export function forgetProjectPullRequests(): void {
+  projectPullsOutdated = projectPullsAsked
+  projectPullsRead.clear()
+}
 
 async function readProjectPullRequests(root: string): Promise<ProjectPullRequestsReply> {
   try {
