@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -561,6 +561,67 @@ try {
     await sessionMenu.getByText('Merge pull request…', { exact: true }).click()
   }
   const merge = page.getByRole('dialog', { name: 'Merge pull request #7' })
+  // Two worktrees and a private file remote. Updating one must never publish it.
+  const folder = join(userData, 'loader')
+  const remote = join(userData, 'origin.git')
+  git(repo, 'config', 'user.name', 'Test')
+  git(repo, 'config', 'user.email', 'test@example.com')
+  git(repo, 'clone', '--bare', '--quiet', repo, remote)
+  git(repo, 'remote', 'add', 'origin', remote)
+  const initial = git(folder, 'rev-parse', 'HEAD')
+  const advance = (text) => {
+    writeFileSync(join(repo, 'base.txt'), text)
+    git(repo, 'add', 'base.txt')
+    git(repo, 'commit', '-qm', 'Advance main')
+    git(repo, 'push', '-q', 'origin', 'main')
+  }
+  const updateFixture = (state) => {
+    const project = { full_name: 'example/app' }
+    landFixture({ origin: remote, pull: landPull({
+      mergeable_state: state, head: { repo: project, ref: 'feature/loader', sha: git(folder, 'rev-parse', 'HEAD') },
+      base: { repo: project, ref: 'main', sha: git(repo, 'rev-parse', 'HEAD') },
+    }) })
+  }
+  const updateBranch = merge.getByRole('button', { name: 'Update branch' })
+  advance('one\n')
+  updateFixture('behind')
+  await openMerge()
+  await updateBranch.waitFor()
+  await shot('pr-update-branch.png')
+  writeFileSync(join(folder, 'base.txt'), 'local\n')
+  await updateBranch.click()
+  await merge.getByText('Commit or set aside your changes before updating the branch.').waitFor()
+  check('a local change stops the update and is kept', readFileSync(join(folder, 'base.txt'), 'utf8') === 'local\n')
+  unlinkSync(join(folder, 'base.txt'))
+  await updateBranch.click()
+  const updated = page.getByRole('dialog', { name: 'Update branch' })
+  await updated.getByText('Merged main locally. Nothing has been pushed yet.').waitFor()
+  await shot('pr-updated-local.png')
+  await updated.getByRole('button', { name: 'Push…' }).click()
+  const confirmPush = page.getByRole('dialog', { name: 'Push branch to origin' })
+  await confirmPush.getByText(/Push feature\/loader to origin/).waitFor()
+  check('updating brings in the base locally without pushing', git(folder, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'HEAD') &&
+    git(remote, 'rev-parse', 'feature/loader') === initial)
+  await page.keyboard.press('Escape')
+  await updated.waitFor()
+  await page.keyboard.press('Escape')
+  writeFileSync(join(folder, 'base.txt'), 'ours\n')
+  git(folder, 'commit', '-qam', 'Change on the branch')
+  git(folder, 'push', '-q', 'origin', 'feature/loader')
+  advance('theirs\n')
+  updateFixture('dirty')
+  await openMerge()
+  await updateBranch.click()
+  await updated.getByText('Merging main caused a conflict in one file.').waitFor()
+  await updated.getByText('Resolve the conflicts in Changes, then commit and push.').waitFor()
+  await shot('pr-update-conflicts.png')
+  await updated.getByRole('button', { name: 'Open Changes' }).click()
+  await page.getByRole('button', { name: 'Compare and resolve base.txt' }).waitFor()
+  await page.getByRole('button', { name: 'Abort merge…' }).waitFor()
+  check('Changes offers the conflict and a way to abort in this worktree', git(folder, 'ls-files', '--unmerged').includes('base.txt'))
+  await page.keyboard.press(command('Control+Shift+D'))
+  git(folder, 'merge', '--abort')
+  git(repo, 'remote', 'remove', 'origin')
   landFixture({ pull: landPull({ mergeable_state: 'dirty' }) })
   await openMerge()
   await merge.getByText('It has conflicts with its base branch. Resolve them first.').waitFor()

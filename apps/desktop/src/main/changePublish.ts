@@ -10,7 +10,7 @@ import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
-import type { ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -478,6 +478,38 @@ async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {
   if (/couldn't find remote ref/i.test(fetched.err)) return failed('Origin does not have this branch yet.')
   const detail = gitFailureLines(`${fetched.out}\n${fetched.err}`)
   return { ...failed('Git could not fetch from origin. Check the connection and permissions.'), ...(detail ? { detail } : {}) }
+}
+
+/** Merge the confirmed base into the local checkout, leaving any conflicts there for Changes. */
+export function updateCheckout(folder: string, repository: string, branch: string, head: string, base: string, tip: string, fixture?: string): Promise<UpdateBranchResult> {
+  return inCheckout(folder, async (repo): Promise<UpdateBranchResult> => {
+    if (!OID.test(tip) || branch === base || !base || !(await gitIn(repo, ['check-ref-format', `refs/heads/${base}`])).ok) return stale()
+    const { previewTrusted } = await import('./folderTrust')
+    if (!await previewTrusted(repo.top)) return failed(TRUST_FIRST)
+    const state = await snapshot(repo)
+    if (!state?.origin?.fetchRaw || state.head.branch !== branch || state.head.oid !== head || state.occupied) return stale()
+    const origin = state.origin
+    if (fixture !== undefined ? !fixture || origin.raw !== fixture || origin.fetchRaw !== fixture :
+      origin.github?.toLowerCase() !== repository || safeEndpoint(origin.fetchRaw!)?.github?.toLowerCase() !== repository) return stale()
+    const clean = async () => {
+      const status = await gitIn(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'])
+      return status.ok && !status.out
+    }
+    const dirty = () => failed('Commit or set aside your changes before updating the branch.')
+    if (!await clean()) return dirty()
+    const fetched = await fetchOrigin(repo, base)
+    if (!fetched.ok) return fetched
+    const latest = await gitIn(repo, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])
+    if (!latest.ok || latest.out.trim() !== tip) return stale()
+    if (!await clean()) return dirty()
+    const after = await snapshot(repo)
+    if (!after || after.occupied || after.revision !== state.revision || !await previewTrusted(repo.top)) return stale()
+    const result = await writeGit(repo, ['merge', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore', '--ff', '--commit', tip, '--'])
+    if (result.ok) return { ok: true, conflicts: 0 }
+    const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
+    if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
+    return failed('Git could not merge the base branch. Check Changes before trying again.')
+  })
 }
 
 export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {

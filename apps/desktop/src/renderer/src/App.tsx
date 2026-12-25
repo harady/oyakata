@@ -1379,6 +1379,15 @@ export function App() {
   const isOpen = (pr: PullRequest | undefined) => pr?.state === 'open' || pr?.state === 'draft'
   const hasOpenPullRequest = state.sessions.some((s) => !s.draft && !s.archived &&
     (isOpen(pullRequestOf(s)) || pullRequestsOf(s).some((o) => isOpen(o.pr)) || linkedPullRequestsOf(s).some((l) => isOpen(l.pullRequest))))
+  const pullCheckout = (root: string, branch: string) => {
+    const session = state.sessions.find((s) => !s.archived && s.worktree?.root === root && s.worktree.branch === branch)
+    if (!session) return undefined
+    return { id: session.id, folder: session.worktree!.path, show: () => {
+      showSessionRef.current(session.id)
+      showFolderBeside(session.id, session.worktree!.path)
+      if (!side.open || side.tab !== 'changes') toggleSideTab('changes')
+    } }
+  }
   const paneProps = {
     commandPreviewsFor: (sessionId: string, paneId: string) => {
       const previews = commandPreviews.filter((preview) => preview.sessionId === sessionId && preview.workbenchId === wb.id)
@@ -1426,6 +1435,7 @@ export function App() {
       statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
       autoFixOn: (id: string) => autoFixIds.has(id),
       onFix: (s: Session, url: string) => fixChecks(s, pullRequestsOf(s).find((o) => o.pr?.url === url)),
+      pullCheckout,
       mergeMethodOf: (root: string) => repositoryPreference(state.settings, root, window.oyakata.platform)?.mergeMethod,
       onMergeMethod: (root: string, mergeMethod: MergeMethod) => update((s) => setRepositoryPreference(s, root, { mergeMethod }, window.oyakata.platform)),
       onChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => changePullRequest(root, branch, was, now),
@@ -2360,6 +2370,7 @@ export function App() {
             autoFixOn={(s) => autoFixIds.has(s.id)}
             onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
             onPullRequestState={updatePullRequestState}
+            pullCheckout={pullCheckout}
             onPullRequestChanged={changePullRequest}
             onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
             onDragEnd={endTabDrag}

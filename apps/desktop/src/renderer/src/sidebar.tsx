@@ -194,6 +194,7 @@ function SidebarLists(props: {
   onToggleAutoFix: (session: Session) => void
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** The branch's pull request `was` is now `now` (merged from its menu). */
+  pullCheckout: (root: string, branch: string) => { id: string; folder: string; show: () => void } | undefined
   onPullRequestChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string) => void
@@ -1822,6 +1823,7 @@ function SidebarLists(props: {
       )}
       {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
+        checkout={props.pullCheckout(prLand.root, prLand.branch)}
         method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
         onMethodChange={(mergeMethod) => props.update((s) => setRepositoryPreference(s, prLand.root, { mergeMethod }, window.oyakata.platform))}
         onChanged={(now) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)} />}

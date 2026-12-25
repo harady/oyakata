@@ -6,6 +6,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { canAutoMerge, pullChangedSince, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/api'
 import { t } from './i18n'
+import { PublishDialog } from './changesPublish'
 import { BLOCKER_TEXT, METHOD_LABEL } from './mergeWords'
 
 interface Target { root: string; branch: string; pr: PullRequest }
@@ -56,7 +57,8 @@ function useRead<T>(read: () => Promise<T>, failed: T): [T | undefined, () => vo
  * is done as. While GitHub holds it back for checks or reviews, auto-merge can be turned on
  * instead (GitHub merges it once they allow), and turned off again.
  */
-export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChange, onChanged, onClose }: Target & {
+export function PullRequestMergeDialog({ root, branch, pr, checkout, method, onMethodChange, onChanged, onClose }: Target & {
+  checkout?: { id: string; folder: string; show: () => void }
   method?: MergeMethod
   onMethodChange: (method: MergeMethod) => void
   onChanged: (pr: PullRequest) => void
@@ -72,6 +74,34 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
     return () => { open.current = false }
   }, [])
   const merge = view?.ok ? view.merge : undefined
+  const [updated, setUpdated] = useState<number>()
+  const [pushing, setPushing] = useState(false)
+  const update = async () => {
+    if (!checkout || !merge?.base || sending) return
+    setSending(true)
+    setError('')
+    const done = await window.oyakata.updatePullBranch(checkout.id, root, branch, pr.url, merge.head, merge.base)
+      .catch(() => ({ ok: false as const, error: 'Git could not merge the base branch. Check Changes before trying again.' }))
+    setSending(false)
+    if (!done.ok) return setError(done.error)
+    setUpdated(done.conflicts)
+  }
+  if (pushing && checkout) return <PublishDialog folder={checkout.folder} expectedBranch={branch} action="push" inOperation={false}
+    onClose={() => setPushing(false)} onDone={onClose} />
+  if (updated !== undefined && checkout && merge?.base) return <PullRequestDialog key="updated" title={t('Update branch')} className="pr-merge" onClose={onClose}>
+    <p role="status">{updated
+      ? t(updated === 1 ? 'Merging {base} caused a conflict in one file.' : 'Merging {base} caused conflicts in {count} files.', { base: merge.base, count: updated })
+      : t('Merged {base} locally. Nothing has been pushed yet.', { base: merge.base })}</p>
+    {!!updated && <p>{t('Resolve the conflicts in Changes, then commit and push.')}</p>}
+    <div className="pr-land-actions">
+      {!updated && <button type="button" className="primary" onClick={() => setPushing(true)}>{t('Push…')}</button>}
+      <button type="button" className={updated ? 'primary' : 'mini'} onClick={() => { onClose(); checkout.show() }}>{t('Open Changes')}</button>
+      <button type="button" className="mini" onClick={onClose}>{t('Close')}</button>
+    </div>
+  </PullRequestDialog>
+  const updateButton = checkout && merge?.base && merge.branch === branch && !merge.autoMerge &&
+    <button type="button" className="mini" disabled={sending} onClick={() => void update()}
+      title={t('Merge {base} into {branch} locally. You choose when to push.', { base: merge.base, branch })}>{t('Update branch')}</button>
   const chosen = merge && (method && merge.methods.includes(method) ? method : merge.methods.find((m) => m === 'merge') ?? merge.methods[0])
   // What the button does: merge now, turn auto-merge on, or off; nothing while something is in the way.
   const action = !merge || merge.blocker === 'closed' ? undefined
@@ -125,7 +155,7 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
         </div>
         : merge.blocker ? <>
           <div role="status">
-            <p>{t(BLOCKER_TEXT[merge.blocker])}</p>
+            <p>{t(BLOCKER_TEXT[merge.blocker])} {merge.blocker === 'conflicts' && updateButton}</p>
             {merge.blocker === 'checking' && <button type="button" className="mini" onClick={readAgain}>{t('Try again')}</button>}
             {merge.blocker === 'blocked' && merge.autoMergeAllowed === false &&
               <p className="hint">{t('This repository does not allow auto-merge. It can be allowed in its settings on GitHub.')}</p>}
@@ -137,7 +167,7 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
           </>}
         </> : <>
           {merge.failing && <p className="hint">{t('A check failed. It can still be merged.')}</p>}
-          {merge.behind && <p className="hint">{t('Its base branch has moved on since. It can still be merged.')}</p>}
+          {merge.behind && <p className="hint">{t('Its base branch has moved on since. It can still be merged.')} {updateButton}</p>}
           {methods}
           <p className="hint">{t('This will merge it on GitHub as @{login} using gh. The branch is kept.', { login: view.login })}</p>
         </>}

@@ -4,7 +4,7 @@
 
 import { appendFileSync, readFileSync } from 'node:fs'
 import { MERGE_METHODS, isGitHubLogin, mergeMethodOf, pullRequestAsked, pullRequestToMerge, reviewerChoices, type MergeMethod, type PullRequest } from '@oyakata/core'
-import type { PullRequestMergeView, PullRequestReviewers, PullRequestStateReply } from '../shared/api'
+import type { UpdateBranchResult, PullRequestMergeView, PullRequestReviewers, PullRequestStateReply } from '../shared/api'
 import { GITHUB_READ_MESSAGES, LOOK_AGAIN_MS, changing, checksKey, checksRead, found, gh, ghLogin, ghRead, githubCredential, looking, noAnswer, pullRequestReviewActor, type LandFixture } from './pullRequests'
 
 const CHANGED = 'The pull request changed. Open its menu again.'
@@ -130,6 +130,31 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
     checksRead.delete(checksKey(target.root, target.pr.number))
     return { ok: true, pullRequest }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  } finally {
+    changing.delete(root)
+  }
+}
+
+/** Only the current pull request may name the base. Never push the result. */
+export async function updatePullRequestBranch(root: unknown, branch: unknown, url: unknown, head: unknown, base: unknown, folder: string): Promise<UpdateBranchResult> {
+  if (typeof root !== 'string' || changing.has(root)) return { ok: false, error: CHANGED }
+  changing.add(root)
+  try {
+    const target = await shownPullRequest(root, branch, url)
+    if (!target || target.pr.state !== 'open' || typeof head !== 'string' || typeof base !== 'string') return { ok: false, error: CHANGED }
+    const stand = landFixture()
+    const read = stand ? { ok: true as const, value: stand.pull } : await ghRead(root, target.pull)
+    if (!read.ok) return read
+    const pull = read.value as { head?: { repo?: { full_name?: string } }; base?: { repo?: { full_name?: string }; sha?: string } }
+    const merge = pullRequestToMerge(pull, null, target.pr.number)
+    const repo = target.repo.slice(6)
+    if (!merge || merge.blocker === 'closed' || merge.blocker === 'draft' || (!merge.behind && merge.blocker !== 'conflicts') || merge.autoMerge || merge.branch !== target.branch ||
+      merge.head !== head || merge.base !== base || !pull.base?.sha || pull.base.repo?.full_name?.toLowerCase() !== repo ||
+      pull.head?.repo?.full_name?.toLowerCase() !== repo) return { ok: false, error: CHANGED }
+    const { updateCheckout } = await import('./changePublish')
+    return await updateCheckout(folder, repo, target.branch, head, base, pull.base.sha, stand ? stand.origin ?? '' : undefined)
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } finally {

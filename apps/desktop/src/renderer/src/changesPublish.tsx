@@ -150,8 +150,9 @@ const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string 
     : state.staged.length ? 'Finish the current Git operation before committing.'
       : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
 
-function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
+export function PublishDialog({ folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
   folder: string
+  expectedBranch?: string
   action: PublishAction
   inOperation: boolean
   draftSessionId?: string
@@ -187,6 +188,10 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
           setError('Open a local Git branch to use these actions.')
           return
         }
+        if (expectedBranch && current.branch !== expectedBranch) {
+          setError('The branch or its changes changed. Review the current state and try again.')
+          return
+        }
         setState(current)
         if (action === 'repository') {
           const prepared = await window.oyakata.previewChangesRepository(folder, current.revision)
@@ -213,7 +218,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     }
     void load()
     return () => { live = false }
-  }, [folder, action])
+  }, [folder, action, expectedBranch])
   /** Nothing is staged: all the changes are listed, to be staged and committed together. */
   const everything = action === 'commit' ? state?.everything : undefined
   const canSubmit = state && (action === 'commit' ? !!(state.commitRevision || everything) && !!message.trim()

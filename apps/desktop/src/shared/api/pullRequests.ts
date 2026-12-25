@@ -6,6 +6,8 @@ import type { GITHUB_REACTIONS } from '../api'
 /** The open pull requests of every repository sessions work in. `unread`: what could not be read; `error`: why the person's own, and those they are asked to review, could not; `cut`: there are more than these, only the last changed of each were read. */
 export interface PullRequestsOverview { list: ListedPullRequest[]; unread: string[]; cut?: number; error?: string }
 
+export type UpdateBranchResult = { ok: true; conflicts: number } | { ok: false; error: string }
+
 /** `why`: it has other commits than the person saw, or it is not known whether it was done. */
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string; why?: 'moved' | 'unknown' }
 
@@ -78,6 +80,7 @@ export type FixChecksReply = { ok: true; text: string } | { ok: false; error: st
 
 /** What the window can ask for and is told of pull requests and issues on GitHub. */
 export interface PullRequestsApi {
+  updatePullBranch(sessionId: string, root: string, branch: string, url: string, head: string, base: string): Promise<UpdateBranchResult>
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
   /** What a person typed to link to a session (a number or a page's address): a pull request as found in that repository, or an issue's address. */
