@@ -55,6 +55,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Accounts and defaults
 
 - Add another Claude Code or Codex account in **Settings → Agents** and choose it when starting a session. Each account keeps its own sign-in, settings and conversations in a separate folder.
+- Oyakata remembers the account you last chose for each project and agent, and offers it again there. The page shows which account a session will use before it starts. A session that an agent starts with `oyakata session new` uses its caller's account, or, for another agent, the one remembered for the project.
 - Copies of a session keep its account. Scheduled tasks and sessions started from a phone use the default account.
 - Choose a model, effort and permission mode where supported. Oyakata offers those choices again the next time you start that agent.
 - Oyakata remembers your permission mode for each folder and agent. Plan mode and changes the agent makes itself do not override that preference.

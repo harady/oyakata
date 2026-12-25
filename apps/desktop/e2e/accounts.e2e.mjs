@@ -8,6 +8,7 @@
 // Runs hidden like layout.e2e.mjs.
 
 import { _electron as electron } from 'playwright-core'
+import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -22,11 +23,13 @@ mkdirSync(shots, { recursive: true })
 const root = tempFolder()
 const userData = join(root, 'data')
 const work = join(root, 'work')
+const hobby = join(root, 'hobby')
+const shop = join(root, 'shop')
 const claudeUsual = join(root, 'claude-usual')
 const codexUsual = join(root, 'codex-usual')
 const claudeSecond = join(root, 'claude-second')
 const codexSecond = join(root, 'codex-second')
-for (const dir of [userData, work, claudeUsual, codexUsual]) mkdirSync(dir)
+for (const dir of [userData, work, hobby, shop, claudeUsual, codexUsual]) mkdirSync(dir)
 const log = join(root, 'ran.log')
 appendFileSync(log, '')
 
@@ -96,10 +99,18 @@ mkdirSync(project, { recursive: true })
 writeFileSync(join(project, `${past}.jsonl`), JSON.stringify({ type: 'user', uuid: 'u1', sessionId: past, cwd: work, gitBranch: 'main', timestamp: new Date().toISOString(), message: { role: 'user', content: 'Asked with the second account' } }) + '\n')
 writeFileSync(join(claudeSecond, 'used'), '87')
 
+const git = (...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args], { cwd: shop, windowsHide: true })
+git('init', '-q', '-b', 'main')
+git('commit', '-q', '--allow-empty', '-m', 'First')
+
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [{ id: 's_usual', vendor: 'claude', cwd: work, title: 'Usual', createdAt: 1 }],
+  sessions: [
+    { id: 's_usual', vendor: 'claude', cwd: work, title: 'Usual', createdAt: 3 },
+    { id: 's_hobby', vendor: 'shell', cwd: hobby, title: 'Hobby', createdAt: 1, archived: true },
+    { id: 's_shop', vendor: 'shell', cwd: shop, title: 'Shop', createdAt: 2, archived: true },
+  ],
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_usual' } }],
   activeWorkbenchId: 'wb',
   settings: { commands, defaultSessionView: 'terminal' },
@@ -201,6 +212,37 @@ try {
   await captureWindow(app, join(shots, 'accounts-usage.png'))
   await page.keyboard.press('Escape')
   check("a Codex session runs with its account's folder", await until(() => ranWith('codex', 'terminal', codexSecond), 40_000), JSON.stringify(ran().slice(-4)))
+
+  // Each project has the account last chosen there.
+  const newIn = async (folder) => {
+    await page.getByRole('button', { name: 'New session', exact: true }).click()
+    await newPage.waitFor()
+    await inFolder(folder)
+  }
+  const inFolder = (folder) => newPage.getByRole('radiogroup', { name: 'Folder' }).getByRole('radio', { name: new RegExp(`^${folder}`) }).click()
+  const agent = (name) => newPage.getByRole('radiogroup', { name: 'Agent' }).getByRole('radio', { name }).click()
+  const says = (name) => until(async () => (await chip.innerText().catch(() => '')).trim() === name, 10_000)
+  const seen = async () => (await chip.innerText().catch(() => 'no choice of one'))
+  await newIn('hobby')
+  await agent(/Claude/)
+  check('a project with none chosen offers the one last used', await says('Second'), await seen())
+  await chip.click()
+  await page.locator('.menu-item', { hasText: 'Default account' }).click()
+  await newPage.locator('textarea').first().press('Enter')
+  const inHobby = () => saved().sessions.find((s) => s.vendor === 'claude' && s.cwd === hobby)
+  check('a session there runs with the one chosen', await until(() => inHobby() && !inHobby().account), JSON.stringify(inHobby()))
+  await newIn('work')
+  await agent(/Claude/)
+  check('the first project still offers its own', await says('Second'), await seen())
+  await inFolder('hobby')
+  check('and the page follows the folder', await says('Default account'), await seen())
+  await inFolder('work')
+  check('both ways', await says('Second'), await seen())
+  await inFolder('shop')
+  await newPage.getByRole('button', { name: 'Also send to Codex', exact: true }).click()
+  const note = newPage.locator('.composer-note', { hasText: 'Sends the same message to 2 agents.' })
+  check('sent to several, the page says the account of each', await until(async () => /Claude: Default account · Codex: Other/.test(await note.innerText())), await note.innerText().catch(() => 'no note'))
+  await captureWindow(app, join(shots, 'accounts-several.png'))
 
   // Taken off the list, it leaves the bar; what it said is kept while a session still has it.
   await page.getByRole('button', { name: 'Settings' }).click()

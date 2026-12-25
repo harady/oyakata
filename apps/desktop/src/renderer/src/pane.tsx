@@ -129,6 +129,7 @@ type PaneProps = {
   onDraftOptions: (session: Session, launch: LaunchOptions) => void
   onDraftAccount: (session: Session, account: VendorAccount | null) => void
   accountsFor: (vendor: VendorId) => readonly VendorAccount[]
+  offeredAccountIn: (vendor: VendorId, cwd: string) => VendorAccount | undefined
   /** Starts a draft; resolves to why it could not (making its worktree failed), or null. */
   onDraftStart: (session: Session, message: string, view: SessionView, attachments: DraftWorktreeAttempt['attachments'], useWorktree: boolean, choice?: WorktreeChoiceValue, trusted?: JustTrusted) => Promise<string | null>
   /** Starts it as a chat, and one for each of `others` with the same message, each in a new worktree. */
@@ -233,7 +234,7 @@ type PaneProps = {
 }
 
 /** What a pane needs for the New session page. */
-type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftAgentFound' | 'onAgentSettings' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
+type DraftActions = Pick<PaneProps, 'folders' | 'defaultSessionView' | 'defaultSessionAgent' | 'otherFoldersOf' | 'onDraftVendor' | 'onSetDefaultAgent' | 'onDraftFolder' | 'onDraftOptions' | 'onDraftAccount' | 'accountsFor' | 'offeredAccountIn' | 'onDraftStart' | 'onDraftStartTogether' | 'onDraftWorktree' | 'onDraftCancel' | 'onDraftSetup' | 'onDraftAgentFound' | 'onAgentSettings' | 'onDraftTerminal' | 'worktreeAttempts' | 'worktreeDraft'>
 
 /** A split lays its children out with draggable borders between them; a pane shows a session. */
 export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: boolean }) {
@@ -1162,6 +1163,7 @@ export function Pane(props: {
               onOptions={(launch) => props.draft.onDraftOptions(session, launch)}
               accounts={props.draft.accountsFor(session.vendor)}
               onPickAccount={(account) => props.draft.onDraftAccount(session, account)}
+              accountsOf={(vendor) => ({ accounts: props.draft.accountsFor(vendor), offered: props.draft.offeredAccountIn(vendor, session.cwd) })}
               onStart={(message, view, attachments, useWorktree, choice, trusted) => props.draft.onDraftStart(session, message, view, attachments, useWorktree, choice, trusted)}
               onStartTogether={(others, message, attachments, choice, trusted) => props.draft.onDraftStartTogether(session, others, message, attachments, choice, trusted)}
               onToggleWorktree={(on) => props.draft.onDraftWorktree(session, on)}
