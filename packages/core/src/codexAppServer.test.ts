@@ -23,6 +23,7 @@ import {
   nextStatus,
   parseCodexServerLine,
   CODEX_OVERLONG_LINE,
+  CodexEditPreviews,
   JsonLineSplitter,
   type ApprovalAnswer,
   type CodexServerEvent,
@@ -204,6 +205,46 @@ test('a command or a file change to allow becomes the chat’s approval, and its
   const edit = one(APPROVE_EDIT)
   assert.equal(edit.kind === 'approval' && edit.toolName, 'Edit')
   assert.equal(edit.kind === 'approval' && edit.detail, 'Write the notes')
+})
+
+test('file approval shows the matching change from this thread, turn and item only', () => {
+  const edits = new CodexEditPreviews()
+  const ids = { threadId: 't', turnId: 'a', itemId: 'patch' }
+  const change = { path: '/work/colors.js', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@\n-gray\n+teal\n' }
+  const item = { type: 'fileChange', id: ids.itemId, changes: [change] }
+  const read = (method: string, params: object) => parseCodexServerLine(JSON.stringify({ method, params }), edits)
+  const ask = (extra = {}) => {
+    const [event] = parseCodexServerLine(JSON.stringify({ method: 'item/fileChange/requestApproval', id: 1, params: { ...ids, ...extra } }), edits)
+    assert.ok(event?.kind === 'approval')
+    return codexServerApproval('a', 's', event)
+  }
+  read('item/started', { ...ids, item })
+  for (const other of [{ threadId: 'other' }, { turnId: 'other' }, { itemId: 'other' }]) {
+    assert.equal(ask(other).detail, 'Apply the changes it made')
+  }
+  const card = ask()
+  assert.equal(card.summary, change.path)
+  assert.equal(card.file, change.path)
+  assert.equal(card.detail, '@@ -1 +1 @@\n- gray\n+ teal')
+  assert.equal(ask({ reason: 'Change color', grantRoot: '/work' }).detail, 'Change color\nWrite access to /work\n/work/colors.js\n' + card.detail)
+  read('item/fileChange/patchUpdated', { ...ids, changes: [
+    { path: 'before', kind: { type: 'delete' }, diff: 'old\n' },
+    { path: 'after', kind: { type: 'add' }, diff: 'new\nline\n' },
+  ] })
+  assert.equal(ask().detail, '--- before\n- old\n\n+++ after\n+ new\n+ line')
+  assert.equal(ask().file, undefined)
+  read('item/completed', { ...ids, item })
+  assert.equal(ask().file, undefined)
+  read('item/started', { ...ids, item })
+  read('turn/completed', { threadId: 't', turn: { id: 'a', status: 'completed' } })
+  assert.equal(ask().file, undefined)
+  read('item/started', { ...ids, item })
+  read('item/fileChange/patchUpdated', { ...ids, changes: [null] })
+  assert.equal(ask().file, undefined)
+  read('item/started', { ...ids, item: { ...item, changes: [{ ...change, diff: 'x'.repeat(10000) }] } })
+  assert.ok(ask().detail.length < 4100 && ask().detail.includes('…'))
+  parseCodexServerLine(CODEX_OVERLONG_LINE, edits)
+  assert.equal(ask().file, undefined)
 })
 
 test('a sandbox retry keeps the command item but has its own request and decisions', () => {

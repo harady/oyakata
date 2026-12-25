@@ -589,6 +589,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           {reviewed.map((item) => <li key={item.id}>
             <PromptSource name={item.subagent} />
             <b>{standIn(item.toolName, t)}</b>
+            {item.file && item.detail !== item.summary && <span className="approval-summary" title={item.file}> — {item.inFolder ?? item.file}</span>}
             <pre className="approval-detail">{approvalDetail(item) || standIn(item.summary, t)}</pre>
           </li>)}
         </ol>

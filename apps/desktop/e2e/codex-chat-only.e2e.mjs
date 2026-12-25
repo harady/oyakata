@@ -255,7 +255,15 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       const images = m.params.input.filter((x) => x.type === 'localImage').length
       // The turn ID stays unique when a new stand-in resumes the conversation.
       record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
-      if (lateStart) {
+      if (text === 'Change the accent color') {
+        const itemId = 'edit-color'
+        const patch = '*** Begin Patch\\n*** Update File: colors.js\\n@@\\n-const accent = "gray"\\n+const accent = "teal"\\n*** End Patch'
+        record({ type: 'custom_tool_call', name: 'exec', call_id: itemId, input: 'text(await tools.apply_patch(' + JSON.stringify(patch) + '))' })
+        const changes = [{ path: 'colors.js', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@\\n-const accent = "gray"\\n+const accent = "teal"\\n' }]
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { id: itemId, type: 'fileChange', changes } } })
+        asked.set(itemId, 'edit-color')
+        out({ method: 'item/fileChange/requestApproval', id: itemId, params: { threadId, turnId: turn, itemId } })
+      } else if (lateStart) {
         await reply('Got it: ' + text)
         out(started)
       } else if (text === 'Show recorded changes') {
@@ -407,6 +415,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
           startedAtMs: 2, approvalId: randomUUID(), reason: 'command failed; retry without sandbox?' } })
         out({ method: 'serverRequest/resolved', params: { threadId, requestId: m.id } })
         continue
+      }
+      if (was === 'edit-color') {
+        record({ type: 'custom_tool_call_output', call_id: m.id, output: 'Script failed: declined' })
+        out({ method: 'item/completed', params: { threadId, turnId: turn, item: { id: m.id, type: 'fileChange', status: 'declined' } } })
+        await reply('Edit decision: ' + m.result?.decision + '.')
       }
       if (was === 'retry') await reply('Retry decision: ' + m.result?.decision + '.')
       if (was === 'run') await reply('Command decision: ' + m.result?.decision + '.')
@@ -833,6 +846,18 @@ try {
   const phone = await opening
   try {
     await phone.locator('.phone-session', { hasText: 'Codex chat only' }).click()
+    await box.fill('Change the accent color')
+    await page.locator('.composer button.send:not(.stop)').click()
+    for (const target of [page, phone]) {
+      const card = target.locator('.composer .approval')
+      await card.locator('.approval-summary').filter({ hasText: 'colors.js' }).waitFor()
+      const detail = await card.locator('.approval-detail').innerText()
+      check('the edit shows both changed lines', detail.includes('- const accent = "gray"') && detail.includes('+ const accent = "teal"'))
+      await target.locator('.chat-tool .tool-summary').filter({ hasText: /^colors\.js$/ }).first().waitFor()
+    }
+    await phone.locator('.approval').getByRole('button', { name: 'No', exact: true }).click()
+    check('declining the edit answers its request', await until(async () => (await page.locator('.chat-list').innerText()).includes('Edit decision: decline.')))
+    await settled(page)
     await box.fill('save rule')
     await box.press('Enter')
     const label = /don't ask again for commands that start with “git status” \(saved in Codex settings across chats and folders\)/

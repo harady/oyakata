@@ -14,6 +14,9 @@ export function standIn(text: string, t: Translate): string {
 
 /** A request's detail. A request to change files may add a line of the app's own naming the folder asked for. */
 export function requestDetail(request: { toolName: string; summary: string; detail: string }, t: Translate): string {
+  if (request.toolName === 'Edit' && request.detail === 'Apply the changes it made') {
+    return standIn(request.detail, t) + '\n' + t('Diff') + ': ' + t('Unknown')
+  }
   const grant = `Write access to ${request.summary}`
   if (request.toolName !== 'Edit' || !request.detail.includes(grant)) return standIn(request.detail, t)
   return request.detail
