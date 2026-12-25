@@ -17,10 +17,9 @@ jobs:
         repository: [microsoft/vscode, microsoft/TypeScript]
     env:
       # What is compared: before is this commit with the first branches merged, after has the second ones too.
-      # `workers` is after, in a clone where git checks files out on every core.
-      START: 1f92b9bed
-      BEFORE: origin/fix/stop-the-earlier-search origin/fix/branch-menu-many-branches
-      AFTER: origin/fix/one-reading-after-a-switch
+      START: d55687533
+      BEFORE: origin/fix/stop-the-earlier-search origin/fix/branch-menu-many-branches origin/fix/one-reading-after-a-switch
+      AFTER: origin/fix/ask-git-once-on-opening
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -57,8 +56,8 @@ jobs:
           large="$RUNNER_TEMP/large"
           main=$(git -C "$large" symbolic-ref --short HEAD)
           for round in 0 1 2 3; do
-            order="before after workers"
-            [ $((round % 2)) = 0 ] && order="workers after before"
+            order="before after"
+            [ $((round % 2)) = 0 ] && order="after before"
             # Round 0 only warms the disk up.
             [ $round = 0 ] && order="before"
             for build in $order; do
@@ -75,7 +74,7 @@ jobs:
             done
           done
           rm -f "$RUNNER_TEMP/out/before-0.json"
-          node apps/desktop/e2e/perf-real-repo-report.mjs "$RUNNER_TEMP/out" before after workers | tee -a "$GITHUB_STEP_SUMMARY"
+          node apps/desktop/e2e/perf-real-repo-report.mjs "$RUNNER_TEMP/out" before after | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
