@@ -125,6 +125,13 @@ export type PushResult = PublishResult & { why?: 'diverged' | 'stopped' }
 export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }
 export type PullRequestMade = PublishResult & PullRequestNotMade
 
+/** What came of staging or discarding many files: how many were done, and the paths left as they were (`filtered`: for their Git filter). */
+export interface AtOnceResult {
+  done: number
+  failed: string[]
+  filtered: string[]
+}
+
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
 /** `marks`: these files are staged with conflict markers left in them, so it was not carried on. */
 export type ContinueResult = OperationResult | { marks: string[] }
@@ -186,8 +193,15 @@ export interface GitApi {
   publishChangesPullRequest(folder: string, revision: string, draft: PullRequestDraft): Promise<PublishResult>
   /** Ask the session's agent (Claude Code) to draft a commit message or a pull request's text from the changes. */
   draftChangesText(folder: string, revision: string, kind: 'commit' | 'pr', sessionId: string, base?: string): Promise<ChangesTextDraftResult>
-  /** Discard a file's uncommitted changes. */
-  discardChangeFile(folder: string, path: string, untracked: boolean): Promise<OperationResult>
+  /** Discard a file's uncommitted changes. A new file goes to the trash; on another machine it is deleted for good.
+   * `stamp`: that of the file as the person was asked (see changeStamps); 'stale' once it was saved again. */
+  discardChangeFile(folder: string, path: string, untracked: boolean, stamp: string): Promise<OperationResult>
+  /** Which writing of each file is there now, asked for before the person is asked whether to discard them. */
+  changeStamps(folder: string, paths: string[]): Promise<string[]>
+  /** The same for the files shown, at once. */
+  discardChangeFiles(folder: string, files: { path: string; untracked?: true; stamp: string }[]): Promise<AtOnceResult | 'failed'>
+  /** Stage the files shown, or take them out of what is staged, at once. */
+  stageChangeFiles(folder: string, stage: boolean, files: { path: string; oldPath?: string }[]): Promise<AtOnceResult | 'failed'>
   gitOperation(folder: string): Promise<GitOperation | null>
   continueGitOperation(folder: string, kind: GitOperation['kind'], token: string, withMarks?: boolean): Promise<ContinueResult>
   abortGitOperation(folder: string, kind: GitOperation['kind'], token: string): Promise<OperationResult>

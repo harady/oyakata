@@ -18,6 +18,7 @@ import { t } from './i18n'
 import type { WhileOpening } from '../../shared/api'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit } from './usageLimit'
+import { keptSessions } from './sentCards'
 
 import { entries, inputFreeAt, lastInputAt, composing, firstMessages, held, looksAfter, settingsSource } from './terminalState'
 import { sendWhenReady } from './terminalFirstMessage'
@@ -290,8 +291,11 @@ export async function agreeToRestartForUpdate(): Promise<boolean> {
  * every agent: asks once when some are working. True to go on.
  */
 export function agreeToStopWork(why: 'quit' | 'update' = 'quit', running: readonly string[] = []): boolean {
-  const n = new Set([...workingByHooks(), ...running]).size
+  const working = new Set([...workingByHooks(), ...running])
+  const n = working.size
   if (!n) return true
+  // What was handed to an agent that has not read it goes with it (see sentBefore.ts).
+  const confirm = (question: string) => window.confirm(keptSessions().some((id) => working.has(id)) ? `${question}\n\n${t('Messages not read yet are not sent again. You can put them back in the box.')}` : question)
   // Linux: a shell running a command, or an agent read by its activity, is not asked to go on.
   // Nor is any when the person has turned that off.
   const goesOn = continuesAfterRestart(settingsSource())

@@ -1799,9 +1799,11 @@ await page.evaluate(() => {
   writeFileSync(join(appFolder, 'package.json'), JSON.stringify({ scripts: { dev: 'node serve.mjs' } }))
   mkdirSync(dirname(launchFile), { recursive: true })
   writeFileSync(join(appFolder, 'serve.mjs'), `
-    import { writeFileSync } from 'node:fs'
+    import { existsSync, writeFileSync } from 'node:fs'
     import { createServer } from 'node:http'
     const port = Number(process.env.PORT)
+    // Make the first connection arrive before the server listens.
+    while (process.argv[2] !== 'api' && !existsSync('listen')) await new Promise((r) => setTimeout(r, 50))
     createServer((_req, res) => {
       writeFileSync('visited', process.env.PREVIEW_LABEL + ':' + process.argv[2])
       res.end('Project preview')
@@ -1827,6 +1829,13 @@ await page.evaluate(() => {
     const info = join(appFolder, file)
     check(name + ' is listed without running it', !existsSync(info))
     await start.click()
+    if (name === 'Sample app') {
+      await chatTab.click()
+      await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
+      await page.locator('.web-failed-reason:visible').filter({ hasText: 'ERR_CONNECTION_REFUSED' }).waitFor({ timeout: 8000 })
+      writeFileSync(join(appFolder, 'listen'), 'ready')
+      check('a preview opened before the server listens loads without a manual retry', await until(() => existsSync(join(appFolder, 'visited'))))
+    }
     const read = () => JSON.parse(readFileSync(info, 'utf8'))
     if (!(await until(() => read().port > 0))) throw new Error(name + ' did not listen')
     const { port, pid } = read()
@@ -1837,7 +1846,6 @@ await page.evaluate(() => {
     return { port, pid, row }
   }
   const site = await startProjectPreview('Sample app', 'app.json')
-  await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
   const visited = join(appFolder, 'visited')
   check('the browser opens the assigned port and the launch uses the project folder, arguments and environment', await until(() =>
     existsSync(visited) && readFileSync(visited, 'utf8') === 'example:two words'))

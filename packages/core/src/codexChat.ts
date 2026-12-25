@@ -256,8 +256,12 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
       }
       if (payload.role === 'assistant') {
         const text = content.filter((c) => c.type === 'output_text').map((c) => str(c.text)).join('\n\n')
-        // Its ID is the reply's, which the app-server's deltas name too (see codexAppServer.ts).
-        return text.trim() ? [{ kind: 'text', id, text, ...(str(payload.id) ? { messageId: str(payload.id) } : {}) }] : []
+        // The rollout wraps a plan in marker lines that the live plan deltas omit.
+        const plan = /^<proposed_plan>\r?\n([\s\S]*?)\r?\n<\/proposed_plan>$/.exec(text.trim())?.[1]
+        const messageId = str(payload.id)
+        const reply = { kind: 'text' as const, id, ...(messageId ? { messageId } : {}) }
+        if (plan?.trim()) return [{ ...reply, text: plan, codexPlan: true }]
+        return text.trim() ? [{ ...reply, text }] : []
       }
       return []
     }

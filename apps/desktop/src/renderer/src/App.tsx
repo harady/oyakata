@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react'
 import {
   activeWorkbench,
   defaultSessionView,
@@ -23,6 +23,7 @@ import {
   aboutFolder,
   isFolderIn,
   isHere,
+  sameFolder,
   placePlatform,
   viewableFolders,
   type WindowsShellPreset,
@@ -252,6 +253,7 @@ import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsMerged, tellMergedFound, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf, pairComputerPage, runInPage } from './browser'
+import { keepRunningPreviews, noteStartingPreview } from './previewRetry'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
@@ -278,6 +280,7 @@ import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './edito
 import { formattingChanges } from './editorFormat'
 import type { DocumentNotes } from './documentNotes'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
+import { setOpenFileAt } from './codeNavigation'
 import type { DraftWorktreeAttempt } from './newSession'
 import { itemFirstMessage } from './itemFirstMessage'
 import { pullRequestTask } from './itemsPullRequests'
@@ -287,7 +290,10 @@ import { keepOnlyCutReplies } from './cutReplies'
 import { hasNewSessionReference, keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
-import { anyFirstMessageWaiting } from './firstMessages'
+import { anyFirstMessageWaiting, waitingFirstMessage } from './firstMessages'
+import { readConversationEnd } from './chatConversation'
+import { hostSlow } from './hostSlow'
+import { lookAtKept } from './sentBefore'
 import { anyQueueGoing } from './heldMessages'
 import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
@@ -453,6 +459,7 @@ export function App() {
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
   // A preview belongs to the conversation that launched the shell, in this window only.
   const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
+  useEffect(() => keepRunningPreviews(commandPreviews), [commandPreviews])
   const previewSessions = state?.sessions
   useEffect(() => window.oyakata.onExit((id) => {
     setCommandPreviews((was) => was.some((preview) => preview.shellId === id) ? was.filter((preview) => preview.shellId !== id) : was)
@@ -580,7 +587,7 @@ export function App() {
   // One a window now gone had not asked about yet is looked for again.
   useEffect(() => terminals.setSetupLook((id, tree, from) => setUpWorktree(stateRef, update, id, tree, from)), [update])
   const { folderGone, folderBack } = useGoneFolders(state)
-  const { setPulls, pullRequestsRead, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
+  const { setPulls, pullRequestsRead, branchOf, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
   const { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf, linkedPullRequestsRead } = useLinkedPullRequests(state, pullRequestOf, pullRequestsOf)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
@@ -736,11 +743,23 @@ export function App() {
   // order) those of the workbenches no window shows, so no two windows start the same one.
   useEffect(() => {
     if (!loaded) return
-    void window.oyakata.workbenchesElsewhere().then((elsewhere) => {
+    const elsewhere = window.oyakata.workbenchesElsewhere()
+    const isFirst = (s: AppState, shown: ReadonlySet<string>) => s.workbenches.find((w) => shown.has(w.id))?.id === s.activeWorkbenchId
+    // What was sent and not read as the app went (see sentBefore.ts).
+    void lookAtKept({
+      sessions: () => stateRef.current?.sessions ?? [],
+      running: async (id) => (await window.oyakata.adoptable(id)) || hostSlow(),
+      read: (session) => readConversationEnd(session, 20_000),
+      waits: (id) => waitingFirstMessage(id) !== null,
+      statusOf: terminals.statusOf,
+      onStatus: terminals.onStatus,
+      markUnread: (id) => window.oyakata.setUnread(id, true, true),
+    }, elsewhere.then((others) => !!stateRef.current && isFirst(stateRef.current, new Set([stateRef.current.activeWorkbenchId, ...others]))))
+    void elsewhere.then((others) => {
       const s = stateRef.current
       if (!s) return
-      const shown = new Set([s.activeWorkbenchId, ...elsewhere])
-      const first = s.workbenches.find((w) => shown.has(w.id))?.id === s.activeWorkbenchId
+      const shown = new Set([s.activeWorkbenchId, ...others])
+      const first = isFirst(s, shown)
       const mine = s.workbenches.filter((w) => w.id === s.activeWorkbenchId || (first && !shown.has(w.id)))
       const byId = new Map(s.sessions.map((x) => [x.id, x]))
       const ids = [...new Set(mine.filter(wakesOnOpen).flatMap((w) => sessionsInLayout(w.layout)))]
@@ -917,7 +936,9 @@ export function App() {
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, linkedPullRequestsAreOver, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   // Auto-fix: the sessions it is on for (the app keeps them: see autoFix.ts).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
-  useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
+  // In an ordinary folder every session is on the same branch: a line in each of their chats would tell none of them anything of its own work.
+  const ciSessions = useMemo(() => state?.sessions.filter((s) => s.worktree), [state?.sessions])
+  useCiResultWatch(ciSessions, pullRequestOf, checksOf)
   useAutoFix({ on: autoFixIds, setOn: setAutoFixIds, sessions: state?.sessions, pullRequestOf })
   useAutoFixQuestions()
   // For the side panel: a session's folder may hold repositories and be in none.
@@ -1277,6 +1298,8 @@ export function App() {
       if (position && paneId) setEditorJump({ path, position, workbenchId: wb.id, paneId })
     }
   }
+  // Go to Definition in an editor, to another file.
+  setOpenFileAt((path, position) => openFileTab(path, true, position))
   openChatEditorRef.current = ({ editorPath: path, asked, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
     if (origin && (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId)) return
@@ -1431,7 +1454,7 @@ export function App() {
                 {preview.stop === 'failed' && <span role="status">{t('Could not stop this preview. Try again.')}</span>}
               </span>
               <span className="chat-command-preview-actions">
-                <button className="mini" onClick={() => openPage(preview.url, true, paneId)}>{t('Open in browser')}</button>
+                <button className="mini" onClick={() => noteStartingPreview(openPage(preview.url, true, paneId), preview)}>{t('Open in browser')}</button>
                 <button className="mini" disabled={!canStopCommandPreview(preview)} aria-label={t('Stop preview {name}', { name: preview.name })}
                   title={t('Stop the preview and close its terminal')}
                   onClick={() => void stopCommandPreview(preview)}>
@@ -1458,6 +1481,8 @@ export function App() {
       statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
       autoFixOn: (id: string) => autoFixIds.has(id),
       onFix: (s: Session, url: string) => fixChecks(s, pullRequestsOf(s).find((o) => o.pr?.url === url)),
+      deleteMergedIn: (root: string) => repositoryPreference(state.settings, root, window.oyakata.platform)?.deleteMergedIn,
+      onDeleteMergedIn: (root: string, deleteMergedIn?: string) => update((s) => setRepositoryPreference(s, root, { deleteMergedIn }, window.oyakata.platform)),
       mergeMethodOf: (root: string) => repositoryPreference(state.settings, root, window.oyakata.platform)?.mergeMethod,
       onMergeMethod: (root: string, mergeMethod: MergeMethod) => update((s) => setRepositoryPreference(s, root, { mergeMethod }, window.oyakata.platform)),
       onChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => changePullRequest(root, branch, was, now),
@@ -1907,8 +1932,8 @@ export function App() {
   }
   const fixChecks = async (s: Session, of?: RepositoryPullRequest): Promise<string | null> => {
     const pr = of ? of.pr : pullRequestOf(s)
-    if (!pr || !s.worktree) return t('There is no pull request.')
-    const root = of?.root ?? s.worktree.root
+    const root = of?.root ?? branchOf(s)?.root
+    if (!pr || !root) return t('There is no pull request.')
     let made = await window.oyakata.fixChecksText(root, pr.number)
     if (!made.ok && made.agree) {
       if (!agreesToRepository(made.agree)) return null
@@ -2331,6 +2356,15 @@ export function App() {
             statuses={shownOtherwise.length ? { ...statuses, ...Object.fromEntries(shownOtherwise.map((id) => [id, listedStatusOf(id)])) } : statuses}
             worktreeAttempts={worktreeAttempts}
             onShowDraft={(id) => showSessionRef.current(id)}
+            onSuggestionChange={(folder, file) => {
+              const target = state.sessions.find((s) => !s.archived && !s.draft && sameFolder(s.cwd, folder, window.oyakata.platform))
+              if (!target) return
+              showSessionRef.current(target.id)
+              if (!changesShown) toggleSideTab('changes')
+              if (file) setCliChanges((pending) => new Map(pending).set(target.id, {
+                kind: 'open-change', folder: target.cwd, file, scope: 'unstaged', json: false,
+              }))
+            }}
             elsewhere={elsewhere}
             onGoTo={goTo}
             onOpenComputerChat={(pageId, sessionId) => {
@@ -2392,6 +2426,7 @@ export function App() {
             onUnarchive={(ids) => update((s) => takeOutOfArchive(s, ids))}
             folderGone={folderGone}
             pullRequestOf={pullRequestOf}
+            branchOf={branchOf}
             checksOf={checksOf}
             onFixChecks={fixChecks}
             pullRequestsOf={pullRequestsOf}
@@ -2552,9 +2587,10 @@ export function App() {
             terminals.prepareCommandShell(id, {
               preview: preview.id,
               ...(trust ? { trusted: true } : {}),
-              onStarted: (url) => setCommandPreviews((was) => [
-                ...was, { sessionId, shellId: id, workbenchId: wb.id, name: preview.name, url },
-              ]),
+              onStarted: (url) => {
+                const startedAt = Date.now()
+                setCommandPreviews((was) => [...was, { sessionId, shellId: id, workbenchId: wb.id, name: preview.name, url, startedAt }])
+              },
             })
             update((s) => shellBeside(s, sessionId, { title: preview.name, id, asTab: true })?.state ?? s)
             setFocusedPaneId(pane.id)
@@ -2569,7 +2605,7 @@ export function App() {
             terminals.prepareCommandShell(id, setupLaunch(command.command, window.oyakata.platform, shellLaunch(state.settings)))
             update((s) => shellBeside(s, sessionId, { title: command.name, id, asTab: true })?.state ?? s)
             if (command.previewUrl && showsChat(quickCommandsSession)) {
-              const preview = { sessionId, shellId: id, workbenchId: wb.id, name: command.name, url: command.previewUrl }
+              const preview = { sessionId, shellId: id, workbenchId: wb.id, name: command.name, url: command.previewUrl, startedAt: Date.now() }
               setCommandPreviews((was) => [...was, preview])
             }
             setFocusedPaneId(pane.id)

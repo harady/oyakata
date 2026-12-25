@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 // The document's saves against a slow formatter, with a model and a disk of the test's own.
 const disk = new Map<string, string>()
+let editedPaths: string[] = []
 /** A file on another machine: not reached, or cut off once what was asked is done. */
 let away: 'apart' | 'cut' | null = null
 Object.assign(globalThis, {
@@ -10,7 +11,7 @@ Object.assign(globalThis, {
   window: {
     addEventListener: () => {},
     oyakata: {
-      setFileEdits: () => {},
+      setFileEdits: (_dirty: boolean, _saving: boolean, paths: string[]) => { editedPaths = paths },
       readTextFile: async (path: string) => {
         if (away) return { error: 'apart' }
         if (!disk.has(path)) return { error: 'unreadable' }
@@ -77,6 +78,20 @@ function open(path: string) {
   }
   return { document, type: text.type, value: text.getValue, saved }
 }
+
+test('reports each unsaved path even while another file stays dirty', async () => {
+  const a = open('/w/a.ts')
+  const b = open('/w/b.ts')
+  a.type('a=2')
+  b.type('b=2')
+  assert.deepEqual(editedPaths, ['/w/a.ts', '/w/b.ts'])
+  b.document.saveByHand()
+  await b.saved()
+  assert.deepEqual(editedPaths, ['/w/a.ts'])
+  a.document.saveByHand()
+  await a.saved()
+  assert.deepEqual(editedPaths, [])
+})
 
 test('a save by hand writes the formatted text', async () => {
   const f = open('/w/one.ts')
