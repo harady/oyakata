@@ -75,7 +75,7 @@ test('only an explicit merge in the same clean checkout can integrate a rejected
   assert.ok(state)
   for (const operation of [pushChangesBranch, pullChangesBranch]) {
     const result = await operation(repo, state.revision)
-    assert.ok(!result.ok && result.canMerge)
+    assert.ok(!result.ok && result.why === 'diverged' && result.canMerge)
     assert.equal(git(repo, 'rev-parse', 'HEAD'), local)
   }
   const merge = () => mergeChangesBranch(repo, state.revision)
@@ -94,4 +94,26 @@ test('only an explicit merge in the same clean checkout can integrate a rejected
   assert.equal(git(repo, 'rev-parse', 'HEAD^1'), local)
   assert.equal(git(repo, 'rev-parse', 'HEAD^2'), remote)
   assert.equal(git(origin, 'rev-parse', 'HEAD'), remote)
+
+  for (const rewrite of ['amend', 'rebase']) {
+    await t.test(`a refused push or pull after ${rewrite} keeps the replaced commits out`, async () => {
+      git(repo, 'switch', '-c', rewrite, local)
+      git(repo, 'push', '-q', 'origin', rewrite)
+      if (rewrite === 'amend') git(repo, 'commit', '--amend', '--allow-empty', '-m', 'Rewritten')
+      else git(repo, 'rebase', remote)
+      const rewritten = git(repo, 'rev-parse', 'HEAD')
+      assert.notEqual(rewritten, local)
+      const current = await changesPublishState(repo)
+      assert.ok(current)
+      for (const operation of [pushChangesBranch, pullChangesBranch]) {
+        const result = await operation(repo, current.revision)
+        assert.ok(!result.ok && result.why === 'diverged')
+        assert.equal(result.canMerge, undefined)
+        assert.match(result.error, /rewritten locally/)
+      }
+      assert.equal((await mergeChangesBranch(repo, current.revision)).ok, false)
+      assert.equal(git(repo, 'rev-parse', 'HEAD'), rewritten)
+      assert.equal(git(origin, 'rev-parse', rewrite), local)
+    })
+  }
 })

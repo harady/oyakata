@@ -21,6 +21,7 @@ const TEXT = {
 
 const NEXT_LABEL: Record<NextStep, string> = { commit: 'Commit', pull: 'Pull', push: 'Push', pr: 'Create pull request' }
 const STAGE_ALL = 'Stage all and commit'
+const ASK_AGENT = 'Ask the agent to fix this'
 const PULLED = 'Pulled the new commits from origin.'
 
 export function mergeNotice(base: string, conflicts: number) {
@@ -31,6 +32,13 @@ export function mergeNotice(base: string, conflicts: number) {
 
 const mergeOrigin = (folder: string, revision: string) => window.oyakata.mergeChangesBranch(folder, revision)
   .catch(() => ({ ok: false as const, error: 'Git could not merge the incoming commits. Check Changes before trying again.' }))
+
+/** Asks the agent to take in what origin has and this checkout does not. The push stays the person's. */
+const integrateText = (branch: string): string => [
+  `Origin has commits on the branch ${branch} that are not in this checkout. Fetch origin and integrate its commits into this branch, the way this repository does it (a merge if nothing says otherwise). Resolve any conflicts so that both sides' changes are kept.`,
+  'Do not push, and never force a push: I will push myself. Leave my uncommitted changes as they are; if they are in the way, stop and tell me.',
+  "If origin's commits are only earlier versions of commits that were rewritten here, change nothing and tell me.",
+].join('\n')
 
 /**
  * Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it.
@@ -92,7 +100,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const [viewed, setViewed] = useState<PullRequest>()
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
-  const [pullError, setPullError] = useState<{ error: string; detail?: string; mergeRevision?: string }>()
+  const [pullError, setPullError] = useState<{ branch: string; error: string; detail?: string; diverged?: boolean; mergeRevision?: string }>()
   const { state, pullRequest } = usePublishState(folder, refresh, turn, again)
   const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
     github: !!state.github, isDefault: state.isDefault }, pullRequest) : null
@@ -100,7 +108,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const branch = state?.branch
   useEffect(() => {
     if (!branch) return
-    setPullError(undefined)
+    setPullError((error) => error?.branch === branch ? error : undefined)
     setDone((result) => result?.merged ? undefined : result)
   }, [branch])
   const merged = (base: string, conflicts: number) => {
@@ -117,7 +125,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       if (canMerge) {
         const outcome = await mergeOrigin(folder, state.revision)
         if (outcome.ok) merged('origin/' + state.branch, outcome.conflicts)
-        else setPullError({ error: outcome.error })
+        else setPullError({ branch: state.branch, error: outcome.error })
         return
       }
       setPullError(undefined)
@@ -125,13 +133,18 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       if (result.ok) {
         setDone({ action: 'pull' })
         onChanged()
-      } else setPullError({ error: result.error, detail: result.detail, mergeRevision: result.canMerge ? state.revision : undefined })
+      } else setPullError({ branch: state.branch, error: result.error, detail: result.detail,
+        diverged: result.why === 'diverged', mergeRevision: result.canMerge ? state.revision : undefined })
     } catch {
-      setPullError({ error: 'The Git operation failed.' })
+      setPullError({ branch: state.branch, error: 'The Git operation failed.' })
     } finally {
       setPulling(false)
       setAgain((n) => n + 1)
     }
+  }
+  const askToIntegrate = (branch: string) => {
+    const why = onAskAgent?.(integrateText(branch))
+    setPullError(why ? { ...pullError, branch, error: why, diverged: true } : undefined)
   }
   const controls = useRef<HTMLDivElement>(null)
   const openDone = useRef<HTMLButtonElement>(null)
@@ -161,9 +174,10 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       {done.url && <button type="button" className="mini" ref={openDone} onClick={() => (done.pullRequest ? setViewed(done.pullRequest) : window.open(done.url))}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
     </div>}
     {viewed && <PullRequestActivityDialog root={folder} pr={viewed} onClose={() => { setViewed(undefined); openDone.current?.focus() }} />}
-    {pullError && (!pullError.mergeRevision || canMerge) && <div className="changes-publish-error" role="alert">
+    {pullError && pullError.branch === branch && (!pullError.mergeRevision || canMerge) && <div className="changes-publish-error" role="alert">
       <p>{t(pullError.error)}</p>
       {pullError.detail && <pre>{pullError.detail}</pre>}
+      {pullError.diverged && onAskAgent && <button type="button" className="mini" disabled={pulling} onClick={() => askToIntegrate(pullError.branch)}>{t(ASK_AGENT)}</button>}
     </div>}
     {action && <PublishDialog currentBranch={branch} onMerged={(base, conflicts) => { close(); merged(base, conflicts) }} key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={() => {
       close()
@@ -208,12 +222,14 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [detail, setDetail] = useState('')
+  // The push was refused because origin has commits that are not here.
+  const [diverged, setDiverged] = useState<'merge' | 'ask'>()
   const [busy, setBusy] = useState(false)
-  const [canMerge, setCanMerge] = useState(false)
+  const canMerge = diverged === 'merge'
   // A push refusal belongs to the checkout on which it happened.
   useEffect(() => {
-    if (canMerge && !busy && currentBranch && currentBranch !== state?.branch) onClose()
-  }, [canMerge, busy, currentBranch, state?.branch, onClose])
+    if (diverged && !busy && currentBranch && currentBranch !== state?.branch) onClose()
+  }, [diverged, busy, currentBranch, state?.branch, onClose])
   // A push runs as long as its hooks do: while it runs, its button stops it.
   const [stopping, setStopping] = useState(false)
   const stopAsked = useRef(false)
@@ -287,9 +303,10 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     }
   }
   // A commit or push that a check stopped: the agent can fix what the check found, from its own words.
+  // A push that origin's own commits stopped: it can bring them in.
   const askToFix = () => {
     const what = action === 'push' ? 'push' : 'commit'
-    const why = onAskAgent?.([
+    const why = onAskAgent?.(diverged && state ? integrateText(state.branch) : [
       `Git stopped the ${what}, probably because a check (a Git hook) failed. Fix what the output below points at in this checkout, and stage any files you change.`,
       `Do not bypass the check (no --no-verify) and do not ${what} yourself: I will ${what} again once it passes.`,
       `Output of the failed ${what}:`, detail].join('\n'))
@@ -337,6 +354,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     if (canMerge || busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
     setError('')
     setDetail('')
+    setDiverged(undefined)
     setBusy(true)
     setStopping(false)
     stopAsked.current = false
@@ -350,9 +368,9 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
       if (result?.ok) onDone(result, confirming && action === 'commit')
       else {
         setError(result?.error ?? 'The Git operation failed.')
-        setCanMerge(action === 'push' && !confirming && !!result?.canMerge)
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
+        if (result && 'why' in result && result.why === 'diverged') setDiverged(result.canMerge ? 'merge' : 'ask')
         // Stopped part way, the branch is read again before it is pushed or committed again.
         if (stopAsked.current) {
           const now = await window.oyakata.changesPublishState(folder, pushing ? 'push' : 'commit').catch(() => null)
@@ -415,7 +433,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
       </>}
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
       {history && !confirming && <button type="button" className="mini" disabled={!canRewrite || busy || drafting}
-        onClick={() => { setCanMerge(false); setError(''); setDetail(''); setConfirming(true) }}>
+        onClick={() => { setDiverged(undefined); setError(''); setDetail(''); setConfirming(true) }}>
         {t(history.kind === 'amend' ? 'Amend last commit…' : 'Force push with lease…')}
       </button>}
       {state && !error && ((action === 'pr' && !draft) || (action === 'repository' && !repository)) && <p role="status">{t('Reading the GitHub account…')}</p>}
@@ -452,7 +470,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
       {error && <div className="changes-publish-error" role="alert">
         <p>{t(error)}</p>
         {detail && <pre>{detail}</pre>}
-        {detail && onAskAgent && (action === 'commit' || action === 'push') && <button type="button" className="mini" onClick={askToFix}>{t('Ask the agent to fix this')}</button>}
+        {(detail || diverged) && onAskAgent && (action === 'commit' || action === 'push') && <button type="button" className="mini" disabled={busy} onClick={askToFix}>{t(ASK_AGENT)}</button>}
       </div>}
       <footer className="changes-publish-actions">
         <button ref={cancel} type="button" className="mini" disabled={busy} onClick={onClose}>{t(action === 'repository' && error && !repository ? 'Close' : 'Cancel')}</button>
