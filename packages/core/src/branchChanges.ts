@@ -27,6 +27,8 @@ export interface BranchChanges {
   uncommitted: BranchFile[]
   /** Committed on the branch since it left its base; none without a base. */
   committed: BranchFile[]
+  /** Only for a comparison showing one commit, never the range since it. */
+  selectedCommit?: { author: string; authoredAt: number; subject: string; body: string }
   /** What the committed ones are counted from (as `origin/main`), or null when there is none. */
   base: string | null
   /** More new files than are listed. */
