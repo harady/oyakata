@@ -67,6 +67,8 @@ const lastNotified = new Map<string, number>()
  */
 const ENDED_TOGETHER_MS = 3000
 /** Sessions whose agent ended by itself in the middle of a person's turn, not said yet. */
+const endedNow = new Set<string>()
+/** Of `replies`, those of a turn its agent ended in the middle of, said by now. */
 const endedMidway = new Set<string>()
 let endedTimer: ReturnType<typeof setTimeout> | undefined
 const pendingAnnouncements = new Map<string, SessionAnnouncement['reason']>()
@@ -144,6 +146,7 @@ export function noteState(state: unknown): void {
       // Older builds inferred ownership from missing information, even for timestamped answers.
       if (x.personReply === true) {
         replies.add(id)
+        if (x.endedMidway === true) endedMidway.add(id)
         if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt) && x.yourTurnAt > 0) yourTurnAt.set(id, x.yourTurnAt)
       } else if (x.unreadForAgent !== true) unknownRecipient.add(id)
       if (known) changed = true
@@ -159,6 +162,7 @@ export function noteState(state: unknown): void {
     lastActive.delete(id)
     delegated.forget(id)
     replies.delete(id)
+    endedMidway.delete(id)
     yourTurnAt.delete(id)
     if (unread.delete(id)) changed = true
   }
@@ -176,7 +180,7 @@ export function withAttention<T>(state: T): T {
 export function attentionMarks(): AttentionMarks {
   return {
     unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id) && !unknownRecipient.has(id)),
-    personPending: delegated.pendingIds(), personReplies: [...replies], askedByAgent: delegated.kept(),
+    personPending: delegated.pendingIds(), personReplies: [...replies], endedMidway: [...endedMidway].filter((id) => replies.has(id)), askedByAgent: delegated.kept(),
     lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt),
   }
 }
@@ -235,10 +239,13 @@ function queueAnnouncement(id: string, reason: SessionAnnouncement['reason']): v
 export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust', end?: TurnEnd, stopped = false): void {
   if (!hooks || (after === 'exited' && UNDER_WAY.includes(before) && hooks.leaving?.())) return
   if (before !== after) pendingAnnouncements.delete(sessionId)
-  if (after !== 'exited') endedMidway.delete(sessionId)
+  if (after === 'working') endedMidway.delete(sessionId)
+  if (after !== 'exited') endedNow.delete(sessionId)
   else if (!stopped && UNDER_WAY.includes(before) && delegated.pendingIds().includes(sessionId) && !hooks.looking(sessionId)) {
-    endedMidway.add(sessionId)
-    endedTimer ??= setTimeout(tellEndedMidway, ENDED_TOGETHER_MS)
+    endedNow.add(sessionId)
+    // From the last one, so each is waited for that long.
+    clearTimeout(endedTimer)
+    endedTimer = setTimeout(tellEndedMidway, ENDED_TOGETHER_MS)
   }
   let changed = false
   // Answered, here or on a phone, and at work again. A reply from before it asked is still to be read.
@@ -266,7 +273,10 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     } else if (!unread.has(sessionId)) askedOnly.add(sessionId)
     unread.add(sessionId)
     if (reason === 'finished' && unknownRecipient.delete(sessionId)) changed = true
-    if (personal) replies.add(sessionId)
+    if (personal) {
+      replies.add(sessionId)
+      endedMidway.delete(sessionId)
+    }
     if (personal && TIMED.includes(session.vendor)) {
       yourTurnAt.set(sessionId, Date.now())
       changed = true
@@ -284,8 +294,8 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
 /** The agents that ended in the middle of a turn: each waits for the person as a finished turn does, and all are said in one note. */
 function tellEndedMidway(): void {
   endedTimer = undefined
-  const ended = [...endedMidway]
-  endedMidway.clear()
+  const ended = [...endedNow]
+  endedNow.clear()
   if (!hooks || hooks.leaving?.()) return
   const told: { id: string; session: SessionFacts }[] = []
   for (const id of ended) {
@@ -296,6 +306,7 @@ function tellEndedMidway(): void {
     askedOnly.delete(id)
     unknownRecipient.delete(id)
     replies.add(id)
+    endedMidway.add(id)
     if (TIMED.includes(session.vendor)) yourTurnAt.set(id, Date.now())
     queueAnnouncement(id, 'stopped')
     told.push({ id, session })
@@ -451,6 +462,7 @@ export function setUnread(sessionId: string, on: boolean, agentStart = false): v
   askedOnly.delete(sessionId)
   unknownRecipient.delete(sessionId)
   replies.delete(sessionId)
+  endedMidway.delete(sessionId)
   yourTurnAt.delete(sessionId)
   if (on) {
     unread.add(sessionId)
@@ -469,6 +481,7 @@ export function clearUnread(): void {
   askedOnly.clear()
   unknownRecipient.clear()
   replies.clear()
+  endedMidway.clear()
   yourTurnAt.clear()
   hooks?.changed()
 }
@@ -480,6 +493,8 @@ export function seen(sessionIds: readonly string[]): void {
     askedOnly.delete(id)
     unknownRecipient.delete(id)
     replies.delete(id)
+    endedNow.delete(id)
+    endedMidway.delete(id)
     yourTurnAt.delete(id)
     if (unread.delete(id)) changed = true
   }

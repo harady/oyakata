@@ -29,16 +29,17 @@ export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent =
  * unread: that is as it was before, a finished turn that waits for them. Only what is shown: the agent
  * itself is at rest and can be sent to. What it asked before it ended is gone with it, and is not a
  * reply; and one the person has answered since (`personPending`) was cut off, not finished. One whose
- * workbenches (`workbenches`, all there are) were all put to sleep stays out of the way.
+ * agent ended in the middle of its turn still says so. One whose workbenches (`workbenches`, all there
+ * are) were all put to sleep stays out of the way.
  */
 export function statusWithReply(
-  session: Pick<Session, 'id' | 'vendor' | 'unread' | 'personReply' | 'personPending'>,
+  session: Pick<Session, 'id' | 'vendor' | 'unread' | 'personReply' | 'personPending' | 'endedMidway'>,
   status: SessionStatus,
   workbenches: readonly Pick<Workbench, 'layout' | 'asleep'>[] = [],
 ): SessionStatus {
   if ((status !== 'running' && status !== 'not-started') || !session.unread || !session.personReply || session.personPending || session.vendor === 'shell') return status
   const holding = status === 'not-started' ? workbenches.filter((w) => sessionsInLayout(w.layout).includes(session.id)) : []
-  return holding.length && holding.every((w) => w.asleep) ? status : 'waiting'
+  return holding.length && holding.every((w) => w.asleep) ? status : session.endedMidway && status === 'not-started' ? 'exited' : 'waiting'
 }
 
 /**

@@ -1,6 +1,7 @@
 // End-to-end check of agents that end by themselves in the middle of a turn: said once, all that end
 // together in one notification, and waiting in "Your turn" here and on a phone, where a reply starts
-// them again. One stopped by the person, or by the session host's restart, is not said.
+// them again. One stopped by the person, or by the session host's restart, is not said, nor are those
+// at work as the computer went off, when the app opens again.
 //
 //   pnpm build && node e2e/ended-midway.e2e.mjs
 //
@@ -8,7 +9,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { claudeStandIn } from './featureStandIns.mjs'
@@ -37,11 +38,11 @@ const SAID_BY_MS = 6000
 const WORDS = {
   en: {
     one: 'Order tests - Claude stopped before finishing | In shop', two: '2 sessions stopped before finishing | Orders page, Returns guide',
-    exited: 'Exited', turn: 'Your turn', note: 'Claude is not running. Your message starts it again.',
+    exited: 'Exited', turn: 'Your turn', note: 'Claude stopped before finishing. Your message starts it again.',
   },
   ja: {
     one: 'Order tests - Claude が途中で終了しました | shop で', two: '2 件のセッションが途中で終了しました | Orders page、Returns guide',
-    exited: '終了', turn: 'あなたの番', note: 'Claude は動いていません。メッセージを送ると、もう一度始まります。',
+    exited: '終了', turn: 'あなたの番', note: 'Claude は途中で終了しました。メッセージを送ると、もう一度始まります。',
   },
 }
 
@@ -62,6 +63,7 @@ async function run(language) {
     { id: 's_one', title: 'Order tests', story: ends('Two of the tests fail now and then. I will look at why.', 100) },
     { id: 's_two', title: 'Orders page', story: ends('I will add the page first.', 200, { hold: true }) },
     { id: 's_three', title: 'Returns guide', story: ends('I will read the old guide.', 200, { hold: true }) },
+    { id: 's_long', title: 'Long build', story: [[{ say: 'I will build it.' }, { hold: true }]] },
     { id: 's_stopped', title: 'Stopped by hand', story: [[{ say: 'I will look at it.' }, { hold: true }]] },
   ]
   const standIn = claudeStandIn({ stories: Object.fromEntries(list.map((s) => [s.id, s.story])), clock })
@@ -77,7 +79,8 @@ async function run(language) {
     settings: { theme: 'light', commands: { claude: process.platform === 'win32' ? `node "${agent}"` : `node '${agent}'` }, mobile: true },
   }))
   const clean = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !/^(CLAUDE_CODE_|ANTHROPIC_)/.test(k)))
-  const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...clean, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_MOBILE_PORT: String(port), ...homes } })
+  const launch = (data = userData) => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...clean, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_MOBILE_PORT: String(port), ...homes } })
+  let app = await launch()
   try {
     const page = await app.firstWindow({ timeout: 60_000 })
     await page.locator('.sidebar').waitFor()
@@ -173,6 +176,39 @@ async function run(language) {
     await first.locator('.turn-write button').click()
     check(`${language}: a reply from the phone starts it again`, await until(() => has(id, 'working'), 60_000), await row(id).innerText())
     check(`${language}: and it is read on the computer`, await until(async () => !(await row(id).getAttribute('class')).includes('unread')))
+
+    if (language === 'en') {
+      // The computer goes off with two at work: the app first, so it hears of nothing, then the host and its agents.
+      // The one behind goes on after the host's restart when its turn comes, a while after the one in front.
+      check('the one behind goes on too', await until(() => has('s_long', 'working'), 120_000), await row('s_long').innerText())
+      await sleep(3000)
+      const waitedBefore = await waiting()
+      const working = JSON.parse(readFileSync(join(userData, 'working-sessions.json'), 'utf8')).flatMap((w) => (typeof w === 'string' ? [w] : [w.waits ?? w.background]))
+      check('two are written down as at work', ['s_front', 's_long'].every((id) => working.includes(id)), working.join())
+      const host = JSON.parse(readFileSync(join(userData, 'session-host.json'), 'utf8')).pid
+      const gone = new Promise((done) => app.process().once('exit', done))
+      app.process().kill('SIGKILL')
+      await gone
+      process.kill(host, 'SIGKILL')
+      await sleep(2000)
+      // On what was written by then, in another folder: the driver does not take an app killed and started again in one.
+      const left = tempFolder()
+      for (const f of readdirSync(userData, { withFileTypes: true })) if (f.isFile() && f.name.endsWith('.json')) copyFileSync(join(userData, f.name), join(left, f.name))
+      app = await launch(left)
+      const back = await app.firstWindow({ timeout: 60_000 })
+      await back.locator('.sidebar').waitFor()
+      const backRow = (title) => back.locator('.sidebar .session', { hasText: title }).first()
+      check('back, the one at work in front goes on', await until(async () => (await backRow('In front').locator('.st-working').count()) === 1, 60_000), await backRow('In front').innerText())
+      await sleep(SAID_BY_MS)
+      const said = (await app.evaluate(() => globalThis.oyakataTestNotifications ?? [])).map((n) => n.title)
+      check('none is said to have stopped', said.length === 0, said.join('; '))
+      const waits = back.locator('.sidebar .side-turn')
+      check('those that waited before still do', (await waits.innerText()).replace(/\D/g, '') === waitedBefore, `${waitedBefore} before, ${await waits.innerText()}`)
+      await waits.click()
+      const list = back.getByRole('dialog', { name: words.turn })
+      check('and still says how it ended', await until(async () => (await list.innerText()).includes(words.note)), await list.innerText())
+      check('neither of the two is in it', !/In front|Long build/.test(await list.innerText()), await list.innerText())
+    }
   } finally {
     await closeApp(app)
   }

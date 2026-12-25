@@ -340,6 +340,7 @@ test('agents that end in the middle of a turn are said once, all together, and w
   mock.timers.tick(3000)
   assert.deepEqual(told.splice(0), ['phone mid-a: A - Claude stopped before finishing | In shop', 'pc mid-a: A - Claude stopped before finishing | In shop'])
   assert.deepEqual(waits(), ['mid-a'])
+  assert.deepEqual(attentionMarks().endedMidway, ['mid-a'])
   assert.deepEqual(attentionMarks().personPending?.filter((id) => id.startsWith('mid-')), [])
 
   // Their host went: one note for all. A muted project's is only marked.
@@ -351,6 +352,24 @@ test('agents that end in the middle of a turn are said once, all together, and w
   assert.deepEqual(told.splice(0), ['phone mid-b: 2 sessions stopped before finishing | B, C', 'pc mid-b: 2 sessions stopped before finishing | B, C'])
   assert.deepEqual(waits(), ['mid-a', 'mid-b', 'mid-c', 'mid-quiet'])
 
+  // Each is waited for as long, however soon after another it ended: started again by then, it is not said.
+  end('again')
+  mock.timers.tick(2900)
+  end('stopped')
+  mock.timers.tick(100)
+  assert.deepEqual(told, [], 'the second has only just ended')
+  noteStatus('mid-stopped', 'not-started', 'running')
+  mock.timers.tick(2900)
+  assert.deepEqual(told.splice(0), ['phone mid-again: AGAIN - Claude stopped before finishing | In shop', 'pc mid-again: AGAIN - Claude stopped before finishing | In shop'])
+  seen(['mid-again'])
+
+  // Looked at before it is said, and left again: the person knows.
+  end('seen')
+  mock.timers.tick(1500)
+  seen(['mid-seen'])
+  mock.timers.tick(3000)
+  assert.deepEqual([told, waits()], [[], ['mid-a', 'mid-b', 'mid-c', 'mid-quiet']])
+
   // Another agent's turn, one at rest, one in sight, one started again, one a person or the app stopped, one removed.
   end('agents')
   end('rest', 'waiting')
@@ -360,6 +379,8 @@ test('agents that end in the middle of a turn are said once, all together, and w
   noteStatus('mid-again', 'not-started', 'running')
   end('stopped', 'working', true)
   end('gone')
+  noteStatus('mid-b', 'not-started', 'working')
+  assert.equal(attentionMarks().endedMidway?.includes('mid-b'), false, 'started again, it is at work')
   noteState({ sessions: all.filter((s) => s.id !== 'mid-gone'), settings: quiet })
   mock.timers.tick(3000)
   assert.deepEqual([told, waits().length], [[], 4])
