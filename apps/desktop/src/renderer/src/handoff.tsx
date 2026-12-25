@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { agentsFound, handoffPrompt, handOffOffers, handOffTargets, hasChatView, isHere, machineKey, parsePlace, reduceChat, vendorById, type ChatItem, type HandOffOffer, type Session, type VendorId, type VendorUsage } from '@oyakata/core'
 import { ChipMenu, MenuItem, MenuList } from './agents'
-import { t } from './i18n'
+import { sentences, t } from './i18n'
 
 /**
  * The brief for the receiving agent (null when the conversation cannot be read now): from the source's own conversation file as the chat view reads
@@ -133,8 +133,8 @@ export function HandOffMenu(props: {
             ))}
           </MenuList>
           <p className="menu-note">
-            {t('The conversation so far is passed to a new session in the same folder. It counts toward the usage of the agent you choose.')}
-            {props.goesOn ? ' ' + t('This chat will then not continue automatically.') : ''}
+            {sentences(t('The conversation so far is passed to a new session in the same folder. It counts toward the usage of the agent you choose.'),
+              props.goesOn && t('This chat will then not continue automatically.'))}
           </p>
         </>
       )}

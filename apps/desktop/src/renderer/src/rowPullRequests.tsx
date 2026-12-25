@@ -5,7 +5,7 @@ import { pullRequestName, worstChecked, type PullRequest, type PullRequestCheck 
 import { PullRequestBadge, PullRequestIcon, togetherState } from './badges'
 import { PULL_REQUEST_STATE_LABEL } from './reviewState'
 import { ChecksMark, checksSummary } from './checks'
-import { t } from './i18n'
+import { inOneLine, t } from './i18n'
 
 export interface RowPullRequest {
   /** Its repository's folder, for one of the session's own branch. */
@@ -23,7 +23,7 @@ export function RowPullRequests({ of }: { of: readonly RowPullRequest[] }) {
   const state = togetherState(of.map((o) => o.pr.state))
   if (!state) return null
   const marked = worstChecked(of)
-  const lines = of.map(({ pr, checks }) => `${pullRequestName(pr.url)}: ${[t(PULL_REQUEST_STATE_LABEL[pr.state]), ...(checks?.length ? [checksSummary(checks)] : [])].join(', ')}`)
+  const lines = of.map(({ pr, checks }) => `${pullRequestName(pr.url)}: ${inOneLine([t(PULL_REQUEST_STATE_LABEL[pr.state]), ...(checks?.length ? [checksSummary(checks)] : [])])}`)
   return (
     <>
       {of.length === 1 ? <PullRequestBadge pr={of[0]!.pr} autoFix={of[0]!.autoFix} /> : (

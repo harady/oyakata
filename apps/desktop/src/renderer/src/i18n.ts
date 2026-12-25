@@ -96,6 +96,17 @@ function inJapanese(on: boolean): unknown {
   return { left: [...new Set(left)], missing: [...missing] }
 }
 if (typeof window !== 'undefined') (window as unknown as { inJapanese: unknown }).inJapanese = inJapanese
+/** Several named in one line, with the comma of the language. */
+export function inOneLine(parts: readonly string[]): string {
+  if (language === 'en') said.set(parts.join(', '), parts.map((p) => said.get(p) ?? p).join('、'))
+  return parts.join(language === 'ja' ? '、' : ', ')
+}
+
+/** Sentences one after another, without those that are empty: Japanese has no space between them. */
+export function sentences(...parts: readonly (string | false | undefined)[]): string {
+  if (language === 'en') { const all = parts.filter(Boolean) as string[]; if (all.length > 1) said.set(all.join(' '), all.map((p) => said.get(p) ?? p).join('')) }
+  return parts.filter(Boolean).join(language === 'ja' ? '' : ' ')
+}
 
 /** As t(), for an English text that needs other words in one place: its translation is under 'place: text'. */
 export function tAt(place: string, text: string): string {

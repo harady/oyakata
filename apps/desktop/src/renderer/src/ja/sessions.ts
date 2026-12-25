@@ -36,7 +36,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'No session processes are running.': '実行中のセッションはありません。',
   'Could not read session resources.': 'リソース情報を読み取れませんでした。もう一度お試しください。',
   'Context usage has not been reported yet': 'コンテキスト使用量はまだ報告されていません',
-  'Conversation ID has not been assigned yet': '会話IDはまだ割り当てられていません',
+  'Conversation ID has not been assigned yet': '会話 ID はまだ割り当てられていません',
   'Reading usage…': '利用枠を読み込み中…',
   '{label} · {percent}% used': '{label} · {percent}% 使用',
   'Auto-merge on': '自動マージ有効',

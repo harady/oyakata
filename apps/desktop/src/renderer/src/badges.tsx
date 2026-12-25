@@ -1,7 +1,7 @@
 import { attentionOf, folderName, isEmojiText, STATUS_LABEL, STATUS_SHORT_LABEL, type AttentionSummary, type PullRequest, type RepositoryPreference, type Session, type SessionStatus, type ShownStatus } from '@oyakata/core'
 import * as terminals from './terminalPool'
 import { STATUS_ICON } from './agentMark'
-import { t } from './i18n'
+import { inOneLine, t } from './i18n'
 import { useReconnecting } from './reconnecting'
 import { ReconnectingBadge } from './reconnectingBadge'
 import { PULL_REQUEST_STATE_LABEL } from './reviewState'
@@ -95,7 +95,7 @@ export function PullRequestBadge(props: { pr: PullRequest | undefined; autoFix?:
   const live = pr.state === 'open' || pr.state === 'draft'
   const auto = pr.autoMerge && live
   const fixes = props.autoFix && live
-  const state = [t(PULL_REQUEST_STATE_LABEL[pr.state]), ...(review ? [t(review)] : []), ...(auto ? [t('Auto-merge on')] : []), ...(fixes ? [t('Auto-fix is on')] : [])].join(', ')
+  const state = inOneLine([t(PULL_REQUEST_STATE_LABEL[pr.state]), ...(review ? [t(review)] : []), ...(auto ? [t('Auto-merge on')] : []), ...(fixes ? [t('Auto-fix is on')] : [])])
   const label = t('Pull request #{number}: {state}', { number: String(pr.number), state })
   return (
     <span className={`s-pr pr-${pr.state}`} title={label} aria-label={label}>
@@ -161,7 +161,7 @@ export function AttentionBadge(props: { summary: AttentionSummary }) {
   if (waiting) parts.push(t('{count} waiting', { count: waiting }))
   if (parts.length === 0) return null
   if (worst) parts.push(t(STATUS_LABEL[worst]))
-  const label = parts.join(', ')
+  const label = inOneLine(parts)
   return (
     <span className={`wb-badge ${needsApproval ? 'needs-approval' : (worst ?? 'waiting')}`} title={label} aria-label={label}>
       {needsApproval ? `! ${needsApproval}` : ''}
