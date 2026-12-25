@@ -190,7 +190,11 @@ function placesHere(model: Monaco.editor.ITextModel, word: string, kind: 'defini
   for (let line = 1; line <= model.getLineCount() && out.length < PER_FILE; line++) {
     const text = model.getLineContent(line)
     if (!text.includes(word) || (kind === 'definitions' && !definesSymbol(text, word, language))) continue
-    for (const match of text.matchAll(name)) out.push({ path: '', line, column: match.index + 1, text: '' })
+    // A definition once, at the name it gives (the first: self.name = name), as the search of the folder gives it.
+    for (const match of text.matchAll(name)) {
+      out.push({ path: '', line, column: match.index + 1, text: '' })
+      if (kind === 'definitions') break
+    }
   }
   return out
 }
@@ -224,6 +228,8 @@ export function addCodeNavigation(api: MonacoApi, words: CodeNavigationWords): v
       return []
     }
   }
+  // Python's stub files are Python to the editor too (its own list has .py and a few others, not .pyi).
+  api.languages.register({ id: 'python', extensions: ['.pyi'] })
   for (const language of ['typescript', 'javascript', 'python']) {
     api.languages.registerDefinitionProvider(language, { provideDefinition: (model, position, token) => lookup('definitions', model, position, token) })
     api.languages.registerReferenceProvider(language, { provideReferences: (model, position, _context, token) => lookup('references', model, position, token) })
