@@ -136,6 +136,19 @@ export function onFoundStatus(listener: (id: string, status: TrackedStatus, stop
   foundStatusListener = listener
 }
 
+/** Told of an agent's program on this computer as it runs from now on (started, or found running), and as it ends. */
+let agentRunsListener: ((pid: number, runs: boolean) => void) | null = null
+
+/** Where the programs of agents on this computer are told (see agentPace.ts). */
+export function onAgentRuns(listener: (pid: number, runs: boolean) => void): void {
+  agentRunsListener = listener
+}
+
+/** An agent has ended with its shell left open in the terminal: its process ID may be another program's soon. */
+export function agentInTerminalEnded(terminal: Terminal): void {
+  if (!terminal.machine) agentRunsListener?.(terminal.pid, false)
+}
+
 /** Where what comes to the host's hooks' endpoint goes. */
 export function setHostHookHandlers(handlers: HookHandlers): void {
   hookHandlers = handlers
@@ -472,6 +485,11 @@ class HostConnection {
     })
   }
 
+  /** Tells of an agent's program that runs here: only a plain shell has no status to read. */
+  private agentRuns(pid: number, source: StatusSource): void {
+    if (this.machine === null && source !== 'none') agentRunsListener?.(pid, true)
+  }
+
   /**
    * Takes up a terminal the host ran before this app came; what it printed lately comes first.
    * `source`: what its status is read from, if this is to keep it (a host that keeps none).
@@ -482,6 +500,9 @@ class HostConnection {
     this.found.delete(id)
     const terminal = new HostedTerminal(this, id, t.pid, t.status && t.source ? { status: t.status, source: t.source, ...(t.end ? { end: t.end } : {}), ...(t.resetsAt ? { resetsAt: t.resetsAt } : {}) } : null, source)
     this.running.set(`${id}\n${t.pid}`, terminal)
+    // Of one that has ended with its shell left open the host still gives the process ID, which may be
+    // another program's by now: only one the host says still runs.
+    if (!t.agentEnded && t.status && t.status !== 'exited') this.agentRuns(t.pid, t.source ?? source)
     // Before anything is written to it: the host keeps what it prints till this comes, and tells it then as
     // output of before, the answer to what was written among it. The reply comes no sooner than the next turn.
     this.send({ t: 'attach', id, pid: t.pid })
@@ -510,6 +531,7 @@ class HostConnection {
         }
         const terminal = new HostedTerminal(this, asked.id, m.pid, null, asked.source)
         this.running.set(`${asked.id}\n${m.pid}`, terminal)
+        this.agentRuns(m.pid, asked.source)
         asked.done(terminal)
         return
       }
@@ -525,6 +547,7 @@ class HostConnection {
         const terminal = this.running.get(key)
         this.running.delete(key)
         endedNow(this, m.pid)
+        if (this.machine === null) agentRunsListener?.(m.pid, false)
         const untaken = this.found.get(m.id)?.pid === m.pid
         if (untaken) this.found.delete(m.id)
         if (untaken && !terminal) foundStatusListener?.(m.id, { status: 'exited', source: 'none' })
@@ -608,6 +631,8 @@ class HostConnection {
     // what their running agents still use (their settings files, say). Those of another machine may
     // run on there too: only the connection went, and they are told so.
     if (this.machine && !this.left && !machinesLeft) machineLost?.(this.machine, this.sessions())
+    // No `exit` comes for these any more, and Windows gives their process IDs to other programs later.
+    if (!this.machine) for (const terminal of this.running.values()) agentRunsListener?.(terminal.pid, false)
     if (!this.left) for (const terminal of this.running.values()) terminal.end(-1, this.machine ? MACHINE_CONNECTION_LOST : undefined)
     this.running.clear()
     const untaken = [...this.found.keys()]

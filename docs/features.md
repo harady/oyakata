@@ -68,6 +68,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Send a message
 
 - With Claude Code, Codex, Antigravity or Grok Build, type `/plan` followed by your request in a local desktop chat started without a terminal. Oyakata waits for plan mode before sending the request. If the switch fails, the message stays in the box. A custom Claude Code command named `plan` takes precedence.
+- In a Codex chat started without a terminal, `/new` starts another conversation in the same session, and `/init` has Codex write an `AGENTS.md`. The conversation you leave stays in **History**.
 - Type `/` for commands and skills (in Codex, `$` for skills alone), `@` to find a file or another session (its name goes in with the command that reads it, so the agent reads the conversation only when it needs to), or `#` to pick a pull request or issue of the repository (on the computer; its address and title go in). You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
 - On the desktop, choose `/export` to [save a conversation as Markdown](chat.md#save-a-conversation).
 - When a message holds what looks like an API key, a line above the box says so and **Remove** takes it out, on the computer and the phone; you can still send it ([which keys it knows](chat.md#send-a-message)).
@@ -79,6 +80,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### While the agent works
 
+- The short notes Claude Code gives between its calls, saying how the work goes, show in the chat as it works and fold with that work once it has answered. To see summaries of its thoughts instead, right-click the chat's tab and choose **Thinking summaries** or **Verbose**: they show from then on.
 - By default, Enter adds your message to the current turn when the agent can take it. Otherwise the message waits in the queue.
 - Edit, reorder or cancel [queued messages](chat.md#send-while-the-agent-is-working). Attachments stay with their messages.
 - With Claude Code or Codex, you can send a queued message into a running turn without interrupting it.
@@ -108,6 +110,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With the chat focused and no draft, press 1 through 9 outside a text field to pick a question card option. If several answers are allowed, each key toggles a choice.
 - Codex asks separately before retrying a command outside its sandbox. If you save a command prefix as a rule, it applies across Codex chats and folders.
 - A Codex [chat](chat.md) shows warnings for its conversation and project once, leaving out notices about computer-wide settings.
+- When Claude Code leaves out a settings file because of a mistake in it, its chat names the file and says what is wrong. See [A mistake in Claude Code's settings](chat.md#a-mistake-in-claude-codes-settings).
 - When Codex leaves out a hook until you review it, its chat says so, and **Review hooks** shows what each one runs, with **Trust** beside it. See [Hooks in a Codex chat](chat.md#hooks-in-a-codex-chat).
 - In a Claude Code chat, **Save securely** on a private request saves a secret to a temporary file. The agent receives its path.
 
@@ -215,7 +218,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Find and replace in the file you edit with Ctrl+F and Ctrl+H, by case, whole word or regular expression. Comment, move, copy and delete lines, and type in several places at once, with [the keys most code editors share](keyboard-shortcuts.md#panes-search-and-changes).
 - With **Format on save** turned on in Settings, Ctrl+S formats JSON, CSS, HTML, JavaScript and TypeScript files.
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
-- Go to where a name is defined, or see where it is used, in TypeScript, JavaScript, Python and Go files with F12 and Shift+F12. The session's folder is searched only when you ask, so nothing keeps running; see [the editor keys](keyboard-shortcuts.md#panes-search-and-changes).
+- Go to where a name is defined, or see where it is used, in TypeScript, JavaScript, Python, Go and Rust files with F12 and Shift+F12. The session's folder is searched only when you ask, so nothing keeps running; see [the editor keys](keyboard-shortcuts.md#panes-search-and-changes).
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past conversations of Claude Code and Codex (across accounts), Grok Build and Antigravity in **History**, by what was said in them too; those of OpenCode and Kimi Code can be found by title. The search shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
@@ -265,7 +268,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Choose **↗** above an open diff in the Changes panel to open the file in the editor on the change you are looking at.
 - In **Changes**, select a single commit to see its author, date and message above the changed files. Expand **Commit message** to read a long explanation.
 - In a local Codex chat, choose **Review with Codex**. Under **Review scope**, pick uncommitted changes, a branch to compare against, a recent commit, or **Write instructions**. Choose **Start review** to get the result in the same chat.
-- The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
+- The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. If another worktree holds the branch, select it to open that folder. You are asked first before switching while an agent is working in the folder.
+- When Git refuses a switch because it would overwrite changes, open the target branch in a separate worktree or review all changes and commit them locally before switching. The commit is offered only when it takes every file in the way, so not for one Git ignores. It stages the listed files in full, even if a hook stops the commit, and you can stop it while its hooks run. Nothing is pushed. On returning to the original branch, choose **Undo last commit** in the commit dialog to continue editing.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
 - Expand a file to read its diff. In a line that changed, the words that differ stand out, as in every diff of the app. Mark the file viewed to collapse it. A new change to that file clears the mark.
 - A diff at least 600 pixels wide can show its lines before and after side by side, with **◫** above it; a narrower one stays in one column.
@@ -423,6 +427,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - After a restart, Claude Code and Codex can resume their conversations. An agent interrupted mid-turn is asked to carry on.
 - If Claude Code or Codex has no record of a conversation, its pane says so and offers **New conversation** in the same tab.
 - Use **Run agents at low priority** to give your other work priority. On Windows, **Keep processors free for using the computer** limits which processors agents can use.
+- On Windows, agents also run on the fast cores of a processor that has fast and slow ones, except while Windows says that its battery saver is on (looked at every few minutes while Oyakata is open). The builds and tests they start run where Windows puts them.
 - The **Resource manager** in the View menu lists the running sessions by the memory each takes with everything it started, and its share of the processors. **Stop** in a row ends that session alone; its conversation can be resumed.
 - On Windows and Linux, while the computer is about to run out of memory, a line under the top bar says so and opens the Resource manager. Oyakata stops nothing by itself.
 - If a session's program is still running a while after it was stopped or removed, a notice says so and offers **Stop again**. The Resource manager lists it until it ends, also after Oyakata was closed and opened again.

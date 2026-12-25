@@ -9,9 +9,10 @@ const LANGUAGES: Record<string, SymbolLanguage> = {
   '.js': 'js', '.jsx': 'js', '.mjs': 'js', '.cjs': 'js',
   '.py': 'py', '.pyi': 'py',
   '.go': 'go',
+  '.rs': 'rs',
 }
 
-export type SymbolLanguage = 'js' | 'py' | 'go'
+export type SymbolLanguage = 'js' | 'py' | 'go' | 'rs'
 
 /** The language of a file, when its names can be followed; null for any other. */
 export function symbolLanguage(path: string): SymbolLanguage | null {
@@ -84,6 +85,28 @@ function goDefinitions(word: string): RegExp[] {
   ]
 }
 
+/** The shapes of a line that defines `word` in Rust. */
+function rsDefinitions(word: string): RegExp[] {
+  const w = escape(word)
+  const visible = '(?:pub(?:\\s*\\([^)]*\\))?\\s+)?'
+  return [
+    // fn f(…), fn f<T>(…), after pub, pub(crate), async, const, unsafe, extern "C".
+    new RegExp(`^\\s*${visible}(?:(?:default|async|const|unsafe|extern\\s*(?:"[^"]*")?)\\s+)*fn\\s+${w}\\s*[<(]`),
+    // struct S, enum E, trait T, type T, union U, mod m (also unsafe trait).
+    new RegExp(`^\\s*${visible}(?:unsafe\\s+)?(?:struct|enum|trait|type|union|mod)\\s+${w}(?!\\w)`),
+    // const C: T = …, static S: T, static mut S: T.
+    new RegExp(`^\\s*${visible}(?:const|static(?:\\s+mut)?)\\s+${w}\\s*:`),
+    // macro_rules! m
+    new RegExp(`^\\s*macro_rules!\\s*${w}(?!\\w)`),
+  ]
+}
+
+/** A Rust struct's field: name: Type, (pub name: Type,), which it is only in a struct (see definesSymbolAt). */
+function rsBlockDefinitions(word: string): RegExp[] {
+  const visible = '(?:pub(?:\\s*\\([^)]*\\))?\\s+)?'
+  return [new RegExp(`^\\s+${visible}${escape(word)}\\s*:(?!:)\\s*[^\\s,]`)]
+}
+
 /**
  * The shapes of an indented line that defines `word` in Go, which it does only in a block that the
  * line above it at the top opens (see definesSymbolAt): in a type ( … ), var ( … ) or const ( … )
@@ -104,32 +127,88 @@ function goIndentedDefinitions(word: string): RegExp[] {
 /** Whether a line at the top of a Go file opens a block whose lines may define names. */
 const opensGoBlock = (line: string) => /^(?:var|const|type)\s*\(/.test(line) || /^(?:type|var)\s+\w+[^=]*?(?:=\s*[^=]*?)?\b(?:struct|interface)\s*\{/.test(line)
 
+/** The shapes that define a name only in a block of the right kind (see definesSymbolAt). */
+function blockDefinitions(word: string, language: SymbolLanguage): RegExp[] {
+  return language === 'go' ? goIndentedDefinitions(word) : language === 'rs' ? rsBlockDefinitions(word) : []
+}
+
+/** A line's code without its strings and its comment at the end, for counting braces. */
+const codeOnly = (line: string) => line.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""').replace(/\/\/.*$/, '')
+
+/** How many lines above a { that stands alone are its head at most (see blockHead). */
+const HEAD_LINES = 12
+
 /**
- * Whether line `index` of a file's lines defines `word`: as definesSymbol, and for an indented line
- * of Go, only in a block opened by the nearest line above it at the top (in a function, x = 1 is not).
+ * The head of the block a line is in (or a place in it, before `column`), by its braces: the code before
+ * the { not closed above it. A { that stands alone has the lines above it as its head, up to the one it is
+ * indented as, past a where clause (struct S<T>\n where T: Clone,\n {). Null at the top of the file.
+ */
+function blockHead(lines: readonly string[], index: number, column = Infinity): { head: string; line: number; column: number } | null {
+  let depth = 0
+  for (let l = index; l >= 0; l--) {
+    // The line itself only before `column` (none of it when no column is given).
+    const code = l === index ? codeOnly(lines[l] ?? '').slice(0, column === Infinity ? 0 : column) : codeOnly(lines[l] ?? '')
+    for (let c = code.length - 1; c >= 0; c--) {
+      if (code[c] === '}') depth++
+      else if (code[c] === '{' && depth-- === 0) {
+        let head = code.slice(0, c)
+        if (head.trim() === '') {
+          const above: string[] = []
+          for (let k = l - 1; k >= 0 && k >= l - HEAD_LINES; k--) {
+            const text = codeOnly(lines[k] ?? '')
+            if (text.trim() === '') continue
+            above.unshift(text)
+            if (indentOf(text) <= indentOf(code) && !/^\s*where\b/.test(text)) break
+          }
+          head = above.join(' ')
+        }
+        return { head, line: l, column: c }
+      }
+    }
+  }
+  return null
+}
+
+/** Whether the head of a block opens a type whose lines may define names (a struct, a class). */
+const opensTypeBlock = (head: string, language: SymbolLanguage) => language === 'rs' ? /\b(?:struct|union)\s+\w+/.test(head) : false
+
+/** Whether a line might define `word` once the block it is in is known: a field, in Go a group's name. */
+export function mayDefineInBlock(line: string, word: string, language: SymbolLanguage): boolean {
+  return !(language === 'go' && GO_KEYWORDS.has(word)) && !/^\s*\/[/*]/.test(line) && blockDefinitions(word, language).some((shape) => shape.test(line))
+}
+
+/**
+ * Whether line `index` of a file's lines defines `word`: as definesSymbol, or as a field or a name of
+ * a group, which a line is only in a block that holds them: in Go one opened by the nearest line above
+ * at the top (var ( … ), a struct; in a function, x = 1 is not), in Rust a struct (not a struct
+ * written out in a function, name: value,).
  */
 export function definesSymbolAt(lines: readonly string[], index: number, word: string, language: SymbolLanguage): boolean {
   const line = lines[index] ?? ''
   if (definesSymbol(line, word, language)) return true
-  if (language !== 'go' || GO_KEYWORDS.has(word) || /^\s*\/[/*]/.test(line) || !goIndentedDefinitions(word).some((shape) => shape.test(line))) return false
-  for (let l = index - 1; l >= 0; l--) {
-    const above = lines[l] ?? ''
-    if (above === '' || /^\s/.test(above)) continue
-    return opensGoBlock(above)
+  if (!mayDefineInBlock(line, word, language)) return false
+  if (language === 'go') {
+    for (let l = index - 1; l >= 0; l--) {
+      const above = lines[l] ?? ''
+      if (above === '' || /^\s/.test(above)) continue
+      return opensGoBlock(above)
+    }
+    return false
   }
-  return false
-}
-
-/** Whether a Go line might define `word` once the lines above it are known (an indented one). */
-export function mayDefineInBlock(line: string, word: string, language: SymbolLanguage): boolean {
-  return language === 'go' && !GO_KEYWORDS.has(word) && !/^\s*\/[/*]/.test(line) && goIndentedDefinitions(word).some((shape) => shape.test(line))
+  const block = blockHead(lines, index)
+  if (!block) return false
+  if (opensTypeBlock(block.head, language)) return true
+  // A Rust enum's variant with named fields: Variant { name: T }, in an enum.
+  if (language !== 'rs' || !/^\s*\w+\s*$/.test(block.head)) return false
+  const outer = blockHead(lines, block.line, block.column)
+  return !!outer && /\benum\s+\w+/.test(outer.head)
 }
 
 /** Whether a line defines `word`. */
 export function definesSymbol(line: string, word: string, language: SymbolLanguage): boolean {
   // A comment is not a definition.
   const code = language === 'py' ? line.replace(/^\s*#.*$/, '') : line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
-  const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : jsDefinitions(word)
+  const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : language === 'rs' ? rsDefinitions(word) : jsDefinitions(word)
   if (language === 'go' && GO_KEYWORDS.has(word)) return false
   return code !== '' && shapes.some((shape) => shape.test(code))
 }

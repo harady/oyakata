@@ -117,10 +117,11 @@ export async function listWorktrees(folder: string): Promise<WorktreeList | null
   const root = await repositoryRoot(folder)
   if (!root) return null
   // Git lists the main checkout first, even when the caller reached it through an alias.
-  const worktrees = (await registeredWorktrees(root)).slice(1)
+  const [main, ...linked] = await registeredWorktrees(root)
+  const worktrees = linked
     .filter((entry) => !entry.bare && !entry.prunable && existsSync(entry.path))
     .map(({ path, branch }) => ({ path, branch, ...named(path) }))
-  return { root, worktrees }
+  return { root, ...(main?.branch && !main.bare ? { rootBranch: main.branch } : {}), worktrees }
 }
 
 /** For inspection, work from the caller's checkout, including those backed by a bare repository. */

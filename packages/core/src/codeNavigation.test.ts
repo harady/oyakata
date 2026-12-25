@@ -177,6 +177,78 @@ test('an indented line of Go defines a name only in a block opened at the top ab
   for (const word of ['err', 'w', 'sleep', 'return', 'req']) assert.deepEqual(at(word), [], word)
 })
 
+test('the lines that define a name in Rust', () => {
+  assert.equal(symbolLanguage('main.rs'), 'rs')
+  const defines = (line: string, word: string) => definesSymbol(line, word, 'rs')
+  const lines = (list: [string, string][]) => list
+  for (const [line, word] of lines([
+    ['fn open(path: &str) -> Result<()> {', 'open'],
+    ['    pub async fn fetch<T>(&self) -> T {', 'fetch'],
+    ['pub(crate) const unsafe fn raw() {}', 'raw'],
+    ['pub extern "C" fn call() {}', 'call'],
+    ['pub struct Store {', 'Store'],
+    ['enum Kind { A, B }', 'Kind'],
+    ['pub trait Reader {', 'Reader'],
+    ['type Id = u64;', 'Id'],
+    ['mod tools;', 'tools'],
+    ['const LIMIT: usize = 10;', 'LIMIT'],
+    ['static mut COUNT: u32 = 0;', 'COUNT'],
+    ['macro_rules! say {', 'say'],
+  ])) assert.ok(defines(line, word), line)
+  for (const [line, word] of lines([
+    ['    open("x")?;', 'open'],
+    ['    let store = Store::new();', 'store'],
+    ['    store.open(path)', 'open'],
+    ['impl Reader for Store {', 'Store'],
+    ['use crate::tools::open;', 'open'],
+    ['// fn open() {}', 'open'],
+    ['    Kind::A => 1,', 'Kind'],
+  ])) assert.ok(!defines(line, word), line)
+  // A field is one only in a struct (or an enum's variant): not in a struct written out in a function.
+  const file = [
+    'pub struct Store {',
+    '    pub name: String,',
+    '    count: u32,',
+    '}',
+    'fn make() -> Store {',
+    '    Store {',
+    '        name: "a".to_string(),',
+    '        count: 0,',
+    '    }',
+    '}',
+    // And in an enum's variant with named fields.
+    'enum Kind {',
+    '    Unknown {',
+    '        label: Vec<u8>,',
+    '    },',
+    '}',
+  ]
+  const at = (word: string) => file.flatMap((line, i) => definesSymbolAt(file, i, word, 'rs') ? [i + 1] : [])
+  assert.deepEqual(at('name'), [2])
+  assert.deepEqual(at('count'), [3])
+  assert.deepEqual(at('label'), [13])
+  // A type with a comma in it, a comment after the field, and a struct with a where clause, its { alone.
+  const more = [
+    'pub struct Index<T>',
+    'where',
+    '    T: Clone,',
+    '{',
+    '    map: HashMap<String, u32>,',
+    '    pair: (u32, u32),',
+    '    plain: String, // note',
+    '    item: T,',
+    '}',
+    'fn make() {',
+    '    let index = Index {',
+    '        map: HashMap::new(),',
+    '    };',
+    '}',
+  ]
+  const atMore = (word: string) => more.flatMap((line, i) => definesSymbolAt(more, i, word, 'rs') ? [i + 1] : [])
+  for (const [word, line] of [['map', 5], ['pair', 6], ['plain', 7], ['item', 8]] as const) assert.deepEqual(atMore(word), [line], word)
+  assert.deepEqual(atMore('T'), [], 'a bound in the where clause')
+})
+
 test("a function's own names, seen from where a name is used", () => {
   /** ownNames at the n-th use of the name (from 0) in the text, its places as line:column from 1. */
   const own = (text: string, word: string, language: 'js' | 'py', n = 0) => {
