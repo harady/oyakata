@@ -844,6 +844,21 @@ try {
     void w.loadURL(url)
   }, address)
   const phone = await opening
+  const captureCards = async (name) => {
+    for (const [target, file] of [[page, name + '.png'], [phone, name + '-phone.png']]) {
+      const window = await app.browserWindow(target)
+      try {
+        const png = await window.evaluate(async (w) => {
+          w.webContents.invalidate()
+          await new Promise((done) => setTimeout(done, 300))
+          return (await w.webContents.capturePage()).toPNG().toString('base64')
+        })
+        writeFileSync(join(shotsDir, file), Buffer.from(png, 'base64'))
+      } finally {
+        await window.dispose()
+      }
+    }
+  }
   try {
     await phone.locator('.phone-session', { hasText: 'Codex chat only' }).click()
     await box.fill('Change the accent color')
@@ -855,6 +870,7 @@ try {
       check('the edit shows both changed lines', detail.includes('- const accent = "gray"') && detail.includes('+ const accent = "teal"'))
       await target.locator('.chat-tool .tool-summary').filter({ hasText: /^colors\.js$/ }).first().waitFor()
     }
+    await captureCards('codex-edit')
     await phone.locator('.approval').getByRole('button', { name: 'No', exact: true }).click()
     check('declining the edit answers its request', await until(async () => (await page.locator('.chat-list').innerText()).includes('Edit decision: decline.')))
     await settled(page)
@@ -866,16 +882,7 @@ try {
     check('both cards name the exact prefix and say where it will be saved',
       await allow.getByRole('button', { name: label }).isVisible() &&
       await save.evaluate((b) => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth))
-    for (const [target, name] of [[page, 'codex-command-prefix.png'], [phone, 'codex-command-prefix-phone.png']]) {
-      const window = await app.browserWindow(target)
-      const png = await window.evaluate(async (w) => {
-        w.webContents.invalidate()
-        await new Promise((done) => setTimeout(done, 300))
-        return (await w.webContents.capturePage()).toPNG().toString('base64')
-      })
-      await window.dispose()
-      writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
-    }
+    await captureCards('codex-command-prefix')
     await save.click()
     check('the phone returns the offered rule to the waiting command', await until(() =>
       JSON.stringify(sent().find((m) => m.id === 'save-rule')?.result?.decision) ===
