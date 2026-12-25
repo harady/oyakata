@@ -72,6 +72,9 @@ test('what it tells the person before a call is read as words only where the lin
   assert.deepEqual(read(line('updates')), [{ kind: 'text', id: 'a1:0', text: 'Reading the settings first.', update: true }])
   // Read twice (the conversation loaded again), it is there once.
   assert.equal(read(line('updates'), line('updates')).length, 1)
+  // An odd one without end is cut, as a thought is.
+  const [long] = read({ ...line('updates'), message: { content: [{ type: 'thinking', thinking: 'x'.repeat(1_000_000) }] } })
+  assert.ok(long?.kind === 'text' && long.text.length < 100_000)
   // Asked for summaries, or a version that does not say: it may be what it thinks.
   for (const other of ['summarized', 'omitted', 'later', undefined]) assert.deepEqual(read(line(other)), [{ kind: 'thinking', id: 'a1:0', text: 'Reading the settings first.' }])
   assert.deepEqual(read({ ...line('updates'), message: { content: [{ type: 'thinking', thinking: '', signature: 'abc' }] } }), [])

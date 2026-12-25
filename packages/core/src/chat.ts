@@ -677,7 +677,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
       const text = str((block as { thinking?: unknown }).thinking)
       // With the display "updates", only what it tells the person before a call has text here, and its
       // thoughts have none. With any other display, or none named, the two cannot be told apart.
-      if (text.trim() && entry.thinkingDisplay === 'updates') out.push({ kind: 'text', id: `${uuid}:${index}`, text, update: true })
+      if (text.trim() && entry.thinkingDisplay === 'updates') out.push({ kind: 'text', id: `${uuid}:${index}`, text: truncate(text.trim(), THINKING_LIMIT), update: true })
       else if (text.trim()) out.push({ kind: 'thinking', id: `${uuid}:${index}`, text: truncate(text.trim(), THINKING_LIMIT) })
     } else if (block?.type === 'tool_use') {
       const name = str(block.name) || 'Tool'
