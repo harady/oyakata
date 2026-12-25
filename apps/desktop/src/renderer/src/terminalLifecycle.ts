@@ -57,7 +57,7 @@ import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addToChatDraft } from './chatDraft'
-import { restoredSentCards } from './sentCards'
+import { beganAnew, restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
 import { noteSetup, setSetupKeeper, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
@@ -73,7 +73,7 @@ import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, for
 import { clearHoveredFor } from './terminalLinks'
 import { noteSettingsProblems } from './claudeSettingsNote'
 import { noteCodexHooks } from './codexHooksNote'
-import { forgetUnanswered, noteCodexWarning, noteRefused, noteUnanswered } from './ownNotices'
+import { forgetUnanswered, noteCodexWarning, noteFolderSettings, noteRefused, noteUnanswered } from './ownNotices'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
@@ -183,6 +183,7 @@ function wireIpc(): void {
     if (event.kind === 'option-refused') noteRefused(id, event)
     if (event.kind === 'ask-unanswered') noteUnanswered(id, vendorById(sessionsSource().find((s) => s.id === id)?.vendor ?? 'claude').label, event)
     if (event.kind === 'codex-warning') noteCodexWarning(id, event)
+    if (event.kind === 'codex-folder-settings') noteFolderSettings(id, event)
     if (event.kind === 'settings-problems') noteSettingsProblems(id, event.problems)
     if (event.kind === 'codex-hooks') noteCodexHooks(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
@@ -642,6 +643,7 @@ async function withoutUnsaidConversation(session: Session, command: string): Pro
   // Variables set for the agent can keep its records elsewhere too, so they are looked at with the command.
   const startedWith = `${command} ${settingsSource()?.agentEnv?.[session.vendor] ?? ''}`
   const none = await window.oyakata.conversationGone(session.vendor, vendorSessionId, startedWith).catch(() => false)
+  if (none) beganAnew(session.id, vendorSessionId)
   return none ? unsaid : session
 }
 

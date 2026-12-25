@@ -20,6 +20,22 @@ test('what bots watch and started to report is kept; what other sessions do, and
   rmSync(dir, { recursive: true, force: true })
 })
 
+test('a word is to come to one that watches a running session or started one at work, and to the watcher of one', () => {
+  const watches = new SessionWatches()
+  const yes = () => true
+  const no = () => false
+  assert.equal(watches.wordToCome('s_1', yes, yes), false)
+  watches.watch('s_2', 's_1')
+  assert.equal(watches.wordToCome('s_1', yes, no), true)
+  assert.equal(watches.wordToCome('s_1', no, no), false, 'the one it watches does not run')
+  assert.equal(watches.wordToCome('s_2', no, no), true, 'stopped, its watcher would be told it stopped')
+  watches.take('s_2')
+  watches.report('s_3', 's_1')
+  assert.equal(watches.wordToCome('s_1', yes, yes), true)
+  assert.equal(watches.wordToCome('s_1', yes, no), false, 'the one it started has reported')
+  assert.equal(watches.wordToCome('s_3', yes, yes), false)
+})
+
 test('a bot taken to be told stays in the file until it is, whatever else is kept meanwhile', () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-watches-'))
   const file = join(dir, 'bot-watches.json')

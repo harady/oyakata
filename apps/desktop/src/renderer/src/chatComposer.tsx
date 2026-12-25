@@ -156,7 +156,7 @@ export function Composer(props: {
   status: SessionStatus
   sent: readonly SentMessage[]
   previousPrompt: () => string
-  onSent: (text: string, files: number, paths?: readonly string[]) => void
+  onSent: (text: string, files: number, paths?: readonly string[], at?: number) => void
   /** Takes a message off the list of those not shown yet. */
   onDropSent: (id: number) => void
   /** Messages kept back while the agent works (Claude Code cannot take one back once it has it). */
@@ -807,6 +807,7 @@ export function Composer(props: {
     let accepted = false
     let waits = false
     let paths: string[] = []
+    const at = Date.now()
     try {
       accepted = await sendWithAttachments(session.id, attachments, async (prepared) => {
         paths = prepared.map((a) => a.path)
@@ -833,7 +834,7 @@ export function Composer(props: {
       dropPromptSuggestion(session.id)
       // Codex's compaction is an operation on the conversation, not a message it will record.
       if (!claudeSideDraft && (session.vendor !== 'codex' || !runsChatOnly(session) || !isCodexCompactCommand(text, attachments.length))) {
-        props.onSent(outgoing.trim(), attachments.length, chatTerminal().remote ? undefined : paths)
+        props.onSent(outgoing.trim(), attachments.length, chatTerminal().remote ? undefined : paths, at)
       }
       // A command that opens the agent's own screen (a picker, a dialog) is answered in the terminal.
       if (picker.opensInTerminal(text)) props.onShowTerminal?.()

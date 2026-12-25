@@ -508,13 +508,18 @@ test('what the app sends', () => {
   // A bot's folders, written in as its own folder is, for this thread alone.
   assert.deepEqual(codexThreadOptions('/w', { effort: 'low' }, ['/work/app', '/work/docs']), {
     cwd: '/w',
-    config: { model_reasoning_effort: 'low', 'sandbox_workspace_write.writable_roots': ['/work/app', '/work/docs'] },
+    config: { model_reasoning_effort: 'low', sandbox_workspace_write: { writable_roots: ['/work/app', '/work/docs'] } },
+  })
+  // With what goes before Codex's settings for the thread (see codexFolderSettings.ts).
+  assert.deepEqual(codexThreadOptions('/w', { effort: 'low' }, ['/work/app'], { sandbox_workspace_write: { network_access: false, writable_roots: [] }, projects: {} }).config, {
+    model_reasoning_effort: 'low', sandbox_workspace_write: { network_access: false, writable_roots: ['/work/app'] }, projects: {},
   })
   assert.deepEqual(codexThreadOptions('/w', undefined, []), { cwd: '/w' })
   // Those of the user's own settings, read from Codex; none when it does not say.
-  assert.deepEqual(codexOwnSandbox({ config: { sandbox_workspace_write: { writable_roots: ['/data', 3, ''], network_access: true, exclude_slash_tmp: false } } }), { writableRoots: ['/data'], on: { networkAccess: true } })
+  const answer = (own: object, folder: object = {}) => ({ config: {}, layers: [{ name: { type: 'project' }, config: folder }, { name: { type: 'user' }, config: own }] })
+  assert.deepEqual(codexOwnSandbox(answer({ sandbox_workspace_write: { writable_roots: ['/data', 3, ''], network_access: true, exclude_slash_tmp: false } })), { writableRoots: ['/data'], on: { networkAccess: true } })
   const none = { writableRoots: [], on: {} }
-  for (const answer of [undefined, {}, { config: { sandbox_workspace_write: null } }, { config: { sandbox_workspace_write: { writable_roots: '/data', network_access: 'yes' } } }]) assert.deepEqual(codexOwnSandbox(answer), none)
+  for (const settings of [undefined, {}, answer({ sandbox_workspace_write: null }), answer({ sandbox_workspace_write: { writable_roots: '/data', network_access: 'yes' } }), answer({}, { sandbox_workspace_write: { network_access: true } })]) assert.deepEqual(codexOwnSandbox(settings), none)
   // A permission chosen later keeps them; other changes and other sandboxes are left as they are.
   assert.deepEqual(withCodexSandbox({ approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' } }, none, ['/work/app']), {
     approvalPolicy: 'on-request',
@@ -524,7 +529,7 @@ test('what the app sends', () => {
   const own = { writableRoots: ['/data'], on: { networkAccess: true, excludeSlashTmp: true } } as const
   assert.equal(withCodexSandbox(readOnly, { ...own, writableRoots: ['/data'] }, ['/work/app']), readOnly)
   // Never wider than the settings: a network they do not allow, or say nothing of, is not asked for.
-  for (const network_access of [false, undefined]) assert.equal(JSON.stringify(withCodexSandbox({ sandboxPolicy: { type: 'workspaceWrite' } }, codexOwnSandbox({ config: { sandbox_workspace_write: { network_access } } }), ['/work/app'])).includes('networkAccess'), false)
+  for (const network_access of [false, undefined]) assert.equal(JSON.stringify(withCodexSandbox({ sandboxPolicy: { type: 'workspaceWrite' } }, codexOwnSandbox(answer({ sandbox_workspace_write: { network_access } })), ['/work/app'])).includes('networkAccess'), false)
   const model = { model: 'gpt-5.5' }
   assert.equal(withCodexSandbox(model, none, ['/work/app']), model)
   const write = { sandboxPolicy: { type: 'workspaceWrite' } }

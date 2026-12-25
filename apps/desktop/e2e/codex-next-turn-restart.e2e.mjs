@@ -118,7 +118,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
           finish()
         }, 50)
       }
-    } else if (m.method === 'config/read') out({ id: m.id, result: { config: { sandbox_workspace_write: { writable_roots: [], network_access: true } } } })
+    } else if (m.method === 'config/read') out({ id: m.id, result: { config: {}, layers: [{ name: { type: 'user' }, config: { sandbox_workspace_write: { writable_roots: [], network_access: true } } }] } })
     else if (m.method === 'configRequirements/read') out({ id: m.id, result: { requirements: existsSync(join(data, 'requirements.json')) ? { allowedSandboxModes: ['read-only', 'workspace-write'] } : null } })
     else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
   }

@@ -953,6 +953,13 @@ export interface SentMessage {
   id: number
   /** A phone may send while the computer's tab is closed, without the earlier messages loaded. */
   sentAt?: number
+  /**
+   * When it was sent from a chat here, which knows the messages before it: tells only whether what was read of a long
+   * conversation starts later, never which message it is (a record's time can be rounded to before it).
+   */
+  typedAt?: number
+  /** The conversation it was sent into, for one the computer keeps without its chat open: another may be gone on with by the time it is. */
+  conversation?: string
   /** What was typed, which the conversation will show. */
   text: string
   /** How many files went with it. */
@@ -1064,6 +1071,18 @@ export function undelivered(m: SentMessage, items: readonly ChatItem[]): boolean
   const before = new Set(m.before)
   if (!text) return !!m.files && !!m.gone && !items.some((i) => i.kind === 'user' && !before.has(i.id))
   return !items.some((i) => i.kind === 'user' && !before.has(i.id) && !earlier(m, i) && (sameMessage(m.text, i.text, m.files) || oneSpaced(i.text).includes(text)))
+}
+
+/**
+ * Whether the part of the conversation that was read starts after a message was sent, with `more` of it before: where
+ * the message would be was not read, and the agent has gone on since. A request of the app's own to go on (`own`) does
+ * not count, as it follows an agent that ended.
+ */
+export function sentBeforeRead(m: SentMessage, items: readonly ChatItem[], more: boolean, own: (text: string) => boolean = () => false): boolean {
+  const sent = m.sentAt ?? m.typedAt
+  if (!more || sent === undefined) return false
+  const first = items.find((i): i is ChatUser => i.kind === 'user' && i.at !== undefined && !own(i.text))
+  return !!first && first.at! > sent
 }
 
 function earlier(m: SentMessage, item: ChatUser): boolean {

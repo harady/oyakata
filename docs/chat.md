@@ -79,6 +79,12 @@ In a project that Claude Code itself trusts, a command on the project's list of 
 
 A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
 
+## A folder's settings in a Codex chat
+
+A folder can have settings for Codex in `.codex/config.toml`, such as MCP servers. A chat uses them once you have said that you trust the folder, or the repository of a worktree. The permission shown on the chip stays the one chosen for the chat, or the one of your own Codex settings where none is chosen: a setting of the folder that would widen it, such as a live web search, is not used, and a line in the chat names it. Neither is one that would send the conversation elsewhere, change a server of your own, or that Oyakata does not know; where such a setting has no value of yours to go back to, the chat uses none of the folder's settings. This is so with `set` under `[shell_environment_policy]`, for example.
+
+Commands the folder's rules (`.codex/rules`) allow run without asking and outside the sandbox, as the question about trust says. A chat you start in **Read only** in a folder with such rules uses none of the folder's settings, and says so. Where the commands of the chat's workspace can reach the network, the chip says **network on**.
+
 ## Hooks in a Codex chat
 
 Codex does not run a hook until you have trusted it, and again after each change to it. While one waits, a line above the message box says so: a hook meant to refuse a command does not refuse it yet. **Review hooks** shows what each one runs and where it is set, and **Trust** has Codex save your answer in its own settings, as `/hooks` in its terminal does.

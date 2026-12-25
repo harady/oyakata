@@ -31,6 +31,7 @@ import { vendorSupports } from './vendorAbilities.ts'
 import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type ClaudeTaskEvent } from './claudeTasks.ts'
 import { commandWords } from './pipeCommand.ts'
 import { claudePermissionFromHook } from './agentInfo.ts'
+import type { CodexFolderSettings } from './codexFolderSettings.ts'
 import { opensOwnScreen, type CommandItem } from './composerPicker.ts'
 import { mcpAnswerResult, mcpAsk, type McpAnswer, type McpAsk } from './mcpAsk.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
@@ -73,6 +74,12 @@ export type ClaudeStreamEvent =
   | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
   /** The app allowed what Codex asked in the turn under way, as full access was chosen in it; off as the next turn starts. */
   | { kind: 'codex-allowed'; on: boolean }
+  /**
+   * A Codex chat: what of its folder's own settings it does not use (see codexFolderSettings.ts).
+   * `rules-stay`: it was opened with them, and only reads from now on; its rules go on counting.
+   * `rules-always`: they do in each chat there, as Codex itself trusts the folder.
+   */
+  | { kind: 'codex-folder-settings'; unused: CodexFolderSettings['unused']; none?: CodexFolderSettings['none'] | 'rules-stay' | 'rules-always' }
   /** No message clears this call's progress. */
   | { kind: 'codex-progress'; threadId: string; itemId: string; message?: string }
   /**
