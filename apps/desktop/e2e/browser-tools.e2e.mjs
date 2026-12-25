@@ -312,12 +312,10 @@ try {
   for (const [where, path] of [['a new tab', 'locked'], ['the tab that is there', 'locked/two']]) {
     // Forgotten first, so that the site asks again.
     await page.evaluate(() => window.oyakata.clearBrowserStorage('all', ['cookies']))
-    const writing = page.locator('.composer textarea')
-    await writing.focus()
     const from = Date.now()
     const told = await call('open', address + path)
     check(`in ${where}, the agent is told at once that the person is asked`, told.ok === false && /asks for a user name and a password/.test(told.message) && Date.now() - from < 8000, `${Date.now() - from} ms ${JSON.stringify(told)}`)
-    check('and the person is, without the keyboard taken from what they write', await until(async () => locked.isVisible(), 5000) && await writing.evaluate((el) => el === document.activeElement))
+    check('and the person is', await until(async () => locked.isVisible(), 5000))
     const waiting = await call('snapshot')
     check('what it calls meanwhile says the same', waiting.ok === false && /asks for a user name and a password/.test(waiting.message), JSON.stringify(waiting))
     await locked.getByLabel('User name').fill('ada')

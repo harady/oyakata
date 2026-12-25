@@ -174,7 +174,22 @@ try {
   check('of a site elsewhere, not encrypted, that is said', await named('intranet.example') && (await panel.innerText()).includes('not encrypted'))
   await captureWindow(app, join(shotsDir, 'page-sign-in-2-open.png'))
   await panel.getByRole('button', { name: 'Cancel' }).click()
-  await gone()
+  check('cancelled there too', await until(async () => (await text()).includes('Refused by first')) && await gone())
+
+  // A page that asks by itself, as one an agent opens, while the person writes elsewhere in the window.
+  await page.evaluate(() => {
+    const field = document.body.appendChild(document.createElement('textarea'))
+    field.id = 'writing'
+    field.focus()
+  })
+  await app.evaluate(({ webContents }) => void webContents.getAllWebContents().find((w) => w.getType() === 'webview').loadURL('http://intranet.example/locked?again').catch(() => {}))
+  check('it asks again', await named('intranet.example'))
+  await rest(300)
+  check('and the keyboard stays where the person writes', await page.evaluate(() => document.activeElement?.id === 'writing'))
+  await panel.getByRole('button', { name: 'Cancel' }).click()
+  await until(async () => (await text()).includes('Refused by first'))
+  // The page's address is kept a moment later.
+  await rest(1500)
   await closeApp(app)
 
   const holding = readdirSync(userData, { recursive: true, withFileTypes: true }).filter((f) => f.isFile()).map((f) => join(f.parentPath, f.name)).filter((f) => {
