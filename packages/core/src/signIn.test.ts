@@ -15,7 +15,7 @@ test('a turn that failed on the sign-in is told apart from other failures', () =
 test('one sign-in serves all of an agent’s sessions', () => {
   let all: SignInNeeds = {}
   const states = () => Object.fromEntries(Object.entries(all).map(([id, s]) => [id, s.state]))
-  const told = (id: string, news: Parameters<typeof signInAfter>[3], vendor: 'claude' | 'codex' = 'claude') => (all = signInAfter(all, id, vendor, news))
+  const told = (id: string, news: Parameters<typeof signInAfter>[2], vendor: 'claude' | 'codex' = 'claude') => (all = signInAfter(all, { id, vendor, cwd: '/project' }, news))
   // Nothing to say: the same object, however often a session works.
   const empty = all
   assert.equal(told('a', 'worked'), empty)
@@ -38,6 +38,34 @@ test('one sign-in serves all of an agent’s sessions', () => {
   told('d', 'tried-again', 'codex')
   assert.deepEqual(states(), { c: 'expired' })
 })
+
+for (const vendor of ['claude', 'codex'] as const) {
+  test(`${vendor} sign-in notices follow the account and machine of the session`, () => {
+    const a = { id: 'a', vendor, cwd: '/work', account: { name: 'One', folder: '/one' } }
+    const b = { ...a, id: 'b', account: { name: 'Two', folder: '/two' } }
+    const local = { id: 'local', vendor, cwd: '/work' }
+    const remote = { ...local, id: 'remote', cwd: 'ssh://box/work' }
+    let all = signInAfter({}, a, 'failed')
+    all = signInAfter(all, b, 'worked')
+    assert.equal(all.a?.state, 'expired')
+    all = signInAfter(all, { ...a, id: 'other', cwd: '/other' }, 'worked')
+    assert.equal(all.a?.state, 'signed-in')
+    all = signInAfter(all, b, 'failed')
+    assert.equal(all.a?.state, 'signed-in')
+    assert.equal(all.b?.state, 'expired')
+    all = signInAfter(all, local, 'failed')
+    all = signInAfter(all, remote, 'worked')
+    assert.equal(all.local?.state, 'expired')
+    all = signInAfter(all, remote, 'signing-in')
+    all = signInAfter(all, local, 'signed-in')
+    assert.equal(all.remote?.state, 'signing-in')
+    assert.equal(all.b?.state, 'expired')
+    all = signInAfter(all, { ...remote, id: 'elsewhere', cwd: 'ssh://other/work' }, 'signed-in')
+    assert.equal(all.remote?.state, 'signing-in')
+    all = signInAfter(all, { ...remote, id: 'there', cwd: 'ssh://Box/other' }, 'signed-in')
+    assert.equal(all.remote?.state, 'signed-in')
+  })
+}
 
 test('each agent signs in with its own command, and says when it went through', () => {
   assert.equal(signInCommand('claude', 'claude'), 'claude auth login')

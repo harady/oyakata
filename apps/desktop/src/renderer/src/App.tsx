@@ -179,6 +179,7 @@ import {
   undoClear,
   setLaunchParent,
   splitPane,
+  canSplit,
   updateLayout,
   offeredAccount,
   projectAccount,
@@ -1582,6 +1583,9 @@ export function App() {
     onSplit: (paneId: string, side: 'right' | 'bottom') => {
       // Worked out from the layout on screen, so the new pane is known now and takes the focus
       // (React may run an update later, which left the focus behind on a split by keys).
+      // A pane too small to split stays as it is (a pane not on screen has no size to go by).
+      const box = document.querySelector(`.pane[data-pane-id="${CSS.escape(paneId)}"]`)?.getBoundingClientRect()
+      if (box && (box.width || box.height) && !canSplit(box.width, box.height, side)) return
       const r = splitPane(wb.layout, paneId, side)
       if (r.layout === wb.layout) return
       changeLayout((l) => (l === wb.layout ? r.layout : splitPane(l, paneId, side).layout))

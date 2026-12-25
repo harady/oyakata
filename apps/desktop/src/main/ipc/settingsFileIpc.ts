@@ -7,7 +7,8 @@ import { basename, join } from 'node:path'
 import { parseState, readSettingsFile, SETTINGS_FILE_MAX_BYTES, settingsFileText } from '@oyakata/core'
 import type { ExportedSettings, PickedSettingsFile } from '../../shared/api'
 import { appState } from '../appState'
-import { writeFileInPlaceSync, writeWhole } from '../fileInPlace'
+import { exportTo } from '../exportFile'
+import { writeFileInPlaceSync } from '../fileInPlace'
 
 const FILE_NAME = 'oyakata-settings.json'
 const FILTERS = [{ name: 'JSON', extensions: ['json'] }]
@@ -25,8 +26,7 @@ export function registerSettingsFileIpc(ipcMain: IpcMain): void {
     if (canceled || !filePath) return null
     try {
       const text = textNow(false)
-      if (text === null) return { ok: false }
-      await writeWhole(filePath, text)
+      if (text === null || !(await exportTo(filePath, text))) return { ok: false }
       return { ok: true, path: filePath }
     } catch {
       return { ok: false }
