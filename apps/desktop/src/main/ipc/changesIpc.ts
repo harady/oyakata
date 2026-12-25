@@ -63,6 +63,7 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
     elsewhere(folder) && Array.isArray(working) ? working.flatMap((at) => (typeof at === 'string' && machineKey(at) === machineKey(folder) ? parsePlace(at)?.path ?? [] : [])) : working, confirmed))
   ipcMain.handle('changes:publish-state', read('changes:publish-state', null))
   ipcMain.handle('changes:confirm-history', act('changes:confirm-history', CUT_OFF))
+  ipcMain.handle('changes:undo-commit', act('changes:undo-commit', CUT_OFF))
   ipcMain.handle('changes:preview-repository', (_e, folder, revision) => previewChangesRepository(folder, revision))
   ipcMain.handle('changes:publish-repository', (_e, folder, revision, draft) => publishChangesRepository(folder, revision, draft))
   ipcMain.handle('changes:github-repository', (_e, folder) => githubRepositoryOf(folder))
@@ -72,6 +73,7 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   ipcMain.handle('changes:stop-push', act('changes:stop-push', false))
   ipcMain.handle('changes:push-progress', read('changes:push-progress', null))
   ipcMain.handle('changes:pull', act('changes:pull', CUT_OFF))
+  ipcMain.handle('changes:merge-origin', act('changes:merge-origin', CUT_OFF))
   ipcMain.handle('changes:preview-pr', (_e, folder: unknown, revision) => (elsewhere(folder) ? previewFarPullRequest(folder, revision) : previewChangesPullRequest(folder, revision)))
   ipcMain.handle('changes:create-pr', async (_e, folder: unknown, revision, draft) => {
     const made = await (elsewhere(folder) ? publishFarPullRequest(folder, revision, draft) : publishChangesPullRequest(folder, revision, draft))

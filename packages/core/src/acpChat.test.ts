@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { NEW_ACP_CHAT, acpChatChanges, acpChatCutOff, acpChatTurnEnded, acpChatUserMessage, latestTodos, parseAcpLine, reduceAcpChat, reduceChat, acpPromptLine, type AcpChat } from './index.ts'
+import { foldFinishedTurns, groupToolRuns } from './toolRuns.ts'
 
 // Lines as Antigravity CLI 1.5.20's `agy acp` wrote them for one turn, cut down.
 const TURN = [
@@ -28,6 +29,34 @@ test('a turn becomes the chat’s items: the user’s message, the tool call wit
     ],
   )
   assert.equal(chat.open, null)
+})
+
+test('a finished turn lists the files its successful calls changed, also when replayed', () => {
+  const line = (fields: object) => JSON.stringify({
+    jsonrpc: '2.0', method: 'session/update',
+    params: { sessionId: 's', update: { sessionUpdate: 'tool_call_update', toolCallId: 'edit', ...fields } },
+  })
+  const before = 'unchanged\n'.repeat(500)
+  const content = [
+    { type: 'diff', path: 'page.txt', oldText: before + 'old', newText: before + 'new' },
+    { type: 'diff', path: 'notes.txt', oldText: null, newText: 'first\nsecond\n' },
+    { type: 'diff', path: 'missing.txt' },
+  ]
+  const files = (chat: AcpChat) => foldFinishedTurns(groupToolRuns(chat.items), false).find((i) => i.kind === 'turn-changes')?.files
+  const start = line({ sessionUpdate: 'tool_call', status: 'pending', kind: 'edit', content })
+  const done = line({ status: 'completed' })
+  const running = follow(NEW_ACP_CHAT, [start])
+  assert.equal(files(running), undefined)
+  assert.equal(files(follow(running, [line({ status: 'failed' })])), undefined)
+  assert.equal(files(acpChatTurnEnded(running, 'Interrupt')), undefined)
+  assert.equal(files(follow(running, [line({ content: [] }), done])), undefined)
+  const changed = files(follow(running, [done]))!
+  assert.deepEqual(changed.map((f) => [f.path, f.added, f.removed]), [['page.txt', 1, 1], ['notes.txt', 2, 0]])
+  assert.deepEqual(changed[0]!.edits[0]!.lines.slice(-2), [{ kind: 'del', text: 'old' }, { kind: 'add', text: 'new' }])
+  assert.deepEqual(files(follow(NEW_ACP_CHAT, [line({ status: 'completed', content })])), changed)
+  assert.deepEqual(files(follow(NEW_ACP_CHAT, [done, line({ content })])), changed)
+  const revised = line({ content: [{ type: 'diff', path: 'gone.txt', oldText: 'gone', newText: '' }] })
+  assert.deepEqual(files(follow(running, [revised, done]))?.map((f) => [f.path, f.removed]), [['gone.txt', 1]])
 })
 
 test('tool output and the final status can arrive in separate updates', () => {

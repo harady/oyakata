@@ -80,7 +80,8 @@ try {
   const page = await app.firstWindow()
   page.setDefaultTimeout(10_000)
   const row = (title) => page.locator('.sidebar .session', { hasText: title })
-  const mark = async (title) => ((await row(title).locator('.s-pr').count()) ? (await row(title).locator('.s-pr').innerText()).trim() : '')
+  // Read in one step: a mark counted first may be gone by the time its text is asked for.
+  const mark = async (title) => ((await row(title).locator('.s-pr').allInnerTexts())[0] ?? '').trim()
   await row('Cart work').locator('.s-pr').waitFor({ timeout: 30_000 })
   check('a session in an ordinary folder shows the pull request of the branch there', (await mark('Cart work')).includes('#12'), await mark('Cart work'))
   check('and so does one deeper in the same repository', await until(async () => (await mark('Deeper work')).includes('#12')), await mark('Deeper work'))

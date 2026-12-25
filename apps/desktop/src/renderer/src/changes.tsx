@@ -23,7 +23,8 @@ import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
 import { keptWords } from './keptWords'
 import { loadJson, saveJson } from './storage'
-import { readMarks, stillViewed, viewedKey, viewedLinesHash, viewedSignature, withMark, type ViewedMark, type ViewedMarks } from './changesViewed'
+import { stillViewed, viewedKey, viewedLinesHash, viewedSignature } from './changesViewed'
+import { viewedStore } from './viewedMarks'
 import type { AtOnceResult, ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ConflictPlaces, GitOperation, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
@@ -35,30 +36,21 @@ const LOADING_DELAY_MS = 300
 
 // ---- The files marked "viewed": folded, and unmarked once they change ------------------------
 
-const VIEWED_KEY = 'oyakata.changes.viewed'
-let viewedMarks: ViewedMarks | undefined
-const viewedListeners = createListeners()
-
-function currentMarks(): ViewedMarks {
-  return (viewedMarks ??= readMarks(loadJson(VIEWED_KEY)))
-}
-
-/** Keeps a mark for a file, or forgets it (null). */
-function setViewed(key: string, mark: ViewedMark | null): void {
-  viewedMarks = withMark(currentMarks(), key, mark)
-  saveJson(VIEWED_KEY, viewedMarks)
-  viewedListeners.tell()
-}
-
-function useViewedMarks(): ViewedMarks {
-  return useSyncExternalStore(viewedListeners.subscribe, currentMarks)
-}
+const { use: useViewedMarks, set: setViewed } = viewedStore('oyakata.changes.viewed')
 const found = new Map<string, BranchChanges>()
 const readers = new Map<string, Set<() => void>>()
 const looking = new Set<string>()
 /** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
 const askedAgain = new Set<string>()
 const lookedAt = new Map<string, number>()
+/** What was told and what was looked at, in the order it happened: a look begun after a telling has seen what was told. */
+let happened = 0
+const lookedAfter = new Map<string, number>()
+const toldOf = new Map<string, number>()
+/** Whether what a folder's files were last told to have done has been looked at, or is being. */
+const seen = (folder: string): boolean => (lookedAfter.get(`${folder}\0all`) ?? 0) > (toldOf.get(folder) ?? 0)
+/** A branch switched to is told as the folder's change just before it is said to be done. */
+const SWITCHED_MS = 300
 /** The window coming back looks again at most this often (it can come back many times a minute). */
 const BACK_GAP_MS = 5000
 const COMMIT_OPTION = 'commit:'
@@ -80,6 +72,7 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
   }
   looking.add(key)
   lookedAt.set(key, Date.now())
+  lookedAfter.set(key, ++happened)
   const done = () => {
     looking.delete(key)
     if (askedAgain.delete(key)) refreshChanges(folder, 0, scope)
@@ -112,6 +105,7 @@ function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChan
       readers.delete(key)
       found.delete(key)
       lookedAt.delete(key)
+      lookedAfter.delete(key)
       askedAgain.delete(key)
     }
   }, [key])
@@ -124,6 +118,11 @@ export function refreshAllChanges(which: (folder: string) => boolean = () => tru
     const [folder, scope] = key.split('\0') as [string, UncommittedScope]
     if (which(folder)) refreshChanges(folder, 0, scope)
   }
+}
+
+/** Looks at a folder once another branch is in it, unless what it was told began that already. */
+function refreshSwitched(folder: string): void {
+  refreshChanges(folder, seen(folder) ? SWITCHED_MS : 0)
 }
 
 /** Looks again at those on another machine, once it is connected or cut off. */
@@ -141,6 +140,7 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
     let missed = false
     const follow = () => {
       timer = undefined
+      if (seen(folder)) return
       if (document.hidden) {
         missed = true
         return
@@ -149,7 +149,10 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
       if (rest) timer = setTimeout(follow, rest)
       else refreshChanges(folder)
     }
-    const stop = watchFolder(folder, () => { if (!timer) follow() })
+    const stop = watchFolder(folder, () => {
+      toldOf.set(folder, ++happened)
+      if (!timer) follow()
+    })
     const onBack = () => {
       if (document.hidden) return
       refreshChanges(folder, missed ? 0 : BACK_GAP_MS)
@@ -171,6 +174,8 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
 }
 
 // ---- The pieces --------------------------------------------------------------------------------
+
+const OUTSIDE = 'This folder is not in a Git repository, so it has no changes to show.'
 
 /** Why a folder's changes are not shown, or not all of them. */
 function WhyUnread({ changes, folder }: { changes: BranchChanges; folder: string }) {
@@ -237,6 +242,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const branches = localBranches?.folder === folder ? localBranches.branches : []
   const commits = recentCommits?.folder === folder ? recentCommits.commits : []
   const all = useChanges(props.folder)
+  const branchRefresh = all !== NONE && !all.unread && (all.base || all.uncommitted.length || branches.length || commits.length) ? all : undefined
   const comparisonRefresh = typeof comparison === 'string' || sinceCommit ? all : undefined
   const changes = useChanges(props.folder, scope)
   const operation = gitState?.folder === folder ? gitState.operation : null
@@ -500,8 +506,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
-        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
-          onSwitched={() => { refreshChanges(folder); requestOptions() }} />
+        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders} refresh={branchRefresh}
+          onSwitched={() => { refreshSwitched(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
         {!all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
           folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} turn={props.busy} onAskAgent={props.onAskAgent} disabled={indexPending} inOperation={!!operation} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
@@ -530,7 +536,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           </select>
         </label>
         {reading && <ReadingChanges key={folder + ':' + scope} />}
-        {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
+        {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t(changes.outside ? OUTSIDE : 'No changes')}</p>}
         {!gitHint && <WhyUnread changes={changes} folder={folder} />}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
@@ -563,7 +569,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           onOpenFile={here ? props.onOpenFile : undefined}
         />}
         {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
-        {!reading && !gitHint && !comparison && !changes.base && !changes.unread && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+        {!reading && !gitHint && !comparison && !changes.base && !changes.unread && !changes.outside && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </ChangesFindScope>
   )
@@ -600,7 +606,7 @@ function FolderChanges(props: { folder: string; name: string; busy: boolean; onF
       <h2><button type="button" title={t('Show only {folder}', { folder })} onClick={() => props.onFolder(folder)}>{props.name}</button></h2>
       <ChangesTotal folder={folder} />
       {changes === NONE ? <ReadingChanges /> : changes.untrusted || changes.apart || changes.unread ? <WhyUnread changes={changes} folder={props.folder} />
-        : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
+        : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t(changes.outside ? OUTSIDE : 'No changes')}</p>}
       <ChangeGroupList folder={folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} onOpenFile={open} />
       <ChangeGroupList folder={folder} group="committed" title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')} files={changes.committed} onOpenFile={open} />
     </section>
