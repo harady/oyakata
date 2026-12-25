@@ -461,7 +461,7 @@ try {
   // A repository made here and pushed does not record origin's default branch, as a clone does.
   git(repo, ['remote', 'set-head', 'origin', '--delete'])
   await commit.click()
-  await commitDialog.getByText(/must know which branch is the default one on origin/).waitFor()
+  await commitDialog.getByText(/this may be the default branch of origin/).waitFor()
   check('with no default branch to tell, amend is not offered and the dialog says why',
     await amend.count() === 0 && !await history('commit') && !git(repo, ['for-each-ref', 'refs/remotes/origin/main', 'refs/remotes/origin/master']))
   await commitDialog.getByRole('button', { name: 'Cancel' }).click()
