@@ -16,6 +16,7 @@ import { someNames } from './someNames'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { changesRestMs, readingChanges } from './changesPace'
 import { ChangesPublish } from './changesPublish'
+import type { BranchTree } from './branchRecovery'
 import { BranchSwitch } from './branchSwitch'
 import { HtmlComparison } from './htmlComparison'
 import { ChangesFindContext, ChangesFindScope } from './changesFind'
@@ -212,7 +213,7 @@ function ChangesTotal(props: { folder: string }) {
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; draftSessionId?: string; onAskToResolve?: (paths: string[]) => string | null; onAskAgent?: (message: string) => string | null; workingFolders: () => readonly string[]; onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void; onPreviewHtml: (path: string) => void }) {
+export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; draftSessionId?: string; onAskToResolve?: (paths: string[]) => string | null; onAskAgent?: (message: string) => string | null; branchTree: BranchTree; workingFolders: () => readonly string[]; onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void; onPreviewHtml: (path: string) => void }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
   const [selectedChange, setSelectedChange] = useState<OpenChangeRequest>()
@@ -502,7 +503,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
-        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
+        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders} tree={props.branchTree} operation={operation}
           onSwitched={() => { refreshChanges(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
         {!all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
