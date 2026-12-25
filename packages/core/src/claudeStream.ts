@@ -278,7 +278,13 @@ function controlRequest(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const r = o.request
   if (!requestId || !isRecord(r)) return []
   const unknown: ClaudeStreamEvent = { kind: 'unknown-request', requestId, what: str(r.subtype) ?? '' }
-  if (r.subtype === 'elicitation') return [{ kind: 'mcp-ask', requestId, server: str(r.display_name) ?? str(r.mcp_server_name) ?? 'MCP', ask: mcpAsk({ server: str(r.display_name) ?? r.mcp_server_name, message: r.message, mode: r.mode, url: r.url, requestedSchema: r.requested_schema }) }]
+  if (r.subtype === 'elicitation') {
+    // Named as the person set it up: `display_name` is what the server calls itself. What else it says the
+    // question is about stands with the question.
+    const server = str(r.mcp_server_name) ?? 'MCP'
+    const said = [str(r.display_name), str(r.title), str(r.description), str(r.message)].filter((part, i, all) => part && all.indexOf(part) === i)
+    return [{ kind: 'mcp-ask', requestId, server, ask: mcpAsk({ server, message: said.join('\n'), mode: r.mode, url: r.url, requestedSchema: r.requested_schema }) }]
+  }
   if (r.subtype !== 'can_use_tool') return [unknown]
   const toolName = str(r.tool_name)
   const input = isRecord(r.input) ? r.input : {}
