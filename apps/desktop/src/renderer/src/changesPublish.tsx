@@ -167,6 +167,9 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   </>
 }
 
+/** The message of a commit taken back, by folder: there again when the dialog is next opened, while the checkout stands where that left it (`revision`). */
+const undoneMessages = new Map<string, { revision: string; message: string }>()
+
 /** Why there is nothing to commit from the dialog. */
 const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string =>
   inOperation ? 'Finish the current Git operation before committing.'
@@ -221,6 +224,9 @@ export function PublishDialog({ folder, expectedBranch, action, inOperation, dra
           return
         }
         setState(current)
+        const kept = action === 'commit' ? undoneMessages.get(folder) : undefined
+        if (kept?.revision === current.revision) setMessage((typed) => typed || kept.message)
+        else if (kept) undoneMessages.delete(folder)
         if (action === 'repository') {
           const prepared = await window.oyakata.previewChangesRepository(folder, current.revision)
           if (!live) return
@@ -324,8 +330,9 @@ export function PublishDialog({ folder, expectedBranch, action, inOperation, dra
     setBusy(true)
     try {
       const result = await window.oyakata.undoLastCommit(folder, undo.revision)
+      const back = [undo.message, message].filter((text) => text.trim()).join('\n\n')
       if (result.ok) {
-        setMessage((typed) => [undo.message, typed].filter((text) => text.trim()).join('\n\n'))
+        setMessage(back)
         onUndone?.()
       } else {
         setError(result.error)
@@ -333,6 +340,7 @@ export function PublishDialog({ folder, expectedBranch, action, inOperation, dra
       }
       const now = await window.oyakata.changesPublishState(folder, 'commit')
       if (now) setState(now)
+      if (now && result.ok) undoneMessages.set(folder, { revision: now.revision, message: back })
       setUndone(result.ok)
     } catch {
       setError('The Git operation failed.')
@@ -424,9 +432,10 @@ export function PublishDialog({ folder, expectedBranch, action, inOperation, dra
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
       {state?.undo && action === 'commit' && !(state.commitRevision || everything || history || undone) && <p>{t(whyNotCommit(state, inOperation))}</p>}
       {undone && !error && <p role="status">{t('The last commit was undone. Its changes are staged.')}</p>}
+      {/* The commit before is offered in the same place next: a double-click takes back only one. */}
       {state?.undo && !confirming && action === 'commit' && <>
         <p>{t('Last commit:')} <bdi>{state.undo.head.slice(0, 12)} {state.undo.subject}</bdi></p>
-        <button type="button" className="mini" title={t('Takes back the last commit. Its changes stay, staged, and its message comes back here.')} disabled={busy || drafting} onClick={() => void undoCommit()}>{t('Undo last commit')}</button>
+        <button type="button" className="mini" title={t('Takes back the last commit. Its changes stay, staged, and its message comes back here.')} disabled={busy || drafting} onClick={(event) => { if (event.detail < 2) void undoCommit() }}>{t('Undo last commit')}</button>
       </>}
       {history && !confirming && <button type="button" className="mini" disabled={!canRewrite || busy || drafting}
         onClick={() => { setError(''); setDetail(''); setConfirming(true) }}>
