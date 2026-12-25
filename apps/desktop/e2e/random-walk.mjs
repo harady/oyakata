@@ -529,8 +529,9 @@ async function walk({ steps: given, seed, until }) {
       } catch (error) {
         // With the last thing Playwright saw of it (not visible, not enabled, another element over it):
         // which says whether the walk or the app kept the step from being done.
-        const lines = String(error.message ?? error).split('\n')
-        const why = lines.filter((line) => /^\s+- /.test(line)).map((line) => line.trim().replace(/^-\s*/, '')).filter((line) => !/^(waiting|retrying|attempting|scrolling|locator resolved|elementHandle|- )/.test(line)).at(-1)
+        // Its call log comes in colours (\x1b[2m … \x1b[22m), each line of it a thing it did or saw.
+        const lines = String(error.message ?? error).replace(/\x1b\[[0-9;]*m/g, '').split('\n')
+        const why = lines.map((line) => line.trim().replace(/^-\s*/, '')).filter((line) => /^element is|intercepts pointer events|not attached/.test(line)).at(-1)
         said = `could not: ${lines[0].slice(0, 160)}${why ? ` (${why.slice(0, 160)})` : ''}`
       }
       step.said = said
