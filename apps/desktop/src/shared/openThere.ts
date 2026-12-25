@@ -25,12 +25,16 @@ function sshHost(name: string): string {
   return hex(JSON.stringify(at < 0 ? { hostName: name } : { hostName: name.slice(at + 1), user: name.slice(0, at) }))
 }
 
-/** The address an editor made on VS Code opens a folder of another machine by, in a window of its own; null for any other folder. */
-export function folderAddressThere(scheme: string, folder: string): string | null {
-  const place = parsePlace(folder)
+/**
+ * The address an editor made on VS Code opens a folder of another machine by, in a window of its own, or
+ * a file there at a line (`at`: one with no line at its end would be taken for a folder); null for what
+ * is not on another machine.
+ */
+export function addressThere(scheme: string, target: string, at?: { line: number; column?: number }): string | null {
+  const place = parsePlace(target)
   if (!place?.machine) return null
   const { kind, name } = place.machine
   const machine = kind === 'wsl' ? `wsl+${name}` : `ssh-remote+${sshHost(name)}`
   const path = place.path.startsWith('/') ? place.path : `/${place.path}`
-  return `${scheme}://vscode-remote/${encodeURIComponent(machine)}${path.split('/').map(encodeURIComponent).join('/')}?windowId=_blank`
+  return `${scheme}://vscode-remote/${encodeURIComponent(machine)}${path.split('/').map(encodeURIComponent).join('/')}${at ? `:${at.line}${at.column ? `:${at.column}` : ''}` : '?windowId=_blank'}`
 }

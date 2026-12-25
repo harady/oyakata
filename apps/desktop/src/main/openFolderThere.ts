@@ -1,16 +1,17 @@
-// A session's folder on another machine, opened by a program of this computer (see shared/openThere.ts).
+// A session's folder on another machine, or a file in it by an editor, opened by a program of this
+// computer (see shared/openThere.ts).
 
 import { stat } from 'node:fs/promises'
 import { wslPathOnWindows } from '@oyakata/core'
-import { folderAddressThere } from '../shared/openThere'
-import { editorById } from './editors'
+import { addressThere } from '../shared/openThere'
+import { editorById, editorPosition } from './editors'
 import { openLocalPath, openUrl, revealPath } from './outsideApp'
 
-/** Opens it as `how` says, as `file:open` does one of this computer. Resolves to why it could not, or ''. */
-export async function openFolderThere(place: string, how: unknown): Promise<string> {
+/** Opens it as `how` says, as `file:open` does one of this computer; `at`, the line, is given for a file. Resolves to why it could not, or ''. */
+export async function openFolderThere(place: string, how: unknown, at?: unknown): Promise<string> {
   const editor = typeof how === 'string' && how.startsWith('editor:') ? editorById(how.slice(7)) : undefined
   if (editor) {
-    const address = folderAddressThere(editor.scheme, place)
+    const address = addressThere(editor.scheme, place, editorPosition(at))
     if (!address) return 'No file'
     return openUrl(address, { path: address, how: `opened in ${editor.label}` }).then(() => '', () => `${editor.label} could not be opened`)
   }

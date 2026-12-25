@@ -615,7 +615,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
   ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => (isFar(path) || isFar(cwd) ? farNamed(path, cwd) : chatEditorPath(sessionPath(path, cwd), cwd)))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown, at: unknown) => {
-    if (isFar(path)) return openFolderThere(path, how)
+    if (isFar(path)) return openFolderThere(path, how, at)
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
     let found: Stats
