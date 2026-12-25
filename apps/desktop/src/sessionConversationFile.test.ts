@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { latestTurnsOf, type Session } from '@oyakata/core'
+import { latestTurnsOf, SESSION_READ_TURN_CHARS, type Session } from '@oyakata/core'
 import { sessionConversationFile } from './main/sessionConversationFile.ts'
 
 const GROK_ID = '11111111-2222-4333-8444-555555555555'
@@ -64,6 +64,14 @@ test("a Grok Build or Antigravity session's conversation is found and read like 
     assert.equal(sessionConversationFile(session('antigravity', { cwd: join(tmpdir(), 'elsewhere') })), null)
     // An ID the app knows wins over the folder's latest.
     assert.match(sessionConversationFile(session('antigravity', { vendorSessionId: OLD_AGY }))!.file, new RegExp(OLD_AGY))
+    // Kept whole beside the one with long replies cut short: that one is read, by either way.
+    const long = 'word '.repeat(700).trim()
+    writeFileSync(join(logs(NEW_AGY), 'transcript.jsonl'), lines({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', content: 'word word\n<truncated 3489 bytes>\nword' }))
+    writeFileSync(join(logs(NEW_AGY), 'transcript_full.jsonl'), lines({ step_index: 1, source: 'MODEL', type: 'PLANNER_RESPONSE', content: long }))
+    for (const known of [{}, { vendorSessionId: NEW_AGY }]) {
+      const whole = sessionConversationFile(session('antigravity', known))!
+      assert.deepEqual(latestTurnsOf('antigravity', readFileSync(whole.file, 'utf8'), true, 1, SESSION_READ_TURN_CHARS).map((t) => t.text), [long])
+    }
   } finally {
     if (was.grok === undefined) delete process.env.GROK_HOME
     else process.env.GROK_HOME = was.grok

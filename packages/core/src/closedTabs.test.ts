@@ -22,6 +22,20 @@ test('a closed page keeps the profile it was in, to open again in it', () => {
   assert.deepEqual(closedTabs([webTabId('a')], [], pages), [{ id: webTabId('a'), url: 'https://a.example/', profile: 'work1' }])
 })
 
+test('closing the same address in two profiles lets both tabs reopen, newest first', () => {
+  const url = 'https://x.example/'
+  const pages = [page('a', url), { ...page('b', url), profile: 'work1' }]
+  const ids = pages.map((p) => webTabId(p.id))
+  const first = closedTabs(ids, ids.slice(1), pages)
+  const last = closedTabs(ids.slice(1), [], pages)
+  const history = rememberClosedTabs(first, last)
+  assert.deepEqual(history.pop(), { id: ids[1], url, profile: 'work1' })
+  assert.deepEqual(history.pop(), { id: ids[0], url })
+  assert.deepEqual(rememberClosedTabs([], closedTabs(ids, [], pages)), [...first, ...last])
+  const again = { id: webTabId('c'), url, profile: 'work1' }
+  assert.deepEqual(rememberClosedTabs([...first, ...last], [again]), [...first, again])
+})
+
 test('a tab moved between panes is not a closed one (it is still in the layouts)', () => {
   assert.deepEqual(closedTabs(['s1', 's2'], ['s2', 's1'], []), [])
 })
