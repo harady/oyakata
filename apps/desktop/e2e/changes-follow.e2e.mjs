@@ -87,13 +87,17 @@ try {
   put('b-long.txt', long(all, 'at the very top', 'and one more'))
   check('lines added above come into it', await until(async () => (await diff.textContent()).includes('at the very top')))
   check('and the line being read stays where it is', Math.abs(await topOf() - before) <= 1, `${before} → ${await topOf()}`)
-  // The panel scrolled too, the file above only partly in sight.
+  // The panel scrolled too, the file above out of sight (a long diff below leaves room for that).
+  put('c-other.txt', long(all))
+  await row('c-other.txt').locator('.changes-file-row').click()
+  await row('c-other.txt').getByText('line 40 changed').waitFor()
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1100, 600))
   await until(async () => await page.evaluate(() => innerHeight) < 620)
   const panel = side.locator('.changes-view')
   await row('b-long.txt').evaluate((el) => { el.closest('.changes-view').scrollTop += el.getBoundingClientRect().top - el.closest('.changes-view').getBoundingClientRect().top })
   await page.waitForTimeout(300)
   const lower = await topOf()
+  check('the file above is scrolled out of sight', await row('a-short.txt').evaluate((el) => el.getBoundingClientRect().bottom <= el.closest('.changes-view').getBoundingClientRect().top + 1))
   put('a-short.txt', Array.from({ length: 9 }, (_, i) => `word ${i}`).join('\n') + '\n')
   check('a file above it grows', await until(async () => (await short.textContent()).includes('word 8')))
   await page.waitForTimeout(200)
