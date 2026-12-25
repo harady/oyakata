@@ -41,6 +41,7 @@ import {
   codexLimitReset,
   isCodexCompactCommand,
   parseCodexServerLine,
+  CodexEditPreviews,
   type AgentGoal,
   type ChatAttachment,
   type ClaudeStreamEvent,
@@ -214,6 +215,7 @@ export function codexServerStarted(
 ): (data: string, again?: boolean) => void {
   const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
   const approvalIds = new Map<string | number, string>()
+  const edits = new CodexEditPreviews()
   let refusedSaid = false
   const left = leftCodexQueue(sessionId)
   const s: CodexSession = {
@@ -444,7 +446,7 @@ export function codexServerStarted(
     let turn: string | null = null
     let compacting = false
     for (const line of new JsonLineSplitter(CODEX_OVERLONG_LINE).push(data)) {
-      for (const event of parseCodexServerLine(line)) {
+      for (const event of parseCodexServerLine(line, edits)) {
         if (event.kind === 'approval' || event.kind === 'permissions' || event.kind === 'question') asks.set(event.rpcId, line)
         else if (event.kind === 'request-resolved') asks.delete(event.rpcId)
         else if (event.kind === 'turn-start' && !event.subagent) turn = line
@@ -471,7 +473,7 @@ export function codexServerStarted(
     if (sessions.get(sessionId) !== s) return
     let tasksChanged = false
     for (const line of again ? stillOpen(data) : s.lines.push(data)) {
-      for (const event of parseCodexServerLine(line)) {
+      for (const event of parseCodexServerLine(line, edits)) {
         if (s.tasks.accept(event)) tasksChanged = true
         // An agent it started: its turns and its reply are its task's, not the chat's.
         if ((event.kind === 'turn-start' || event.kind === 'turn-end') && event.subagent) continue
