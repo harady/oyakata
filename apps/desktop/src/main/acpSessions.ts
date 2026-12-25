@@ -180,6 +180,12 @@ export function isAcpSession(sessionId: string): boolean {
   return sessions.has(sessionId)
 }
 
+/** An open conversation with no prompt, side request or option change still to handle. */
+export function acpAtRest(sessionId: string): boolean {
+  const s = sessions.get(sessionId)
+  return !!s?.acpSessionId && !s.turn && !s.aside && s.setting === undefined && !s.toSet.length && !s.queued.length
+}
+
 /** Whether a picture can go in a message to this session now: it is open, and its agent did not say that it takes none. */
 export function acpTakesPictures(sessionId: string): boolean {
   const s = sessions.get(sessionId)

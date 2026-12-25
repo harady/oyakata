@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { elapsedText } from './chatFormat'
 import { commandKey, isHere } from '@oyakata/core'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
+import { readingChanges } from './changesPace'
 import { t } from './i18n'
 import { nextStep, type NextStep } from './publishNext'
 
@@ -20,8 +21,11 @@ const NEXT_LABEL: Record<NextStep, string> = { commit: 'Commit', pull: 'Pull', p
 const STAGE_ALL = 'Stage all and commit'
 const PULLED = 'Pulled the new commits from origin.'
 
-/** Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it. */
-function usePublishState(folder: string, refresh: unknown, again: number) {
+/**
+ * Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it.
+ * GitHub is not asked again for each file written, but when `turn` changes (an agent's turn started or ended).
+ */
+function usePublishState(folder: string, refresh: unknown, turn: unknown, again: number) {
   // A fetch or a push made elsewhere (a terminal) shows when the window is looked at again.
   const [looked, setLooked] = useState(0)
   useEffect(() => {
@@ -37,7 +41,7 @@ function usePublishState(folder: string, refresh: unknown, again: number) {
   const [pullRequest, setPullRequest] = useState<{ folder: string; branch: string; exists: boolean } | null>(null)
   useEffect(() => {
     let live = true
-    window.oyakata.changesPublishState(folder).then(
+    readingChanges(folder, window.oyakata.changesPublishState(folder)).then(
       (current) => { if (live) setState({ folder, state: current }) },
       () => { if (live) setState({ folder, state: null }) })
     return () => { live = false }
@@ -53,12 +57,12 @@ function usePublishState(folder: string, refresh: unknown, again: number) {
       if (live && found[folder]) setPullRequest({ folder, branch, exists: !!found[folder]?.[branch] })
     }, () => {})
     return () => { live = false }
-  }, [folder, asks, branch, refresh, again, looked])
+  }, [folder, asks, branch, turn, again, looked])
   const known = pullRequest?.folder === folder && pullRequest.branch === branch
   return { state: current, pullRequest: known ? (pullRequest.exists ? 'exists' as const : 'none' as const) : 'unknown' as const }
 }
 
-export function ChangesPublish({ folder, disabled, inOperation, onChanged, draftSessionId, refresh, onAskAgent }: {
+export function ChangesPublish({ folder, disabled, inOperation, onChanged, draftSessionId, refresh, turn, onAskAgent }: {
   folder: string
   disabled: boolean
   /** Whether a merge or a rebase is under way: it is carried on with its own button, not with a commit. */
@@ -67,6 +71,8 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   draftSessionId?: string
   /** Anything that changes when the folder's changes do, to read the checkout's state again. */
   refresh?: unknown
+  /** Changes as an agent's turn in the folder starts or ends: it may have opened the pull request. */
+  turn?: unknown
   /** Puts a message for the session's agent in its box; the reason when that could not be done. */
   onAskAgent?: (message: string) => string | null
 }) {
@@ -75,7 +81,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
   const [pullError, setPullError] = useState<{ error: string; detail?: string }>()
-  const { state, pullRequest } = usePublishState(folder, refresh, again)
+  const { state, pullRequest } = usePublishState(folder, refresh, turn, again)
   const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
     github: !!state.github, isDefault: state.isDefault }, pullRequest) : null
   const pull = async () => {
