@@ -129,8 +129,11 @@ export function ImageViewer() {
     return () => window.removeEventListener(CHAT_IMAGE_TAKEN_EVENT, onTaken)
   }, [])
 
+  /** A press began in the viewer. The second half of a double press on the file is not one: it lands here, on what the first half opened. */
+  const pressed = useRef(false)
   useEffect(() => {
     const onShow = (e: Event) => {
+      pressed.current = false
       if (document.activeElement instanceof HTMLElement && !dialog.current?.contains(document.activeElement)) opener.current = document.activeElement
       const shown = (e as CustomEvent<ShownImage>).detail
       const chat = shown.sessionId ?? opener.current?.closest<HTMLElement>('.chat')?.dataset.sessionId
@@ -268,7 +271,9 @@ export function ImageViewer() {
   const percent = natural ? Math.round(view.s * 100) : 100
   const atFit = natural !== null && view.s <= fitScale() * 1.001
   return (
-    <div className={`image-viewer-backdrop${handing ? ' handing' : ''}`} onMouseDown={(e) => (e.target === e.currentTarget || e.target === dialog.current) && close()}>
+    <div className={`image-viewer-backdrop${handing ? ' handing' : ''}`} onPointerDownCapture={(e) => { if (e.pointerType !== 'mouse') pressed.current = true }}
+      onMouseDownCapture={(e) => { if (e.detail < 2) pressed.current = true }}
+      onMouseDown={(e) => pressed.current && (e.target === e.currentTarget || e.target === dialog.current) && close()}>
       <section ref={dialog} className="image-viewer" role="dialog" aria-modal="true" aria-label={name} onKeyDown={keepTabInside}>
         <button ref={closeButton} className="image-viewer-close" aria-label={t('Close')} title={t('Close')} onClick={close}>
           ×
@@ -315,14 +320,14 @@ export function ImageViewer() {
             }
             // A click on the dark around the image (not a drag) closes it, as the backdrop did. The
             // pointer is captured, so what is under it is looked up rather than taken from the event.
-            if (d?.id === e.pointerId && !d.moved && !marking && document.elementFromPoint(e.clientX, e.clientY)?.tagName !== 'IMG') close()
+            if (d?.id === e.pointerId && !d.moved && !marking && pressed.current && document.elementFromPoint(e.clientX, e.clientY)?.tagName !== 'IMG') close()
           }}
           onPointerCancel={() => {
             drag.current = null
             setDragging(false)
           }}
           onDoubleClick={(e) => {
-            if (marking) return
+            if (marking || !pressed.current) return
             const rect = e.currentTarget.getBoundingClientRect()
             if (atFit) zoomAt(Math.max(1, fitScale() * 2.5), e.clientX - rect.left, e.clientY - rect.top)
             else fit()
