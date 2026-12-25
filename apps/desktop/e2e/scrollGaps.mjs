@@ -19,7 +19,7 @@ const log = (text) => { console.log(text); appendFileSync(join(kept, `scroll-gap
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** `traced`: with a recording (which itself costs a little), or only the clocks. */
-export async function scrollGaps({ minutes = 4.2, traced = true, builds = 24, agents = 8 } = {}) {
+export async function scrollGaps({ minutes = 4.2, traced = true, builds = 24, agents = 8, typing = true, after = 1200, quietEvery = 8 } = {}) {
   const began = Date.now()
   const userData = tempFolder('scroll-gaps-')
   const claudeConfig = join(userData, 'claude-config')
@@ -71,7 +71,7 @@ export async function scrollGaps({ minutes = 4.2, traced = true, builds = 24, ag
     })
     await wait(3000)
     for (let round = 0; Date.now() - began < minutes * 60_000; round++) {
-      const way = round % 4 === 0 ? 'quiet' : 'busy'
+      const way = round % quietEvery === 0 ? 'quiet' : 'busy'
       if (way === 'busy') {
         setPriority(process.pid, constants.priority.PRIORITY_BELOW_NORMAL) // passed on, as the app does it
         const spin = 'const end=Date.now()+40000;let x=0;while(Date.now()<end)x+=Math.sqrt(x+1)'
@@ -79,9 +79,16 @@ export async function scrollGaps({ minutes = 4.2, traced = true, builds = 24, ag
         for (let i = 0; i < builds; i++) load.push(spawn(process.execPath, ['-e', spin], { stdio: 'ignore', windowsHide: true }))
         for (let i = 0; i < agents; i++) load.push(spawn(process.execPath, ['-e', burst], { stdio: 'ignore', windowsHide: true }))
         setPriority(process.pid, constants.priority.PRIORITY_NORMAL)
-        await wait(2500)
+        await wait(after)
       } else await wait(500)
       if (traced) await cdp.send('Tracing.start', { transferMode: 'ReturnAsStream', streamFormat: 'json', traceConfig: { recordMode: 'recordAsMuchAsPossible', traceBufferSizeInKb: 200_000, includedCategories: ['toplevel', 'cc', 'viz', 'gpu', 'blink', 'blink.user_timing', 'v8', 'input', 'latencyInfo', 'ipc', 'scheduler', 'devtools.timeline', 'disabled-by-default-devtools.timeline', 'disabled-by-default-system_stats'], excludedCategories: [] } })
+      if (typing) {
+        const t = performance.now()
+        await page.locator('.chat').getByRole('textbox').click()
+        await page.keyboard.type('the quick brown fox jumps over the lazy dog, twice over', { delay: 40 })
+        await wait(250)
+        log(`  typed in ${(performance.now() - t).toFixed(0)} ms`)
+      }
       const area = await page.locator('.chat .chat-list').boundingBox()
       await page.evaluate(() => {
         window.__late.length = 0
@@ -112,6 +119,7 @@ export async function scrollGaps({ minutes = 4.2, traced = true, builds = 24, ag
       const sorted = got.frames.map((f) => f.ms).sort((a, b) => a - b)
       log(`ROUND ${round} ${way}: frames ${sorted.length}, half within ${sorted[sorted.length >> 1]?.toFixed(0)} ms, longest ${max.toFixed(0)}; slowest wheel answer ${Math.max(...acks)}; page timer late ${say(got.late)}; main timer late ${say(mainLate)}`)
       if (recording && gaps.length) report(recording, gaps)
+      if (typing) { await page.keyboard.press('Control+A'); await page.keyboard.press('Delete') }
       await wait(1500)
     }
   } finally {

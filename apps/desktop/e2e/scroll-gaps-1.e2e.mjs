@@ -1,2 +1,2 @@
 import { scrollGaps } from './scrollGaps.mjs'
-await scrollGaps()
+await scrollGaps({ builds: 24 })
