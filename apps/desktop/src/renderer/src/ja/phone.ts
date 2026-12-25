@@ -42,6 +42,8 @@ export const phone: Readonly<Record<string, string>> = {
   'The phone reaches this computer from anywhere, through the relay set up on it. What passes is encrypted between the phone and this computer; the relay cannot read it.':
     'このコンピューターに設定した中継を通して、スマートフォンからどこでも入れます。やり取りはスマートフォンとこのコンピューターの間で暗号化され、中継からは読めません。',
   'Connecting to the relay…': '中継に接続しています…',
+  "This computer's keys for the relay are there but could not be read. Restart Oyakata to try again.":
+    '中継に使うこのコンピューターの鍵はありますが、読み取れませんでした。Oyakata を再起動して、もう一度お試しください。',
   'Connected to the relay.': '中継に接続しました。',
   'Connected to the relay. Phones through it now: {n}': '中継に接続しました。中継を通して開いているスマートフォン：{n} 台',
   'The relay could not be reached.': '中継に接続できませんでした。コンピューターのインターネット接続と、中継の設定を確認してください。',
