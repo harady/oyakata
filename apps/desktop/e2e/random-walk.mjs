@@ -1057,7 +1057,11 @@ async function editorWalk(seed) {
   const lines = () => page.locator('.file-editor .view-lines').first()
   const disk = () => readFileSync(start, 'utf8').replaceAll('\r\n', '\n')
   const shown = async () => await selected('source') && (await lines().innerText({ timeout: 1000 })).includes(marker)
-  const draft = async () => check(await waitFor(shown, 5000) && disk() === source, 'unsaved edit changed or disappeared')
+  const draft = async () => {
+    check(await waitFor(() => selected('source'), 5000), 'the source tab was not selected')
+    check(await waitFor(shown, 5000), 'the visible draft disappeared')
+    check(disk() === source, 'the draft was written before Save')
+  }
   const at = async (name) => {
     await lines().click({ timeout: 5000 })
     await page.keyboard.press('Control+Home')
@@ -1078,13 +1082,18 @@ async function editorWalk(seed) {
   }
   try {
     await launch()
+    await page.getByRole('button', { name: 'File editor options' }).click({ timeout: 6000 })
+    const automatic = page.getByRole('menuitemcheckbox', { name: 'Auto save' })
+    if (await automatic.isChecked()) await automatic.click()
+    else await page.keyboard.press('Escape')
     await lines().click()
     await page.keyboard.press('Control+Home')
     await page.keyboard.insertText('//' + marker + '\n')
     await draft()
     await at('walkTarget')
     await page.keyboard.press('F12')
-    check(await waitFor(() => selected('target'), 12_000), 'F12 did not reach the definition')
+    check(await waitFor(async () => await selected('target') && (await lines().innerText({ timeout: 500 })).includes('function'), 12_000), 'F12 did not reach the definition')
+    await lines().click()
     await page.keyboard.press(process.platform === 'darwin' ? 'Control+Minus' : 'Alt+ArrowLeft')
     await draft()
     await page.evaluate(() => {
