@@ -5,13 +5,21 @@ import { changeItem, itemsWorkStarted, KEY_IN_COMMAND, type Item, type ItemActor
 import { whyReplaced } from './shared/hostRenewal.ts'
 import { FIXED_PORT, PORT_IN_SCRIPT, PORT_UNKNOWN } from './main/previewStart.ts'
 import { ja } from './renderer/src/i18n.ja.ts'
-import { botProblem, itemLogLines, runDetail, whyNotStarted, worktreeProblem } from './renderer/src/ownWords.ts'
+import { botProblem, itemLogLines, requestDetail, runDetail, whyNotStarted, worktreeProblem } from './renderer/src/ownWords.ts'
 
 // The histories keep the app's own words in English; the screens show them in the person's language.
 
 const fill = (text: string, values?: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (all, key: string) => String(values?.[key] ?? all))
 const en = fill
 const inJapanese = (text: string, values?: Record<string, string | number>) => fill((ja as Record<string, string>)[text] ?? text, values)
+
+test('a missing edit diff is marked even with a reason or requested folder', () => {
+  for (const detail of ['Save', 'Write access to /work', 'Save\nWrite access to /work']) {
+    const request = { toolName: 'Edit', summary: '/work', detail }
+    assert.equal(requestDetail({ ...request, diffUnavailable: true }, en), 'Diff: Unknown\n' + detail)
+    assert.equal(requestDetail(request, en), detail)
+  }
+})
 
 /** An item's log after `changes`, made by the code that writes it. */
 function logAfter(changes: [ItemChange, ItemActor?][]): Item['log'] {

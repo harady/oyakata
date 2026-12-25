@@ -1093,7 +1093,7 @@ export function Composer(props: {
       {(plan || showChecklist) && <TaskPanel plan={plan} todos={showChecklist ? checklist : []} latest={!!plan || session.vendor === 'codex'} />}
       {queuePaused && (props.held.length > 0 || followUps.length > 0) && (
         <div className="composer-note ask" role="status">
-          <span>{queuePaused === 'files' ? t('Queue paused because attached files are gone: {files}. Resume sends the messages without them.', { files: [...new Set([...goneFiles, ...queueMissing(session.id)])].map((p) => p.split(/[\\/]/).pop()).join(', ') }) : queuePaused === 'closed' ? t('Queue paused because Oyakata was closed.') : queuePaused === 'stopped' ? t('Queue paused because the session was stopped.') : t('Queue paused because the last turn failed.')}</span>
+          <span>{queuePaused === 'files' ? t('Queue paused because attached files are gone: {files}. Resume sends the messages without them.', { files: [...new Set([...goneFiles, ...queueMissing(session.id)])].map((p) => p.split(/[\\/]/).pop()).join(', ') }) : queuePaused === 'closed' ? t('Queue paused because Oyakata was closed.') : queuePaused === 'stopped' ? t('Queue paused because the session was stopped.') : queuePaused === 'refused' ? filesGoing.refused ?? t('The message could not be sent. Try again in a moment.') : t('Queue paused because the last turn failed.')}</span>
           <button type="button" className="mini" disabled={!running || working || compacting || status === 'needs-approval'}
             onClick={() => {
               if (codex && followUps[0]) void editFollowUp({ kind: 'send', id: followUps[0].id })

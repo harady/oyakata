@@ -67,8 +67,8 @@ export interface ChecksTarget { owner: string; name: string; number: number }
 
 /** What GitHub says of one, in the answer to checksQuestion. */
 export interface ChecksAnswer {
-  /** [] when it has none, 'more' when it has more than a question gives. */
-  checks: PullRequestCheck[] | 'more'
+  /** [] when it has none, 'more' when it has more than a question gives, null when GitHub does not let them be read. */
+  checks: PullRequestCheck[] | 'more' | null
   mergeable?: Mergeable
   review?: 'approved' | 'changes' | 'required'
   /** When anything of it last changed, in milliseconds. */
@@ -176,6 +176,8 @@ function answerOf(pr: Record<string, unknown> | null): ChecksAnswer | null {
   if (pr.statusCheckRollup === null) return { checks: [], ...more }
   const contexts = record(record(pr.statusCheckRollup)?.contexts)
   if (!Array.isArray(contexts?.nodes)) return null
+  // A fine-grained token cannot read check runs: each comes as null. Those left would not tell how the checks stand.
+  if (contexts.nodes.includes(null)) return { checks: null, ...more }
   if (record(contexts.pageInfo)?.hasNextPage === true) return { checks: 'more', ...more }
   return { checks: parsePullRequestChecks(JSON.stringify(latestRuns(contexts.nodes))), ...more }
 }
