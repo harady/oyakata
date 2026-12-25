@@ -29,6 +29,9 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${ok || !detail ? '' : ` (${detail})`}`)
 }
 
+/** Two that end at once are named in either order. */
+const either = (said) => said.replace(/Returns guide(, |、)Orders page/, 'Orders page$1Returns guide')
+
 /** Longer than the app waits before it says that agents ended (attention.ts). */
 const SAID_BY_MS = 6000
 const WORDS = {
@@ -92,7 +95,7 @@ async function run(language) {
     const has = async (id, status) => (await row(id).locator(`.st-${status}`).count()) === 1
     const tab = (title) => page.locator('.pane .tab', { hasText: title }).first()
     const turn = page.locator('.sidebar .side-turn')
-    const waiting = async () => (await turn.count()) ? (await turn.locator('..').innerText()).replace(/\D/g, '') : '0'
+    const waiting = async () => (await turn.count()) ? (await turn.innerText()).replace(/\D/g, '') : '0'
 
     for (const s of list) {
       await tab(s.title).click()
@@ -114,7 +117,7 @@ async function run(language) {
     writeFileSync(clock, '200')
     await until(async () => (await told()).length > 1)
     await sleep(SAID_BY_MS)
-    check(`${language}: two that end together are said in one notification`, (await told()).slice(1).join('; ') === words.two, (await told()).join('; '))
+    check(`${language}: two that end together are said in one notification`, either((await told()).slice(1).join('; ')) === words.two, (await told()).join('; '))
     check(`${language}: and all three wait`, await until(async () => (await waiting()) === '3'), await waiting())
 
     if (language === 'en') {
@@ -157,7 +160,7 @@ async function run(language) {
     await box.locator('textarea').fill('Go on with it.')
     await box.locator('textarea').press('Enter')
     check(`${language}: a reply starts it again, and it finishes`, await until(() => has('s_one', 'waiting'), 60_000), await row('s_one').innerText())
-    check(`${language}: the next one is open`, await until(async () => (await box.locator('li.open .turn-title').innerText()) === 'Orders page'), await box.innerText())
+    check(`${language}: the next one is open`, await until(async () => ['Orders page', 'Returns guide'].includes(await box.locator('li.open .turn-title').innerText())), await box.innerText())
   } finally {
     await closeApp(app)
   }
