@@ -392,16 +392,36 @@ test('a yes for the session is offered only when Codex takes one', () => {
   }
 })
 
-test('what an MCP server asks that the chat has no card for is let go of, with what it was', () => {
+test('a form or a page of an MCP server gets the card, and its answer goes back as Codex takes it', () => {
+  const answerOf = (params: Record<string, unknown>, answer: ApprovalAnswer | null) => {
+    const ask = mcpRequest(params)
+    if (ask.kind !== 'mcp-ask') throw new Error('not a question: ' + ask.kind)
+    // The app says the status itself (see main/codexAppServerSessions.ts).
+    assert.equal(codexServerStatusEvent(ask), null)
+    assert.equal(codexServerApproval('a7', 's_1', ask).mcpAsk?.server, 'notes')
+    return JSON.parse(codexServerAnswerLine(ask, answer)).result
+  }
+  const form = { _meta: null, requestedSchema: { type: 'object', properties: { color: { type: 'string', enum: ['Red', 'Blue'] } }, required: ['color'] } }
+  assert.deepEqual(answerOf(form, { behavior: 'mcp', answer: { action: 'accept', values: { color: 'Red' } } }), { action: 'accept', content: { color: 'Red' }, _meta: null })
+  assert.deepEqual(answerOf(form, { behavior: 'mcp', answer: { action: 'decline' } }), { action: 'decline', content: null, _meta: null })
+  // A plain yes is no answer to it.
+  assert.equal(answerOf(form, { behavior: 'allow' }).action, 'cancel')
+  assert.deepEqual(answerOf(form, null), { action: 'cancel', content: null, _meta: { codex_approval_cancellation_reason: 'interrupted' } })
+  assert.deepEqual(answerOf({ _meta: null, mode: 'url', url: 'https://example.com', requestedSchema: undefined }, { behavior: 'mcp', answer: { action: 'accept' } }), { action: 'accept', content: null, _meta: null })
+  // A form with fields is a form, whatever it is marked as.
+  assert.equal(answerOf({ ...form, _meta: TOOL_MARK }, { behavior: 'allow' }).action, 'cancel')
+})
+
+test('what an MCP server asks that the chat has no card for is let go of', () => {
   const asked = (params: Record<string, unknown>) => {
     const ask = mcpRequest(params)
-    return ask.kind === 'mcp-unanswered' ? [ask.server, ask.asked] : ask.kind
+    return ask.kind === 'mcp-unanswered' ? [ask.server, ask.permission] : ask.kind
   }
-  assert.deepEqual(asked({ _meta: null, requestedSchema: { type: 'object', properties: { color: { type: 'string' } } } }), ['notes', 'form'])
-  assert.deepEqual(asked({ _meta: null, mode: 'url', url: 'https://example.com', requestedSchema: undefined }), ['notes', 'link'])
-  assert.deepEqual(asked({ _meta: { ...TOOL_MARK, tool_name: 5 } }), ['notes', 'permission'])
-  // A form with fields is a form, whatever it is marked as.
-  assert.deepEqual(asked({ _meta: TOOL_MARK, requestedSchema: { type: 'object', properties: { color: { type: 'string' } } } }), ['notes', 'form'])
+  assert.deepEqual(asked({ _meta: null, requestedSchema: { type: 'object', properties: { deep: { type: 'object' } } } }), ['notes', false])
+  assert.deepEqual(asked({ _meta: null, mode: 'url', url: 'file:///secret', requestedSchema: undefined }), ['notes', false])
+  assert.deepEqual(asked({ _meta: { ...TOOL_MARK, tool_name: 5 } }), ['notes', true])
+  // What it is about stands beside the form (here the fields of a sign-in): not shown as a plain question.
+  assert.deepEqual(asked({ _meta: { codex_approval_kind: 'browser_auth', origin: 'https://example.com', fields: [{ id: 'password', type: 'password' }] } }), ['notes', true])
 })
 
 test('only the server Codex keeps for connected services is shown by the name of the service', () => {

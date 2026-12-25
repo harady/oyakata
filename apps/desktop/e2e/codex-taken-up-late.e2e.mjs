@@ -154,14 +154,18 @@ try {
   host = JSON.parse(read(data, 'session-host.json')).pid
   await quit(now)
 
-  // Asked while no app is open: the chat has no card for it, and the server is not left waiting.
+  // Asked while no app is open: the card waits for the person.
   set('form', true)
   check('a form is asked for while the app is closed', await until(() => read(data, 'asked') === 'form'))
   // Taken up while the computer is slow: the answer comes after the first question was given up on.
   set('late', true)
   page = await open()
   check('the app that opens next asks Codex for the conversation', await until(() => reads() > 0))
-  check('and lets go of the form asked for meanwhile', await until(() => sent().some((m) => m.id === 'form-1' && m.result?.action === 'cancel')))
+  const form = page.locator('.composer .mcp-ask')
+  check('and shows the form asked for meanwhile', await until(async () => (await form.innerText()).includes('Which color?')))
+  await form.getByRole('button', { name: 'Dismiss' }).click()
+  check('closed, its server is told that nobody answered', await until(() => sent().some((m) => m.id === 'form-1' && m.result?.action === 'cancel')))
+  check('and the chat no longer waits for the person', await until(async () => (await page.locator('.st-needs-approval').count()) === 0))
   await say(page, 'sent meanwhile')
   await sleep(6000)
   check('a message sent before Codex answers waits', turnsOf('sent meanwhile') === 0 && (await cards(page)).some((c) => c.includes('Sending… sent meanwhile')), JSON.stringify(await cards(page)))

@@ -71,7 +71,7 @@ import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, for
 import { clearHoveredFor } from './terminalLinks'
 import { noteSettingsProblems } from './claudeSettingsNote'
 import { noteCodexHooks } from './codexHooksNote'
-import { forgetUnanswered, noteCodexWarning, noteMcpUnanswered, noteRefused, noteUnanswered } from './ownNotices'
+import { forgetUnanswered, noteCodexWarning, noteRefused, noteUnanswered } from './ownNotices'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
@@ -177,7 +177,6 @@ function wireIpc(): void {
     if (event.kind === 'option-refused') noteRefused(id, event)
     if (event.kind === 'ask-unanswered') noteUnanswered(id, vendorById(sessionsSource().find((s) => s.id === id)?.vendor ?? 'claude').label, event)
     if (event.kind === 'codex-warning') noteCodexWarning(id, event)
-    if (event.kind === 'mcp-unanswered') noteMcpUnanswered(id, event)
     if (event.kind === 'settings-problems') noteSettingsProblems(id, event.problems)
     if (event.kind === 'codex-hooks') noteCodexHooks(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)

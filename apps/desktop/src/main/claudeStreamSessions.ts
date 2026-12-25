@@ -71,7 +71,7 @@ import type { Terminal } from './sessionHost'
  * In place of a subagent's ID, for what an MCP server asks: that may come between two turns too, and
  * the session then goes back to what it was once it is answered (see nextStatusState).
  */
-const MCP_ASKS = 'mcp-server'
+export const MCP_ASKS = 'mcp-server'
 
 type OptionRefused = Extract<ClaudeStreamEvent, { kind: 'option-refused' }>
 

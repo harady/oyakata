@@ -418,6 +418,15 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
           _meta: tool ? { codex_approval_kind: 'mcp_tool_call', persist: ['session', 'always'], tool_name: 'add_note', tool_params: { text: 'Buy milk' } } : null,
           message: tool ? 'Allow the notes MCP server to run tool "add_note"?' : 'Which color?',
           requestedSchema: { type: 'object', properties: tool ? {} : { color: { type: 'string', enum: ['Red', 'Blue'] } } } } })
+      } else if (text === 'open a page' || text === 'sign in to a site') {
+        const link = text === 'open a page'
+        const id = link ? 'mcp-link' : 'mcp-sign-in'
+        asked.set(id, id)
+        const params = link ? { mode: 'url', _meta: null, message: 'Confirm on the page.', url: 'https://notes.example/confirm?id=1', elicitationId: 'e1' }
+          : { mode: 'form', _meta: { codex_approval_kind: 'browser_auth', origin: 'https://example.com', fields: [{ id: 'password', type: 'password' }] }, message: 'Sign in.', requestedSchema: { type: 'object', properties: {} } }
+        out({ method: 'mcpServer/elicitation/request', id, params: { threadId, turnId: turn, serverName: 'notes', environmentId: null, ...params } })
+        // A kind of request the app does not know.
+        if (!link) out({ method: 'item/ask/inANewWay', id: 'new-way', params: { threadId, turnId: turn } })
       } else if (text === 'retry once' || text === 'stop retry') {
         const params = { kind: 'command', threadId, turnId: turn, itemId: 'cmd-' + turn, startedAtMs: 1,
           command: 'echo sample', cwd: process.cwd(), environmentId: null, availableDecisions: ['accept', 'cancel'] }
@@ -987,12 +996,37 @@ try {
     check('a yes for the session goes back to Codex', await until(() =>
       JSON.stringify(sent().find((m) => m.id === 'mcp-tool')?.result) === JSON.stringify({ action: 'accept', content: {}, _meta: { persist: 'session' } })))
     await settled(page)
-    // What it has no card for is let go of, and the chat says so.
+    // What the server itself asks has the card a Claude chat has.
     await box.fill('fill in a form')
     await box.press('Enter')
-    await page.locator('.chat-list', { hasText: 'The MCP server notes asked you to fill in a form.' }).waitFor()
-    check('a form it cannot show is not answered for the person', await until(() => sent().find((m) => m.id === 'mcp-form')?.result?.action === 'cancel'))
+    for (const target of [page, phone]) {
+      const card = target.locator('.composer .mcp-ask')
+      await card.waitFor()
+      const words = await card.innerText()
+      check('a form of an MCP server shows, with the server and what it asks', words.includes('The MCP server notes asks') && words.includes('Which color?'), words)
+    }
     await captureCards('codex-mcp-form')
+    await phone.locator('.composer .mcp-ask').getByRole('button', { name: 'Red' }).click()
+    await phone.locator('.composer .mcp-ask').getByRole('button', { name: 'Submit' }).click()
+    check('its values go back to Codex', await until(() =>
+      JSON.stringify(sent().find((m) => m.id === 'mcp-form')?.result) === JSON.stringify({ content: { color: 'Red' }, _meta: null, action: 'accept' })), JSON.stringify(sent().find((m) => m.id === 'mcp-form')))
+    await settled(page)
+    await box.fill('open a page')
+    await box.press('Enter')
+    const link = page.locator('.composer .mcp-ask')
+    await link.waitFor()
+    check('a page it wants opened shows its address', (await link.innerText()).includes('https://notes.example/confirm?id=1'))
+    await captureCards('codex-mcp-link')
+    await link.getByRole('button', { name: 'Decline' }).click()
+    check('and can be declined', await until(() => sent().find((m) => m.id === 'mcp-link')?.result?.action === 'decline'))
+    await settled(page)
+    // What it has no card for is let go of, and the chat says so.
+    await box.fill('sign in to a site')
+    await box.press('Enter')
+    await page.locator('.chat-list', { hasText: 'The MCP server notes needs a permission that this chat cannot show.' }).waitFor()
+    check('a sign-in it cannot show is not answered for the person', await until(() => sent().find((m) => m.id === 'mcp-sign-in')?.result?.action === 'cancel'))
+    await page.locator('.chat-list', { hasText: 'Codex asked for something that this chat cannot show (item/ask/inANewWay), so it was not answered.' }).waitFor()
+    check('nor is a request of a kind the app does not know', await until(() => sent().some((m) => m.id === 'new-way' && m.error)))
     await settled(page)
   } finally {
     await phone.close()

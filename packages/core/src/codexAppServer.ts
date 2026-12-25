@@ -16,6 +16,7 @@
 
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import { suggestionLabel, type ApprovalAnswer, type ApprovalRequest, type PermissionSuggestion, type TurnPermissions } from './approval.ts'
+import { mcpAnswerResult, mcpAsk, type McpAsk } from './mcpAsk.ts'
 import type { AgentHookEvent } from './status.ts'
 import type { CommandItem } from './composerPicker.ts'
 import type { LaunchOptions } from './launch.ts'
@@ -113,8 +114,10 @@ export type CodexServerEvent =
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** A tool of an MCP server to allow. `forSession`: Codex takes a yes for the rest of the session too. */
   | { kind: 'mcp-approval'; rpcId: RpcId; threadId?: string; server: string; tool: string; detail: string; forSession: boolean }
-  /** An MCP server asks for something the chat has no card for: let go of, never answered for the person. */
-  | { kind: 'mcp-unanswered'; rpcId: RpcId; server: string; asked: McpAsked }
+  /** An MCP server asks the person for values, or to open a page (see mcpAsk.ts). */
+  | { kind: 'mcp-ask'; rpcId: RpcId; threadId?: string; ask: McpAsk }
+  /** An MCP server asks for something the chat has no card for, or for a `permission` that cannot be read: let go of, never answered for the person. */
+  | { kind: 'mcp-unanswered'; rpcId: RpcId; server: string; permission: boolean }
   /** Questions to answer (request_user_input). */
   | { kind: 'question'; rpcId: RpcId; threadId?: string; itemId: string; questions: CodexQuestion[] }
   /** Anything else Codex asks that the app does not answer: declined, so Codex never waits. */
@@ -137,9 +140,6 @@ export type CodexServerEvent =
   | { kind: 'goal'; threadId: string; goal: unknown }
   /** Its skills may have changed on disk: the list is asked for again (see codexSkillItems). */
   | { kind: 'skills-changed' }
-
-/** What an MCP server asked for: a form to fill in, a link to open, or a permission that cannot be read. */
-export type McpAsked = 'form' | 'link' | 'permission'
 
 export interface CodexQuestion {
   id: string
@@ -560,14 +560,20 @@ const CODEX_APPS_SERVER = 'codex_apps'
  * What an MCP server asks through Codex. Codex asks the same way whether a tool of the server may
  * run: a request with a mark and nothing to fill in. One that has fields is the server's own form,
  * whatever it is marked as, and only Codex's own server is shown by another name than its own.
+ * Codex marks other requests too, with what they are about beside the form (a sign-in to a site, a
+ * plugin to install): one of those is not shown as a plain question, which would leave that out.
  */
 function mcpAsked(id: RpcId, p: Record<string, unknown>): CodexServerEvent {
   const meta = isRecord(p._meta) ? p._meta : {}
   const server = (p.serverName === CODEX_APPS_SERVER && shortLine(meta.connector_name)) || shortLine(p.serverName) || 'MCP'
   const fields = isRecord(p.requestedSchema) && isRecord(p.requestedSchema.properties) ? Object.keys(p.requestedSchema.properties) : null
-  if (meta.codex_approval_kind !== 'mcp_tool_call' || p.mode !== 'form' || fields?.length !== 0) return { kind: 'mcp-unanswered', rpcId: id, server, asked: p.mode === 'url' ? 'link' : 'form' }
+  const marked = meta.codex_approval_kind != null
+  if (!marked || fields?.length) {
+    const ask = mcpAsk({ server, message: p.message, mode: p.mode, url: p.url, requestedSchema: p.requestedSchema })
+    return ask ? { kind: 'mcp-ask', rpcId: id, threadId: str(p.threadId), ask } : { kind: 'mcp-unanswered', rpcId: id, server, permission: false }
+  }
   const tool = shortLine(meta.tool_name)
-  if (!tool) return { kind: 'mcp-unanswered', rpcId: id, server, asked: 'permission' }
+  if (meta.codex_approval_kind !== 'mcp_tool_call' || p.mode !== 'form' || !fields || !tool) return { kind: 'mcp-unanswered', rpcId: id, server, permission: true }
   const given = meta.tool_params
   const nothing = given == null || (isRecord(given) && !Object.keys(given).length)
   const persist = Array.isArray(meta.persist) ? meta.persist : [meta.persist]
@@ -589,7 +595,7 @@ export function codexServerStatusEvent(event: CodexServerEvent): AgentHookEvent 
 
 const ALLOW_FOR_SESSION: PermissionSuggestion = { label: "Yes, and don't ask again this session", update: { codexDecision: 'acceptForSession' } }
 
-export type CodexServerAsk = Extract<CodexServerEvent, { kind: 'approval' | 'permissions' | 'mcp-approval' | 'question' }>
+export type CodexServerAsk = Extract<CodexServerEvent, { kind: 'approval' | 'permissions' | 'mcp-approval' | 'mcp-ask' | 'question' }>
 
 // A server without a decision list keeps the older session option.
 function choicesFor(ask: Extract<CodexServerAsk, { kind: 'approval' }>): CommandChoice[] {
@@ -614,6 +620,9 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     const toolName = `${ask.server} ${ask.tool}`
     const update = { type: 'addRules', behavior: 'allow', destination: 'session', rules: [{ toolName }] }
     return { id, sessionId, toolName, summary: '', detail: ask.detail, suggestions: ask.forSession ? [{ label: suggestionLabel(update) ?? '', update }] : [], answerInTerminal: false, viaStream: true }
+  }
+  if (ask.kind === 'mcp-ask') {
+    return { id, sessionId, toolName: ask.ask.server, summary: ask.ask.message, detail: '', suggestions: [], answerInTerminal: false, viaStream: true, mcpAsk: ask.ask }
   }
   if (ask.kind === 'question') {
     const questions: AskQuestion[] = ask.questions.map((q) => ({
@@ -643,6 +652,10 @@ export function codexServerAnswerLine(ask: CodexServerAsk, answer: ApprovalAnswe
     const session = answer.behavior === 'allow' && answer.suggestion === 0 && ask.forSession
     if (!once && !session) return JSON.stringify({ id: ask.rpcId, result: { action: 'decline', content: null, _meta: null } })
     return JSON.stringify({ id: ask.rpcId, result: { action: 'accept', content: {}, _meta: session ? { persist: 'session' } : null } })
+  }
+  if (ask.kind === 'mcp-ask') {
+    if (!answer) return codexMcpLetGoLine(ask.rpcId)
+    return JSON.stringify({ id: ask.rpcId, result: { content: null, _meta: null, ...mcpAnswerResult(ask.ask, answer.behavior === 'mcp' ? answer.answer : null) } })
   }
   if (ask.kind === 'question') {
     const answers: Record<string, { answers: string[] }> = {}
