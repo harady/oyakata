@@ -3,43 +3,61 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isHere } from '@oyakata/core'
+import { BranchRecovery, existingCheckout, type BranchTree } from './branchRecovery'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys } from './agents'
 import { HEAD_CHANGED_EVENT, headDetail, headLabel, useGitHead } from './gitHead'
 import { t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
-import type { CheckoutBranches, SwitchBranchResult } from '../../shared/api'
+import type { CheckoutBranches, SwitchBranchResult, SwitchCommit } from '../../shared/api'
 
 export function BranchSwitch(props: {
   folder: string
   busy: boolean
   /** The folders of the agents at work now. */
   working: () => readonly string[]
+  tree: BranchTree
+  inOperation: boolean
   onSwitched: () => void
 }) {
   const { folder, busy } = props
   const { head } = useGitHead(folder, busy)
   const [from, setFrom] = useState<HTMLElement | null>(null)
   const [pending, setPending] = useState(false)
-  const [failure, setFailure] = useState<{ folder: string; error: string; detail?: string }>()
+  const [failure, setFailure] = useState<Extract<SwitchBranchResult, { ok: false }> & { name: string }>()
+  const [notice, setNotice] = useState('')
   const close = useCallback(() => setFrom(null), [])
   useEffect(close, [folder, close])
   if (!head) return null
 
-  const pick = async (name: string, create: boolean) => {
+  const pick = async (name: string, create: boolean, commit?: SwitchCommit, elsewhere?: boolean) => {
     close()
-    setFailure(undefined)
+    if (!commit) setFailure(undefined)
+    setNotice('')
     setPending(true)
     const ask = (confirmed: boolean): Promise<SwitchBranchResult> =>
-      window.oyakata.switchBranch(folder, name, create, props.working(), confirmed)
+      window.oyakata.switchBranch(folder, name, create, props.working(), confirmed, commit)
         .catch(() => ({ ok: false, error: 'The Git operation failed.' }))
     try {
+      if (elsewhere) {
+        const at = await existingCheckout(folder, name).catch(() => undefined)
+        if (at) props.tree.open(at)
+        else setFailure({ name, ok: false, error: 'The branch or its changes changed. Review the current state and try again.' })
+        return
+      }
       let result = await ask(false)
       if (!result.ok && result.error === 'agents-at-work') {
         if (!confirm([t('An agent is working in this folder. Switch the branch anyway?'), name].join('\n\n'))) return
         result = await ask(true)
       }
-      if (!result.ok) setFailure({ folder, error: result.error, detail: result.detail })
+      const branch = failure?.blocked?.branch
+      if (!result.ok) setFailure({ ...result, name })
+      else setFailure(undefined)
+      if (branch && commit && (result.ok || result.committed)) {
+        setNotice(result.ok
+          ? t('Switched to {name}. Your work was committed on {branch} without pushing. When you return, use Undo last commit to continue.', { name, branch })
+          : t('Your work was committed on {branch}, but the branch was not switched.', { branch }))
+      }
       window.dispatchEvent(new Event(HEAD_CHANGED_EVENT))
       props.onSwitched()
     } finally {
@@ -55,16 +73,21 @@ export function BranchSwitch(props: {
           <BranchIcon size={11} /><span className="loc-name">{headLabel(head)}</span><span aria-hidden="true">▾</span>
         </button>
       </div>
-      {failure?.folder === folder && <div className="changes-publish-error" role="alert">
+      {notice && <div className="changes-publish-status" role="status">{notice}
+        <button className="mini" type="button" onClick={() => setNotice('')}>{t('Close')}</button>
+      </div>}
+      {failure?.blocked ? <BranchRecovery folder={folder} name={failure.name} tree={props.tree} review={props.inOperation ? { ...failure.blocked, everything: undefined } : failure.blocked}
+        detail={failure.detail} busy={pending} onClose={() => setFailure(undefined)}
+        onCommit={(commit) => void pick(failure.name, false, commit)} /> : failure && <div className="changes-publish-error" role="alert">
         <p>{t(failure.error)}</p>
         {failure.detail && <pre>{failure.detail}</pre>}
       </div>}
-      {from && <BranchMenu folder={folder} from={from} onClose={close} onPick={(name, create) => void pick(name, create)} />}
+      {from && <BranchMenu folder={folder} from={from} onClose={close} onPick={(name, create, elsewhere) => void pick(name, create, undefined, elsewhere)} />}
     </>
   )
 }
 
-function BranchMenu(props: { folder: string; from: HTMLElement; onClose: () => void; onPick: (name: string, create: boolean) => void }) {
+function BranchMenu(props: { folder: string; from: HTMLElement; onClose: () => void; onPick: (name: string, create: boolean, elsewhere?: boolean) => void }) {
   const { from, onClose } = props
   const ref = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -90,7 +113,7 @@ function BranchMenu(props: { folder: string; from: HTMLElement; onClose: () => v
   const shown = names.filter((n) => n.toLowerCase().includes(typed.toLowerCase()))
   const used = (name: string) => found?.inUse.includes(name) === true
   const creates = !!found && !!typed && !names.includes(typed)
-  const choose = (name: string) => (name === found?.current ? onClose() : props.onPick(name, false))
+  const choose = (name: string) => (name === found?.current ? onClose() : props.onPick(name, false, used(name)))
   return (
     <div ref={ref} className="options-menu tab-menu loc-menu with-search" role="menu" aria-label={t('Switch branch')}
       style={place} onKeyDown={(e) => menuKeys(e.nativeEvent)}>
@@ -107,14 +130,14 @@ function BranchMenu(props: { folder: string; from: HTMLElement; onClose: () => v
               e.preventDefault()
               // A name typed in full is that branch; one no branch has in its name is made.
               const match = names.includes(typed) ? typed : shown.find((n) => !used(n))
-              if (match && !used(match)) choose(match)
+              if (match) choose(match)
               else if (creates && !shown.length) props.onPick(typed, true)
             }
           }} />
         <div ref={list} className="menu-scroll">
           {shown.map((name) => (
-            <MenuItem key={name} label={name} checked={name === found?.current} unavailable={used(name)}
-              detail={used(name) ? t('Checked out in another worktree') : found?.remote.includes(name) ? t('Remote branch') : undefined}
+            <MenuItem key={name} label={name} checked={name === found?.current}
+              detail={used(name) ? t('Open the existing worktree') : found?.remote.includes(name) ? t('Remote branch') : undefined}
               onPick={() => choose(name)} />
           ))}
           {creates && <MenuItem label={t('Create and switch to "{name}"', { name: typed })} onPick={() => props.onPick(typed, true)} />}

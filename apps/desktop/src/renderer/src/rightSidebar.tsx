@@ -5,6 +5,7 @@
 
 import { keysForPlatform } from '@oyakata/core'
 import { useSyncExternalStore, type MouseEvent as ReactMouseEvent } from 'react'
+import type { BranchTree } from './branchRecovery'
 import { AllChanges, ChangesView } from './changes'
 import { onDownloadStarted } from './farDownload'
 import { FarDownloads } from './farDownloads'
@@ -187,6 +188,7 @@ export function RightSidebar(props: {
   /** Puts a message for the shown session's agent in its box; the reason when it could not. */
   onAskAgent?: (message: string) => string | null
   /** The folders of the agents at work, asked before the branch is switched under one. */
+  branchTree: BranchTree
   workingFolders: () => readonly string[]
   reviewSessionId?: string
   /** The session whose agent can write a draft of a commit message or a pull request's text. */
@@ -243,7 +245,7 @@ export function RightSidebar(props: {
           <AllChanges folders={choices} busy={props.busy} onFolder={(path) => props.onFolder?.(path)} onOpenFile={props.onOpenFile} />
         ) : (
           <ChangesView folder={folder} busy={props.busy} notes={props.notes} reviewSessionId={props.reviewSessionId} draftSessionId={props.draftSessionId} onAskToResolve={props.onAskToResolve} onAskAgent={props.onAskAgent}
-            workingFolders={props.workingFolders}
+            workingFolders={props.workingFolders} branchTree={props.branchTree}
             onOpenFile={props.onOpenFile} onPreviewHtml={props.onPreviewHtml} />
         )}
       </div>

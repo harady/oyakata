@@ -282,7 +282,7 @@ try {
   await branchName.click()
   const heldElsewhere = branchMenu.locator('.menu-item', { hasText: 'outside/topic' })
   await heldElsewhere.waitFor()
-  check('a branch checked out in another worktree cannot be picked', (await heldElsewhere.getAttribute('aria-disabled')) === 'true')
+  check('a branch checked out elsewhere offers to open its worktree', (await heldElsewhere.innerText()).includes('Open the existing worktree'))
   await shot('changes-branch-menu.png')
   await search.fill('panel-topic')
   await branchMenu.getByRole('menuitemradio', { name: 'Create and switch to "panel-topic"' }).click()
