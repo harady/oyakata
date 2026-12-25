@@ -50,8 +50,8 @@ export interface FolderApart {
 export interface FileMarks {
   /** A file's own mark, by its path from the folder's top (with `/`). */
   files: Map<string, FileMark>
-  /** Folders git reports as a whole (all new, or all ignored), as `path/`. */
-  wholeFolders: Array<[string, FileMark]>
+  /** Folders git reports as a whole (all new, or all ignored), by their path; `''` is the listed folder itself. */
+  wholeFolders: Map<string, FileMark>
   /** For a folder with changed files in it, the mark that matters most of them. */
   within: Map<string, FileMark>
 }
@@ -79,7 +79,7 @@ function markOf(xy: string): FileMark | null {
  * top), and the marks are of its files, from it.
  */
 export function parseFileMarks(out: string, under = ''): FileMarks {
-  const marks: FileMarks = { files: new Map(), wholeFolders: [], within: new Map() }
+  const marks: FileMarks = { files: new Map(), wholeFolders: new Map(), within: new Map() }
   const prefix = under ? `${under.replace(/\/$/, '')}/` : ''
   for (const line of out.split('\0')) {
     if (line.length < 4) continue
@@ -89,14 +89,14 @@ export function parseFileMarks(out: string, under = ''): FileMarks {
     if (prefix) {
       // A folder reported as a whole that holds the listed one: all of it is so.
       if (path.endsWith('/') && prefix.startsWith(path)) {
-        marks.wholeFolders.push(['', mark])
+        marks.wholeFolders.set('', mark)
         continue
       }
       if (!path.startsWith(prefix)) continue
       path = path.slice(prefix.length)
       if (!path) continue
     }
-    if (path.endsWith('/')) marks.wholeFolders.push([path, mark])
+    if (path.endsWith('/')) marks.wholeFolders.set(path.slice(0, -1), mark)
     else marks.files.set(path, mark)
     // An ignored file does not make its folders look changed.
     if (mark === 'ignored') continue
@@ -114,7 +114,15 @@ export function parseFileMarks(out: string, under = ''): FileMarks {
 export function markFor(marks: FileMarks, path: string, folder: boolean): FileMark | null {
   const own = marks.files.get(path)
   if (own) return own
-  for (const [whole, mark] of marks.wholeFolders) if (`${path}/`.startsWith(whole)) return mark
+  // Asked of the row's own folders, not of every folder marked: a large repository can have tens of thousands ignored.
+  if (marks.wholeFolders.size) {
+    for (let end = 0; end >= 0; end = path.indexOf('/', end + 1)) {
+      const whole = marks.wholeFolders.get(path.slice(0, end))
+      if (whole) return whole
+    }
+    const whole = marks.wholeFolders.get(path)
+    if (whole) return whole
+  }
   return folder ? (marks.within.get(path) ?? null) : null
 }
 
