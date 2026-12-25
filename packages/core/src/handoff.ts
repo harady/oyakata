@@ -215,7 +215,8 @@ export interface HandoffParts {
   body: string
 }
 
-const HANDOFF_LEAD = /^I am handing you a task that was started with (.+?) in this folder \(([\s\S]*?)\)\. Below is that conversation so far, oldest first, with each tool call on one line\.\n/
+/** The paths of its pictures come first, each on a line, for an agent that gets them so (see chatPastes). */
+const HANDOFF_LEAD = /^(?:(?:\/|[a-zA-Z]:[\\/]|\\\\)[^\n]*\.(?:png|jpe?g|gif|webp)\n)*I am handing you a task that was started with (.+?) in this folder \(([\s\S]*?)\)\. Below is that conversation so far, oldest first, with each tool call on one line\.\n/
 
 /**
  * The reverse of {@link handoffPrompt}: what a first message says, when it is a handoff. Null for
