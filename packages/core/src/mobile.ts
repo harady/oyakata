@@ -7,7 +7,7 @@
 //
 // This is what the page is sent, and the rules the app holds it to.
 
-import { projectAccount, vendorAccounts, type VendorAccount } from './accounts.ts'
+import { accountMark, projectAccount, vendorAccounts, type VendorAccount } from './accounts.ts'
 import { statusWithReply, turnSince } from './yourTurn.ts'
 import type { PushSubscriptionInfo } from './webPush.ts'
 import type { PullRequestCheck } from './pullRequestChecks.ts'
@@ -216,14 +216,17 @@ export function parseMobileAct(raw: unknown): MobileAct | null {
 }
 
 /** What the phone is sent: the sessions to list, and the language to speak. */
+/** An agent's account as a phone is told of it: its name, and what it is asked for by (see accountMark), never its folder. */
+export interface PhoneAccount { mark: string; name: string }
+
 /** What a phone may start a session from: the folders last worked in, and the agents to run in one. */
 export interface MobileStartChoices {
-  /** `git`: the folder is in a Git repository, so a session can start in a new worktree of it (said by an app that knows; see `new-worktree`). `accounts`: by agent, the name of the one last chosen in its project, when not the usual one. */
-  folders: { path: string; name: string; git?: true; accounts?: Partial<Record<VendorId, string>> }[]
+  /** `git`: the folder is in a Git repository, so a session can start in a new worktree of it (said by an app that knows; see `new-worktree`). `accounts`: by agent, the one last chosen in its project, when not the usual one. */
+  folders: { path: string; name: string; git?: true; accounts?: Partial<Record<VendorId, PhoneAccount>> }[]
   /** Folders on other machines, each with its machine's name: apart from `folders`, so that a page too old to show the name offers none. */
   elsewhere?: { path: string; name: string; machine: string }[]
-  /** `accounts`: the names of its accounts beside the usual one, when it has any (see `start-account`). */
-  agents: { id: VendorId; label: string; accounts?: string[] }[]
+  /** `accounts`: its accounts beside the usual one, when it has any (see `start-account`). */
+  agents: { id: VendorId; label: string; accounts?: PhoneAccount[] }[]
 }
 
 export interface MobileSnapshot {
@@ -377,7 +380,7 @@ export interface MobileStart {
   from?: string
   /** What was chosen of the model, effort and permission mode (see mobileStart.ts); the rest is as the app starts it. */
   launch?: Pick<LaunchOptions, 'model' | 'effort' | 'permission'>
-  /** The name of the agent's account it runs on (see accounts.ts); none: the usual one. */
+  /** The mark of the agent's account it runs on (see PhoneAccount); none: the usual one. */
   account?: string
   /** The item it is started from (its number): the session is linked to it. */
   item?: number
@@ -430,19 +433,21 @@ function foldersElsewhere(state: AppState, limit = 6): NonNullable<MobileStartCh
     })
 }
 
+const phoneAccount = (a: VendorAccount): PhoneAccount => ({ mark: accountMark(a), name: a.name })
+
 function startChoices(state: AppState): MobileStartChoices {
   const elsewhere = foldersElsewhere(state)
   const agents = VENDORS.filter((v) => !v.extra && v.id !== 'shell').map((v) => {
-    const accounts = vendorAccounts(state.settings, v.id).map((a) => a.name)
+    const accounts = vendorAccounts(state.settings, v.id).map(phoneAccount)
     return { id: v.id, label: v.label, ...(accounts.length ? { accounts } : {}) }
   })
   const more = agents.filter((a) => a.accounts)
   const accountsIn = (path: string) => {
     const chosen = more.flatMap((a) => {
-      const name = projectAccount(state, a.id, path)?.name
-      return name ? [[a.id, name]] : []
+      const own = projectAccount(state, a.id, path)
+      return own ? [[a.id, phoneAccount(own)]] : []
     })
-    return chosen.length ? { accounts: Object.fromEntries(chosen) as Partial<Record<VendorId, string>> } : {}
+    return chosen.length ? { accounts: Object.fromEntries(chosen) as Partial<Record<VendorId, PhoneAccount>> } : {}
   }
   return {
     folders: recentFoldersHere(state.sessions).map((path) => ({ path, name: folderName(path), ...accountsIn(path) })),
@@ -461,9 +466,9 @@ export function mobileStartFolder(state: AppState, start: MobileStart): string |
   return [...choices.folders, ...(choices.elsewhere ?? [])].find((f) => f.path === start.folder)?.path ?? null
 }
 
-/** The account a phone's request runs on: undefined for the usual one, null when there is none of that name (any more). */
-export function mobileStartAccount(state: AppState, vendor: VendorId, name: string | undefined): VendorAccount | undefined | null {
-  return name === undefined ? undefined : (vendorAccounts(state.settings, vendor).find((a) => a.name === name) ?? null)
+/** The account a phone's request runs on: undefined for the usual one, null when the one it was shown is not there any more, whatever its name is used for now. */
+export function mobileStartAccount(state: AppState, vendor: VendorId, mark: string | undefined): VendorAccount | undefined | null {
+  return mark === undefined ? undefined : (vendorAccounts(state.settings, vendor).find((a) => accountMark(a) === mark) ?? null)
 }
 
 /** A folder's key for telling projects apart: the case folded when it is a Windows path. */

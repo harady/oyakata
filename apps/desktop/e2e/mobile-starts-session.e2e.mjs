@@ -336,6 +336,13 @@ try {
   check('a project where none was chosen has the default account', (await accountSaid()) === 'Default account', await accountSaid())
   await form.getByRole('combobox', { name: 'Folder', exact: true }).selectOption(api)
   check('another has the one last chosen there', (await accountSaid()) === 'Second', await accountSaid())
+  // Each account has models of its own: what was chosen for one is not sent for another.
+  await options.locator('summary').click()
+  await until(async () => (await field('Model').count()) === 1, 40_000)
+  await field('Model').selectOption('opus')
+  await account.selectOption({ label: 'Default account' })
+  check('another account starts from its own default model', await until(async () => (await field('Model').count()) === 1 && (await field('Model').inputValue()) === '', 40_000) && !(await options.locator('.so-said').count()))
+  await account.selectOption({ label: 'Second' })
   await form.locator('textarea').fill('on the second account')
   await shot('mobile-starts-session-6-account.png')
   await phone.locator('.phone-start').click()

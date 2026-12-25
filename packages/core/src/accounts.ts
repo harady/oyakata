@@ -37,6 +37,19 @@ export function sameAccountFolder(a: string | undefined, b: string | undefined):
   return a === undefined || b === undefined ? a === b : accountKey(a) === accountKey(b)
 }
 
+/** What stands for an account where its folder is not told (the phone's page): the same for as long as it is that folder, whatever its name. */
+export function accountMark(account: VendorAccount): string {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57]
+  for (const char of accountKey(account.folder)) {
+    const code = char.codePointAt(0)!
+    a = Math.imul(a ^ code, 2654435761)
+    b = Math.imul(b ^ code, 1597334677)
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+  return [a, b].map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('')
+}
+
 /** An account as saved or typed, if usable: a name, and the full path of a folder on this computer. */
 export function cleanAccount(value: unknown): VendorAccount | undefined {
   if (!value || typeof value !== 'object') return undefined

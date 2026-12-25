@@ -13,6 +13,7 @@ import {
   mobileFileName,
   mobileFileProblem,
   MOBILE_FILE_BYTES,
+  accountMark,
   mobileStartAccount,
   mobileStartFolder,
   PHONE_FEATURES,
@@ -318,10 +319,22 @@ test('a phone is told the names of the accounts and which each project had last,
   assert.ok(plain.start.agents.every((a) => !('accounts' in a)) && plain.start.folders.every((f) => !('accounts' in f)))
   const state = rememberAccount({ ...base, settings: { accounts: { claude: [second] } } }, 'claude', second, '/work/app')
   const { start } = mobileSnapshot(state, () => 'waiting', 'en')
-  assert.deepEqual(start.agents.find((a) => a.id === 'claude')?.accounts, ['Second'])
-  assert.deepEqual(start.folders.map((f) => [f.path, f.accounts]).sort(), [['/work/app', { claude: 'Second' }], ['/work/other', undefined]])
+  const mark = accountMark(second)
+  assert.deepEqual(start.agents.find((a) => a.id === 'claude')?.accounts, [{ mark, name: 'Second' }])
+  assert.deepEqual(start.folders.map((f) => [f.path, f.accounts]).sort(), [['/work/app', { claude: { mark, name: 'Second' } }], ['/work/other', undefined]])
   assert.ok(!JSON.stringify(start).includes('claude-second'))
-  assert.deepEqual([mobileStartAccount(state, 'claude', undefined), mobileStartAccount(state, 'claude', 'Second'), mobileStartAccount(state, 'claude', 'Gone')], [undefined, second, null])
+  assert.deepEqual([mobileStartAccount(state, 'claude', undefined), mobileStartAccount(state, 'claude', mark), mobileStartAccount(state, 'claude', 'Second')], [undefined, second, null])
+})
+
+test('the account chosen on a phone stays the one it was shown while the list changes', () => {
+  const second = { name: 'Second', folder: 'C:\\Users\\me\\.claude-second' }
+  const mark = accountMark(second)
+  assert.match(mark, /^[0-9a-f]{16}$/)
+  const found = (...claude: { name: string; folder: string }[]) => mobileStartAccount({ ...createInitialState(), settings: { accounts: { claude } } }, 'claude', mark)
+  const renamed = { name: 'Work', folder: 'c:/users/me/.claude-second/' }
+  assert.equal(found({ name: 'Third', folder: 'C:\\Users\\me\\.claude-third' }, renamed), renamed)
+  assert.equal(found({ name: 'Second', folder: 'C:\\Users\\me\\.claude-third' }), null)
+  assert.equal(found(), null)
 })
 
 test('a file from a phone gets a safe name, and is refused when it is too big or runs when opened', () => {

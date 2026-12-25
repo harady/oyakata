@@ -97,11 +97,11 @@ function markGitFolders(folders: { path: string; git?: true }[]): void {
 }
 
 /** What a phone may choose for a new session, read as the computer's own New session page reads it, with what applies when nothing is chosen. */
-async function phoneStartOptions(asked: string, folder: string, accountName?: string): Promise<MobileStartOptions | null> {
+async function phoneStartOptions(asked: string, folder: string, accountAsked?: string): Promise<MobileStartOptions | null> {
   const state = parseState(appState())
   const vendor = asked as VendorId
   const cwd = state ? mobileStartFolder(state, { vendor, folder, prompt: '' }) : null
-  const account = state && mobileStartAccount(state, vendor, accountName)
+  const account = state && mobileStartAccount(state, vendor, accountAsked)
   if (!state || !cwd || account === null) return null
   const { settings } = state
   if (!isHere(cwd)) return mobileStartOptionsElsewhere(settings, vendor, toldPermission(vendor, launchToStart(settings, vendor, unattendedDefaults(settings, vendor, cwd), await defaultPermission(vendor, cwd))))
