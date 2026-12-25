@@ -169,15 +169,21 @@ async function readKept(id: string): Promise<Kept | null> {
   }
 }
 
-/** Once the files were put back: notes how each is now, and lets go of those that did not change. */
-export async function settleFilesBefore(id: string): Promise<void> {
+/**
+ * Once the files were put back: notes how each is now, and lets go of those that did not change.
+ * `asLeft`, when given, says whether a file is as the putting back left it: one that is not (an agent
+ * wrote it meanwhile) has no mark of after, so bringing it back asks first.
+ */
+export async function settleFilesBefore(id: string, asLeft?: (path: string) => Promise<boolean>): Promise<void> {
   try {
     const kept = await readKept(id)
     if (!kept) return
     const files: KeptFile[] = []
     for (const file of kept.files) {
       const after = await markNow(file.path)
-      if (after !== file.before) files.push({ ...file, ...(after === 'other' ? {} : { after }) })
+      if (after === file.before) continue
+      const known = after !== 'other' && (!asLeft || (await asLeft(file.path).catch(() => false)))
+      files.push({ ...file, ...(known ? { after } : {}) })
     }
     if (!files.length) return await remove(id)
     await writeIndex({ ...kept, files })

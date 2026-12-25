@@ -1,10 +1,10 @@
 // What the edited files of a folder hold, kept before their changes are discarded (see filesBefore.ts):
 // the lines the person wrote before the agent's go with them. New files are not: they go to the trash.
 
-import { realpath } from 'node:fs/promises'
-import { resolve, sep } from 'node:path'
+import { lstat, realpath } from 'node:fs/promises'
+import { relative, resolve, sep } from 'node:path'
 import { changesOwner, type Unkept } from '../shared/filesBefore.ts'
-import { repoOf } from './changes.ts'
+import { disabledFilters, exactIndexPathspec, gitIn, repoOf, type Repo } from './changes.ts'
 import { keepFilesBefore, settleFilesBefore } from './filesBefore.ts'
 
 /** Discards with `run` once what the files hold is kept, or says which could not be, unless `unkeptToo`. `changed`: told when what is kept did. */
@@ -21,8 +21,26 @@ export async function keptBeforeDiscard<T>(folder: unknown, paths: readonly unkn
     return await run()
   } finally {
     if (id) {
-      await settleFilesBefore(id)
+      await settleFilesBefore(id, (file) => asDiscardLeft(repo, top, file))
       changed()
     }
   }
+}
+
+/**
+ * Whether a file is as a discard leaves it: as Git has it in the index (its blob, through the same
+ * line-ending conversion, which Git takes from the file's own place, named with forward slashes:
+ * with backslashes, or as a --path, it is not found in the folder and none is applied), or gone when Git has none. One an agent wrote while the discard ran is
+ * not, nor is one the discard passed over as it had changed already.
+ */
+async function asDiscardLeft(repo: Repo, top: string, file: string): Promise<boolean> {
+  const path = relative(top, file).split(sep).join('/')
+  const listed = await gitIn(repo, ['ls-files', '--stage', '-z', '--', exactIndexPathspec(path)])
+  if (!listed.ok) return false
+  const blob = /^\d{6} ([0-9a-f]{40,64}) 0\t/.exec(listed.out)?.[1]
+  if (!blob) return !(await lstat(file).then(() => true, () => false))
+  const filters = await disabledFilters(repo, false)
+  if (filters === 'failed') return false
+  const hashed = await gitIn(repo, [...filters, 'hash-object', '--', file.split(sep).join('/')])
+  return hashed.ok && hashed.out.trim() === blob
 }
