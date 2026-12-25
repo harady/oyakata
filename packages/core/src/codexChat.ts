@@ -78,10 +78,13 @@ function command(args: Obj): string {
   return str(c)
 }
 
-/** The files a patch adds, changes or removes. */
-function patchFiles(patch: string): string {
-  const files = [...patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)].map((m) => m[1]!.trim())
-  return files.length > 2 ? `${files.slice(0, 2).join(', ')} and ${files.length - 2} more` : files.join(', ')
+/** The summary and diff use the same paths, including the destination of a move. */
+function patchDetails(raw: string) {
+  const patch = raw.trimStart().startsWith('{') ? str(obj(parseArgs(raw)).input) : raw
+  const edits = patchEdits(patch)
+  const files = edits.map((edit) => edit.path)
+  const summary = files.length > 2 ? `${files.slice(0, 2).join(', ')} and ${files.length - 2} more` : files.join(', ')
+  return { summary: summary || oneLine(raw), ...(edits.length ? { edits } : {}) }
 }
 
 /** A tool call's name and one line saying what it works on. */
@@ -100,7 +103,7 @@ export function codexToolSummary(toolName: string, input: string): { name: strin
     case 'exec_command':
       return { name: 'Shell', summary: oneLine(command(args)) }
     case 'apply_patch':
-      return { name: 'Edit', summary: patchFiles(input) || oneLine(input) }
+      return { name: 'Edit', summary: patchDetails(input).summary }
     case 'exec': {
       // Code mode: a script that calls tools; name the first one it calls.
       const script = input.replace(/^\/\/ @exec:.*$/m, '')
@@ -245,14 +248,12 @@ export function parseCodexRolloutLine(line: string, fallbackId = 'line'): ChatEn
     case 'function_call':
     case 'custom_tool_call': {
       const raw = type === 'function_call' ? str(payload.arguments) : str(payload.input)
+      if (payload.name === 'apply_patch') return [{ kind: 'tool', id: str(payload.call_id) || id, name: 'Edit', ...patchDetails(raw) }]
       const { name, summary } = codexToolSummary(str(payload.name) || 'Tool', raw)
       const todos = payload.name === 'update_plan' ? parseTodos(parseArgs(raw)) : undefined
-      // A patch comes as plain text, or as the `input` of JSON arguments.
-      const patch = payload.name === 'apply_patch' ? (raw.trimStart().startsWith('{') ? str(obj(parseArgs(raw)).input) : raw) : ''
-      const edits = patch ? patchEdits(patch) : []
       // Questions put to the user, answered by the call's output.
       const asks = payload.name === 'request_user_input' ? askQuestions(parseArgs(raw)) : undefined
-      return [{ kind: 'tool', id: str(payload.call_id) || id, name, summary: todos ? todoSummary(todos) : summary, ...(todos ? { todos } : {}), ...(edits.length ? { edits } : {}), ...(asks ? { asks } : {}) }]
+      return [{ kind: 'tool', id: str(payload.call_id) || id, name, summary: todos ? todoSummary(todos) : summary, ...(todos ? { todos } : {}), ...(asks ? { asks } : {}) }]
     }
     case 'local_shell_call': {
       const action = obj(payload.action)

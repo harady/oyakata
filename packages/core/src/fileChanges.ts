@@ -104,11 +104,14 @@ export function patchEdits(patch: string): FileEdit[] {
     if (current) out.push(edit(current.path, current.lines, current.whole))
     current = null
   }
-  for (const line of patch.replace(/\r\n?/g, '\n').split('\n')) {
+  const lines = patch.replace(/\r\n?/g, '\n').split('\n')
+  for (const [i, line] of lines.entries()) {
     const head = /^\*\*\* (Update|Add|Delete) File: (.+)$/.exec(line)
     if (head) {
       close()
-      current = { path: head[2]!.trim(), lines: [], ...(head[1] === 'Add' ? { whole: true } : {}) }
+      const moved = head[1] === 'Update' && /^\*\*\* Move to: (.+)$/.exec(lines[i + 1] ?? '')
+      const path = (moved && moved[1]!.trim()) || head[2]!.trim()
+      current = { path, lines: [], ...(head[1] === 'Add' ? { whole: true } : {}) }
       continue
     }
     if (!current || line.startsWith('***') || line.startsWith('@@')) continue

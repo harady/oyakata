@@ -101,6 +101,19 @@ test('tool calls get their output, matched by call ID', () => {
   ])
 })
 
+test('the edit row and its diff point to the destination of a moved file', () => {
+  const patch = '*** Begin Patch\n*** Update File: src/old.ts\n*** Move to: src/new name.ts\n@@\n-old\n+new\n*** End Patch'
+  for (const call of [
+    { type: 'custom_tool_call', input: patch },
+    { type: 'function_call', arguments: JSON.stringify({ input: patch }) },
+  ]) {
+    const [edit] = read(item({ ...call, name: 'apply_patch', call_id: 'edit' }))
+    assert.ok(edit?.kind === 'tool')
+    assert.equal(edit.edits?.[0]?.path, 'src/new name.ts')
+    assert.equal(edit.summary, 'src/new name.ts')
+  }
+})
+
 test('code mode scripts are named by the tool they call', () => {
   assert.deepEqual(codexToolSummary('exec', 'const r = await tools.shell_command({"command":"ls -la\\nwc"})'), { name: 'Shell', summary: 'ls -la' })
   assert.deepEqual(codexToolSummary('exec', 'text(await tools.image_gen__imagegen({prompt: "x"}))'), { name: 'Image generation', summary: 'x' })
