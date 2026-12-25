@@ -48,9 +48,11 @@ export async function editPullRequest(root: string, number: number, before: Edit
     let saved: { id: string; title: string; body: string } | undefined
     if (fixture) {
       appendFileSync(fixture + '.writes', JSON.stringify(input) + '\n')
+      const lose = all[number].lose
+      delete all[number].lose
       Object.assign(all[number], { title, description: body })
       writeFileSync(fixture, JSON.stringify(all))
-      if (!all[number].lose) saved = { id: now.id, title, body }
+      if (!lose) saved = { id: now.id, title, body }
     } else {
       const sent = await gh(root, ['api', '--hostname', 'github.com', 'graphql', '--input', '-'], 1024 * 1024, false,
         { token, input: JSON.stringify({ query: mutation, variables: { input } }) })
