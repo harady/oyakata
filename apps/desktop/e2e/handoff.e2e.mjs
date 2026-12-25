@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -50,6 +50,11 @@ writeFileSync(grokFile, [
   { type: 'user', content: [{ type: 'text', text: '<user_query>\nNow cache the results\n</user_query>' }], prompt_index: 1 },
 ].map((l) => JSON.stringify(l)).join('\n') + '\n')
 
+// Where Codex keeps the conversation it was handed first: written below, once it has the brief.
+const CODEX_ID = '12345678-1111-4222-8333-0123456789ab'
+const codexDir = join(userData, 'codex-home', 'sessions', '2026', '12', '26')
+const codexFile = join(codexDir, `rollout-2026-12-26T09-00-00-${CODEX_ID}.jsonl`)
+
 // The source draws a prompt. The destination writes down the prompt it receives over app-server.
 const fake = join(userData, 'fake-agent.mjs')
 writeFileSync(
@@ -62,7 +67,7 @@ const out = join(process.env.OYAKATA_E2E_OUT, who + '.txt')
 // OpenCode's chat has ended: its conversation went with it.
 if (who === 'opencode') process.exit(0)
 if (process.argv.includes('app-server')) {
-  const thread = '12345678-1111-4222-8333-0123456789ab'
+  const thread = '${CODEX_ID}'
   const reply = (value) => console.log(JSON.stringify(value))
   createInterface({ input: process.stdin }).on('line', (line) => {
     const request = JSON.parse(line)
@@ -74,6 +79,18 @@ if (process.argv.includes('app-server')) {
       reply({ id: request.id, result: { turn: { id: 'turn', status: 'inProgress' } } })
       reply({ method: 'turn/completed', params: { threadId: thread, turn: { id: 'turn', status: 'completed' } } })
     }
+  })
+} else if (process.argv.includes('stdio')) {
+  // Grok Build's chat, over the Agent Client Protocol.
+  const reply = (id, result) => console.log(JSON.stringify({ jsonrpc: '2.0', id, result }))
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id, method, params } = JSON.parse(line)
+    if (method === 'initialize') reply(id, { protocolVersion: 1, agentCapabilities: { promptCapabilities: {} } })
+    else if (method === 'session/new') reply(id, { sessionId: '7a2b3c4d-9999-4a1b-8c2d-0123456789ab' })
+    else if (method === 'session/prompt') {
+      appendFileSync(out, params.prompt.map((block) => block.text ?? '').join(''))
+      reply(id, { stopReason: 'end_turn' })
+    } else if (id !== undefined && method) reply(id, {})
   })
 } else {
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n> ')
@@ -214,6 +231,30 @@ try {
   await page.waitForTimeout(1_000)
   check('no session is opened for it', (await page.locator('.pane .tab').count()) === 5)
   check('and no brief is sent', briefs() === sent)
+
+  // Codex did its part, and its conversation is handed on to a third agent.
+  mkdirSync(codexDir, { recursive: true })
+  const item = (role, content) => ({ timestamp: '2026-12-26T09:00:01.000Z', type: 'response_item', payload: { type: 'message', role, content } })
+  for (const line of [
+    { timestamp: '2026-12-26T09:00:00.000Z', type: 'session_meta', payload: { id: CODEX_ID, cwd: repo, timestamp: '2026-12-26T09:00:00.000Z' } },
+    item('user', [{ type: 'input_image', image_url: `data:image/png;base64,${PICTURE}` }, { type: 'input_text', text: got }]),
+    item('assistant', [{ type: 'output_text', text: 'The test passes now.' }]),
+    item('user', [{ type: 'input_text', text: 'Write the docs for it' }]),
+  ]) appendFileSync(codexFile, JSON.stringify(line) + '\n')
+  await page.locator('.pane .tab[data-vendor="codex"]').first().click()
+  await page.locator('.pane .tab[data-vendor="codex"]').first().click({ button: 'right' })
+  const again = page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Hand off to', exact: true })
+  await again.hover()
+  const againSub = page.getByRole('menu', { name: 'Hand off to', exact: true })
+  await againSub.waitFor()
+  await againSub.getByRole('menuitemradio', { name: 'Grok Build', exact: true }).click()
+  const third = join(userData, 'grok.txt')
+  for (const until = Date.now() + 30_000; !existsSync(third) && Date.now() < until; ) await page.waitForTimeout(300)
+  const passed = existsSync(third) ? readFileSync(third, 'utf8').replaceAll('\r', '\n') : ''
+  check('a third agent reads the words and work of both before it, in their order',
+    /User: Add a dark mode[\s\S]*Claude: I added the switch[\s\S]*User: \[image 1 attached to this message\] Please fix that test next\nCodex: The test passes now\.\nUser: Write the docs for it\n/.test(passed) && passed.split('--- Conversation ---').length === 2, passed.slice(0, 1500))
+  check('with the picture given to the first', /^[^\n]+\.png\n/.test(passed), passed.slice(0, 200))
+  check('and where the conversation of each is', passed.includes(transcript) && passed.includes(codexFile))
 } finally {
   await app.close().catch(() => {})
 }

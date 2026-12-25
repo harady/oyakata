@@ -62,6 +62,47 @@ test('the pictures of the messages it holds go along, the latest few, each named
   assert.ok(handoffBrief({ from: 'Codex', items: long, cwd: '/w' }, 6000).text(['a', 'c']).length <= 6000)
 })
 
+test('a conversation handed on again keeps the words and work of each agent before', () => {
+  const user = (text: string, ...images: string[]): ChatItem => ({ kind: 'user', id: text.slice(0, 9), text, images })
+  const said = (text: string): ChatItem => ({ kind: 'text', id: text, text })
+  const hand = (from: string, items: ChatItem[], path?: string, limit?: number) => {
+    const brief = handoffBrief({ from, items, cwd: '/w', transcriptPath: path }, limit)
+    return user(brief.text(brief.pictures), ...brief.pictures)
+  }
+  const lines = (item: ChatItem) => (item as { text: string }).text.split('--- Conversation ---\n')[1]
+  const second = hand('Claude', [user('Build it', 'a'), said('First.\n\n(a note)\nMore'), ...items.slice(1, 2), user('Never touch the API')], '/c/1.jsonl')
+  const third = hand('Codex', [second, said('Tests are green'), user('Now the docs', 'b')], '/x/2.jsonl')
+  const fourth = hand('Grok Build', [third, said('Docs done')])
+  assert.equal(lines(third), [
+    'User: [image 1 attached to this message] Build it', 'Claude: First.\n  \n  (a note)\n  More', '  (Read: src/settings.tsx — done)', 'User: Never touch the API',
+    'Codex: Tests are green', 'User: [image 2 attached to this message] Now the docs', '--- End of conversation ---',
+    'The full conversation is in /x/2.jsonl (JSON Lines, read only). Read it for what is shortened or left out above.', 'The conversation with Claude before it is in /c/1.jsonl (JSON Lines, read only).',
+  ].join('\n'))
+  assert.deepEqual((third as { images: string[] }).images, ['a', 'b'])
+  // And once more: each file is still named by whose it is.
+  assert.match(lines(fourth)!, /^User: \[image 1 attached to this message\] Build it\n[\s\S]*\nGrok Build: Docs done\n--- End of conversation ---\nThe conversation with Codex before it is in \/x\/2\.jsonl \(JSON Lines, read only\)\.\nThe conversation with Claude before it is in \/c\/1\.jsonl \(JSON Lines, read only\)\.$/)
+  // One given by its path is named by it, as the message that brought it said it on top.
+  const [pasted] = chatPastes('codex', (second as { text: string }).text, [{ path: '/app/chat-images/a1.png', image: true }])
+  assert.match(lines(hand('Codex', [user(pasted!), said('Seen')]))!, /^User: \[image: \/app\/chat-images\/a1\.png\] Build it\n/)
+  // An image that did not come with it is still said to be missing.
+  assert.match(lines(hand('Codex', [user((second as { text: string }).text)]))!, /^User: \[1 image not passed on\] Build it/)
+  // What was left out before is counted with what is left out now.
+  const long = [user('The task'), ...Array.from({ length: 300 }, (_, i) => said(`step ${i} ${'x'.repeat(80)}`))]
+  const once = hand('Claude', long, '/c/1.jsonl', 6000)
+  const left = (item: ChatItem) => [...lines(item)!.matchAll(/… (\d+) earlier lines left out …/g)].map((m) => Number(m[1]))
+  const twice = hand('Codex', [once, said('Mine')], '/x/2.jsonl', 5000)
+  assert.equal(left(twice).length, 1)
+  assert.equal(left(twice)[0]! + lines(twice)!.split('\nClaude: step').length - 1, 300)
+  assert.match(lines(twice)!, /^User: The task\n {2}\(… .+\nClaude: step [\s\S]+\nCodex: Mine\n---/)
+  assert.ok((twice as { text: string }).text.length <= 5000)
+})
+
+test('a brief an earlier version wrote is taken apart too', () => {
+  const old = 'I am handing you a task that was started with Claude in this folder (/w). Below is that conversation so far, oldest first, with each tool call on one line.\nContinue.\nThe full conversation is in /c/1.jsonl (JSON Lines, read only) if you need more detail.\n\n--- Conversation ---\nUser: Build it\nClaude: Done\n--- End of conversation ---'
+  const p = handoffPrompt({ from: 'Codex', items: [{ kind: 'user', id: 'u', text: old, images: [] }, { kind: 'text', id: 'a', text: 'Checked' }], cwd: '/w' })
+  assert.match(p, /--- Conversation ---\nUser: Build it\nClaude: Done\nCodex: Checked\n--- End of conversation ---\nThe conversation with Claude before it is in \/c\/1\.jsonl \(JSON Lines, read only\)\.$/)
+})
+
 test('an empty conversation still makes a usable brief', () => {
   assert.match(handoffPrompt({ from: 'Codex', items: [], cwd: '/w' }), /\(No messages were found\.\)/)
 })
