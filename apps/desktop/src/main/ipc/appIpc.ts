@@ -5,7 +5,7 @@ import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { AGENT_REMOVED, continuesAfterRestart, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parsePlace, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { AGENT_REMOVED, continuesAfterRestart, notePlaceOfTrusted, isRemovedAgent, isValidVendorSessionId, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parsePlace, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, CodexMcpChange, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -54,6 +54,7 @@ import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
 import { agentInfoSaid, type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
+import { otherChangesIn } from '../otherChanges'
 import { limitSaid } from '../sessionLimits'
 import { keepQueued, parseQueuedMessages, takeQueuedWithFiles } from '../queuedMessages'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
@@ -858,6 +859,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     send('files-before:changed')
     return done
   })
+  ipcMain.handle('claude:other-changes', (_e, conversation: unknown, messageId: unknown, paths: unknown) =>
+    typeof conversation === 'string' && isValidVendorSessionId(messageId) && Array.isArray(paths) && paths.every((p) => typeof p === 'string')
+      ? otherChangesIn(conversationFile('claude', conversation), messageId, paths) : {})
   ipcMain.handle('files-before:of', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? filesBeforeOf(sessionId) : null))
   ipcMain.handle('files-before:bring-back', async (_e, id: unknown, over: unknown) => {
     const result = await bringFilesBack(String(id), over === true, (path) => shell.trashItem(path))
