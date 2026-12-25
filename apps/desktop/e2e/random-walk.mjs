@@ -1063,7 +1063,10 @@ async function editorWalk(seed) {
     check(disk() === source, 'the draft was written before Save')
   }
   const at = async (name) => {
-    await lines().click({ timeout: 5000 })
+    // A completed search can open its peek after a close was declined. Its
+    // divider sits across the middle of the editor. Focus the top line.
+    await lines().click({ position: { x: 12, y: 8 }, timeout: 5000 })
+    await page.keyboard.press('Escape')
     await page.keyboard.press('Control+Home')
     for (let i = 0; i <= names.indexOf(name); i++) await page.keyboard.press('ArrowDown')
     await page.keyboard.press('ArrowRight')
@@ -1126,8 +1129,14 @@ async function editorWalk(seed) {
       await during(name, actions[name])
       await draft()
       await page.keyboard.press('Escape')
+      const peek = page.locator('.file-editor .peekview-widget')
+      if (await peek.isVisible()) {
+        await lines().click({ position: { x: 12, y: 8 }, timeout: 4000 })
+        await page.keyboard.press('Escape')
+        await peek.waitFor({ state: 'hidden', timeout: 4000 })
+      }
     }
-    await lines().click()
+    await lines().click({ position: { x: 12, y: 8 }, timeout: 4000 })
     await page.keyboard.press(command('Control+S'))
     const saved = '//' + marker + '\n' + source
     check(await waitFor(async () => disk() === saved, 4000), 'the saved text changed')
