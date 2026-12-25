@@ -48,7 +48,7 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_shop', tabs: ['s_shop'] } }],
   activeWorkbenchId: 'wb_main',
 }))
-const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: process.env.SHOT_LANG ?? 'en', OYAKATA_USER_DATA: userData } })
+const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: userData } })
 let failures = 0
 const check = (name, ok, detail = '') => {
   if (!ok) failures++
