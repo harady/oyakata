@@ -38,11 +38,12 @@ test('what a newer version saved in the scheduled tasks is written back as it wa
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
   const file = join(dir, 'scheduled-tasks.json')
   const known = { id: 't1', name: 'Known', enabled: false, schedule: { kind: 'manual' }, vendor: 'claude', cwd: dir, prompt: 'Look', createdAt: 1, fromLater: { a: 1 } }
-  const ofLaterKind = { id: 't2', name: 'Later', enabled: true, schedule: { kind: 'when-the-moon-is-full' }, vendor: 'claude', cwd: dir, prompt: 'Look', createdAt: 2 }
+  const ofLaterKind = { id: 't2', name: 'Later', enabled: true, schedule: { kind: 'when-the-moon-is-full' }, vendor: 'claude', cwd: 'ssh://box/work', prompt: 'Look', pullRequest: { number: 1 }, createdAt: 2 }
   const runs = { t1: [{ at: 1 }], t2: [{ at: 2 }] }
   // One not read with the ID of one read is not written back beside it.
   const sameId = { ...ofLaterKind, id: 't1' }
-  writeFileSync(file, JSON.stringify({ tasks: [known, ofLaterKind, sameId], runs, checkedAt: { t2: 5 }, waiting: {}, laterKey: true }))
+  const pending = { waiting: { t2: 3 }, news: { t2: 4 }, apart: { t2: { since: 3, triedAt: 5 } } }
+  writeFileSync(file, JSON.stringify({ tasks: [known, ofLaterKind, sameId], runs, checkedAt: { t2: 5 }, ...pending, laterKey: true }))
   startScheduledTasks(dir, async () => ({ ok: false, error: 'not here' }), () => false, () => {})
   try {
     // Only what it reads is shown.
@@ -54,6 +55,8 @@ test('what a newer version saved in the scheduled tasks is written back as it wa
     assert.deepEqual(written.tasks.find((t: { id: string }) => t.id === 't2'), ofLaterKind)
     assert.deepEqual(written.runs.t2, runs.t2)
     assert.equal(written.checkedAt.t2, 5)
+    assert.deepEqual({ waiting: written.waiting, news: written.news, apart: written.apart }, pending)
+    assert.deepEqual(scheduledTasks().apart, {})
     const t1 = written.tasks.find((t: { id: string }) => t.id === 't1')
     assert.equal(t1.name, 'Renamed')
     assert.equal(written.tasks.filter((t: { id: string }) => t.id === 't1').length, 1)
