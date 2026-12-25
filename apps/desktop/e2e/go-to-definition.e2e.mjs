@@ -211,19 +211,22 @@ try {
   await until(async () => (await editor.locator('.active-line-number').innerText().catch(() => '')).trim() !== '7')
   const moved = await cursorIn()
   check('with lines added and not saved, F12 goes to the definition where it is now', moved.includes('export function ¦handler0('), moved)
-  await page.keyboard.press('Control+Z')
-  await page.keyboard.press('Control+Z')
-  const restored = await until(async () => (await lines.innerText()).replace(/\u00a0/g, ' ').startsWith('import { openFile }'))
-  if (!restored) { await page.keyboard.press('Control+Z'); await until(async () => (await lines.innerText()).replace(/\u00a0/g, ' ').startsWith('import { openFile }'), 3000) }
+  // The two lines taken back, one undo at a time until the file is as it was (the editor may join them).
+  const asItWas = async () => (await lines.innerText()).replace(/\u00a0/g, ' ').startsWith('import { openFile }')
+  for (let i = 0; i < 4 && !(await asItWas()); i++) {
+    await page.keyboard.press('Control+Z')
+    await until(asItWas, 1500)
+  }
+  check('and the lines added are taken back', await asItWas(), (await lines.innerText()).slice(0, 80))
 
   // A name after Japanese letters on its line: the cursor lands on the name.
   await at(48, 20)
   await page.keyboard.press('F12')
   const japanese = await until(async () => (await shows('jp.ts').count()) > 0)
   await page.waitForTimeout(500)
-  const landed = japanese ? await cursorIn() : ''
-  check('after letters of more than one byte, F12 lands on the name', landed.includes('export function ¦nameAfterJapanese()'), landed)
-  await page.keyboard.press('Control+W')
+  const landed = await cursorIn()
+  check('after letters of more than one byte, F12 lands on the name', japanese && landed.includes('export function ¦nameAfterJapanese()'), `${japanese ? 'jp.ts opened' : 'jp.ts not opened'}: ${landed}`)
+  if (japanese) await page.keyboard.press('Control+W')
   await page.locator('.pane .tab', { hasText: 'file0.ts' }).click()
   await lines.waitFor()
 
