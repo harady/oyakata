@@ -9,9 +9,10 @@ const LANGUAGES: Record<string, SymbolLanguage> = {
   '.js': 'js', '.jsx': 'js', '.mjs': 'js', '.cjs': 'js',
   '.py': 'py', '.pyi': 'py',
   '.go': 'go',
+  '.rs': 'rs',
 }
 
-export type SymbolLanguage = 'js' | 'py' | 'go'
+export type SymbolLanguage = 'js' | 'py' | 'go' | 'rs'
 
 /** The language of a file, when its names can be followed; null for any other. */
 export function symbolLanguage(path: string): SymbolLanguage | null {
@@ -85,11 +86,29 @@ function goDefinitions(word: string): RegExp[] {
   ]
 }
 
+/** The shapes of a line that defines `word` in Rust. */
+function rsDefinitions(word: string): RegExp[] {
+  const w = escape(word)
+  const visible = '(?:pub(?:\\s*\\([^)]*\\))?\\s+)?'
+  return [
+    // fn f(…), fn f<T>(…), after pub, pub(crate), async, const, unsafe, extern "C".
+    new RegExp(`^\\s*${visible}(?:(?:default|async|const|unsafe|extern\\s*(?:"[^"]*")?)\\s+)*fn\\s+${w}\\s*[<(]`),
+    // struct S, enum E, trait T, type T, union U, mod m (also unsafe trait).
+    new RegExp(`^\\s*${visible}(?:unsafe\\s+)?(?:struct|enum|trait|type|union|mod)\\s+${w}(?!\\w)`),
+    // const C: T = …, static S: T, static mut S: T.
+    new RegExp(`^\\s*${visible}(?:const|static(?:\\s+mut)?)\\s+${w}\\s*:`),
+    // macro_rules! m
+    new RegExp(`^\\s*macro_rules!\\s*${w}(?!\\w)`),
+    // A struct's field: name: Type, (pub name: Type,). A struct written out (name: value,) looks the same: both are candidates.
+    new RegExp(`^\\s+${visible}${w}\\s*:(?!:)\\s*[^,]+,?\\s*$`),
+  ]
+}
+
 /** Whether a line defines `word`. */
 export function definesSymbol(line: string, word: string, language: SymbolLanguage): boolean {
   // A comment is not a definition.
   const code = language === 'py' ? line.replace(/^\s*#.*$/, '') : line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
-  const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : jsDefinitions(word)
+  const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : language === 'rs' ? rsDefinitions(word) : jsDefinitions(word)
   return code !== '' && shapes.some((shape) => shape.test(code))
 }
 

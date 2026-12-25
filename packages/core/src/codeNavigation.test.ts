@@ -145,3 +145,34 @@ test('the lines that define a name in Go', () => {
     ['// func Open() {', 'Open'],
   ])) assert.ok(!defines(line, word), line)
 })
+
+test('the lines that define a name in Rust', () => {
+  assert.equal(symbolLanguage('main.rs'), 'rs')
+  const defines = (line: string, word: string) => definesSymbol(line, word, 'rs')
+  const lines = (list: [string, string][]) => list
+  for (const [line, word] of lines([
+    ['fn open(path: &str) -> Result<()> {', 'open'],
+    ['    pub async fn fetch<T>(&self) -> T {', 'fetch'],
+    ['pub(crate) const unsafe fn raw() {}', 'raw'],
+    ['pub extern "C" fn call() {}', 'call'],
+    ['pub struct Store {', 'Store'],
+    ['enum Kind { A, B }', 'Kind'],
+    ['pub trait Reader {', 'Reader'],
+    ['type Id = u64;', 'Id'],
+    ['mod tools;', 'tools'],
+    ['const LIMIT: usize = 10;', 'LIMIT'],
+    ['static mut COUNT: u32 = 0;', 'COUNT'],
+    ['macro_rules! say {', 'say'],
+    ['    pub name: String,', 'name'],
+    ['    count: u32,', 'count'],
+  ])) assert.ok(defines(line, word), line)
+  for (const [line, word] of lines([
+    ['    open("x")?;', 'open'],
+    ['    let store = Store::new();', 'store'],
+    ['    store.open(path)', 'open'],
+    ['impl Reader for Store {', 'Store'],
+    ['use crate::tools::open;', 'open'],
+    ['// fn open() {}', 'open'],
+    ['    Kind::A => 1,', 'Kind'],
+  ])) assert.ok(!defines(line, word), line)
+})
