@@ -27,7 +27,7 @@ function preview(changes: unknown): Preview | undefined {
     if (kind === 'update' && !diff && !move) return
     if (changes.length === 1 && !move) file = path
     const heading = move ? path + ' → ' + move : path
-    if (changes.length === 1 || (listed < 3 && paths.length + heading.length <= 160)) {
+    if (!listed || (listed < 3 && paths.length + heading.length <= 160)) {
       paths += (paths ? ', ' : '') + heading
       listed++
     }
