@@ -1146,7 +1146,7 @@ function SidebarLists(props: {
                   <button
                     className="workbench"
                     aria-current={w.id === props.state.activeWorkbenchId ? 'true' : undefined}
-                    title={props.elsewhere.has(w.id) ? t('Open in another window. Click to go to it.') : t('Click to switch. Double-click to rename.')}
+                    title={[inIt.length > 0 && t('{n} sessions', { n: inIt.length }), props.elsewhere.has(w.id) ? t('Open in another window. Click to go to it.') : t('Click to switch. Double-click to rename.')].filter(Boolean).join('\n')}
                     onClick={() => props.onSwitchWorkbench(w.id)}
                     onDoubleClick={() => setEditingWb(w.id)}
                     onContextMenu={(e) => {

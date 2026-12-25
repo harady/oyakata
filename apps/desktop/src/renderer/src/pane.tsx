@@ -1114,7 +1114,7 @@ export function Pane(props: {
           <header ref={headRef} className={`pane-head tabbed ${tabDropAt !== null ? 'tab-drop' : ''}`} {...rowDrop} onClick={headClick}>
             {tabStrip}
             {isDraft && (
-              <button className="mini" title={t('Close the New session page')} onClick={() => props.draft.onDraftCancel(session)}>
+              <button className="mini draft-cancel" title={t('Close the New session page')} onClick={() => props.draft.onDraftCancel(session)}>
                 {t('Cancel')}
               </button>
             )}
