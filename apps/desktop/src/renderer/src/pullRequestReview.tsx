@@ -223,7 +223,7 @@ function CommentCard({ url, comment, draft, sending, where, moved }: { url: stri
     </span>
     {where && quoted(comment) && <span className="diff-note-quote">{quoted(comment)}</span>}
     <span className="diff-note-body">{(unsaved ?? comment).body}</span>
-    {moved && <span className="pr-review-moved">{t('This line has changed since. Remove the comment, or write it again on the new line.')}</span>}
+    {moved && <span className="pr-review-moved">{t(comment.start === undefined ? 'This line has changed since. Remove the comment, or write it again on the new line.' : 'These lines have changed since. Remove the comment, or write it again on the new lines.')}</span>}
   </span>
 }
 

@@ -665,6 +665,7 @@ export const git: Readonly<Record<string, string>> = {
   'Lines {from} to {to}': '{from}〜{to} 行目',
   'Add a suggestion': '提案を追加',
   'This line has changed since. Remove the comment, or write it again on the new line.': 'この行は、コメントを書いたあとに変わりました。削除するか、新しい行に書き直してください。',
+  'These lines have changed since. Remove the comment, or write it again on the new lines.': 'これらの行は、コメントを書いたあとに変わりました。削除するか、新しい行に書き直してください。',
   'What the review says': 'レビューの結果',
   Approve: '承認',
   'Request changes': '変更を要求',

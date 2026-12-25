@@ -235,6 +235,23 @@ try {
   await form.getByText('src/loader.ts:1-2').waitFor()
   await until(() => submit.isEnabled())
   await captureWindow(app, join(shotsDir, 'pr-review-lines-form.png'))
+  // A push that moves the lines down: it is not sent about others that have their numbers now.
+  const third = 'c'.repeat(40)
+  const beforeShift = sent().length
+  standing({ headRefOid: third })
+  files(third, '@@ -1,3 +1,5 @@\n+// Loads\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 5\n export { a }')
+  await submit.click()
+  await form.getByRole('button', { name: 'Show the latest changes' }).click()
+  await form.getByText('These lines have changed since').waitFor()
+  check('several lines that a push moved hold the review, and nothing was sent', await submit.isDisabled() && sent().length === beforeShift)
+  standing({ headRefOid: SECOND })
+  files(SECOND, '@@ -1,3 +1,4 @@\n const a = 1\n-const b = 2\n+const b = 3\n+const c = 5\n export { a }')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'detached' })
+  await open()
+  await openFile()
+  await write.click()
+  await until(() => submit.isEnabled())
   await submit.click()
   await dialog.getByText('Review sent.').waitFor()
   check('it goes with its first and last line', JSON.stringify(sent().at(-1).comments) === JSON.stringify([{ path: 'src/loader.ts', start_line: 1, start_side: 'RIGHT', line: 2, side: 'RIGHT',
