@@ -2,10 +2,19 @@
 // and one line under it all. Every group of the settings is made of these, so they read alike.
 // Where there is no room for both, the control goes under the name.
 
-import { useId, type ReactNode } from 'react'
+import { useId, type KeyboardEvent, type ReactNode } from 'react'
 
 /** What the search in the settings finds and scrolls to (`name`), and puts the keyboard on. */
 export const settingTarget = (name: string) => ({ 'data-setting': name, tabIndex: -1 })
+
+/** Enter confirming a conversion belongs to the input method, even when only key code 229 says so. */
+export function confirmsEntry(e: KeyboardEvent): boolean {
+  return e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229
+}
+
+export function blurOnEnter(e: KeyboardEvent<HTMLInputElement>): void {
+  if (confirmsEntry(e)) e.currentTarget.blur()
+}
 
 interface RowProps {
   name: ReactNode

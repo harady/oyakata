@@ -82,7 +82,8 @@
 /* The items' page (itemsPage.tsx), a tab like the scheduled tasks' page. */
 .side-nav-count { margin-left: auto; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .items-page { flex: 1; min-height: 0; overflow: auto; background: var(--panel); padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
-.items-head { display: flex; align-items: center; gap: 10px; }
+.items-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.items-head h1, .items-head .segmented button { white-space: nowrap; }
 .items-head h1 { margin: 0; font-size: 15px; }
 .items-head .items-count { color: inherit; opacity: 0.75; }
 .items-again { margin-left: auto; }
@@ -115,7 +116,7 @@
 .items-label { color: var(--muted); margin-right: 6px; }
 .items-suggested { display: flex; flex-direction: column; gap: 6px; }
 .items-ask { white-space: pre-wrap; }
-.items-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.items-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .items-at { color: var(--muted); font-variant-numeric: tabular-nums; }
 .items-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .items-log { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; color: var(--ink); }

@@ -2,7 +2,8 @@
 // session's folder (also through a link), a large folder and what is not text among them.
 
 import { strict as assert } from 'node:assert'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,8 +13,8 @@ import { loadAsBuilt } from './mainImports.ts'
 loadAsBuilt()
 const { asSessionNames, setSessionFolders } = await import('./main/changes.ts')
 const { documentImage, folderEntries, folderStatus, localImage, namedFile, readImageFile, readOutsideImage, readOutsideText, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
-const { findFileContents } = await import('./main/composerSources.ts')
-const { LeadsElsewhere, realPlace } = await import('./main/drivePath.ts')
+const { filesWithText, findFileContents, foldersElsewhere } = await import('./main/folderSearch.ts')
+const { diskOnce, LeadsElsewhere, realPlace } = await import('./main/drivePath.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
@@ -243,6 +244,106 @@ test('words are found in the folder’s files, and not through a link that leads
   link(t, outside, join(root, 'deep', 'out'), 'junction')
   const found = await findFileContents(root, 'findable')
   assert.deepEqual(found.matches.map((m) => m.path).sort(), ['deep/er/one.txt', 'deep/er/two.txt'])
+})
+
+test('in a repository git finds the files: new ones too, ignored ones not, whatever its grep is set to', async (t) => {
+  const repo = join(root, 'repo')
+  mkdirSync(join(repo, 'src'), { recursive: true })
+  const run = (...args: string[]) => execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe' })
+  run('init', '-q')
+  run('config', 'grep.patternType', 'perl')
+  run('config', 'grep.fullName', 'true')
+  const put = (name: string, text: string | Buffer) => writeFileSync(join(repo, name), text)
+  put('.gitignore', 'ignored.txt\n')
+  put('src/kept.ts', '\n\tconst a = Call[0].b(1)\n')
+  put('src/gone.ts', 'call[0].b(\n')
+  mkdirSync(join(repo, 'moved'))
+  put('moved/away.ts', 'nothing here\n')
+  run('add', '.')
+  put('src/new.ts', 'call[0].b(2)\n')
+  put('src/other.ts', 'callX0Yb(\n')
+  put('src/été.md', 'Une clé ÉTÉ, 設定の一覧\n')
+  put('ignored.txt', 'call[0].b(\n')
+  put('data.bin', Buffer.from('call[0].b(\0'))
+  rmSync(join(repo, 'src', 'gone.ts'))
+  rmSync(join(repo, 'moved'), { recursive: true })
+  mkdirSync(join(outside, 'moved'))
+  writeFileSync(join(outside, 'moved', 'away.ts'), 'call[0].b(\n')
+  link(t, join(outside, 'moved'), join(repo, 'moved'), 'junction')
+  t.after(() => setSessionFolders([root]))
+  setSessionFolders([root, repo, join(repo, 'src')])
+  const at = async (words: string, folder = repo) => (await findFileContents(folder, words)).matches.map((m) => `${m.path}:${m.line}:${m.column}`).sort()
+  assert.deepEqual(await at('CALL[0].b('), ['src/kept.ts:2:12', 'src/new.ts:1:1'])
+  assert.deepEqual(await at('call[0].b(', join(repo, 'src')), ['kept.ts:2:12', 'new.ts:1:1'])
+  assert.deepEqual(await at('été'), ['src/été.md:1:9'])
+  assert.deepEqual(await at('設定'), ['src/été.md:1:14'])
+  assert.deepEqual(await findFileContents(repo, 'nowhere to be found'), { matches: [], partial: false })
+  const files = async (words: string, look = {}) => {
+    const { files, looked } = await filesWithText(realpathSync(repo), words, look)
+    assert.equal(looked, true)
+    return files.filter((f) => f !== 'moved/away.ts').sort()
+  }
+  assert.deepEqual(await files('call', { wholeWord: true }), ['src/kept.ts', 'src/new.ts'])
+  assert.deepEqual(await files('Call', { matchCase: true, wholeWord: true }), ['src/kept.ts'])
+  assert.deepEqual(await files('-e'), [])
+  mkdirSync(join(repo, 'lots'))
+  for (let i = 0; i < 3000; i++) put(`lots/one-of-many-files-${i}.txt`, 'a very common word\n')
+  const some = await filesWithText(realpathSync(repo), 'common word', { enough: 200 })
+  assert.ok(some.more && some.files.length >= 200 && some.files.every((f) => existsSync(join(repo, f))), `${some.more} ${some.files.length}`)
+  const common = await findFileContents(repo, 'common word')
+  assert.deepEqual([common.matches.length, common.partial], [100, true])
+  assert.equal((await filesWithText(realpathSync(repo), 'common word')).files.length, 3000)
+})
+
+test('upper and lower case, whole words and regular expressions are told apart, with git and without', async (t) => {
+  const plain = join(root, 'plain')
+  const repo = join(root, 'looked')
+  t.after(() => setSessionFolders([root]))
+  setSessionFolders([root, plain, repo])
+  for (const folder of [plain, repo]) {
+    mkdirSync(folder)
+    writeFileSync(join(folder, 'a.ts'), 'const total = 1;\r\nconst Total = 2;\r\nsubtotal(3) // x\r\n')
+    writeFileSync(join(folder, 'b.ts'), `${'a'.repeat(40)}!\n`)
+  }
+  execFileSync('git', ['-C', repo, 'init', '-q'], { stdio: 'pipe' })
+  for (const folder of [plain, repo]) {
+    const at = async (words: string, look = {}) => (await findFileContents(folder, words, look)).matches.map((m) => `${m.line}:${m.column}:${m.text}`)
+    assert.deepEqual(await at('total'), ['1:7:total', '2:7:Total', '3:4:total'])
+    assert.deepEqual(await at('total', { matchCase: true }), ['1:7:total', '3:4:total'])
+    assert.deepEqual(await at('total', { wholeWord: true }), ['1:7:total', '2:7:Total'])
+    assert.deepEqual(await at('total', { wholeWord: true, matchCase: true }), ['1:7:total'])
+    assert.deepEqual(await at('\\d;$', { regex: true }), ['1:15:1;', '2:15:2;'])
+    assert.deepEqual(await at('t|total\\(', { regex: true, wholeWord: true }), [])
+    assert.deepEqual(await at('Total(?= =)', { regex: true, matchCase: true }), ['2:7:Total'])
+    assert.deepEqual(await at('z*', { regex: true }), [])
+    assert.deepEqual(await findFileContents(folder, 'total(', { regex: true }), { matches: [], partial: false, badPattern: true })
+    assert.deepEqual(await at('total(3)'), ['3:4:total(3)'])
+  }
+  // One that would take for ever is given up, and the app goes on meanwhile.
+  let beats = 0
+  const beat = setInterval(() => beats++, 20)
+  const from = Date.now()
+  const slow = await findFileContents(plain, '(a+)+$', { regex: true })
+  clearInterval(beat)
+  assert.equal(slow.partial, true)
+  assert.ok(Date.now() - from < 8000 && beats > 50, `${Date.now() - from} ms, ${beats} beats`)
+})
+
+test('git is not sent into a folder that leads to another computer', { skip: process.platform !== 'win32' }, async (t) => {
+  const repo = join(root, 'far-repo')
+  mkdirSync(join(repo, 'a', 'b'), { recursive: true })
+  writeFileSync(join(repo, 'a', 'b', 'one.txt'), 'findable\n')
+  writeFileSync(join(repo, 'two.txt'), 'findable\n')
+  execFileSync('git', ['-C', repo, 'init', '-q'], { stdio: 'pipe' })
+  execFileSync('git', ['-C', repo, 'add', '.'], { stdio: 'pipe' })
+  rmSync(join(repo, 'a'), { recursive: true })
+  try {
+    symlinkSync('\\\\127.0.0.1\\oyakata-none\\a', join(repo, 'a'), 'dir')
+  } catch {
+    return t.diagnostic('No folder link can be made here')
+  }
+  assert.deepEqual(await foldersElsewhere(realpathSync(repo), diskOnce()), ['a/b'])
+  assert.deepEqual(await filesWithText(realpathSync(repo), 'findable'), { files: ['two.txt'], looked: true })
 })
 
 test('a file named by where the folder really is is found in a folder opened through a link', async (t) => {

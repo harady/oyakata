@@ -19,7 +19,7 @@ const WHY: Record<MobilePushWhy | 'unknown', [string, string?]> = {
   unknown: ['It is not known whether the push arrived.', 'No answer came from the computer.'],
 }
 
-type Step = 'reading' | 'unread' | 'look' | 'sending' | 'unknown' | 'asking' | 'sent' | MobilePushWhy
+type Step = 'reading' | 'unread' | 'none' | 'look' | 'sending' | 'unknown' | 'asking' | 'sent' | MobilePushWhy
 
 /** `onSent`: they are on origin. `onMakePull`: a pull request can be made of them now. */
 export function PhonePush(props: { sessionId: string; title: string; uncommitted: number; onSent: () => void; onMakePull?: () => void }) {
@@ -39,6 +39,7 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
     setStep('reading')
     const now = await phonePushOf(sessionId)
     if (gone.current) return
+    if (now === 'none') return setStep('none')
     if (now) setPush(now)
     setStep(now === undefined ? 'unread' : now ? (now.why ?? 'look') : 'changed')
   }, [sessionId])
@@ -95,6 +96,7 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
         {push?.isDefault && looking && <p className="phone-push-stop">{t('{branch} is the default branch. This goes straight in, without a pull request.', { branch: push.branch })}</p>}
         {step === 'reading' && <p className="phone-note" role="status">{t('Loading…')}</p>}
         {step === 'unread' && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
+        {step === 'none' && <p role="status">{t('There is nothing to push.')}</p>}
         {step === 'sent' && <p role="status">✓ {t(n === 1 ? 'Pushed 1 commit.' : 'Pushed {n} commits.', { n })}</p>}
         {why && <p className="phone-push-stop" role="status"><b>{t(why[0])}</b> {why[1] && t(why[1])}</p>}
         {looking && (

@@ -75,6 +75,23 @@ test('a line across two blocks is read whole', () =>
     assert.ok(await searchConversationFile(file, 'needle-word', () => false))
   }))
 
+test('a word is found whatever the case of its letters, those outside English too', () =>
+  withFiles(async (dir) => {
+    const file = join(dir, 'a.jsonl')
+    writeFileSync(file, [line('user', 'ÉTÉ à la plage'), line('user', 'Привет, мир'), line('user', 'ΟΔΟΣ 5'), line('user', 'ã81')].join('\n') + '\n')
+    for (const word of ['été', 'Été À', 'ПРИВЕТ', 'привет, Мир', 'οδος', 'οδοσ']) assert.ok(await searchConversationFile(file, word, () => false), word)
+    for (const word of ['ete', 'приветы', 'Ä81']) assert.equal(await searchConversationFile(file, word, () => false), null, word)
+  }))
+
+test('a line of a million Japanese letters is read, a longer one is passed over, and what follows is found', () =>
+  withFiles(async (dir) => {
+    const file = join(dir, 'a.jsonl')
+    writeFileSync(file, [line('user', 'あ'.repeat(1_000_000) + '灯台'), line('user', 'い'.repeat(1_100_000) + '桟橋'), line('user', '灯油と港')].join('\n') + '\n')
+    assert.ok(await searchConversationFile(file, '灯台', () => false))
+    assert.equal(await searchConversationFile(file, '桟橋', () => false), null)
+    assert.ok(await searchConversationFile(file, '港', () => false))
+  }))
+
 test('a search stops when told to, and a newer search stops the older', () =>
   withFiles(async (dir) => {
     const file = join(dir, 'a.jsonl')

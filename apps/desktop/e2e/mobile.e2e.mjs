@@ -90,7 +90,7 @@ process.stdin.on('data', (d) => {
       const write = /^write (\\S+)$/.exec(text)
       if (write) {
         const child = { agent_id: 'notes-helper', agent_type: 'Notes helper' }
-        const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' }, ...child })
+        const res = await post('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: write[1], content: 'hello' }, ...(write[1] === 'notes.txt' && { permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }] }), ...child })
         const reply = res ? await res.text() : ''
         const d = reply ? JSON.parse(reply).hookSpecificOutput?.decision : undefined
         say('Decision for ' + write[1] + ': ' + (d ? d.behavior : 'none') + (d?.message ? ' — ' + d.message : ''))
@@ -366,6 +366,22 @@ try {
   })
   check('with the page made shorter (the keyboard up), the message box stays in sight at the bottom', fits)
   check('the page asks to be made shorter when the keyboard is up', (await phone.evaluate(() => document.querySelector('meta[name=viewport]')?.getAttribute('content') ?? '')).includes('interactive-widget=resizes-content'))
+  // On its side, with the keyboard up and without, and many lines written: the last one stays in sight.
+  const lastLine = () => phone.evaluate(() => {
+    const box = document.querySelector('.phone-chat textarea')
+    const at = box.getBoundingClientRect()
+    return at.top >= 0 && at.bottom <= innerHeight && box.scrollTop + box.clientHeight >= box.scrollHeight - 5
+  })
+  const headShown = () => phone.locator('.phone-chat > .phone-head').isVisible()
+  await phoneSize(71)
+  check('on its side with the keyboard up, the message box is in sight, the lines above it away', await until(async () => (await lastLine()) && !(await headShown())))
+  await phoneBox.fill(Array.from({ length: 9 }, (_, i) => `line ${i + 1}`).join('\n'))
+  await phoneBox.press('End')
+  await phoneBox.pressSequentially('.')
+  check('nor does the line being written leave it when there are many', await until(lastLine))
+  await phoneSize(308)
+  await phoneBox.pressSequentially('.')
+  check('with the keyboard put away, the lines above are back, and the line being written in sight', await until(async () => (await lastLine()) && (await headShown())))
   await phoneSize(844)
   await phoneBox.fill('hello from the phone')
   await phoneBox.press('Enter')
@@ -490,8 +506,24 @@ try {
     check('each choice on the phone’s permission card is at least 44px', small.length === 0, small.join(', '))
     const reach = await card.locator('button').evaluateAll((all) => all.filter((b) => { const r = b.getBoundingClientRect(); return r.bottom > innerHeight || r.top < 0 }).length)
     check('and the buttons stay on the screen with a long command', reach === 0, String(reach))
-    const order = await card.locator('.approval-actions > *').evaluateAll((all) => all.map((e) => e.textContent.trim().slice(0, 12)))
-    check('Yes comes first and No right after it', order[0] === 'Yes' && order[1].startsWith('No'), order.join(' | '))
+    // The choices as they are laid out, each with the room above it.
+    const laid = () => card.locator('.approval-actions button').evaluateAll((all) => all.map((e) => ({ name: e.textContent.trim().slice(0, 12), top: e.getBoundingClientRect().top, bottom: e.getBoundingClientRect().bottom })).sort((a, b) => a.top - b.top))
+    // What allows more than this once is kept 16px from the answers to it, so a slip does not widen it.
+    const apart = (all) => all.length === 4 && all[3].top - Math.max(...all.slice(0, 3).map((b) => b.bottom)) >= 15.5
+    const upright = await laid()
+    // On its side, with many lines written meanwhile.
+    await phoneBox.fill(Array.from({ length: 9 }, (_, i) => `line ${i + 1}`).join('\n'))
+    await phoneSize(308)
+    const whole = (name) => card.getByRole('button', { name, exact: true }).evaluate((b) => {
+      const r = b.getBoundingClientRect()
+      return [r.top + 3, r.bottom - 3].every((y) => document.elementFromPoint(r.left + r.width / 2, y) === b)
+    })
+    check('on its side, Yes and No can both be pressed whatever is written in the message box', await until(async () => (await whole('Yes')) && (await whole('No'))))
+    const side = await laid()
+    check('there, what allows more stays below them and apart', apart(side), JSON.stringify(side))
+    await phoneSize(844)
+    await phoneBox.fill('')
+    check('upright, Yes comes first, No right after it, and what allows more last and apart', upright[0].name === 'Yes' && upright[1].name === 'No' && apart(upright), JSON.stringify(upright))
   }
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
@@ -539,13 +571,82 @@ try {
 
   // A new session from the phone: an agent, a folder worked in lately, and the first message.
   const before = saved().sessions.length
+  const shortViewport = await phone.context().newCDPSession(phone)
+  await shortViewport.send('Emulation.setDeviceMetricsOverride', { width: 866, height: 180, deviceScaleFactor: 1, mobile: false })
+  const shortPage = () => phone.evaluate(() => matchMedia('(max-height: 180px)').matches)
+  check('a short page still offers New session outside a chat', await until(async () => await shortPage() &&
+    await phone.getByRole('button', { name: 'New session' }).isVisible()), await phone.evaluate(() => innerHeight))
   await phone.getByRole('button', { name: 'New session' }).click()
+  check('Back stays available on the short New session page', await shortPage() && await phone.getByRole('button', { name: 'Back', exact: true }).isVisible())
+  await shortViewport.send('Emulation.clearDeviceMetricsOverride')
+  await shortViewport.detach()
   check('a new session is asked for on the phone with an agent and a recent folder to pick', await phone.locator('.phone-new-form select').count() === 2 && (await phone.locator('.phone-new-form select').nth(1).innerText()).trim().length > 0)
   check('and cannot be started with no message', await phone.getByRole('button', { name: 'Start', exact: true }).isDisabled())
+  // Hold a retry's answer until the person has edited the form or opened another one.
+  {
+    const message = phone.locator('.phone-new-form textarea')
+    const start = phone.locator('.phone-start')
+    const requests = []
+    await phone.route('**/api/new', (route) => { requests.push(route) })
+    const take = async () => {
+      if (!await until(async () => requests.length > 0)) throw new Error('No start request')
+      return requests.shift()
+    }
+    for (const leave of [false, true]) {
+      const original = leave ? 'Before leaving' : 'Before editing'
+      await message.fill(original)
+      await start.click()
+      const first = await take()
+      await first.abort()
+      const retry = await take()
+      if (leave) {
+        await phone.locator('.phone-back').click()
+        await phone.getByRole('button', { name: 'New session' }).click()
+      }
+      await message.fill('Next draft')
+      await retry.fulfill({ json: { ok: true, sessionId: 's_build' } })
+      await phone.waitForTimeout(300)
+      check(`a late start after ${leave ? 'going back' : 'editing'} leaves the new draft alone`, await message.isVisible() && await message.inputValue() === 'Next draft' && await start.isEnabled() && !requests.length)
+      // Both replies arrived late. Try the same words again, once now and once much later.
+      await message.fill(original)
+      if (leave) await phone.evaluate(() => { window.realNow = Date.now; Date.now = () => window.realNow() + 6 * 60_000 })
+      await start.click()
+      const next = await take()
+      if (leave) await phone.evaluate(() => { Date.now = window.realNow; delete window.realNow })
+      const same = next.request().postDataJSON().once === first.request().postDataJSON().once
+      check(leave ? 'a later start gets a new ID after a late success' : 'an immediate retry reuses the ID after a late success', leave ? !same : same)
+      await next.fulfill({ json: { ok: false } })
+    }
+    // Even if the original request reached the computer, pressing Start again must not start it twice.
+    await message.fill('Unconfirmed')
+    await start.click()
+    const pending = await take()
+    await message.fill('Another draft')
+    await pending.abort()
+    await phone.waitForTimeout(600)
+    check('editing stops automatic retries without sending the new draft', !requests.length && await start.isEnabled())
+    await message.fill('Unconfirmed')
+    await start.click()
+    const repeated = await take()
+    const once = pending.request().postDataJSON().once
+    check('asking for the original start again reuses its ID', !!once && repeated.request().postDataJSON().once === once)
+    await repeated.fulfill({ json: { ok: false } })
+    await phone.unroute('**/api/new')
+  }
   await phone.locator('.phone-new-form textarea').fill('hello from a new phone session')
+  // The connection goes while it starts, as when the phone's screen goes off: the computer has the request, the phone hears nothing.
+  let starts = 0
+  await phone.route('**/api/new', async (route) => {
+    if (starts++) return route.continue()
+    void ask('/api/new', { method: 'POST', headers: { authorization: route.request().headers().authorization, 'content-type': 'application/json' }, body: route.request().postData() })
+    await new Promise((r) => setTimeout(r, 500))
+    await route.abort()
+  })
   await phone.getByRole('button', { name: 'Start', exact: true }).click()
   check('started, the app has a new session in that folder', await until(async () => saved().sessions.length === before + 1 && saved().sessions.at(-1)?.cwd === work && saved().sessions.at(-1)?.vendor === 'claude', 30_000), JSON.stringify(saved().sessions.at(-1)))
-  check('and the phone shows it, as its chat', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
+  check('and the phone shows it, as its chat, though the connection was lost meanwhile', await until(async () => (await phone.locator('.phone-chat').count()) === 1))
+  check('asked again, the computer started one session', starts === 2 && saved().sessions.length === before + 1, `${starts} ${saved().sessions.length - before}`)
+  await phone.unroute('**/api/new')
   await phone.goBack().catch(() => {})
   check('back goes to the list again', await until(async () => (await phone.locator('.phone-sessions').count()) > 0))
 
@@ -700,6 +801,14 @@ try {
   check('and takes it out of the address', !(await phone.evaluate(() => location.hash)).includes('session'))
   await phone.goBack().catch(() => {})
   await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
+  await phone.getByRole('button', { name: 'New session' }).click()
+  const draft = phone.locator('.phone-new-form textarea')
+  await draft.fill('Keep this draft')
+  await phone.evaluate(() => (location.hash = 'session=s_docs'))
+  check('a tapped note opens its chat over New session', await until(async () => (await phone.locator('.phone-chat .phone-chat-title').innerText()).includes('Docs renamed')))
+  await phone.goBack().catch(() => {})
+  check('back returns to the unfinished first message', await until(async () => await draft.isVisible() && (await draft.inputValue()) === 'Keep this draft'))
+  await phone.locator('.phone-back').click()
 
   // "Your turn": the computer shows another session, so one asking for permission waits.
   await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write queue.txt' } }))
@@ -710,6 +819,43 @@ try {
   await phone.evaluate(() => (location.hash = 'session=s_build'))
   const asked = turns.locator('.approval')
   check('a note tapped for it stays on the list, open with its request', await until(async () => (await asked.count()) === 1) && (await phone.locator('.phone-chat').count()) === 0)
+  await phone.locator('.phone-gear').click()
+  await phone.locator('.phone-setting.phone-push').waitFor()
+  await phone.evaluate(() => (location.hash = 'session=s_build'))
+  check('a note tapped in Settings brings the approval request to the front', await until(async () => (await asked.count()) === 1))
+  await phone.getByRole('button', { name: 'New session' }).click()
+  await draft.fill('Still writing')
+  await phone.evaluate(() => (location.hash = 'session=s_build'))
+  check('a waiting session opens over New session', await until(() => asked.isVisible()))
+  await phone.goBack().catch(() => {})
+  check('back from an approval preserves the first message', await until(async () => await draft.isVisible() && (await draft.inputValue()) === 'Still writing'))
+  await phone.locator('.phone-back').click()
+  // As with a notification delivered to the open page, add no history entry for the address.
+  const notifyBuild = () => phone.evaluate(() => {
+    history.replaceState(history.state, '', '#session=s_build')
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  writeFileSync(join(docsSite, 'guide.txt'), 'Updated guide')
+  for (const screen of ['Chat', 'Changes', 'Files']) {
+    await phone.getByRole('button', { name: 'New session' }).click()
+    await draft.fill('Another draft')
+    await notifyBuild()
+    await asked.waitFor()
+    await phone.locator('.phone-session', { hasText: 'Docs renamed' }).click()
+    await phone.locator('.phone-chat').waitFor()
+    if (screen !== 'Chat') {
+      await phone.locator(screen === 'Changes' ? '.phone-changes' : '.phone-files-line').click()
+      await phone.getByRole('dialog', { name: screen }).waitFor()
+    }
+    await notifyBuild()
+    // Wait for Back to settle: the list can briefly appear before the wrong page returns.
+    const visible = await until(async () => await phone.evaluate(() => history.state?.turns) && await asked.isVisible())
+    check(`a second approval note over ${screen} shows the request above the draft`, visible)
+    if (!visible) throw new Error('The approval was hidden after opening ' + screen)
+    await phone.getByRole('button', { name: 'New session' }).click()
+    check(`one press returns to the draft after a note over ${screen}`, await until(async () => await draft.isVisible() && await draft.inputValue() === 'Another draft'))
+    await phone.locator('.phone-back').click()
+  }
   check('Your turn on the phone names the same agent', await until(async () => (await asked.locator('.prompt-source').allTextContents()).join() === 'Notes helper'))
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {
@@ -822,11 +968,21 @@ try {
   const branchRow = turns.locator('li', { hasText: 'Release 2.0' })
   await until(async () => (await branchRow.locator('.item-question').innerText().catch(() => '')) === 'Which branch?', 20_000)
   if (!(await branchRow.locator('.item-choices').count())) await branchRow.locator('.turn-pick').click()
+  // The connection goes while it starts, as when the phone's screen goes off: the computer has the answer, the phone hears nothing.
+  let cut = 0
+  await phone.route('**/api/item-answer', async (route) => {
+    if (cut++) return route.continue()
+    void ask('/api/item-answer', { method: 'POST', headers: { authorization: route.request().headers().authorization, 'content-type': 'application/json' }, body: route.request().postData() })
+    await new Promise((r) => setTimeout(r, 1000))
+    await route.abort()
+  })
   await branchRow.locator('.item-choices button', { hasText: 'next' }).click()
   const logOf = () => JSON.stringify(itemsFile()[0]?.log ?? [])
   check('answered while it was not running, it is started and the answer reaches it', await until(async () => (await ask(`/api/last?session=${build.id}`, withToken())).body.includes('next'), 60_000))
   check('the item says it was started to take it, then that it was sent', await until(async () => /started to take the answer.*The answer was sent/.test(logOf()), 20_000), logOf())
-  check('and the question leaves "Your turn" on the phone once it went', await until(async () => (await branchRow.count()) === 0, 20_000))
+  check('and the question leaves "Your turn" on the phone once it went, though the connection was lost meanwhile', await until(async () => (await branchRow.count()) === 0, 20_000), await turns.innerText().catch(() => 'no list'))
+  check('asked again, the computer gave the answer once', cut === 2 && (logOf().match(/The answer was sent/g) ?? []).length === 2, `${cut} ${logOf()}`)
+  await phone.unroute('**/api/item-answer')
   // Once more, the session failing to start: the phone keeps the question, saying the answer did not go.
   check('the item asks once more', (await asBuild('item', 'ask', '1', 'Which tag?', '--choice', 'v2', '--choice', 'v2.0')).ok)
   writeFileSync(join(claudeHome, 'fail-to-start'), '')

@@ -34,8 +34,18 @@ export interface ApprovalRequest {
   toolName: string
   /** One line, as in the chat's tool rows. */
   summary: string
+  /** The file a file tool names, when it is all the summary says. */
+  file?: string
+  /** That file as a path in the session's folder, once it is known to be there (see main/approvalPlace.ts). */
+  inFolder?: string
   /** The full command, file or input the agent wants to use. */
   detail: string
+  /** No matching diff was available for this edit request. */
+  diffUnavailable?: true
+  /** Files beyond the list of edit targets shown above the diff. */
+  moreFiles?: number
+  /** The folder requested separately from the files in the summary. */
+  grantRoot?: string
   /** Consecutive pending approvals in the same chat, available for the person to review together. */
   followingApprovals?: ApprovalRequest[]
   /** Additional access, shown separately from the agent's reason. */
@@ -76,6 +86,8 @@ export type ApprovalAnswer =
   | { behavior: 'plan'; approve: true; mode?: string }
   | { behavior: 'plan'; approve: false; feedback: string }
 
+/** Tools whose summary is the file they read or write. */
+const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'NotebookEdit'])
 /** Tools whose prompt asks for more than a yes or no. */
 const TERMINAL_ONLY_TOOLS = new Set(['AskUserQuestion', 'ExitPlanMode'])
 const DETAIL_LIMIT = 4000
@@ -154,11 +166,14 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
     const label = suggestionLabel(s)
     if (label) suggestions.push({ label, update: s })
   }
+  const summary = toolSummary(body.tool_name, input)
+  const file = input.file_path ?? input.notebook_path
   return {
     id,
     sessionId,
     toolName: body.tool_name,
-    summary: toolSummary(body.tool_name, input),
+    summary,
+    ...(FILE_TOOLS.has(body.tool_name) && summary && summary === file ? { file: summary } : {}),
     detail: detailOf(input),
     suggestions,
     answerInTerminal,

@@ -33,6 +33,18 @@ test("the key in a session's address is hidden however the shell shows it", asyn
   assert.equal(await shown(other.replaceAll('\n', '\r\n')), other)
 })
 
+test('a single clipped line is marked as partial and starts with a whole character', async () => {
+  const wide = { cols: 120, rows: 30 }
+  const end = 'x'.repeat(99_999)
+  const clipped = await shownLines({ data: 'start\u{1f600}' + end, size: wide }, 120)
+  assert.equal(clipped.more, true)
+  assert.equal(clipped.lines[0]?.length, end.length)
+  assert.ok(clipped.lines[0] === end)
+  const exact = await shownLines({ data: 'x' + end, size: wide }, 120)
+  assert.equal(exact.more, false)
+  assert.equal(exact.lines[0]?.length, 100_000)
+})
+
 test('long runs of spaces do not hold it up', async () => {
   const wide = { cols: 1000, rows: 5 }
   const started = performance.now()

@@ -4,7 +4,8 @@ import { archiveConcerns, archivedJobs, archiveWorkbench, canArchiveWorkbench, e
 import { parseState, savedState, type AppState, type Session, type Workbench } from './index.ts'
 import { panesOf, tabsOf, type LayoutNode } from './layout.ts'
 import { removeSession } from './index.ts'
-import { unarchiveSession } from './sessionFlags.ts'
+import { resumePastConversation } from './history.ts'
+import { putSessionBack, sessionBefore, unarchiveSession } from './sessionFlags.ts'
 import type { SessionStatus } from './status.ts'
 import { applyStatePatch, diffState } from './statePatch.ts'
 
@@ -106,10 +107,27 @@ test('what was removed or brought back on its own since is not listed, nor misse
   const bare = archiveWorkbench({ ...start(), workbenches: [start().workbenches[0]!, { id: 'wb_bare', name: 'Bare', layout: pane('p1', ['a']) }] }, 'wb_bare', undefined, 100)
   assert.equal(archivedJobs(reread(bare)).jobs.length, 1)
   assert.equal(reread(removeSession(bare, 'a')).archivedWorkbenches, undefined)
+  // Not listed before that either; Undo of the removal brings the session back, and the row with it.
+  const emptied = removeSession(bare, 'a')
+  assert.deepEqual(archivedJobs(emptied).jobs, [])
+  assert.deepEqual(archivedJobs(putSessionBack(emptied, sessionBefore(bare, 'a')!)), archivedJobs(bare))
+})
+
+test('the only session of one opened from History takes the row with it', () => {
+  const talk = '0a1b2c3d-0000-4000-8000-000000000001'
+  const state = start()
+  const put = archiveWorkbench({ ...state, sessions: state.sessions.map((s) => (s.id === 'a' ? { ...s, vendorSessionId: talk } : s)), workbenches: [state.workbenches[0]!, { id: 'wb_bare', name: 'Bare', layout: pane('p1', ['a']) }] }, 'wb_bare', undefined, 100)
+  const opened = resumePastConversation(put, { vendor: 'claude', id: talk, cwd: '/work', title: 'a' })!
+  assert.equal(opened.session.id, 'a')
+  assert.equal(opened.state.sessions.find((s) => s.id === 'a')?.archived, undefined)
+  assert.equal(opened.state.archivedWorkbenches, undefined)
 })
 
 test('Undo brings it back to its place, with its marks and what was unread and pinned', () => {
   const first = start()
+  first.sessions[0]!.unread = true
+  first.sessions[2]!.unread = true
+  first.sessions[2]!.unreadForAgent = true
   const before = workbenchBefore(first, 'wb_sale')!
   const undone = undoArchivedWorkbench(archiveWorkbench(first, 'wb_sale', undefined, 100), before, 200)
   assert.deepEqual(undone.workbenches.map((w) => w.id), ['wb_main', 'wb_sale', 'wb_shop'])
@@ -163,6 +181,20 @@ test('two windows putting away one each lose neither', () => {
   const both = reread(applyStatePatch(applyStatePatch(base, one), two))
   assert.deepEqual(both.archivedWorkbenches?.map((w) => w.id), ['wb_sale', 'wb_shop'])
   assert.deepEqual(both.workbenches.map((w) => w.id), ['wb_main'])
+})
+
+test('one put away while another window restores or removes the only other one is kept, in either order', () => {
+  const start2 = start()
+  start2.workbenches[2] = { ...start2.workbenches[2]!, layout: pane('p9', ['other']) }
+  const base = archiveWorkbench(start2, 'wb_sale', undefined, 100)
+  const put = diffState(base, archiveWorkbench(base, 'wb_shop', undefined, 101))!
+  for (const next of [restoreWorkbench(base, 'wb_sale', 102), forgetArchivedWorkbench(base, 'wb_sale')]) {
+    const gone = diffState(base, next)!
+    for (const [first, second] of [[put, gone], [gone, put]] as const) {
+      const both = reread(applyStatePatch(applyStatePatch(base, first), second))
+      assert.deepEqual(both.archivedWorkbenches?.map((w) => w.id), ['wb_shop'])
+    }
+  }
 })
 
 test('a damaged save keeps what can be read, and what a newer version added', () => {

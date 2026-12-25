@@ -20,7 +20,8 @@ const all = new Map<string, readonly HeldMessage[]>()
 const listeners = createListeners()
 // A status change and the result that explains it can arrive separately. Remember the
 // outcome outside the chat as well: an inactive tab releases from a status listener.
-const paused = new Map<string, 'pending' | 'files' | QueuePause>()
+type Pause = 'files' | 'refused' | QueuePause
+const paused = new Map<string, 'pending' | Pause>()
 /** The files attached to a session's messages that are there no more ('files' above). */
 const missing = new Map<string, readonly string[]>()
 const NO_FILES: readonly string[] = []
@@ -58,7 +59,7 @@ export function pauseStopped(sessionId: string): void {
 }
 
 /** Why the messages kept for a session are not handed over by themselves; null when they are. */
-export function queuePause(sessionId: string): QueuePause | 'files' | null {
+export function queuePause(sessionId: string): Pause | null {
   const why = paused.get(sessionId)
   return why && why !== 'pending' ? why : null
 }
@@ -68,7 +69,7 @@ export function queueMissing(sessionId: string): readonly string[] {
   return missing.get(sessionId) ?? NO_FILES
 }
 
-export function useQueuePaused(sessionId: string): QueuePause | 'files' | null {
+export function useQueuePaused(sessionId: string): Pause | null {
   return useSyncExternalStore(listeners.subscribe, () => queuePause(sessionId))
 }
 
@@ -81,6 +82,7 @@ export function heldOf(sessionId: string): readonly HeldMessage[] {
 function setHeld(sessionId: string, list: readonly HeldMessage[]): void {
   if (list.length) all.set(sessionId, list)
   else all.delete(sessionId)
+  if (!list.length && paused.get(sessionId) === 'refused') paused.delete(sessionId)
   if (paused.get(sessionId) === 'files' && !list.some((m) => lacksFile(sessionId, m))) {
     missing.delete(sessionId)
     if (list.length) paused.set(sessionId, 'closed')
@@ -104,11 +106,26 @@ const ranOn = new Set<string>()
 /** The first messages this page waits to send (see sendWhenReady), kept with the queues. */
 const firsts = new Map<string, QueuedMessage>()
 
+/** Messages being handed over, one after another, whose own turn to go has not come: kept beside the page still. */
+const handing = new Map<string, readonly HeldMessage[]>()
+/** How many batches are being handed over now. */
+let handingOver = 0
+
+function handed(sessionId: string, gone: (m: HeldMessage) => boolean): void {
+  const left = (handing.get(sessionId) ?? NONE).filter((m) => !gone(m))
+  if (left.length === (handing.get(sessionId) ?? NONE).length) return
+  if (left.length) handing.set(sessionId, left)
+  else handing.delete(sessionId)
+  keepBeside(sessionId)
+}
+
 function keepBeside(sessionId: string): void {
   // Which files are there is looked at again by the next page.
   const pause = queuePause(sessionId)
   const first = firsts.get(sessionId)
-  keeper.keep(sessionId, [...(first ? [first] : []), ...heldOf(sessionId).map(({ id: _id, ...message }) => message)], pause === 'files' ? 'closed' : pause ?? undefined)
+  // A first message laid aside waits for the person too: a page after this one is told so.
+  const why = pause === 'files' ? 'closed' : pause === 'refused' ? 'failed' : pause ?? (first && aside.has(sessionId) ? 'stopped' : undefined)
+  keeper.keep(sessionId, [...(first ? [first] : []), ...[...(handing.get(sessionId) ?? NONE), ...heldOf(sessionId)].map(({ id: _id, ...message }) => message)], why)
 }
 
 /** Those of them whose session was put away (its workbench sleeps, say) before they went. */
@@ -134,7 +151,9 @@ export function setFirstTaker(taker: FirstTaker): void {
 }
 /** A session was put away with its first message still waiting: what is kept stays for when it is taken up again. */
 export function layFirstAside(sessionId: string): void {
-  if (firsts.has(sessionId)) aside.add(sessionId)
+  if (!firsts.has(sessionId) || aside.has(sessionId)) return
+  aside.add(sessionId)
+  keepBeside(sessionId)
 }
 
 /** A session is taken up, its agent to be started again: what was laid aside for it is the person's to send. */
@@ -150,11 +169,13 @@ export function giveFirstBack(sessionId: string): void {
 /** How long after a session is taken up it is known whether it ran on (queueRanOn), at the latest. */
 const RAN_ON_KNOWN_MS = 1000
 
-function takeFirst(sessionId: string, message: QueuedMessage, closed: boolean, lacksFile: boolean): void {
+function takeFirst(sessionId: string, message: QueuedMessage, pause: QueuePause | undefined, lacksFile: boolean): void {
+  // Stopped, its session does not run on: it is the person's to send.
+  const closed = !!pause && pause !== 'stopped'
   firsts.set(sessionId, message)
   const give = () => {
     // Sent, or another written, meanwhile.
-    if (firsts.get(sessionId) === message) firstTaker(sessionId, message, lacksFile ? 'file' : closed && !ranOn.has(sessionId) && 'closed')
+    if (firsts.get(sessionId) === message) firstTaker(sessionId, message, lacksFile ? 'file' : pause === 'stopped' ? 'away' : closed && !ranOn.has(sessionId) && 'closed')
   }
   if (closed) setTimeout(give, RAN_ON_KNOWN_MS)
   else give()
@@ -178,7 +199,7 @@ export async function takeLeftQueues(sessionIds: readonly string[]): Promise<voi
   for (const [id, { messages: all, pause, missing: gone = [] }] of Object.entries(left)) {
     const lacking = (m: QueuedMessage) => (m.attachments ?? []).map((a) => a.path).filter((p) => gone.includes(p))
     const first = all.find((m) => m.first)
-    if (first && !firsts.has(id)) takeFirst(id, first, !!pause, lacking(first).length > 0)
+    if (first && !firsts.has(id)) takeFirst(id, first, pause, lacking(first).length > 0)
     const messages = all.filter((m) => !m.first)
     if (!messages.length) continue
     const lacks = [...new Set(messages.flatMap(lacking))]
@@ -205,9 +226,9 @@ function releaseEnded(sessionId: string, status: SessionStatus): void {
   if (status !== 'running') releaseHeld(sessionId, status)
 }
 
-/** Whether messages kept here go by themselves as a turn ends, which takes this page. */
+/** Whether messages kept here go by themselves as a turn ends, or are going now, which takes this page. */
 export function anyQueueGoing(): boolean {
-  return [...all.keys()].some((id) => !queuePause(id))
+  return handingOver > 0 || [...all.keys()].some((id) => !queuePause(id))
 }
 
 /** Keeps a message back, after those already kept. */
@@ -244,11 +265,11 @@ export function useHeld(sessionId: string): readonly HeldMessage[] {
   return useSyncExternalStore(listeners.subscribe, () => heldOf(sessionId))
 }
 
-/** What hands a batch over while the session's chat is on the page (it shows the messages as sent). */
-type Releaser = (batch: readonly HeldMessage[]) => Promise<void>
+/** The chat on the page shows only the messages the terminal accepted. */
+type Releaser = (message: HeldMessage) => void
 const releasers = new Map<string, Releaser>()
 
-/** Sets how a session's chat takes over the messages it hands over; the returned function undoes it. */
+/** Watches a session's messages as they go. The returned function stops watching. */
 export function setReleaser(sessionId: string, releaser: Releaser): () => void {
   releasers.set(sessionId, releaser)
   return () => {
@@ -350,21 +371,38 @@ export async function sendHeld(sessionId: string, count?: number): Promise<void>
   const limit = count ?? (only !== undefined && only > Date.now() ? 1 : undefined)
   const batch = limit === undefined ? kept : kept.slice(0, limit)
   if (!batch.length) return
+  handing.set(sessionId, [...(handing.get(sessionId) ?? NONE), ...batch])
+  handingOver++
+  try {
+    await handOver(sessionId, kept, batch, limit !== undefined && count === undefined)
+  } finally {
+    handingOver--
+    handed(sessionId, (m) => batch.includes(m))
+  }
+}
+
+async function handOver(sessionId: string, kept: readonly HeldMessage[], batch: readonly HeldMessage[], firstOnly: boolean): Promise<void> {
+  // Before it goes: whatever happens then, it is not sent twice.
+  const goes = (m: HeldMessage) => handed(sessionId, (one) => one === m)
   setHeld(sessionId, kept.slice(batch.length))
-  if (limit !== undefined && count === undefined && kept.length > batch.length) afterFirst.set(sessionId, { until: Date.now() + AFTER_FIRST_MS, sawWorking: false, ended: false })
-  const releaser = releasers.get(sessionId)
-  if (releaser) return releaser(batch)
-  // No chat on the page to show them: the conversation shows them once they are in.
+  if (firstOnly && kept.length > batch.length) afterFirst.set(sessionId, { until: Date.now() + AFTER_FIRST_MS, sawWorking: false, ended: false })
   for (const [i, m] of batch.entries()) {
     let taken = false
+    goes(m)
     try {
       taken = (await chatTerminal().sendMessage(sessionId, m.text, m.vendor, m.attachments ?? [])) !== false
     } catch {
       // The session ended before the message arrived.
     }
-    if (taken) continue
+    if (taken) {
+      releasers.get(sessionId)?.(m)
+      continue
+    }
     // Not taken (it moves, or has ended): kept, with those after it, for the next time it can be.
     afterFirst.delete(sessionId)
+    // A visible chat checks the queue on every render. Restoring the batch would retry it in a loop.
+    if (releasers.has(sessionId) && !queuePause(sessionId)) paused.set(sessionId, 'refused')
+    handing.set(sessionId, (handing.get(sessionId) ?? NONE).filter((one) => !batch.includes(one)))
     return setHeld(sessionId, [...batch.slice(i), ...heldOf(sessionId)])
   }
 }

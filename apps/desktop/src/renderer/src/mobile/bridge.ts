@@ -2,15 +2,17 @@
 // a session's terminal (see chatTerminal.ts) goes to the app over HTTP, with the phone's token.
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
-import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type MobileItemDone, type MobileNewPullAnswer, type MobileNewPullAsk, type MobileNewPullDone, mobileNewPullPath, type MobileNewPullWords, type MobilePullAsk, type MobilePullDone, type MobilePush, type MobilePushArrived, mobilePushArrivedPath, mobilePushPath, type MobilePushResult, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type ReviewVerdict, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
+import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type HistoryVendor, type MobileHistory, type MobileHistoryAsk, type MobilePastDetails, type MobileResume, type MobileItemAct, type MobileItemActed, type MobileItemDone, type MobileNewPullAnswer, type MobileNewPullAsk, type MobileNewPullDone, mobileNewPullPath, type MobileNewPullWords, type MobilePullAsk, type MobilePullDone, type MobilePush, type MobilePushArrived, mobilePushArrivedPath, mobilePushPath, type MobilePushResult, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type ReviewVerdict, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
+import { reportOpenChats } from '../approvals'
 import { setChatTerminal } from '../chatTerminal'
 import { setReconnecting } from '../reconnecting'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
 import { addBeforeChatDraft, addToChatDraft, takeSentFromDraft } from '../chatDraft'
 import { firstMessageDone, firstMessageNotSent, firstMessageWaiting, forgetUnsent } from '../firstMessages'
 import { isPhotoFile, phoneFile, phonePhoto } from './phonePhoto'
+import { askAgain } from './askAgain'
 import { ANSWER_NOW_MS, LinkWatch, pause, tryNow } from './linkWatch'
-import { MessagesOnce, type Delivery, type MessageAnswer } from './messagesOnce'
+import { MessagesOnce, newId, type Delivery, type MessageAnswer } from './messagesOnce'
 import { takeLeftWaiting, WaitingMessages, type StoppedWhy } from './waitingMessages'
 import { loadJson, saveItem, saveJson } from '../storage'
 import { shrinkPhoto, toBase64 } from './photo'
@@ -87,6 +89,7 @@ export function watchPhoneLink(): void {
 
 /** The phone's token, sent with every request. */
 export function setPhoneToken(next: string): void {
+  if (next !== token) openStarts.clear()
   token = next
 }
 
@@ -101,11 +104,30 @@ async function post(path: string, body: unknown): Promise<{ ok?: boolean } | nul
   }
 }
 
-/** The person's answer to an item's question: kept on the item by the computer, and typed to the session that asked. */
+/**
+ * The person's answer to an item's question: kept on the item by the computer, and typed to the session
+ * that asked, which may have to start first. The connection lost meanwhile, the same is asked again: the
+ * computer gives it once, and tells what became of it (see the main process's phoneDoneOnce.ts).
+ */
 export async function answerPhoneItem(n: number, askedAt: number, given: ItemAnswerGiven): Promise<ItemAnswerDone> {
-  const r = (await post('/api/item-answer', { n, answer: given, at: askedAt })) as { ok?: boolean; sent?: boolean; error?: unknown } | null
-  if (!r) return { ok: false, error: 'The answer could not be sent. Try again.' }
+  const r = await askAgain(async (): Promise<{ ok?: boolean; sent?: boolean; error?: unknown } | null | 'lost'> => {
+    try {
+      const res = await phoneFetch('/api/item-answer', { method: 'POST', headers: headers(true), body: JSON.stringify({ n, answer: given, at: askedAt }) })
+      return res.ok ? await res.json() : null
+    } catch {
+      return 'lost'
+    }
+  }, pause)
+  if (!r || r === 'lost') return { ok: false, error: 'The answer could not be sent. Try again.' }
   return r.ok === true ? { ok: true, sent: r.sent === true } : { ok: false, error: typeof r.error === 'string' ? r.error : 'The answer could not be sent. Try again.' }
+}
+
+/** The person's answer to what comes after an item, or to whether its merged pull requests make it done. */
+export async function actOnPhoneItem(act: MobileItemAct): Promise<MobileItemActed> {
+  const r = (await post('/api/item-act', act)) as { ok?: boolean; error?: unknown; busy?: unknown } | null
+  if (!r) return { ok: false, error: 'The answer could not be sent. Try again.' }
+  if (r.ok === true) return { ok: true }
+  return { ok: false, error: typeof r.error === 'string' ? r.error : 'The answer could not be sent. Try again.', ...(r.busy === true ? { busy: true as const } : {}) }
 }
 
 /** Asks the computer about a message: what its answer says, `refused` when it takes no such question, or `lost` when none came. */
@@ -149,6 +171,8 @@ export function setPhoneSeenAt(at: number): void {
 /** Whether the page has the computer now; reached again, the messages that waited for it go. */
 export function setPhoneConnected(now: boolean): void {
   if (connected && !now) seenAt = phoneLink.lastHeard()
+  // The computer forgets what this phone shows when its events stream closes.
+  if (!connected && now) reportOpenChats()
   connected = now
   waitingMessages.tell()
   if (now) waitingMessages.runAll()
@@ -246,17 +270,44 @@ export async function sendFile(data: Uint8Array, name: string): Promise<string |
   }
 }
 
-/** Asks the app to start a session (see MobileStart): its id, or why it could not. */
-export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
-  try {
-    const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify(start) })
-    const body = (await res.json().catch(() => null)) as { ok?: boolean; sessionId?: string; error?: string; machine?: string } | null
-    if (!res.ok || !body?.ok || !body.sessionId) return { ok: false, error: body?.error ?? '', machine: body?.machine }
-    startingFor(body.sessionId, start.prompt)
-    return { ok: true, sessionId: body.sessionId }
-  } catch {
-    return { ok: false, error: '' }
+// The computer may already have a start when the form changes. Remember recent unconfirmed
+// starts by their full request so pressing Start again can ask for the same one.
+const openStarts = new Map<string, { once: string; confirmed?: number }>()
+
+/**
+ * Asks the app to start a session (see MobileStart): its id, or why it could not. A worktree takes a
+ * while to make: the connection lost meanwhile, the same is asked again, and starts no second one.
+ */
+export async function startPhoneSession(start: MobileStart, signal: AbortSignal): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
+  type Answer = { ok?: boolean; sessionId?: string; error?: string; machine?: string } | null
+  const asked = JSON.stringify(start)
+  // After a late success, allow a quick retry but let the same words start a new session later.
+  const previous = openStarts.get(asked)
+  const recent = previous?.confirmed === undefined || Date.now() - previous.confirmed < 5 * 60_000
+  const request = phoneHas('start-once') ? { once: (recent && previous?.once) || newId() } : undefined
+  const once = request?.once
+  if (request) {
+    openStarts.set(asked, request)
+    if (openStarts.size > 50) openStarts.delete(openStarts.keys().next().value!)
   }
+  const ask = async (): Promise<Answer | 'lost'> => {
+    try {
+      const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify({ ...start, ...(once ? { once } : {}) }) })
+      const body = (await res.json().catch(() => (res.ok ? 'lost' : null))) as Answer | 'lost'
+      return body === 'lost' || res.ok ? body : { ...body, ok: false }
+    } catch {
+      return 'lost'
+    }
+  }
+  const body = await (once ? askAgain(ask, pause, signal) : ask())
+  if (request && body !== 'lost' && openStarts.get(asked) === request) {
+    if (signal.aborted && body?.ok && body.sessionId) openStarts.set(asked, { once: request.once, confirmed: Date.now() })
+    else openStarts.delete(asked)
+  }
+  if (signal.aborted) return { ok: false, error: '' }
+  if (body === 'lost' || !body?.ok || !body.sessionId) return { ok: false, error: (body !== 'lost' && body?.error) || '', machine: body === 'lost' ? undefined : body?.machine }
+  startingFor(body.sessionId, start.prompt)
+  return { ok: true, sessionId: body.sessionId }
 }
 
 /** What the computer answers to a request that only reads; undefined when it did not answer. */
@@ -267,6 +318,29 @@ export async function readFromComputer(path: string, signal?: AbortSignal): Prom
   } catch {
     return undefined
   }
+}
+
+/** The same for what is asked in a body: a word looked for is in no address. */
+async function askComputer(path: string, body: unknown, signal?: AbortSignal): Promise<unknown> {
+  try {
+    const res = await phoneFetch(path, { method: 'POST', headers: headers(true), body: JSON.stringify(body), signal })
+    return res.ok ? await res.json() : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/** Past conversations (see phoneHistory.tsx); undefined when the computer did not answer. */
+export const pastConversationsOf = (asked: MobileHistoryAsk, signal: AbortSignal): Promise<MobileHistory | undefined> => askComputer('/api/history', asked, signal) as Promise<MobileHistory | undefined>
+
+/** What one is about: null when it is there no more, undefined when the computer did not answer. */
+export async function pastDetailsOf(vendor: HistoryVendor, id: string, signal: AbortSignal): Promise<MobilePastDetails | null | undefined> {
+  return ((await askComputer('/api/history-details', { vendor, id }, signal)) as { details?: MobilePastDetails | null } | undefined)?.details
+}
+
+/** Goes on with one, in the session that holds it or a new one; no words of why when the computer did not answer. */
+export async function resumePast(vendor: HistoryVendor, id: string): Promise<MobileResume> {
+  return ((await askComputer('/api/history-resume', { vendor, id })) as MobileResume | undefined) ?? { ok: false, error: '' }
 }
 
 /** What the app on the computer does for this page (see PHONE_FEATURES). */
@@ -375,9 +449,12 @@ const clearedListeners = new Set<(id: string, sessionId: string) => void>()
 /** What the app's stream says of approvals: those open now, one opened, or one answered. */
 export function takeApprovalEvent(message: Record<string, unknown>): void {
   if (message.kind === 'approvals' && Array.isArray(message.approvals)) {
-    for (const r of approvals.values()) for (const l of clearedListeners) l(r.id, r.sessionId)
+    // The whole list, as when the stream is back: one still open is not cleared, nor what is being written for it.
+    const open = message.approvals as ApprovalRequest[]
+    const gone = [...approvals.values()].filter((r) => !open.some((o) => o.id === r.id))
     approvals.clear()
-    for (const r of message.approvals as ApprovalRequest[]) {
+    for (const r of gone) for (const l of clearedListeners) l(r.id, r.sessionId)
+    for (const r of open) {
       approvals.set(r.id, r)
       for (const l of requestListeners) l(r)
     }
@@ -696,9 +773,10 @@ export async function writePullWords(sessionId: string, stamp: string): Promise<
   return ((await post('/api/new-pull-words', { session: sessionId, stamp })) as MobileNewPullWords | null) ?? { ok: false, error: 'A draft could not be written.' }
 }
 
-/** What a session would push, or null when there is nothing; undefined when the computer did not answer. */
-export async function phonePushOf(sessionId: string): Promise<MobilePush | null | undefined> {
-  return ((await readFromComputer(mobilePushPath(sessionId))) as { push?: MobilePush | null } | undefined)?.push
+/** What a session would push, 'none' when there is nothing, null when it cannot be told; undefined when the computer did not answer. */
+export async function phonePushOf(sessionId: string): Promise<MobilePush | null | 'none' | undefined> {
+  const read = (await readFromComputer(mobilePushPath(sessionId))) as { push?: MobilePush | null; none?: true } | undefined
+  return read?.none ? 'none' : read?.push
 }
 
 /** Pushes what the person was shown (`stamp`). With no answer it may have gone all the same. */

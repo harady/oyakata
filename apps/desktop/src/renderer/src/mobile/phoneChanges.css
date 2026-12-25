@@ -46,6 +46,8 @@
 .phone-commit { padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; }
 .phone-commit textarea, .phone-comment textarea { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); resize: vertical; }
 .phone-commit-buttons { display: flex; gap: 8px; }
+/* As the buttons of the push that follows it. */
+.phone-commit-go { display: flex; flex-direction: column; gap: 12px; }
 .phone-checks > .phone-new { margin: 6px 16px; }
 .phone-unpushed { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 14px; }
 .phone-push-next { margin: 0 16px; }
@@ -62,8 +64,8 @@
 .phone-to-push li:first-child { border-top: 0; }
 .phone-to-push li code { color: var(--muted); }
 .phone-to-push li span { min-width: 0; overflow-wrap: anywhere; }
-.phone-to-push > .phone-new { padding: 11px 12px; border-radius: 10px; font-size: 14px; }
-.phone-to-push > .phone-push-go { border-color: var(--ink); background: var(--ink); color: var(--panel); font-weight: 600; }
+.phone-to-push > .phone-new, .phone-commit-go > .phone-new { padding: 11px 12px; border-radius: 10px; font-size: 14px; }
+.phone-to-push > .phone-push-go, .phone-commit-go > .phone-push-go { border-color: var(--ink); background: var(--ink); color: var(--panel); font-weight: 600; }
 .phone-pr-words { padding: 4px 16px 8px; font-size: 14px; }
 .phone-pr-words ul { margin: 0; padding: 0; list-style: none; }
 .phone-pr-words li { display: block; min-height: 0; padding: 6px 0; border-top: 1px solid var(--line); }
@@ -81,7 +83,7 @@
 .phone-pr-body .md-table { overflow-x: auto; }
 .phone-pr-words .phone-pr-body a { color: var(--accent); padding: 0; }
 .phone-pr-words .phone-pr-body code { color: inherit; }
-.phone-link-place { color: var(--muted); font-size: 12px; }
+.link-place { color: var(--muted); font-size: 12px; }
 /* Under the last of them, and at the foot of the screen while there is more below. */
 /* The list ends 16px short of the screen (.phone-files), which would show a strip of what is behind. */
 .phone-pr-add { position: sticky; bottom: -16px; margin: 0 -16px; padding: 0 16px; border-top: 1px solid var(--line); background: var(--panel); }

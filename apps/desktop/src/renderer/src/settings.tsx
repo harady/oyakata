@@ -89,7 +89,7 @@ import { LaunchOptionFields, useAgentCheck } from './agents'
 import type { AppInfo, MemorySnapshot, UpdateStatus } from '../../shared/api'
 import { dateLocale, t, tAt } from './i18n'
 import { NotificationTry } from './notificationTry'
-import { SettingRow, settingTarget, SwitchRow } from './settingRow'
+import { blurOnEnter, confirmsEntry, SettingRow, settingTarget, SwitchRow } from './settingRow'
 import { AGENT_VENDORS, AgentsGroup } from './settingsAgents'
 import { SettingsFileSettings } from './settingsFile'
 import { ProjectFoldersSetting } from './projectFoldersSetting'
@@ -97,6 +97,7 @@ import { PlusIcon } from './badges'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
 import { BrowserSiteDataDialog } from './browserSiteData'
+import { roomText } from './roomText'
 import * as terminals from './terminalPool'
 import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVisibility'
 
@@ -299,7 +300,7 @@ export function SettingsDialog(props: { state: AppState; update: Update; onClose
           value={query}
           onChange={(e) => { setQuery(e.target.value); setTarget(null) }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing && e.keyCode !== 229 && matches[0]) openResult(matches[0])
+            if (confirmsEntry(e) && matches[0]) openResult(matches[0])
           }}
         />
         <div className="settings-body">
@@ -745,6 +746,8 @@ function statusText(status: UpdateStatus, info: AppInfo | null, onQuit: boolean,
     case 'downloading':
       return t('Downloading {version}… {percent}%', { version: status.version, percent: status.percent })
     case 'ready':
+      if (status.missingRoom && status.missingOn) return t('Not enough space on {drive} to install {version}. Free up {size}, then restart.', { drive: status.missingOn, version: status.version, size: roomText(status.missingRoom) })
+      if (status.missingRoom) return t('Not enough disk space to install {version}. Free up {size}, then restart.', { version: status.version, size: roomText(status.missingRoom) })
       return onQuit
         ? t('{version} is ready. It is installed when you restart or quit.', { version: status.version })
         : t('{version} is ready. It is installed when you restart.', { version: status.version })
@@ -957,7 +960,7 @@ function WorktreeSettings(props: { state: AppState; settings: AppSettings | unde
             props.update((s) => setBranchPrefix(s, draft))
             if (!usable) setDraft(branchPrefix)
           }}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={blurOnEnter}
         />
       </SettingRow>
       <SwitchRow {...settingTarget('archive-finished-pull-requests')} name={t('Archive when the pull request is finished')}
@@ -1138,7 +1141,7 @@ function SetupRow(props: { folder: string; settings: AppSettings | undefined; up
           spellCheck={false}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => save(draft, setup?.wait === true)}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={blurOnEnter}
         />
         <label className="check">
           <input type="checkbox" checked={setup?.wait === true} disabled={!draft.trim()} onChange={(e) => save(draft, e.target.checked)} />
@@ -1163,7 +1166,7 @@ function ArchiveRow(props: { folder: string; settings: AppSettings | undefined; 
         spellCheck={false}
         onChange={(e) => setDraft(e.target.value)}
         onBlur={() => props.update((s) => setWorktreeArchive(s, props.folder, draft, platform))}
-        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        onKeyDown={blurOnEnter}
       />
     </SettingRow>
   )
@@ -1207,9 +1210,7 @@ function FontFamilySetting(props: { id: string; label: string; value?: string; p
             if (draft !== null) props.save(draft)
             setDraft(null)
           }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur()
-          }}
+          onKeyDown={blurOnEnter}
         />
         {props.value && <button className="link" onClick={() => props.save('')}>{t('Reset')}</button>}
       </div>
@@ -1249,7 +1250,7 @@ function TerminalGroup(props: { settings: AppSettings | undefined; update: Updat
             onChange={(e) => setSizeDraft(e.currentTarget.value)}
             onBlur={commitSize}
             onKeyDown={(e) => {
-              if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
+              if (!confirmsEntry(e)) return
               e.preventDefault()
               e.currentTarget.blur()
             }}

@@ -217,6 +217,23 @@ try {
   check('saying so', (await notifications())[1]?.title === 'Other work - Claude needs you', JSON.stringify((await notifications())[1]))
   const rowHeights = () => page.locator('.sidebar button.workbench').evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height))
   check('a workbench row asking for approval is as tall as one that is not', await until(page, async () => (await page.locator('.sidebar .wb-badge').count()) === 1 && new Set(await rowHeights()).size === 1), (await rowHeights()).join(' | '))
+  // In a list with too little room for all, a long name keeps room beside the badge: the count leaves, and the tooltip has it.
+  const asking = page.locator('.sidebar button.workbench', { has: page.locator('.wb-badge') })
+  const narrowRow = (width) => asking.evaluate((e, width) => {
+    e.closest('.sidebar').style.cssText = width ? `width: ${width}px; flex: none` : ''
+    e.querySelector('.wb-name').firstChild.data = width ? 'Main work of the winter' : 'Main'
+  }, width)
+  const parts = () => asking.evaluate((e) => {
+    const [name, count] = ['.wb-name', '.wb-count'].map((s) => e.querySelector(s))
+    return { name: Math.round(name.clientWidth), count: Math.round(count.clientWidth), title: e.title }
+  })
+  const wide = await parts()
+  await narrowRow(130)
+  check('in a narrow list the name of one asking keeps room, and its count gives way', await until(page, async () => {
+    const now = await parts()
+    return wide.count > 3 && now.count < 3 && now.name >= 34 && now.title.startsWith('3 sessions')
+  }), JSON.stringify([wide, await parts()]))
+  await narrowRow(0)
   if (process.platform === 'linux') check('nothing is said of notifications on Linux, which does not tell of a refusal', (await refusedLine.count()) === 0)
   else {
     await refusedLine.waitFor({ timeout: 8000 })

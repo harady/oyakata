@@ -1,5 +1,5 @@
 import { app } from 'electron'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { mkdir, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { accountFolders, cleanAccount, draftIds, parseSettings, parseState, savedWorktree, stateVerdict, setCustomAgents, validCustomAgents, cleanProjectFolders, viewableFolders, machineKey, type AppSettings, type AppState, type Session, type SessionStatus } from '@oyakata/core'
@@ -10,7 +10,7 @@ import { nameCarriedFiles } from './carriedFiles'
 import { setSessionFolders } from './changes'
 import { setFarFolders } from './farFolder'
 import { noteTrustSettings } from './folderTrust'
-import { isDiskFull, isUnread, keepBackup, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
+import { isDiskFull, isUnread, keepBackup, readInTime, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole, writeWholeSync } from './fileInPlace'
 import { noteFirstRun } from './firstRun'
 import { setWorkingForKeepAwake } from './keepAwake'
 import { noteAgentsWorking } from './telemetry'
@@ -288,22 +288,28 @@ export const backgroundNow = new Set<string>()
  */
 interface CutOff { background: boolean; waits: boolean }
 let cutOff: Map<string, CutOff> | undefined
+let cutOffUnknown = false
 const workingFile = () => join(app.getPath('userData'), 'working-sessions.json')
 function cutOffSessions(): Map<string, CutOff> {
   if (cutOff) return cutOff
   cutOff = new Map()
   try {
     // Any but one cut off mid-turn is an object: an earlier version reads the names alone.
-    const list: unknown = JSON.parse(readFileSync(workingFile(), 'utf8'))
+    const list: unknown = JSON.parse(readInTime(workingFile()))
+    cutOffUnknown = !Array.isArray(list)
     for (const one of Array.isArray(list) ? list : []) {
       if (typeof one === 'string') cutOff.set(one, { background: false, waits: false })
       else if (one && typeof one.waits === 'string') cutOff.set(one.waits, { background: false, waits: true })
       else if (one && typeof one.background === 'string') cutOff.set(one.background, { background: true, waits: one.waits === true })
     }
-  } catch {
-    // None: nothing was cut off.
+  } catch (error) {
+    cutOffUnknown = (error as NodeJS.ErrnoException).code !== 'ENOENT'
   }
   return cutOff
+}
+/** Include a turn that ended with its process, before it has been asked to continue. */
+export function hasUnfinishedWork(id: string): boolean {
+  return workingNow.has(id) || backgroundNow.has(id) || cutOffSessions().has(id) || cutOffUnknown
 }
 /** The sessions to ask to go on as they are resumed, and those of them to tell only of their work in the background. */
 export function cutOffNow(): { sessionId: string; background: boolean }[] {
@@ -349,7 +355,17 @@ export function noteWorking(sessionId: string, status: SessionStatus): void {
   agentsWorkingChanged()
   if (started) for (const listener of workStartedListeners) listener(sessionId)
 }
+/** An explicit stop leaves the tab in the layout, but cancels even a pending request to continue. */
+export function forgetStoppedWork(sessionId: string): void {
+  let changed = false
+  for (const kept of [workingNow, backgroundNow, cutOffSessions()]) {
+    if (kept.delete(sessionId)) changed = true
+  }
+  if (changed) saveWorking()
+}
 export function noteWorkingState(state: unknown): void {
+  // The saved state was not read in this run: the sessions it names are not gone (see stateNamingSessions).
+  if (isUnread(statePath())) return
   const sessions = (state as { sessions?: unknown } | null)?.sessions
   if (!Array.isArray(sessions)) return
   const listed = new Set(sessions.flatMap((s) => (s && typeof s.id === 'string' && s.archived !== true ? [s.id as string] : [])))

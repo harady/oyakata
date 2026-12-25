@@ -39,6 +39,8 @@ writeFileSync(join(work, 'Dockerfile.dev'), 'FROM scratch\nRUN echo hello\n')
 writeFileSync(join(work, 'Dockerfile.dev.dockerignore'), 'node_modules\n')
 writeFileSync(join(work, 'Dockerfile.md'), '# Deployment\n')
 writeFileSync(join(work, 'Dockerfile.txt'), 'Deployment notes\n')
+const deltas = 'Run,Delta\nA,1.9\nB,1.12\nC,-12\nD,-3\nE,0\nF,2.1\n'
+writeFileSync(join(work, 'deltas.csv'), deltas)
 writeFileSync(join(work, 'prices.csv'), 'Name;Price\r\n"Tea; green";1,5\r\nMilk;2,5\r\n')
 writeFileSync(join(work, 'table.csv'), 'Name,Value\r\n"two, parts","one\nline"\r\n' + Array.from({ length: 100 }, (_, i) => 'row,' + i).join('\r\n'))
 writeFileSync(join(work, 'table.tsv'), 'Name\tValue\nexample\t"say ""yes"""\n')
@@ -211,12 +213,24 @@ try {
   await page.keyboard.type('Typed here.')
   check('saved by itself a moment after typing stops', await until(page, async () => disk(notes).includes('Typed here.'), 5000), JSON.stringify(disk(notes)))
   check('the rest of the file is as it was', disk(notes).startsWith('# Notes\n\nFirst line.\n'))
+  // What each save from here on is answered: a file is on disk a moment before its save is over.
+  await app.evaluate(({ ipcMain }) => {
+    globalThis.oyakataTestSaves = []
+    const write = ipcMain._invokeHandlers.get('files:write')
+    ipcMain._invokeHandlers.set('files:write', async (...args) => {
+      const answer = await write(...args)
+      globalThis.oyakataTestSaves.push({ text: args[2], said: answer.error ?? 'written' })
+      return answer
+    })
+  })
+  const saveOf = (text) => app.evaluate((_electron, text) => globalThis.oyakataTestSaves.find((save) => save.text.includes(text))?.said, text)
   // Ctrl+S saves at once.
   await page.keyboard.type(' More.')
   await page.keyboard.press(command('Control+S'))
   check('Ctrl+S saves at once', await until(page, async () => disk(notes).includes('Typed here. More.'), 800))
 
-  // Changed on disk with nothing typed since: taken.
+  // Changed on disk with nothing typed since, the save over: taken.
+  await until(page, async () => (await saveOf('Typed here. More.')) === 'written')
   writeFileSync(notes, '# Notes\n\nWritten by the agent.\n')
   check('a file changed on disk, with nothing typed, is read again', await until(page, async () => (await editorText()).includes('Written by the agent.'), 8000), await editorText().catch(() => ''))
 
@@ -249,12 +263,14 @@ try {
   await until(page, async () => (await editorText()).includes('Written by the agent.') && !(await editorText()).includes('pasted-'), 8000)
 
   // An agent writing the file the moment the editor has saved it: its text is not taken for the
-  // editor's own, nor written over by the next save.
+  // editor's own, nor written over by the next save. Written so soon that the save, looking at the
+  // file once more, finds it there, the save says so and a bar asks which to keep.
   // Age the previous notification past GAP_MS in files.ts between edits. The watcher
   // still has to notice each write, and nothing comes between a save and its rival.
   const nextEdit = () => advanceMainTime(app, 2_000)
   let raced = 0
   const missed = []
+  const bar = page.locator('.pane .file-editor-bar')
   for (let round = 1; round <= 3; round++) {
     await nextEdit()
     await page.locator('.pane .file-editor .view-lines').click()
@@ -264,10 +280,13 @@ try {
     // Written by the agent as soon as the save is on disk, with no wait in between.
     for (const end = Date.now() + 3000; Date.now() < end; ) if (disk(notes).includes(`Mine ${round}.`)) break
     writeFileSync(notes, `# Notes\n\nThe agent, round ${round}.\n`)
-    if (await until(page, async () => (await editorText()).includes(`The agent, round ${round}.`), 8000)) raced++
-    else missed.push(`round ${round}: editor ${JSON.stringify(await editorText().catch(() => '?'))}, bar ${await page.locator('.pane .file-editor-bar').count()}, disk ${JSON.stringify(disk(notes))}`)
+    const shown = async () => (await editorText()).includes(`The agent, round ${round}.`)
+    await until(page, async () => (await shown()) || (await bar.count()) === 1, 8000)
+    if ((await saveOf(`Mine ${round}.`)) === 'changed' && (await bar.count()) === 1 && (await editorText()).includes(`Mine ${round}.`)) await bar.getByRole('button', { name: 'Use the file on disk' }).click()
+    if (await until(page, async () => (await shown()) && (await bar.count()) === 0)) raced++
+    else missed.push(`round ${round}: editor ${JSON.stringify(await editorText().catch(() => '?'))}, bar ${await bar.count()}, save ${await saveOf(`Mine ${round}.`)}, disk ${JSON.stringify(disk(notes))}`)
   }
-  check('an agent writing just as the editor saved: its text shows, every time', raced === 3, `${raced} of 3${missed.length ? `; ${missed.join('; ')}` : ''}`)
+  check('an agent writing just as the editor saved: its text shows, or is asked about, every time', raced === 3, `${raced} of 3${missed.length ? `; ${missed.join('; ')}` : ''}`)
   check('and stays on disk', disk(notes) === '# Notes\n\nThe agent, round 3.\n', JSON.stringify(disk(notes)))
 
   // Changed on disk while something was typed: nothing is overwritten; a bar asks.
@@ -276,7 +295,6 @@ try {
   await page.keyboard.press(command('Control+End'))
   await page.keyboard.type('Mine.')
   writeFileSync(notes, '# Notes\n\nThe agent again.\n')
-  const bar = page.locator('.pane .file-editor-bar')
   check('changed on disk while typing: a bar asks, and nothing is overwritten', await until(page, async () => (await bar.count()) === 1, 8000) && disk(notes).includes('The agent again.') && !disk(notes).includes('Mine.'))
   check('the edits are still in the editor', (await editorText()).includes('Mine.'))
   await shot('editor-2-changed-on-disk.png')
@@ -415,10 +433,33 @@ try {
     await staleResult.waitFor({ timeout: 5000 }).then(() => true, () => false) && disk(contentPath) === changedContents)
   await shot('editor-search-changed-on-disk.png')
   await page.keyboard.press(command('Control+Shift+F'))
+  check('opened again, the search has the words and results it was left with', await hit.waitFor({ timeout: 5000 }).then(() => true, () => false) &&
+    await contentQuery.inputValue() === 'literal [one].')
+  check('and finds the line in the updated file by itself, the same result still chosen',
+    await until(page, async () => (await hit.innerText()).includes('src/content-match.txt:3') && await hit.getAttribute('aria-selected') === 'true'),
+    await contents.innerText())
+  // Upper and lower case, whole words, a regular expression.
+  const sign = (name) => contents.getByRole('button', { name, exact: true })
+  await sign('Match case').click()
+  check('a button looks again at once: with upper and lower case told apart nothing matches',
+    await until(page, async () => (await contents.innerText()).includes('No matching lines')) && await sign('Match case').getAttribute('aria-pressed') === 'true')
+  await contentQuery.fill('Literal [on')
+  await contentQuery.press('Enter')
+  check('words written as they are in the file match', await until(page, async () => await contents.getByRole('option').count() === 2), await contents.innerText())
+  await sign('Match whole word').click()
+  check('but not as a part of a word', await until(page, async () => (await contents.innerText()).includes('No matching lines')))
+  await sign('Match whole word').click()
+  await sign('Regular expression').click()
+  check('a regular expression that cannot be read says so in the list',
+    await until(page, async () => (await contents.innerText()).includes('The regular expression is not valid.')))
+  await contentQuery.fill('^\\s+Literal .one.\\. (original|inserted)')
+  await contentQuery.press('Enter')
+  check('a regular expression finds its lines', await until(page, async () => await contents.getByRole('option').count() === 2), await contents.innerText())
+  await shot('editor-search-kept.png')
+  await sign('Match case').click()
+  await sign('Regular expression').click()
   await contentQuery.fill('literal [one].')
   await contentQuery.press('Enter')
-  check('searching again finds the line in the updated file',
-    await until(page, async () => (await hit.innerText()).includes('src/content-match.txt:3')))
   await hit.click()
   check('opening a result takes the caret to the match', await until(page, async () =>
     (await editorText()).includes('Literal [one].') && await page.locator('.file-editor .monaco-editor').evaluate((element) => element.contains(document.activeElement))))
@@ -430,8 +471,6 @@ try {
   await page.keyboard.press('Enter')
   const reopenSavedResult = async () => {
     await page.keyboard.press(command('Control+Shift+F'))
-    await contentQuery.fill('literal [one].')
-    await contentQuery.press('Enter')
     await hit.waitFor()
     await hit.click()
   }
@@ -591,6 +630,14 @@ try {
   await page.keyboard.press(command('Control+S'))
   // Sorting never changes the order of the rows in the file.
   check('and those changes save', await until(page, async () => lf(disk(join(work, 'table.csv'))) === 'Name,Value\nz,one\na,2\n'), JSON.stringify(disk(join(work, 'table.csv'))))
+  await row('deltas.csv').click()
+  const delta = table.getByRole('button', { name: 'Delta', exact: true })
+  const values = () => table.locator('tbody td:last-child').allTextContents()
+  await delta.click()
+  check('negative and fractional changes sort by value', (await values()).join() === '-12,-3,0,1.12,1.9,2.1', (await values()).join())
+  await shot('editor-table-numbers.png')
+  await delta.click()
+  check('descending reverses the values without writing the file', (await values()).join() === '2.1,1.9,1.12,0,-3,-12' && disk(join(work, 'deltas.csv')) === deltas)
   await row('prices.csv').click()
   check('cells separated by semicolons are shown as a table, a decimal comma within its cell', await until(page, async () => await cellAt(1, 1).textContent() === '2,5' && await table.locator('th').count() === 2))
   await cellAt(0, 1).dblclick()

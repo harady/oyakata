@@ -42,7 +42,7 @@ export function machineParts(machine: Machine, o: { agreed?: boolean; progress?:
   const key = machineName(machine)
   const known = ready.get(key)
   if (known) return known
-  const asked = prepareFar({
+  const asked = (async () => prepareFar({
     start: (command) => (o.quiet ? startQuietlyOn : startOn)(machine, command),
     scripts: __dirname,
     ptyDir: join(__dirname, 'far', 'node-pty'),
@@ -50,7 +50,7 @@ export function machineParts(machine: Machine, o: { agreed?: boolean; progress?:
     get: (url, signal) => net.fetch(url, { signal }),
     id: farId(app.getPath('userData')),
     ...o,
-  })
+  }))()
   ready.set(key, asked)
   asked.then(
     (far) => {

@@ -58,17 +58,17 @@ import { restoredSentCards } from './sentCards'
 import { noteCompacting } from './compacting'
 import { noteSetup, setSetupKeeper, setupRunOf, setupSessionOf } from './worktreeSetupBar'
 
-import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted } from './terminalState'
+import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted, hostRestarting } from './terminalState'
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
 import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
-import { FIRST_MESSAGE_TIMEOUT_MS, sendWhenReady } from './terminalFirstMessage'
-import { hostSlow, hostSlowWords, setHostSlow } from './hostSlow'
+import { FIRST_MESSAGE_TIMEOUT_MS, hostRestartOver, sendWhenReady } from './terminalFirstMessage'
+import { hostSlow, hostSlowWords, setHostSlow, wantsHost } from './hostSlow'
 import { dropGoOnWaiting, machineOf, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
-import { noteRefused } from './ownNotices'
+import { noteCodexWarning, noteRefused } from './ownNotices'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
 type VendorSessionListener = (sessionId: string, vendorSessionId: string) => void
@@ -124,6 +124,10 @@ function wireIpc(): void {
     }
     setChildren(id, NO_CHILDREN)
   })
+  window.oyakata.onHostRestarting((ids) => {
+    hostRestarting.clear()
+    for (const id of ids) hostRestarting.add(id)
+  })
   let heardSlow = false
   window.oyakata.onHostSlow((slow) => {
     heardSlow = true
@@ -159,10 +163,11 @@ function wireIpc(): void {
     if (event.kind === 'turn-end') queueTurnEnded(id, event.isError && !event.interrupted)
     noteUsageLimit(id, event)
     if (event.kind === 'option-refused') noteRefused(id, event)
+    if (event.kind === 'codex-warning') noteCodexWarning(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
     const session = news ? sessionsSource().find((s) => s.id === id) : undefined
-    if (news && session) noteSignIn(id, session.vendor, news)
+    if (news && session) noteSignIn(session, news)
   })
   window.oyakata.onAgentEvent((event) => {
     // The session the hook's token proved (see main/hookServer.ts). Only a hook that names no
@@ -194,7 +199,7 @@ function wireIpc(): void {
     const compaction = compactionNews(event)
     if (compaction !== null) noteCompacting(id, compaction, event.trigger === 'auto')
     const news = signInNews(event)
-    if (news && session && signInCommand(session.vendor, '')) noteSignIn(id, session.vendor, news)
+    if (news && session && signInCommand(session.vendor, '')) noteSignIn(session, news)
     // What the hooks say of the permission mode is not taken: anything able to post to them can
     // say anything in the agent's name. The mode is read off the agent's screen (readScreenSoon).
     // The conversation ID, once a prompt has created it (and again after /clear).
@@ -408,6 +413,7 @@ const askToReplaceHost = hostReplaceAsk(
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   // A New session page is not a session yet: its folder is not where it will run, nor its view chosen.
   if (session.draft) return
+  hostRestarting.delete(session.id)
   e.starting = true
   e.stream = runsChatOnly(session)
   e.released = undefined
@@ -554,8 +560,9 @@ export async function start(session: Session, e: Entry, d: Drawing): Promise<voi
     if (res.error === SKIPPING_NOT_ALLOWED) noteStoppedSkipping(session.id)
     d.term.write(`\x1b[31m${t('Could not start: {error}', { error: whyNotStarted(res.error ?? '', t) })}\x1b[0m\r\n`)
     // What to do next. A folder that is not there has its own page, without Restart; a start that
-    // was stopped or replaced needs nothing, and a preview that changed says it is chosen again.
-    if (!refusedForFolder.has(session.id) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again|The preview configuration changed)/.test(res.error ?? '')) {
+    // was stopped or replaced needs nothing, a preview that changed says it is chosen again, and a
+    // session host that is wanting says itself what to do.
+    if (!refusedForFolder.has(session.id) && !wantsHost(res.error) && res.error !== AGENT_REMOVED && !/^(Stopped before it started|Started again|The preview configuration changed)/.test(res.error ?? '')) {
       d.term.write(`${preview ? t('To try again, press Restart above.') : t('To try again, press Restart above. If it still does not start, check the command in Settings → Agents.')}\r\n`)
     }
     notStarted(session.id)
@@ -959,16 +966,19 @@ export function startInTurn(sessions: readonly Session[]): void {
   void (async () => {
     const runs = await Promise.all(sessions.map((s) => window.oyakata.adoptable(s.id).then(async (left) => left && !(await window.oyakata.waitsToGoOn(s.id))).catch(() => false)))
     const next = sessions.filter((_, i) => !runs[i])
+    for (const [i, s] of sessions.entries()) if (runs[i]) hostRestartOver(s.id)
     inTurn.unshift(...next.filter((s) => s.vendor === 'shell'))
     inTurn.push(...next.filter((s) => s.vendor !== 'shell'))
     if (inTurnRunning) return
     inTurnRunning = true
     for (let s = inTurn.shift(); s; s = inTurn.shift()) {
       const e = ensure(s)
-      if (e.status !== 'not-started' || e.starting || held.has(s.id) || reconnectingTo(s.id)) continue
+      const passedOver = () => e.status !== 'not-started' || e.starting || held.has(s.id)
       // An agent waits for its turn (see startTurn in the main process); a shell starts quickly.
-      if (s.vendor !== 'shell' && !(await startTurnFor(s.id, e))) continue
-      if (e.status !== 'not-started' || e.starting || held.has(s.id)) continue
+      if (passedOver() || reconnectingTo(s.id) || (s.vendor !== 'shell' && !(await startTurnFor(s.id, e))) || passedOver()) {
+        hostRestartOver(s.id)
+        continue
+      }
       await start(s, e, openHiddenDrawing(s, e))
       await new Promise((r) => setTimeout(r, IN_TURN_GAP_MS))
     }
@@ -984,15 +994,25 @@ export function startInTurn(sessions: readonly Session[]): void {
  */
 export function startAgainAfterHostRestart(ids: readonly string[], working: readonly string[], background: readonly string[]): void {
   noteInterrupted(working, background)
+  // Those that ended with the host and are not this window's to start.
+  for (const id of [...hostRestarting]) if (!ids.includes(id)) hostRestartOver(id)
   const later: Session[] = []
   for (const id of ids) {
     const session = sessionsSource().find((s) => s.id === id)
-    if (!session || session.archived || session.draft) continue
+    if (!session || session.archived || session.draft) {
+      hostRestartOver(id)
+      continue
+    }
     forgetResumeAgain(id)
     restartsAfterTurn.delete(id)
+    // What is queued goes after the turn that goes on with the one cut off, not as the agent starts.
+    if (!queuePause(id)) pauseStopped(id)
     const e = entries.get(id)
     if (e) {
-      if (e.starting || (e.status !== 'exited' && e.status !== 'not-started')) continue
+      if (e.starting || (e.status !== 'exited' && e.status !== 'not-started')) {
+        hostRestartOver(id)
+        continue
+      }
       e.exit = undefined
       const d = e.drawing
       if (d) {
@@ -1379,6 +1399,7 @@ function forgetTerminal(sessionId: string): void {
   refusedForFolder.delete(sessionId)
   // Nor when the setup it waited for succeeds.
   held.delete(sessionId)
+  hostRestarting.delete(sessionId)
   heldStarts.delete(sessionId)
   commandShells.delete(sessionId)
   startedIn.delete(sessionId)

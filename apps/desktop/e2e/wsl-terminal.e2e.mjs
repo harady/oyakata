@@ -106,6 +106,7 @@ try {
   app = await launch()
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the terminal shows', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
+  check('with what it printed before', await until(async () => (await text()).includes(`SELF=${self}=END`), 60_000), (await text()).slice(-400))
   check('the shell there is ready again', await ready(), (await text()).slice(-400))
   // What it printed shows before the app is joined to it again: a line typed meanwhile is lost,
   // and typed again till the shell answers.

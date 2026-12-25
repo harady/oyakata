@@ -39,7 +39,12 @@ function readKept(read: () => unknown): Kept {
  * for it.
  */
 export function restoredSentCards(sessionId: string, read: () => unknown = () => loadJson(KEY)): SentMessage[] {
-  return (readKept(read)[sessionId] ?? []).map((c, i) => ({ id: i + 1, text: c.text, ...(c.files ? { files: c.files } : {}), before: c.before ?? [], ...(c.lost ? { lost: true } : {}) }))
+  return (readKept(read)[sessionId] ?? []).map((c, i) => ({ id: i + 1, text: c.text, ...(c.files ? { files: c.files } : {}), before: c.before ?? [], kept: true, ...(c.lost ? { lost: true } : {}) }))
+}
+
+/** The sessions a message is kept for that has not been said to be undelivered. */
+export function keptSessions(read: () => unknown = () => loadJson(KEY)): string[] {
+  return Object.entries(readKept(read)).flatMap(([id, cards]) => (cards.some((c) => !c.lost) ? [id] : []))
 }
 
 /** Keeps a session's messages (none: forgets them). What other windows keep for their sessions stays. */

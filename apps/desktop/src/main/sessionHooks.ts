@@ -11,7 +11,7 @@ import type { AgentEvent, SpawnRequest, StatusSource } from '../shared/api'
 import type { FarRelays } from '@oyakata/core'
 import { runsElsewhere, sessionAccountFolder, savedSettings, sessionById, stateNamingSessions } from './appState'
 import { botOfSession } from './bots'
-import { writeFileInPlaceSync } from './fileInPlace'
+import { readInTime, writeFileInPlaceSync } from './fileInPlace'
 import { readClaudeCompacted, readCodexInfo } from './chatWatch'
 import { sideloadRefused } from './claudeSideload.ts'
 import { claudeSessions, codexSessions, hiddenWindow, lastAgentInfo, ptys, send } from './mainContext'
@@ -422,7 +422,7 @@ function rememberCliAddress(sessionId: string, url: string): string | undefined 
   try {
     mkdirSync(cliTokensDir(), { recursive: true })
     // In place whole: emptied by a full disk, the tokens taken before would be lost.
-    writeFileInPlaceSync(tokensFile, withCliTokenHash(readText(tokensFile), cliTokenHash(token)), { backup: false, flush: false, retry: false, mode: 0o600 })
+    writeFileInPlaceSync(tokensFile, withCliTokenHash(existsSync(tokensFile) ? readInTime(tokensFile) : null, cliTokenHash(token)), { backup: false, flush: false, retry: false, mode: 0o600 })
     writeFileSync(portFile, port, { encoding: 'utf8', mode: 0o600 })
     return portFile
   } catch (err) {

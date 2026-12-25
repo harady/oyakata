@@ -19,6 +19,7 @@ import type { Machine } from './machineStart'
 import type { HostSpawn } from '../shared/hostProtocol'
 import { userEnv, withFarCodexHooks } from './sessionHooks'
 import { acpStartOf, codexStreamProblem, endLeft, notStarted, type RunTerminal, startForbidden, STOPPED_FIRST, stopsFromNow } from './startParts'
+import { drawnFromBefore } from './viewers'
 
 /** What starts sessions on another machine; `runTerminal` follows each once it runs. */
 export function createStartsOnMachine(runTerminal: RunTerminal) {
@@ -182,6 +183,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
         if (meantFor(req.sessionId, machineName(far.machine), 0, true) === 'another') noteGoOnTurn(req.sessionId, true)
       }
       if (stop.ends(p)) return STOPPED_FIRST
+      if (found) drawnFromBefore(req.sessionId)
       runTerminal(found ? { ...req, adopt: true } : req, p, spawn.statusSource ?? 'none')
       return { ok: true, statusSource: spawn.statusSource ?? 'none' }
     } catch (err) {

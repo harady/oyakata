@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import {
   activeWorkbench,
   type AgentChild,
+  cleanName,
   githubWorkItem,
   hidesBotsSection,
   hidesDetachedWorktrees,
@@ -35,6 +36,8 @@ import {
   setProjectMuted,
   shelfAsListed,
   archivedJobs,
+  botConversationIds,
+  shapedSessions,
   archiveProject,
   shelfKeysOf,
   unarchiveProject,
@@ -90,9 +93,11 @@ import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
 import { ArchivedWorkbenches } from './archivedWorkbenches'
+import { isMenuKey } from './popup'
 import { archivableSessions } from './appHooks/workbenchArchive'
 import { t } from './i18n'
 import { itemsOf, useItems } from './items'
+import { ShowSuggestionChange } from './reviewSuggestion'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
@@ -106,6 +111,7 @@ import { resetTimeText } from './limitBand'
 import { SubagentDialog } from './subagentDialog'
 import type { RepositoryPullRequest } from './appHooks/usePullRequests'
 import { RowPullRequests } from './rowPullRequests'
+import { rowWidth } from './rowWidth'
 import { ArrowIcon, AttentionBadge, AttentionDot, ClockIcon, ListIcon, MutedIcon, PinIcon, ProjectMark, PlusIcon, PullRequestBadge, PullRequestsBadge, SessionStatusBadge, StatusBadge, WindowIcon } from './badges'
 import type { DraftWorktreeAttempt } from './newSession'
 import { askToRemove, showsChat } from './appHelpers'
@@ -168,11 +174,14 @@ function SidebarLists(props: {
   state: AppState
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
   onShowDraft: (id: string) => void
+  onSuggestionChange: (folder: string, file?: import('@oyakata/core').BranchFile) => void
   statuses: Record<string, SessionStatus>
   /** Whether a session's worktree was taken away outside the app. */
   folderGone: (session: Session) => boolean
   /** The pull request of a session's branch, when one was found. */
   pullRequestOf: (session: Session) => PullRequest | undefined
+  /** The repository and branch its pull request is looked for in. */
+  branchOf: (session: Session) => { root: string; branch: string } | undefined
   /** Its checks (CI), when read. */
   checksOf: (session: Session) => readonly PullRequestCheck[] | undefined
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
@@ -189,9 +198,10 @@ function SidebarLists(props: {
   onToggleAutoFix: (session: Session) => void
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** The branch's pull request `was` is now `now` (merged from its menu). */
+  pullCheckout: (root: string, branch: string) => { id: string; folder: string; show: () => void } | undefined
   onPullRequestChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
-  onNew: (cwd?: string) => void
+  onNew: (cwd?: string, issue?: string) => void
   /** Opens the settings at a project's repository preferences. */
   onProjectSettings: (folder: string) => void
   /** The bots made: listed in a group of their own, their workbenches and conversations out of the other lists. */
@@ -225,6 +235,8 @@ function SidebarLists(props: {
   /** Puts a workbench away whole; brings it back as it was; deletes it from the archive with its sessions. */
   onArchiveWorkbench: (id: string) => void
   onRestoreWorkbench: (id: string) => void
+  /** Makes a new workbench with the panes, folders and agents of this one. */
+  onWorkbenchLike: (id: string) => void
   onRemoveArchivedWorkbench: (id: string) => void
   /** Puts a session away (it stops), or brings it back to the list. */
   onArchive: (ids: readonly string[]) => void
@@ -264,13 +276,32 @@ function SidebarLists(props: {
       return next
     })
   const [editingWb, setEditingWb] = useState<string | null>(null)
-  const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number } | null>(null)
+  const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number; keyboardFrom?: HTMLElement } | null>(null)
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
   // A group's name being typed: a new one for a workbench (from null) or the one it has now.
   const [groupEdit, setGroupEdit] = useState<{ from: string | null; workbenchId?: string } | null>(null)
   const groupEditCancelled = useRef(false)
-  const [groupMenu, setGroupMenu] = useState<{ name: string; x: number; y: number } | null>(null)
+  const [groupMenu, setGroupMenu] = useState<{ name: string; x: number; y: number; keyboardFrom?: HTMLElement } | null>(null)
   const closeGroupMenu = useCallback(() => setGroupMenu(null), [])
+  // A workbench's row put away or brought back with the keyboard: once the row is gone, the keyboard goes to the workbench shown.
+  const workbenchList = useRef<HTMLElement>(null)
+  // Enter and Escape replace the input with a button. A renamed group can move or join another.
+  // Tab and clicks choose their own destination.
+  const returnToRow = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (editingWb || groupEdit || !returnToRow.current) return
+    const key = returnToRow.current
+    returnToRow.current = null
+    if (document.activeElement === document.body) {
+      workbenchList.current?.querySelector<HTMLButtonElement>(`[data-wb-row="${CSS.escape(key)}"]`)?.focus()
+    }
+  }, [editingWb, groupEdit])
+  const leavingRow = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (!leavingRow.current || leavingRow.current.isConnected) return
+    leavingRow.current = null
+    if (document.activeElement === document.body) workbenchList.current?.querySelector<HTMLElement>('.workbench[aria-current="true"]')?.focus()
+  })
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
   const [botMenu, setBotMenu] = useState<{ botId: string; x: number; y: number; from: HTMLElement } | null>(null)
   const closeBotMenu = useCallback(() => setBotMenu(null), [])
@@ -762,6 +793,7 @@ function SidebarLists(props: {
           e.preventDefault()
           setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
         }}
+        onKeyDown={(e) => sessionKeys(e, s.id)}
       >
         {mark && <AgentMark vendor={s.vendor} size={14} />}
         <span className="s-title">{s.title}</span>
@@ -821,7 +853,7 @@ function SidebarLists(props: {
                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
               }}
             >
-              <span className="s-line">
+              <span className="s-line" ref={rowWidth}>
                 <AgentMark vendor={s.vendor} size={14} />
                 <span className="s-title">{s.title}</span>
                 <SessionStatusBadge sessionId={s.id} status={statusOf(s.id)} />
@@ -964,7 +996,7 @@ function SidebarLists(props: {
       )}
 
       {/* Workbenches: saved views of the sessions. Oyakata's own; neither reference app has them. */}
-      <section className="side-section" aria-label={t('Workbenches')}>
+      <section className="side-section" aria-label={t('Workbenches')} ref={workbenchList}>
         <div className="section-head">
           <button className="section-toggle" aria-expanded={!isFolded('section:workbenches')} onClick={() => toggleFolded('section:workbenches')}>
             <span className="chevron" aria-hidden="true">
@@ -1005,8 +1037,14 @@ function SidebarLists(props: {
                       onBlur={(e) => commitGroupName(e.currentTarget.value)}
                       onKeyDown={(e) => {
                         if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                        if (e.key === 'Enter') e.currentTarget.blur()
-                        if (e.key === 'Escape') { groupEditCancelled.current = true; e.currentTarget.blur() }
+                        if (e.key !== 'Enter' && e.key !== 'Escape') return
+                        // Enter would also click the button that takes focus during this keydown.
+                        e.preventDefault()
+                        groupEditCancelled.current = e.key === 'Escape'
+                        const next = groupEditCancelled.current ? '' : cleanName(e.currentTarget.value)
+                        const group = next || groupEdit?.from
+                        returnToRow.current = group ? 'group:' + group : 'workbench:' + groupEdit?.workbenchId
+                        e.currentTarget.blur()
                       }}
                     />
                   </li>
@@ -1034,12 +1072,20 @@ function SidebarLists(props: {
                     <button
                       type="button"
                       className="wb-group-head"
+                      data-wb-row={'group:' + name}
                       aria-expanded={!closed}
                       title={t('Click to fold or open. Right-click for more.')}
                       onClick={() => toggleFolded(`closed:wbg:${name}`)}
                       onContextMenu={(e) => {
                         e.preventDefault()
                         setGroupMenu({ name, x: e.clientX, y: e.clientY })
+                      }}
+                      aria-keyshortcuts="Shift+F10 ContextMenu"
+                      onKeyDown={(e) => {
+                        if (!isMenuKey(e)) return
+                        e.preventDefault()
+                        const { left, bottom } = e.currentTarget.getBoundingClientRect()
+                        setGroupMenu({ name, x: left, y: bottom, keyboardFrom: e.currentTarget })
                       }}
                     >
                       <span className="chevron" aria-hidden="true">{closed ? '›' : '⌄'}</span>
@@ -1070,7 +1116,7 @@ function SidebarLists(props: {
               const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
               return (
               <Fragment key={w.id}>
-              <li className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : '',
+              <li ref={rowWidth} className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : '',
                 workbenchDrop === 'before:' + w.id ? 'project-drop-before' : workbenchDrop === 'after:' + w.id ? 'project-drop-after' : ''].filter(Boolean).join(' ')}
                 data-removable-workbench={props.state.workbenches.length > 1 && editingWb !== w.id ? w.id : undefined}
                 draggable={!workbenchSort && editingWb !== w.id && props.state.workbenches.length > 1}
@@ -1133,20 +1179,31 @@ function SidebarLists(props: {
                     onKeyDown={(e) => {
                       // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
                       if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                      if (e.key !== 'Enter' && e.key !== 'Escape') return
+                      e.preventDefault()
+                      returnToRow.current = 'workbench:' + w.id
                       if (e.key === 'Enter') e.currentTarget.blur()
-                      if (e.key === 'Escape') setEditingWb(null)
+                      else setEditingWb(null)
                     }}
                   />
                 ) : (
                   <button
                     className="workbench"
+                    data-wb-row={'workbench:' + w.id}
                     aria-current={w.id === props.state.activeWorkbenchId ? 'true' : undefined}
-                    title={props.elsewhere.has(w.id) ? t('Open in another window. Click to go to it.') : t('Click to switch. Double-click to rename.')}
+                    title={[inIt.length > 0 && t('{n} sessions', { n: inIt.length }), props.elsewhere.has(w.id) ? t('Open in another window. Click to go to it.') : t('Click to switch. Double-click to rename.')].filter(Boolean).join('\n')}
                     onClick={() => props.onSwitchWorkbench(w.id)}
                     onDoubleClick={() => setEditingWb(w.id)}
                     onContextMenu={(e) => {
                       e.preventDefault()
                       setWbMenu({ workbenchId: w.id, x: e.clientX, y: e.clientY })
+                    }}
+                    aria-keyshortcuts="Shift+F10 ContextMenu"
+                    onKeyDown={(e) => {
+                      if (!isMenuKey(e)) return
+                      e.preventDefault()
+                      const { left, bottom } = e.currentTarget.getBoundingClientRect()
+                      setWbMenu({ workbenchId: w.id, x: left, y: bottom, keyboardFrom: e.currentTarget })
                     }}
                   >
                     <span className="wb-dot" data-color={w.color} aria-hidden="true" />
@@ -1454,7 +1511,7 @@ function SidebarLists(props: {
                                 props.onDragEnd()
                               }}
                             >
-                              <span className="s-line">
+                              <span className="s-line" ref={rowWidth}>
                                 <AgentMark vendor={s.vendor} size={14} />
                                 <span className="s-title">{s.title}</span>
                                 {machine && <span className="s-machine" title={machine.label}>{machine.name}</span>}
@@ -1462,7 +1519,7 @@ function SidebarLists(props: {
                                   <RowPullRequests of={[
                                     ...(s.worktree?.others?.length
                                       ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
-                                      : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
+                                      : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: props.branchOf(s)?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
                                     ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
                                   ]} />
                                 ) : s.worktree?.others?.length ? (
@@ -1473,7 +1530,7 @@ function SidebarLists(props: {
                                 ) : (
                                   <>
                                     <PullRequestBadge pr={props.pullRequestOf(s)} autoFix={props.autoFixOn(s)} />
-                                    {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
+                                    {props.pullRequestOf(s) && <ChecksMark root={props.branchOf(s)?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
                                   </>
                                 )}
                                 {s.pinned && <PinIcon />}
@@ -1591,6 +1648,7 @@ function SidebarLists(props: {
                     row={(s) => archivedRow(s, false)}
                     onRestore={props.onRestoreWorkbench}
                     onRemove={props.onRemoveArchivedWorkbench}
+                    onKeysLeave={(row) => { leavingRow.current = row }}
                   />
                 )}
                 {visibleAlone.length > 0 && <ul className="sessions">{visibleAlone.map((s) => archivedRow(s, true))}</ul>}
@@ -1614,11 +1672,16 @@ function SidebarLists(props: {
       {wbMenu && menuWorkbench && (
         <WorkbenchRowMenu
           at={wbMenu}
+          keyboardFrom={wbMenu.keyboardFrom}
           here={menuWorkbench.id === props.state.activeWorkbenchId}
           elsewhere={props.elsewhere.has(menuWorkbench.id)}
           canRemove={props.state.workbenches.length > 1}
           asleep={menuWorkbench.asleep === true}
-          archive={typeof archiveOf === 'number' ? { sessions: archiveOf, run: () => props.onArchiveWorkbench(menuWorkbench.id) } : undefined}
+          onSameShape={shapedSessions(props.state, menuWorkbench.id, botConversationIds(props.bots)).length ? () => props.onWorkbenchLike(menuWorkbench.id) : undefined}
+          archive={typeof archiveOf === 'number' ? { sessions: archiveOf, run: () => {
+            leavingRow.current = wbMenu.keyboardFrom ?? null
+            props.onArchiveWorkbench(menuWorkbench.id)
+          } } : undefined}
           onSleep={() => {
             const ids = sessionsToSleep(props.state, menuWorkbench.id)
             props.update((s) => sleepWorkbench(s, menuWorkbench.id))
@@ -1645,6 +1708,7 @@ function SidebarLists(props: {
       {groupMenu && (
         <WorkbenchGroupMenu
           at={groupMenu}
+          keyboardFrom={groupMenu.keyboardFrom}
           canMoveUp={workbenchGroupNames(props.state).indexOf(groupMenu.name) > 0}
           canMoveDown={workbenchGroupNames(props.state).indexOf(groupMenu.name) < workbenchGroupNames(props.state).length - 1}
           onRename={() => setGroupEdit({ from: groupMenu.name })}
@@ -1724,6 +1788,7 @@ function SidebarLists(props: {
           session={menuSession}
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
+          pullRequestAt={props.branchOf(menuSession)}
           otherPullRequests={props.pullRequestsOf(menuSession).slice(1)}
           linkedPullRequests={props.linkedPullRequestsOf(menuSession).map((o) => o.pullRequest)}
           unreadLinks={props.unreadLinksOf(menuSession)}
@@ -1731,7 +1796,8 @@ function SidebarLists(props: {
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
-          autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
+          // Not in an ordinary folder: whoever switches the branch there would have it fix the wrong one.
+          autoFix={menuSession.worktree && showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           workItem={menuSession.worktree?.githubLink}
@@ -1761,8 +1827,16 @@ function SidebarLists(props: {
           onClose={closeRowMenu}
         />
       )}
-      {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
+      {prActivity && <ShowSuggestionChange.Provider value={(folder, file) => {
+        closePrActivity()
+        props.onSuggestionChange(folder, file)
+      }}>
+        <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />
+      </ShowSuggestionChange.Provider>}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
+        checkout={props.pullCheckout(prLand.root, prLand.branch)}
+        deleteMergedIn={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.deleteMergedIn}
+        onDeleteMergedIn={(deleteMergedIn) => props.update((s) => setRepositoryPreference(s, prLand.root, { deleteMergedIn }, window.oyakata.platform))}
         method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
         onMethodChange={(mergeMethod) => props.update((s) => setRepositoryPreference(s, prLand.root, { mergeMethod }, window.oyakata.platform))}
         onChanged={(now) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)} />}
@@ -1783,7 +1857,7 @@ function SidebarLists(props: {
           setLinkPull(null)
           linkPull.from?.focus()
         }} />}
-      {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
+      {issues && <GitHubIssuesDialog folder={issues.folder} onStart={(token) => props.onNew(issues.folder, token)} onClose={() => {
         setIssues(null)
         issues.from?.focus()
       }} />}

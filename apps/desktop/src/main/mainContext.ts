@@ -48,6 +48,7 @@ export interface AppWindow {
   shown: Set<string>
   chats: string[]
   hasFileEdits?: boolean
+  editedPaths?: string[]
   fileSaves?: { done: Promise<void>; finish: () => void }
   closeAfterFileSaves?: boolean
   /** Its page's state patches applied here, up to this one (see state:patch). */

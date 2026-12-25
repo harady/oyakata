@@ -45,6 +45,8 @@ A file opened in a pane's tab is shown in [Monaco](https://github.com/microsoft/
 
 Monaco includes code under other licenses, all permissive: MIT, BSD-style and the W3C license (the Marked library and the colors of some languages, listed in its `ThirdPartyNotices.txt` in `node_modules/monaco-editor`), and DOMPurify, which is offered under MPL-2.0 or Apache-2.0 and is used here under Apache-2.0.
 
+The icons of the editor's find box are the font of [Codicons](https://github.com/microsoft/vscode-codicons) by Microsoft Corporation, as Monaco has it, unchanged, under the [Creative Commons Attribution 4.0 International License](https://creativecommons.org/licenses/by/4.0/legalcode).
+
 ## Tables in the file editor
 
 A CSV or TSV file's preview reads the table with [d3-dsv](https://github.com/d3/d3-dsv) 3.0.2, bundled into the app. To change one cell in place, `apps/desktop/src/renderer/src/tableCells.ts` reads the file again following the steps of d3-dsv's `parseRows`, and notes where each cell's text starts and ends. d3-dsv is ISC licensed:

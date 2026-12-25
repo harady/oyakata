@@ -2,13 +2,15 @@
 // closed or folded. The page's queue and the main process's are the real ones, joined as the app joins them.
 
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import fs, { existsSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, beforeEach, test } from 'node:test'
 import type { SessionStatus } from '@oyakata/core'
 import { cleanAttachments, saveAttachment } from './main/attachments.ts'
-import { keepQueued, queuedFile, queuedSessionsListed, startQueuedMessages, takeQueued, takeQueuedWithFiles } from './main/queuedMessages.ts'
+import { diskIsFull, tryWaiting } from './main/fileInPlace.ts'
+import { hasQueuedMessages, keepCodexQueue, keepQueued, queuedFile, queuedSessionsListed, startQueuedMessages, takeQueued, takeQueuedWithFiles } from './main/queuedMessages.ts'
 
 type Page = typeof import('./renderer/src/heldMessages.ts')
 const folder = mkdtempSync(join(tmpdir(), 'oyakata-queued-'))
@@ -59,6 +61,16 @@ beforeEach(() => {
   startApp()
 })
 
+test('archive sees messages that are still waiting before a window takes them up', async () => {
+  const page = await openPage()
+  page.holdMessage('a', 'later', 'claude')
+  keepCodexQueue('b', [{ text: 'next', vendor: 'codex' }], true)
+  startApp()
+  assert.equal(hasQueuedMessages('a'), true)
+  assert.equal(hasQueuedMessages('b'), true)
+  assert.equal(hasQueuedMessages('c'), false)
+})
+
 test('after the app was closed with its sessions, the messages are there and wait for the person', async () => {
   const before = await openPage()
   const plan = copyOf(0)
@@ -80,8 +92,8 @@ test('after the app was closed with its sessions, the messages are there and wai
   page.releaseHeld('a', 'waiting')
   await settled()
   assert.deepEqual(sent, ['first', 'second'])
-  // Out of the file before they go: an app that dies right after has nothing to send again.
-  assert.deepEqual(savedAsSent, ['{}', '{}'])
+  // Each out of the file before it goes, and no sooner: an app that dies right after has it not to send again, nor lost the next.
+  assert.deepEqual(savedAsSent.map((s) => (JSON.parse(s).a?.messages ?? []).map((m: { text: string }) => m.text)), [['second'], []])
 })
 
 test('a session that ran on while the app was closed gets them as its turn ends, or at once when it has', async () => {
@@ -201,6 +213,49 @@ test('a first message whose window alone went goes as it would have, and once', 
   assert.equal(saved(), '{}')
 })
 
+test('messages going one after another: a page gone in between leaves those whose turn had not come, and stays while it can', async () => {
+  const one = await openPage()
+  const { setChatTerminal } = await import('./renderer/src/chatTerminal.ts')
+  let taken: () => void = () => {}
+  setChatTerminal({
+    statusOf: () => 'waiting',
+    sendMessage: (_s: string, text: string) => { sent.push(text); return new Promise<boolean>((done) => { taken = () => done(true) }) },
+  } as never)
+  for (const text of ['first', 'second', 'third']) one.holdMessage('a', text, 'claude')
+  one.releaseHeld('a', 'waiting')
+  await settled()
+  const inFile = () => (JSON.parse(saved()).a?.messages ?? []).map((m: { text: string }) => m.text)
+  assert.deepEqual([sent, inFile(), one.anyQueueGoing()], [['first'], ['second', 'third'], true])
+  taken()
+  await settled()
+  assert.deepEqual([sent, inFile(), one.anyQueueGoing()], [['first', 'second'], ['third'], true])
+  gone.add(one.id)
+  const two = await openPage()
+  statuses.set('a', 'working')
+  await two.takeLeftQueues(['a'])
+  assert.deepEqual(texts(two), ['third'])
+})
+
+test('what waits for the person since its session was stopped does so still in the window loaded again', async () => {
+  const one = await openPage()
+  one.keepFirstMessage('a', { text: 'the first words', vendor: 'claude' })
+  one.layFirstAside('a')
+  one.holdMessage('b', 'for the turn cut off', 'claude')
+  one.pauseStopped('b')
+  gone.add(one.id)
+  const two = await openPage()
+  const given: unknown[] = []
+  two.setFirstTaker((_id, _m, anew) => given.push(anew))
+  await two.takeLeftQueues([])
+  // Brought back, and their agents at rest.
+  statuses.set('a', 'waiting')
+  statuses.set('b', 'waiting')
+  await two.takeLeftQueues(['a', 'b'])
+  two.releaseHeld('b', 'waiting')
+  await settled()
+  assert.deepEqual([given, sent, two.queuePause('b'), texts(two, 'b')], [['away'], [], 'stopped', ['for the turn cut off']])
+})
+
 test('one window has them at a time; closed or loaded again, they are the next one\'s', async () => {
   const one = await openPage()
   one.holdMessage('a', 'mine', 'claude')
@@ -307,10 +362,65 @@ test('a queued message whose file is gone waits for the person, who is told whic
   assert.equal(sent.at(-1), 'the rest')
 })
 
-test('a damaged file stops nothing', () => {
+/** Fail just the first save, with no other work running while the file operation is replaced. */
+function failOnce(code: 'EBUSY' | 'ENOSPC', change: () => void): void {
+  const { renameSync, fsyncSync } = fs
+  let failed = false
+  const fail = () => {
+    failed = true
+    throw Object.assign(new Error(code), { code })
+  }
+  try {
+    if (code === 'EBUSY') fs.renameSync = (from, to) => failed ? renameSync(from, to) : fail()
+    else fs.fsyncSync = (fd) => failed ? fsyncSync(fd) : fail()
+    syncBuiltinESMExports()
+    change()
+    assert.ok(failed)
+  } finally {
+    fs.renameSync = renameSync
+    fs.fsyncSync = fsyncSync
+    syncBuiltinESMExports()
+  }
+}
+
+test('a momentarily busy file does not lose the last queued message on restart', async () => {
+  const page = await openPage()
+  failOnce('EBUSY', () => page.holdMessage('a', 'next', 'claude'))
+  startApp()
+  const next = await openPage()
+  await next.takeLeftQueues(['a'])
+  assert.deepEqual(texts(next), ['next'])
+})
+
+test('a full disk delays saving the queue until there is room, even with no further edits', async () => {
+  const page = await openPage()
+  page.holdMessage('a', 'one', 'claude')
+  failOnce('ENOSPC', () => page.holdMessage('a', 'two', 'claude'))
+  assert.equal(diskIsFull(), true)
+  tryWaiting()
+  assert.equal(diskIsFull(), false)
+  startApp()
+  const next = await openPage()
+  await next.takeLeftQueues(['a'])
+  assert.deepEqual(texts(next), ['one', 'two'])
+})
+
+test('a cancelled message does not come back when the disk has room again', async () => {
+  const page = await openPage()
+  page.holdMessage('a', 'keep', 'claude')
+  failOnce('ENOSPC', () => page.holdMessage('a', 'cancel', 'claude'))
+  page.dropHeld('a', page.heldOf('a')[1]!.id)
+  tryWaiting()
+  assert.equal(diskIsFull(), false)
+  startApp()
+  assert.deepEqual(takeQueued(['a'], 99, true).a?.messages.map((m) => m.text), ['keep'])
+})
+
+test('a damaged file leaves the chat usable but cannot confirm that the queue is empty', () => {
   for (const damaged of ['{"a":', '[]', '{"a":7,"b":{"messages":[{"text":"no agent"},null,{"text":" ","vendor":"claude"}]}}']) {
     writeFileSync(file, damaged)
     startApp()
     assert.deepEqual(takeQueued(['a', 'b'], 99, true), {})
+    assert.equal(hasQueuedMessages('a'), true)
   }
 })

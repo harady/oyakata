@@ -10,7 +10,7 @@ import { t } from './i18n'
 import { CodexMcpServers } from './codexMcpServers'
 import { McpServers } from './mcpServers'
 import { InstructionFiles } from './instructionFilesList'
-import { SettingRow, settingTarget, SwitchRow } from './settingRow'
+import { blurOnEnter, confirmsEntry, SettingRow, settingTarget, SwitchRow } from './settingRow'
 
 type Update = (fn: (s: AppState) => AppState) => void
 
@@ -246,7 +246,7 @@ function AccountRows(props: { vendor: AccountVendor; settings: AppSettings | und
             aria-label={t('Account folder')}
             spellCheck={false}
             onChange={(e) => setFolder(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && void add()}
+            onKeyDown={(e) => confirmsEntry(e) && void add()}
           />
           <button type="button" className="mini" onClick={() => void add()} disabled={!name.trim() || !folder.trim()}>
             {t('Add account')}
@@ -315,7 +315,7 @@ function AgentCommandField(props: { vendor: VendorId; value: string; onChange: (
       spellCheck={false}
       onChange={(e) => props.onChange(e.target.value)}
       onBlur={props.onSave}
-      onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+      onKeyDown={blurOnEnter}
     />
   )
 }
@@ -368,7 +368,7 @@ function ChatCommandField(props: { vendor: VendorId; settings: AppSettings | und
     <div className="agent-acp">
       <label htmlFor={id}>{t('Chat command (ACP, beta)')}</label>
       <input id={id} value={draft} placeholder={t('For example mytool acp')} spellCheck={false} maxLength={512}
-        onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && save()} />
+        onChange={(e) => setDraft(e.target.value)} onBlur={save} onKeyDown={(e) => confirmsEntry(e) && save()} />
       <p className="hint">{t('For an agent that speaks the Agent Client Protocol: it can then open as a chat. Sign in to it in a terminal first.')}</p>
     </div>
   )
@@ -395,7 +395,7 @@ function AddAgentForm(props: { custom: CustomAgent[]; update: Update }) {
         aria-label={t('Command')}
         spellCheck={false}
         onChange={(e) => setCommand(e.target.value)}
-        onKeyDown={(e) => e.key === 'Enter' && add()}
+        onKeyDown={(e) => confirmsEntry(e) && add()}
       />
       <button className="mini" onClick={add} disabled={!ok}>
         {t('Add your own')}
@@ -460,7 +460,7 @@ function ShellRow(props: { settings: AppSettings | undefined; update: Update }) 
           aria-label={t('Shell and its arguments')}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => save(draft)}
-          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          onKeyDown={blurOnEnter}
         />
       </SettingRow>
     </li>

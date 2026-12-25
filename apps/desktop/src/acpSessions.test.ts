@@ -1,10 +1,11 @@
 import { mock, test } from 'node:test'
 import assert from 'node:assert/strict'
+import { acpEnterPlan } from './main/acpSessions.ts'
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { setCustomAgents, type ChatAttachment, type ChatEntry } from '@oyakata/core'
-import { acpAskAside, acpCancel, acpChatItems, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpTakesPictures, acpUnwatchPage, acpWatch } from './main/acpSessions.ts'
+import { reduceChat, setCustomAgents, unshownMessages, type ChatAttachment, type ChatEntry, type ChatItem } from '@oyakata/core'
+import { acpAskAside, acpAtRest, acpCancel, acpChatItems, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpTakesPictures, acpUnwatchPage, acpWatch } from './main/acpSessions.ts'
 import { onApprovals, pendingApprovals } from './main/approvals.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -29,6 +30,29 @@ function fakeTerminal() {
 }
 
 const rpc = (o: Record<string, unknown>) => JSON.stringify({ jsonrpc: '2.0', ...o }) + '\n'
+
+test('planning needs confirmation from the running agent before a prompt can go', async () => {
+  for (const vendor of ['antigravity', 'grok'] as const) {
+    const { terminal, sent } = fakeTerminal()
+    const id = 'planning'
+    const feed = acpStarted(id, terminal, { vendor, cwd: '/repo', version: '1' }, {
+      onSession() {}, onStatus() {}, onInfo() {}, onCommands() {}, onFailed: assert.fail,
+    })
+    feed(rpc({ id: sent().at(-1)!.id, result: { protocolVersion: 1 } }))
+    feed(rpc({ id: sent().at(-1)!.id, result: { sessionId: 'sample' } }))
+    const first = acpEnterPlan(id)
+    assert.equal(sent().at(-1)!.method, 'session/set_mode')
+    assert.deepEqual(sent().at(-1)!.params, { sessionId: 'sample', modeId: 'plan' })
+    feed(rpc({ id: sent().at(-1)!.id, error: { code: -32602, message: 'not available' } }))
+    assert.equal(await first, false)
+    const second = acpEnterPlan(id)
+    feed(rpc({ id: sent().at(-1)!.id, result: {} }))
+    assert.equal(await second, true)
+    const last = acpEnterPlan(id)
+    acpEnded(id, terminal)
+    assert.equal(await last, false)
+  }
+})
 
 test('Copilot explains sign-in when it refuses to open a session, without retrying or sending the prompt', () => {
   const { terminal, sent } = fakeTerminal()
@@ -316,6 +340,7 @@ test("a command of the app's own is answered aside: not in the chat, not in the 
   assert.equal(c.prompts().length, 0)
 
   const answer = acpAskAside('usage', (id) => id === 's_aside')
+  assert.equal(acpAtRest('s_aside'), false)
   assert.deepEqual(c.prompts().map((p) => p.text), ['/usage'])
   assert.equal(await acpAskAside('usage', any), null, 'one at a time')
   c.says('### Quota')
@@ -792,4 +817,178 @@ test('an agent on another machine is not told of the command here, and a file it
   }
   if (before === undefined) delete process.env.GROK_HOME
   else process.env.GROK_HOME = before
+})
+
+/** An agent that works on its requests side by side: each option set is answered when the check says so. */
+function sideBySide(id: string, extra: Partial<Parameters<typeof acpStarted>[2]>) {
+  const { terminal, sent } = fakeTerminal()
+  const failures: string[] = []
+  const statuses: string[] = []
+  const feed = acpStarted(id, terminal, { vendor: 'antigravity', cwd: '/repo', version: '0.1.0', ...extra }, {
+    onSession: () => {}, onStatus: (e) => statuses.push(e.name), onInfo: () => {}, onCommands: () => {}, onFailed: (m) => failures.push(m),
+  })
+  const answer = (o: Record<string, unknown>) => feed(rpc({ id: sent().at(-1)!.id, ...o }))
+  return {
+    feed, answer, failures, statuses, terminal, sent,
+    /** What it was told since it opened, in short. */
+    told: () => sent().flatMap((m) => {
+      const p = m.params as { configId?: string; value?: string; modeId?: string; prompt?: { text: string }[] }
+      return m.method === 'session/set_config_option' ? [`${p.configId}=${p.value}`] : m.method === 'session/set_mode' ? [`mode=${p.modeId}`] : m.method === 'session/prompt' ? [p.prompt!.at(-1)!.text] : []
+    }),
+  }
+}
+const CHOSEN = [{ configId: 'model', value: 'm' }, { configId: 'thought_level', value: 'xhigh' }]
+
+test('planning waits behind the model and effort and before another message', async () => {
+  const id = 'plan-order'
+  const a = sideBySide(id, { config: CHOSEN })
+  try {
+    a.answer({ result: { protocolVersion: 1 } })
+    a.answer({ result: { sessionId: 'acp-1' } })
+    const ready = acpEnterPlan(id)
+    acpSend(id, '/hello', [])
+    assert.deepEqual(a.told(), ['model=m'])
+    a.answer({ result: {} })
+    assert.deepEqual(a.told(), ['model=m', 'thought_level=xhigh'])
+    a.answer({ result: {} })
+    assert.deepEqual(a.told(), ['model=m', 'thought_level=xhigh', 'mode=plan'])
+    a.answer({ result: {} })
+    assert.equal(await ready, true)
+    assert.deepEqual(a.told(), ['model=m', 'thought_level=xhigh', 'mode=plan', '/hello'])
+    assert.equal(await acpEnterPlan(id), 'busy')
+  } finally {
+    acpEnded(id, a.terminal)
+  }
+})
+
+test('an unanswered planning request times out without sending a prompt', async () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const id = 'plan-timeout'
+  const a = sideBySide(id, {})
+  try {
+    a.answer({ result: { protocolVersion: 1 } })
+    a.answer({ result: { sessionId: 'acp-1' } })
+    const ready = acpEnterPlan(id)
+    mock.timers.tick(5_000)
+    assert.equal(await ready, false)
+    assert.deepEqual(a.told(), ['mode=plan'])
+  } finally {
+    acpEnded(id, a.terminal)
+    mock.timers.reset()
+  }
+})
+
+test('the mode, the model and the effort are set one at a time, and a message waits for them: a new chat, one gone on with, a copy, and one on another machine', () => {
+  for (const extra of [{}, { resume: 'acp-1' }, { fork: 'acp-0' }, { far: true as const }, { far: true as const, resume: 'acp-1' }]) {
+    const id = `s_order_${JSON.stringify(extra)}`
+    const a = sideBySide(id, { ...extra, mode: 'plan', config: CHOSEN })
+    try {
+      a.answer({ result: { protocolVersion: 1 } })
+      a.answer({ result: { sessionId: 'acp-1' } })
+      if (extra.fork) a.answer({ result: null })
+      assert.equal(acpSend(id, '/hello', []), true)
+      assert.deepEqual(a.told(), ['mode=plan'])
+      a.answer({ result: {} })
+      assert.deepEqual(a.told(), ['mode=plan', 'model=m'])
+      // One refused does not keep the rest.
+      a.answer({ error: { code: -32602, message: 'unknown model' } })
+      assert.deepEqual(a.told(), ['mode=plan', 'model=m', 'thought_level=xhigh'])
+      a.answer({ result: {} })
+      assert.deepEqual(a.told(), ['mode=plan', 'model=m', 'thought_level=xhigh', '/hello'])
+      assert.deepEqual(a.failures, [])
+    } finally {
+      acpEnded(id, a.terminal)
+    }
+  }
+})
+
+test('options changed as a chat runs are set one at a time too, and a message sent meanwhile runs with them', () => {
+  const a = sideBySide('s_live', {})
+  try {
+    assert.equal(acpAtRest('s_live'), false)
+    a.answer({ result: { protocolVersion: 1 } })
+    a.answer({ result: { sessionId: 'acp-1' } })
+    assert.equal(acpAtRest('s_live'), true)
+    assert.equal(acpSetOptions('s_live', { config: CHOSEN }), true)
+    assert.equal(acpAtRest('s_live'), false)
+    assert.equal(acpSetOptions('s_live', { config: [], mode: 'plan' }), true)
+    assert.equal(acpSend('s_live', '/hello', []), true)
+    assert.equal(acpAtRest('s_live'), false)
+    assert.deepEqual(a.told(), ['model=m'])
+    a.answer({ result: {} })
+    a.answer({ result: {} })
+    assert.deepEqual(a.told(), ['model=m', 'thought_level=xhigh', 'mode=plan'])
+    a.answer({ result: {} })
+    assert.deepEqual(a.told(), ['model=m', 'thought_level=xhigh', 'mode=plan', '/hello'])
+    // Changed in the middle of a turn: set at once, and the turn's end is told as ever.
+    const turn = a.sent().at(-1)!.id
+    assert.equal(acpSetOptions('s_live', { config: [{ configId: 'thought_level', value: 'low' }] }), true)
+    assert.equal(a.told().at(-1), 'thought_level=low')
+    a.feed(rpc({ id: turn, result: { stopReason: 'end_turn' } }))
+    assert.deepEqual(a.statuses, ['UserPromptSubmit', 'Stop'])
+    assert.equal(acpAtRest('s_live'), false, 'the setting still awaits an answer')
+    a.answer({ result: {} })
+    assert.equal(acpAtRest('s_live'), true)
+  } finally {
+    acpEnded('s_live', a.terminal)
+  }
+})
+
+test('an agent that does not answer an option set does not keep the messages', () => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const a = sideBySide('s_silent', { config: CHOSEN })
+  try {
+    a.answer({ result: { protocolVersion: 1 } })
+    a.answer({ result: { sessionId: 'acp-1' } })
+    acpSend('s_silent', '/hello', [])
+    mock.timers.tick(5_000)
+    assert.deepEqual(a.told(), ['model=m', 'thought_level=xhigh'])
+    mock.timers.tick(5_000)
+    assert.deepEqual(a.told(), ['model=m', 'thought_level=xhigh', '/hello'])
+  } finally {
+    acpEnded('s_silent', a.terminal)
+    mock.timers.reset()
+  }
+})
+
+test('started again before the end of the one before was heard, the page goes on with the new one, and what is sent then shows', () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'] })
+  try {
+    for (const vendor of ['antigravity', 'grok'] as const) {
+      const id = `s_overtaken_${vendor}`
+      const session = '0a0b0c0d-2222-7222-8333-944455566677'
+      const chunk = (role: string, text: string) => rpc({ method: 'session/update', params: { sessionId: session, update: { sessionUpdate: `${role}_message_chunk`, content: { type: 'text', text } } } })
+      let items: ChatItem[] = []
+      const turn = (a: ReturnType<typeof sideBySide>, text: string) => {
+        assert.equal(acpSend(id, text, []), true)
+        a.feed(chunk('agent', `Got it: ${text}`))
+        a.answer({ result: { stopReason: 'end_turn' } })
+      }
+      const first = sideBySide(id, { vendor })
+      acpWatch(id, 'win-1', (entries, reset) => { items = reduceChat(reset ? [] : items, entries) })
+      first.answer({ result: { protocolVersion: 1 } })
+      first.answer({ result: { sessionId: session } })
+      turn(first, 'one')
+      turn(first, 'two')
+      mock.timers.tick(200)
+      // What the person sees as they send the next.
+      const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
+
+      const second = sideBySide(id, { vendor, resume: session })
+      second.answer({ result: { protocolVersion: 1 } })
+      // The end of the first is heard only now: it is not the second's.
+      acpEnded(id, first.terminal)
+      second.feed(chunk('user', 'one'))
+      second.feed(chunk('agent', 'Got it: one'))
+      second.answer({ result: null })
+      // Its count starts afresh: the message gets no ID that the page has seen on another.
+      turn(second, 'three')
+      mock.timers.tick(200)
+      assert.deepEqual(items.map((i) => ('text' in i ? i.text : i.kind)), ['one', 'Got it: one', 'three', 'Got it: three'], vendor)
+      assert.deepEqual(unshownMessages([{ id: 1, text: 'three', before }], items), [], vendor)
+      acpEnded(id, second.terminal)
+    }
+  } finally {
+    mock.timers.reset()
+  }
 })

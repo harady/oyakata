@@ -69,23 +69,22 @@ export function jumpItems(
       return { session, status: statusOf(session.id), workbenchId: wb?.id ?? null, workbenchName: wb?.name ?? null, pullRequestNumber: pr?.number, pullRequestTitle: pr?.title }
     })
   const recent = (a: JumpItem, b: JumpItem) => (b.session.lastActiveAt ?? b.session.createdAt) - (a.session.lastActiveAt ?? a.session.createdAt)
-  const q = query.trim().toLowerCase()
+  const q = query.trim().normalize('NFC').toLowerCase()
   const pullNumber = /^#([1-9]\d*)$/.exec(q)?.[1]
   if (!q) {
     return items
       .filter((i) => i.session.id !== currentSessionId || urgency(i.status) <= 1)
       .sort((a, b) => urgency(a.status) - urgency(b.status) || recent(a, b))
   }
+  const matches = (text: string | undefined) => text?.normalize('NFC').toLowerCase().includes(q)
   const score = (i: JumpItem) => {
     if (pullNumber) return String(i.pullRequestNumber) === pullNumber ? 0 : -1
-    if (i.session.title.toLowerCase().includes(q)) return 0
+    if (matches(i.session.title)) return 0
     // The program's name finds it too: 'code' still finds a Claude session.
     if (vendorById(i.session.vendor).label.toLowerCase().includes(q) || vendorProgram(i.session.vendor).toLowerCase().includes(q)) return 1
-    if (folderName(i.session.cwd).toLowerCase().includes(q) ||
-      folderName(projectFolder(i.session)).toLowerCase().includes(q) ||
-      i.session.worktree?.branch.toLowerCase().includes(q)) return 1
+    if (matches(folderName(i.session.cwd)) || matches(folderName(projectFolder(i.session))) || matches(i.session.worktree?.branch)) return 1
     // Its pull request: the number without # (exactly, as with #), or words of its title.
-    if ((i.pullRequestNumber !== undefined && String(i.pullRequestNumber) === q) || i.pullRequestTitle?.toLowerCase().includes(q)) return 1
+    if ((i.pullRequestNumber !== undefined && String(i.pullRequestNumber) === q) || matches(i.pullRequestTitle)) return 1
     return -1
   }
   return items

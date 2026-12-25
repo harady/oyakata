@@ -96,7 +96,8 @@
 .pr-view-tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 .pr-view-panel .checks-rows { padding: 0; }
 .pr-view-panel .check-log-view pre { max-height: 40vh; }
-.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; margin: 0 0 10px; }
+/* Only the form: the mark on a session's row is a .pr-review too. */
+section.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; margin: 0 0 10px; }
 .pr-review > textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
 .pr-review > .hint { margin: 6px 0 0; }
 .pr-review-comments { margin-top: 6px; font-size: 12px; max-height: 30vh; overflow: auto; }
@@ -126,9 +127,40 @@
 .pr-land-actions { display: flex; gap: 6px; margin-top: 12px; }
 .link-pr > input { display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
 .pr-activity-section h2 { font-size: 14px; margin: 12px 0 6px; }
+.pr-description-edit { display: grid; gap: 10px; margin-top: 12px; }
+.pr-description-edit label { display: grid; gap: 4px; }
+.pr-text-field { display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
+textarea.pr-text-field { resize: vertical; }
+.pr-description-edit [role="alert"] { padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.pr-description-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pr-description-actions h2, .pr-description-actions small { margin: 0 auto 0 0; }
+.pr-description-actions h2 { font-size: 14px; }
+.pr-description-actions small { color: var(--muted); }
 .pr-activity-section ul, .github-budget-rows { list-style: none; margin: 0; padding: 0; }
 .pr-activity-section li { padding: 8px 0; border-top: 1px solid var(--line); }
 .pr-activity-section li header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+/* Written by people, drawn from its Markdown: its lists and headings are its own, not the view's. */
+.pr-words { margin-top: 4px; font-size: 13px; }
+.pr-description { margin: 4px 0 8px; padding-bottom: 8px; }
+.pr-activity-section .pr-words p { margin: 0 0 8px; white-space: normal; }
+.pr-activity-section .pr-words ul { list-style: disc; margin: 0 0 8px; padding-inline-start: 22px; }
+.pr-activity-section .pr-words li { padding: 0; border: 0; }
+.modal .pr-words :is(h1, h2, h3, h4) { margin: 12px 0 6px; font-size: 15px; font-weight: 700; color: var(--ink); text-transform: none; letter-spacing: normal; }
+.modal .pr-words :is(h3, h4) { font-size: 13px; }
+.modal .pr-words > :first-child { margin-top: 0; }
+.pr-words ul.contains-task-list, .pr-activity-section .pr-words ul.contains-task-list { list-style: none; padding-inline-start: 4px; }
+.pr-words pre { padding: 8px 10px; border-radius: 6px; background: var(--off-soft); overflow-x: auto; }
+.pr-words .md-table { overflow-x: auto; }
+.pr-words .link-place { color: var(--muted); font-size: 12px; }
+.pr-activity-section .pr-words > :last-child { margin-bottom: 0; }
+.pr-activity-section .pr-thread { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; margin-bottom: 8px; }
+.pr-thread summary { cursor: pointer; }
+.pr-thread-lines { margin: 6px 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: 12px; line-height: 1.5; }
+.pr-thread-comment { margin: 8px 0; }
+.review-suggestion { margin: 8px 0; }
+.suggestion-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
+.suggestion-actions button { margin-left: auto; }
+.pr-thread-resolved { display: inline-block; margin-left: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); }
 .review-comment-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .review-comment-path { overflow-wrap: anywhere; min-width: 0; color: var(--muted); }
 .review-comment-form { margin-top: 8px; }
@@ -136,6 +168,15 @@
 .pr-activity-section time, .github-budget-rows small { color: var(--muted); }
 .github-issue-filters { display: flex; gap: 8px; margin-bottom: 10px; }
 .github-issue-filters input { flex: 1; min-width: 0; }
+.github-issue[open] { display: flex; flex-direction: column; height: fit-content; margin: auto; }
+.github-issue .modal-head { flex-wrap: wrap; }
+.github-issue h1 { overflow-wrap: anywhere; }
+.github-issue h1 span, .github-issue-title span { font-weight: 400; color: var(--muted); }
+.github-issue > section { overflow: auto; overflow-wrap: anywhere; padding: 15px 0; margin: 12px 0; border-block: 1px solid var(--line); }
+.github-issue-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-bottom: 14px; }
+.github-issue-title strong { font-size: 17px; }
+.github-issue .md h2 { text-transform: none; letter-spacing: normal; color: inherit; }
+.github-issue > footer { display: flex; justify-content: flex-end; }
 .project-prs .github-issue-filters { flex-wrap: wrap; }
 .project-prs-scopes { display: flex; gap: 4px; }
 .project-prs-scopes button { white-space: nowrap; }
@@ -209,7 +250,12 @@
 .bot-picks .options-menu.submenu { right: auto; left: calc(100% + 6px); }
 .bot-picks .options-chip::after { content: ''; position: absolute; right: 10px; top: calc(50% - 5px); width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .create-bot-error { color: var(--ask); }
-.create-bot-files { display: flex; gap: 8px; margin: 12px 0 0; }
+.create-bot-files { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+.bot-memory { margin-top: 12px; border-block-start: 1px solid var(--line); padding-top: 10px; font-size: 13px; }
+.bot-memory summary { cursor: pointer; }
+.bot-memory pre { max-height: 10em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; margin: 8px 0; background: var(--field); border-radius: 6px; }
+.bot-memory .mini { margin-top: 6px; padding: 5px 10px; }
+.bot-memory [role=status]:not(:empty) { margin-top: 8px; }
 .create-bot footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .create-bot footer .mini { padding: 5px 12px; font-size: 13px; }
 .browser-site-data { width: min(430px, calc(100vw - 32px)); color: var(--ink); }

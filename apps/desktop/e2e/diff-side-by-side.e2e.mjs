@@ -26,6 +26,7 @@ mkdirSync(shotsDir, { recursive: true })
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 
 // side.txt: line 3 replaced, line 5 replaced by two lines, and line 50 replaced, far below the others.
+// words.ts: words changed within its lines, and one line replaced by another altogether.
 // big.txt: all of its 150 lines replaced, for how long the diff takes to draw.
 const repo = join(userData, 'app')
 mkdirSync(repo, { recursive: true })
@@ -35,8 +36,11 @@ const sideLines = Array.from({ length: 60 }, (_, i) => `line ${i + 1}`)
 const bigLines = Array.from({ length: 150 }, (_, i) => `before ${i + 1}`)
 writeFileSync(join(repo, 'side.txt'), sideLines.join('\n') + '\n')
 writeFileSync(join(repo, 'big.txt'), bigLines.join('\n') + '\n')
-git('add', 'side.txt', 'big.txt')
+const wordLines = ['const limit = 20 // seconds to wait', 'export const total = sum(prices)', 'import { join } from "node:path"']
+writeFileSync(join(repo, 'words.ts'), wordLines.join('\n') + '\n')
+git('add', 'side.txt', 'words.ts', 'big.txt')
 git('commit', '-q', '-m', 'first')
+writeFileSync(join(repo, 'words.ts'), ['const limit = 30 // seconds to wait', 'export const total = round(sum(prices))', 'for (const x of all) go(x)'].join('\n') + '\n')
 const changed = [...sideLines]
 changed[2] = 'changed 3'
 changed.splice(4, 1, 'changed 5a', 'changed 5b')
@@ -237,6 +241,20 @@ try {
   await toggle.click()
   check('turned off, one column again', await until(page, async () => !(await diff.getAttribute('class')).includes('side-by-side') && (await diff.locator('.diff-pair').count()) === 0))
   check('with the note still under its line', (await diff.locator('.diff-line', { hasText: 'changed 3' }).locator('.diff-note-body').innerText()) === 'Say why this changed')
+
+  // The words that changed within a line, told apart from the rest of it.
+  const wordsRow = side.locator('.changes-file', { hasText: 'words.ts' })
+  await wordsRow.locator('.changes-file-row').click()
+  const wordsDiff = wordsRow.locator('pre.diff')
+  await wordsDiff.waitFor({ timeout: 10000 })
+  const marks = () => wordsDiff.evaluate((p) => [...p.querySelectorAll('.diff-line.add, .diff-line.del')].map((l) => [...l.querySelectorAll('.diff-word')].map((w) => w.textContent)))
+  const expected = JSON.stringify([['20'], [], [], ['30'], ['round(', ')'], []])
+  check('the words that changed are marked, but none in a line replaced by another', JSON.stringify(await marks()) === expected, JSON.stringify(await marks()))
+  check('a mark stands out from its line', await wordsDiff.locator('.diff-word').first().evaluate((w) => getComputedStyle(w).backgroundColor !== getComputedStyle(w.parentElement).backgroundColor))
+  check('the text of a changed line is as dark as other text, as in every diff', await wordsDiff.locator('.diff-line.del').first().evaluate((l) => getComputedStyle(l).color === getComputedStyle(l.closest('pre')).color))
+  await shot('diff-changed-words.png')
+  await wordsRow.getByRole('button', { name: 'Before and after side by side' }).click()
+  check('side by side, the same words are', await until(page, async () => (await wordsDiff.getAttribute('class')).includes('side-by-side') && (await wordsDiff.locator('.diff-word').allTextContents()).join('|') === '20|30|round(|)'))
 } finally {
   await app.close().catch(() => {})
 }

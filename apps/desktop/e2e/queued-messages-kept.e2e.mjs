@@ -3,7 +3,8 @@
 // ends, in order and once. The app closed with its sessions: they are still there, and wait for the
 // person; where a turn cut off is asked to go on, they go after that turn, not before or with it. The
 // window closed to its icon: they go as the turn ends all the same. The session archived and brought
-// back: they wait for the person.
+// back: they wait for the person, also when the window was loaded again in between. The session host restarted from the app: the turn it cut off is asked
+// to go on first, and they go after it.
 //
 //   pnpm build && node e2e/queued-messages-kept.e2e.mjs
 //
@@ -250,8 +251,39 @@ const startWith = (data) => async (extra = {}) => {
   }
 }
 
-// ---- The session is archived as it works, and brought back --------------------------------------
+// ---- The session host is restarted as the agent works -------------------------------------------
 {
+  const data = makeData(true)
+  const running = await launch(data)
+  const hostNow = () => JSON.parse(read(data, 'session-host.json') || '{}').pid ?? 0
+  try {
+    const { page } = running
+    await queueTwo(page, data, 'slow five')
+    const before = hostNow()
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Resource manager…' }).click()
+    await page.getByRole('dialog', { name: 'Resource manager' }).getByRole('button', { name: 'Restart session host' }).click()
+    check('a new session host runs', await until(() => hostNow() > 0 && hostNow() !== before, 40_000), `${before} → ${hostNow()}`)
+    await until(() => received(data).length >= 4, 60_000)
+    await sleep(1500)
+    const [, goOn, ...rest] = received(data)
+    check('the turn it cut off is asked to go on first, and what was queued goes after it, once', !!goOn && goOn.includes('session host was restarted') && rest.join() === 'then this,and this', received(data).join(' | '))
+    check('and nothing waits any more', (await queued(page)).length === 0, (await queued(page)).join())
+  } catch (err) {
+    check('the session host was restarted', false, String(err).slice(0, 300))
+  } finally {
+    const host = hostNow()
+    await quit(running).catch((err) => check('the app quits', false, String(err)))
+    if (host && alive(host)) {
+      if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(host), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+      else process.kill(host, 'SIGKILL')
+    }
+  }
+}
+
+// ---- The session is archived as it works, and brought back --------------------------------------
+for (const reloaded of [false, true]) {
   const data = makeData()
   const { app, page } = await startWith(data)()
   try {
@@ -260,12 +292,16 @@ const startWith = (data) => async (extra = {}) => {
     await page.locator('.session-menu .menu-item', { hasText: 'Archive' }).click()
     const archived = () => JSON.parse(read(data, 'state.json')).sessions[0].archived === true
     check('archived, it leaves the workbench', await until(async () => archived() && (await page.locator('.chat').count()) === 0))
+    if (reloaded) {
+      await page.reload()
+      await page.locator('.sidebar').waitFor({ timeout: 20_000 })
+    }
     await page.locator('.project.archived .project-toggle').click()
     await page.locator('.project.archived .session', { hasText: 'Docs' }).click()
     await page.locator('dialog.archived-view').getByRole('button', { name: 'Unarchive', exact: true }).click()
     check('brought back, its agent starts again', await until(async () => !archived() && (await page.locator('.composer textarea').isEnabled())))
     await sleep(5000)
-    check('and is sent nothing unasked', received(data).length === 1, received(data).join(' | '))
+    check(`and is sent nothing unasked${reloaded ? ', the window loaded again meanwhile' : ''}`, received(data).length === 1, received(data).join(' | '))
     check('what was queued waits, and says why', (await queued(page)).join() === 'then this,and this' && (await page.locator('.composer').innerText()).includes(ARCHIVED), await page.locator('.composer').innerText())
     await page.getByRole('button', { name: 'Resume' }).click({ timeout: 5000 })
     check('Resume sends it, in order', await until(() => received(data).length === 3) && received(data).slice(1).join() === 'then this,and this', received(data).join(' | '))

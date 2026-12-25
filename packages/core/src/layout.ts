@@ -438,6 +438,34 @@ export function resizeSplit(node: LayoutNode, splitId: string, index: number, de
   return { ...node, sizes }
 }
 
+/** A header drag takes the pane itself, keeping its ID, selected tab, pinning and tab order.
+ * At the center the two panes swap places. A null target is the edge of the whole workbench. */
+export function dropPane(node: LayoutNode, fromId: string, targetId: string | null, side: DropSide): LayoutNode {
+  const from = findPane(node, fromId)
+  if (!from || node.kind === 'pane' || fromId === targetId) return node
+  const target = targetId ? findPane(node, targetId) : null
+  if (targetId && !target) return node
+  if (side === 'center') {
+    if (!target) return node
+    return tidyCollapsed(mapPanes(node, (p) => p === from ? target : p === target ? from : p))
+  }
+  const rest = closePane(node, fromId)
+  if (!target) return atWorkbenchEdge(rest, expanded(from), side)
+  const placed = splitPane(rest, target.id, side, null, from.id)
+  return mapPanes(placed.layout, (p) => p.id === from.id ? expanded(from) : p)
+}
+
+function atWorkbenchEdge(next: LayoutNode, fresh: PaneNode, side: Exclude<DropSide, 'center'>): LayoutNode {
+  const direction = side === 'left' || side === 'right' ? 'row' : 'column'
+  const before = side === 'left' || side === 'top'
+  if (next.kind === 'split' && next.direction === direction) {
+    const share = 1 / (next.children.length + 1)
+    const scaled = next.sizes.map((s) => s * (1 - share))
+    return { ...next, children: before ? [fresh, ...next.children] : [...next.children, fresh], sizes: before ? [share, ...scaled] : [...scaled, share] }
+  }
+  return split(direction, before ? [fresh, next] : [next, fresh], before ? [1 / 3, 2 / 3] : [2 / 3, 1 / 3])
+}
+
 /**
  * Drops a session on a pane.
  * - `center`: adds it to that pane as a tab and shows it. A pane it came
@@ -485,18 +513,8 @@ export function dropSessionAtEdge(
   if (node.kind === 'pane' && from && tabsOf(from).length < 2) return { layout: node, paneId: node.id }
   let next = clearSession(node, sessionId)
   if (from && tabsOf(findPane(next, from.id)!).length === 0) next = closePane(next, from.id)
-  const direction = side === 'left' || side === 'right' ? 'row' : 'column'
-  const before = side === 'left' || side === 'top'
   const fresh: PaneNode = { kind: 'pane', id: newId('p'), sessionId: null }
-  let layout: LayoutNode
-  if (next.kind === 'split' && next.direction === direction) {
-    const share = 1 / (next.children.length + 1)
-    const scaled = next.sizes.map((s) => s * (1 - share))
-    layout = { ...next, children: before ? [fresh, ...next.children] : [...next.children, fresh], sizes: before ? [share, ...scaled] : [...scaled, share] }
-  } else {
-    layout = split(direction, before ? [fresh, next] : [next, fresh], before ? [1 / 3, 2 / 3] : [2 / 3, 1 / 3])
-  }
-  layout = setPaneSession(layout, fresh.id, sessionId)
+  let layout = setPaneSession(atWorkbenchEdge(next, fresh, side), fresh.id, sessionId)
   if (from?.pinnedTabs?.includes(sessionId)) layout = setTabPinned(layout, fresh.id, sessionId, true)
   return { layout, paneId: fresh.id }
 }
@@ -514,6 +532,18 @@ export function largestPane(node: LayoutNode): PaneNode {
   }
   visit(node, 1)
   return best!.pane
+}
+
+/** Narrowest (and lowest) a pane is made by a split, in pixels: room for its message box beside its buttons, or a few lines of a terminal. */
+export const MIN_SPLIT_PANE = 140
+
+/**
+ * Whether a pane of this width and height has room to be split on the given side: both halves,
+ * past the 6 px border between them, keep MIN_SPLIT_PANE. As in a terminal that splits panes,
+ * a pane with no room is left as it is, rather than split into slivers nothing can be typed in.
+ */
+export function canSplit(width: number, height: number, side: 'right' | 'bottom'): boolean {
+  return ((side === 'right' ? width : height) - 6) / 2 >= MIN_SPLIT_PANE
 }
 
 /** Which way to split a pane so the two halves stay closest to square, given its width and height. */

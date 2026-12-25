@@ -1,7 +1,8 @@
 /* .side-box: the box of a side chat, to type in as in the message box. A name of its own, as .composer-box is what finds the message box. */
 :is(.composer-box, .side-box) { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); padding: 6px 6px 6px 10px; }
 :is(.composer-box, .side-box):focus-within { border-color: var(--focus); }
-:is(.composer-box, .side-box) textarea { flex: 1; border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; field-sizing: content; min-height: 1.5em; }
+/* In a narrow pane the buttons go to a line of their own, rather than leave no width to type in. */
+:is(.composer-box, .side-box) textarea { flex: 1; min-width: min(80px, 100%); border: 0; outline: 0; background: transparent; resize: none; font: inherit; line-height: 1.5; max-height: 200px; padding: 2px 0; field-sizing: content; min-height: 1.5em; }
 /* In a pane it grows with a long message to half the pane's height (see halfPane.ts; no less than on a phone, which has no panes). */
 :is(.pane, .right-side) :is(.composer-box, .side-box) textarea { max-height: max(200px, var(--half-pane, 0px)); }
 :is(.composer-box, .side-box) .send { border-radius: 8px; padding: 2px 10px; font-size: 14px; }

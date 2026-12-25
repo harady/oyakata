@@ -137,6 +137,7 @@ test('each saved setting is in the document, or listed here as not on the settin
   /** Saved, but not chosen on the settings page. */
   const elsewhere = [
     'lastAccounts', // remembered from the New session page, per agent
+    'rememberedAccounts', // the same, per project
     'recentModels', // remembered from the model menu
     'rememberedPermissions', // remembered from the permission chip, per folder
     'rememberedWorktrees', // remembered when a session starts, per folder

@@ -46,6 +46,9 @@ test('news is held while the last run is still going, then told', async () => {
   assert.equal(await wakeTaskForPullRequest('t1', 'TWO'), false)
   assert.equal(started.length, 1)
   working.delete('s1')
+  // Just started, its agent may not say yet that it is at work.
+  assert.equal(await wakeTaskForPullRequest('t1', 'TWO'), false)
+  scheduledTasks().runs.t1!.at(-1)!.at -= 60_000
   assert.equal(await wakeTaskForPullRequest('t1', 'TWO'), true)
   assert.equal(started.length, 2)
   stopScheduledTasks()

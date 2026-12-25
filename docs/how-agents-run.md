@@ -26,7 +26,11 @@ When a model or permission mode you chose is not allowed there, Claude Code and 
 
 ## Resume
 
-Claude Code, Codex and Grok Build sessions remember their conversation ID and resume it the next time the app starts (`claude --resume <id>`, `codex resume <id>`, `grok --resume <id>`). For Codex, the ID is read from the session file Codex writes under `~/.codex/sessions` (or `$CODEX_HOME/sessions`). Antigravity resumes by ID too (`agy --conversation <id>`) when the ID is known, and otherwise continues the latest conversation of the folder (`agy --continue`) in the session that worked there last. Other agents start fresh. **New conversation in this session**, in the tab's right-click menu, starts over in the same folder.
+When Oyakata starts a terminal session again, it uses the conversation ID it saved for Claude Code, Codex and Grok Build (`claude --resume <id>`, `codex resume <id>`, `grok --resume <id>`). For Codex, the ID is read from the session file Codex writes under `~/.codex/sessions` (or `$CODEX_HOME/sessions`). Antigravity resumes by ID too (`agy --conversation <id>`) when the ID is known, and otherwise continues the latest conversation of the folder (`agy --continue`) in the session that worked there last. Other agents start fresh in a terminal.
+
+A chat can also continue after a restart. For example, OpenCode and GitHub Copilot CLI reload their conversations through the Agent Client Protocol (ACP). This depends on the agent's support for loading a saved conversation. See [Supported agents](agents.md#the-agents) for each agent's behavior.
+
+To start over in the same folder, right-click the tab and choose **New conversation in this session** where available.
 
 Claude Code deletes old conversations, after 30 days unless `cleanupPeriodDays` in its settings says otherwise, and neither it nor Codex keeps one that never got a message. When Claude Code or Codex ends because it found no record of the conversation, and Oyakata finds none either, a bar over the pane says so and **New conversation** starts over in the same tab. The bar stays away when a record is there but could not be read, or when one of the folders it may be in cannot be opened.
 

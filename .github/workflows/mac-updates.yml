@@ -94,6 +94,15 @@ jobs:
           hdiutil attach "files/Oyakata-$FROM-arm64.dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/volume" | tail -1
           ditto "$RUNNER_TEMP/volume/Oyakata.app" /Applications/Oyakata.app
           hdiutil detach "$RUNNER_TEMP/volume" -force
+      # The app macOS opens again after an update does not get this job's environment; a variable of the user
+      # reaches it. The address the counts go to leads nowhere here either, so a fault of this sends nothing.
+      - name: Turn usage counts off for every program of this user
+        run: |
+          launchctl setenv DO_NOT_TRACK 1
+          printf '%s us.i.posthog.com\n' 0.0.0.0 :: | sudo tee -a /etc/hosts
+          sudo dscacheutil -flushcache
+          code=0; curl -s -m 20 -o /dev/null https://us.i.posthog.com/ || code=$?
+          [ "$code" = 7 ] || { echo "::error::The address for usage counts does not lead nowhere (curl: $code)"; exit 1; }
       - name: Update it
         env:
           FILES: ${{ github.workspace }}/files

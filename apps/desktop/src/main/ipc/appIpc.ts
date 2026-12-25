@@ -1,6 +1,6 @@
 // The rest of what the pages ask the main process for, registered as the app gets ready: the state,
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, shell } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
@@ -25,7 +25,8 @@ import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
 import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
-import { discoveredCommands, findFileContents, folderFiles } from '../composerSources'
+import { discoveredCommands } from '../composerSources'
+import { findFileContents, folderFiles } from '../folderSearch'
 import { farImage, farNamed, isFar } from '../farFiles'
 import { showsElsewhere } from '../farPages'
 import { missingFarFolders } from '../farWorktrees'
@@ -105,6 +106,7 @@ import { registerCloneIpc } from './cloneIpc'
 import { registerSettingsFileIpc } from './settingsFileIpc'
 import { registerMachinesIpc } from './machinesIpc'
 import { registerFarDownloadIpc } from './farDownloadIpc'
+import { memoryIsLow, onLowMemory } from '../lowMemory'
 import { diskIsFull, onDiskFull, savedFileProblems } from '../fileInPlace'
 
 /** Oyakata's own: a question answered in a copy of the chat, over the box. */
@@ -205,10 +207,11 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // Linux: the page draws the window's buttons (see createWindow); they press the ☰ menu's actions.
   ipcMain.handle('window:maximized', (e) => BrowserWindow.fromWebContents(e.sender)?.isMaximized() ?? false)
   registerPageStorage()
-  ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean) => {
+  ipcMain.on('editor:dirty', (e, dirty: boolean, saving: boolean, paths: unknown) => {
     const entry = appWindows.get(e.sender.id)
     if (!entry) return
     entry.hasFileEdits = dirty === true
+    entry.editedPaths = Array.isArray(paths) ? paths.filter((p) => typeof p === 'string') : undefined
     if (saving === true) {
       if (!entry.fileSaves) {
         let finish!: () => void
@@ -247,6 +250,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('state:saved-file-problems', () => savedFileProblems())
   ipcMain.handle('state:disk-full', () => diskIsFull())
   onDiskFull((full) => send('disk:full', full))
+  ipcMain.handle('memory:is-low', () => memoryIsLow())
+  onLowMemory((low) => send('memory:low', low))
   ipcMain.handle('state:new-pages-before', () => newPagesFromBefore())
   // A page changed it: its patch is applied, written a moment later, and passed on to the other pages.
   ipcMain.on('state:patch', (e, n: unknown, patch: unknown) => {
@@ -330,7 +335,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   ipcMain.on('queue:keep', (e, sessionId: unknown, messages: unknown, pause: unknown) => {
     if (typeof sessionId !== 'string') return
-    keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' ? pause : undefined, quitState.agreed && !ptys.has(sessionId))
+    keepQueued(sessionId, e.sender.id, parseQueuedMessages(messages), pause === 'failed' || pause === 'closed' || pause === 'stopped' ? pause : undefined, quitState.agreed && !ptys.has(sessionId))
   })
   ipcMain.handle('queue:take', (e, sessionIds: unknown, anew: unknown) =>
     takeQueuedWithFiles(Array.isArray(sessionIds) ? sessionIds.filter((id): id is string => typeof id === 'string') : [], e.sender.id, anew === true))
@@ -543,7 +548,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   // A small picture of an image the chat names, for a hover; only inside the session's folder (see imagePeek).
   ipcMain.handle('file:image-peek', (_e, path: unknown, cwd: unknown) => imagePeek(sessionPath(path, cwd), cwd))
-  registerChangesIpc(ipcMain)
+  registerChangesIpc(ipcMain, (path) => shell.trashItem(path))
   registerPullRequestsIpc(ipcMain)
   registerWorktreeIpc(ipcMain)
   registerCloneIpc(ipcMain)
@@ -639,7 +644,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   )
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))
   ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
-  ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown) => findFileContents(folder, query))
+  ipcMain.handle('files:find-contents', (_e, folder: unknown, query: unknown, look: unknown) => findFileContents(folder, query, look))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
@@ -775,6 +780,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   ipcMain.on('host:keep-only', (_e, ids: unknown) => {
     if (!Array.isArray(ids) || !ids.every((id) => typeof id === 'string')) return
+    // A copy standing in for a list not read lacks what came since: what it does not name is not gone.
+    if (!stateNamingSessions()) return
     void keepOnlySessions(ids)
     keepTerminalHistoryOf(ids)
   })

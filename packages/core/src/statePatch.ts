@@ -11,6 +11,8 @@
 /** The lists of the state whose items have ids and are patched one by one. */
 const LISTS = ['sessions', 'workbenches', 'diffNotes', 'browserPages', 'pageNotes', 'farConversations', 'archivedWorkbenches'] as const
 type ListName = (typeof LISTS)[number]
+/** Those a state always has, also when empty; any other is not there when it has no items. */
+const ALWAYS: readonly ListName[] = ['sessions', 'workbenches']
 
 /** What changed in one of the state's lists. */
 export interface ListPatch {
@@ -107,7 +109,17 @@ export function diffState(from: unknown, to: unknown): StatePatch | null {
       if (list) patch[k] = list
     } else if (!(k in a) || !same(a[k], v)) set[k] = v
   }
-  for (const k of Object.keys(a)) if (!(k in b)) unset.push(k)
+  for (const k of Object.keys(a)) {
+    if (k in b) continue
+    if (!isList(k) || !Array.isArray(a[k])) {
+      unset.push(k)
+      continue
+    }
+    // A list goes with its last item: told by the items taken away, so that one another window
+    // added meanwhile stays.
+    const list = diffList(a[k], [])
+    if (list) patch[k] = list
+  }
   if (Object.keys(set).length) patch.set = set
   if (unset.length) patch.unset = unset
   return Object.keys(patch).length ? patch : null
@@ -157,8 +169,15 @@ export function applyStatePatch<T>(state: T, patch: StatePatch): T {
   for (const k of patch.unset ?? []) delete next[k]
   for (const name of LISTS) {
     const list = patch[name]
-    if (list) next[name] = applyList(state[name], list)
+    if (!list) continue
+    const items = applyList(state[name], list)
+    if (items.length || ALWAYS.includes(name)) next[name] = items
+    else delete next[name]
   }
+  // Each of two windows took one of the last two workbenches away at once: neither would leave the state
+  // with none, which is no state a later start can read. The one that would go last stays.
+  const had = state.workbenches
+  if (Array.isArray(had) && had.length && Array.isArray(next.workbenches) && !next.workbenches.length) next.workbenches = had.slice(-1)
   return next as T
 }
 

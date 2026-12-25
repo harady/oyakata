@@ -44,10 +44,14 @@ import {
   parseMobileAnswer,
   parseItemAnswer,
   parseMobileComment,
+  parseMobileConversation,
+  parseMobileHistoryAsk,
   parseMobileCommit,
   parsePushStamp,
   parseMobileFileAsk,
   parseMobilePathAsk,
+  mobileItemsOnlyEnded,
+  parseMobileItemAct,
   parseMobileStart,
   parsePushSubscription,
   phoneHostAllowed,
@@ -66,7 +70,12 @@ import {
   type MobileActivity,
   type MobileComment,
   type MobileFileAsk,
+  type HistoryVendor,
   type MobileFolder,
+  type MobileHistory,
+  type MobileHistoryAsk,
+  type MobilePastDetails,
+  type MobileResume,
   type MobileNewPullAnswer,
   type MobileNewPullAsk,
   type MobileNewPullDone,
@@ -75,6 +84,8 @@ import {
   type MobilePushArrived,
   type MobilePushResult,
   type MobileSnapshot,
+  type MobileItemAct,
+  type MobileItemActed,
   type MobileItemDone,
   type MobileStart,
   type MobileStartOptions,
@@ -82,6 +93,7 @@ import {
 } from '@oyakata/core'
 import type { MobileDevice, MobilePairing, MobileStatus, TailscaleState } from '../shared/api'
 import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
+import { PhoneDoneOnce } from './phoneDoneOnce.ts'
 import { isMessageId, PhoneMessagesOnce } from './phoneMessagesOnce.ts'
 import { messagesFrom } from './messagesFrom.ts'
 import { pastedImageExtension, saveAttachment, saveFileAttachment } from './attachments.ts'
@@ -113,11 +125,17 @@ export interface MobileHooks {
   itemSeen(n: number, at: number): boolean
   /** Item n, done for the person and not yet seen (and, given `at`, still that ending), how it ended in full; null when it is not. */
   itemDone(n: number, at?: number): MobileItemDone | null
+  /** The person's answer to what comes after an item, or to whether its merged pull requests make it done. */
+  itemAct(act: MobileItemAct): MobileItemActed
   agentMissing(vendor: MobileStart['vendor']): Promise<boolean>
   /** The agents that can take over a chat its usage limit stopped, with how much of theirs is used; none when it cannot be handed off. */
   handOffOffers(sessionId: string): Promise<HandOffOffer[]>
   /** What a phone may choose for a new session of an agent in one of the folders it is listed; null when it is not such a one. */
-  startOptions(vendor: string, folder: string): Promise<MobileStartOptions | null>
+  startOptions(vendor: string, folder: string, account?: string): Promise<MobileStartOptions | null>
+  /** Past conversations (see phoneHistory.ts): the list or a search of it, what one is about, and going on with it. */
+  history(asked: MobileHistoryAsk): Promise<MobileHistory>
+  pastDetails(vendor: HistoryVendor, id: string): Promise<MobilePastDetails | null>
+  resumePast(vendor: HistoryVendor, id: string, stillPaired: () => boolean): Promise<MobileResume>
   /** Starts a new session as a phone asked (see MobileStart); the id of the session, or why not. */
   /** `machine`: the one `error` speaks of, as {machine}. */
   startSession(start: MobileStart, stillPaired: () => boolean): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }>
@@ -141,7 +159,7 @@ export interface MobileHooks {
    */
   composerList(sessionId: string, kind: 'commands' | 'files' | 'quick-commands'): Promise<unknown[]>
   /** What a session's folder has changed, or the diff of one file of it, to read (see phoneChanges.ts). */
-  changes(sessionId: string, file: MobileFileAsk | undefined, phone: string): Promise<PhoneChangesAnswer>
+  changes(sessionId: string, file: MobileFileAsk | undefined, phone: string, anew: boolean): Promise<PhoneChangesAnswer>
   /** The description, comments and reviews of the pull request of a session's branch, to read (see phoneChanges.ts). */
   prActivity(sessionId: string): Promise<MobileActivity | null>
   /** Words the person wrote on that pull request, posted to GitHub as the account they were shown. */
@@ -153,7 +171,8 @@ export interface MobileHooks {
   /** All that a session's folder has changed, committed as one (see phoneCommit.ts), when it is still what the phone was shown (`stamp`). */
   commit(sessionId: string, message: string, stamp: string): Promise<PhoneCommitResult>
   /** What a session's folder has committed and not pushed, as the person is shown it before they push; null when there is nothing (see phonePush.ts). */
-  push(sessionId: string): Promise<MobilePush | null>
+  /** 'none': there is nothing to push. */
+  push(sessionId: string): Promise<MobilePush | null | 'none'>
   /** Pushes that, when it is still what the phone was shown (`stamp`). */
   pushCommits(sessionId: string, stamp: string): Promise<MobilePushResult>
   /** Whether a push whose answer was lost arrived. */
@@ -231,6 +250,8 @@ function findPhotos(ids: readonly string[]): { path: string; image: boolean }[] 
 
 /** The phones' messages, so that each goes once. */
 let messagesOnce = new PhoneMessagesOnce()
+/** Their answers to items' questions and the sessions they start, the same. */
+let doneOnce = new PhoneDoneOnce()
 
 const hash = (text: string) => createHash('sha256').update(text).digest()
 const token = () => randomBytes(32).toString('base64url')
@@ -681,7 +702,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (req.method === 'GET' && url === '/api/start-options' && hooks) {
     const asked = new URL(req.url ?? '/', 'http://phone').searchParams
-    const options = await hooks.startOptions(asked.get('vendor') ?? '', asked.get('folder') ?? '')
+    const options = await hooks.startOptions(asked.get('vendor') ?? '', asked.get('folder') ?? '', asked.get('account') || undefined)
     return options ? send(res, 200, options) : send(res, 400, { error: 'That agent or folder is not available.' })
   }
   if (req.method === 'GET' && url === '/api/hand-off' && hooks) {
@@ -733,7 +754,9 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const asked = body ? body.session : new URL(req.url ?? '/', 'http://phone').searchParams.get('session')
     const stamp = parsePushStamp(body?.stamp)
     if (typeof asked !== 'string' || !/^[A-Za-z0-9_-]{1,80}$/.test(asked) || (req.method === 'POST' && !stamp)) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, stamp ? await hooks.pushCommits(asked, stamp) : { push: await hooks.push(asked) })
+    if (stamp) return send(res, 200, await hooks.pushCommits(asked, stamp))
+    const push = await hooks.push(asked)
+    return send(res, 200, push === 'none' ? { push: null, none: true } : { push })
   }
   if (req.method === 'GET' && url === '/api/new-pull' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
@@ -760,7 +783,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const sessionId = query.get('session') ?? ''
     const file = parseMobileFileAsk(query)
     if (!/^[A-Za-z0-9_-]{1,80}$/.test(sessionId) || file === null) return send(res, 400, { error: 'Not something a phone can ask.' })
-    return send(res, 200, await hooks.changes(sessionId, file, device.id))
+    return send(res, 200, await hooks.changes(sessionId, file, device.id, query.get('pull') === 'anew'))
   }
   if (req.method === 'GET' && url === '/api/pr-activity' && hooks) {
     const sessionId = new URL(req.url ?? '/', 'http://phone').searchParams.get('session') ?? ''
@@ -956,10 +979,32 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const item = hooks.itemDone(body.n, typeof body.at === 'number' ? body.at : undefined)
     return send(res, 200, item ? { ok: true, item } : { ok: false })
   }
+  if (req.method === 'POST' && url === '/api/item-act' && hooks) {
+    const act = parseMobileItemAct(await bodyFrom(device, req, 256 * 1024))
+    if (!act) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, hooks.itemAct(act))
+  }
   if (req.method === 'POST' && url === '/api/new' && hooks) {
-    const start = parseMobileStart(await bodyFrom(device, req, 256 * 1024))
-    if (!start) return send(res, 400, { error: 'Not something a phone can start.' })
-    return send(res, 200, await hooks.startSession(start, stillPaired))
+    const body = await bodyFrom(device, req, 256 * 1024)
+    const start = parseMobileStart(body)
+    // The ID of this start, from a page that asks again when the answer is lost.
+    const { once } = (body ?? {}) as { once?: unknown }
+    if (!start || (once !== undefined && !isMessageId(once))) return send(res, 400, { error: 'Not something a phone can start.' })
+    const { startSession } = hooks
+    const begin = () => startSession(start, stillPaired)
+    return send(res, 200, await (once === undefined ? begin() : doneOnce.do(device.id, `start ${once}`, begin)))
+  }
+  // By POST, for the word looked for to be in no address.
+  if (req.method === 'POST' && url === '/api/history' && hooks) {
+    const asked = parseMobileHistoryAsk(await bodyFrom(device, req))
+    if (!asked) return send(res, 400, { error: 'Not something a phone can ask.' })
+    return send(res, 200, await hooks.history(asked))
+  }
+  if (req.method === 'POST' && (url === '/api/history-details' || url === '/api/history-resume') && hooks) {
+    const one = parseMobileConversation(await bodyFrom(device, req))
+    if (!one) return send(res, 400, { error: 'Not something a phone can ask.' })
+    if (url === '/api/history-resume') return send(res, 200, await hooks.resumePast(one.vendor, one.id, stillPaired))
+    return send(res, 200, { details: await hooks.pastDetails(one.vendor, one.id) })
   }
   if (req.method === 'POST' && url === '/api/answer' && hooks) {
     const body = (await bodyFrom(device, req, 64 * 1024)) as { id?: unknown; answer?: unknown } | null
@@ -972,7 +1017,10 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
     const answer = parseItemAnswer(body?.answer)
     if (typeof body?.n !== 'number' || !Number.isInteger(body.n) || !answer) return send(res, 400, { error: 'Not an answer.' })
     // The question's time names which of the item's questions it answers.
-    return send(res, 200, await hooks.answerItem(body.n, answer, typeof body.at === 'number' ? body.at : undefined))
+    const { n, at } = body
+    if (typeof at !== 'number') return send(res, 200, await hooks.answerItem(n, answer))
+    const { answerItem } = hooks
+    return send(res, 200, await doneOnce.do(device.id, `item ${JSON.stringify([n, at, answer])}`, () => answerItem(n, answer, at)))
   }
   if (req.method === 'POST' && url === '/api/shown' && hooks) {
     const body = (await bodyFrom(device, req)) as { sessions?: unknown } | null
@@ -1022,6 +1070,7 @@ export function initMobile(options: {
   devicesFile = join(options.userData, 'mobile-devices.json')
   servedFile = join(options.userData, 'mobile-served.json')
   messagesOnce = new PhoneMessagesOnce()
+  doneOnce = new PhoneDoneOnce()
   pushKeysFile = join(options.userData, 'mobile-push.json')
   pushKeys = null
   pageDir = options.pageDir
@@ -1113,7 +1162,7 @@ const PUSH_SUBJECT = 'https://github.com/harady/oyakata'
 
 /** The phone's "Your turn" total, including questions that have no session notification. */
 function badgeCount(snapshot: MobileSnapshot): number {
-  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0) + (snapshot.done?.length ?? 0) + (snapshot.doneRest?.length ?? 0)
+  return phoneTurns(snapshot.sessions).length + (snapshot.asks?.length ?? 0) + (snapshot.done?.length ?? 0) + (snapshot.doneRest?.length ?? 0) + mobileItemsOnlyEnded(snapshot).length + (snapshot.merged?.length ?? 0)
 }
 
 /**
@@ -1207,6 +1256,7 @@ export function renameMobileDevice(id: string, name: string): void {
 export function removeMobileDevice(id: string): void {
   devices = devices.filter((d) => d.id !== id)
   messagesOnce.removed(id)
+  doneOnce.removed(id)
   saveRemoval()
   for (const stream of [...streams]) {
     if (stream.deviceId !== id) continue

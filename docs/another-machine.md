@@ -2,7 +2,7 @@
 
 An Oyakata session can run in a folder on a computer you reach over SSH, or in a WSL distribution on this one. The agent and its commands run there, and you follow it here like any other session.
 
-> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL), and on Windows and macOS (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, and once with a real OpenCode, on Linux over SSH and in WSL; not yet with a real Claude Code or Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
+> **Beta.** Checked so far: terminals, and Claude Code and Codex chats, on Linux (over SSH and in WSL), and on Windows and macOS (over SSH); and chats of an agent that speaks the Agent Client Protocol (ACP), in the same places. The chats were checked with programs that stand in for the agents, once with a real OpenCode, on Linux over SSH and in WSL, and once with a real Claude Code signed in on a Windows machine over SSH; not yet with a real Claude Code on Linux, on macOS or in WSL, nor with a real Codex signed in there. What cannot be done there yet is in [What does not work there yet](#what-does-not-work-there-yet).
 
 To see the sessions the Oyakata on another computer already has, open that computer in a tab instead: see [Open it on another computer](phone.md#open-it-on-another-computer).
 
@@ -137,7 +137,7 @@ The **Changes** panel shows what changed in a session's folder there, as it does
 
 Stage, discard, commit, push, pull and switch branches from the panel too. They are done on that machine, with its git, its hooks and the sign-in that git has there. If the connection is lost before the answer comes, Oyakata says so and does not repeat it: look at the changes again first.
 
-**Create pull request** is made on GitHub from this computer, with the `gh` you signed in to here; push the branch first. The dialog names the repository it goes to, and it is made in no other.
+**Create pull request** is made on GitHub from this computer, with the `gh` you signed in to here; push the branch first. The dialog names the repository it goes to, and it is made in no other. Its description starts empty there, also when the repository has a template.
 
 Publishing a new repository to GitHub and drafts of a message by an agent are not in the panel for a folder there yet.
 

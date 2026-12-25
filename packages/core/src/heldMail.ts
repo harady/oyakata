@@ -31,6 +31,8 @@ export interface KeptMail {
    * may have gone in. Never given again; read back, its sender is told it may not have.
    */
   unsure?: true
+  /** Over the minute's number of messages when it was sent (see SESSION_SEND_LIMITS): it waits for its turn after a restart too. */
+  overLimit?: true
 }
 
 /**
@@ -43,7 +45,7 @@ export const KEPT_MAIL_MAX_AGE_MS = 60 * 60_000
 
 /** The longest text kept: a message at its longest, with the line before it. */
 const KEPT_TEXT_MAX = SESSION_SEND_MESSAGE_MAX + 1000
-/** The most messages kept, oldest dropped first (far more than are ever held: a few a minute may be sent). */
+/** The most messages kept, oldest dropped first (far more than are ever held: one session has a few waiting at most). */
 export const KEPT_MAIL_MAX = 200
 
 /**
@@ -105,7 +107,7 @@ export function readKeptFiles(files: readonly unknown[], now: number, startedAt 
 
 function keptMailOf(m: unknown): KeptMail | null {
   if (!m || typeof m !== 'object') return null
-  const { to, from, text, at, id, unsure, task } = m as Record<string, unknown>
+  const { to, from, text, at, id, unsure, task, overLimit } = m as Record<string, unknown>
   if (typeof to !== 'string' || !to || typeof text !== 'string' || !text || text.length > KEPT_TEXT_MAX) return null
   if (typeof at !== 'number' || !Number.isFinite(at)) return null
   const sender = from && typeof from === 'object' ? (from as Record<string, unknown>) : null
@@ -113,7 +115,7 @@ function keptMailOf(m: unknown): KeptMail | null {
   const name = typeof id === 'string' && id && id.length <= 64 ? id : undefined
   const of = task && typeof task === 'object' ? (task as Record<string, unknown>) : null
   const ofTask = typeof of?.id === 'string' && typeof of.name === 'string' ? { task: { id: of.id, name: of.name } } : {}
-  return { to, ...ofTask, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}), ...(unsure === true ? { unsure: true as const } : {}) }
+  return { to, ...ofTask, ...(sender ? { from: { id: sender.id as string, title: sender.title as string } } : {}), text, at, ...(name ? { id: name } : {}), ...(unsure === true ? { unsure: true as const } : {}), ...(overLimit === true && sender ? { overLimit: true as const } : {}) }
 }
 
 /** The most typed in at once (two messages at their longest): what waits beyond it goes next. */
@@ -188,6 +190,7 @@ export const MAIL_NOT_NOW = {
   'no-input-box': 'its input box is not on its screen',
   changing: 'its screen is still changing',
   'not-at-rest': 'its window does not see it at rest yet',
+  opening: 'its agent is still opening the conversation',
   'codex-not-ready': 'its Codex app-server has not accepted the message yet',
 } as const
 export type MailNotNow = keyof typeof MAIL_NOT_NOW

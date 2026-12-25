@@ -27,7 +27,11 @@ export type BrowserStorageType = 'cookies' | 'cache' | 'siteData'
 
 export type BrowserSiteDataResult = 'cleared' | 'site-changed' | 'failed'
 
-export type BrowserShortcut = 'find' | 'address' | 'new-tab' | 'annotate' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
+/** The shortcuts that go to the pane beside, which a page passes on by their IDs. */
+export const PANE_MOVES = ['paneLeft', 'paneRight', 'paneUp', 'paneDown'] as const
+export type PaneMove = (typeof PANE_MOVES)[number]
+export const isPaneMove = (action: string): action is PaneMove => (PANE_MOVES as readonly string[]).includes(action)
+export type BrowserShortcut = PaneMove | 'find' | 'address' | 'new-tab' | 'annotate' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'area-next' | 'area-previous'
 
 /** What the window can ask for and is told of the browser tabs. */
 export interface BrowserApi {
@@ -67,6 +71,8 @@ export interface BrowserApi {
   picturePagePart(webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | null>
   /** A picture of a page of the app's browser as shown (its view's width and height), as a PNG data URL, not saved; or null. */
   picturePage(webContentsId: number, size: { width: number; height: number }): Promise<string | null>
+  /** Copy a browser tab's visible page to the clipboard as an image. */
+  copyPageImage(webContentsId: number): Promise<boolean>
   /** The card that asks to let a session's agent use a site in its browser tab (see main/agentBrowser.ts). */
   pendingBrowserAccess(): Promise<BrowserAccessRequest[]>
   answerBrowserAccess(id: string, answer: BrowserAccessAnswer): Promise<boolean>

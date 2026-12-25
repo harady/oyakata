@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { questionsOf } from './dialogs.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { command } from './commandKey.mjs'
 
@@ -54,6 +55,7 @@ writeFileSync(join(work, '資料', 'intro.md'), '# Introduction\n')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const argsLog = join(userData, 'args.log')
 const movedPrompt = join(userData, 'moved-prompt.txt')
+const resumedInputs = join(userData, 'resumed-inputs.txt')
 const midTurnPrompt = join(userData, 'mid-turn-prompt.txt')
 const imagesLog = join(userData, 'images.log')
 const finishHello = join(userData, 'finish-hello')
@@ -169,7 +171,9 @@ if (args.includes('--no-session-persistence')) {
     while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
   }
   const reply = async (text, waitAfterOpening) => {
-    const mid = 'msg_' + ++n
+    // Two messages can arrive together. Keep each reply's identity across awaits.
+    const serial = ++n
+    const mid = 'msg_' + serial
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     const words = text.split(/(?<= )/)
     for (const [index, w] of words.entries()) {
@@ -180,7 +184,7 @@ if (args.includes('--no-session-persistence')) {
     }
     // What it thought, written out only when it was asked to (with no text otherwise, as Claude Code keeps it).
     const thought = { type: 'thinking', thinking: args.includes('--thinking-display') ? 'Weighing how to answer this.' : '', signature: 'sig' }
-    record({ type: 'assistant', uuid: 'a' + n, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
+    record({ type: 'assistant', uuid: 'a' + serial, message: { id: mid, role: 'assistant', content: [thought, { type: 'text', text }] } })
     // What it sent in (as Claude Code says it in each reply), the limits, and the model's window.
     out({ type: 'assistant', parent_tool_use_id: null, message: { id: mid, model: text.includes('switch model please') ? 'claude-fallback-model' : 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text }], usage: { input_tokens: 2, cache_creation_input_tokens: 30000, cache_read_input_tokens: 20000, output_tokens: 9 } } })
     const now = Math.floor(Date.now() / 1000)
@@ -230,6 +234,14 @@ if (args.includes('--no-session-persistence')) {
           { name: 'stand-in:helper', description: '(stand-in) Helps with the stand-in work', argumentHint: '<what>' },
         ]
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
+        continue
+      }
+      // Which files putting the code back would change: one it edited earlier too, changed by hand since.
+      if (m.type === 'control_request' && m.request.subtype === 'rewind_files' && m.request.dry_run) {
+        // An older one gives no answer.
+        if (existsSync(${JSON.stringify(join(userData, 'no-files-answer'))})) continue
+        const filesChanged = [join(process.cwd(), 'note.txt'), join(process.cwd(), 'earlier.txt')]
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { canRewind: true, filesChanged, insertions: 1, deletions: 1 } } })
         continue
       }
       // Its settings, asked before a folder is added, and the change that adds it.
@@ -324,6 +336,7 @@ if (args.includes('--no-session-persistence')) {
         continue
       }
       const images = m.message.content.filter((c) => c.type === 'image').length
+      if (images || text === 'Describe the picture') appendFileSync(${JSON.stringify(resumedInputs)}, images + ':' + text + '\\n')
       for (const c of m.message.content.filter((c) => c.type === 'image'))
         appendFileSync(${JSON.stringify(imagesLog)}, c.source.media_type + ' ' + createHash('sha256').update(Buffer.from(c.source.data, 'base64')).digest('hex') + '\\n')
       if (text.endsWith('Read the moved file')) appendFileSync(${JSON.stringify(movedPrompt)}, text)
@@ -442,6 +455,10 @@ if (args.includes('--no-session-persistence')) {
         ] } })
         await hook('SubagentStart', { agent_id: 'agent-plan', agent_type: 'Planner' })
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input, tool_use_id: 'toolu_' + rid, agent_id: 'agent-plan' } })
+      } else if (text === 'read a file') {
+        const rid = 'r' + ++n
+        asked.set(rid, 'write')
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Read', input: { file_path: join(process.cwd(), 'sub', 'read.txt') }, tool_use_id: 'toolu_' + rid } })
       } else if (text === 'write' || text === 'review another edit') {
         // As Claude Code does in its stream mode, both its hook and the stream are asked. The hook
         // is asked first here, so what it was told is known (it must not hold the prompt).
@@ -449,7 +466,7 @@ if (args.includes('--no-session-persistence')) {
         hookSaid = url ? await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: 'PermissionRequest', session_id: id, tool_name: 'Write', tool_input: { file_path: 'note.txt', content: 'hi' } }) }).then((r) => r.text()).catch(() => 'failed') : 'none'
         const rid = 'r' + ++n
         asked.set(rid, 'write')
-        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'note.txt', content: 'hi' }, permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], tool_use_id: 'toolu_' + rid } })
+        out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: text === 'write' ? 'note.txt' : join(process.cwd(), 'sub', 'note.txt'), content: 'hi' }, permission_suggestions: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }], tool_use_id: 'toolu_' + rid } })
       } else if (text === '/compact') {
         // Keep the turn open until the check has seen the compacting state.
         await waitForSignal(${JSON.stringify(finishCompact)})
@@ -762,6 +779,11 @@ await page.evaluate(() => {
   await page.locator('.pane .model-chip').click()
   await page.locator('.options-menu').first().locator('.mi-label', { hasText: /^Opus 5\.5$/ }).first().click()
   check('an alias answered as another model starts the chat again', await until(() => launches().length > started, 15_000), JSON.stringify(launches().length - started))
+  // What the older one answered is not what was chosen: the alias stays, for this start and the next ones.
+  await page.waitForTimeout(1500)
+  const savedModel = () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_chat')?.launch?.model
+  check('and the alias stays chosen, on its chip and in what is saved', savedModel() === 'opus' && /Opus 5\.5/.test(await page.locator('.pane .model-chip').innerText()),
+    `${savedModel()} / ${await page.locator('.pane .model-chip').innerText()}`)
   await page.locator('.pane .model-chip').click()
   await page.locator('.options-menu').first().locator('.mi-label', { hasText: /^Sonnet 5\.5$/ }).first().click()
   const startedAgain = launches().length
@@ -1073,6 +1095,20 @@ await page.evaluate(() => {
   await card.getByRole('button', { name: /Huge/ }).click()
   check('several marked show a check each', (await card.locator('.question-option.on .question-badge').allInnerTexts()).join(',') === '✓,✓')
   await card.screenshot({ path: join(shotsDir, 'chat-only-question.png') })
+  // Another workbench looked at meanwhile: the answer being written is as it was left.
+  const lookAway = async () => {
+    await page.locator('.workbench', { hasText: 'Away' }).first().click()
+    await page.locator('.chat').waitFor({ state: 'hidden' })
+    await page.locator('.workbench', { hasText: 'Main' }).first().click()
+    await page.locator('.chat').waitFor()
+  }
+  const ownAnswer = card.getByRole('textbox', { name: 'Something else…' })
+  await ownAnswer.fill('and one in between')
+  await lookAway()
+  await card.waitFor()
+  check('after a look at another workbench, the question left open is the one shown', (await card.locator('.question-text').innerText()) === 'Which sizes?', await card.locator('.question-text').innerText())
+  check('with what was picked and written for it', (await chosen()) === 2 && (await ownAnswer.inputValue().catch(() => 'none')) === 'and one in between', `${await chosen()} / ${await ownAnswer.inputValue().catch(() => 'none')}`)
+  await ownAnswer.fill('')
   await card.getByRole('button', { name: 'Previous question' }).click()
   check('the arrows go back, the answer kept', await until(async () => (await card.locator('.question-option.on').innerText()).includes('Red')))
   await card.getByRole('button', { name: 'Next question' }).click()
@@ -1084,6 +1120,8 @@ await page.evaluate(() => {
   await box.fill('ask')
   await box.press('Enter')
   await until(async () => (await card.count()) === 1)
+  check('the same question asked again starts with no answer', (await chosen()) === 0 && (await ownAnswer.inputValue()) === '')
+  await ownAnswer.fill('Not sent')
   await card.getByRole('button', { name: 'Dismiss' }).click()
   check('× sets the question aside', await until(async () => (await page.locator('.chat-list').innerText()).includes('No answer given.')))
   await turnEnded()
@@ -1132,6 +1170,13 @@ await page.evaluate(() => {
   check('a plan asked in the stream shows with its choices', await until(async () => (await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).count()) === 1))
   check('the plan is shown', (await plan.innerText()).includes('Write hello.txt'))
   check('the plan names its own subagent', await until(async () => (await plan.locator('.prompt-source').allTextContents()).join() === 'Planner'))
+  await plan.getByRole('button', { name: 'No, keep planning' }).click()
+  const planWords = plan.getByRole('textbox', { name: 'What should change?' })
+  await planWords.fill('Name the file first')
+  await lookAway()
+  await plan.waitFor()
+  check('what was being written about a plan stays too', (await planWords.count()) === 1 && (await planWords.inputValue()) === 'Name the file first')
+  if (await planWords.count()) await plan.getByRole('button', { name: 'Back' }).click()
   await plan.getByRole('button', { name: 'Yes, and auto-accept edits' }).click()
   check('approving it goes back to the stream, in the mode chosen', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (acceptEdits).')), (await page.locator('.chat-list').innerText()).slice(-400))
   check('the permission chip follows the mode the approval put it in', await until(async () => (await permissionChip.innerText()) === 'Accept edits'), await permissionChip.innerText())
@@ -1156,11 +1201,22 @@ await page.evaluate(() => {
 
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+  // A card with nothing but its file says it on a line of its own.
+  await box.fill('read a file')
+  await box.press('Enter')
+  const readAsk = page.locator('.composer .approval').filter({ hasText: 'wants to use Read' })
+  const alone = readAsk.locator('.approval-detail')
+  check('so is the file that is all a card says', await until(async () => (await alone.innerText()).trim() === join('sub', 'read.txt')) && (await alone.getAttribute('title') ?? '').endsWith(join('work', 'sub', 'read.txt')) && (await readAsk.locator('.approval-summary').count()) === 0, await alone.innerText())
+  await readAsk.getByRole('button', { name: 'Yes', exact: true }).click()
+  await until(async () => (await readAsk.count()) === 0 && (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
   await box.fill('review another edit')
   await box.press('Enter')
   const allow = page.locator('.composer .approval').filter({ hasText: 'wants to use' })
   const explain = allow.getByRole('button', { name: 'Decline with reason' })
   await explain.waitFor()
+  const named = allow.locator('.approval-summary')
+  check('a file in the folder is named by its path there, with the whole path on hover', await until(async () => (await named.innerText()).trim() === '— ' + join('sub', 'note.txt')) && (await named.getAttribute('title')).endsWith(join('work', 'sub', 'note.txt')), await named.innerText())
   await box.fill('A separate follow-up')
   await box.press(command('Control+Enter'))
   const followUp = page.locator('.chat-sent-card').filter({ hasText: 'A separate follow-up' })
@@ -1168,6 +1224,10 @@ await page.evaluate(() => {
   await explain.click()
   const reason = allow.getByRole('textbox', { name: 'What should change?' })
   await reason.fill('Discard this draft')
+  await lookAway()
+  await explain.or(reason).first().waitFor()
+  check('what was being written as the reason to decline stays too', (await reason.count()) === 1 && (await reason.inputValue()) === 'Discard this draft')
+  if (!(await reason.count())) await explain.click()
   await reason.press('Escape')
   await explain.click()
   check('back leaves the approval pending and drops only the reason', (await reason.inputValue()) === '' &&
@@ -1497,14 +1557,52 @@ await page.evaluate(() => {
   }
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
   check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Fork from here|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
   check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
+  check('a file it only edited earlier is named too, as Claude Code says it changes', (await rewindMenu.innerText()).includes('earlier.txt') && !(await rewindMenu.innerText()).includes('Other files may'), await rewindMenu.innerText())
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind-code.png') })
   const copyRecords = await copiedRecords(copyId, before)
   const writeRecord = copyRecords.filter((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '') === JSON.stringify([{ type: 'text', text: 'write' }])).at(-1)
   const launchesBefore = launches().length
-  await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
   const rewound = () => launches().slice(launchesBefore).find((a) => a.includes('--rewind-files'))
+  const restoring = questionsOf(page)
+  await restoring.clear()
+  await restoring.sayNoTo('Restore code')
+  for (const name of ['Restore code and conversation', 'Restore code']) {
+    // The second time Claude Code does not say which files change.
+    if (name === 'Restore code') writeFileSync(join(userData, 'no-files-answer'), '')
+    await rewindMenu.getByRole('menuitem', { name, exact: true }).click()
+    await until(async () => (await restoring.asked()).some((q) => q.startsWith(name + '?')) && (await rewindMenu.getByRole('menuitem', { name, exact: true }).isEnabled()))
+  }
+  const said = await restoring.asked()
+  check('either way of putting the code back asks once, naming the files and what is lost', said.length === 2 && said.every((q) => q.includes('note.txt') && q.includes('you or other sessions')) && said[0].includes('earlier.txt'), JSON.stringify(said))
+  check('only when Claude Code did not name them does it say that other files may go back too', !said[0]?.includes('Other files may') && !!said[1]?.includes('Other files may'), JSON.stringify(said))
+  rmSync(join(userData, 'no-files-answer'))
+  check('and nothing is put back after a no', !rewound() && (await rewindMenu.count()) === 1, JSON.stringify(rewound()))
+  // A chat that is not running cannot say either: the list and the question both tell that it may miss some.
+  await rewindMenu.getByRole('menuitem', { name: 'Never mind' }).click()
+  check('the chat is ended', await page.evaluate(() => window.oyakata.endProcess('s_chat')))
+  await page.getByRole('button', { name: 'Restart', exact: true }).first().waitFor()
+  await restoring.clear()
+  await writeMessage.hover()
+  await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
+  check('with the chat not running, the list says that other files may go back too', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('Other files may go back too.'), await rewindMenu.innerText())
+  await rewindMenu.getByRole('menuitem', { name: 'Restore code', exact: true }).click()
+  check('and so does the question', await until(async () => (await restoring.asked()).some((q) => q.startsWith('Restore code?') && q.includes('note.txt') && q.includes('Other files may go back too.'))), JSON.stringify(await restoring.asked()))
+  await until(() => rewindMenu.getByRole('menuitem', { name: 'Never mind' }).isEnabled())
+  await rewindMenu.getByRole('menuitem', { name: 'Never mind' }).click()
+  const beforeRestart = launches().length
+  await page.getByRole('button', { name: 'Restart', exact: true }).first().click()
+  check('it is started again', await until(() => launches().length > beforeRestart))
+  await until(async () => (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
+  await writeMessage.hover()
+  await until(() => writeMessage.getByRole('button', { name: 'Rewind to here' }).isEnabled())
+  await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
+  await restoring.sayNoTo(null)
+  await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
   check('the files are put back by Claude Code itself, to before that message', await until(() => !!rewound()), JSON.stringify(launches().slice(launchesBefore)))
   check('in this conversation, at that message', JSON.stringify(rewound()) === JSON.stringify(['-p', '--resume', copyId, '--rewind-files', writeRecord?.uuid]), JSON.stringify(rewound()))
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))
@@ -1748,9 +1846,11 @@ await page.evaluate(() => {
   writeFileSync(join(appFolder, 'package.json'), JSON.stringify({ scripts: { dev: 'node serve.mjs' } }))
   mkdirSync(dirname(launchFile), { recursive: true })
   writeFileSync(join(appFolder, 'serve.mjs'), `
-    import { writeFileSync } from 'node:fs'
+    import { existsSync, writeFileSync } from 'node:fs'
     import { createServer } from 'node:http'
     const port = Number(process.env.PORT)
+    // Make the first connection arrive before the server listens.
+    while (process.argv[2] !== 'api' && !existsSync('listen')) await new Promise((r) => setTimeout(r, 50))
     createServer((_req, res) => {
       writeFileSync('visited', process.env.PREVIEW_LABEL + ':' + process.argv[2])
       res.end('Project preview')
@@ -1776,6 +1876,13 @@ await page.evaluate(() => {
     const info = join(appFolder, file)
     check(name + ' is listed without running it', !existsSync(info))
     await start.click()
+    if (name === 'Sample app') {
+      await chatTab.click()
+      await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
+      await page.locator('.web-failed-reason:visible').filter({ hasText: 'ERR_CONNECTION_REFUSED' }).waitFor({ timeout: 8000 })
+      writeFileSync(join(appFolder, 'listen'), 'ready')
+      check('a preview opened before the server listens loads without a manual retry', await until(() => existsSync(join(appFolder, 'visited'))))
+    }
     const read = () => JSON.parse(readFileSync(info, 'utf8'))
     if (!(await until(() => read().port > 0))) throw new Error(name + ' did not listen')
     const { port, pid } = read()
@@ -1786,7 +1893,6 @@ await page.evaluate(() => {
     return { port, pid, row }
   }
   const site = await startProjectPreview('Sample app', 'app.json')
-  await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
   const visited = join(appFolder, 'visited')
   check('the browser opens the assigned port and the launch uses the project folder, arguments and environment', await until(() =>
     existsSync(visited) && readFileSync(visited, 'utf8') === 'example:two words'))
@@ -1962,15 +2068,75 @@ await page.evaluate(() => {
   check('removing the attached paste clears its copy', await until(async () => (await savedAttachments(page)).length === 0))
   await box.fill('')
 
-  // Unsent files and pasted images are restored from snapshots, even if the original is gone.
-  await attach(page, source)
-  await box.waitFor()
-  await box.evaluate((el) => {
+  const pastePicture = () => box.evaluate((el) => {
     const png = atob('iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAIAAAACUFjqAAAAEklEQVR4nGP4z8CAB+GTG8HSALfKY52fTcuYAAAAAElFTkSuQmCC')
     const clipboardData = new DataTransfer()
     clipboardData.items.add(new File([Uint8Array.from(png, (c) => c.charCodeAt(0))], 'clipboard.png', { type: 'image/png' }))
     el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
   })
+
+  // Refuse the first queued picture once, before the agent receives it.
+  writeFileSync(resumedInputs, '')
+  await box.fill('slow')
+  await box.press('Enter')
+  await page.locator('.chat-streaming').filter({ hasText: 'Thinking for a long while' }).waitFor()
+  await pastePicture()
+  await page.locator('.composer-attachments img').waitFor()
+  const queuedTexts = page.locator('.queued-message-row .chat-sent-text')
+  await box.press(command('Control+Enter'))
+  await queuedTexts.first().waitFor()
+  await box.fill('Describe the picture')
+  await box.press(command('Control+Enter'))
+  await queuedTexts.nth(1).waitFor()
+  await app.evaluate(({ ipcMain }, id) => {
+    const channel = 'stream:send'
+    const send = ipcMain._invokeHandlers.get(channel)
+    ipcMain.removeHandler(channel)
+    ipcMain.handle(channel, (event, session, text, files, ...rest) => {
+      if (session !== id || !files?.length) return send(event, session, text, files, ...rest)
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, send)
+      return false
+    })
+  }, sessionId)
+  const queuePictures = async (stage) => {
+    const chat = page.locator('.chat[data-session-id="s_chat"]')
+    await chat.screenshot({ path: join(shotsDir, 'chat-queue-' + stage + '.png') })
+    const previous = await chat.evaluate((el) => {
+      const before = el.style.maxWidth
+      el.style.maxWidth = '390px'
+      return before
+    })
+    try {
+      await chat.screenshot({ path: join(shotsDir, 'chat-queue-' + stage + '-narrow.png') })
+    } finally {
+      await chat.evaluate((el, width) => { el.style.maxWidth = width }, previous)
+    }
+  }
+  await page.locator('.composer .stop').click()
+  await resumeQueue.waitFor()
+  check('a refused picture stays ahead of the next message with a reason and a way to resume',
+    await page.locator('.composer-note', { hasText: 'The message could not be sent.' }).isVisible() &&
+    (await queuedTexts.allTextContents()).join('|') === 'Attachments (1)|Describe the picture')
+  await queuePictures('refused')
+  await resumeQueue.click()
+  const bothReplies = await until(async () => {
+    const log = await page.locator('.chat-list').innerText()
+    const picture = '(with 1 image). This reply came in pieces.'
+    const answer = 'Got it: Describe the picture. This reply came in pieces.'
+    return log.split(picture).length === 2 && log.split(answer).length === 2 &&
+      !await resumeQueue.isVisible() && !await queuedTexts.count()
+  })
+  await turnEnded()
+  const delivered = readFileSync(resumedInputs, 'utf8')
+  check('resuming delivers the picture and the next message once each, in order', delivered === '1:\n0:Describe the picture\n', delivered)
+  check('both replies appear and the queue clears', bothReplies, (await page.locator('.chat-list').innerText()).slice(-260))
+  await queuePictures('resumed')
+
+  // Unsent files and pasted images are restored from snapshots, even if the original is gone.
+  await attach(page, source)
+  await box.waitFor()
+  await pastePicture()
   const attachments = page.locator('.composer-attachments .attachment')
   check('a file and clipboard image are copied into the draft', await until(async () => (await attachments.count()) === 2))
   await box.fill('Read the attached draft')
@@ -2015,7 +2181,7 @@ await page.evaluate(() => {
   // Drafts may have loaded before the restarted agent is ready to receive a message.
   await restored.getByRole('button', { name: 'Send', exact: true }).click({ timeout: 40_000 })
   check('the restored image reaches the agent', await until(async () =>
-    (await restored.locator('.chat-list').innerText()).includes('(with 1 image)'), 30_000),
+    (await restored.locator('.chat-list').innerText()).includes('Read the attached draft (with 1 image)'), 30_000),
     (await restored.locator('.composer').innerText()).slice(-250))
   check('accepted attachments are removed from the draft store', await until(async () =>
     (await savedAttachments(again)).length === 0 && !existsSync(draftFile.path) && !existsSync(draftImage.path)))
