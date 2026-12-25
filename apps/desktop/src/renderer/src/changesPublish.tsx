@@ -48,7 +48,7 @@ function usePublishState(folder: string, refresh: unknown, turn: unknown, again:
     }
   }, [])
   const [state, setState] = useState<{ folder: string; state: ChangesPublishState | null }>()
-  const [pullRequest, setPullRequest] = useState<{ folder: string; branch: string; exists: boolean } | null>(null)
+  const [pullRequest, setPullRequest] = useState<{ folder: string; branch: string; found?: PullRequest } | null>(null)
   useEffect(() => {
     let live = true
     readingChanges(folder, window.oyakata.changesPublishState(folder)).then(
@@ -58,18 +58,22 @@ function usePublishState(folder: string, refresh: unknown, turn: unknown, again:
   }, [folder, refresh, again, looked])
   const current = state?.folder === folder ? state.state : null
   const branch = current?.branch
-  const asks = !!current && !current.dirty && current.ahead === 0 && current.behind === 0 && !!current.github && !current.isDefault
+  const may = !!current?.github && !current.isDefault
+  const asks = may && !current.dirty && current.ahead === 0 && current.behind === 0
+  const known = pullRequest?.folder === folder && pullRequest.branch === branch
+  // With work still to commit or push, asked once: whether the branch has one already.
+  const needed = asks || (may && !known)
   useEffect(() => {
-    if (!asks || !branch) return
+    if (!needed || !branch) return
     let live = true
     // Only an answer from GitHub counts: when it cannot be asked, no pull request is offered.
     window.oyakata.pullRequests([folder]).then((found) => {
-      if (live && found[folder]) setPullRequest({ folder, branch, exists: !!found[folder]?.[branch] })
+      if (live && found[folder]) setPullRequest({ folder, branch, found: found[folder]?.[branch] })
     }, () => {})
     return () => { live = false }
-  }, [folder, asks, branch, turn, again, looked])
-  const known = pullRequest?.folder === folder && pullRequest.branch === branch
-  return { state: current, pullRequest: known ? (pullRequest.exists ? 'exists' as const : 'none' as const) : 'unknown' as const }
+    // `known` is left out: an answer alone is no reason to ask again.
+  }, [folder, asks, may, branch, turn, again, looked])
+  return { state: current, pullRequest: known ? (pullRequest.found ? 'exists' as const : 'none' as const) : 'unknown' as const, found: known ? pullRequest.found : undefined }
 }
 
 export function ChangesPublish({ folder, disabled, inOperation, onChanged, draftSessionId, refresh, turn, onAskAgent }: {
@@ -87,12 +91,12 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   onAskAgent?: (message: string) => string | null
 }) {
   const [action, setAction] = useState<PublishAction>()
-  const [done, setDone] = useState<{ action: PublishAction | 'pull'; url?: string; pullRequest?: PullRequest; amended?: boolean }>()
+  const [done, setDone] = useState<{ action: PublishAction | 'pull'; branch?: string; url?: string; pullRequest?: PullRequest; amended?: boolean }>()
   const [viewed, setViewed] = useState<PullRequest>()
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
   const [pullError, setPullError] = useState<{ branch: string; error: string; detail?: string; diverged?: true }>()
-  const { state, pullRequest } = usePublishState(folder, refresh, turn, again)
+  const { state, pullRequest, found } = usePublishState(folder, refresh, turn, again)
   const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
     github: !!state.github, isDefault: state.isDefault }, pullRequest) : null
   const pull = async () => {
@@ -121,7 +125,9 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const branch = state?.branch
   useEffect(() => { if (branch) setPullError((error) => (error?.branch === branch ? error : undefined)) }, [branch])
   const controls = useRef<HTMLDivElement>(null)
-  const openDone = useRef<HTMLButtonElement>(null)
+  // One just made is shown at once, before GitHub's list has it. A merged or closed one leaves room for another.
+  const made = done?.pullRequest && done.branch === state?.branch ? done.pullRequest : undefined
+  const openPull = found?.state === 'open' || found?.state === 'draft' ? found : made?.number !== found?.number ? made : undefined
   const close = () => {
     const button = action && controls.current?.querySelector<HTMLButtonElement>(`[data-publish-action="${action}"]`)
     setAction(undefined)
@@ -138,14 +144,15 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       </button>}
       {(isHere(folder) ? ['commit', state?.noRemotes ? 'repository' : 'push', 'pr'] as const : ['commit', 'push', 'pr'] as const).map((entry) => (
         <button key={entry} data-publish-action={entry} type="button" className="mini" disabled={disabled}
-          onClick={() => { setDone(undefined); setPullError(undefined); setAction(entry) }}>{t(TEXT[entry].open)}</button>
+          onClick={() => { if (entry === 'pr' && openPull) setViewed(openPull); else { setDone(undefined); setPullError(undefined); setAction(entry) } }}>
+          {t(entry === 'pr' && openPull ? 'Open the pull request' : TEXT[entry].open)}</button>
       ))}
     </div>
     {done && <div className="changes-publish-status" role="status">
       <span>{t(done.amended ? 'Commit amended.' : done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
-      {done.url && <button type="button" className="mini" ref={openDone} onClick={() => (done.pullRequest ? setViewed(done.pullRequest) : window.open(done.url))}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
+      {done.url && (done.action === 'repository' || !openPull) && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
     </div>}
-    {viewed && <PullRequestActivityDialog root={folder} pr={viewed} onClose={() => { setViewed(undefined); openDone.current?.focus() }} />}
+    {viewed && <PullRequestActivityDialog root={folder} pr={viewed} onClose={() => { setViewed(undefined); controls.current?.querySelector<HTMLButtonElement>('[data-publish-action="pr"]')?.focus() }} />}
     {pullError && <div className="changes-publish-error" role="alert">
       <p>{t(pullError.error)}</p>
       {pullError.detail && <pre>{pullError.detail}</pre>}
@@ -159,7 +166,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       // Creating origin can succeed even if the first push fails.
       if (action === 'repository') setAgain((n) => n + 1)
     }} onDone={(result, amended) => {
-      setDone({ action, url: result.url, pullRequest: result.pullRequest, amended })
+      setDone({ action, branch: state?.branch, url: result.url, pullRequest: result.pullRequest, amended })
       close()
       setAgain((n) => n + 1)
       onChanged()

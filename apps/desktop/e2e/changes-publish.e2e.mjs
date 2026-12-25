@@ -365,6 +365,26 @@ try {
   check('the one just made opens in the app', await madeView.getByText('Publish selected changes').isVisible())
   await madeView.getByRole('button', { name: 'Close', exact: true }).click()
   await until('closing it goes back to its button', () => sidebar.getByRole('button', { name: 'Open the pull request' }).evaluate((b) => b === document.activeElement))
+  check('it takes the place of making one', await createPull.count() === 0)
+  // As GitHub lists it: one that ended leaves room for another, an open one does not, whoever made it.
+  const listed = async (state) => {
+    writeFileSync(pulls, JSON.stringify(state ? [{ number: 41, title: 'Made elsewhere', url: 'https://github.com/example/test-app/pull/41', state, isDraft: false,
+      headRefName: branch, updatedAt: '2026-12-01T00:00:00Z' }] : []))
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  }
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Cancel' }).click()
+  await listed('MERGED')
+  await createPull.waitFor()
+  await listed('OPEN')
+  await createPull.waitFor({ state: 'detached' })
+  await capture('pull-request-open')
+  await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
+  await page.getByRole('dialog', { name: 'Pull request #41' }).getByText('Made elsewhere').waitFor()
+  check('an open one made elsewhere is opened, not made again', true)
+  await page.getByRole('dialog', { name: 'Pull request #41' }).getByRole('button', { name: 'Close', exact: true }).click()
+  await listed()
+  await createPull.waitFor()
 
   // Pull needs a branch that origin has moved on: it only fast-forwards, and refuses anything else.
   git(repo, ['remote', 'set-url', 'origin', origin])
