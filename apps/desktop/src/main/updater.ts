@@ -40,7 +40,9 @@ import type { AppUpdater } from 'electron-updater'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { join } from 'node:path'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { isLocalHost, type UpdateChannel, type UpdateMode } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { keepWatching } from './folderWatch'
@@ -48,6 +50,7 @@ import { updateFileAsked } from './updateFolderFiles'
 import { verifyUpdateSignature } from './updateSignature'
 import { findLatest, GITHUB, githubStandIn, releaseFiles, releasesAddress, updateChannelFile, updateFileName, type LatestFound } from './updateSource'
 import { endWhenSilent } from './updateTimeout'
+import { isWhole, missingRoom } from './updateInstallable'
 import { downloadsOnMac, MAC_UNPACK_NONE, mayCheck, onMacUnpack, type MacUnpack, type MacUnpackEvent, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './updateState'
 
 /** Long enough for the window and its sessions to be there first. */
@@ -356,8 +359,12 @@ export async function checkForUpdates(automatic = false): Promise<void> {
 export async function downloadUpdate(): Promise<void> {
   if (!loaded || status.kind !== 'available' || checking) return
   set(onAvailable(status, status.version))
+  await downloadNow()
+}
+
+async function downloadNow(): Promise<void> {
   try {
-    await loaded.downloadUpdate()
+    await loaded?.downloadUpdate()
   } catch (err) {
     // The updater normally emits an error too. Handle a rejection without that event.
     if (current().kind === 'downloading') {
@@ -453,11 +460,71 @@ export function updateReady(): boolean {
   return status.kind === 'ready' && !isTestRun
 }
 
+/** The installer was begun by restartToUpdate. */
+let installing = false
+let lookedOnQuit = false
+
+/** What electron-updater keeps of the file it downloaded; not in its types. */
+interface DownloadedFile { file: string | null; downloadedFileInfo: { sha512: string } | null }
+
+/**
+ * Whether the installer of the update that is ready can do its work: once the app has closed for it,
+ * nobody is left to say that it could not (see updateInstallable.ts). macOS unpacks it beforehand.
+ */
+async function lookAtInstaller(): Promise<{ whole: boolean; missingRoom: number; file: string | null }> {
+  if (mac) return { whole: true, missingRoom: 0, file: null }
+  const kept = (loaded as unknown as { downloadedUpdateHelper?: DownloadedFile | null } | undefined)?.downloadedUpdateHelper
+  const file = kept?.file ?? null
+  const sha512 = kept?.downloadedFileInfo?.sha512
+  if (!file || !sha512 || !(await isWhole(file, sha512))) return { whole: false, missingRoom: 0, file }
+  const system = { platform: process.platform, app: dirname(app.getPath('exe')), temp: tmpdir(), appImage: process.env.APPIMAGE }
+  return { whole: true, missingRoom: await missingRoom(file, system), file }
+}
+
+/**
+ * Before the app closes to install the update, which the person asked for: whether it can be installed.
+ * When not, the app stays and its status says why; a file gone or damaged is downloaded again.
+ */
+export async function readyToInstall(): Promise<boolean> {
+  const { whole, missingRoom, file } = await lookAtInstaller()
+  const ready = current()
+  if (ready.kind !== 'ready') return false
+  if (!whole) {
+    console.error('The downloaded update is gone or damaged: downloading it again')
+    set({ kind: 'downloading', version: ready.version, percent: 0, again: true })
+    // Left there, a damaged one would be taken for downloaded.
+    if (file) await rm(file, { force: true }).catch(() => {})
+    await downloadNow()
+    return false
+  }
+  if (missingRoom > 0) {
+    console.error(`Not enough room on the disk to install the update: ${missingRoom} bytes more are needed`)
+    set({ kind: 'ready', version: ready.version, missingRoom })
+    return false
+  }
+  return true
+}
+
+/**
+ * As the app quits: an update that cannot be installed is not begun, so the app is left as it is and
+ * opens again. Null when nothing is installed on quitting.
+ */
+export function lookBeforeInstallOnQuit(): Promise<void> | null {
+  if (mac || installing || lookedOnQuit || status.kind !== 'ready' || !loaded?.autoInstallOnAppQuit) return null
+  lookedOnQuit = true
+  return lookAtInstaller().then(({ whole, missingRoom }) => {
+    if (whole && missingRoom <= 0) return
+    console.error(whole ? 'The update is not installed on quitting: not enough room on the disk' : 'The update is not installed on quitting: its file is gone or damaged')
+    if (loaded) loaded.autoInstallOnAppQuit = false
+  })
+}
+
 /** Quits, installs the downloaded update and starts the new version. */
 export function restartToUpdate(): void {
   if (status.kind !== 'ready' || isTestRun) return
   // Squirrel still unpacking a newer one (a Mac): the restart waits for it.
   if (mac && !macUnpackOn('restart')) return
+  installing = true
   // Ready only once loaded: what is ready was downloaded by it.
   loaded?.quitAndInstall(true, true)
 }

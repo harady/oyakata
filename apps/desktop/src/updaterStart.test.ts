@@ -4,7 +4,8 @@
 // timers are stand-ins: nothing is fetched or installed.
 
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -51,7 +52,7 @@ const updater = {
   },
 }
 Object.assign(globalThis, {
-  standInApp: { isPackaged: true, getAppPath: () => appFolder, getVersion: () => '0.1.7', on: (_name: string, listener: () => void) => quitAsked.push(listener) },
+  standInApp: { isPackaged: true, getAppPath: () => appFolder, getVersion: () => '0.1.7', getPath: () => join(appFolder, 'not there', 'app.exe'), on: (_name: string, listener: () => void) => quitAsked.push(listener) },
   standInNet: { fetch: async (url: string) => new Response(github.get(url) ?? null, { status: github.has(url) ? 200 : 404 }) },
   standInPower: { on: (_name: string, listener: () => void) => woken.push(listener) },
   standInUpdater: updater,
@@ -267,6 +268,56 @@ test('changing mode cancels pending checks and restores automatic downloads', as
     assert.equal(updater.downloads, 1)
     assert.equal(module.updateStatus().kind, 'ready')
   })
+})
+
+// macOS unpacks an update before the app closes for it: nothing is looked at there.
+const looked = { skip: process.platform === 'darwin' }
+
+test('a downloaded update that is gone or damaged is downloaded again before the app closes for it', looked, async () => {
+  await withUpdater('damaged', async (module) => {
+    const file = join(appFolder, 'setup.exe')
+    const download = { file, downloadedFileInfo: { sha512: createHash('sha512').update('installer').digest('base64') } }
+    Object.assign(updater, { downloadedUpdateHelper: download })
+    writeFileSync(file, 'installer')
+    const told: unknown[] = []
+    module.startUpdater((status) => told.push(status), undefined, true)
+    updater.available = true
+    await elapse(module)
+    assert.equal(await module.readyToInstall(), true)
+    assert.equal(updater.downloads, 1)
+
+    writeFileSync(file, 'instal')
+    const again = updater.downloadUpdate
+    let left = true
+    updater.downloadUpdate = async () => {
+      left = existsSync(file)
+      await again()
+    }
+    told.length = 0
+    assert.equal(await module.readyToInstall(), false)
+    updater.downloadUpdate = again
+    assert.equal(left, false, 'the damaged file is not taken for the update')
+    assert.equal(updater.downloads, 2)
+    assert.deepEqual(told, [{ kind: 'downloading', version: '0.1.8', percent: 0, again: true }, { kind: 'ready', version: '0.1.8' }])
+  })
+})
+
+test('an update that is gone is not begun on quitting, and one that is there is', looked, async () => {
+  for (const there of [true, false]) {
+    await withUpdater(`quit-${there}`, async (module) => {
+      const file = join(appFolder, 'quit.exe')
+      if (there) writeFileSync(file, 'installer')
+      else rmSync(file, { force: true })
+      Object.assign(updater, { downloadedUpdateHelper: { file, downloadedFileInfo: { sha512: createHash('sha512').update('installer').digest('base64') } } })
+      module.startUpdater(() => {}, undefined, true)
+      assert.equal(module.lookBeforeInstallOnQuit(), null, 'nothing is ready')
+      updater.available = true
+      await elapse(module)
+      await module.lookBeforeInstallOnQuit()
+      assert.equal(updater.autoInstallOnAppQuit, there)
+      assert.equal(module.lookBeforeInstallOnQuit(), null, 'quitting waits for it once')
+    })
+  }
 })
 
 after(() => rmSync(appFolder, { recursive: true, force: true }))

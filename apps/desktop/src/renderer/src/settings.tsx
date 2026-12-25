@@ -132,6 +132,7 @@ import { PlusIcon } from './badges'
 import { KeepAwakeSetting } from './keepAwake'
 import { PhoneGroup } from './mobileSettings'
 import { BrowserSiteDataDialog } from './browserSiteData'
+import { roomText } from './roomText'
 import * as terminals from './terminalPool'
 import { setUsageVisible, USAGE_VENDORS, useHiddenUsageVendors } from './usageVisibility'
 
@@ -783,6 +784,7 @@ function statusText(status: UpdateStatus, info: AppInfo | null, onQuit: boolean,
     case 'downloading':
       return t('Downloading {version}… {percent}%', { version: status.version, percent: status.percent })
     case 'ready':
+      if (status.missingRoom) return t('Not enough disk space to install {version}. Free up {size}, then restart.', { version: status.version, size: roomText(status.missingRoom) })
       return onQuit
         ? t('{version} is ready. It is installed when you restart or quit.', { version: status.version })
         : t('{version} is ready. It is installed when you restart.', { version: status.version })
