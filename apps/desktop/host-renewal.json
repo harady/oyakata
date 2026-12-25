@@ -1,7 +1,7 @@
 {
   "renewal": 2,
-  "why": "The host tells also of what it was asked to end and has not, reads why a turn of Claude Code ended, and shows a status where hooks are off. All of it is optional in what it says to the app, and a host of an earlier version is asked and answers as before, so running sessions go on in it.",
-  "script": "79a0cfed42114b3d",
+  "why": "What the host does for its sessions and what it says to the app are the same as in 0.3.4. Only names and constants in the parts it shares with the app are new, so running sessions stay in the hosts they are in.",
+  "script": "8d97453cd3b3e954",
   "terminalLibrary": "1.1.0, patch 491bb2d15e76121a, Windows part npm:node-pty@1.2.0-beta.13",
   "electron": "45.6.1"
 }
