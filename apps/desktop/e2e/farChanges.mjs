@@ -57,7 +57,15 @@ export async function checkChangesThere(page, check, until, git, { shot = async 
   await shot('commit')
   check('a draft by an agent is not offered', (await dialog.getByRole('button', { name: 'Generate with AI' }).count()) === 0)
   await dialog.getByRole('button', { name: 'Commit', exact: true }).click()
-  check('it is committed there', await until(() => git('log', '-1', '--format=%s').trim() === 'Committed from here', 30_000), await said())
+  const committed = () => git('log', '-1', '--format=%s').trim() === 'Committed from here'
+  // Not asked where the check trusts every folder there too.
+  const question = page.getByRole('alertdialog', { name: 'Trust this folder?' })
+  await until(async () => (await question.count()) > 0 || committed(), 30_000)
+  if (await question.count()) {
+    await shot('trust')
+    await question.getByRole('button', { name: 'Trust this folder' }).click()
+  }
+  check('it is committed there', await until(committed, 30_000), await said())
   check('and only what was staged', await until(async () => (await row('a.txt').count()) === 0 && (await row('new.txt').count()) === 1, 30_000), (await text()).slice(0, 800))
   if (pushes) {
     await side.locator('[data-publish-action="push"]').click()

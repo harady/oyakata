@@ -1,4 +1,4 @@
-import { isHere, machineKey, parsePlace, type BranchChanges } from '@oyakata/core'
+import { isHere, machineKey, parsePlace, placeText, type BranchChanges } from '@oyakata/core'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { discardChangeFile, discardDiffHunk } from '../changes'
 import { discardChangeFiles } from '../changesAtOnce'
@@ -20,6 +20,11 @@ import type { PullRequestDraft } from '../../shared/api'
 
 const elsewhere = (folder: unknown): folder is string => typeof folder === 'string' && !isHere(folder)
 const APART: BranchChanges = { uncommitted: [], committed: [], base: null, unread: true, apart: true }
+/** The folder to be trusted first, as this computer knows it: the answer has it as its own machine does. */
+const placed = (folder: string, answer: unknown): unknown => {
+  const trust = answer && typeof answer === 'object' && 'trust' in answer ? answer.trust : undefined
+  return typeof trust === 'string' ? { ...(answer as object), trust: placeText(parsePlace(folder)!.machine, trust) } : answer
+}
 /** Cut off, something asked for may have been done all the same. */
 const CUT_OFF = { ok: false, error: 'That machine is not connected, or was cut off before it answered. Look at the changes again before you repeat this.' }
 
@@ -39,7 +44,7 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
     if (!elsewhere(folder)) return (changeActions[call] as (...given: unknown[]) => Promise<unknown>)(folder, ...args)
     showsElsewhere(e.sender)
     const answer = await askFar(folder, call, (path) => [path, ...args])
-    if (answer.ok) return answer.value
+    if (answer.ok) return placed(folder, answer.value)
     if (answer.why === 'apart') return cutOff
     throw new Error(answer.message)
   }

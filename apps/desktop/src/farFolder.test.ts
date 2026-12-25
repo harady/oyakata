@@ -638,6 +638,9 @@ test('what the page asks for is done there, once, and a cut says that it may hav
   assert.equal(await invoke('changes:stage', place(root), true, 'a.txt', undefined, false), 'ok')
   const state = (await invoke('changes:publish-state', place(root), 'commit')) as { commitRevision: string; staged: string[] }
   assert.deepEqual(state.staged, ['a.txt'])
+  // Asked about first, by its place there.
+  assert.equal(((await invoke('changes:commit', place(root), state.commitRevision, 'From here')) as { trust?: string }).trust, place(root))
+  setFarFolders([place(root)], [place(root)])
   assert.deepEqual(await invoke('changes:commit', place(root), state.commitRevision, 'From here'), { ok: true })
   assert.equal(git('log', '-1', '--format=%s'), 'From here')
   // Asked for again with what was shown before, it is not done twice.

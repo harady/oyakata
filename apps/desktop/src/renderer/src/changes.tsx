@@ -7,6 +7,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { changeLineBreakdown, changeTotals, isHere, parsePlace, REVIEW_INSTRUCTIONS_MAX, type BranchChanges, type BranchFile, type ChangeGroup, type DiffLine, type DiffNote, type FileLinkPosition, type RecordedPatch, type UncommittedScope } from '@oyakata/core'
 import { DiffView } from './chatDiff'
 import { watchFolder } from './files'
+import { trusting } from './folderTrustAsk'
 import { newNoteKey, NoteCard, NoteEditor, NotesBar, unfinishedNoteLines, type ChangesNotes } from './diffNotes'
 import { useMissingGitHint } from './gitHead'
 import { dateLocale, sentences, t } from './i18n'
@@ -433,12 +434,14 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     setIndexPending(true)
     setOperationError(undefined)
     try {
-      const go = (withMarks: boolean) => window.oyakata.continueGitOperation(folder, current.kind, current.token, withMarks).catch(() => 'failed' as const)
+      const go = (withMarks: boolean) => trusting(() => window.oyakata.continueGitOperation(folder, current.kind, current.token, withMarks), setIndexPending).catch(() => 'failed' as const)
       let result = await go(false)
-      if (typeof result === 'object' && confirm([t('These files still have conflict markers (<<<<<<< and >>>>>>>), which would be committed. Continue anyway?'),
+      if (typeof result === 'object' && 'marks' in result && confirm([t('These files still have conflict markers (<<<<<<< and >>>>>>>), which would be committed. Continue anyway?'),
         result.marks.slice(0, 10).map((path) => JSON.stringify(path)).join('\n') + (result.marks.length > 10 ? '\n…' : '')].join('\n\n'))) result = await go(true)
-      if (result !== 'ok' && typeof result !== 'object') {
-        const message = result === 'filtered' ? t('Use the terminal to continue because this repository has Git filters.')
+      if (!result) return
+      if (result !== 'ok' && !(typeof result === 'object' && 'marks' in result)) {
+        const message = typeof result === 'object' ? t('The folder is not trusted yet')
+          : result === 'filtered' ? t('Use the terminal to continue because this repository has Git filters.')
           : result === 'stale' ? t('The Git operation has changed. Review it and try again.')
           : t('Git could not continue this operation.')
         setOperationError({ folder, message })
