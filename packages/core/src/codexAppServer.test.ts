@@ -13,7 +13,7 @@ import {
   codexServerDeclineLine,
   codexServerStatusEvent,
   codexLimitReset,
-  codexOwnWritableRoots,
+  codexOwnSandbox,
   codexRequirementsRefuse,
   codexReviewTarget,
   codexThreadOptions,
@@ -22,7 +22,7 @@ import {
   codexThreadAtRest,
   codexTurnNamed,
   codexUserInput,
-  withCodexWritableRoots,
+  withCodexSandbox,
   nextStatus,
   parseCodexServerLine,
   CODEX_OVERLONG_LINE,
@@ -433,19 +433,26 @@ test('what the app sends', () => {
   })
   assert.deepEqual(codexThreadOptions('/w', undefined, []), { cwd: '/w' })
   // Those of the user's own settings, read from Codex; none when it does not say.
-  assert.deepEqual(codexOwnWritableRoots({ config: { sandbox_workspace_write: { writable_roots: ['/data', 3, ''] } } }), ['/data'])
-  for (const answer of [undefined, {}, { config: { sandbox_workspace_write: null } }, { config: { sandbox_workspace_write: { writable_roots: '/data' } } }]) assert.deepEqual(codexOwnWritableRoots(answer), [])
+  assert.deepEqual(codexOwnSandbox({ config: { sandbox_workspace_write: { writable_roots: ['/data', 3, ''], network_access: true, exclude_slash_tmp: false } } }), { writableRoots: ['/data'], on: { networkAccess: true } })
+  const none = { writableRoots: [], on: {} }
+  for (const answer of [undefined, {}, { config: { sandbox_workspace_write: null } }, { config: { sandbox_workspace_write: { writable_roots: '/data', network_access: 'yes' } } }]) assert.deepEqual(codexOwnSandbox(answer), none)
   // A permission chosen later keeps them; other changes and other sandboxes are left as they are.
-  assert.deepEqual(withCodexWritableRoots({ approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' } }, ['/work/app']), {
+  assert.deepEqual(withCodexSandbox({ approvalPolicy: 'on-request', sandboxPolicy: { type: 'workspaceWrite' } }, none, ['/work/app']), {
     approvalPolicy: 'on-request',
     sandboxPolicy: { type: 'workspaceWrite', writableRoots: ['/work/app'] },
   })
   const readOnly = { approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } }
-  assert.equal(withCodexWritableRoots(readOnly, ['/work/app']), readOnly)
+  const own = { writableRoots: ['/data'], on: { networkAccess: true, excludeSlashTmp: true } } as const
+  assert.equal(withCodexSandbox(readOnly, { ...own, writableRoots: ['/data'] }, ['/work/app']), readOnly)
+  // Never wider than the settings: a network they do not allow, or say nothing of, is not asked for.
+  for (const network_access of [false, undefined]) assert.equal(JSON.stringify(withCodexSandbox({ sandboxPolicy: { type: 'workspaceWrite' } }, codexOwnSandbox({ config: { sandbox_workspace_write: { network_access } } }), ['/work/app'])).includes('networkAccess'), false)
   const model = { model: 'gpt-5.5' }
-  assert.equal(withCodexWritableRoots(model, ['/work/app']), model)
+  assert.equal(withCodexSandbox(model, none, ['/work/app']), model)
   const write = { sandboxPolicy: { type: 'workspaceWrite' } }
-  assert.equal(withCodexWritableRoots(write, []), write)
+  assert.equal(withCodexSandbox(write, none, []), write)
+  // What the user's settings turn on goes with it, or the turn would turn it off; Codex keeps their folders itself unless it is given others.
+  assert.deepEqual(withCodexSandbox(write, { ...own, writableRoots: ['/data'] }, []), { sandboxPolicy: { type: 'workspaceWrite', networkAccess: true, excludeSlashTmp: true } })
+  assert.deepEqual(withCodexSandbox(write, { ...own, writableRoots: ['/data'] }, ['/data', '/work/app']), { sandboxPolicy: { type: 'workspaceWrite', networkAccess: true, excludeSlashTmp: true, writableRoots: ['/data', '/work/app'] } })
   assert.deepEqual(codexUserInput('Look', ['/tmp/a.png']), [
     { type: 'localImage', path: '/tmp/a.png' },
     { type: 'text', text: 'Look', text_elements: [] },
