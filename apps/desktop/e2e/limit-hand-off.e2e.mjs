@@ -1,7 +1,8 @@
 // End-to-end check of handing off a chat a usage limit stopped, from where it says so: the agents that
 // are here are offered, with how much of their limit is used, and one at its limit cannot be chosen; the
 // new session gets the conversation; the chat then does not go on by itself for that limit, also with
-// the setting that has every chat go on; and one that could not be handed off keeps its choice. Drives a
+// the setting that has every chat go on; one that could not be handed off keeps its choice; and an agent with
+// more than one account takes over with its project's, named in the list. Drives a
 // build of the app with Playwright.
 //
 // No real agent is started: Claude Code's, Codex's and Grok Build's commands are small stand-ins (written
@@ -26,8 +27,12 @@ mkdirSync(conversations, { recursive: true })
 mkdirSync(shotsDir, { recursive: true })
 const got = join(userData, 'codex.txt')
 const usage = join(userData, 'usage.json')
+// Codex has a second account, chosen last in one of the projects.
+const second = join(userData, 'codex-second')
+const home = join(userData, 'home.txt')
 writeFileSync(usage, JSON.stringify([
   { vendor: 'codex', state: 'ok', readAt: -60_000, windows: [{ label: '5h', usedPercent: 34, resetsAt: 7_200_000 }, { label: 'Week', usedPercent: 12, resetsAt: 400_000_000 }] },
+  { vendor: 'codex', account: second, state: 'ok', readAt: -60_000, windows: [{ label: '5h', usedPercent: 61, resetsAt: 7_200_000 }] },
   { vendor: 'grok', state: 'ok', readAt: -60_000, windows: [{ label: 'Week', usedPercent: 100, resetsAt: 400_000_000 }] },
 ]))
 
@@ -65,7 +70,7 @@ else if (args.includes('stream-json')) {
 `)
 // Codex writes down what it is sent.
 const codex = join(userData, 'codex.mjs')
-writeFileSync(codex, `import { appendFileSync } from 'node:fs'
+writeFileSync(codex, `import { appendFileSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 const threadId = '12345678-1111-4222-8333-0123456789ab'
 const out = (o) => console.log(JSON.stringify(o))
@@ -75,6 +80,7 @@ else createInterface({ input: process.stdin }).on('line', (line) => {
   if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in' } })
   else if (m.method === 'thread/start') out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd } } })
   else if (m.method === 'turn/start') {
+    writeFileSync(${JSON.stringify(home)}, process.env.CODEX_HOME ?? '')
     appendFileSync(${JSON.stringify(got)}, m.params.input.map((i) => i.text ?? '').join(''))
     out({ id: m.id, result: { turn: { id: 'turn', status: 'inProgress' } } })
     out({ method: 'turn/completed', params: { threadId, turn: { id: 'turn', status: 'completed' } } })
@@ -93,7 +99,8 @@ writeFileSync(stateFile, JSON.stringify({
   sessions: names.map((name, i) => ({ id: name, vendor: 'claude', cwd: join(userData, name), title: name, createdAt: i + 1, view: 'chat', chatOnly: true })),
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [1, 1, 1], children: names.map((name) => ({ kind: 'pane', id: `p_${name}`, sessionId: name })) } }],
   activeWorkbenchId: 'wb',
-  settings: { commands: { claude: `node "${claude}"`, codex: `node "${codex}"`, grok: `node "${grok}"`, antigravity: 'no-such-agent' } },
+  settings: { accounts: { codex: [{ name: 'Second', folder: second }] },
+    rememberedAccounts: { [process.platform === 'win32' ? join(userData, 'other').replaceAll('\\', '/').toLowerCase() : join(userData, 'other')]: { codex: second } }, commands: { claude: `node "${claude}"`, codex: `node "${codex}"`, grok: `node "${grok}"`, antigravity: 'no-such-agent' } },
 }))
 
 let failed = 0
@@ -158,6 +165,7 @@ try {
   const width = await page.evaluate(() => innerWidth)
   check('its menu is inside the window', at.x >= 0 && at.x + at.width <= width, JSON.stringify(at))
   check('with nothing chosen to go on, it does not speak of it', !(await menu.innerText()).includes('not continue automatically'))
+  check('an agent with more than one account says which', /^Codex Default account /.test(offered[0]), offered[0])
   await items().nth(1).click({ force: true })
   check('one at its limit cannot be chosen', (await items().nth(1).getAttribute('aria-disabled')) === 'true' && (await menu.count()) === 1 && state().sessions.length === 3)
   await page.keyboard.press('Escape')
@@ -169,6 +177,7 @@ try {
   await shot('limit-hand-off-1-menu.png')
   await items().nth(0).click()
   check('the other agent gets the conversation in a new session', await until(() => brief().includes('User: Add a dark mode switch')), brief().slice(0, 200))
+  check('with the account the list named', readFileSync(home, 'utf8') === join(userData, 'codex-home'), readFileSync(home, 'utf8'))
   check('in the same folder', await until(() => state().sessions.some((s) => s.vendor === 'codex' && s.cwd === join(userData, 'work'))))
   check('and the chat no longer goes on by itself', await until(() => !saved('work')))
   await pane('work').locator('.tab[data-vendor="claude"]').click()
@@ -203,6 +212,21 @@ try {
   check('one that cannot be read is not handed off, and says so', await until(async () => String(await page.evaluate(() => window.__said)).includes('cannot be read now, so it was not handed off')))
   await new Promise((r) => setTimeout(r, 1000))
   check('it keeps its choice to go on', !!saved('gone') && brief() === before && state().sessions.length === 4 && (await handOff('gone').isEnabled()))
+
+  // Where another account was chosen last, it takes over with that one: in both lists, and so it does.
+  await pane('other').locator('.tab').first().click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Hand off to', exact: true }).hover()
+  const rows = page.getByRole('menu', { name: 'Hand off to', exact: true }).getByRole('menuitemradio')
+  check("the tab's menu names the account", await until(async () => /^Codex Second$/.test((await rows.first().innerText()).replace(/\s+/g, ' '))), (await rows.allInnerTexts()).join('|'))
+  await shot('limit-hand-off-3-tab-menu.png')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await handOff('other').click()
+  check('so does the list of the limit, with the usage of that account', await until(async () => /^Codex Second .*61% used$/.test((await items().first().innerText()).replace(/\s+/g, ' '))), await menu.innerText())
+  await shot('limit-hand-off-4-account.png')
+  await items().nth(0).click()
+  check('and the new session runs with it', await until(() => brief().includes('User: Tidy the docs')) && readFileSync(home, 'utf8') === second && await until(() => state().sessions.some((s) => s.vendor === 'codex' && s.account?.folder === second)), readFileSync(home, 'utf8'))
+  check('its name is at the foot of its pane', await until(async () => (await pane('other').locator('.pane-account:visible').innerText()) === 'Second'))
 } finally {
   await app.close().catch(() => {})
 }
