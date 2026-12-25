@@ -217,6 +217,29 @@ test('one that did not go after all is kept once, and waits no longer than it di
   app.stop()
 })
 
+test('a turn of the person’s in the work conversation goes on as any chat’s does, not as the bot’s', async () => {
+  const app = await start()
+  // Nothing of the bot's was stopped.
+  app.limit(Date.now() + HOUR)
+  assert.deepEqual([app.info().goesOnAtLimit, app.info().kept, app.info().stop], [undefined, 0, null])
+  await app.wake(1)
+  assert.equal(app.info().goesOnAtLimit, true, 'from when it is given')
+  app.end()
+  assert.equal(app.info().goesOnAtLimit, undefined)
+  await app.wake(2)
+  app.limit(Date.now() + HOUR)
+  assert.deepEqual([app.info().goesOnAtLimit, app.info().kept], [true, 1])
+  // Theirs, stopped after it: what the bot was given is still kept for it.
+  app.limit(Date.now() + HOUR)
+  assert.deepEqual([app.info().goesOnAtLimit, app.info().kept, app.info().stop?.kind], [undefined, 1, 'usage'])
+  assert.equal(JSON.parse(readFileSync(join(app.dir, 'bot-wakes.json'), 'utf8')).bots.bot_a.limitTheirs, true)
+  await app.tick(Date.now() + 2 * HOUR)
+  assert.equal(app.info().goesOnAtLimit, true, 'given again, it is the bot’s once more')
+  app.limit(Date.now() + 3 * HOUR)
+  assert.equal(app.info().goesOnAtLimit, true)
+  app.stop()
+})
+
 test('the same work stopped twice pauses the bot and is still kept; let go on, it is given again', async () => {
   const app = await start()
   await app.wake(1)

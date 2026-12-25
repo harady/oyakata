@@ -5,7 +5,8 @@
 // three times pauses it, saying why, in its row and in Your turn. On a new day a new work
 // conversation takes the place of the last, which is stopped; not while the last is at work, also
 // when that began as the new one was made ready, nor while it is shown in a pane. What a usage limit
-// stopped is given to it again once the limit resets, once; stopped twice, it waits in Your turn.
+// stopped is given to it again once the limit resets, once; stopped twice, it waits in Your turn. What
+// the person wrote in its work conversation themselves is gone on with there, as in any chat.
 //
 //   pnpm build && node e2e/bot-wakes.e2e.mjs
 //
@@ -99,6 +100,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
       continue
     }
+    out({ type: 'stream_event', event: { type: 'message_start', message: { id: 'msg_' + Date.now() } } })
     const end = () => out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
     // Told to, it stays at work until the check says.
     if (!text.includes('Stay at work.')) end()
@@ -395,6 +397,24 @@ try {
   check('resumed, it is given it once more, and the run is completed', await until(() => lately().length === 3, 40_000) && await until(async () => (await lastRun()).status === 'completed'), JSON.stringify([lately(), await lastRun()]))
   await sleep(4_000)
   check('and nothing had its conversation go on as well', lately().length === 3, JSON.stringify(lately()))
+
+  // What the person writes there and the limit stops is theirs: gone on with as in any chat, and the button to choose shows.
+  await newsRow.click({ button: 'right' })
+  await menu.getByRole('menuitem', { name: 'Open its work conversation' }).click()
+  const limitedChat = page.locator(`.chat[data-session-id="${workNow}"]`)
+  const box = limitedChat.locator('.composer-box textarea')
+  await limitedFor(12_000)
+  await box.fill('Only mine.')
+  await box.press('Enter')
+  check('(the person’s own message is given there)', await until(() => lately().length === 4 && lately()[3].includes('Only mine.'), 20_000), JSON.stringify(lately()))
+  const bar = page.locator('.pane', { has: limitedChat }).locator('.usage-limit')
+  check('stopped by the limit, the chat offers the choice, as any does', await until(() => bar.getByRole('button', { name: 'Do not continue automatically' }).isVisible().catch(() => false)), await bar.allInnerTexts().then((x) => x.join(' | ')))
+  check('and nothing is kept for the bot', (await info())?.kept === 0, JSON.stringify(await info()))
+  await sleep(1_000)
+  rmSync(join(data, 'limited'), { force: true })
+  check('at the reset it goes on', await until(() => lately().length === 5, 60_000), JSON.stringify(lately()))
+  await sleep(4_000)
+  check('once', lately().length === 5, JSON.stringify(lately()))
 
   await page.evaluate((t) => window.oyakata.saveScheduledTask(t), botTask('t_for_gone', 'bot_gone'))
   const goneRun = await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_gone'))

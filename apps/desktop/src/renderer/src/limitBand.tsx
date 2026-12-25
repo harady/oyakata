@@ -33,7 +33,7 @@ export function LimitBand(props: {
   said?: string
   /** Has it go on now; whether that was sent. */
   onContinue: () => Promise<boolean>
-  /** None for a bot's work conversation: the bot is woken for it by itself. */
+  /** None where the limit stopped what a bot was given: the bot is woken for it by itself. */
   onChoose?: (on: boolean) => void
   onOpenSession: (id: string) => void
   handOff?: ReactNode

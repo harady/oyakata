@@ -30,7 +30,11 @@ const dueSince = new Map<string, number>()
 let readings: readonly VendorUsage[] = []
 /** Being handed off, and how many times over: not gone on with meanwhile. */
 const handing = new Map<string, number>()
-/** The bots' work conversations, and whether each goes on by itself (its bot not paused): the main process wakes them once the limit is lifted (see main/botWakes.ts), so nothing here does too. */
+/**
+ * The bots' work conversations at what the bot was given (or not known yet to be), and whether each
+ * goes on by itself (its bot not paused): the main process wakes them once the limit is lifted (see
+ * main/botWakes.ts), so nothing here does too. A turn of the person's there is as in any chat.
+ */
 let botWork: ReadonlyMap<string, boolean> = new Map()
 let timer: ReturnType<typeof setTimeout> | undefined
 let save: (sessionId: string, wait: LimitWait | undefined) => void = () => {}
@@ -87,10 +91,8 @@ export function look(): void {
   for (const session of sessionsSource()) {
     const wait = session.limitWait
     if (!wait || session.archived) continue
-    if (botWork.has(session.id)) {
-      save(session.id, undefined)
-      continue
-    }
+    // Left as it is, rather than taken back: what is known of the bot may be of the turn before.
+    if (botWork.has(session.id)) continue
     // The usage read here is this computer's sign-in, which another machine's agent may not share.
     const due = limitWaitNow(wait, now, isHere(session.cwd) && limitHasRoom(wait, session, readings))
     if (due === 'overdue') {
@@ -164,7 +166,8 @@ function noteLimit(sessionId: string, event: ClaudeStreamEvent): void {
     const limit: SessionLimit = { window: event.window, resetsAt: event.resetsAt, stoppedAt: Date.now(), ...(handedTo ? { handedTo } : {}) }
     set(sessionId, limit)
     dueSince.delete(sessionId)
-    if (!looksAfter(sessionId) || botWork.has(sessionId)) return
+    // What stopped was given to its bot; said before that is known here, look() leaves it alone.
+    if (!looksAfter(sessionId) || (botWork.has(sessionId) && !theirs)) return
     const chosen = !!waitOf(sessionId)
     const goesOn = (chosen && !theirs) || (!handedTo && continuesLimitedChats(settingsSource()) && (inARow.get(sessionId) ?? 0) < LIMIT_CONTINUES_MAX)
     // Asked at the reset and refused still: the person is asked again.

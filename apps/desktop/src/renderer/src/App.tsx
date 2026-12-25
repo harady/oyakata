@@ -664,7 +664,7 @@ export function App() {
   useEffect(() => watchLimitWaits((id, wait) => update((s) => setLimitWait(s, id, wait))), [update])
   const limitWaits = state?.sessions.flatMap((s) => (s.limitWait ? [`${s.id} ${s.limitWait.resetsAt} ${s.limitWait.refusedEarly ?? ''}`] : [])).join('\n')
   useEffect(() => lookAtLimitWaits(), [limitWaits])
-  useEffect(() => noteBotWork(new Map(bots.flatMap((b) => (b.workSessionId ? [[b.workSessionId, !b.paused]] : [])))), [bots])
+  useEffect(() => noteBotWork(new Map(bots.flatMap((b) => (b.workSessionId && (!botWakes[b.id] || botWakes[b.id]!.goesOnAtLimit) ? [[b.workSessionId, !b.paused]] : [])))), [bots, botWakes])
   // A Claude Code conversation opened here before it was told where it was launched from (it may sit
   // under another one in the app that launched it): its record is searched once, one at a time, and the
   // answer kept with the session, so the record is never read again.
