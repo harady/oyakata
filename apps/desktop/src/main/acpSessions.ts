@@ -78,6 +78,8 @@ interface AcpSession {
   lines: JsonLineSplitter
   nextId: number
   answers: Map<number | string, (result: unknown, error?: string) => void>
+  planPending?: () => void
+  onPlan?: () => void
   /** The agent's session, once opened. */
   acpSessionId: string | null
   /** Prompts waiting for the session to open. */
@@ -310,6 +312,7 @@ export function acpStarted(sessionId: string, p: Terminal, start: AcpStart, on: 
   waitingWatchers.delete(sessionId)
   endedChats.delete(sessionId)
   sessions.set(sessionId, s)
+  s.onPlan = () => on.onInfo({ permission: 'plan' })
   const write = (line: string) => p.write(line + '\n')
   const request = (line: (id: number) => string, then: (result: unknown, error?: string) => void) => {
     const id = s.nextId++
@@ -543,6 +546,7 @@ export function acpEnded(sessionId: string, p: Terminal): void {
   clearTimeout(s.setting)
   s.toSet = []
   s.chat = acpChatStopped(s.chat)
+  s.planPending?.()
   tellNow(s)
   const left = itemsOf(s)
   if (left?.length) {
@@ -637,6 +641,23 @@ export function acpSetOptions(sessionId: string, change: AcpLiveChange): boolean
   const mode = change.mode
   if (mode) ask((id) => acpSetModeLine(id, acpSessionId, mode))
   return true
+}
+
+/** Wait for the agent to accept planning before giving it the request. */
+export function acpEnterPlan(sessionId: string): Promise<boolean | 'busy'> {
+  const s = sessions.get(sessionId)
+  const session = s?.acpSessionId
+  if (!s || !session || s.planPending) return Promise.resolve(false)
+  if (s.turn || s.queued.length || s.aside) return Promise.resolve('busy')
+  return new Promise((resolve) => {
+    const finish = (ok: boolean) => {
+      s.planPending = undefined
+      if (ok) s.onPlan?.()
+      resolve(ok)
+    }
+    s.planPending = () => finish(false)
+    setInOrder(s, (id) => acpSetModeLine(id, session, 'plan'), (_, error) => finish(!error && sessions.get(sessionId) === s))
+  })
 }
 
 /** Stops the turn under way. */

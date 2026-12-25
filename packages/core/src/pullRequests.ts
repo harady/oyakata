@@ -198,7 +198,9 @@ export interface PullRequestActivity {
 }
 
 const ACTIVITY_LIMIT = 30
-const ACTIVITY_BODY_LIMIT = 4096
+const ACTIVITY_BODY_LIMIT = 10_000
+/** As long as GitHub lets one be. */
+const DESCRIPTION_LIMIT = 65_536
 
 /** The latest activity on the same host and repository as the pull request already found by gh. */
 export function pullRequestActivityArgs(pr: PullRequest): string[] | null {
@@ -212,7 +214,7 @@ export function pullRequestActivityArgs(pr: PullRequest): string[] | null {
     ' } } }'
   // Old entries never cross the network. Trim each returned body in gh too, before stdout reaches the app.
   const rows = `map(.body |= (. // "" | .[:${ACTIVITY_BODY_LIMIT}]))`
-  const select = `.data.repository.pullRequest | {description: (.body // "" | .[:${ACTIVITY_BODY_LIMIT}]), comments: (.comments.nodes | ${rows}), reviews: (.reviews.nodes | ${rows})}`
+  const select = `.data.repository.pullRequest | {description: (.body // "" | .[:${DESCRIPTION_LIMIT}]), comments: (.comments.nodes | ${rows}), reviews: (.reviews.nodes | ${rows})}`
   return ['api', 'graphql', '--hostname', url.hostname, '-f', `query=${query}`,
     '-f', `owner=${path[1]}`, '-f', `repo=${path[2]}`, '-F', `number=${pr.number}`, '-F', `limit=${ACTIVITY_LIMIT}`, '--jq', select]
 }
@@ -226,13 +228,14 @@ export function parsePullRequestActivity(json: string): PullRequestActivity | nu
     const item = value as Record<string, unknown>
     const body = typeof item.body === 'string' ? item.body.trim().slice(0, ACTIVITY_BODY_LIMIT) : ''
     const state = review && typeof item.state === 'string' ? item.state : ''
-    if (!body && !state) return []
+    // A review of nothing but comments on lines, or an answer to one, has no words of its own: they show with their lines.
+    if (!body && (!state || state === 'COMMENTED')) return []
     const actor = item.author as { login?: unknown } | null
     const at = review ? item.submittedAt : item.createdAt
     return [{ author: typeof actor?.login === 'string' ? actor.login.slice(0, 100) : '', body,
       at: typeof at === 'string' && Number.isFinite(Date.parse(at)) ? at : '', state: state.slice(0, 40) }]
   })
-  const description = typeof data.description === 'string' ? data.description.trim().slice(0, ACTIVITY_BODY_LIMIT) : ''
+  const description = typeof data.description === 'string' ? data.description.trim().slice(0, DESCRIPTION_LIMIT) : ''
   const ids = data.comments.map((c) => (c as { databaseId?: unknown } | null)?.databaseId).filter((id): id is number => Number.isSafeInteger(id))
   return { ...(description ? { description } : {}), comments: rows(data.comments, false), reviews: rows(data.reviews, true), lastComment: Math.max(0, ...ids) }
 }

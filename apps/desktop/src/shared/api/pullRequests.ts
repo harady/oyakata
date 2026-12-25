@@ -18,7 +18,7 @@ export type PullRequestPartsReply =
   | { ok: false; error: string }
 
 /** A pull request as it stands for merging, and the account the merge would be made as. */
-export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string; canDeleteBranch?: true } | { ok: false; error: string }
+export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string; canDeleteBranch?: true; branchNotice?: { before: string; after: string } } | { ok: false; error: string }
 
 /** An open pull request as it stands for the person's own review: its latest commit, the account it would be sent as, and whether it is that account's own. */
 export type PullRequestReviewView = { ok: true; head: string; login: string; own: boolean } | { ok: false; error: string }
@@ -91,6 +91,8 @@ export interface PullRequestsApi {
   linkedPullRequests(urls: string[]): Promise<Record<string, LinkedPullRequest>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
+  /** The threads on lines that are resolved, each by its first comment; null when that cannot be read. */
+  resolvedPullRequestThreads(root: string, number: number): Promise<number[] | null>
   listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; more: boolean; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
