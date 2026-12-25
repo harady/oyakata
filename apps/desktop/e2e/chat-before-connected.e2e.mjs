@@ -179,7 +179,14 @@ try {
   if (holds) {
     check('sent before it is connected, both wait in the queue', await until(async () => { const c = await cards(page); return c.length === 2 && c[0].startsWith('Queued one') && c[1].startsWith('Queued two') }), JSON.stringify([await cards(page), await boxed(page)]))
     await page.screenshot({ path: join(shots, 'chat-before-connected-queued.png'), timeout: 10_000 }).catch(() => {})
-    check('and the box is empty, with nothing said to have failed', (await boxed(page)) === '' && !(await page.locator('.composer-note', { hasText: 'could not be sent' }).count()))
+    const refused = page.locator('.composer-note', { hasText: 'The message could not be sent. Try again in a moment.' })
+    check('and the box is empty, with nothing said to have failed', (await boxed(page)) === '' && !(await refused.count()))
+    for (const command of ['/btw what is this?', '/cost']) {
+      await send(page, command)
+      check(`a command does not wait: it stays in the box, and is said to go in a moment (${command})`, await until(async () => (await refused.count()) === 1 && (await boxed(page)) === command && (await cards(page)).length === 2, 5000), JSON.stringify([await boxed(page), await cards(page)]))
+    }
+    await page.screenshot({ path: join(shots, 'chat-before-connected-command.png'), timeout: 10_000 }).catch(() => {})
+    await page.locator('.composer textarea').fill('')
     rmSync(held)
   }
   check('connected, both are answered', await until(async () => (await chat(page)).includes('Answer to two'), 90_000), JSON.stringify([received(), await cards(page), await boxed(page)]))
