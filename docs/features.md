@@ -115,7 +115,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Drag the scrollbar to jump to a different part of a long conversation. Ctrl+F searches the chat.
 - Read tables, diagrams and formulas in replies. Expand a group of tool calls to see the steps behind an answer.
 - In a Codex [chat](chat.md), an MCP tool that reports progress shows its latest update while it runs.
-- Inspect each turn's changed files and diffs. Press F7 or Shift+F7 to move between changes.
+- Inspect each turn's changed files and diffs, including edits an ACP agent reports with a diff. Press F7 or Shift+F7 to move between changes.
 - Hover over a local PNG or JPEG path in a reply for a preview when the file is small enough and inside the session folder.
 - Open an image to zoom in or step through several images. In a chat, choose **Annotate** to mark points or boxes and **Add to message** to include the marked copy and notes.
 - Drag an image from a chat into another message to share its file path.
@@ -199,6 +199,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file, and Ctrl+Shift+F searches project text, by case, whole word or regular expression too, and keeps the last results.
 - A folder whose only content is another folder shows on one row, such as `src/main/java`, and splits again when something else comes into it.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
+- Right-click a local file in **Files** and choose **Save as…** to keep a separate copy. Save any edits first and keep working in the original tab.
 - Drag a file from the **Files** panel to your file manager, a web page or another app to give it a copy. Dropped on a chat it is attached, and on a terminal its path is written; folders, links and files on another machine stay in the app.
 - An image opened as a tab (with `oyakata open`, for example) shows its picture, and a GIF plays. Press it to zoom. An SVG has **Show source** too. A file outside the session's folder is not shown in a tab by itself: choose **Open in another app**, or **Show here** for an image or a text file on this computer.
 - Press the name of a text file outside the session's folder in a chat to read it in a tab marked **Read-only**: only that file, and it cannot be changed there. A file that may hold passwords or keys, by its name, is not shown.
@@ -436,8 +437,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Export your settings and workbenches to a file, and import it on another computer or to go back. You see [what will change](settings.md#settings-file) first, and keys, commands and folders are never in it.
 - In **Terminal**, customize the cursor, colors, scrollback and clipboard access, and whether bold text is drawn in bright colors. Text in a color too close to what is behind it is drawn darker or lighter, so that it can be read.
 - Under **Agents → Project tools**, check, add, remove, turn off or sign in to the MCP servers of Claude Code and Codex. [How each agent's servers are listed and changed](settings.md#agents).
-- Oyakata uses the system proxy for update checks, usage counts, the usage bar and the in-app browser.
+- Oyakata uses the system proxy for update checks, usage data, the usage bar and the in-app browser.
 - On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass.
-- Turn off [usage counts](telemetry.md) under **General → Privacy**. To opt out before the first launch, set `DO_NOT_TRACK=1` before starting Oyakata.
+- Turn off [usage data](telemetry.md) under **General → Privacy**. To opt out before the first launch, set `DO_NOT_TRACK=1` before starting Oyakata.
 - If a pane or sidebar fails to load, use **Retry** there.
 - For a [problem report](troubleshooting.md), choose **Help → Save diagnostic bundle…**.
