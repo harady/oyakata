@@ -550,6 +550,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Whether something Oyakata keeps is waiting for room on the disk, and each change of that. */
   diskFull(): Promise<boolean>
   onDiskFull(listener: (full: boolean) => void): () => void
+  /** Whether the computer is about to run out of memory, and each change of that. */
+  memoryIsLow(): Promise<boolean>
+  onLowMemory(listener: (low: boolean) => void): () => void
   /** The New session pages in the state that an earlier run of the app left. */
   newPagesFromBefore(): Promise<string[]>
   rememberModel(vendor: VendorId, model: string): void
@@ -787,6 +790,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * `newer`: from `at` on instead, for one that reads on towards the end. Null when it cannot be read.
    */
   readChatPart(vendor: VendorId, vendorSessionId: string, at: number, newer?: boolean): Promise<ChatPart | null>
+  /** Reads the entire conversation, then asks where to save its Markdown. */
+  exportChat(sessionId: string, vendorSessionId: string): Promise<'saved' | 'canceled' | 'busy' | 'unreadable' | 'failed'>
   /**
    * Where `query` is in the parts of a conversation the chat has not read (`ranges`: from where a line
    * starts to where one starts, null for the end). A newer search of the same chat replaces it: null.

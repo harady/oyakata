@@ -18,7 +18,7 @@ Lists the sessions with their agent, status (Working, Working in background, Don
 
 ### `oyakata session new --agent <agent> [options]`
 
-Starts another session as a tab beside this one. `<agent>` is the id of a built-in agent: `claude`, `codex`, `grok`, `antigravity`, a terminal-only agent of [agents.md](agents.md), or `shell`. An agent you added in Settings cannot be started this way, and an id is not always the command name (`cursor`, `minimax`); `oyakata help` lists them. `oyakata agent installed` names the ones found on this computer.
+Starts another session as a tab beside this one. Use the ID of any [built-in agent](agents.md#the-agents), including `opencode` and `copilot`, or `shell`. Run `oyakata help` for the IDs. Some differ from the command name, such as `cursor` and `minimax`. Run `oyakata agent installed` to see which programs were found on this computer. Agents you added in Settings cannot be started this way.
 
 | Option | Meaning |
 | --- | --- |
@@ -173,11 +173,13 @@ oyakata schedule add --name "New commits" --agent codex --cron "0 */2 * * *" --f
 
 ### `oyakata schedule add --here --name <name> <when> --prompt <text>`
 
-Has the chat that runs it go on at set times: each time the prompt (or that of `--file`) is sent there. It takes no agent, folder or options of its own, and not `--manual`. The person confirms it on a card in the chat first, whatever the permission mode; the command waits for the answer for a minute, and the card stays open after that. Only that chat can pause, remove or run such a task by a command, and none can change or resume it: the person does, on the Scheduled page.
+Sends the prompt (or the text of `--file`) to the current chat at the times you choose. Leave out the agent, folder and launch options. You cannot use `--manual` here.
 
-### `oyakata schedule edit <name or ID> [options]`
+Choose **Create schedule** on the card in the chat to confirm, whatever the permission mode. The command waits one minute for an answer. The card stays open after that. **The task stops after 30 days.** To change or resume it, open **Scheduled**. Only the chat that created the task can pause, remove or run it by command.
 
-Changes a task that is there. It takes the options of `schedule add`, and changes only what you give: the rest, the task's history and whether it is paused stay as they are. A run going on is not touched; the change counts from the next one.
+### `oyakata schedule edit <name or ID> <options>`
+
+Give at least one change, such as `--weekdays 10:00`. The command takes the options of `schedule add` and changes only what you give. The other settings, the task's history and whether it is paused stay as they are. A run going on is not touched. The change applies from the next run.
 
 | Option | Meaning |
 | --- | --- |

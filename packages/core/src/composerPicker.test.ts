@@ -55,6 +55,42 @@ test('a pick replaces the trigger and the rest of the typed word with the token 
   assert.deepEqual(applyPick('look at @ma', 11, f, '@src/main.ts'), { text: 'look at @src/main.ts ', caret: 21 })
 })
 
+test('@ opens the files right after Chinese, Japanese or Korean text, which has no spaces', () => {
+  for (const before of ['これを', 'ファイル', 'サーバー', '請看', '파일을', '直した。', '「', '（', '、', '確認：']) {
+    assert.deepEqual(pickerTrigger(before + '@src'), { kind: 'file', query: 'src', start: before.length }, before)
+  }
+  // The last one asked for, and a name of its own script or with an @ further in.
+  assert.deepEqual(pickerTrigger('@a.ts、@b'), { kind: 'file', query: 'b', start: 6 })
+  assert.deepEqual(pickerTrigger('これを@設計'), { kind: 'file', query: '設計', start: 3 })
+  assert.deepEqual(pickerTrigger('これを@node_modules/@types'), { kind: 'file', query: 'node_modules/@types', start: 3 })
+  assert.deepEqual(pickerTrigger('これを @node_modules/@types'), { kind: 'file', query: 'node_modules/@types', start: 4 })
+  // A mail address is not one, nor are the wide forms of letters and digits.
+  for (const text of ['me@example', '連絡先はme@example.com', '連絡先はme1@example', '宛先：a.b-c_d@example', 'ｍｅ@example', '１@example']) assert.equal(pickerTrigger(text), null, text)
+})
+
+test('a file picked inside such text is set apart by spaces, and leaves what follows it', () => {
+  const pick = (before: string, after: string) => applyPick(before + after, before.length, pickerTrigger(before)!, '@src/main.ts', ['src/main.ts', 'docs/設計メモ.md', 'docs/'])
+  assert.deepEqual(pick('これを@ma', ''), { text: 'これを @src/main.ts ', caret: 17 })
+  assert.deepEqual(pick('これを@ma', 'を直して'), { text: 'これを @src/main.ts を直して', caret: 17 })
+  assert.deepEqual(pick('これを@ma', 'in.tsを直して'), { text: 'これを @src/main.ts を直して', caret: 17 })
+  assert.deepEqual(pick('これを @ma', '、次に'), { text: 'これを @src/main.ts 、次に', caret: 17 })
+  // Letters and digits that are no part of a file's name are the sentence's too.
+  assert.deepEqual(pick('これを@ma', '2027直して'), { text: 'これを @src/main.ts 2027直して', caret: 17 })
+  assert.deepEqual(pick('look at @ma', 'the rest'), { text: 'look at @src/main.ts the rest', caret: 21 })
+})
+
+test('a mention picked again from inside its name goes whole, whatever its script', () => {
+  const pick = (before: string, after: string) => applyPick(before + after, before.length, pickerTrigger(before)!, '@src/main.ts', ['src/main.ts', 'docs/設計メモ.md', 'docs/設計.md', 'docs/']).text
+  assert.equal(pick('これを @docs/設', '計メモ.md を直して'), 'これを @src/main.ts を直して')
+  assert.equal(pick('これを@設計', 'メモ.mdを直して'), 'これを @src/main.ts を直して')
+  assert.equal(pick('see @Src/m', 'ain.ts, then'), 'see @src/main.ts , then')
+  // With nothing typed yet, a name after the @ is the sentence's.
+  assert.equal(pick('see @', 'src/main.ts'), 'see @src/main.ts src/main.ts')
+  // A capital that is two characters as a small letter (U+0130) takes nothing more with it.
+  const dotted = 'see @\u0130'
+  assert.equal(applyPick(dotted + 'X.mdz', dotted.length, pickerTrigger(dotted)!, '@\u0130x.md', ['\u0130x.md']).text, 'see @\u0130x.md z')
+})
+
 test('commands rank by how the name matches; files by the file name, then the path', () => {
   const items = [
     { name: 'compact', kind: 'command' as const },
