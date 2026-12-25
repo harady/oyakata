@@ -89,13 +89,13 @@ export function PullRequestMergeDialog({ root, branch, pr, method, deleteMergedI
     if (!view?.ok || !merge || !action || (action !== 'auto-off' && !chosen) || sending) return
     setSending(true)
     setError('')
-    let removeAs: string | undefined
+    let deleteAfterMerge = false
     if (action === 'merge') {
       // The dialog may have been open for long, and GitHub lets some people merge past what holds others back.
       const now = await look(true).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
       // Closed meanwhile: nothing was asked of GitHub yet, and nothing is.
       if (!open.current) return
-      if (remove && now.ok && now.canDeleteBranch) removeAs = now.login
+      if (remove && now.ok && now.canDeleteBranch) deleteAfterMerge = true
       const stood = (as: typeof view) => ({ ...as.merge, base: as.merge.base ?? '', failing: as.merge.failing || undefined, login: as.login })
       const changed = now.ok ? pullChangedSince({ act: action, ...stood(view) }, stood(now)) : now.error
       if (changed) {
@@ -105,14 +105,14 @@ export function PullRequestMergeDialog({ root, branch, pr, method, deleteMergedI
         return setError(now.ok && now.merge.blocker === 'checking' ? '' : changed)
       }
     }
-    const reply = await (action === 'merge' ? window.oyakata.mergePullRequest(root, branch, pr.url, chosen!, merge.head, removeAs)
-      : window.oyakata.autoMergePullRequest(root, branch, pr.url, action === 'auto-on' ? chosen! : null, merge.head))
+    const reply = await (action === 'merge' ? window.oyakata.mergePullRequest(root, branch, pr.url, chosen!, merge.head, view.login, deleteAfterMerge)
+      : window.oyakata.autoMergePullRequest(root, branch, pr.url, action === 'auto-on' ? chosen! : null, merge.head, view.login))
       .catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
     setSending(false)
     if (!reply.ok) return setError(reply.error)
     onChanged(reply.pullRequest)
     if (reply.branchIssue) return setBranchIssue(reply.branchIssue)
-    if (action === 'merge' && remove && !removeAs) return setBranchIssue('Merged. The branch was kept because its details or permissions could not be confirmed.')
+    if (action === 'merge' && remove && !deleteAfterMerge) return setBranchIssue('Merged. The branch was kept because its details or permissions could not be confirmed.')
     onClose()
   }
   if (branchIssue) return <PullRequestDialog title={t('Pull request #{number} merged', { number: pr.number })} className="pr-merge" onClose={onClose}>
@@ -186,10 +186,10 @@ export function PullRequestReviewersDialog({ root, branch, pr, onClose }: Target
   const logins = [...new Set([...picked, ...(extra ? [extra] : [])])].filter((login) => !isAsked(login))
   const toggle = (login: string) => setPicked((now) => now.includes(login) ? now.filter((l) => l !== login) : [...now, login])
   const send = async () => {
-    if (!logins.length || sending) return
+    if (!view?.ok || !logins.length || sending) return
     setSending(true)
     setError('')
-    const reply = await window.oyakata.requestPullRequestReviewers(root, branch, pr.url, logins)
+    const reply = await window.oyakata.requestPullRequestReviewers(root, branch, pr.url, logins, view.login)
       .catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
     setSending(false)
     if (!reply.ok) return setError(reply.error)

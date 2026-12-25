@@ -9,7 +9,7 @@ type Done = (error: unknown, out: string, err: string) => void
 const head = 'a'.repeat(40)
 const url = 'https://github.com/example/app/pull/7'
 /** `cut`: when the connection breaks, before GitHub has the request or after it did what was asked. */
-const github = { merged: false, auto: '', writes: 0, cut: '' as '' | 'before' | 'after', reads: true, error: 'read: connection reset by peer' }
+const github = { merged: false, auto: '', writes: 0, cut: '' as '' | 'before' | 'after', reads: true, error: 'read: connection reset by peer', login: 'me' }
 const stands = globalThis as { gh?: unknown }
 stands.gh = (args: string[], done: Done) => {
   let input = ''
@@ -17,8 +17,8 @@ stands.gh = (args: string[], done: Done) => {
     const at = args.join(' ')
     const cut = () => done({ code: 1 }, '', github.error)
     if (args[0] === 'pr') return done(null, JSON.stringify([{ number: 7, title: 'Fix', url, state: 'OPEN', isDraft: false, headRefName: 'fix' }]), '')
-    if (at.includes('auth token')) return done(null, 'test-only', '')
-    if (at.includes(' user --jq .login')) return done(null, 'reader', '')
+    if (args[0] === 'auth') return done(null, 'a token\n', '')
+    if (at.includes(' user')) return done(null, at.includes('--jq') ? github.login : JSON.stringify({ login: github.login }), '')
     const merge = at.includes('/pulls/7/merge')
     if (!merge && !at.includes('graphql')) {
       if (!github.reads) return cut()
@@ -52,11 +52,11 @@ const { autoMergePullRequest, mergePullRequest } = await import('./main/pullRequ
 const root = process.cwd()
 /** The pull request as first listed (open), with GitHub answering as given. */
 const anew = async (given: Partial<typeof github> = {}) => {
-  Object.assign(github, { merged: false, auto: '', writes: 0, cut: '', reads: true, error: 'read: connection reset by peer' }, given)
+  Object.assign(github, { merged: false, auto: '', writes: 0, cut: '', reads: true, error: 'read: connection reset by peer', login: 'me' }, given)
   assert.equal((await pullRequestsOf([root]))[root]?.fix?.state, 'open')
 }
-const merge = () => mergePullRequest(root, 'fix', url, 'merge', head)
-const auto = (method: string | null) => autoMergePullRequest(root, 'fix', url, method, head)
+const merge = () => mergePullRequest(root, 'fix', url, 'merge', head, 'me')
+const auto = (method: string | null) => autoMergePullRequest(root, 'fix', url, method, head, 'me')
 const said = (reply: { ok: boolean; error?: string }) => (reply.ok ? 'ok' : reply.error)
 
 test('a merge whose answer was lost is merged, and asked for once', async () => {
@@ -68,7 +68,7 @@ test('a merge whose answer was lost is merged, and asked for once', async () => 
 
 test('a missing permission after the merge is reported separately and leaves the branch alone', async () => {
   await anew()
-  const reply = await mergePullRequest(root, 'fix', url, 'merge', head, 'reader', true)
+  const reply = await mergePullRequest(root, 'fix', url, 'merge', head, 'me', true)
   assert.ok(reply.ok && reply.pullRequest.state === 'merged', JSON.stringify(reply))
   assert.match(reply.branchIssue ?? '', /branch was kept/)
   assert.equal(github.writes, 1)
@@ -109,4 +109,11 @@ test('auto-merge turned on or off whose answer was lost is as GitHub holds it', 
   assert.ok(off.ok && !off.pullRequest.autoMerge, JSON.stringify(off))
   await anew({ cut: 'before' })
   assert.equal(said(await auto('merge')), 'GitHub did not answer. Oyakata checked, and auto-merge has not changed. Try again.')
+})
+
+test('nothing is sent as another account than the one shown', async () => {
+  await anew({ login: 'someone-else' })
+  assert.equal(said(await merge()), 'The GitHub account changed. Look at it again before merging.')
+  assert.equal(said(await auto('squash')), 'The GitHub account changed. Look at it again before merging.')
+  assert.equal(github.writes, 0)
 })

@@ -384,6 +384,7 @@ try {
   const question = await page.evaluate(() => globalThis.oyakataTestDialogs.at(-1) ?? '')
   check('closing asks about the exact pull request and keeps the branch',
     question.includes('Close pull request #7?') && question.includes('https://github.com/example/app/pull/7'))
+  check('and names the account it is closed as', question.includes('This will close it on GitHub as @first-user using gh.'))
   await openRowMenu()
   check('cancelling leaves the pull request open', await closePr.isVisible())
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
