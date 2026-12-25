@@ -23,6 +23,7 @@ import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
 import { loadJson, saveJson } from './storage'
 import { moveFocusArea } from './focusAreas'
+import { isPaneMove } from '../../shared/api/browser'
 import { computerListStale, followComputerList, forgetComputerList } from './computerList'
 
 /** What the app needs of a <webview> element. */
@@ -1148,6 +1149,7 @@ export function BrowserBar(props: {
       else if (action === 'zoom-in') stepPageZoom(props.pageId, 1)
       else if (action === 'zoom-out') stepPageZoom(props.pageId, -1)
       else if (action === 'zoom-reset') stepPageZoom(props.pageId, null)
+      else if (isPaneMove(action)) return // The window does it (App.tsx).
       else if (action === 'area-next' || action === 'area-previous') moveFocusArea(action === 'area-next' ? 1 : -1)
       else {
         input.current?.focus()

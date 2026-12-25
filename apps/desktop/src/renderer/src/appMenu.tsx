@@ -251,6 +251,9 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
       if (id === 'clearUnread' && e.target instanceof Element && e.target.closest('.xterm')) return
       // A full-screen program in a shell (vim, say) may use F6 itself.
       if ((id === 'nextArea' || id === 'previousArea') && shellRunsFullScreen(e.target)) return
+      // The file editor adds a cursor above or below with these, as other editors do there.
+      if ((id === 'paneUp' || id === 'paneDown') && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.shiftKey &&
+          window.oyakata.platform !== 'linux' && e.target instanceof Element && e.target.closest('.monaco-editor')) return
       let key = e.key
       if (id === 'removeHoveredWorkbench') {
         if (e.target instanceof Element && e.target.closest('input, select, textarea:not(.xterm-helper-textarea), [contenteditable]:not([contenteditable=false])')) return
