@@ -82,7 +82,7 @@ export function PageSignInPanel(props: { guestId: number; ask: PageSignIn; shown
         <label>{t('Password')}<input ref={password} type="password" autoComplete="off" /></label>
         <div className="web-sign-in-buttons">
           <button type="submit" className="primary">{t('Sign in')}</button>
-          <button type="button" onClick={() => answer(false)}>{t('Cancel')}</button>
+          <button type="button" className="mini" onClick={() => answer(false)}>{t('Cancel')}</button>
         </div>
       </div>
     </form>
