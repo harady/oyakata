@@ -264,9 +264,9 @@ try {
     writeFileSync(join(folder, name), text)
   }, place: `ssh://${host}/${slashed(folder)}`, chat: true })
   const record = (id) => join(home, '.claude', 'projects', 'e2e-project', `${id}.jsonl`)
-  await checkHistoryThere(page, check, until, {
-    title: 'Chat on Windows', machine: host, said: answer,
-    readRecord: (id) => readFileSync(record(id), 'utf8'), deleteRecord: (id) => rmSync(record(id)),
+  await checkHistoryThere(app, page, check, until, {
+    folder, title: 'Chat on Windows', machine: host, said: answer,
+    writeRecord: (id, text) => writeFileSync(record(id), text), readRecord: (id) => readFileSync(record(id), 'utf8'), deleteRecord: (id) => rmSync(record(id)),
   })
 } finally {
   check('the app closes by itself', await closeApp(app, 'second'))

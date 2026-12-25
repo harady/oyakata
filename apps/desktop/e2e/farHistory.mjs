@@ -1,8 +1,11 @@
 // What the checks of a Claude Code chat on another machine have in common of its history: the
-// session removed, its conversation stays there, and the History tab resumes it.
+// session removed, its conversation stays there, and the History tab resumes it. One begun there without
+// the app is listed too while the machine is connected.
 
-/** `chat`: the session's title, its machine's name, a line of the conversation, and its record there (by the conversation's ID). */
-export async function checkHistoryThere(page, check, until, chat) {
+const BEGUN_THERE = 'b1e90000-0000-4000-8000-000000000001'
+
+/** `app`, for the folder of the one begun there to be one nobody trusted; `chat`: `folder`, by its path there, the session's title, its machine's name, a line of the conversation, and its record there (by the conversation's ID). */
+export async function checkHistoryThere(app, page, check, until, chat) {
   const pane = () => page.locator('.pane').first().innerText()
   const sessions = async () => (await page.evaluate(() => window.oyakata.loadState())).sessions
   const conversation = (await sessions()).find((s) => s.title === chat.title).vendorSessionId
@@ -36,6 +39,31 @@ export async function checkHistoryThere(page, check, until, chat) {
     check('with its folder not there, resuming it says so', await until(async () => (await pane()).includes('The folder is not there'), 60_000), (await pane().catch(() => '')).slice(-600))
     chat.moveFolder(false)
   }
+
+  // One begun there in a terminal, say: no session of the app ever had it.
+  const line = (o) => JSON.stringify({ sessionId: BEGUN_THERE, cwd: chat.folder, timestamp: '2026-12-01T09:00:00.000Z', ...o })
+  chat.writeRecord(BEGUN_THERE, [
+    line({ type: 'user', uuid: 'b1e90000-0000-4000-8000-0000000000a1', parentUuid: null, message: { role: 'user', content: 'Paint the shed' } }),
+    line({ type: 'assistant', uuid: 'b1e90000-0000-4000-8000-0000000000a2', parentUuid: 'b1e90000-0000-4000-8000-0000000000a1', message: { id: 'msg_shed', role: 'assistant', content: [{ type: 'text', text: 'The shed is green.' }] } }),
+    '',
+  ].join('\n'))
+  await side.getByRole('button', { name: 'Refresh' }).click()
+  const begun = side.locator('.history-row').filter({ hasText: 'Paint the shed' })
+  check('one begun there without the app is listed, with its machine', await until(async () => (await begun.locator('.history-meta').innerText()).startsWith(chat.machine), 60_000), await side.innerText())
+  await begun.locator('.history-head').click({ button: 'right' })
+  check('and is not offered to be taken off the list, which it would come back to', (await page.locator('.menu-item').filter({ hasText: 'Copy conversation ID' }).isVisible()) && (await page.locator('.menu-item').filter({ hasText: 'Remove from history' }).count()) === 0)
+  await page.keyboard.press('Escape')
+  const trustAll = (value) => app.evaluate((_electron, to) => { process.env.OYAKATA_TRUST_ALL_FOLDERS = to }, value)
+  await trustAll('')
+  await begun.locator('.history-head').dblclick()
+  const trust = page.locator('.pane .folder-trust').getByRole('button', { name: 'Trust this folder' })
+  check('resumed, it is first asked whether its folder is trusted', await until(() => trust.isVisible(), 60_000), (await pane().catch(() => '')).slice(-600))
+  await trust.click()
+  await trustAll('1')
+  check('then what was said in it shows', await until(async () => (await page.locator('.pane .chat').first().innerText()).includes('The shed is green.'), 120_000), (await pane().catch(() => '')).slice(-600))
+  await page.locator('.sidebar .session').filter({ hasText: 'Paint the shed' }).first().click({ button: 'right' })
+  await page.locator('.menu-item').filter({ hasText: 'Remove…' }).first().click()
+  check('it is removed as well', await until(async () => !(await sessions()).some((s) => s.vendorSessionId === BEGUN_THERE), 60_000))
 
   // Its record deleted there meanwhile: said once it is resumed.
   check('it is removed again', await remove())
