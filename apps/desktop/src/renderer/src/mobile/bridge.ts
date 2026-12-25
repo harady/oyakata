@@ -435,9 +435,12 @@ const clearedListeners = new Set<(id: string, sessionId: string) => void>()
 /** What the app's stream says of approvals: those open now, one opened, or one answered. */
 export function takeApprovalEvent(message: Record<string, unknown>): void {
   if (message.kind === 'approvals' && Array.isArray(message.approvals)) {
-    for (const r of approvals.values()) for (const l of clearedListeners) l(r.id, r.sessionId)
+    // The whole list, as when the stream is back: one still open is not cleared, nor what is being written for it.
+    const open = message.approvals as ApprovalRequest[]
+    const gone = [...approvals.values()].filter((r) => !open.some((o) => o.id === r.id))
     approvals.clear()
-    for (const r of message.approvals as ApprovalRequest[]) {
+    for (const r of gone) for (const l of clearedListeners) l(r.id, r.sessionId)
+    for (const r of open) {
       approvals.set(r.id, r)
       for (const l of requestListeners) l(r)
     }

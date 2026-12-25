@@ -15,6 +15,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, write
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -120,6 +121,37 @@ try {
   const after = readFileSync(join(racy.folder, 'MEMORY.md'), 'utf8')
   check('a memory changed meanwhile is left as the bot has it', after === racyMemory + '- written while it was answering\n', after.slice(-120))
   check('and nothing moved out', !existsSync(join(racy.folder, 'memory', 'deploy.md')))
+
+  // A saved version can be restored, and the restore can itself be undone.
+  const tidied = memory()
+  const panel = page.locator('dialog.create-bot .bot-memory')
+  await page.locator('.side-section.bots button.workbench.bot', { hasText: 'Short' }).click({ button: 'right' })
+  await page.getByText('Bot settings…', { exact: true }).click()
+  await page.locator('dialog.create-bot').waitFor()
+  check('no history to offer for a new bot', !await page.evaluate((id) => window.oyakata.hasBotMemoryHistory(id), short.id) && await panel.count() === 0)
+  await page.locator('dialog.create-bot footer button', { hasText: 'Cancel' }).click()
+  await page.locator('.side-section.bots button.workbench.bot', { hasText: 'Tidy' }).click({ button: 'right' })
+  await page.getByText('Bot settings…', { exact: true }).click()
+  await panel.waitFor()
+  check('history starts closed', !await panel.evaluate((el) => el.open))
+  const shots = resolve(appDir, '../../.scratch/e2e')
+  mkdirSync(shots, { recursive: true })
+  await panel.scrollIntoViewIfNeeded()
+  await captureWindow(app, join(shots, 'bot-memory-closed.png'))
+  await panel.locator('summary').click()
+  const restore = panel.getByRole('button', { name: 'Restore this version' })
+  await restore.waitFor()
+  check('the preview shows the saved contents', await panel.locator('pre').textContent() === original)
+  await restore.scrollIntoViewIfNeeded()
+  await captureWindow(app, join(shots, 'bot-memory-history.png'))
+  await restore.click()
+  check('restore replaces the memory and keeps its previous contents first', await until(async () =>
+    memory() === original && await panel.locator('pre').textContent() === tidied && await panel.locator('option').count() === 2))
+  check('the restore is confirmed without saving the settings', (await panel.getByRole('status').innerText()).includes('Memory restored'))
+  await captureWindow(app, join(shots, 'bot-memory-restored.png'))
+  check('the topic is still there', readFileSync(topic, 'utf8').includes('- entry number 4'))
+  await restore.click()
+  check('the person can undo the restore', await until(() => memory() === tidied))
 } finally {
   await app.close().catch(() => {})
 }
