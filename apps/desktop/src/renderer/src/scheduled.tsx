@@ -301,18 +301,21 @@ export function ScheduledPage(props: {
     // Looked at again now: the earlier look may not have ended (or was for another folder).
     // On a machine that is not connected now it is not known; the run says so then.
     const repository = draft.worktree ? !!there || (await window.oyakata.listWorktrees(draft.cwd).catch(() => null)) !== null : false
-    const done = await window.oyakata.saveScheduledTask({ ...task, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved)
+    const done = await window.oyakata.saveScheduledTask({ ...task, launch: cleanLaunchOptions(draft.launch), worktree: repository ? true : undefined }, !!saved).catch(() => null)
     if (!done) return setProblem(t('It could not be saved.'))
     setProblem('')
     props.onChoose(done.id)
   }
   /** Pauses or resumes the saved task at once, with no edit of the form to save. */
   const togglePaused = async () => {
-    if (saved) await window.oyakata.saveScheduledTask({ ...saved, enabled: !saved.enabled })
+    if (!saved) return
+    const done = await window.oyakata.saveScheduledTask({ ...saved, enabled: !saved.enabled }).catch(() => null)
+    setProblem(done ? '' : t('It could not be saved.'))
   }
   const remove = async () => {
     if (!draft || !confirm(t('Remove the scheduled task "{name}"? Its sessions stay.', { name: draft.name || draft.prompt.slice(0, 40) }))) return
-    await window.oyakata.removeScheduledTask(draft.id)
+    const removed = await window.oyakata.removeScheduledTask(draft.id).catch(() => false)
+    if (!removed) return setProblem(t('It could not be saved.'))
     props.onChoose(null)
   }
 
