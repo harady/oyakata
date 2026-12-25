@@ -194,12 +194,17 @@ try {
   await shot('go-to-definition-4-more.png')
   await page.keyboard.press('Escape')
 
+  /** The lines in view, top first (the editor reuses line elements, so their order is not the lines' order). */
+  const shown = () => lines.evaluate((el) => [...el.querySelectorAll('.view-line')]
+    .map((line) => ({ top: line.getBoundingClientRect().top, text: (line.textContent ?? '').replace(/\u00a0/g, ' ') }))
+    .sort((a, b) => a.top - b.top).map((line) => line.text))
   /** The text of the line the cursor is on, with a mark where the cursor is (taken back after). */
   const cursorIn = async () => {
     // The keys to the editor, its cursor where it is.
     await page.evaluate(() => /** @type {HTMLElement | null} */ (document.querySelector('.pane .file-editor .monaco-editor .inputarea, .pane .file-editor .monaco-editor .native-edit-context'))?.focus())
     await page.keyboard.type('¦')
-    const line = (await lines.innerText()).replace(/\u00a0/g, ' ').split('\n').find((l) => l.includes('¦')) ?? ''
+    let line = ''
+    await until(async () => { line = (await shown()).find((l) => l.includes('¦')) ?? ''; return line !== '' }, 5000)
     await page.keyboard.press('Control+Z')
     return line
   }
@@ -218,13 +223,13 @@ try {
   const asItWas = async () => {
     await at(1, 1)
     await page.waitForTimeout(150)
-    return (await lines.innerText()).replace(/\u00a0/g, ' ').startsWith('import { openFile }')
+    return (await shown())[0]?.startsWith('import { openFile }') === true
   }
   for (let i = 0; i < 4 && !(await asItWas()); i++) {
     await page.keyboard.press('Control+Z')
     await until(asItWas, 1500)
   }
-  check('and the lines added are taken back', await asItWas(), (await lines.innerText()).slice(0, 80))
+  check('and the lines added are taken back', await asItWas(), (await shown()).slice(0, 2).join(' / '))
 
   // A name after Japanese letters on its line: the cursor lands on the name.
   await at(48, 20)
