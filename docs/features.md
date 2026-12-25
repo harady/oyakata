@@ -84,6 +84,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With Grok Build or Antigravity, **Interrupt & send** stops the current step to send queued messages.
 - If a turn fails, unsent messages stay in the queue. Choose **Resume** to send them or let the next successful turn release them.
 - Queued messages are kept when [Oyakata restarts or its window is closed](chat.md#send-while-the-agent-is-working). If the session ran on, they go as its turn ends; if it was stopped, they wait for you.
+- A message the agent had not read when Oyakata closed is [shown as not delivered](chat.md#send-while-the-agent-is-working), and its session is marked unread. You can put it back in the box.
 - Use `/goal` in a Claude Code or Codex chat to keep the agent working toward a goal across turns. Edit or clear the goal above the message box, or pause and resume it in Codex.
 - Use the controls at the bottom of the pane to change the model, effort or permission mode. For Codex models with speed options, choose one under **Speed**.
 - The model menu lists the newest model of each family and keeps older ones under **Other model**.
@@ -206,6 +207,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Find and replace in the file you edit with Ctrl+F and Ctrl+H, by case, whole word or regular expression. Comment, move, copy and delete lines, and type in several places at once, with [the keys most code editors share](keyboard-shortcuts.md#panes-search-and-changes).
 - With **Format on save** turned on in Settings, Ctrl+S formats JSON, CSS, HTML, JavaScript and TypeScript files.
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
+- Go to where a name is defined, or see where it is used, in TypeScript and JavaScript files with F12 and Shift+F12. The session's folder is searched only when you ask, so nothing keeps running; see [the editor keys](keyboard-shortcuts.md#panes-search-and-changes).
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past conversations of Claude Code and Codex (across accounts), Grok Build and Antigravity in **History**, by what was said in them too; those of OpenCode and Kimi Code can be found by title. The search shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
@@ -252,6 +254,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - Press Ctrl+Shift+D, or choose **Changes** in the right sidebar. The Changes panel follows the files as they are written and separates uncommitted edits from commits on the branch.
 - Choose **↗** above an open diff in the Changes panel to open the file in the editor on the change you are looking at.
+- In **Changes**, select a single commit to see its author, date and message above the changed files. Expand **Commit message** to read a long explanation.
 - In a local Codex chat, choose **Review with Codex**. Under **Review scope**, pick uncommitted changes, a branch to compare against, a recent commit, or **Write instructions**. Choose **Start review** to get the result in the same chat.
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
@@ -279,6 +282,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - With the GitHub CLI, browse repository issues and pull requests from a session's menu. Filter pull requests by those awaiting your review, your own or all open ones.
 - Read an issue in Oyakata and choose **Start session** to put its link and title in a new first message. You can also type `#` in **New session** to pick an issue or pull request before sending.
 - Signed in to the GitHub CLI with more than one account, a repository the active one cannot see is read with another that can. A comment, a review, a merge or another change to a pull request names the account it goes as first. The active account of `gh` stays as it is.
+- A session in an ordinary folder of this computer shows the pull request of the branch checked out there, with the same menu but for **Auto-fix**, and follows when the branch changes. None shows on the default branch, or when the pull request comes from someone else’s branch of the same name.
 - If the pull request found by a session's branch is not the one you mean, choose **Link an issue or pull request…** in its menu and give a number or address. **Use the pull request of its branch** undoes it.
 - The same menu item links the issue a session works on, whose number then shows in its row. **Unlink** takes it off.
 - If you can change a pull request, **Edit** beside its description lets you update its title and description. If the text changed on GitHub, copy your draft before loading the newer version.
@@ -288,6 +292,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - **Resolve conversation** under a thread on lines marks it as resolved on GitHub, and **Unresolve conversation** takes that back.
 - Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrived since you opened the pull request.
 - **Merge pull request…** on a draft offers **Ready for review** first; then you can merge it in the same window.
+- On the desktop, select **Delete … on GitHub after merging** to remove the remote branch after a manual merge. Oyakata remembers your choice per repository and keeps your local branch and worktrees.
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
 - When a run of checks finishes, the chat shows one line with its result (passed, or failed with the checks that did); choosing it opens the pull request. It goes when you write your next message or a new run starts.
 - **Fix failing checks** puts the failures in your message box for review.

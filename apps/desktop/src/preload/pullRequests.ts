@@ -5,6 +5,7 @@ import type { PullRequestsApi } from '../shared/api'
 
 export const pullRequestsApi: PullRequestsApi = {
   pullRequests: (roots, links) => ipcRenderer.invoke('pr:list', roots, links),
+  folderBranches: (folders) => ipcRenderer.invoke('pr:folder-branches', folders),
   checkPullRequestToTie: (root, text) => ipcRenderer.invoke('pr:tie-check', root, text),
   pullRequestsOverview: (again) => ipcRenderer.invoke('pr:overview', again),
   linkedPullRequests: (urls) => ipcRenderer.invoke('pr:linked', urls),
@@ -22,7 +23,7 @@ export const pullRequestsApi: PullRequestsApi = {
   pullRequestParts: (root, number, part) => ipcRenderer.invoke('pr:parts', root, number, part),
   changePullRequestState: (root, branch, confirmedUrl, state, login) => ipcRenderer.invoke('pr:state', root, branch, confirmedUrl, state, login),
   pullRequestMergeView: (root, branch, confirmedUrl, settled) => ipcRenderer.invoke('pr:merge-view', root, branch, confirmedUrl, settled),
-  mergePullRequest: (root, branch, confirmedUrl, method, head, login) => ipcRenderer.invoke('pr:merge', root, branch, confirmedUrl, method, head, login),
+  mergePullRequest: (root, branch, confirmedUrl, method, head, login, remove) => ipcRenderer.invoke('pr:merge', root, branch, confirmedUrl, method, head, login, remove),
   autoMergePullRequest: (root, branch, confirmedUrl, method, head, login) => ipcRenderer.invoke('pr:auto-merge', root, branch, confirmedUrl, method, head, login),
   readyPullRequest: (root, branch, confirmedUrl, login) => ipcRenderer.invoke('pr:ready', root, branch, confirmedUrl, login),
   pullRequestReviewers: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:reviewers', root, branch, confirmedUrl),

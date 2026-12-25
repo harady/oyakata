@@ -43,6 +43,9 @@ import {
   parsePullRequestFiles,
   parsePullRequestNumbers,
   parsePullRequests,
+  branchOwners,
+  BRANCH_OWNER_SETTINGS,
+  BRANCH_TIP_REFS,
   parsePullRequestView,
   parseProjectPullRequests,
   PROJECT_PULL_REQUEST_FIELDS,
@@ -118,6 +121,18 @@ async function pullRequestByNumber(root: string, number: number): Promise<PullRe
   return result.failed ? undefined : parsePullRequestNumbers(`[${result.out}]`)[number]
 }
 
+/** Whose each branch of a repository here is, by its git settings and commits; not known on another machine. */
+async function ownersAt(root: string): Promise<ReturnType<typeof branchOwners> | undefined> {
+  if (!isLocalPath(root)) return undefined
+  try {
+    const [settings, refs] = await Promise.all([['config', '-z', '--get-regexp', BRANCH_OWNER_SETTINGS], ['for-each-ref', ...BRANCH_TIP_REFS]]
+      .map((args) => git(root, args, 10_000, undefined, { optional: true })))
+    return settings!.ok ? branchOwners(settings!.out, refs!.ok ? refs!.out : '') : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function look(root: string): Promise<void> {
   if (changing.has(root)) return Promise.resolve()
   const running = looking.get(root)
@@ -125,9 +140,9 @@ function look(root: string): Promise<void> {
   const wanted = tied.get(root)
   tiedSeen.set(root, tiedKey(root))
   lookedAt.set(root, Date.now())
-  const p = listOf(root)
-    .then(async (json) => {
-      const byBranch = parsePullRequests(json)
+  const p = Promise.all([listOf(root), ownersAt(root)])
+    .then(async ([json, ownerOf]) => {
+      const byBranch = parsePullRequests(json, ownerOf)
       // A branch whose pull request a person named gets that one, whatever branch it comes from: every
       // action on it (merge, close, review) is then done on that pull request.
       if (wanted?.size) {
@@ -1017,7 +1032,7 @@ export async function notePullRequest(root: string, branch: string, pr: PullRequ
 export async function noteMadePullRequest(folder: string, draft: PullRequestDraft, address: string | undefined): Promise<PullRequest | undefined> {
   const number = address ? pullRequestAsked(address)?.number : undefined
   if (!address || !number) return undefined
-  const pr: PullRequest = { number, url: address, title: draft.title.trim(), state: draft.draft ? 'draft' : 'open' }
+  const pr: PullRequest = { number, url: address, title: draft.title.trim(), state: draft.draft ? 'draft' : 'open', own: true }
   await notePullRequest(folder, draft.branch, pr)
   return pr
 }

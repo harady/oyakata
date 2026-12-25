@@ -242,9 +242,26 @@ try {
     console.log(`     it took ${Date.now() - began} ms`)
     await files.locator('[data-path="many"]').click()
 
+    // Go to Definition in a file there: not searched yet, and it says so (F12 is not the developer tools there either).
+    writeFileSync(join(work, 'far.ts'), 'export const x = thing()\n')
+    await until(() => files.locator('[data-path="far.ts"]').isVisible(), 30_000)
+    await files.locator('[data-path="far.ts"]').dblclick()
+    const editor = page.locator('.pane .file-editor')
+    await until(async () => /thing/.test(await editor.locator('.view-lines').innerText()), 30_000)
+    await editor.locator('.view-lines').click()
+    await page.keyboard.press('Control+Home')
+    for (let i = 0; i < 19; i++) await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('F12')
+    const note = editor.locator('.monaco-editor-overlaymessage')
+    check('F12 in a file there says it is not available there yet', await until(async () => /not available yet for files on another computer/.test(await note.innerText().catch(() => '')), 10_000), await note.innerText().catch(() => ''))
+    check('and does not open the developer tools', !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isDevToolsOpened())))
+    await page.keyboard.press('Escape')
+    // Its tab closed, for the one editor below.
+    await page.keyboard.press('Control+W')
+    await until(async () => (await page.locator('.pane .tab', { hasText: 'far.ts' }).count()) === 0)
+
     // The connection is cut with the files shown: they stay in view, and are followed again after it.
     await files.locator('[data-path="a.txt"]').dblclick()
-    const editor = page.locator('.pane .file-editor')
     await until(async () => /three/.test(await editor.locator('.view-lines').innerText()), 30_000)
     const apart = files.getByText(/^Not connected to dev-box\./)
     writeFileSync(join(root, 'down'), '')

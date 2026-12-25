@@ -7,7 +7,7 @@ import type { GITHUB_REACTIONS } from '../api'
 export interface PullRequestsOverview { list: ListedPullRequest[]; unread: string[]; cut?: number; error?: string }
 
 /** `why`: it has other commits than the person saw, or it is not known whether it was done. */
-export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string; why?: 'moved' | 'unknown' }
+export type PullRequestStateReply = { ok: true; pullRequest: PullRequest; branchIssue?: string } | { ok: false; error: string; why?: 'moved' | 'unknown' }
 
 /** A pull request's commits or files, as read for its view; `more` when there are more than were read. `head`: the commit the files' diffs are of. */
 export type PullRequestPartsReply =
@@ -16,7 +16,7 @@ export type PullRequestPartsReply =
   | { ok: false; error: string }
 
 /** A pull request as it stands for merging, and the account the merge would be made as. */
-export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
+export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string; canDeleteBranch?: true; branchNotice?: { before: string; after: string } } | { ok: false; error: string }
 
 /** An open pull request as it stands for the person's own review: its latest commit, the account it would be sent as, and whether it is that account's own. */
 export type PullRequestReviewView = { ok: true; head: string; login: string; own: boolean } | { ok: false; error: string }
@@ -79,6 +79,9 @@ export interface RepositoryToAgree { repository: string; machine: string; path: 
 /** The message asking an agent to fix failing checks; or why there is none, or what to agree to first. */
 export type FixChecksReply = { ok: true; text: string } | { ok: false; error: string; agree?: RepositoryToAgree }
 
+/** The repository a folder is in (its main folder) and the branch checked out there. */
+export interface FolderBranch { root: string; branch: string }
+
 /** What the window can ask for and is told of pull requests and issues on GitHub. */
 export interface EditablePullRequest {
   id: string
@@ -93,6 +96,8 @@ export type PullRequestEditResult = { ok: true; edit: EditablePullRequest } | { 
 export interface PullRequestsApi {
   /** The pull requests of these repositories (their main folders), by branch, as the GitHub CLI reports them; none without it. */
   pullRequests(roots: string[], links?: { root: string; branch: string; number: number }[]): Promise<Record<string, Record<string, PullRequest>>>
+  /** For each of these folders on this computer, its repository and the branch checked out now; none for one outside git, with no branch checked out, or on the default branch. */
+  folderBranches(folders: string[]): Promise<Record<string, FolderBranch>>
   /** What a person typed to link to a session (a number or a page's address): a pull request as found in that repository, or an issue's address. */
   checkPullRequestToTie(root: string, text: string): Promise<{ ok: true; pullRequest: PullRequest } | { ok: true; issue: string } | { ok: false; error: string; number?: number }>
   /** Every repository's together: as read a moment ago, or read now when `again`. */
@@ -120,8 +125,8 @@ export interface PullRequestsApi {
   changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed', login: string): Promise<PullRequestStateReply>
   /** The branch's pull request as it stands for merging (read when the person opens the merge, and `settled` as they press to merge). */
   pullRequestMergeView(root: string, branch: string, confirmedUrl: string, settled?: boolean): Promise<PullRequestMergeView>
-  /** Merges the branch's pull request, only if its head is still the commit the person saw. The branch is kept. */
-  mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string, login: string): Promise<PullRequestStateReply>
+  /** Merges the branch's pull request, only if its head is still the commit the person saw. The remote branch may be deleted by choice. */
+  mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string, login: string, remove?: boolean): Promise<PullRequestStateReply>
   /**
    * Turns GitHub's auto-merge on (merged this way once checks and reviews allow, only while its
    * head is the commit the person saw) or off (method null) for the branch's pull request.

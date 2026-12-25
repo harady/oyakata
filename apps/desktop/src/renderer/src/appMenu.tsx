@@ -252,6 +252,8 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
       // Ctrl+/ comments lines in the editor; keys chosen for the sheet instead open it there too.
       if (id === 'shortcuts' && matchShortcut(e) === id && editsLines(e.target)) return
       if (id === 'clearUnread' && e.target instanceof Element && e.target.closest('.xterm')) return
+      // In the editor of a file whose names can be followed, F12 goes to a definition, as in other editors.
+      if (id === 'devTools' && e.target instanceof Element && e.target.closest('[data-follows-names] .monaco-editor')) return
       // A full-screen program in a shell (vim, say) may use F6 itself.
       if ((id === 'nextArea' || id === 'previousArea') && shellRunsFullScreen(e.target)) return
       if (addsCursor(e, id, window.oyakata.platform) && e.target instanceof Element && e.target.closest('.monaco-editor')) return

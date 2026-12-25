@@ -2,6 +2,7 @@ import type { IpcMain } from 'electron'
 import { editPullRequest } from '../pullRequestEdit'
 import { pullRequestsOverview } from '../pullRequestsOverview'
 import { isFar } from '../farFiles'
+import { folderBranches } from '../folderBranches'
 import { showsElsewhere } from '../farPages'
 import { openUrl } from '../outsideApp'
 import { answerAutoFixQuestion, autoFixOff, autoFixOn, pullRequestWatches, takeAutoFixQuestion } from '../pullRequestWatching'
@@ -22,6 +23,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
     if (list.some(isFar)) showsElsewhere(e.sender)
     return pullRequestsOf(list, links)
   })
+  ipcMain.handle('pr:folder-branches', (_e, folders: unknown) => folderBranches(folders))
   ipcMain.handle('pr:tie-check', (_e, root: unknown, text: unknown) => pullRequestToTie(root, text))
   // The pull requests sessions are linked to by address, whatever repositories they are in.
   ipcMain.handle('pr:linked', (_e, urls: unknown) => linkedPullRequests(urls))
@@ -43,7 +45,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:parts', (_e, root: unknown, number: unknown, part: unknown) => pullRequestParts(root, number, part))
   ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state, login) => changePullRequestState(root, branch, confirmedUrl, state, login))
   ipcMain.handle('pr:merge-view', (_e, root, branch, confirmedUrl, settled) => pullRequestMergeView(root, branch, confirmedUrl, settled === true))
-  ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head, login) => mergePullRequest(root, branch, confirmedUrl, method, head, login))
+  ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head, login, remove) => mergePullRequest(root, branch, confirmedUrl, method, head, login, remove === true))
   ipcMain.handle('pr:auto-merge', (_e, root, branch, confirmedUrl, method, head, login) => autoMergePullRequest(root, branch, confirmedUrl, method, head, login))
   ipcMain.handle('pr:ready', (_e, root, branch, confirmedUrl, login) => readyPullRequest(root, branch, confirmedUrl, login))
   ipcMain.handle('pr:reviewers', (_e, root, branch, confirmedUrl) => pullRequestReviewers(root, branch, confirmedUrl))
