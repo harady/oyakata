@@ -603,6 +603,20 @@ try {
   check('a pull request with conflicts cannot be merged from here', await merge.getByRole('button', { name: 'Create a merge commit' }).isDisabled())
   await page.keyboard.press('Escape')
 
+  // A draft is made ready here, and can then be merged in the same window.
+  landFixture({ pull: landPull({ draft: true, node_id: 'PR_seven' }) })
+  await openMerge()
+  await merge.getByText('It is a draft. Mark it ready for review to merge it.').waitFor()
+  check('a draft says as whom it will be made ready', await merge.getByText('This will mark it ready for review on GitHub as @first-user using gh.').isVisible())
+  await merge.getByRole('button', { name: 'Ready for review' }).click()
+  check('it is asked of GitHub once', await until(page, async () => JSON.stringify(landWrites().at(-1)) === JSON.stringify({ ready: 'repos/example/app/pulls/7' })))
+  await merge.getByText('It is a draft. Mark it ready for review to merge it.').waitFor()
+  landFixture()
+  await page.keyboard.press('Escape')
+  await openMerge()
+  check('and then it can be merged', await until(page, () => merge.getByRole('button', { name: 'Create a merge commit' }).isEnabled()))
+  await page.keyboard.press('Escape')
+
   // Held back for checks or reviews: auto-merge instead, only where the repository allows it.
   const heldBack = (o = {}) => landPull({ mergeable_state: 'blocked', node_id: 'PR_seven', ...o })
   landFixture({ pull: heldBack(), repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, allow_auto_merge: false } })
