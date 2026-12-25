@@ -33,7 +33,8 @@ export function LimitBand(props: {
   said?: string
   /** Has it go on now; whether that was sent. */
   onContinue: () => Promise<boolean>
-  onChoose: (on: boolean) => void
+  /** None for a bot's work conversation: the bot is woken for it by itself. */
+  onChoose?: (on: boolean) => void
   onOpenSession: (id: string) => void
   handOff?: ReactNode
 }) {
@@ -66,8 +67,8 @@ export function LimitBand(props: {
           {t('Continue')}
         </button>
       )}
-      {canSchedule && (
-        <button className="mini" disabled={disabled} onClick={() => props.onChoose(!goesOn)}>
+      {canSchedule && props.onChoose && (
+        <button className="mini" disabled={disabled} onClick={() => props.onChoose!(!goesOn)}>
           {goesOn ? t('Do not continue automatically') : t('Continue when it resets')}
         </button>
       )}

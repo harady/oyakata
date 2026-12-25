@@ -21,7 +21,7 @@ To make one from scratch, leave **Start from** on **No template** and write the 
 
 At each run the bot gets that text as if a message had come in for it. It wakes after thirty seconds, within its wake and usage limits, and no new session starts.
 
-To see what the bot did, right-click it and choose **Open its work conversation**. This is separate from your chat with the bot. Under **Runs**, **Open session** appears beside the most recent run delivered to the bot, even if a later run was skipped. A run whose turn ended with an error, such as a sign-in that ran out, shows as **Failed** with the reason.
+To see what the bot did, right-click it and choose **Open its work conversation**. This is separate from your chat with the bot. Under **Runs**, **Open session** appears beside the most recent run delivered to the bot, even if a later run was skipped. A run whose turn ended with an error, such as a sign-in that ran out, shows as **Failed** with the reason. One the usage limit stopped shows as **Limit reached** and is given to the bot again once the limit resets.
 
 ## What a bot keeps
 

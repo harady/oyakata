@@ -66,7 +66,7 @@ import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { chatNow, reusedLooser } from './scheduledChats'
 import { setupScheduleHere } from './scheduleHere'
 import { archiveBlock } from './sessionArchive'
-import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
+import { botRunAtLimit, botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
@@ -788,6 +788,7 @@ app.whenReady().then(async () => {
     setWorkSession: setBotWorkSession,
     pause: pauseBot,
     runFailed: botRunFailed,
+    runAtLimit: botRunAtLimit,
     stopLooking: stopBotLooking,
     look: lookAroundOnce,
     tidy: tidyMemoryOnce,

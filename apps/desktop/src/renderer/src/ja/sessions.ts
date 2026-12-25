@@ -237,6 +237,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Nothing is waiting for you.': '返事を待っているセッションはありません。',
   'Not looking around': '見回りを止めました',
   'Its looks failed ten times in a row, so it stopped looking around: {reason} Turn it on again in its settings.': '見回りが 10 回続けて失敗したので、見回りを止めました：{reason} もう一度の見回りは、ボットの設定で入れてください。',
+  'Its usage limit stopped the same work twice. Resume it to try again.': '使用量の上限で、同じ作業が 2 回止まりました。再開すると、もう一度始めます。',
   'It could not wake by itself three times in a row: {reason}': '3 回続けて自分で起きられませんでした：{reason}',
   'Needs attention': '要対応',
   'Search workbenches by name, and sessions by title, agent, project, branch or pull request': 'ワークベンチを名前で、セッションをタイトル・エージェント・プロジェクト・ブランチ・プルリクエストで検索',

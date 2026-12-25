@@ -372,7 +372,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - To have a bot's conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu. A new conversation takes its place there.
 - A bot knows the other bots (what each is for and its folders) and hands work to one by sending it to the bot's name, so the one that does it keeps what it learns.
 - A bot handles messages and reports from other sessions in a separate work conversation. What comes in is gathered first for about three minutes (fifteen once half of the day's wakes are used), and a suggestion you took up for only thirty seconds.
-- If three wakes in a row fail, or the turns they start end with an error (a sign-in that ran out, say), the bot is paused and **Your turn** tells you why and lets you resume it. A turn you stopped or one at a usage limit does not count.
+- If three wakes in a row fail, or the turns they start end with an error (a sign-in that ran out, say), the bot is paused and **Your turn** tells you why and lets you resume it. A turn you stopped does not count.
+- If the usage limit stops a bot's turn, what it was given is kept and given to it again once the limit resets, and a scheduled task's run shows **Limit reached** until then. If the task comes due again meanwhile, only its newest run is given. The same work stopped twice pauses the bot, and **Your turn** lets you resume it.
 - A bot can follow sessions it starts and check on stalled items. It keeps watching across conversations and app restarts.
 - Turn on **Looking around** for a Claude Code bot to have it look for work on a schedule using read-only tools. Review its suggestions in **Items** and choose **Do it** or **Not this one**.
 - Right-click a bot for **Bot settings…** or **New conversation**. A new conversation keeps the bot's role and memory.

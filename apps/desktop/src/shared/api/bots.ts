@@ -14,6 +14,8 @@ export interface BotWakeInfo {
   failed?: string
   failedAt?: number
   failedSeen?: boolean
+  /** It was paused as its agent's usage limit stopped the same work twice, not for failed wakes. */
+  failedAtLimit?: boolean
   /** Why its looks failed in a row, when that stopped it looking around; when that was, and whether the person has seen that in Your turn. */
   lookFailed?: string
   lookFailedAt?: number

@@ -529,8 +529,27 @@ function checkFailure(task: ScheduledTask): Promise<string | null> {
 /** The turn a bot was given a task's run in failed: the run is recorded so, with why. */
 export function botRunFailed(run: { taskId: string; at: number }, why: string): void {
   const runs = saved.runs[run.taskId]
-  if (!runs?.some((r) => r.at === run.at && r.status === 'completed')) return
-  saved.runs[run.taskId] = runs.map((r) => (r.at === run.at && r.status === 'completed' ? { ...r, status: 'failed', detail: `Given to the bot: ${why}` } : r))
+  if (!runs?.some((r) => isGiven(r, run))) return
+  saved.runs[run.taskId] = runs.map((r) => (isGiven(r, run) ? { ...r, status: 'failed', detail: `Given to the bot: ${why}` } : r))
+  save()
+}
+
+/** The run given to a bot, whether its turn is over or its agent's usage limit stopped it. */
+const isGiven = (r: ScheduledRun, run: { at: number }) => r.at === run.at && (r.status === 'completed' || r.status === 'limited')
+
+/**
+ * How a run given to a bot stands with its agent's usage limit: stopped by it and to be given again
+ * ('limited'), given again and gone through ('completed'), or not given again, as a newer run of the
+ * task is ('skipped-limit').
+ */
+export function botRunAtLimit(run: { taskId: string; at: number }, status: 'limited' | 'completed' | 'skipped-limit'): void {
+  const runs = saved.runs[run.taskId]
+  if (!runs?.some((r) => isGiven(r, run) && r.status !== status)) return
+  saved.runs[run.taskId] = runs.map((r) => {
+    if (!isGiven(r, run)) return r
+    const { detail, ...rest } = r
+    return { ...rest, status, ...(detail && status !== 'skipped-limit' ? { detail } : {}) }
+  })
   save()
 }
 

@@ -119,6 +119,8 @@ export type ScheduledRunStatus =
   | 'skipped-limit'
   /** Not sent: the person took it back while its session was not free for it. */
   | 'skipped-canceled'
+  /** Given to a bot whose agent's usage limit stopped its turn: it is given again once the limit is lifted. */
+  | 'limited'
   /** A background run ended with no error (`detail` is the last line it wrote). */
   | 'completed'
   /** Starting its session failed, a background run ended with an error, or the turn of the bot given it did (`detail` says why). */
@@ -143,7 +145,7 @@ export interface ScheduledRun {
  * which started a session or a command.
  */
 export function lastRunGivenToBot(runs: readonly ScheduledRun[]): ScheduledRun | undefined {
-  return runs.find((r) => (r.status === 'completed' || r.status === 'failed') && !r.sessionId && !!r.detail?.startsWith('Given to the bot'))
+  return runs.find((r) => (r.status === 'completed' || r.status === 'failed' || r.status === 'limited') && !r.sessionId && !!r.detail?.startsWith('Given to the bot'))
 }
 
 /** Missed times older than this are not run, only recorded as skipped. */

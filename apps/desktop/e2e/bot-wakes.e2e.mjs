@@ -4,7 +4,8 @@
 // it waits for tomorrow, or for more the person allows; a work conversation that cannot start
 // three times pauses it, saying why, in its row and in Your turn. On a new day a new work
 // conversation takes the place of the last, which is stopped; not while the last is at work, also
-// when that began as the new one was made ready, nor while it is shown in a pane.
+// when that began as the new one was made ready, nor while it is shown in a pane. What a usage limit
+// stopped is given to it again once the limit resets, once; stopped twice, it waits in Your turn.
 //
 //   pnpm build && node e2e/bot-wakes.e2e.mjs
 //
@@ -19,6 +20,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
 import { captureWindow } from './captureWindow.mjs'
+import { advancePageTime } from './testClock.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
@@ -91,6 +93,12 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
       void hook('StopFailure', { error: 'authentication_failed' }).then(() => out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'api_error', api_error_status: null, result: said }))
       continue
     }
+    // Told to, its usage limit stops it: the file says when that resets.
+    if (existsSync(join(data, 'limited'))) {
+      out({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Number(readFileSync(join(data, 'limited'), 'utf8')) } })
+      out({ type: 'result', subtype: 'success', is_error: true, terminal_reason: 'completed' })
+      continue
+    }
     const end = () => out({ type: 'result', subtype: 'success', is_error: false, terminal_reason: 'completed' })
     // Told to, it stays at work until the check says.
     if (!text.includes('Stay at work.')) end()
@@ -108,7 +116,8 @@ writeFileSync(join(data, 'state.json'), JSON.stringify({
   sessions: [{ id: 's_plain', vendor: 'claude', title: 'Plain chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 1 }, { id: 's_auto', vendor: 'claude', title: 'Auto chat', view: 'chat', chatOnly: true, cwd: work, createdAt: 2, launch: { permission: 'auto' }, chosenPermission: 'auto' }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp_0', direction: 'row', sizes: [0.5, 0.5], children: [{ kind: 'pane', id: 'p_0', sessionId: 's_plain' }, { kind: 'pane', id: 'p_1', sessionId: 's_auto' }] } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { claude: `node "${join(data, 'stand-in.mjs')}"` } },
+  // Chats go on by themselves after a usage limit: a bot is woken for it, and not told to twice.
+  settings: { continueLimitedChats: true, commands: { claude: `node "${join(data, 'stand-in.mjs')}"` } },
 }))
 
 /** What a session was given, one message each. */
@@ -356,6 +365,36 @@ try {
   await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_bot'))
   await sleep(6_000)
   check('and a run whose turn goes through stays completed', (await lastRun()).status === 'completed' && !(await botNow()).paused, JSON.stringify(await lastRun()))
+
+  // Its agent's usage limit stops a run: the history says so, it is kept, and given again at the reset, once.
+  await advancePageTime(page, (await app.evaluate(() => Date.now())) - Date.now())
+  const appNow = () => app.evaluate(() => Date.now())
+  const limitedFor = async (ms) => writeFileSync(join(data, 'limited'), String(Math.ceil(((await appNow()) + ms) / 1000)))
+  const workNow = (await botNow()).workSessionId
+  const before = heard(workNow).length
+  const lately = () => heard(workNow).slice(before)
+  await limitedFor(15_000)
+  await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_bot'))
+  check('a run its usage limit stopped says so', await until(async () => (await lastRun()).status === 'limited', 30_000), JSON.stringify(await lastRun()))
+  check('and is kept, the bot not paused', (await info())?.kept === 1 && (await info()).stop?.kind === 'usage' && !(await botNow()).paused, JSON.stringify(await info()))
+  check('its row says when it is back', await until(async () => (await newsRow.innerText()).includes('Usage 100%: back at')), await newsRow.innerText())
+  await page.locator('button.side-nav', { hasText: 'Scheduled' }).click()
+  await page.locator('.scheduled-item', { hasText: 'Morning look' }).click()
+  check('the task’s last run reads as at the limit', await until(async () => (await page.locator('.scheduled-runs li').first().innerText()).includes('Limit reached (Given to the bot)')), await page.locator('.scheduled-runs').innerText())
+  await captureWindow(app, join(shotsDir, 'bot-task-run-limited.png'))
+  check('at the reset it is given again, saying that it was stopped', await until(() => lately().length === 2, 40_000) && lately()[1].includes('stopped by the usage limit') && lately()[1].includes('Look at the open items.'), JSON.stringify(lately()))
+  // Stopped again: the person is asked.
+  check('stopped twice, the bot is paused, and what it was given is still kept', await until(async () => (await botNow()).paused === true) && (await info())?.kept === 1 && (await info())?.failedAtLimit === true, JSON.stringify(await info()))
+  await turnButton.click()
+  await signedOutRow.locator('.turn-pick').first().click()
+  check('Your turn says that the limit stopped it twice', await until(async () => (await signedOutRow.locator('.turn-done').innerText().catch(() => '')) === 'Its usage limit stopped the same work twice. Resume it to try again.'), await turnBox.innerText())
+  await captureWindow(app, join(shotsDir, 'bot-limit-turn.png'))
+  rmSync(join(data, 'limited'), { force: true })
+  await signedOutRow.getByRole('button', { name: 'Resume' }).click()
+  await page.keyboard.press('Escape')
+  check('resumed, it is given it once more, and the run is completed', await until(() => lately().length === 3, 40_000) && await until(async () => (await lastRun()).status === 'completed'), JSON.stringify([lately(), await lastRun()]))
+  await sleep(4_000)
+  check('and nothing had its conversation go on as well', lately().length === 3, JSON.stringify(lately()))
 
   await page.evaluate((t) => window.oyakata.saveScheduledTask(t), botTask('t_for_gone', 'bot_gone'))
   const goneRun = await page.evaluate(() => window.oyakata.runScheduledTaskNow('t_for_gone'))
