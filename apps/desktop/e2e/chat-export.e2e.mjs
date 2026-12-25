@@ -75,7 +75,7 @@ for (const vendor of ['claude', 'codex']) {
     await command.waitFor()
     await captureWindow(app, join(shots, prefix + '-picker.png'))
     await command.click()
-    await page.waitForFunction(async () => !document.body.innerText.includes('Reading the conversation') && !document.querySelector('.composer .picker'))
+    await page.waitForFunction(() => !document.body.innerText.includes('Reading the conversation') && !document.querySelector('.composer .picker'))
     assert.equal(await app.evaluate(() => globalThis.picked), 'conversation.md')
     assert.equal(await box.inputValue(), '/exp')
     assert.ok(!existsSync(saved))
