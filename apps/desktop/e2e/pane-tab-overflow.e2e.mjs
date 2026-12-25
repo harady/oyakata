@@ -45,6 +45,9 @@ try {
     writeFileSync(join(shots, name), Buffer.from(image, 'base64'))
   }
   await captureHeader('pane-tab-overflow.png')
+  const grip = header.locator('.pane-grip')
+  assert.ok((await grip.boundingBox()).width >= 20, 'the whole pane can still be grabbed')
+  await grip.hover()
 
   const row = header.getByRole('tablist')
   const left = header.getByRole('button', { name: 'Scroll tabs left' })
@@ -74,7 +77,11 @@ try {
     assert.ok(readable, name)
   }
   assert.ok(await left.isEnabled() && await right.isDisabled())
+  // Depending on the font, the narrower strip beside the grip can take two presses.
+  const end = await row.evaluate(el => el.scrollLeft)
   await left.click()
+  await page.waitForFunction(x => document.querySelector('.tab-row').scrollLeft < x, end)
+  if (await row.evaluate(el => el.scrollLeft > 0)) await left.click()
   await page.waitForFunction(() => document.querySelector('.tab-row').scrollLeft === 0)
   // The buttons follow the scrolling a moment later.
   await header.locator('button[aria-label="Scroll tabs left"]:disabled').waitFor()

@@ -372,6 +372,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Expand': '展開',
   'Sessions in this pane': 'このペインのセッション',
   'Scroll tabs left': 'タブを左にスクロール',
+  'Drag to move this pane': 'ドラッグしてペインを移動',
   'Scroll tabs right': 'タブを右にスクロール',
   'Right-click to show it as a chat or as its terminal': '右クリックで、チャットとターミナルを切り替えられます',
   'Close tab {title}': 'タブ {title} を閉じる',

@@ -651,7 +651,7 @@ export function Pane(props: {
 
   const isSource = props.drag?.fromPaneId === props.paneId
   // A pane with other tabs can take its own dragged tab on an edge (to split).
-  const acceptsDrop = props.drag !== null && (!isSource || tabbed)
+  const acceptsDrop = props.drag !== null && (!isSource || (tabbed && !props.drag.wholePane))
   // A chat-only session (Claude Code's stream mode) is always a chat: it has no terminal.
   const chat = showsChat(session)
   // Back from the chat, or in sight again: the terminal was hidden, so fit and redraw it.
@@ -684,6 +684,7 @@ export function Pane(props: {
       e.preventDefault()
       e.stopPropagation()
       e.dataTransfer.dropEffect = 'move'
+      if (props.drag.wholePane) return
       const at = dropIndex(e)
       if (at !== tabDropAt) setTabDropAt(at)
     },
@@ -898,7 +899,7 @@ export function Pane(props: {
         role="tab"
         aria-selected={on}
         tabIndex={on ? 0 : -1}
-        className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
+        className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${!props.drag?.wholePane && props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
         data-vendor={tab.vendor}
         title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(reconnectingTo(tab.id) ? 'Reconnecting…' : STATUS_LABEL[terminals.shownStatusOf(tab.id, st)])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
         onContextMenu={(e) => {
@@ -989,11 +990,23 @@ export function Pane(props: {
   }
 
   const tabStrip = <PaneTabStrip ids={props.tabIds} selected={shownTab} renderTab={renderTab}
-    end={<div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}`}>{newButton}</div>} />
+    end={<div className={`tab-end ${tabDropAt === props.tabIds.length ? 'drop-before' : ''}${tabbed ? ' move-pane' : ''}`}>
+      {newButton}
+      {tabbed && shownTab && (
+        <span className="pane-grip" draggable title={t('Drag to move this pane')}
+          onDragStart={(e) => {
+            e.stopPropagation()
+            e.dataTransfer.setData('application/x-oyakata-pane', props.paneId)
+            e.dataTransfer.effectAllowed = 'move'
+            props.onDragStart({ sessionId: shownTab, fromPaneId: props.paneId, wholePane: true })
+          }}
+          onDragEnd={props.onDragEnd} />
+      )}
+    </div>} />
 
   return (
     <section
-      className={`pane ${props.focused ? 'focused' : ''} ${isSource && !tabbed ? 'drag-source' : ''}${fresh ? ' pane-new' : ''}${props.collapsed ? ' collapsed' : ''}`}
+      className={`pane ${props.focused ? 'focused' : ''} ${isSource && (!tabbed || props.drag?.wholePane) ? 'drag-source' : ''}${fresh ? ' pane-new' : ''}${props.collapsed ? ' collapsed' : ''}`}
       data-vendor={session?.vendor}
       data-pane-id={props.paneId}
       onMouseDown={() => {
@@ -1321,7 +1334,7 @@ export function Pane(props: {
         // It starts below the header, which takes drops as tabs.
         <div
           className="drop-target"
-          style={{ top: shownTab ? (headRef.current?.offsetHeight ?? 0) : 0 }}
+          style={{ top: shownTab && !props.drag?.wholePane ? (headRef.current?.offsetHeight ?? 0) : 0 }}
           onDragOver={(e) => {
             e.preventDefault()
             e.dataTransfer.dropEffect = 'move'

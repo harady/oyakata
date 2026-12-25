@@ -100,6 +100,7 @@ import {
   listedWorkbenches,
   closePane,
   evenLayout,
+  dropPane,
   dropSession,
   dropSessionAtEdge,
   findPane,
@@ -959,6 +960,13 @@ export function App() {
   }
   const dropAtEdge = (side: 'left' | 'right' | 'top' | 'bottom') => {
     if (!drag) return
+    if (drag.wholePane && drag.fromPaneId) {
+      const from = drag.fromPaneId
+      changeLayout((layout) => dropPane(layout, from, null, side))
+      setFocusedPaneId(from)
+      dropped()
+      return
+    }
     const placed = dropSessionAtEdge(wb.layout, drag.sessionId, side, drag.fromPaneId)
     if (placed.layout !== wb.layout) {
       changeLayout((l) => (l === wb.layout ? placed.layout : dropSessionAtEdge(l, drag.sessionId, side, drag.fromPaneId).layout))
@@ -970,7 +978,7 @@ export function App() {
     !findPane(wb.layout, paneId)?.pinnedTabs?.includes(id) || confirm(t('Close this pinned tab?'))
   const startTabDrag = (source: DragSource) => {
     setDrag({ ...source, pinned: paneHolding(wb.layout, source.sessionId)?.pinnedTabs?.includes(source.sessionId) })
-    if (wb.from && source.fromPaneId && sessionsById.has(source.sessionId)) window.oyakata.tabDragged({ sessionId: source.sessionId, workbenchId: wb.id })
+    if (!source.wholePane && wb.from && source.fromPaneId && sessionsById.has(source.sessionId)) window.oyakata.tabDragged({ sessionId: source.sessionId, workbenchId: wb.id })
   }
   const endTabDrag = () => {
     setDrag(null)
@@ -1586,8 +1594,10 @@ export function App() {
     onDragStart: startTabDrag,
     onDragEnd: endTabDrag,
     onDrop: (targetPaneId: string, side: DropSide) => {
-      if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
-      setFocusedPaneId(targetPaneId)
+      const from = drag?.wholePane && drag.fromPaneId
+      if (from) changeLayout((l) => dropPane(l, from, targetPaneId, side))
+      else if (drag) changeLayout((l) => dropSession(l, drag.sessionId, targetPaneId, side, drag.fromPaneId))
+      setFocusedPaneId(from || targetPaneId)
       dropped()
     },
     onSplit: (paneId: string, side: 'right' | 'bottom') => {
@@ -1621,8 +1631,10 @@ export function App() {
       changeLayout((layout) => setTabPinned(layout, paneId, id, pinned))
     },
     onTabDrop: (paneId: string, index: number) => {
-      if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
-      setFocusedPaneId(paneId)
+      const from = drag?.wholePane && drag.fromPaneId
+      if (from) changeLayout((l) => dropPane(l, from, paneId, 'center'))
+      else if (drag) changeLayout((l) => moveTab(l, drag.sessionId, paneId, index))
+      setFocusedPaneId(from || paneId)
       dropped()
     },
     onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => {

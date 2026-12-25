@@ -221,6 +221,20 @@ try {
   const savedTabs = () => JSON.stringify(panesOfSaved().find((p) => p.tabs)?.tabs)
   check('the tabs are saved', savedTabs() === '["s_alpha","s_beta"]', savedTabs())
   await shot('4-tabs.png')
+  // The space after the tabs carries both of them. A drag from a tab itself still splits it off below.
+  const grip = tabbed.locator('.pane-grip')
+  const fromId = panesOfSaved().find((p) => p.sessionId === 's_beta').id
+  check('the header leaves room to drag the whole pane', (await grip.boundingBox()).width >= 20)
+  await grip.dragTo(gamma)
+  await settle(page)
+  check('a header dropped in another pane swaps them', (await savedShape('col(gamma _ row(beta delta _))')) === 'col(gamma _ row(beta delta _))', shape(saved()))
+  check('the active tab, its pane and the tab order travel together',
+    panesOfSaved().find((p) => p.id === fromId)?.sessionId === 's_beta' && savedTabs() === '["s_alpha","s_beta"]' &&
+    (await tabTitles()).join(',') === 'Shell alpha,Shell beta')
+  await shot('4-pane-moved.png', tabbed.locator('.pane-head'))
+  await grip.dragTo(gamma)
+  await settle(page)
+  check('the group can be moved back', (await savedShape('col(beta _ row(gamma delta _))')) === 'col(beta _ row(gamma delta _))', shape(saved()))
   // Tabs stay legible in each split and leave spare room after short names.
   const tabWidths = await page.locator('.pane .tab[data-vendor]').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)))
   check('short session tabs fit their titles within the tab width limits', tabWidths.length > 0 && tabWidths.every(w => w >= 88 && w < 220), tabWidths.join(','))

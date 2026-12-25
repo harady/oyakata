@@ -4,6 +4,8 @@
 export interface DragSource {
   sessionId: string
   fromPaneId: string | null
+  /** From the space beside the tabs. Stays inside the workbench. */
+  wholePane?: boolean
   pinned?: boolean
   /** Dragged in another window, made for this tab: the workbench it leaves when it is dropped here. */
   fromWorkbenchId?: string
