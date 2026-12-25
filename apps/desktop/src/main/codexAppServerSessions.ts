@@ -380,6 +380,8 @@ export function codexServerStarted(
           s.reportPermissions({ codexActivePermission: codexThreadPreset(openedThread.approvalPolicy, openedThread.sandbox.type, openedThread.approvalsReviewer) ?? 'custom' })
         }
         reportTurnOptions(s)
+        // For a later change of permission. Read once the thread is open, as opening one can make Codex trust its folder, whose settings then count.
+        if (!start.writableRoots?.length) readOwnSandbox(start.cwd, () => {})
         opened(id)
       } else onFailed(error ?? 'Codex did not open the conversation')
     }
@@ -387,11 +389,7 @@ export function codexServerStarted(
       write(ready!)
       // The folders it is given replace those of the user's own settings, which are read first and given with them.
       if (start.writableRoots?.length) readOwnSandbox(start.cwd, askForThread)
-      else {
-        // Not waited for: only a later change of permission needs them.
-        readOwnSandbox(start.cwd, () => {})
-        askForThread()
-      }
+      else askForThread()
     }
     const askForThread = () => {
       const thread = threadOptions()

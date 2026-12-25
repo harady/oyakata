@@ -186,6 +186,7 @@ try {
   await until(() => !!turnOf('after'))
   check('the next turn runs with the model chosen', turnOf('after')?.model === 'quick-model', JSON.stringify(turnOf('after')))
   check('and in the permission chosen', turnOf('after')?.sandboxPolicy?.type === 'readOnly', JSON.stringify(turnOf('after')))
+  check('without the network, which the settings allow only for a sandbox that writes', !('networkAccess' in (turnOf('after')?.sandboxPolicy ?? {})), JSON.stringify(turnOf('after')))
   check('then nothing waits any more', await until(async () => (await notes(after.page)).length === 0), JSON.stringify(await notes(after.page)))
   check('nor is anything kept', await until(() => !('codexNextTurn' in JSON.parse(read(data, 'state.json')).sessions[0])))
   // Its answer says that the turn is over: a message sent before that goes into it.

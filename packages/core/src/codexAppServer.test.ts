@@ -444,6 +444,8 @@ test('what the app sends', () => {
   const readOnly = { approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' } }
   const own = { writableRoots: ['/data'], on: { networkAccess: true, excludeSlashTmp: true } } as const
   assert.equal(withCodexSandbox(readOnly, { ...own, writableRoots: ['/data'] }, ['/work/app']), readOnly)
+  // Never wider than the settings: a network they do not allow, or say nothing of, is not asked for.
+  for (const network_access of [false, undefined]) assert.equal(JSON.stringify(withCodexSandbox({ sandboxPolicy: { type: 'workspaceWrite' } }, codexOwnSandbox({ config: { sandbox_workspace_write: { network_access } } }), ['/work/app'])).includes('networkAccess'), false)
   const model = { model: 'gpt-5.5' }
   assert.equal(withCodexSandbox(model, none, ['/work/app']), model)
   const write = { sandboxPolicy: { type: 'workspaceWrite' } }
