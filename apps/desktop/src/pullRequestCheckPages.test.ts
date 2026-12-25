@@ -10,7 +10,7 @@ loadAsBuilt({
   './farWorktrees': 'export const farHeadOfOurs = 0, farRepositoryRoot = 0',
   './pathChecks': 'export const isFullPath = () => true, isLocalPath = () => true',
   './worktrees': 'export const git = 0, repositoryRoot = (root) => root, SAFE_GIT_ENV = {}',
-  './pullRequestComments': 'export const listPullRequestReviewComments = 0, LOOK_AGAIN_MS = 0, pullRequestReviewActor = 0, resolvedThreads = 0, reviewResource = 0, writePullRequestReviewComment = 0, REVIEW_COMMENTS_LIMIT = 30, reviewFixture = () => true, reviewRow = 0',
+  './pullRequestComments': 'export const listPullRequestReviewComments = 0, LOOK_AGAIN_MS = 0, pullRequestReviewActor = 0, resolvedThreads = 0, resolvePullRequestThread = 0, reviewResource = 0, writePullRequestReviewComment = 0, REVIEW_COMMENTS_LIMIT = 30, reviewFixture = () => true, reviewRow = 0',
 })
 const { projectPullRequests, readWatchedPullRequests } = await import('./main/pullRequests.ts')
 

@@ -388,7 +388,7 @@ const ISSUE_MARKDOWN: Components = {
 }
 
 export const IssueText = memo(function IssueText({ text }: { text: string }) {
-  return <div className="md"><Markdown remarkPlugins={[githubMarkdown, remarkMath, remarkLineBreaks]} components={ISSUE_MARKDOWN}>{text}</Markdown></div>
+  return <div className="md"><Markdown remarkPlugins={[githubMarkdown, remarkMath, remarkWebAddresses, remarkLineBreaks]} components={ISSUE_MARKDOWN}>{text}</Markdown></div>
 })
 
 function MessageTable({ children }: { children: ReactNode }) {

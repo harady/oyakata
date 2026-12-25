@@ -99,6 +99,8 @@ export interface ChatTodo {
 /** Something that happened but was not said, such as an interruption. */
 export interface ChatNotice {
   kind: 'notice'
+  /** A warning in the agent's own words, shown as plain text. */
+  warning?: true
   id: string
   text: string
   /** Set when the agent answers it, as a turn of its own: a background task's report, a scheduled run. */

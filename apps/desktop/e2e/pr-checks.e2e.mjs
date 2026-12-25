@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -430,6 +430,14 @@ try {
   await settled.locator('summary').click()
   check('and opens when pressed', await settled.getByText('Settled.').isVisible())
   await shot('pr-conversation.png')
+  check('it is said before that which account resolves', await page.getByText('Conversations are resolved on GitHub as @first-user using gh.').isVisible())
+  await settled.getByRole('button', { name: 'Unresolve conversation' }).click()
+  check('a resolved thread is opened again', await until(page, async () => await settled.locator('summary').count() === 0) &&
+    JSON.stringify(writes().at(-1)) === JSON.stringify({ thread: 90, resolved: false }))
+  await settled.getByRole('button', { name: 'Resolve conversation' }).click()
+  check('and resolved from here', await until(page, async () => await settled.locator('summary').count() === 1) &&
+    JSON.stringify(writes().at(-1)) === JSON.stringify({ thread: 90, resolved: true }))
+  rmSync(reviewWrites)
   await thread.getByRole('button', { name: 'Reply…' }).click()
   const sendReply = thread.getByRole('button', { name: 'Send reply' })
   const reply = thread.getByRole('textbox', { name: 'Reply' })
@@ -628,7 +636,7 @@ try {
   await updateBranch.click()
   await merge.getByText('Commit or set aside your changes before updating the branch.').waitFor()
   check('a local change stops the update and is kept', readFileSync(join(folder, 'base.txt'), 'utf8') === 'local\n')
-  unlinkSync(join(folder, 'base.txt'))
+  rmSync(join(folder, 'base.txt'))
   await updateBranch.click()
   const updated = page.getByRole('dialog', { name: 'Update branch' })
   await updated.getByText('Merged main locally. Nothing has been pushed yet.').waitFor()
