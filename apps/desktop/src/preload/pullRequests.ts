@@ -20,6 +20,7 @@ export const pullRequestsApi: PullRequestsApi = {
   pullRequestMergeView: (root, branch, confirmedUrl, settled) => ipcRenderer.invoke('pr:merge-view', root, branch, confirmedUrl, settled),
   mergePullRequest: (root, branch, confirmedUrl, method, head, login) => ipcRenderer.invoke('pr:merge', root, branch, confirmedUrl, method, head, login),
   autoMergePullRequest: (root, branch, confirmedUrl, method, head, login) => ipcRenderer.invoke('pr:auto-merge', root, branch, confirmedUrl, method, head, login),
+  readyPullRequest: (root, branch, confirmedUrl, login) => ipcRenderer.invoke('pr:ready', root, branch, confirmedUrl, login),
   pullRequestReviewers: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:reviewers', root, branch, confirmedUrl),
   requestPullRequestReviewers: (root, branch, confirmedUrl, logins, login) => ipcRenderer.invoke('pr:request-reviewers', root, branch, confirmedUrl, logins, login),
   githubIssues: (folder) => ipcRenderer.invoke('github:issues', folder),
