@@ -122,6 +122,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Try another approach
 
+- In a Claude Code chat, **Rewind to here** on a message you sent takes back the conversation, the code or both. Before it puts the code back, it lists every file that changes and asks, as your own later changes to those files are lost too.
 - Where you can rewind, **Fork from here** opens a copy just before the selected message, with the text ready to edit. Both conversations use the same files.
 - **Edit message** sends the revised text from that point in the same tab for Claude Code or a new tab for Codex. Files and drafts stay as they were.
 - In Antigravity, `/fork` copies the conversation into a new tab. Grok Build cannot copy a conversation.
@@ -276,7 +277,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - After a local history rewrite, **Force push with lease** appears in the push dialog only for a recognized rewrite on a non-default branch. Review the destination and commits before confirming.
 - **Pull** only fast-forwards the branch. It stops if the incoming commits conflict with your uncommitted work.
 - In a Claude Code or Codex session, **Generate with AI** suggests a commit message or pull request title and description for you to review. It follows the way the repository's latest commits are written, and its pull request template if it has one.
-- If a Git hook blocks a commit or push, **Ask the agent to fix this** puts the output in your message box to review and send.
+- If a Git hook blocks a commit or push, **Ask the agent to fix this** puts the output in your message box to review and send. If **Push** or **Pull** stops because both you and origin have new commits, the same button asks the agent to bring in origin's commits, without pushing.
 
 ### Pull requests
 
