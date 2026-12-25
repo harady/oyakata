@@ -57,7 +57,8 @@ const legacyFolder = join(usedTree, 'subfolder')
 mkdirSync(legacyFolder)
 writeFileSync(join(tree, 'feature.ts'), 'export const a = 1\n')
 git(tree, 'add', 'feature.ts')
-git(tree, 'commit', '-q', '-m', 'feature', '-m', 'One\nTwo\nThree\nFour\nFive')
+const longMessage = 'One\nTwo\nThree\n[Link](https://message.invalid/)\n<img src="https://message.invalid/test.png">'
+git(tree, 'commit', '-q', '-m', 'feature', '-m', longMessage)
 const featureCommit = git(tree, 'rev-parse', 'HEAD')
 git(tree, 'branch', 'review-base')
 appendFileSync(join(tree, 'feature.ts'), 'export const b = 2\nexport const c = 3\n')
@@ -156,6 +157,11 @@ const writeAfterGitRead = async (path, value) => {
 
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 const page = await app.firstWindow()
+let messageRequests = 0
+await page.route('https://message.invalid/**', (route) => {
+  messageRequests++
+  return route.abort()
+})
 const shot = async (name, region) => {
   const box = await region?.boundingBox()
   const area = box && { x: Math.floor(box.x), y: Math.floor(box.y), width: Math.ceil(box.width), height: Math.ceil(box.height) }
@@ -361,7 +367,8 @@ try {
   await selectedCommit(featureCommit).locator('.diff-box').waitFor()
   check('a long commit body starts folded', !await details.locator('p').isVisible() && await details.locator('summary').isVisible())
   await details.locator('summary').click()
-  check('the whole message opens on request', (await details.locator('p').textContent()) === 'One\nTwo\nThree\nFour\nFive')
+  check('the whole message opens as plain text without loading links or HTML',
+    (await details.locator('p').textContent()) === longMessage && !await details.locator('p *').count() && !messageRequests)
   const featureAdds = await selectedCommit(featureCommit).locator('.diff-line.add').allTextContents()
   check('the earlier commit has only its own line', featureAdds.length === 1 && featureAdds[0].includes('export const a = 1'))
   await chooseCommit(finishCommit)
