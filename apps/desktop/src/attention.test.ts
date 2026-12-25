@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { SessionStatus } from '@oyakata/core'
 import { StatusTracker } from './shared/statusTracker.ts'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskUntrusted, notifyTaskWaits, replyRead, replyShown, seen, setUnread, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskExpired, notifyTaskUntrusted, notifyTaskWaits, replyRead, replyShown, seen, setUnread, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -315,6 +315,52 @@ test('an answer replied to waits no more once that turn is cut off; quitting lea
   assert.deepEqual(marked('personReplies'), ['cut-quit', 'cut-rest'])
   assert.deepEqual(marked('personPending'), ['cut-quit'])
   mock.timers.tick(3000)
+})
+
+test('a run that waited too long for its machine is said in the words of one that did not run', () => {
+  const told: string[] = []
+  let language: 'en' | 'ja' = 'en'
+  startAttention({ looking: () => false, notify: (note) => told.push(`${note.sessionId}: ${note.title} | ${note.body}`), sound: () => {}, changed: () => {}, language: () => language })
+  noteState({ sessions: [], settings: { repositoryPreferences: [{ folder: 'ssh://box/code/quiet', muted: true }] } })
+  notifyTaskExpired({ id: 't_1', name: 'Look', cwd: 'ssh://box/code/api' })
+  notifyTaskExpired({ id: 't_2', name: 'Quiet', cwd: 'ssh://box/code/quiet' })
+  language = 'ja'
+  notifyTaskExpired({ id: 't_1', name: 'Look', cwd: 'ssh://box/code/api' })
+  assert.deepEqual(told, ['scheduled:task:t_1: Look - did not run | Could not connect to box', 'scheduled:task:t_1: Look - 実行されませんでした | box に接続できませんでした'])
+})
+
+test("a scheduled task's run that ended in the middle waits for the person, one for each task, and is said once until that is read", ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const told: string[] = []
+  startAttention({ looking: () => false, notify: (note) => told.push(`${note.sessionId}: ${note.title}`), sound: () => {}, changed: () => {}, language: () => 'en' })
+  const run = (id: string, scheduledTask: string) => ({ id: `run-${id}`, title: scheduledTask, vendor: 'claude', cwd: '/code/shop', scheduledTask })
+  noteState({ sessions: [run('1', 'Night'), run('2', 'Night'), run('3', 'Night'), run('4', 'Night'), run('other', 'Other')] })
+  const end = (id: string, before: SessionStatus = 'working') => (noteStatus(`run-${id}`, before, 'exited'), mock.timers.tick(3000))
+  const waits = () => (attentionMarks().personReplies ?? []).filter((id) => id.startsWith('run-'))
+
+  // While it asked something, too.
+  end('1', 'needs-approval')
+  assert.deepEqual([told.splice(0), waits(), attentionMarks().endedMidway?.filter((id) => id.startsWith('run-'))], [['run-1: Night - Claude stopped before finishing'], ['run-1'], ['run-1']])
+  // The next one takes its place, unsaid; that of another task is its own.
+  end('2')
+  end('other')
+  assert.deepEqual([told.splice(0), waits()], [['run-other: Other - Claude stopped before finishing'], ['run-2', 'run-other']])
+  // Read, the next is said again.
+  seen(['run-2'])
+  end('3')
+  assert.deepEqual([told.splice(0), waits()], [['run-3: Night - Claude stopped before finishing'], ['run-other', 'run-3']])
+  // Its machine was only out of reach: it works on, and has nothing to be read.
+  noteStatus('run-3', 'not-started', 'working')
+  assert.deepEqual([waits(), attentionMarks().unread.filter((id) => id.startsWith('run-'))], [['run-other'], ['run-other']])
+  // Or it asks still: that is what waits then.
+  end('3')
+  noteStatus('run-3', 'not-started', 'needs-approval')
+  assert.deepEqual([waits(), attentionMarks().unread.includes('run-3')], [['run-other'], true])
+  // One the person wrote in is theirs: a later run does not take its place.
+  notePrompt('run-4', 'composer')
+  end('4')
+  end('1')
+  assert.deepEqual(waits(), ['run-other', 'run-4', 'run-1'])
 })
 
 test('agents that end in the middle of a turn are said once, all together, and wait for the person', ({ mock }) => {

@@ -1,6 +1,7 @@
 // End-to-end check of scheduled tasks whose agent ended in the middle of its turn: it is at work no
-// longer, so the task's next run starts, and it keeps no other task waiting for its place. One whose
-// agent still works is left out as before. Drives a build of the app with Playwright.
+// longer, so the task's next run starts, and it keeps no other task waiting for its place. It waits in
+// "Your turn", and is said once for each task however many of its runs end so. One whose agent still
+// works is left out as before. Drives a build of the app with Playwright.
 //
 //   pnpm build && pnpm e2e
 //
@@ -13,12 +14,18 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tomorrowAt } from './scheduledTime.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
+import { captureWindow } from './captureWindow.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const userData = tempFolder()
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const [work, turns] = ['work', 'turns'].map((name) => join(userData, name))
 for (const folder of [work, turns]) mkdirSync(folder)
+
+const shotsDir = join(appDir, '../..', '.scratch', 'e2e')
+mkdirSync(shotsDir, { recursive: true })
+/** Longer than the app waits before it says that agents ended (attention.ts). */
+const SAID_BY_MS = 6000
 
 let failures = 0
 const check = (name, ok, detail = '') => {
@@ -71,6 +78,10 @@ const lookAt = (at) => app.evaluate((_e, at) => globalThis.oyakataLookAtSchedule
 try {
   const page = await app.firstWindow({ timeout: 60_000 })
   await page.locator('.sidebar').waitFor({ timeout: 30_000 })
+  const told = async () => (await app.evaluate(() => globalThis.oyakataTestNotifications ?? [])).map((n) => `${n.title} | ${n.body}`).join('; ')
+  const turn = page.locator('.sidebar .side-turn')
+  const waiting = async () => ((await turn.count()) ? (await turn.innerText()).replace(/\D/g, '') : '0')
+  const shot = (name) => captureWindow(app, join(shotsDir, `scheduled-agent-ended-${name}.png`)).catch(() => {})
   const rows = (word) => page.locator('.sidebar .session .status', { hasText: word }).count()
 
   await lookAt(tomorrowAt(10, 0, 20))
@@ -80,10 +91,20 @@ try {
 
   writeFileSync(crash, '')
   check('both agents end in the middle of their turns', await until(async () => (await rows('Exited')) === 2), all())
+  check('both are said, in one notification', await until(async () => /^2 sessions stopped before finishing \| (t-a, t-b|t-b, t-a)$/.test(await told())), await told())
+  check('and wait in "Your turn"', await until(async () => (await waiting()) === '2'), await waiting())
+  await shot('waits')
   await lookAt(tomorrowAt(11, 30, 20))
   check('another task does not wait for their places', await until(() => statuses('t-c').endsWith('started')), all())
   await lookAt(tomorrowAt(12, 0, 20))
   check('and their own next runs start', await until(() => ['t-a', 't-b'].every((id) => statuses(id) === 'started,skipped-running,started')), all())
+  check('they end like the ones before', await until(async () => (await rows('Exited')) === 5), await rows('Exited'))
+  await page.waitForTimeout(SAID_BY_MS)
+  check('the first of another task is said, those of the same tasks are not again', (await told()).split('; ').slice(1).join() === 't-c - Claude stopped before finishing | In work', await told())
+  check('and one run of each task waits', (await waiting()) === '3', await waiting())
+  await page.locator('.sidebar .side-turn').click()
+  check('"Your turn" says how to go on', await until(async () => (await page.getByRole('dialog', { name: 'Your turn' }).locator('.turn-note').innerText()) === 'Claude stopped before finishing. Your message starts it again.'))
+  await shot('your-turn')
 } finally {
   if (!(await closeApp(app, 'the schedule'))) failures++
 }
