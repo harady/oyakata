@@ -758,7 +758,7 @@ export function NewSessionPage(props: {
               scrolls
               className={`worktree-chip ${worktree || inTree ? 'on' : ''}`}
               disabled={(!repository && !(repository === null && inside.length) && !(there && apart)) || starting}
-              title={gitHint ?? (repository === null && !inside.length ? t('A worktree needs a folder in a git repository') : t('Worktree'))}
+              title={gitHint ?? (repository === null && !inside.length ? t('A worktree needs a folder in a git repository, outside its submodules') : t('Worktree'))}
               label={
                 <>
                   <BranchIcon /> {worktree ? t('New worktree') : inTree ? worktreeLabel(inTree) : t('Worktree')}

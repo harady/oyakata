@@ -19,6 +19,8 @@ export interface BranchFile {
   untracked?: true
   /** Not there before: added, and known to git (staged or committed). */
   created?: true
+  /** A submodule at the commit it was at, with changes inside it: nothing here can be staged or committed of it. */
+  insideOnly?: true
 }
 
 /** The changes of a session's folder, in two groups. */
@@ -56,12 +58,15 @@ export function parseNumstat(out: string): BranchFile[] {
   const parts = out.split('\0')
   const files: BranchFile[] = []
   const created = new Set<string>()
+  const insideOnly = new Set<string>()
   for (let i = 0; i < parts.length; i++) {
-    const raw = /^:[0-7]{6} [0-7]{6} \S+ \S+ ([A-Z])\d*$/.exec(parts[i]!)
+    const raw = /^:([0-7]{6}) ([0-7]{6}) (\S+) (\S+) ([A-Z])\d*$/.exec(parts[i]!)
     if (raw) {
       // Its path follows, or two for a renamed or copied file.
-      if (raw[1] === 'A') created.add(parts[i + 1] ?? '')
-      i += raw[1] === 'R' || raw[1] === 'C' ? 2 : 1
+      const [, before, after, from, to, kind] = raw
+      if (kind === 'A') created.add(parts[i + 1] ?? '')
+      if (before === '160000' && after === before && from === to) insideOnly.add(parts[i + 1] ?? '')
+      i += kind === 'R' || kind === 'C' ? 2 : 1
       continue
     }
     const m = /^\s*(-|\d+)\t(-|\d+)\t(.*)$/s.exec(parts[i]!)
@@ -77,7 +82,7 @@ export function parseNumstat(out: string): BranchFile[] {
     }
     // A file that clashes in a merge is named twice, one after the other: as unmerged, then with its lines.
     if (!oldPath && files.at(-1)?.path === path) files.pop()
-    files.push({ path, ...(oldPath ? { oldPath } : {}), added: binary ? 0 : Number(m[1]), removed: binary ? 0 : Number(m[2]), ...(binary ? { binary: true as const } : {}), ...(created.has(path) ? { created: true as const } : {}) })
+    files.push({ path, ...(oldPath ? { oldPath } : {}), added: binary ? 0 : Number(m[1]), removed: binary ? 0 : Number(m[2]), ...(binary ? { binary: true as const } : {}), ...(created.has(path) ? { created: true as const } : {}), ...(insideOnly.has(path) ? { insideOnly: true as const } : {}) })
   }
   return files
 }

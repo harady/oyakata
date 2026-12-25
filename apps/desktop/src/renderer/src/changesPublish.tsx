@@ -4,7 +4,7 @@ import { PullRequestFields } from './pullRequestFields'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
 import { FollowedWrite, useFollowedWrite } from './followedWrite'
-import { sentences, t } from './i18n'
+import { inOneLine, sentences, t } from './i18n'
 import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
 import { PULL_REQUEST_MADE_EVENT } from './gitHead'
@@ -212,6 +212,7 @@ const undoneMessages = new Map<string, { revision: string; message: string }>()
 const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string =>
   inOperation ? 'Finish the current Git operation before committing.'
     : state.notEverything === 'conflict' ? 'A conflict is not resolved yet. Resolve it, then stage the files to commit.'
+    : state.notEverything === 'submodules' ? 'The only changes are inside submodules. Commit them in the submodule\'s own folder.'
     : state.staged.length ? 'Finish the current Git operation before committing.'
       : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
 
@@ -444,6 +445,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
             <ul className="changes-publish-files">{everything.files.map(({ path, oldPath, isNew }) => (
               <li key={path}>{oldPath ? `${oldPath} → ${path}` : path}{isNew && <> <span className="changes-tag">{t('New')}</span></>}</li>
             ))}</ul>
+            {everything.submodules && <p>{t('Changes not committed inside {names} stay out of this commit. Commit them in the submodule\'s own folder.', { names: inOneLine(everything.submodules) })}</p>}
           </> : <>
             {state.notEverything && <p>{t(whyNotCommit(state, inOperation))}</p>}
             {history && <p>{t('Enter a new message to amend the last commit.')}</p>}

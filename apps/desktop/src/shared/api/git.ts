@@ -70,6 +70,8 @@ export interface CommitEverything {
   revision: string
   /** `isNew`: git does not have it yet. */
   files: { path: string; oldPath?: string; isNew?: true }[]
+  /** Submodules with changes not committed in them, which no commit here takes in: also of one listed for its newer commit. */
+  submodules?: string[]
 }
 
 export interface ChangesPublishState {
@@ -79,8 +81,8 @@ export interface ChangesPublishState {
   commitRevision?: string
   /** With nothing staged, in the commit dialog: all that a commit of every change would take in. */
   everything?: CommitEverything
-  /** In the commit dialog, why that is not offered: a clash is not resolved, or not every file can be shown. */
-  notEverything?: 'conflict' | 'unlisted'
+  /** In the commit dialog, why that is not offered: a clash is not resolved, not every file can be shown, or only submodules have changes, inside them. */
+  notEverything?: 'conflict' | 'unlisted' | 'submodules'
   history?: HistoryChange
   /** In the commit dialog: the last commit could be amended, but this may be the default branch of origin, which is not recorded here. */
   defaultUnknown?: true
