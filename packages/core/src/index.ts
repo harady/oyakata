@@ -339,6 +339,7 @@ export * from './scheduleAccess.ts'
 export * from './heldMail.ts'
 export * from './tabWindow.ts'
 export * from './sessionCompact.ts'
+export * from './sessionArchive.ts'
 export * from './projectFolders.ts'
 import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
@@ -1307,8 +1308,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (pinned === true) out.pinned = true
       if (unread === true) {
         out.unread = true
-        if (personReply === true && unreadForAgent !== true) out.personReply = true
-        if (unreadForAgent === true) out.unreadForAgent = true
+        if (personReply === true) out.personReply = true
+        if (unreadForAgent === true && !out.personReply) out.unreadForAgent = true
         else if (typeof yourTurnAt === 'number' && Number.isFinite(yourTurnAt) && yourTurnAt > 0) out.yourTurnAt = yourTurnAt
       }
     }
