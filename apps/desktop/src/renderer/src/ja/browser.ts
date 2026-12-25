@@ -93,6 +93,8 @@ export const browser: Readonly<Record<string, string>> = {
   'Include page details': 'ページの詳しい情報を含める',
   'Size, styles and HTML of each part': '要素ごとの大きさ・スタイル・HTML',
   'Drawing on the page': 'ページへの描き込み',
+  'Copy visible area as image': '表示部分を画像としてコピー',
+  'Could not copy the image.': '画像をコピーできませんでした。',
   'Draw on the page': 'ページに描く',
   'Drawing tools': '描く道具',
   Pen: 'ペン',
