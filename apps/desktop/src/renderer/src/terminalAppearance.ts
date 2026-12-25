@@ -23,6 +23,9 @@ function forcedTerminalTheme(): ITheme {
   return { background, foreground, cursor: foreground, cursorAccent: background, selectionBackground, selectionForeground }
 }
 
+/** Text a program prints in a color too close to what is behind it is drawn darker or lighter, up to this contrast: PowerShell types a command in pale yellow, which could not be read on white. */
+export const minimumContrast = (look: { forcedColors: boolean }) => (look.forcedColors ? 7 : 4.5)
+
 export interface Appearance {
   theme: keyof typeof TERMINAL_THEMES
   palette?: TerminalPalette
@@ -72,7 +75,7 @@ export function applyAppearance(next: Appearance, fit: (d: Drawing) => void): vo
     const d = e.drawing
     if (!d) continue
     d.term.options.theme = theme
-    d.term.options.minimumContrastRatio = next.forcedColors ? 7 : 1
+    d.term.options.minimumContrastRatio = minimumContrast(next)
     d.term.options.fontSize = next.fontSize
     d.term.options.fontFamily = next.fontFamily
     d.term.options.lineHeight = next.lineHeight
