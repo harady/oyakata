@@ -676,9 +676,10 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   projectPreviews(folder: string): Promise<ProjectPreviews>
   /**
    * The newest past conversations of the agents (Claude Code, Codex), from their own files, and
-   * whether there are older ones. A list found lately is given again unless `fresh`.
+   * whether there are older ones. A list found lately is given again unless `fresh`. `there`: the
+   * `file` of each that a connected machine lists, also of those past `limit`.
    */
-  pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
+  pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean; there?: string[] }>
   /** Starts the agents that keep their own conversations to ask for them; true when `pastConversations` now has other ones. */
   askPastConversations(vendors: readonly HistoryVendor[], fresh?: boolean): Promise<boolean>
   /** Asks the other machines that are connected for the conversations agents had there; true when `pastConversations` now has other ones. */

@@ -65,7 +65,7 @@ export function HistoryView(props: {
   const [groupBy, setGroupBy] = useState<HistoryGroup>('none')
   const [closedFolders, setClosedFolders] = useState<ReadonlySet<string>>(new Set())
   const [limit, setLimit] = useState(HISTORY_FIRST_PAGE)
-  const [list, setList] = useState<{ conversations: PastConversation[]; more: boolean } | null>(null)
+  const [list, setList] = useState<{ conversations: PastConversation[]; more: boolean; there?: string[] } | null>(null)
   const [loading, setLoading] = useState(false)
   // How long a list was last asked for and given. A search first gets one batch, for an answer at once,
   // then every conversation: one half a year old is found as the newest are. Without the search, the
@@ -78,6 +78,8 @@ export function HistoryView(props: {
   const wanted = !typed ? limit : given >= HISTORY_MAX || (given >= batch && list?.more) ? HISTORY_MAX : batch
   const [open, setOpen] = useState<string | null>(null)
   const asked = useRef(0)
+  /** Reads the list shown now again, whichever list an answer that comes late was asked with. */
+  const readAgain = useRef(() => {})
   // Conversations whose text (not only the title) has the search word, from a search in the background.
   const [bodies, setBodies] = useState<{ word: string; snippets: ReadonlyMap<string, Excerpt>; complete: boolean; stopped?: 'matches' | 'time' } | null>(null)
   // The word whose text search is under way, to say so: a search of many records takes seconds.
@@ -106,6 +108,7 @@ export function HistoryView(props: {
   const load = useCallback(
     (fresh: boolean) => {
       const n = ++asked.current
+      readAgain.current = () => void window.oyakata.pastConversations(wanted, false, vendors).then((l) => n === asked.current && setList(l))
       setLoading(true)
       void window.oyakata
         .pastConversations(wanted, fresh, vendors)
@@ -118,7 +121,7 @@ export function HistoryView(props: {
         // Then the agents that are asked for theirs, and the machines connected, whose answers take a moment longer.
         .then(() => {
           for (const answer of [window.oyakata.askPastConversations(vendors, fresh), window.oyakata.askPastConversationsThere(fresh)]) {
-            void answer.then((changed) => changed && n === asked.current ? window.oyakata.pastConversations(wanted, false, vendors).then((l) => n === asked.current && setList(l)) : false)
+            void answer.then((changed) => changed && readAgain.current())
           }
         })
     },
@@ -138,7 +141,7 @@ export function HistoryView(props: {
     [list, limit, typed, props.far, namesKey, foldersKey, query, sort, vendors, snippets],
   )
   // Those a machine lists come from their records there: taken off the list, they would be back at once.
-  const listed = useMemo(() => new Set(list?.conversations.map((c) => c.file)), [list])
+  const listed = useMemo(() => new Set(list?.there), [list])
   const shown = useMemo(() => (typed ? matching.slice(0, foundShown) : matching), [matching, typed, foundShown])
   const now = Date.now()
   // Runs of scheduled tasks are one group of rows (a row a task), unless a search is looking for them.

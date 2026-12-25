@@ -24,7 +24,10 @@ function codexDelete(id: string, home: string): Promise<void> {
 
 export function registerHistoryIpc(ipcMain: IpcMain): void {
   // Past conversations of the agents, from their own files (the History tab, the jump palette).
-  ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors).then((list) => historyTogether(list, pastThere(vendors), limit)))
+  ipcMain.handle('history:list', (_e, limit: unknown, fresh: unknown, vendors: unknown) => listPastConversations(limit, fresh, vendors).then((list) => {
+    const there = pastThere(vendors)
+    return { ...historyTogether(list, there, limit), there: there.map((c) => c.file) }
+  }))
   ipcMain.handle('history:ask', (_e, vendors: unknown, fresh: unknown) => askAgentConversations(vendors, fresh))
   ipcMain.handle('history:askThere', (_e, fresh: unknown) => askPastThere(machinesReached(), fresh === true))
   ipcMain.handle('history:search', (_e, word: unknown, vendors: unknown) => searchPastConversations(word, vendors))
