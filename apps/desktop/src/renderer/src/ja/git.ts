@@ -572,7 +572,7 @@ export const git: Readonly<Record<string, string>> = {
   'Push branch to origin': 'ブランチを origin にプッシュ',
   'Push to origin': 'origin にプッシュ',
   'Push anyway': 'それでもプッシュ',
-  'No remote is known to have the current commit of {names}. Others cannot get it from this branch until you push it in the submodule\'s own folder.': '{names} の今のコミットは、手元で分かるかぎり、まだリモートにありません。サブモジュールのフォルダーでプッシュするまで、ほかの人はこのブランチから取得できません。',
+  'No remote is known to have the current commit of {names}. Others cannot get {names} until you push it in the submodule\'s own folder.': '{names} の今のコミットは、手元で分かるかぎり、まだリモートにありません。サブモジュールのフォルダーでプッシュするまで、ほかの人は {names} を取得できません。',
   'Push {branch} to origin at {origin}?': '{branch} を origin（{origin}）にプッシュしますか？',
   'Branch pushed to origin.': 'ブランチを origin にプッシュしました。',
   'Set one push destination for origin first.': '先に origin のプッシュ先を1つ設定してください。',

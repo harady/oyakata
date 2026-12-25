@@ -462,7 +462,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         </label>
       </>}
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
-      {state?.submodulesToPush && action === 'push' && <p role="note">{t('No remote is known to have the current commit of {names}. Others cannot get it from this branch until you push it in the submodule\'s own folder.', { names: inOneLine(state.submodulesToPush) })}</p>}
+      {state?.submodulesToPush && action === 'push' && <p role="note">{t('No remote is known to have the current commit of {names}. Others cannot get {names} until you push it in the submodule\'s own folder.', { names: inOneLine(state.submodulesToPush) })}</p>}
       {state?.undo && action === 'commit' && !(state.commitRevision || everything || history || undone) && <p>{t(whyNotCommit(state, inOperation))}</p>}
       {undone && !error && <p role="status">{t('The last commit was undone. Its changes are staged.')}</p>}
       {/* The commit before is offered in the same place next: a double-click takes back only one. */}
