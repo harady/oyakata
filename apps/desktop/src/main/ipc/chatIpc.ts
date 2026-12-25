@@ -5,6 +5,7 @@ import { isWorkingStatus, sessionById } from '../appState'
 import { exportTo } from '../exportFile'
 import { handoffSource } from '../handoffSource'
 import { exportMarkdown, findInChat, glimpseChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
+import type { HistoryLine } from '../../shared/api'
 import { sessionFolders, statuses } from '../mainContext'
 
 /** Who follows a session's chat: a window's page, by its id. */
@@ -86,11 +87,18 @@ export function registerChatIpc(ipcMain: IpcMain): void {
   })
   // The chat's find, in the parts of a long conversation the chat has not read.
   ipcMain.handle('chat:find', async (e, sessionId: unknown, vendor: unknown, vendorSessionId: unknown, query: unknown, ranges: unknown) => {
+    const line = (value: unknown): value is HistoryLine => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+      const { file, at, length, size, digest } = value as HistoryLine
+      return typeof file === 'string' && typeof digest === 'string' && /^[0-9a-f]{64}$/.test(digest)
+        && Number.isSafeInteger(at) && at >= 0 && Number.isSafeInteger(length) && length > 0 && length <= 3 * 1024 * 1024
+        && Number.isSafeInteger(size) && size >= at + length
+    }
     const range = (r: unknown): r is [number, number | null] =>
       Array.isArray(r) && r.length === 2 && Number.isSafeInteger(r[0]) && r[0] >= 0 && (r[1] === null || (Number.isSafeInteger(r[1]) && r[1] >= r[0]))
     if (
       typeof sessionId !== 'string' || (vendor !== 'claude' && vendor !== 'codex') || typeof vendorSessionId !== 'string' ||
-      typeof query !== 'string' || query.length > 1000 || !Array.isArray(ranges) || ranges.length > 64 || !ranges.every(range)
+      typeof query !== 'string' || query.length > 1000 || !(line(ranges) || (Array.isArray(ranges) && ranges.length <= 64 && ranges.every(range)))
     ) return null
     try {
       return await findInChat(chatKey(e.sender.id, sessionId), vendor, vendorSessionId, query, ranges)

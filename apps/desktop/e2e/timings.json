@@ -88,6 +88,7 @@
   "editor-line-endings": 8,
   "editor-two-files": 8,
   "editor-wrap": 6,
+  "ended-midway": 120,
   "error-boundary": 3,
   "far-acp-chat": 15,
   "far-archived-worktrees": 7,

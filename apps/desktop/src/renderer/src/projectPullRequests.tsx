@@ -7,6 +7,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { stackDepth, type ProjectPullRequest, type PullRequest } from '@oyakata/core'
 import type { ProjectPullRequestsReply } from '../../shared/api'
 import { dateLocale, t } from './i18n'
+import { useReviewsSent } from './pullRequestReview'
 
 type Scope = 'review' | 'mine' | 'all'
 
@@ -33,18 +34,30 @@ export function ProjectPullRequestsDialog({ folder, onOpen, onClose }: {
   const [result, setResult] = useState<ProjectPullRequestsReply>()
   const [reading, setReading] = useState(true)
   const live = useRef(true)
+  const latest = useRef(0)
   const read = useCallback((again: boolean) => {
+    // An earlier read still under way says less than this one.
+    const mine = ++latest.current
+    const last = () => live.current && mine === latest.current
     setReading(true)
     void window.oyakata.projectPullRequests(folder, again).then(
-      (value) => { if (live.current) setResult(value) },
-      () => { if (live.current) setResult({ ok: false, error: 'The GitHub request failed.' }) },
-    ).finally(() => { if (live.current) setReading(false) })
+      (value) => { if (last()) setResult(value) },
+      () => { if (last()) setResult({ ok: false, error: 'The GitHub request failed.' }) },
+    ).finally(() => { if (last()) setReading(false) })
   }, [folder])
   useEffect(() => {
     live.current = true
     read(false)
     return () => { live.current = false }
   }, [read])
+  // One of them was reviewed, over the list: it may no longer wait for the person.
+  const reviews = useReviewsSent()
+  const seen = useRef(reviews)
+  useEffect(() => {
+    if (seen.current === reviews) return
+    seen.current = reviews
+    read(true)
+  }, [reviews, read])
   useEffect(() => { dialog.current?.showModal() }, [])
   const close = () => {
     dialog.current?.close()

@@ -15,6 +15,8 @@
 .diff-note-add { position: absolute; left: 0; top: 0; width: 15px; height: 1.45em; padding: 0; border: 0; border-radius: 3px; background: var(--accent); color: var(--on-accent); font: 700 12px/1 var(--app-font, var(--default-app-font)); cursor: pointer; opacity: 0; user-select: none; }
 .diff-note-add::before { content: '+'; }
 .diff-line:hover > .diff-note-add, .diff-note-add:focus-visible { opacity: 1; }
+.diff.choosing { user-select: none; cursor: pointer; }
+.diff-line.chosen { box-shadow: inset 3px 0 var(--accent); }
 .diff-notes { display: block; margin: 3px 0 5px; white-space: normal; font-family: var(--app-font, var(--default-app-font)); font-size: 12px; color: var(--ink); }
 .diff-notes.moved { margin: 4px 0 6px 18px; }
 .diff-note { display: block; margin: 3px 0; padding: 5px 8px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; background: var(--panel); }

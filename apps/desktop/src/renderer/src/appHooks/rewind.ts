@@ -2,7 +2,9 @@ import type { RefObject } from 'react'
 import { claudeLeftFiles, forkClaudeChat, forkCodexChat, newId, createInitialState, vendorCommand, vendorEnv, rewindConversation, type AppState, type Session } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { isCompacting } from '../compacting'
+import { shortPath } from '../chatFormat'
 import { t } from '../i18n'
+import { someNames } from '../someNames'
 import type { RewindRequest } from '../chat'
 import { addToChatDraft } from '../chatDraft'
 import { firstMessageNotSent, waitingFirstMessage } from '../firstMessages'
@@ -59,13 +61,26 @@ export function createRewind(ctx: { stateRef: RefObject<AppState | null>; update
           return t('The session did not stop in time, so its files were not put back. Once it has, restart it from the pane header.')
         }
         const settings = stateRef.current?.settings
-        const res = await window.oyakata.rewindClaudeFiles({
+        const asked = {
+          sessionId: session.id,
           command: vendorCommand(settings, session.vendor),
           cwd: session.cwd,
           env: vendorEnv(settings, session.vendor, session.account),
           conversation,
           messageId: req.messageId,
-        })
+        }
+        let res = await window.oyakata.rewindClaudeFiles(asked)
+        if (res.unkept) {
+          if (!confirm([
+            t('What these files hold now could not be kept, so it cannot be brought back:'),
+            res.unkept.length ? someNames(res.unkept.map((path) => shortPath(path, session.cwd)), 10, '\n') : t('All files the code is restored in'),
+            t('Restore the code anyway?'),
+          ].join('\n\n'))) {
+            void terminals.continueInChat(session)
+            return null
+          }
+          res = await window.oyakata.rewindClaudeFiles({ ...asked, unkeptToo: true })
+        }
         const left = res.ok && claudeLeftFiles(res.output)
         if (!res.ok || left) {
           void terminals.continueInChat(session)
