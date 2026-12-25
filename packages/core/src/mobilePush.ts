@@ -28,7 +28,8 @@ export interface MobilePush {
 export type MobilePushArrived = 'there' | 'missing' | 'unknown'
 
 /** `unsure`: it was cut off, and origin did not say whether it has it. */
-export type MobilePushResult = { ok: true } | { ok: false; why: MobilePushWhy | 'unsure' }
+/** `url`: the page origin named for the branch's review, on its own host (see pushLink.ts). */
+export type MobilePushResult = { ok: true; url?: string } | { ok: false; why: MobilePushWhy | 'unsure' }
 
 export const mobilePushPath = (sessionId: string): string => `/api/git-push?session=${encodeURIComponent(sessionId)}`
 export const mobilePushArrivedPath = (sessionId: string, stamp: string): string => `/api/git-push-arrived?session=${encodeURIComponent(sessionId)}&stamp=${encodeURIComponent(stamp)}`

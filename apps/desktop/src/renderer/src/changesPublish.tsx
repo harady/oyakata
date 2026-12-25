@@ -182,7 +182,8 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     </div>
     {done && <div className="changes-publish-status" role="status">
       <span>{done.merged ?? t(done.amended ? 'Commit amended.' : done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
-      {done.url && (done.action === 'repository' || !openPull) && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
+      {done.url && done.action === 'push' && <button type="button" className="mini" title={done.url} onClick={() => window.open(done.url)}>{t('Open on {host}', { host: new URL(done.url).hostname })}</button>}
+      {done.url && done.action !== 'push' && (done.action === 'repository' || !openPull) && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
     </div>}
     {viewed && <PullRequestActivityDialog root={folder} pr={viewed} onClose={() => { setViewed(undefined); controls.current?.querySelector<HTMLButtonElement>('[data-publish-action="pr"]')?.focus() }} />}
     {pullError && pullError.branch === branch && (!pullError.mergeRevision || canMerge) && <div className="changes-publish-error" role="alert">
