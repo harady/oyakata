@@ -365,7 +365,7 @@ try {
   check('the one just made opens in the app', await madeView.getByText('Publish selected changes').isVisible())
   await madeView.getByRole('button', { name: 'Close', exact: true }).click()
   await until('closing it goes back to its button', () => sidebar.getByRole('button', { name: 'Open the pull request' }).evaluate((b) => b === document.activeElement))
-  check('it takes the place of making one', await createPull.count() === 0)
+  check('it takes the place of making one, before GitHub lists it', await createPull.count() === 0 && await sidebar.locator('[data-publish-next="pr"]').count() === 0)
   // As GitHub lists it: one that ended leaves room for another, an open one does not, whoever made it.
   // A lookup still under way answers with the list of before, so the window comes back until it shows.
   const listed = async (state) => {

@@ -95,8 +95,11 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const [pulling, setPulling] = useState(false)
   const [pullError, setPullError] = useState<{ branch: string; error: string; detail?: string; diverged?: true }>()
   const { state, pullRequest, found } = usePublishState(folder, refresh, turn, again)
+  // One just made is shown at once, before GitHub's list has it. A merged or closed one leaves room for another.
+  const made = done?.pullRequest && done.branch === state?.branch ? done.pullRequest : undefined
+  const openPull = found?.state === 'open' || found?.state === 'draft' ? found : made?.number !== found?.number ? made : undefined
   const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
-    github: !!state.github, isDefault: state.isDefault }, pullRequest) : null
+    github: !!state.github, isDefault: state.isDefault }, openPull ? 'exists' : pullRequest) : null
   const pull = async () => {
     if (!state || pulling) return
     setDone(undefined)
@@ -123,9 +126,6 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const branch = state?.branch
   useEffect(() => { if (branch) setPullError((error) => (error?.branch === branch ? error : undefined)) }, [branch])
   const controls = useRef<HTMLDivElement>(null)
-  // One just made is shown at once, before GitHub's list has it. A merged or closed one leaves room for another.
-  const made = done?.pullRequest && done.branch === state?.branch ? done.pullRequest : undefined
-  const openPull = found?.state === 'open' || found?.state === 'draft' ? found : made?.number !== found?.number ? made : undefined
   const close = () => {
     const button = action && controls.current?.querySelector<HTMLButtonElement>(`[data-publish-action="${action}"]`)
     setAction(undefined)
