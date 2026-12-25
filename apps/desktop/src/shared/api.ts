@@ -492,6 +492,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Codex's MCP servers in a folder, as Codex lists them. It starts none of them. */
   codexMcpList(folder: string): Promise<CodexMcpListResult>
   codexMcpChange(folder: string, change: CodexMcpChange): Promise<McpResult>
+  /** The files putting a running Claude chat's code back to before a message would change; null when it does not say. */
+  streamFilesToRestore(sessionId: string, messageId: string): Promise<string[] | null>
   /** Ask a running chat what fills its context without sending a message. */
   streamContext(sessionId: string): Promise<ClaudeContextBreakdown | null>
   /** Lets a running Claude chat work in one more folder. False when it did not take. */

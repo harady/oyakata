@@ -3,8 +3,7 @@ import { flushSync } from 'react-dom'
 import { dsvFormat } from 'd3-dsv'
 import { t } from './i18n'
 import { cellAfterKey } from './tableMoves'
-
-const cellOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+import { tableRows } from './tableRows'
 
 /**
  * A cell being changed: its row in the file (0 is the header) and column, what it held, the new
@@ -25,13 +24,7 @@ export function TablePreview({ text, delimiter, onEditCell }: {
   const rows = useMemo(() => dsvFormat(delimiter).parseRows(text), [text, delimiter])
   const [page, setPage] = useState(0)
   const [order, setOrder] = useState<{ column: number; direction: 'ascending' | 'descending' }>()
-  // Kept with each row: where it is in the file, so a change made while sorted goes to that row.
-  const body = useMemo(() => {
-    const data = rows.slice(1).map((cells, i) => ({ cells, row: i + 1 }))
-    if (!order) return data
-    const scale = order.direction === 'ascending' ? 1 : -1
-    return data.sort((a, b) => scale * cellOrder.compare(a.cells[order.column] ?? '', b.cells[order.column] ?? ''))
-  }, [rows, order])
+  const body = useMemo(() => tableRows(rows, order), [rows, order])
   const draft = useRef<Draft | null>(null)
   const [editing, setEditing] = useState<Draft | null>(null)
   const [missed, setMissed] = useState(false)
