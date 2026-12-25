@@ -7,7 +7,7 @@ import type { AddressInfo, Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fromBase64Url, relayPhoneHello, toBase64Url, type RelayChannel, type RelayMessage } from '@oyakata/core'
-import { initRelay, relayAfterSleep, relayPhonesChanged, relayStatus, setRelay } from './main/relay.ts'
+import { initRelay, relayAfterSleep, relayNetworkBack, relayPhonesChanged, relayStatus, setRelay } from './main/relay.ts'
 
 // The computer's side of the relay (see main/relay.ts), against a stand-in relay and a stand-in
 // phone page: it connects with its invitation, meets a phone, and passes the phone's requests to
@@ -342,6 +342,8 @@ test('an invitation the relay does not take is said, and not tried again', async
   writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: refused.url, invite: 'not-this-one' }))
   setRelay(true)
   await until(() => relayStatus().state === 'error', 'refused')
+  relayNetworkBack()
+  assert.equal(relayStatus().state, 'error')
   assert.equal(relayStatus().error, 'The relay did not take the invitation.')
   assert.equal(relayStatus().invite, undefined)
 })
@@ -366,6 +368,36 @@ test('a connection that drops is tried again, and one taken by this computer els
   assert.equal(relayStatus().error, 'This computer connected to the relay from somewhere else.')
   await new Promise((r) => setTimeout(r, 1500))
   assert.equal(tries, 2, 'not tried again')
+})
+
+test('network changes bring forward one ordinary retry and leave a busy relay alone', async () => {
+  setRelay(false)
+  const sides: RelaySide[] = []
+  const relay = await standInRelay((s) => sides.push(s))
+  servers.push(relay.server)
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: relay.url, invite: 'the-invitation' }))
+  const online = () => {
+    const before = changes
+    for (let i = 0; i < 10; i++) relayNetworkBack()
+    return changes - before
+  }
+  assert.equal(online(), 0, 'off')
+  setRelay(true)
+  await until(() => relayStatus().state === 'connected', 'connected')
+  assert.equal(online(), 0, 'the live connection stays')
+  sides[0]!.close(4429)
+  await until(() => !!relayStatus().error, 'busy')
+  assert.equal(online(), 0, 'keep the busy wait')
+  await until(() => sides.length === 2 && relayStatus().state === 'connected', 'ordinary retry after busy')
+  sides[1]!.close(1001)
+  await until(() => relayStatus().state === 'connecting', 'waiting')
+  assert.equal(online(), 1, 'one try now across all windows')
+  await until(() => sides.length === 3 && relayStatus().state === 'connected', 'back online')
+  sides[2]!.close(1001)
+  await until(() => relayStatus().state === 'connecting', 'lost again')
+  assert.equal(online(), 0, 'a flapping network cannot keep skipping the wait')
+  await until(() => sides.length === 4 && relayStatus().state === 'connected', 'the normal timer still runs')
+  setRelay(false)
 })
 
 test('the computer awake again connects anew at once, whatever became of the old connection', async () => {

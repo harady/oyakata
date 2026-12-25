@@ -1,10 +1,11 @@
 import type { IpcMain } from 'electron'
 import { savedSettings } from '../appState'
 import { mobileDevices, mobileStatus, newPairing, removeMobileDevice, renameMobileDevice, startMobile, stopMobile, tailscaleServe, tailscaleState, unserveMobile } from '../mobile'
-import { relayStatus, setRelay } from '../relay'
+import { relayNetworkBack, relayStatus, setRelay } from '../relay'
 
 /** `mobilePort` gives the port the phone's page is served on (see index.ts). */
 export function registerMobileIpc(ipcMain: IpcMain, mobilePort: () => number): void {
+  ipcMain.on('machine:network-back', relayNetworkBack)
   // The phone's page (see mobile.ts): opened only when asked, on this computer only. The relay
   // (see relay.ts), where it is turned on, connects while the page is open.
   ipcMain.handle('mobile:open', async (_e, open: unknown) => {
