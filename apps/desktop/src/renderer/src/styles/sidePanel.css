@@ -139,4 +139,4 @@
 .changes-tag { flex-shrink: 0; padding: 0 4px; border-radius: 4px; background: var(--off-soft); color: var(--muted); font-size: 10px; }
 .changes-nums { margin-left: auto; flex-shrink: 0; font-variant-numeric: tabular-nums; }
 .changes-file .diff-box { margin: 2px 6px 8px; }
-.changes-hunk-control { display: flex; justify-content: flex-end; margin: 2px 0; }
+.changes-hunk-control { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 2px 0; }

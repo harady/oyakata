@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { indexedDiff, indexedHunkPatch } from './main/indexedHunk.ts'
+import { indexedDiff, indexedHunkPatch, withoutHunk } from './main/indexedHunk.ts'
 
 const header = 'diff --git a/file.txt b/file.txt\nindex ' + 'a'.repeat(40) + '..' + 'b'.repeat(40) +
   ' 100644\n--- a/file.txt\n+++ b/file.txt\n'
@@ -29,4 +29,34 @@ test('only a single diff of a tracked regular text file gets a hunk revision', (
   assert.equal(indexedDiff(header.replace('100644', '120000') + text), null)
   assert.equal(indexedDiff(header + text.replace('changed', '\u0000')), null)
   assert.notEqual(indexedDiff(header + text)?.revision, indexedDiff(header + text.replace('changed', 'edited'))?.revision)
+})
+
+const bytes = (text: string) => Buffer.from(text, 'utf8')
+
+test('a hunk is taken out of a file and nothing else in it changes', () => {
+  const hunk = '@@ -2,3 +2,4 @@\n é\n-old\n+new\n+more\n end\n'
+  assert.equal(withoutHunk(bytes('top\né\nnew\nmore\nend\nedited too\n'), hunk)?.toString(), 'top\né\nold\nend\nedited too\n')
+  assert.equal(withoutHunk(bytes('top\né\nnew, since\nmore\nend\n'), hunk), null)
+  assert.equal(withoutHunk(bytes('top\né\nnew\n'), hunk), null)
+  // Lines only added, and only taken out.
+  assert.equal(withoutHunk(bytes('a\nb\nc\n'), '@@ -1,2 +1,3 @@\n a\n+b\n c\n')?.toString(), 'a\nc\n')
+  assert.equal(withoutHunk(bytes('a\nc\n'), '@@ -1,3 +1,2 @@\n a\n-b\n c\n')?.toString(), 'a\nb\nc\n')
+})
+
+test('lines put back end as the file has them, and lines Git could not read stay as they are', () => {
+  const hunk = '@@ -1,3 +1,3 @@\n a\n-old\n+new\n c\n'
+  assert.equal(withoutHunk(bytes('a\r\nnew\r\nc\r\n'), hunk)?.toString(), 'a\r\nold\r\nc\r\n')
+  // Its own mix of line ends is kept.
+  assert.equal(withoutHunk(bytes('a\r\nnew\r\nc\nlast\n'), hunk)?.toString(), 'a\r\nold\r\nc\nlast\n')
+  // A file Git holds with \r\n says so in its diff.
+  assert.equal(withoutHunk(bytes('a\r\nnew\r\nc\r\n'), '@@ -1,3 +1,3 @@\n a\r\n-old\r\n+new\r\n c\r\n')?.toString(), 'a\r\nold\r\nc\r\n')
+  const odd = Buffer.concat([bytes('a\nnew\nc\n'), Buffer.from([0xff, 0xfe, 0x0a])])
+  assert.deepEqual(withoutHunk(odd, hunk), Buffer.concat([bytes('a\nold\nc\n'), Buffer.from([0xff, 0xfe, 0x0a])]))
+})
+
+test('a last line without its end is put back, and taken out, as it was', () => {
+  const none = '\\ No newline at end of file\n'
+  assert.equal(withoutHunk(bytes('a\nnew\n'), `@@ -1,2 +1,2 @@\n a\n-old\n${none}+new\n`)?.toString(), 'a\nold')
+  assert.equal(withoutHunk(bytes('a\nold\nnew'), `@@ -1,2 +1,3 @@\n a\n-old\n${none}+old\n+new\n${none}`)?.toString(), 'a\nold')
+  assert.equal(withoutHunk(bytes('a\nnew'), `@@ -1,2 +1,2 @@\n a\n-old\n+new\n${none}`)?.toString(), 'a\nold\n')
 })

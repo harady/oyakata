@@ -8,7 +8,8 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { addedFile, insidePath, isHere, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
-import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
+import { replaceFile } from './fileInPlace'
+import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch, withoutHunk } from './indexedHunk'
 import { LeadsElsewhere, realInside, realPlace } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import { TRUST_FIRST } from './folderTrust'
@@ -324,6 +325,38 @@ export async function stageDiffHunk(folder: unknown, scope: unknown, path: unkno
   const applied = await gitIn(repo, [...NO_INDEX_HOOKS, '-c', 'apply.ignoreWhitespace=no',
     'apply', '--cached', '--whitespace=nowarn', '-'], undefined, patch)
   return applied.ok ? 'ok' : 'stale'
+}
+
+/**
+ * Takes one unstaged hunk of the displayed revision out of the file, leaving its other lines, byte for
+ * byte, and the index as they are. The file is written only while it is the one the hunk was found in.
+ */
+export async function discardDiffHunk(folder: unknown, path: unknown, revision: unknown, hunk: unknown): Promise<StageHunkResult> {
+  if (!folderOk(folder) || !indexPath(path) || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
+    typeof hunk !== 'number' || !Number.isSafeInteger(hunk) || hunk < 0) return 'failed'
+  const repo = await repoOf(folder)
+  if (!repo) return 'failed'
+  try {
+    const filters = await indexFilterOptions(repo, [path])
+    if (typeof filters === 'string') return filters
+    const file = join(repo.top, path)
+    // Not through a link on the way: that file is another one than Git's.
+    const [root, parent] = await realInside(repo.top, dirname(file))
+    if (!sameFolder(parent, resolve(root, dirname(path))) || !(await lstat(file)).isFile()) return 'stale'
+    const text = await readBoundedFile(file, HUNK_TEXT_MAX)
+    if (!text) return 'too-large'
+    // Read after the file: a file written in between is not the one compared.
+    const raw = await gitIn(repo, [...filters, ...indexDiffArgs('unstaged', path)])
+    const diff = raw.ok ? indexedDiff(raw.out) : null
+    if (!diff || diff.revision !== revision || !diff.hunks[hunk]) return 'stale'
+    // Emptied, the file has no line that says how its lines ended: Git writes it as it checks it out.
+    if (!text.length) return discardChangeFile(folder, path, false)
+    const kept = withoutHunk(text, diff.hunks[hunk])
+    if (!kept) return 'failed'
+    return (await replaceFile(file, kept, text)) === 'written' ? 'ok' : 'stale'
+  } catch (error) {
+    return error instanceof LeadsElsewhere || (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'stale' : 'failed'
+  }
 }
 
 /** Only local references can be chosen as an alternate base. List them independently of remotes. */

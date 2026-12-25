@@ -35,10 +35,8 @@ function marked(lines: readonly string[], mark: '-' | '+'): string {
   return lines.map((line) => mark + line + (line.endsWith('\n') ? '' : '\n\\ No newline at end of file\n')).join('')
 }
 
-/** Replace a single hunk in the index preimage, then give Git a patch anchored at both ends. */
-export function indexedHunkPatch(diff: IndexedDiff, blob: string, choice: number, reverse: boolean): string | null {
-  const hunk = diff.hunks[choice]
-  if (!hunk || Buffer.byteLength(blob) > HUNK_TEXT_MAX || /[\0\uFFFD]/.test(blob)) return null
+/** A hunk's lines on both sides, and where each side starts (0 for the first line). */
+function hunkSides(hunk: string): { before: string[]; after: string[]; oldFrom: number; newFrom: number } | null {
   const [header, ...body] = fileLines(hunk)
   const bounds = HUNK_HEADER.exec(header ?? '')
   if (!bounds) return null
@@ -58,9 +56,18 @@ export function indexedHunkPatch(diff: IndexedDiff, blob: string, choice: number
   const oldCount = Number(bounds[2] ?? 1)
   const newCount = Number(bounds[4] ?? 1)
   if (before.length !== oldCount || after.length !== newCount) return null
-  const source = reverse ? after : before
-  const target = reverse ? before : after
-  const from = Number(bounds[reverse ? 3 : 1]) - (source.length ? 1 : 0)
+  return { before, after, oldFrom: Number(bounds[1]) - (oldCount ? 1 : 0), newFrom: Number(bounds[3]) - (newCount ? 1 : 0) }
+}
+
+/** Replace a single hunk in the index preimage, then give Git a patch anchored at both ends. */
+export function indexedHunkPatch(diff: IndexedDiff, blob: string, choice: number, reverse: boolean): string | null {
+  const hunk = diff.hunks[choice]
+  if (!hunk || Buffer.byteLength(blob) > HUNK_TEXT_MAX || /[\0\uFFFD]/.test(blob)) return null
+  const sides = hunkSides(hunk)
+  if (!sides) return null
+  const source = reverse ? sides.after : sides.before
+  const target = reverse ? sides.before : sides.after
+  const from = reverse ? sides.newFrom : sides.oldFrom
   const original = fileLines(blob)
   if (from < 0 || from + source.length > original.length || !source.every((line, i) => line === original[from + i])) return null
   const next = [...original.slice(0, from), ...target, ...original.slice(from + source.length)]
@@ -68,4 +75,45 @@ export function indexedHunkPatch(diff: IndexedDiff, blob: string, choice: number
   if (next.join('') === blob) return null
   const boundsFor = (count: number) => `${count ? 1 : 0},${count}`
   return diff.paths + `@@ -${boundsFor(original.length)} +${boundsFor(next.length)} @@\n` + marked(original, '-') + marked(next, '+')
+}
+
+/**
+ * The file without one hunk of its diff (`hunk`, as Git gave it): the lines it took out are back, those
+ * it put in are gone, and every other byte stays. Null when the hunk is not in the file as it is.
+ */
+export function withoutHunk(file: Buffer, hunk: string): Buffer | null {
+  const sides = hunkSides(hunk)
+  if (!sides) return null
+  // One character for each byte, so that what is not compared is not turned into something else.
+  const inBytes = (lines: string[]) => lines.map((line) => Buffer.from(line, 'utf8').toString('latin1'))
+  const now = fileLines(file.toString('latin1'))
+  const before = inBytes(sides.before)
+  const after = inBytes(sides.after)
+  const { newFrom } = sides
+  // Where Git keeps \n for a file written with \r\n, its diff says \n too.
+  const asGit = (line: string) => line.replace(/\r\n$/, '\n')
+  let converted = false
+  for (const [i, line] of after.entries()) {
+    const there = now[newFrom + i]
+    if (there === line) continue
+    if (there === undefined || asGit(there) !== line) return null
+    converted = true
+  }
+  if (newFrom < 0 || newFrom > now.length) return null
+  // Kept lines are the file's own: only the others are put back.
+  const lines = hunk.split('\n').slice(1)
+  const next: string[] = []
+  let old = 0
+  let at = newFrom
+  for (const { 0: mark } of lines) {
+    if (mark === ' ') {
+      next.push(now[at++]!)
+      old++
+    } else if (mark === '+') at++
+    else if (mark === '-') {
+      const line = before[old++]!
+      next.push(converted && line.endsWith('\n') && !line.endsWith('\r\n') ? line.slice(0, -1) + '\r\n' : line)
+    }
+  }
+  return Buffer.from([...now.slice(0, newFrom), ...next, ...now.slice(newFrom + after.length)].join(''), 'latin1')
 }

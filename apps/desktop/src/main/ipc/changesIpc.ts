@@ -70,6 +70,7 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   ipcMain.handle('changes:create-pr', (_e, folder: unknown, revision, draft) => (elsewhere(folder) ? publishFarPullRequest(folder, revision, draft) : publishChangesPullRequest(folder, revision, draft)))
   ipcMain.handle('changes:draft-text', (_e, folder, revision, kind, sessionId, base) => draftChangesText(folder, revision, kind, sessionId, base))
   ipcMain.handle('changes:discard', act('changes:discard', 'failed'))
+  ipcMain.handle('changes:discard-hunk', act('changes:discard-hunk', 'failed'))
   ipcMain.handle('changes:continue', act('changes:continue', 'failed'))
   ipcMain.handle('changes:abort', act('changes:abort', 'failed'))
   ipcMain.handle('changes:stage', act('changes:stage', 'failed'))
