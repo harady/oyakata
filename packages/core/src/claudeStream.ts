@@ -97,12 +97,12 @@ export type ClaudeStreamEvent =
   /** Chat input held at the transport until a regular Codex turn can start. `stuck`: Codex does not answer for the conversation. */
   | { kind: 'send-queued'; pending: boolean; stuck?: true }
   | { kind: 'thinking-delta'; index: number; text: string }
+  /** An MCP server asks the person something; null: what the card cannot show. */
+  | { kind: 'mcp-ask'; requestId: string; ask: McpAsk | null }
   /**
    * A question the user has to answer, asked through `can_use_tool`. `agentId`, here and below:
    * the subagent that asks, when the session itself does not.
    */
-  /** An MCP server asks the person something; null: what the card cannot show. */
-  | { kind: 'mcp-ask'; requestId: string; ask: McpAsk | null }
   | { kind: 'question'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; questions: AskQuestion[] }
   /** The agent's plan, which the user approves or sends back (ExitPlanMode), asked the same way. */
   | { kind: 'plan'; requestId: string; toolUseId?: string; agentId?: string; input: Record<string, unknown>; plan: string }
