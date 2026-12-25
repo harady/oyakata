@@ -259,6 +259,12 @@ try {
   // A pull request tied by hand is the one shown for the branch, until it is let go.
   const prBadge = row.locator('.s-pr')
   const linkDialog = page.getByRole('dialog', { name: 'Link an issue or pull request' })
+  /** Whether a field, off while it is being sent, stays on after the Enter of an input method. */
+  const enterWhileComposing = (field) => field.evaluate(async (el) => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, keyCode: 229, bubbles: true, cancelable: true }))
+    await new Promise((done) => setTimeout(done))
+    return !el.disabled
+  })
   await row.click({ button: 'right' })
   check('a session with a branch offers to link a pull request, and no way back while none is linked',
     await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).isVisible() && (await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).count()) === 0)
@@ -270,6 +276,7 @@ try {
   await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
   check('the address of another repository’s pull request is refused', await until(page, async () => /another repository/.test(await linkDialog.innerText())))
   await linkDialog.getByRole('textbox').fill('#8')
+  check('Enter that ends a conversion does not link it', await enterWhileComposing(linkDialog.getByRole('textbox')))
   await linkDialog.getByRole('textbox').press('Enter')
   check('linking #8 shows it for the session instead of the one its branch finds', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #8') === true), await prBadge.getAttribute('aria-label'))
   check('the link is saved with the session', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.pullRequest === 8))
@@ -659,6 +666,7 @@ try {
     await reviewers.getByText('This will ask on GitHub as @first-user using gh.').isVisible() && landWrites().length === 0)
   await reviewers.getByRole('checkbox', { name: '@amy' }).check()
   await reviewers.getByRole('textbox', { name: 'Someone else' }).fill('@carl')
+  check('Enter that ends a conversion asks no one', await enterWhileComposing(reviewers.getByRole('textbox', { name: 'Someone else' })) && landWrites().length === 0)
   await reviewers.getByRole('button', { name: 'Request review' }).click()
   await reviewers.getByText('Asked: @bea, @amy, @carl', { exact: true }).waitFor()
   check('asking sends the chosen and the typed names, for that pull request',
