@@ -390,6 +390,8 @@ export const chat: Readonly<Record<string, string>> = {
   '{name} is over {size} MB, so {agent} gets its file path, not the picture.': '{name} は {size} MB を超えるので、画像ではなくファイルの場所を {agent} に送ります。',
   '{count} pictures are over {size} MB, so {agent} gets their file paths, not the pictures.': '{count} 枚の画像は {size} MB を超えるので、画像ではなくファイルの場所を {agent} に送ります。',
   'A pasted file over {size} MB cannot be attached. Save it as a file and attach that.': '{size} MB を超える貼り付けは添付できません。ファイルに保存してから、そのファイルを添付してください。',
+  '{agent} asked for something that this chat cannot show ({what}), so it was not answered. If you need it, ask for the same in a terminal.': '{agent} が求めた内容（{what}）を、このチャットでは表示できないため、返答していません。必要なときは、ターミナルで同じことを頼んでください。',
+  'The MCP server {server} asked for something that this chat cannot show, so it was not answered. If you need it, ask for the same in a terminal.': 'MCP サーバー {server} が求めた内容を、このチャットでは表示できないため、返答していません。必要なときは、ターミナルで同じことを頼んでください。',
   '{agent} is not running': '{agent} は動いていません',
   '{agent} wants to use {tool}': '{agent} が {tool} を使おうとしています',
   '{agent} asks to use {tool}': '{agent} が {tool} を使ってよいか聞いています',

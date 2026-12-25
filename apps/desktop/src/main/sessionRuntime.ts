@@ -419,6 +419,7 @@ export function createSessionRuntime() {
               onFoldersRefused: () => foldersRefused(req.sessionId),
               onCommands: (commands) => send('stream:event', req.sessionId, { kind: 'commands', commands } satisfies ClaudeStreamEvent),
               onQueued: (pending) => send('stream:event', req.sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent),
+              onUnanswered: (what) => send('stream:event', req.sessionId, { kind: 'ask-unanswered', what } satisfies ClaudeStreamEvent),
               onFailed: (message) => {
                 acpFailure = message
                 p.kill()

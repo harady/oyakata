@@ -1,5 +1,6 @@
 import { builtInModels, modelNameFromId, permissionChoices, type ChatNotice, type ClaudeStreamEvent } from '@oyakata/core'
 import { useSyncExternalStore } from 'react'
+import { shownText } from '../../shared/shownText'
 import { t } from './i18n'
 
 /**
@@ -50,6 +51,15 @@ export function noteAddedFolder(sessionId: string, path: string): void {
 /** The agent's settings refused a choice. Heard from the window's start: a chat may begin before one is shown. */
 export function noteRefused(sessionId: string, refused: Refused): void {
   note(sessionId, 'refused', () => refusedText(refused))
+}
+
+/** The agent (`agent`), or an MCP server of its, asked for something the chat has no card for. */
+export function noteUnanswered(sessionId: string, agent: string, { what, server }: Extract<ClaudeStreamEvent, { kind: 'ask-unanswered' }>): void {
+  // The agent's and the server's own words: kept short, with each letter that cannot be seen as its code.
+  const short = (words: string) => shownText(words.length > 60 ? words.slice(0, 60) + '…' : words)
+  note(sessionId, 'unanswered', () => server
+    ? t('The MCP server {server} asked for something that this chat cannot show, so it was not answered. If you need it, ask for the same in a terminal.', { server: short(server) })
+    : t('{agent} asked for something that this chat cannot show ({what}), so it was not answered. If you need it, ask for the same in a terminal.', { agent, what: short(what) || '?' }))
 }
 
 function refusedText({ vendor, option, asked, used, own }: Refused): string {
