@@ -116,12 +116,12 @@ function firstPending(sessionId: string): Pending | undefined {
 
 function visibleRequest(sessionId: string): ApprovalRequest | undefined {
   const first = firstPending(sessionId)?.request
-  if (!first || first.questions || first.plan !== undefined || first.answerInTerminal || !first.viaStream) return first
+  if (!first || first.questions || first.mcpAsk || first.plan !== undefined || first.answerInTerminal || !first.viaStream) return first
   const following: ApprovalRequest[] = []
   for (const { request } of pending.values()) {
     if (request === first || request.sessionId !== sessionId) continue
     // Questions and plans require their own answers, even if more approvals follow them.
-    if (request.questions || request.plan !== undefined || request.answerInTerminal || !request.viaStream) break
+    if (request.questions || request.mcpAsk || request.plan !== undefined || request.answerInTerminal || !request.viaStream) break
     following.push(request)
   }
   return following.length ? { ...first, followingApprovals: following } : first

@@ -55,6 +55,7 @@ import { ChatLocation } from './chatContexts'
 import { openFile } from './files'
 import { useFilesThere } from './filesThere'
 import { ApprovalCard, PlanCard, QuestionCard, TaskPanel, TerminalModelChoice, useTerminalSelector } from './chatCards'
+import { McpAskCard } from './mcpAskCard'
 import { CHAT_DRAFT_EVENT, draftCaret, draftReply, draftText, isDraftQueueing, isReplyLocked, saveDraftReply, saveDraftText, setDraftCaret, setDraftQueueing, setDraftSending, subscribeQueueing, type ChatDraftUpdate } from './chatDraft'
 import { CopyTextButton } from './chatMarkdown'
 import { chatTerminal, FORK_CHAT_EVENT, OPEN_CHIP_EVENT, phoneCan } from './chatTerminal'
@@ -1056,7 +1057,9 @@ export function Composer(props: {
       {secretRequest && <SecretCard key={secretRequest.id} request={secretRequest} label={label} />}
       {browserAccess && <BrowserAccessCard key={browserAccess.id} request={browserAccess} label={label} />}
       {scheduleAsk && <ScheduleHereCard key={scheduleAsk.id} ask={scheduleAsk} />}
-      {approval?.questions?.length ? (
+      {approval?.mcpAsk ? (
+        <McpAskCard key={approval.id} request={approval} ask={approval.mcpAsk} />
+      ) : approval?.questions?.length ? (
         <QuestionCard
           key={approval.id}
           promptId={approval.id}

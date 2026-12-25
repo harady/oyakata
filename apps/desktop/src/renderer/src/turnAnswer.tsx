@@ -13,6 +13,7 @@ import { chatTerminal } from './chatTerminal'
 import { FolderTrustWait } from './folderTrustWait'
 import { t } from './i18n'
 import { keptWords } from './keptWords'
+import { McpAskCard } from './mcpAskCard'
 import { ScheduleHereCard, useScheduleHereAsk } from './scheduleHereCard'
 import { SecretCard } from './secretCard'
 import { useSecretRequest } from './secrets'
@@ -108,7 +109,9 @@ export function TurnAnswer(props: {
       {secretRequest && <SecretCard key={secretRequest.id} request={secretRequest} label={label} />}
       {browserAccess && <BrowserAccessCard key={browserAccess.id} request={browserAccess} label={label} />}
       {scheduleAsk && <ScheduleHereCard key={scheduleAsk.id} ask={scheduleAsk} />}
-      {approval?.questions?.length ? (
+      {approval?.mcpAsk ? (
+        <McpAskCard key={approval.id} request={approval} ask={approval.mcpAsk} />
+      ) : approval?.questions?.length ? (
         <QuestionCard key={approval.id} promptId={approval.id} sessionId={session.id} questions={approval.questions} label={label}
           subagent={approval.subagent}
           streamApproval={approval.viaStream ? approval : undefined} onShowTerminal={props.onShowTerminal} />

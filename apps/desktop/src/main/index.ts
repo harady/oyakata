@@ -450,7 +450,8 @@ app.whenReady().then(async () => {
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       const browserAsks = event.name === 'PermissionRequest' ? (browserToolHooks.get(event.sessionId) ?? 0) : 0
       if (browserAsks) browserToolHooks.set(event.sessionId, browserAsks - 1)
-      else if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
+      // What a chat asks, its stream says too, and what it was doing before (see claudeStreamSessions.ts).
+      else if (event.sessionId && !(event.notificationType === 'elicitation_dialog' && isStreamSession(event.sessionId))) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
       if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
       if (event.sessionId && event.agentId && (event.name === 'SubagentStart' || (event.name === 'PermissionRequest' && event.agentType))) {
