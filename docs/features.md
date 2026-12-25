@@ -387,6 +387,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Schedule a task
 
 - In **Scheduled**, choose an agent, a folder, a prompt and times on the computer's clock. Oyakata needs to be running.
+- A run waits for the one before it: while that asks you something, the next ones are skipped, and its row in **Your turn** says how many. Where several runs share a name in the sidebar, each says the day it ran, or the time for those of one day.
 - On Windows, saving a task that runs a command in the background, or has a check before each run, asks whether you trust its folder if you have not yet. Tasks you already have keep running.
 - Choose a bot instead of an agent to give it the prompt at each run: it wakes as for anything else that comes in for it (after thirty seconds, within its wake and usage limits) rather than a session starting.
 - If a task's time passed while Oyakata was not running or the computer slept, and it is too late to run it (its **Catch up within**), one notification says so for all such tasks. Its history lists the times missed.
