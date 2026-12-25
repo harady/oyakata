@@ -99,9 +99,9 @@ export function PullRequestActivityDialog({ root, pr, onClose }: { root: string;
       <button type="button" className="mini" onClick={() => window.open(pr.url)}>{t('Open on GitHub')}</button>
       <button ref={closeButton} type="button" className="mini" aria-label={t('Close')} title={t('Close')} onClick={close} autoFocus>×</button>
     </header>
-    {headline && <p className="pr-view-title">{headline}</p>
+    {headline && <p className="pr-view-title">{headline}</p>}
     {sentReviews > 0 && !reviewing && <p className="pr-review-sent" role="status">{t('Review sent.')}</p>}
-    {canReview && reviewing && <ReviewForm root={root} pr={pr} draft={draft} files={files} onClose={() => setReviewing(false)}
+    {canReview && reviewing && edit === 'reading' && <ReviewForm root={root} pr={pr} draft={draft} files={files} onClose={() => setReviewing(false)}
       onReadAgain={() => { setFilesRound((n) => n + 1); choose('files') }} />}
     <div className="pr-view-tabs" role="tablist" aria-label={t('Pull request #{number}', { number: pr.number })}
       onKeyDown={(event) => {

@@ -43,13 +43,14 @@ export async function editPullRequest(root: string, number: number, before: Edit
     const now = editablePullRequest(result.out, pr)
     if (!now || now.id !== before.id || now.login !== before.login || knownPullRequest(root, number)?.url !== pr.url) return { ok: false, error: denied }
     if (now.title !== before.title || now.body !== before.body) return { ok: false, error: changed, conflict: true }
+    if (now.title === title && now.body === body) return { ok: true, edit: now }
     const input = { pullRequestId: now.id, ...(title !== now.title ? { title } : {}), ...(body !== now.body ? { body } : {}) }
     let saved: { id: string; title: string; body: string } | undefined
     if (fixture) {
       appendFileSync(fixture + '.writes', JSON.stringify(input) + '\n')
       Object.assign(all[number], { title, description: body })
       writeFileSync(fixture, JSON.stringify(all))
-      saved = { id: now.id, title, body }
+      if (!all[number].lose) saved = { id: now.id, title, body }
     } else {
       const sent = await gh(root, ['api', '--hostname', 'github.com', 'graphql', '--input', '-'], 1024 * 1024, false,
         { token, input: JSON.stringify({ query: mutation, variables: { input } }) })

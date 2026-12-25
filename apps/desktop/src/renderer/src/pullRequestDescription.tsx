@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { EditablePullRequest } from '../../shared/api'
 import { t } from './i18n'
 import { OthersWords } from './othersWords'
@@ -21,6 +21,9 @@ export function PullRequestDescription({ root, number, initial, description, onT
   const [conflict, setConflict] = useState(false)
   const [copied, setCopied] = useState(false)
   const [saved, setSaved] = useState(false)
+  useEffect(() => {
+    if (before) onTitle(before.title)
+  }, [before, onTitle])
   if (!before) return description ? <OthersWords className="pr-words pr-description" text={description} /> : null
   const dirty = (next: typeof draft) => !!next && (next.title !== before.title || next.body !== before.body)
   const update = (next?: typeof draft) => {
@@ -32,7 +35,6 @@ export function PullRequestDescription({ root, number, initial, description, onT
   const reset = (latest?: EditablePullRequest) => {
     if (latest) {
       setBefore(latest)
-      onTitle(latest.title)
     }
     setProblem('')
     setConflict(false)
