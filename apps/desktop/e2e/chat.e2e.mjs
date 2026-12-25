@@ -16,6 +16,7 @@ import { captureWindow } from './captureWindow.mjs'
 import { tempFolder } from './testData.mjs'
 import { command } from './commandKey.mjs'
 import { waitInPage } from './waitInPage.mjs'
+import { tabMenuItems as readTabMenu } from './tabMenu.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const repo = resolve(appDir, '../..')
@@ -588,25 +589,7 @@ const openedBy = async (act) => {
 }
 
 // Terminal or chat is chosen from the tab's right-click menu.
-const tabMenuItems = async () => {
-  await page.locator('.pane .tab.on').first().click({ button: 'right' })
-  await page.locator('.tab-menu').waitFor()
-  // The editors found here are asked for when a menu first opens, and come into it a moment later.
-  await page.locator('.tab-menu').getByRole('menuitem', { name: 'Open in', exact: true }).waitFor({ timeout: 4000 }).catch(() => {})
-  // The menu's own items in order; an item that opens a list is written as `Name[first|second]`.
-  const rows = page.locator('.tab-menu > .menu-list > :is(.menu-item, .submenu-anchor)')
-  const items = []
-  for (let i = 0; i < (await rows.count()); i++) {
-    const row = rows.nth(i)
-    if (await row.evaluate((e) => e.classList.contains('submenu-anchor'))) {
-      const opener = row.locator(':scope > .menu-item')
-      await opener.hover()
-      items.push(`${await opener.locator('.mi-label').innerText()}[${(await row.locator('.submenu .mi-label').allInnerTexts()).join('|')}]`)
-    } else items.push(await row.locator('.mi-label').innerText())
-  }
-  await page.keyboard.press('Escape')
-  return items
-}
+const tabMenuItems = () => readTabMenu(page)
 const showAs = async (name) => {
   await page.locator('.pane .tab.on').first().click({ button: 'right' })
   await page.locator('.tab-menu').getByRole('menuitemradio', { name, exact: true }).click()
