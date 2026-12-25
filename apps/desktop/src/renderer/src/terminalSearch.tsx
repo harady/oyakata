@@ -168,7 +168,7 @@ export function TerminalLinkMenu(props: {
     // that the files after the @ are not offered, and Enter sends.
     withPlace((place) => insertChatReference(sessionId, `@${pathsOf(place, props.chatFolder).relative?.replaceAll('\\', '/') ?? parsePlace(place)?.path ?? place} `))
   }
-  const openIn = (how: string) => {
+  const openIn = (how: `editor:${string}`) => {
     if (!far) return void openFileWith(link.target, link.cwd, how, link.position).then(sayWhy)
     withPlace((place) => void openFileWith(place, undefined, how, link.position ?? (props.isFolder ? undefined : { line: 1 })).then(sayWhy))
   }
