@@ -273,16 +273,18 @@ async function checkWay(way, home, start) {
   third.say({ t: 'stop' })
   await until(() => third.ended)
 
-  // One told to stop still takes a connection while what it ran ends, and goes without a word.
+  // One told to stop still takes a connection while what it ran ends, and goes without a word: it listens no more then.
   const pipe = hostPipePath('oyakata-host-1111111111111111', data)
   let came = 0
-  const ending = createServer((socket) => (came++, socket.on('error', () => {}), setTimeout(() => socket.destroy(), 500)))
+  const ending = createServer((socket) => (came++, socket.on('error', () => {}), setTimeout(() => {
+    socket.destroy()
+    ending.close()
+  }, 500)))
   await new Promise((done) => ending.listen(pipe, done))
   writeFileSync(join(data, 'session-host.json'), JSON.stringify({ pid: hello.pid, pipe, protocol: 1, token }))
   const next = connection(start, ready.connect)
   const other = await next.hello()
-  check(`${way}: one that is ending is not waited on, and another is started`, came === 1 && other?.t === 'hello' && other.pid !== hello.pid, `${came} ${JSON.stringify(other)}`)
-  ending.close()
+  check(`${way}: one that is ending is not waited on once it has gone, and another is started`, came === 1 && other?.t === 'hello' && other.pid !== hello.pid, `${came} ${JSON.stringify(other)}`)
   next.say({ t: 'stop' })
   await until(() => next.ended)
 

@@ -222,6 +222,8 @@
 
 
 /* The sessions of another computer open in a tab: its project beside the name, all grey while it is not reached. */
-.computer-sessions .s-project { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
+.computer-sessions .s-line:has(.s-project) { --machine: 36px; }
+.computer-sessions .section-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.computer-sessions .s-project { flex: 0 1 auto; min-width: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
 .computer-sessions .sessions.unreached .session { color: var(--muted); }
 .computer-sessions .computer-old { font-size: 12px; margin: 2px 10px 6px; }

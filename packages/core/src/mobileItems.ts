@@ -79,7 +79,20 @@ export function itemOffered(items: readonly Item[], n: number): { item: Item; fu
   return item ? { item, full: linksFull(item) } : null
 }
 
-/** Of what the window found, what is still asked: the items may have changed since. */
+/** What each window found, as one list: one out of sight reads nothing meanwhile, so what it did not find says nothing. */
+export function joinItemsMerged(told: Iterable<readonly ItemMergedFound[]>): ItemMergedFound[] {
+  const byItem = new Map<number, Map<string, MergedPullRequest>>()
+  for (const found of told) {
+    for (const { n, pullRequests } of found) {
+      const all = byItem.get(n) ?? new Map<string, MergedPullRequest>()
+      for (const pr of pullRequests) all.set(pr.url, pr)
+      byItem.set(n, all)
+    }
+  }
+  return [...byItem].map(([n, all]) => ({ n, pullRequests: [...all.values()] }))
+}
+
+/** Of what the windows found, what is still asked: the items may have changed since. */
 export function mobileItemsMerged(items: readonly Item[], found: readonly ItemMergedFound[]): MobileItemMerged[] {
   return found.flatMap(({ n, pullRequests }) => {
     const item = items.find((i) => i.n === n)
