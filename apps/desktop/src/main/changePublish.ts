@@ -11,7 +11,7 @@ import { checkoutWorkersFlags, git, repositoryRoot, sameFolder, type GitResult, 
 import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { pullRequestTemplate } from './pullRequestTemplate'
-import { TRUST_FIRST } from './folderTrust'
+import { repositoryTrusted, TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
 import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, BlockedSwitch, SwitchBranchResult, HistoryChange, PublishResult, UndoCommit, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
@@ -232,6 +232,8 @@ async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push')
   const counts = await gitIn(repo, ['rev-list', '--left-right', '--count', `${expected}...${head.oid}`, '--'])
   const [replaced, ahead] = counts.out.trim().split(/\s+/).map(Number)
   if (!counts.ok || !replaced || !ahead || !await rewroteTip(repo, head, expected)) return
+  // In a trusted folder, origin says whether the branch was rewritten or moved on.
+  if (!(await repositoryTrusted(repo.top))) return
   // The default can change on the server independently of origin/HEAD. Never guess its name.
   const refs = await writeGit(repo, ['-c', 'protocol.ext.allow=never', 'ls-remote', '--symref', '--', 'origin', 'HEAD', `refs/heads/${head.branch}`], undefined, 10_000)
   const currentDefault = /^ref: refs\/heads\/(.+)\tHEAD$/m.exec(refs.out)?.[1]
