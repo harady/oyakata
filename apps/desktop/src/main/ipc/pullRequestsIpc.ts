@@ -41,7 +41,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:parts', (_e, root: unknown, number: unknown, part: unknown) => pullRequestParts(root, number, part))
   ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state, login) => changePullRequestState(root, branch, confirmedUrl, state, login))
   ipcMain.handle('pr:merge-view', (_e, root, branch, confirmedUrl, settled) => pullRequestMergeView(root, branch, confirmedUrl, settled === true))
-  ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head, login) => mergePullRequest(root, branch, confirmedUrl, method, head, login))
+  ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head, login, remove) => mergePullRequest(root, branch, confirmedUrl, method, head, login, remove === true))
   ipcMain.handle('pr:auto-merge', (_e, root, branch, confirmedUrl, method, head, login) => autoMergePullRequest(root, branch, confirmedUrl, method, head, login))
   ipcMain.handle('pr:ready', (_e, root, branch, confirmedUrl, login) => readyPullRequest(root, branch, confirmedUrl, login))
   ipcMain.handle('pr:reviewers', (_e, root, branch, confirmedUrl) => pullRequestReviewers(root, branch, confirmedUrl))
