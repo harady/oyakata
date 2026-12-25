@@ -137,9 +137,9 @@ function look(root: string): Promise<void> {
   const wanted = tied.get(root)
   tiedSeen.set(root, tiedKey(root))
   lookedAt.set(root, Date.now())
-  const p = listOf(root)
-    .then(async (json) => {
-      const byBranch = parsePullRequests(json, await ownersAt(root))
+  const p = Promise.all([listOf(root), ownersAt(root)])
+    .then(async ([json, ownerOf]) => {
+      const byBranch = parsePullRequests(json, ownerOf)
       // A branch whose pull request a person named gets that one, whatever branch it comes from: every
       // action on it (merge, close, review) is then done on that pull request.
       if (wanted?.size) {

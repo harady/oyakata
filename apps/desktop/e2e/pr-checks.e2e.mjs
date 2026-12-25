@@ -356,7 +356,7 @@ try {
   check('a result already there when first seen is not said', (await line.count()) === 0)
   spelling('pending', 'IN_PROGRESS')
   await lookAgain()
-  check('while it runs the chat says nothing', await until(page, async () => (await docsRow.locator('.s-checks').innerText().catch(() => '')) !== '✗') && (await line.count()) === 0)
+  check('while it runs the chat says nothing', await until(page, async () => (await docsRow.locator('.s-checks').getAttribute('aria-label').catch(() => ''))?.includes('1 running')) && (await line.count()) === 0)
   spelling('fail', 'FAILURE')
   await lookAgain()
   check('a run that fails is said in the chat, with the check that failed', await until(page, async () => (await line.innerText().catch(() => '')) === 'CI failed on PR #8: spelling'), await line.innerText().catch(() => 'no line'))
