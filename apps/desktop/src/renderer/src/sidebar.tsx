@@ -1075,7 +1075,7 @@ function SidebarLists(props: {
               const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
               return (
               <Fragment key={w.id}>
-              <li className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : '',
+              <li ref={rowWidth} className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : '',
                 workbenchDrop === 'before:' + w.id ? 'project-drop-before' : workbenchDrop === 'after:' + w.id ? 'project-drop-after' : ''].filter(Boolean).join(' ')}
                 data-removable-workbench={props.state.workbenches.length > 1 && editingWb !== w.id ? w.id : undefined}
                 draggable={!workbenchSort && editingWb !== w.id && props.state.workbenches.length > 1}
