@@ -46,6 +46,7 @@ import {
   copyPastConversation,
   goOnInCopy,
   resumePastConversation,
+  sessionNames,
   sessionOfConversation,
   type PastConversation,
   type OpenChangeRequest,
@@ -169,6 +170,7 @@ import {
   botWorkSessions,
   showBotWork,
   botConversationIds,
+  botSessionTest,
   handOverBotConversation,
   type Bot,
   setPaneCollapsed,
@@ -315,6 +317,7 @@ import { SavedFilesBar } from './savedFilesBar'
 import { agreesToRepository, useAutoFix, useAutoFixQuestions } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { ArchiveCommandDialog } from './archiveCommandDialog'
+import { AppLinkDialog } from './appLinkDialog'
 import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
 import { createWorkbenchArchive } from './appHooks/workbenchArchive'
 import { createDraftStart } from './appHooks/draftStart'
@@ -1975,6 +1978,7 @@ export function App() {
     workbenchFolders: shownProjects,
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
+    names: sessionNames(state.sessions, botSessionTest(bots, window.oyakata.platform)),
     far: state.farConversations,
     onForgetFar: (c: PastConversation) => update((s) => forgetFarConversation(s, c.file)),
     onResume: (c: PastConversation, view?: HistoryDestination) => void resumeConversation(c, view),
@@ -2633,6 +2637,7 @@ export function App() {
           onCreateWorktree={(cwd, worktreeName) => openNew({ cwd, worktreeName })}
           onOpenWorktree={(cwd) => openNew({ cwd, existingWorktree: true })}
           inApp={historyProps.inApp}
+          names={historyProps.names}
           onResume={historyProps.onResume}
           onClose={closePalette}
         />
@@ -2646,6 +2651,7 @@ export function App() {
           if (paneId) setEditorJump({ path, match, workbenchId: wb.id, paneId })
         }} />}
       <ArchiveCommandDialog />
+      <AppLinkDialog />
       {canUndoArchive && (
         <div className="archive-undo">
           <span role="status">{undoNote(archiveUndo)}</span>

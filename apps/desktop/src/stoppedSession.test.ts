@@ -20,7 +20,7 @@ const terminal = {
   kill() {},
 }
 Object.assign(globalThis, { terminal })
-const { idle, besides } = idleImports(['sessionRuntime', 'appState'], ['./appState', './mainContext', './fileInPlace'])
+const { idle, besides } = idleImports(['sessionRuntime', 'appState'], ['./appState', './mainContext', './fileInPlace', './latestFile'])
 loadAsBuilt({
   ...idle,
   electron: `export const app = { getVersion: () => '0', getPath: () => ${JSON.stringify(dir)} }`,
@@ -29,7 +29,7 @@ loadAsBuilt({
   './startOnMachine': besides('./startOnMachine', { createStartsOnMachine: '() => ({})' }),
   './startParts': besides('./startParts', { stopsFromNow: '() => ({ ends: () => false })' }),
 })
-const { noteWorking, waitsToGoOn, workingNow } = await import('./main/appState.ts')
+const { noteWorking, waitsToGoOn, workingNow, workingWriteOnItsWay } = await import('./main/appState.ts')
 const { createSessionRuntime, endSession } = await import('./main/sessionRuntime.ts')
 const { statuses } = await import('./main/mainContext.ts')
 
@@ -43,6 +43,7 @@ test('only work interrupted by quitting is kept after stopping sessions in the R
   }
   assert.equal(waitsToGoOn('pending'), 'turn')
   for (const id of ['busy', 'ask', 'tasks', 'pending']) assert.equal(await endSession(id), true)
+  await workingWriteOnItsWay()
   assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), ['other'])
   assert.equal(waitsToGoOn('pending'), null)
 })
@@ -60,5 +61,6 @@ test('a late working status after Stop and before exit cannot put the session ba
   for (const exit of exits) exit()
   assert.ok(await stopped)
   assert.ok(!workingNow.has(sessionId))
+  await workingWriteOnItsWay()
   assert.ok(!JSON.parse(readFileSync(join(dir, 'working-sessions.json'), 'utf8')).includes(sessionId))
 })

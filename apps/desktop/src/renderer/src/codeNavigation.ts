@@ -3,7 +3,7 @@
 // main/codeNavigation.ts). A file it points to opens as a tab at that line.
 
 import type * as Monaco from 'monaco-editor/editor/editor.api'
-import { definesSymbol, givesName, ownNames, parsePlace, symbolLanguage, type FileLinkPosition, type SymbolLanguage } from '@oyakata/core'
+import { definesSymbolAt, givesName, ownNames, parsePlace, symbolLanguage, type FileLinkPosition, type SymbolLanguage } from '@oyakata/core'
 import type { SymbolHitLine, SymbolSearch } from '../../shared/api'
 
 /** What the lookups say, in the app's language (given by the editor, which has its words). */
@@ -187,9 +187,10 @@ const PER_FILE = 200
 function placesHere(model: Monaco.editor.ITextModel, word: string, kind: 'definitions' | 'references', language: SymbolLanguage): SymbolHitLine[] {
   const out: SymbolHitLine[] = []
   const name = new RegExp(`(?<![\\w$])${escaped(word)}(?![\\w$])`, 'g')
+  const lines = kind === 'definitions' ? model.getLinesContent() : []
   for (let line = 1; line <= model.getLineCount() && out.length < PER_FILE; line++) {
     const text = model.getLineContent(line)
-    if (!text.includes(word) || (kind === 'definitions' && !definesSymbol(text, word, language))) continue
+    if (!text.includes(word) || (kind === 'definitions' && !definesSymbolAt(lines, line - 1, word, language))) continue
     // In Python, a definition once, at the name it gives (the first: self.name = name). Not in JavaScript,
     // where a line may use a name before it defines it (function a() { return b() } function b() {}).
     for (const match of text.matchAll(name)) {
@@ -249,7 +250,7 @@ export function addCodeNavigation(api: MonacoApi, words: CodeNavigationWords): v
   }
   // Python's stub files are Python to the editor too (its own list has .py and a few others, not .pyi).
   api.languages.register({ id: 'python', extensions: ['.pyi'] })
-  for (const language of ['typescript', 'javascript', 'python']) {
+  for (const language of ['typescript', 'javascript', 'python', 'go']) {
     api.languages.registerDefinitionProvider(language, { provideDefinition: (model, position, token) => lookup('definitions', model, position, token) })
     api.languages.registerReferenceProvider(language, { provideReferences: (model, position, _context, token) => lookup('references', model, position, token) })
   }

@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { checkFilesThere, nameFileInChat } from './farFiles.mjs'
 import { checkHistoryThere } from './farHistory.mjs'
+import { CHANGES_FILE, checkCodePutBackThere, PUTS_BACK } from './farRewind.mjs'
 import { closeApp, tempFolder } from './testData.mjs'
 
 const host = process.platform === 'win32' ? process.argv[2] || null : null
@@ -58,7 +59,7 @@ const args = process.argv.slice(2)
 if (args.includes('--settings')) appendFileSync('priority.log', getPriority() + ' ' + execFileSync(process.execPath, ['-p', 'os.getPriority()'], { encoding: 'utf8' }).trim() + '\\n')
 appendFileSync('started.log', JSON.stringify(args) + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
-if (args.includes('--no-session-persistence')) {
+${PUTS_BACK}if (args.includes('--no-session-persistence')) {
   // Side questions: it answers them in the copy it was given, and leaves no record.
   let rest = ''
   process.stdin.setEncoding('utf8').on('data', (d) => {
@@ -140,7 +141,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     }
     hook('UserPromptSubmit')
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
-    const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USERNAME ?? '-')
+${CHANGES_FILE}    const text = 'Got it: ' + said + ' | ' + process.cwd() + ' | ' + process.platform + ' | ' + (process.env.USERNAME ?? '-')
     const mid = 'msg_' + n
     out({ type: 'stream_event', event: { type: 'message_start', message: { id: mid } } })
     out({ type: 'stream_event', event: { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } } })
@@ -161,7 +162,8 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   sessions: [{ id: 's_chat', vendor: 'claude', cwd: `ssh://${host}/${slashed(folder)}`, title: 'Chat on Windows', createdAt: 1, view: 'chat', chatOnly: true }],
   workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_main', sessionId: 's_chat' } }],
   activeWorkbenchId: 'wb_main',
-  settings: {},
+  // Set for this computer: not what runs there.
+  settings: { commands: { claude: 'C:\\only-here\\claude.exe' } },
 }))
 // On the PATH of that user there, as npm's folder is: what a new connection there gives programs.
 const psText = (text) => `'${text.replace(/'/g, "''")}'`
@@ -242,6 +244,7 @@ try {
   check('nothing says Claude Code is not installed', !(await page.locator('body').innerText()).includes('is not installed'))
 
   await nameFileInChat(page, check, until)
+  await checkCodePutBackThere(page, check, until, { read, write: (name, text) => writeFileSync(join(folder, name), text), remove: (name) => rmSync(join(folder, name), { force: true }) })
 
   check('the app closes by itself', await closeApp(app, 'first'))
   app = await launch()

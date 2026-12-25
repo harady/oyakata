@@ -49,12 +49,12 @@ test('held up for a second or more is told, at most once a minute, with how many
   watch.look(2000, 400, 0.1)
   assert.deepEqual(told, [])
   watch.look(5000, 1500, 0.6)
-  assert.deepEqual(told, ['The main process was held up for 1.5 s; its own CPU meanwhile 60% of a core'])
+  assert.deepEqual(told, ['The main process was held up for 1.5 s; its own CPU meanwhile 60% of a core, waiting for its saved files 0 s'])
   watch.look(9000, 2000, 0.6)
   watch.look(12_000, 1000, 0.6)
   assert.equal(told.length, 1)
-  watch.look(70_000, 1200, 0.6)
-  assert.equal(told[1], 'The main process was held up for 1.2 s (3 times since the log was last told, the longest 2 s); its own CPU meanwhile 60% of a core')
+  watch.look(70_000, 1200, 0.6, { ms: 1130, longest: 'state.json', longestMs: 980 })
+  assert.equal(told[1], 'The main process was held up for 1.2 s (3 times since the log was last told, the longest 2 s); its own CPU meanwhile 60% of a core, waiting for its saved files 1.1 s (state.json the longest, 1 s)')
 })
 
 test("a hold's line says the computer's room, or stays as it is without one", async () => {

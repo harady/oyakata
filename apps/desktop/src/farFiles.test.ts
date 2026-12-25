@@ -8,7 +8,7 @@ import type { WebContents } from 'electron'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
-const { farChanged, farEntries, farImage, farNamed, farReached, farSearch, farStatus, farText, isFar, setAskThere, showsFar, unwatchFar, watchFar } = await import('./main/farFiles.ts')
+const { farAll, farChanged, farEntries, farFindContents, farImage, farNamed, farReached, farSearch, farStatus, farText, isFar, setAskThere, showsFar, unwatchFar, watchFar } = await import('./main/farFiles.ts')
 const { parsePlace } = await import('@oyakata/core')
 type AskFar = typeof import('./main/farFolder.ts').askFar
 
@@ -46,6 +46,14 @@ test('a machine is asked by its own paths, and what it finds is named by its pla
   assert.deepEqual(await farEntries(folder, 'src'), { entries: [] })
   assert.equal((await farSearch(windows, '', 'x'))?.matches[0]!.path, `${windows}/src/a.ts`)
   assert.deepEqual(asked, [['dev-box', 'files:list', '/home/me/app', 'src'], ['pc', 'files:find-text', 'C:/Users/me/app', '', 'x']])
+})
+
+test('every file of a folder there, and the words in them, are looked for there', async () => {
+  const none = { matches: [], partial: false }
+  answers((call) => call === 'files:all' ? ['src/a.ts'] : call === 'files:find-contents' ? none : null)
+  assert.deepEqual(await farAll(windows), ['src/a.ts'])
+  assert.deepEqual(await farFindContents(3, folder, 'x', { regex: true }), none)
+  assert.deepEqual(asked, [['pc', 'files:all', 'C:/Users/me/app'], ['dev-box', 'files:find-contents', '/home/me/app', 'x', { regex: true }, 3]])
 })
 
 test('a folder of no session is not asked about', async (t) => {

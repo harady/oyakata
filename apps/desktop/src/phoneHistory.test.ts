@@ -8,12 +8,13 @@ import { loadAsBuilt } from './mainImports.ts'
 
 const world = {
   list: [] as PastConversation[], more: false, matches: [] as { file: string; snippet: string }[], stopped: undefined as string | undefined, complete: true,
-  missing: false, trusted: true, gone: false, elsewhere: false, searched: [] as string[], agents: 0,
+  missing: false, trusted: true, gone: false, elsewhere: false, searched: [] as string[], agents: 0, bots: [] as { folder: string }[],
 }
 ;(globalThis as { world?: unknown }).world = world
 loadAsBuilt({
   '../shared/api': 'export const HISTORY_MAX = 5000',
   './acpHistory': 'export const askAgentConversations = async () => { globalThis.world.agents++; return false }',
+  './bots': 'export const listBots = () => globalThis.world.bots',
   './claudeOpenElsewhere': 'export const claudeOpenElsewhere = async () => globalThis.world.elsewhere',
   './conversationGone': 'export const conversationGone = async () => globalThis.world.gone',
   './folderTrust': 'export const folderTrusted = async () => globalThis.world.trusted',
@@ -36,7 +37,7 @@ const parts = (more: object = {}) => ({
 const session = (n: number, more: Partial<Session> = {}): Session => ({ id: `s_${n}`, vendor: 'claude', cwd: '/work/shop', title: `Talk ${n}`, createdAt: 1, vendorSessionId: id(n), ...more })
 beforeEach(() => {
   state = createInitialState()
-  Object.assign(world, { list: [past(1), past(2)], more: false, matches: [], stopped: undefined, complete: true, missing: false, trusted: true, gone: false, elsewhere: false, searched: [], agents: 0 })
+  Object.assign(world, { list: [past(1), past(2)], more: false, matches: [], stopped: undefined, complete: true, missing: false, trusted: true, gone: false, elsewhere: false, searched: [], agents: 0, bots: [] })
 })
 
 test('the list has no path of a record, names what is open, and keeps scheduled runs apart', async () => {
@@ -46,6 +47,14 @@ test('the list has no path of a record, names what is open, and keeps scheduled 
   assert.deepEqual(got.rows.map((r) => [r.title, r.depth, r.task, r.open]), [['Talk 3', undefined, undefined, true], ['Talk 2', 1, undefined, undefined], ['Talk 1', undefined, 'Nightly', undefined]])
   assert.ok(!JSON.stringify(got).includes('/'), 'no path')
   assert.equal(world.agents, 0)
+})
+
+test('one is listed under the name its session was given, but not under the name a bot starts all of its with', async () => {
+  world.bots = [{ folder: '/work/helper' }]
+  world.list = [past(1), past(2), past(3)]
+  const ofBot = { cwd: '/work/helper', title: 'Helper', createdAt: 5, archived: true as const }
+  state = { ...state, sessions: [session(1, { title: 'Prices', titleSince: 9 }), session(2, { ...ofBot, titleSince: 5 }), session(3, { ...ofBot, title: 'Tidying', titleSince: 9 })] }
+  assert.deepEqual((await phoneHistory({ word: '', limit: 32 }, () => state)).rows.map((r) => r.title), ['Prices', 'Talk 2', 'Tidying'])
 })
 
 test('a word is looked for in titles at once, and in the text only when asked', async () => {
