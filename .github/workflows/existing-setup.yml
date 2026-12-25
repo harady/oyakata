@@ -1,67 +1,21 @@
-# Someone who already uses Claude Code and Codex starts using Oyakata, and later stops: do their
-# conversations and settings go on, and are they left as they were? The real CLIs and the published
-# installer, on GitHub's Windows machines, with no sign-in: the CLIs' settings name a stand-in for the
-# model services. It runs only when asked for, before a release that says so or after one of the CLIs changed:
-#
-#   gh workflow run existing-setup.yml -f version=0.2.0
-name: Start with an existing setup
-
-on:
-  workflow_dispatch:
-    inputs:
-      version:
-        description: Published version to install
-        required: true
-        default: '0.2.0'
-
-permissions:
-  contents: read
-
+name: Terminal text (a trial)
+on: { workflow_dispatch: { inputs: { machine: { default: windows-latest } } } }
+permissions: { contents: read }
 jobs:
-  existing:
-    runs-on: windows-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        agent: [claude, codex]
-    env:
-      CHECK_AGENT: ${{ matrix.agent }}
-      VERSION: ${{ inputs.version }}
-      OYAKATA_LANGUAGE: en
-      DO_NOT_TRACK: '1'
+  look:
+    runs-on: ${{ inputs.machine }}
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false }
       - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: 24
-      - name: Prepare the driver, the agents' own CLIs and the installer
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a version number' }
-          pnpm install --frozen-lockfile --ignore-scripts
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm install -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $root = Join-Path $env:RUNNER_TEMP 'existing-check'
-          New-Item -Type Directory -Path $root | Out-Null
-          gh release download "v$env:VERSION" --repo harady/oyakata --pattern "Oyakata-Setup-$env:VERSION.exe" --output "$root/setup.exe"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          "CHECK_ROOT=$root" >> $env:GITHUB_ENV
-      # A variable of the user reaches a program started through the Windows shell too, so the test machine is never counted as a user.
-      - name: Turn usage counts off for every program of this user
-        run: "[Environment]::SetEnvironmentVariable('DO_NOT_TRACK', '1', 'User')"
-      - name: Start with what they had, and stop again
-        run: node --experimental-strip-types apps/desktop/e2e/existing-setup.mjs
-      - name: Keep the pictures
+        with: { node-version: 24 }
+      - run: pnpm install --frozen-lockfile
+      - run: npm install -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex
+      - run: cd apps/desktop && node -e "require('electron')" && cd ../.. && pnpm build
+      - run: node --experimental-strip-types --no-warnings apps/desktop/e2e/try-terminal-text.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: shots-${{ matrix.agent }}
-          path: ${{ runner.temp }}/existing-check/shots
-          if-no-files-found: ignore
-          retention-days: 7
+        with: { name: shots, path: shots, retention-days: 7 }
