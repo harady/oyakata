@@ -34,6 +34,12 @@ Files and pictures you attach to a message, or drop on the terminal, are sent to
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
 
+### Clone a repository there
+
+Open the folder the repository should go in, as above, then choose **Clone from URL…** beside **Use this folder**, and enter its https or ssh address. For WSL, you can also choose **Clone from URL…** in the folder list and give the folder by its path as Windows writes it.
+
+The Git installed on that machine makes the clone, with its own sign-in to the repository; nothing of a sign-in on this computer is used. Git never asks a question there: when it cannot sign in, its own message is shown, and you sign in on that machine first. **Cancel** takes away what was cloned so far, and so does a lost connection.
+
 ### Environment variables there
 
 What a session there needs, such as the address of a proxy or the folder of an SDK, is set on that machine:

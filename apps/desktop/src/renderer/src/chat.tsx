@@ -13,6 +13,7 @@ import {
   type ShownCache,
   isOverSsh,
   formatChatQuote,
+  filesChangedSince,
   filesToRestore,
   latestTodos,
   claudeGoal,
@@ -147,10 +148,11 @@ export function ChatView(props: {
   const rewind = useMemo(
     () =>
       onRewind && session.chatOnly && session.vendorSessionId && (session.vendor === 'claude' || codexRewind)
-        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, filesToRestore: async (messageId: string) => {
-            if (codexRewind) return { files: [], all: true }
+        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, onNews: conversationFor(session).listeners.subscribe, filesToRestore: async (messageId: string) => {
+            const itemsNow = () => conversationFor(session).view.items
+            if (codexRewind || !filesChangedSince(itemsNow(), messageId).length) return { files: [], all: true }
             const told = await window.oyakata.streamFilesToRestore(session.id, messageId).catch(() => null)
-            const files = filesToRestore(itemsNow.current, messageId, told)
+            const files = filesToRestore(itemsNow(), messageId, told)
             const others = files.length && isHere(session.cwd) ? await window.oyakata.otherChanges(session.vendorSessionId!, messageId, files.map((file) => file.path)).catch(() => ({})) as Record<string, OtherChanges> : {}
             return { files: files.map((file) => (others[file.path] ? { ...file, others: others[file.path] } : file)), all: !!told }
           } }
