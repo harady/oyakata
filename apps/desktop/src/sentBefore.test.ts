@@ -117,12 +117,12 @@ test('one sent before what was read of a long conversation is let go, not said t
   const at = (id: string, text: string, time: number): ChatItem => ({ kind: 'user', id, text, images: [], at: time })
   const sent = () => [card('sent at 100', { sentAt: 100 })]
   const later = [at('u8', 'much later', 900), at('u9', 'later still', 950)]
-  const w = world([session('b_long'), session('b_whole'), session('b_within'), session('b_cut')],
-    { b_long: sent(), b_whole: sent(), b_within: sent(), b_cut: sent() },
-    { b_long: later, b_whole: later, b_within: [at('u1', 'earlier', 50), ...later], b_cut: [at('u8', 'please go on', 900)] },
-    [], ['b_long', 'b_within', 'b_cut'])
+  const w = world([session('b_long'), session('b_whole'), session('b_within'), session('b_cut'), session('b_typed')],
+    { b_long: sent(), b_whole: sent(), b_within: sent(), b_cut: sent(), b_typed: [card('typed here at 100', { typedAt: 100 })] },
+    { b_long: later, b_whole: later, b_within: [at('u1', 'earlier', 50), ...later], b_cut: [at('u8', 'please go on', 900)], b_typed: later },
+    [], ['b_long', 'b_within', 'b_cut', 'b_typed'])
   await lookAtKept(w.parts, Promise.resolve(true))
-  assert.deepEqual(w.cards.b_long, [])
+  assert.deepEqual([w.cards.b_long, w.cards.b_typed], [[], []])
   // All of it was read, or what was sent before and after it, or only the app's own request has come since.
   assert.deepEqual(w.unread, ['b_whole', 'b_within', 'b_cut'])
 })

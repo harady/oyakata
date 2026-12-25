@@ -265,8 +265,8 @@ export function useHeld(sessionId: string): readonly HeldMessage[] {
   return useSyncExternalStore(listeners.subscribe, () => heldOf(sessionId))
 }
 
-/** The chat on the page shows only the messages the terminal accepted. */
-type Releaser = (message: HeldMessage) => void
+/** The chat on the page shows only the messages the terminal accepted; `at`: when it was handed over. */
+type Releaser = (message: HeldMessage, at: number) => void
 const releasers = new Map<string, Releaser>()
 
 /** Watches a session's messages as they go. The returned function stops watching. */
@@ -388,6 +388,7 @@ async function handOver(sessionId: string, kept: readonly HeldMessage[], batch: 
   if (firstOnly && kept.length > batch.length) afterFirst.set(sessionId, { until: Date.now() + AFTER_FIRST_MS, sawWorking: false, ended: false })
   for (const [i, m] of batch.entries()) {
     let taken = false
+    const at = Date.now()
     goes(m)
     try {
       taken = (await chatTerminal().sendMessage(sessionId, m.text, m.vendor, m.attachments ?? [])) !== false
@@ -395,7 +396,7 @@ async function handOver(sessionId: string, kept: readonly HeldMessage[], batch: 
       // The session ended before the message arrived.
     }
     if (taken) {
-      releasers.get(sessionId)?.(m)
+      releasers.get(sessionId)?.(m, at)
       continue
     }
     // Not taken (it moves, or has ended): kept, with those after it, for the next time it can be.

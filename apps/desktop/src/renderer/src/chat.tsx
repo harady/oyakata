@@ -427,7 +427,13 @@ export function ChatView(props: {
     matchShown.current = null
     if (!props.historyFind.itemId) followLatest()
   }, [props.historyFind])
-  const onSent = (text: string, files: number, paths?: readonly string[]) => {
+  // Kept beyond this chat (its tab closed, say), a message is looked for later: in this conversation, from when it was
+  // sent. A phone's clock, or another machine's, tells nothing beside this one's.
+  const sentInto = (at?: number) => ({
+    ...(session.vendorSessionId && (session.vendor === 'claude' || session.vendor === 'codex') ? { conversation: session.vendorSessionId } : {}),
+    ...(at !== undefined && !chatTerminal().remote && isHere(session.cwd) ? { typedAt: at } : {}),
+  })
+  const onSent = (text: string, files: number, paths?: readonly string[], at?: number) => {
     // A freshly opened chat can accept its first prompt before it reports being at rest.
     if (!showWorking) previousPromptId.current = latestTurnPrompt(items)?.id
     const before = items.filter((i) => i.kind === 'user').map((i) => i.id)
@@ -436,14 +442,14 @@ export function ChatView(props: {
     // Its place taken now, before any key goes to the agent: before what the agent then says of it.
     const order = nextNoted()
     const id = nextSent.current++
-    addSent({ id, text, files, ...(paths?.length ? { paths } : {}), before, order })
+    addSent({ id, text, files, ...sentInto(at), ...(paths?.length ? { paths } : {}), before, order })
   }
-  const showReleased = (m: HeldMessage) => {
+  const showReleased = (m: HeldMessage, at: number) => {
     const before = latestItems.current.filter((i) => i.kind === 'user').map((i) => i.id)
     const order = nextNoted()
     const id = nextSent.current++
     const paths = m.attachments?.map((a) => a.path)
-    addSent({ id, text: m.text, files: paths?.length ?? 0, ...(paths?.length ? { paths } : {}), before, order })
+    addSent({ id, text: m.text, files: paths?.length ?? 0, ...sentInto(at), ...(paths?.length ? { paths } : {}), before, order })
   }
   // One that waited on the phone for its computer went: shown as sent, wherever the person is reading.
   useEffect(() => chatTerminal().waiting?.onWent(session.id, (text) => {
@@ -454,7 +460,7 @@ export function ChatView(props: {
   }), [session.id])
   const showReleasedRef = useRef(showReleased)
   showReleasedRef.current = showReleased
-  useEffect(() => setReleaser(session.id, (message) => showReleasedRef.current(message)), [session.id])
+  useEffect(() => setReleaser(session.id, (message, at) => showReleasedRef.current(message, at)), [session.id])
   // The turn ended (the app also watches this where no chat is on the page).
   useEffect(() => {
     if (held.length) releaseHeld(session.id, status)
