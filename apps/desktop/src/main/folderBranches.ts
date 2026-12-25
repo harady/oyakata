@@ -27,10 +27,14 @@ async function placeOf(folder: string): Promise<Place | null> {
   return { root, gitDir: normalize(dir.out.trim()), main: main.ok ? main.out.trim().replace(/^origin\//, '') : '' }
 }
 
-async function branchOf(folder: string): Promise<FolderBranch | null> {
+function keptPlace(folder: string): Promise<Place | null> {
   let kept = places.get(folder)
   if (!kept || Date.now() - kept.at >= PLACE_KEPT_MS) places.set(folder, kept = { at: Date.now(), place: placeOf(folder).catch(() => null) })
-  const place = await kept.place
+  return kept.place
+}
+
+async function branchOf(folder: string): Promise<FolderBranch | null> {
+  const place = await keptPlace(folder)
   if (!place) return null
   // Read from git's own file: asked every few seconds, so no program is started for it.
   const head = await readFile(join(place.gitDir, 'HEAD'), 'utf8').catch(() => null)
@@ -50,9 +54,16 @@ async function branchOf(folder: string): Promise<FolderBranch | null> {
   return { root: place.root, branch }
 }
 
+const foldersHere = (folders: unknown): string[] => [...new Set((Array.isArray(folders) ? folders : []).filter(isLocalPath))].slice(0, FOLDERS_MOST)
+
+/** The repository of each of these folders on this computer, whatever is checked out; none for one outside git. */
+export async function folderRepositories(folders: unknown): Promise<Record<string, string>> {
+  const read = await Promise.all(foldersHere(folders).map(async (folder) => [folder, (await keptPlace(folder))?.root] as const))
+  return Object.fromEntries(read.flatMap(([folder, root]) => (root ? [[folder, root]] : [])))
+}
+
 /** For each of these folders on this computer, its repository and the branch checked out now; none for one outside git, with no branch checked out, or on the default branch. */
 export async function folderBranches(folders: unknown): Promise<Record<string, FolderBranch>> {
-  const wanted = [...new Set((Array.isArray(folders) ? folders : []).filter(isLocalPath))].slice(0, FOLDERS_MOST)
-  const read = await Promise.all(wanted.map(async (folder) => [folder, await branchOf(folder)] as const))
+  const read = await Promise.all(foldersHere(folders).map(async (folder) => [folder, await branchOf(folder)] as const))
   return Object.fromEntries(read.flatMap(([folder, found]) => (found ? [[folder, found]] : [])))
 }

@@ -8,7 +8,9 @@ import type { PullRequestsOverview } from '../shared/api'
 import { appState } from './appState'
 import { githubRepositoryOf } from './changePublish'
 import { farRepositoryName } from './farRepositories'
-import { personalPullRequests, pullRequestsOfSessions } from './pullRequests'
+import { farRepositoryRoot } from './farWorktrees'
+import { folderBranches, folderRepositories } from './folderBranches'
+import { keepSearched, knownPullRequest, personalPullRequests, pullRequestsOfSessions } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
 import { sessionWatcher } from './pullRequestWatches'
 
@@ -17,14 +19,22 @@ const FRESH_MS = 20_000
 let last: { at: number; reply: PullRequestsOverview } | undefined
 let reading: Promise<PullRequestsOverview> | undefined
 
-/** `owner/name` on github.com by main folder, null for one not there; found again when the person asks anew. */
-const names = new Map<string, string | null>()
+/** `owner/name` on github.com by main folder, null for one not there, undefined where its machine has not said; found again when the person asks anew. */
+const names = new Map<string, string | null | undefined>()
 
-async function nameOf(root: string): Promise<string | null> {
+async function nameOf(root: string): Promise<string | null | undefined> {
   // One on another machine is asked again each time: it may not have been connected.
-  if (!isHere(root)) names.set(root, (await farRepositoryName(root)) ?? null)
+  if (!isHere(root)) names.set(root, await farRepositoryName(root))
   else if (!names.has(root)) names.set(root, await githubRepositoryOf(root).catch(() => null))
-  return names.get(root) ?? null
+  return names.get(root)
+}
+
+/** The repositories of sessions in ordinary folders, and the folders whose machine did not say which they are in. */
+async function ordinaryFolders(folders: readonly string[]): Promise<{ roots: string[]; unread: string[] }> {
+  const unread: string[] = []
+  const here = await folderRepositories(folders.filter(isHere))
+  const far = await Promise.all(folders.filter((f) => !isHere(f)).map((f) => farRepositoryRoot(f).catch(() => { unread.push(f); return null })))
+  return { roots: [...Object.values(here), ...far.filter((root) => root !== null)], unread }
 }
 
 /** The window puts each one in its group: it knows how the sessions are now. */
@@ -43,7 +53,10 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
   const state = parseState(appState())
   if (!state) return { list: [], unread: [] }
   if (again) names.clear()
-  const { list, unread, roots, unreadRoots } = await pullRequestsOfSessions(state.sessions, () => undefined, again ? 0 : undefined)
+  const folders = [...new Set(state.sessions.flatMap((s) => (s.worktree || s.draft || s.archived ? [] : [s.cwd])))]
+  const [branches, ordinary] = await Promise.all([folderBranches(folders.filter(isHere)), ordinaryFolders(folders)])
+  const { list, unread, roots: branchRoots, unreadRoots } = await pullRequestsOfSessions(state.sessions, () => undefined, again ? 0 : undefined, branches)
+  const roots = [...new Set([...branchRoots, ...ordinary.roots])]
   const named = await Promise.all(roots.map(nameOf))
   // Where its pull requests are is not always where it is pushed to (a fork), so those found count too.
   const repositories = new Map<string, string>()
@@ -81,11 +94,20 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
       checks: said.checks ?? had?.checks, mergeable: said.mergeable ?? had?.mergeable, review: said.review ?? had?.review,
     })
   }
+  // Its view asks by repository and number: only where that is this one, not one of a fork with the same number.
+  for (const { pullRequest } of personal.list) {
+    const root = byUrl.get(pullRequest.url.toLowerCase())?.root
+    if (root) keepSearched(root, pullRequest)
+  }
+  const viewOf = (pr: ListedPullRequest): { view?: string } => {
+    const root = [pr.at?.root, pr.root].find((r) => r && knownPullRequest(r, pr.number)?.url.toLowerCase() === pr.url.toLowerCase())
+    return root ? { view: root } : {}
+  }
   // Where Auto-fix is on and has yet to ask about these failures, nothing is to be done but wait for it.
   const watches = pullRequestWatches()?.all() ?? []
   const willAsk = (pr: ListedPullRequest) => watches.some((w) => w.number === pr.number && w.root === pr.at?.root && pr.sessions.some((s) => w.by === sessionWatcher(s.id)) && autoFixWillAsk(w.memory, pr.checks))
-  // A repository that is not on GitHub has none to read: that is no failure.
+  // A repository that is not on GitHub has none to read: that is no failure. One on a machine that does not answer may have some.
   // By its folder, not by the folder's name, which another repository may have too.
-  const notRead = [...unreadRoots.filter((root) => names.get(root)).map((root) => basename(root)), ...unread.slice(unreadRoots.length)]
-  return { list: [...byUrl.values()].map((pr) => (willAsk(pr) ? { ...pr, autoFix: true } : pr)), unread: notRead, ...(personal.cut ? { cut: SEARCHED_MOST } : {}), ...(personal.error ? { error: personal.error } : {}) }
+  const notRead = [...new Set([...unreadRoots.filter((root) => names.get(root)), ...roots.filter((_, i) => named[i] === undefined), ...ordinary.unread].map((root) => basename(root)).concat(unread.slice(unreadRoots.length)))]
+  return { list: [...byUrl.values()].map((pr) => ({ ...pr, ...viewOf(pr), ...(willAsk(pr) ? { autoFix: true } : {}) })), unread: notRead, ...(personal.cut ? { cut: SEARCHED_MOST } : {}), ...(personal.error ? { error: personal.error } : {}) }
 }
