@@ -619,7 +619,36 @@ try {
   await sidebar.getByText('Commit created.', { exact: true }).waitFor()
   check('all of what was listed is committed together', git(repo, ['status', '--porcelain']) === '' &&
     git(repo, ['show', '-s', '--format=%s']) === 'Everything' && git(repo, ['show', 'HEAD:late.txt']) !== '')
+  // The commit just made is taken back, and made again from what that leaves.
+  const undoCommit = commitDialog.getByRole('button', { name: 'Undo last commit' })
+  const everythingMade = commits(repo)
+  await commit.click()
+  await message.fill('Typed before')
+  await undoCommit.dblclick()
+  await commitDialog.getByText('The last commit was undone. Its changes are staged.').waitFor()
+  check('undo takes back the last commit, leaves its changes staged and returns its message before what was typed', commits(repo) === beforeAll &&
+    git(repo, ['diff', '--cached', '--name-only', everythingMade]) === '' && git(repo, ['diff', '--name-only']) === '' &&
+    await message.inputValue() === 'Everything\n\nTyped before' && await message.evaluate((box) => box === document.activeElement))
+  await capture('undone')
+  await undoCommit.dispatchEvent('click', { detail: 2 })
+  await new Promise((done) => setTimeout(done, 1000))
+  check('the second press of a double-click does not take back the commit before', commits(repo) === beforeAll && await undoCommit.isEnabled())
+  await commitDialog.getByRole('button', { name: 'Cancel' }).click()
+  await commit.click()
+  await until('the message of the undone commit when the dialog is opened again', async () => await message.inputValue() === 'Everything\n\nTyped before')
+  await message.fill('Everything')
+  await commitDialog.getByRole('button', { name: 'Commit', exact: true }).click()
+  await sidebar.getByText('Commit created.', { exact: true }).waitFor()
+  check('and it can be committed again', git(repo, ['rev-parse', 'HEAD^{tree}', 'HEAD~1']) === git(repo, ['rev-parse', everythingMade + '^{tree}', beforeAll]))
+  const undoable = (folder = repo) => page.evaluate(async (path) => (await window.oyakata.changesPublishState(path, 'commit'))?.undo, folder)
+  const undoShown = await undoable()
+  git(repo, ['commit', '--allow-empty', '-qm', 'Made meanwhile'])
+  const meanwhile = commits(repo)
+  const late = await page.evaluate(([folder, revision]) => window.oyakata.undoLastCommit(folder, revision), [repo, undoShown.revision])
+  check('a commit made meanwhile is not taken back in its place', late.ok === false && commits(repo) === meanwhile)
+  git(repo, ['reset', '-q', '--soft', 'HEAD~1'])
   git(repo, ['push', '-q', 'origin', branch])
+  check('a pushed commit cannot be undone', !await undoable())
   const remoteTip = () => git(origin, ['rev-parse', headRef])
   const beforeRewrite = remoteTip()
   check('a matching branch offers neither rewrite', !await history('commit') && !await history('push'))
@@ -741,6 +770,15 @@ try {
   check('staging and committing also work in a repository with no previous commits',
     git(emptyRepo, ['show', '-s', '--format=%s']) === 'First commit')
   check('main does not offer amend even without an origin', !await history('commit', emptyRepo))
+  check('the first commit cannot be undone', !await undoable(emptyRepo))
+  const firstCommit = commits(emptyRepo)
+  for (const subject of ['Second', 'Third']) git(emptyRepo, ['commit', '--allow-empty', '-qm', subject])
+  for (const subject of ['Third', 'Second']) {
+    const last = await undoable(emptyRepo)
+    const taken = last && await page.evaluate(([folder, revision]) => window.oyakata.undoLastCommit(folder, revision), [emptyRepo, last.revision])
+    check('on main too, one after another: ' + subject, last?.subject === subject && taken?.ok === true)
+  }
+  check('back to the first commit', commits(emptyRepo) === firstCommit)
 
   // gh is a stand-in. The repositories it returns are temporary bare directories.
   const privateRemote = join(userData, 'private.git')

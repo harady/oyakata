@@ -180,7 +180,10 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       {pullError.detail && <pre>{pullError.detail}</pre>}
       {pullError.diverged && onAskAgent && <button type="button" className="mini" disabled={pulling} onClick={() => askToIntegrate(pullError.branch)}>{t(ASK_AGENT)}</button>}
     </div>}
-    {action && <PublishDialog currentBranch={branch} onMerged={(base, conflicts) => { close(); merged(base, conflicts) }} key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={() => {
+    {action && <PublishDialog currentBranch={branch} onMerged={(base, conflicts) => { close(); merged(base, conflicts) }} key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onUndone={() => {
+      setAgain((n) => n + 1)
+      onChanged()
+    }} onClose={() => {
       close()
       // Creating origin can succeed even if the first push fails.
       if (action === 'repository') setAgain((n) => n + 1)
@@ -194,6 +197,9 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   </>
 }
 
+/** The message of a commit taken back, by folder: there again when the dialog is next opened, while the checkout stands where that left it (`revision`). */
+const undoneMessages = new Map<string, { revision: string; message: string }>()
+
 /** Why there is nothing to commit from the dialog. */
 const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string =>
   inOperation ? 'Finish the current Git operation before committing.'
@@ -201,7 +207,7 @@ const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string 
     : state.staged.length ? 'Finish the current Git operation before committing.'
       : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
 
-export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onClose, onDone }: {
+export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch, action, inOperation, draftSessionId, onAskAgent, onUndone, onClose, onDone }: {
   folder: string
   currentBranch?: string
   expectedBranch?: string
@@ -209,6 +215,8 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   inOperation: boolean
   draftSessionId?: string
   onAskAgent?: (message: string) => string | null
+  /** The last commit was taken back; the dialog stays open, to commit again. */
+  onUndone?: () => void
   onClose: () => void
   onMerged: (base: string, conflicts: number) => void
   onDone: (result: Extract<PublishResult, { ok: true }>, amended: boolean) => void
@@ -253,6 +261,9 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           return
         }
         setState(current)
+        const kept = action === 'commit' ? undoneMessages.get(folder) : undefined
+        if (kept?.revision === current.revision) setMessage((typed) => typed || kept.message)
+        else if (kept) undoneMessages.delete(folder)
         if (action === 'repository') {
           const prepared = await window.oyakata.previewChangesRepository(folder, current.revision)
           if (!live) return
@@ -269,7 +280,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           else setError(prepared.error)
         } else if (action === 'push' && !current.origin) {
           setError('Set one push destination for origin first.')
-        } else if (action === 'commit' && !current.commitRevision && !current.everything && !current.history && (current.dirty || !current.defaultUnknown)) {
+        } else if (action === 'commit' && !current.commitRevision && !current.everything && !current.history && !current.undo && (current.dirty || !current.defaultUnknown)) {
           setError(whyNotCommit(current, inOperation))
         }
       } catch {
@@ -344,6 +355,36 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
       stopAsked.current = false
     }
   }
+  const [undone, setUndone] = useState(false)
+  useEffect(() => { if (undone) dialog.current?.querySelector('textarea')?.focus() }, [undone])
+  // Its message comes back to the box, before anything typed there already.
+  const undoCommit = async () => {
+    const undo = state?.undo
+    if (busy || drafting || !undo) return
+    setError('')
+    setDetail('')
+    setUndone(false)
+    setBusy(true)
+    try {
+      const result = await window.oyakata.undoLastCommit(folder, undo.revision)
+      const back = [undo.message, message].filter((text) => text.trim()).join('\n\n')
+      if (result.ok) {
+        setMessage(back)
+        onUndone?.()
+      } else {
+        setError(result.error)
+        setDetail(result.detail ?? '')
+      }
+      const now = await window.oyakata.changesPublishState(folder, 'commit')
+      if (now) setState(now)
+      if (now && result.ok) undoneMessages.set(folder, { revision: now.revision, message: back })
+      setUndone(result.ok)
+    } catch {
+      setError('The Git operation failed.')
+    } finally {
+      setBusy(false)
+    }
+  }
   const integrate = async () => {
     if (busy || !state || !canMerge) return
     setBusy(true)
@@ -408,7 +449,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         : <p>{t('Replace history on {branch} at {origin}? The tip will change from {before} to {after} (remote commits affected: {count}).', {
           count: String(history.replaced), branch: `origin/${state.branch}`, origin: state.origin ?? '', before: history.expected.slice(0, 12), after: history.head.slice(0, 12),
         })}</p>)}
-      {state && action === 'commit' && (state.commitRevision || everything || history) && <>
+      {state && action === 'commit' && (state.commitRevision || everything || history || undone) && <>
         {state.staged.length ? <>
           <p>{t('Staged changes on {branch}', { branch: state.branch })}</p>
           <ul className="changes-publish-files">{state.staged.map((path) => <li key={path}>{path}</li>)}</ul>
@@ -422,7 +463,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
             ))}</ul>
           </> : <>
             {state.notEverything && <p>{t(whyNotCommit(state, inOperation))}</p>}
-            <p>{t('Enter a new message to amend the last commit.')}</p>
+            {history && <p>{t('Enter a new message to amend the last commit.')}</p>}
           </>}
         <label>{t('Commit message')}
           <textarea autoFocus rows={4} maxLength={16000} value={message} readOnly={confirming} disabled={busy || drafting}
@@ -436,6 +477,13 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         </label>
       </>}
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
+      {state?.undo && action === 'commit' && !(state.commitRevision || everything || history || undone) && <p>{t(whyNotCommit(state, inOperation))}</p>}
+      {undone && !error && <p role="status">{t('The last commit was undone. Its changes are staged.')}</p>}
+      {/* The commit before is offered in the same place next: a double-click takes back only one. */}
+      {state?.undo && !confirming && action === 'commit' && <>
+        <p>{t('Last commit:')} <bdi>{state.undo.head.slice(0, 12)} {state.undo.subject}</bdi></p>
+        <button type="button" className="mini" title={t('Takes back the last commit. Its changes stay, staged, and its message comes back here.')} disabled={busy || drafting} onClick={(event) => { if (event.detail < 2) void undoCommit() }}>{t('Undo last commit')}</button>
+      </>}
       {history && !confirming && <button type="button" className="mini" disabled={!canRewrite || busy || drafting}
         onClick={() => { setDiverged(undefined); setError(''); setDetail(''); setConfirming(true) }}>
         {t(history.kind === 'amend' ? 'Amend last commit…' : 'Force push with lease…')}
