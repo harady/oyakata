@@ -40,6 +40,8 @@ import {
   codexUserInput,
   codexGoal,
   codexLimitReset,
+  codexHooksReview,
+  codexTrustHooksParams,
   isCodexCompactCommand,
   parseCodexServerLine,
   CodexEditPreviews,
@@ -47,6 +49,7 @@ import {
   type ChatAttachment,
   type ClaudeStreamEvent,
   type CodexGoalChange,
+  type CodexHookToReview,
   type CodexNextTurn,
   type CommandItem,
   type CodexOwnSandbox,
@@ -152,6 +155,9 @@ interface CodexSession {
   tasks: CodexTasks
   /** Requests that only read (its tasks, its goal) waiting for their answers: they never keep it busy. */
   quietAsks: Set<number>
+  /** The hooks it leaves out until they are reviewed, as last listed, and what lists them again. */
+  hooksToReview?: CodexHookToReview[]
+  lookForHooks?: () => void
   /** The conversation's goal (/goal), as Codex last told it; null with none. */
   goal: AgentGoal | null
   setGoal: (goal: AgentGoal | null) => void
@@ -348,6 +354,24 @@ export function codexServerStarted(
       }
     })
   }
+  // Codex leaves out a hook nobody has reviewed and, with no terminal, says nothing of it. A Codex
+  // too old to list them answers with an error, and nothing is said then either.
+  const waited = new Set<string>()
+  // Those there as Codex opened the conversation run in it once trusted; a later one does not. A
+  // conversation taken up was opened before, with what is not known.
+  let there: Set<string> | undefined = s.adopted ? new Set() : undefined
+  const lookForHooks = (): void => {
+    if (!source?.cwd) return
+    quietRequest('hooks/list', { cwds: [source.cwd] }, (result, error) => {
+      if (error || sessions.get(sessionId) !== s) return
+      const { waiting, trusted } = codexHooksReview(result)
+      s.hooksToReview = waiting
+      waiting.forEach((hook) => waited.add(hook.id))
+      there ??= new Set(waited)
+      report({ kind: 'codex-hooks', waiting, reviewed: trusted.filter((hook) => waited.has(hook) && !there!.has(hook)) })
+    })
+  }
+  s.lookForHooks = lookForHooks
   /** Asks which skills its folder has: the project's, the person's own, and those of plugins. An older Codex does not know the request. */
   function readSkills(): void {
     // The folder it runs in, which on another machine this one cannot name.
@@ -377,6 +401,7 @@ export function codexServerStarted(
     if (s.adopted) s.tasks.recover()
     onThread(threadId)
     warnings.open(threadId)
+    lookForHooks()
     drainChatQueue(sessionId, s)
   }
   if (start) {
@@ -588,6 +613,8 @@ export function codexServerStarted(
             }
             drainChatQueue(sessionId, s)
             advanceFollowUps(sessionId, s)
+            // The agent or the person may have changed them meanwhile.
+            if (event.threadId === s.threadId) lookForHooks()
             break
           }
           case 'compacting':
@@ -774,6 +801,36 @@ function withoutGoneFiles(s: CodexSession): void {
   })
 }
 
+/**
+ * Trusts hooks the person pressed for, through the call Codex's own review makes: Codex writes it
+ * in its settings. Resolves to why it could not, or undefined. One that changed since it was shown
+ * has another hash, and goes on waiting.
+ */
+export function codexTrustHooks(sessionId: string, ids: readonly string[]): Promise<string | undefined> {
+  const s = sessions.get(sessionId)
+  const hooks = s?.hooksToReview?.filter((hook) => ids.includes(hook.id)) ?? []
+  if (!s || !hooks.length) return Promise.resolve(HOOKS_NOT_TRUSTED)
+  return new Promise((done) => {
+    const id = s.nextId++
+    const timer = setTimeout(() => {
+      s.answers.delete(id)
+      done(HOOKS_NOT_TRUSTED)
+    }, 15_000)
+    s.answers.set(id, (_result, error) => {
+      clearTimeout(timer)
+      done(error ? HOOKS_NOT_TRUSTED : undefined)
+      s.lookForHooks?.()
+    })
+    try {
+      s.p.write(codexRequestLine(id, 'config/batchWrite', codexTrustHooksParams(hooks)) + '\n')
+    } catch {
+      clearTimeout(timer)
+      s.answers.delete(id)
+      done(HOOKS_NOT_TRUSTED)
+    }
+  })
+}
+
 export function codexGoalOf(sessionId: string): AgentGoal | null {
   return sessions.get(sessionId)?.goal ?? null
 }
@@ -816,6 +873,7 @@ export function changeCodexGoal(sessionId: string, change: CodexGoalChange): Pro
   })
 }
 const GOAL_NOT_CHANGED = 'Could not change the goal.'
+const HOOKS_NOT_TRUSTED = 'Codex could not save it. Start Codex in a terminal and type /hooks to review them there.'
 
 /** The recorded changes are held only for this app-server session, one turn at a time. */
 export function codexTurnDiff(sessionId: string): CodexTurnDiff | null {
