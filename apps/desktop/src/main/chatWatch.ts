@@ -18,6 +18,7 @@ import type { ChatFound, ChatPart } from '../shared/api'
 import type { ChatOutline } from '../shared/chatOutline'
 import { readCodexInfo, setCarriedRecords, type ChatVendor, type FromEnd } from './chatRead'
 import type { ChatRange } from './chatSearch'
+import { conversationMarkdown, type ExportPart } from './chatExport'
 import type { TurnLines } from './chatGlimpse'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
 import type { CodexOver } from './codexHandOver'
@@ -365,6 +366,12 @@ export function readToolDetail(vendor: ChatVendor, vendorSessionId: string, tool
 /** The part of a conversation before `before`, for a reader given only its end (see readOlder in chatRead.ts). */
 export function readOlderChat(vendor: ChatVendor, vendorSessionId: string, before: number, light = false): Promise<{ entries: ChatEntry[]; from: number }> {
   return readerOf(vendorSessionId).ask((id) => ({ kind: 'older', id, vendor, vendorSessionId, before, light }), { entries: [] as ChatEntry[], from: 0 })
+}
+
+/** Read this conversation from the beginning, one page at a time on the same machine. */
+export function exportMarkdown(vendor: ChatVendor, vendorSessionId: string): Promise<string | null> {
+  const reader = readerOf(vendorSessionId)
+  return conversationMarkdown((from) => reader.ask<ExportPart | null>((id) => ({ kind: 'export', id, vendor, vendorSessionId, from }), null))
 }
 
 /** Part of a conversation around `at`, for a reader that goes there (see readPart in chatRead.ts). */

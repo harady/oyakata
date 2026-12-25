@@ -21,6 +21,12 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - When what you typed or pasted looks like an API key, a line above the box says so, showing only how the key begins, and **Remove** takes it out. Nothing stops you from sending it. It knows the keys of Anthropic, OpenAI, OpenRouter, GitHub, Google, AWS (access key IDs), Stripe (live keys), npm and Slack by their form; it does not notice passwords or other keys. Examples such as `sk-xxxx…` and variables a web page shows to everyone (`VITE_…`, `NEXT_PUBLIC_…`) are passed over.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
 
+## Save a conversation
+
+In a Claude Code or Codex chat on the desktop, wait for the current turn to finish, then choose `/export` from the `/` list. Once Oyakata has read the whole conversation, choose where to save the Markdown file. If a part cannot be read, the save dialog stays closed.
+
+The file includes messages, the senders of messages from other sessions, tool names and shell commands. Images, hidden instructions and tool output are left out. Check the messages and commands for private details before sharing the file.
+
 ## Send while the agent is working
 
 You do not have to wait for a turn to finish. What happens to a message sent in the middle of a turn depends on the agent (see the table below). For Claude Code:
