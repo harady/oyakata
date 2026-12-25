@@ -1,7 +1,7 @@
 // A small file kept as its newest text: written off the thread, one write at a time.
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
-import { rename } from 'node:fs/promises'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { link, rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, test } from 'node:test'
@@ -184,4 +184,101 @@ test('a full disk is no longer said once what waited is not to be written any mo
   await kept.onItsWay()
   assert.equal(diskIsFull(), false)
   assert.equal(read(), 'F')
+})
+
+test('with a backup, the file and the one before it are both kept, also as the app ends', async () => {
+  const { path, kept, read } = newFile({ backup: true })
+  const before = () => readFileSync(`${path}.bak`, 'utf8')
+  assert.equal(await kept.saved('one'), true)
+  assert.equal(existsSync(`${path}.bak`), false)
+  assert.equal(await kept.saved('two'), true)
+  assert.deepEqual([read(), before()], ['two', 'one'])
+  // Written twice as it is told to be: the backup says the newest too.
+  kept.writeNow('three')
+  assert.deepEqual([read(), before()], ['three', 'two'])
+  kept.writeNow('three')
+  assert.deepEqual([read(), before()], ['three', 'three'])
+  assert.equal(await kept.saved('four'), true)
+  assert.deepEqual([read(), before()], ['four', 'three'])
+  assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith('.tmp')), [])
+})
+
+test('a write overtaken at any step of its backup changes neither the file nor the backup', async () => {
+  // Stopped before and after each step on the disk: the second name, the backup's place, the file's.
+  for (const step of ['link', 'backup', 'file']) {
+    for (const done of [false, true]) {
+      const at = stop()
+      let held = false
+      const holding = (mine: boolean, work: () => Promise<void>) => async () => {
+        if (!held || !mine) return work()
+        if (done) await work()
+        await at.wait()
+        if (!done) await work()
+      }
+      const { path, kept, read } = newFile({
+        backup: true,
+        link: (from, to) => holding(step === 'link', () => link(from, to))(),
+        rename: (from, to) => holding(step === (to.endsWith('.bak') ? 'backup' : 'file'), () => rename(from, to))(),
+      })
+      const before = () => readFileSync(`${path}.bak`, 'utf8')
+      const said = `${step}, ${done ? 'after' : 'before'} it`
+      await kept.saved('0')
+      await kept.saved('1')
+      held = true
+      kept.save('2')
+      await at.reached
+      kept.writeNow('3')
+      // The older one was in place already only when its last step was done.
+      const wanted = ['3', step === 'file' && done ? '2' : '1']
+      assert.deepEqual([read(), before()], wanted, said)
+      held = false
+      at.go()
+      await kept.onItsWay()
+      assert.equal(read(), '3', said)
+      // Written once more where it was in place all the same: then the backup is the newest too.
+      assert.ok([wanted[1], '3'].includes(before()), said)
+    }
+  }
+  assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith('.tmp')), [])
+})
+
+test('the only copy stays when the file is not there, until the file is', async () => {
+  const at = stop()
+  const { path, kept, read } = newFile({
+    backup: true,
+    rename: async (from, to) => {
+      await at.wait()
+      return rename(from, to)
+    },
+  })
+  writeFileSync(`${path}.bak`, 'the only copy')
+  kept.save('new')
+  await at.reached
+  assert.equal(existsSync(path), false)
+  assert.equal(readFileSync(`${path}.bak`, 'utf8'), 'the only copy')
+  at.go()
+  await kept.onItsWay()
+  assert.deepEqual([read(), readFileSync(`${path}.bak`, 'utf8')], ['new', 'the only copy'])
+})
+
+test('a backup that cannot be put in place leaves the one there, and the file is written', async () => {
+  const { path, kept, read } = newFile({
+    backup: true,
+    rename: (from, to) => (to.endsWith('.bak') ? Promise.reject(failure('EIO')) : rename(from, to)),
+  })
+  writeFileSync(path, 'one')
+  copyFileSync(path, `${path}.bak`)
+  assert.equal(await kept.saved('two'), true)
+  assert.equal(await kept.saved('three'), true)
+  assert.deepEqual([read(), readFileSync(`${path}.bak`, 'utf8')], ['three', 'one'])
+})
+
+test('a save is said to be written only once the file holds it or a later one', async () => {
+  let fails = false
+  const { kept, read } = newFile({ write: (file, text) => (fails ? Promise.reject(failure('EIO')) : writeWhole(file, text)) })
+  const [first, second] = await Promise.all([kept.saved('1'), kept.saved('2')])
+  assert.deepEqual([first, second, read()], [true, true, '2'])
+  fails = true
+  assert.equal(await kept.saved('3'), false)
+  assert.equal(await kept.saved('2'), true)
 })

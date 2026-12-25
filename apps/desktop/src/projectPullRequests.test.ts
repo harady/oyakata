@@ -8,14 +8,21 @@ import { loadAsBuilt } from './mainImports.ts'
 type Done = (error: unknown, out: string, err: string) => void
 delete process.env.GH_TOKEN
 delete process.env.GITHUB_TOKEN
+let merges = 0
 /** The lists asked for and not answered yet, in the order they were asked. */
-const waiting: ((requested: boolean) => void)[] = []
+/** `null`: answered with none open. */
+const waiting: ((requested: boolean | null) => void)[] = []
 const stands = globalThis as { gh?: unknown; nameOf?: unknown }
 stands.nameOf = () => 'me/site'
 stands.gh = (args: string[], _options: unknown, done: Done) => {
   const at = args.join(' ')
+  if (at.includes('/pulls/8/merge')) {
+    merges++
+    void setImmediate(() => done(null, 'true', ''))
+    return { stdin: { on() {}, end() {} } }
+  }
   if (args[0] !== 'pr') return void setImmediate(() => done(null, at.startsWith('auth status') ? '  ✓ Logged in to github.com account me (keyring)\n  - Active account: true\n' : at.startsWith('auth token') ? 'token\n' : args.includes('--jq') ? 'me' : '{"login":"me"}', ''))
-  waiting.push((requested) => done(null, JSON.stringify([{ number: 8, title: 'Faster start', url: 'https://github.com/me/site/pull/8', state: 'OPEN', isDraft: false, author: { login: 'bea' },
+  waiting.push((requested) => done(null, JSON.stringify(requested === null ? [] : [{ number: 8, title: 'Faster start', url: 'https://github.com/me/site/pull/8', state: 'OPEN', isDraft: false, author: { login: 'bea' },
     headRefName: 'fast', baseRefName: 'main', updatedAt: '2026-12-01T00:00:00Z', reviewRequests: requested ? [{ login: 'me' }] : [], statusCheckRollup: [] }]), ''))
 }
 loadAsBuilt({
@@ -28,7 +35,9 @@ loadAsBuilt({
   './pathChecks': 'export const isFullPath = () => true, isLocalPath = () => true',
   './worktrees': 'export const git = 0, skippedChanges = 0, repositoryRoot = (root) => root, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
 })
-const { knownPullRequest, projectPullRequests, forgetProjectPullRequests } = await import('./main/pullRequests.ts')
+const { found, keepSearched, knownPullRequest, projectPullRequests, forgetProjectPullRequests } = await import('./main/pullRequests.ts')
+
+const { mergePullRequest } = await import('./main/pullRequestMerge.ts')
 
 const asked = async (n: number) => {
   for (const end = Date.now() + 5000; waiting.length < n;) {
@@ -84,4 +93,31 @@ test('of two reads, the one asked last is kept, whichever is answered last', asy
   waiting[4]!(true)
   assert.equal(await requested(first), true)
   assert.equal(await requested(projectPullRequests('/site', false)), false)
+})
+
+test('one of the list is merged with no branch here, and leaves ours of the same name alone', async () => {
+  const url = 'https://github.com/me/site/pull/8'
+  const ours = { number: 3, state: 'open' as const, url: 'https://github.com/me/site/pull/3' }
+  found.set('/site', { fast: ours })
+  const merge = (branch: string, at = url) => mergePullRequest('/site', branch, at, 'merge', 'a'.repeat(40), 'me')
+  assert.ok(!(await merge('other')).ok, 'its branch is the one the list says')
+  assert.ok(!(await merge('fast', url + '1')).ok)
+  assert.equal(merges, 0)
+  const done = await merge('fast')
+  assert.ok(done.ok && done.pullRequest.state === 'merged', JSON.stringify(done))
+  assert.deepEqual([merges, found.get('/site'), knownPullRequest('/site', 8)?.state], [1, { fast: ours }, 'merged'])
+  assert.ok(!(await merge('fast')).ok, 'not a second time')
+  assert.equal(merges, 1)
+  const again = projectPullRequests('/site', false)
+  await asked(7)
+  waiting[6]!(false)
+  assert.ok((await again).ok, 'and the list is read anew')
+  // Gone from the list, it is not open again for a search that said so before.
+  keepSearched('/site', { number: 8, state: 'open', url })
+  forgetProjectPullRequests()
+  const without = projectPullRequests('/site', false)
+  await asked(8)
+  waiting[7]!(null)
+  await without
+  assert.equal(knownPullRequest('/site', 8)?.state, 'merged')
 })

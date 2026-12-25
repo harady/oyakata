@@ -111,6 +111,7 @@ section.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 
 .pr-commit-by { color: var(--muted); font-size: 12px; }
 .pr-files li { border-top: 1px solid var(--line); }
 .pr-file-row { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
+.pr-files-scopes { margin: 8px 0; }
 .pr-file-heading { display: flex; align-items: center; }
 .pr-files li.viewed .pr-file-row { opacity: 0.6; }
 .pr-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -166,9 +167,10 @@ textarea.pr-text-field { resize: vertical; }
 .review-comment-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .review-comment-path { overflow-wrap: anywhere; min-width: 0; color: var(--muted); }
 .review-comment-form { margin-top: 8px; }
-.review-comment-form textarea { width: 100%; box-sizing: border-box; }
+.review-comment-form textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .pr-activity-section time, .github-budget-rows small { color: var(--muted); }
-.github-issue-filters { display: flex; gap: 8px; margin-bottom: 10px; }
+.github-issue-filters { display: flex; gap: 8px; margin: 10px 0; }
+.github-issue-filters :is(input, select) { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); }
 .github-issue-filters input { flex: 1; min-width: 0; }
 .github-issue[open] { display: flex; flex-direction: column; height: fit-content; margin: auto; }
 .github-issue .modal-head { flex-wrap: wrap; }

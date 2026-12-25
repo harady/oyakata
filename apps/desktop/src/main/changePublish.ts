@@ -12,7 +12,7 @@ import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullReque
 import { pullRequestTemplate } from './pullRequestTemplate'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
-import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, UndoCommit, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, BlockedSwitch, SwitchBranchResult, HistoryChange, PublishResult, UndoCommit, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -265,7 +265,7 @@ export function undoLastCommit(folder: unknown, revision: unknown): Promise<Publ
 /** Every path of the files, a moved one's old one too. */
 const pathsOf = (files: CommitEverything['files']): string[] => [...new Set(files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
 
-/** All the changes of a checkout with nothing staged, or why they are not offered as one commit: only what the person can look through is. */
+/** All the changes of a checkout, or why they are not offered as one commit: only what the person can look through is. */
 async function everythingIn(repo: Repo, folder: unknown, revision: string): Promise<CommitEverything | 'conflict' | 'unlisted'> {
   const { uncommitted, more, unread, untrusted } = await branchChanges(folder)
   if (unread || untrusted || more || !uncommitted.length) return 'unlisted'
@@ -383,24 +383,28 @@ export async function commitAllChanges(folder: unknown, revision: unknown, messa
 
 /** Stages the given changed files (every path of them, a moved file's old one too) and commits them as one (the hooks run as they do for any commit). */
 export function commitEverything(folder: unknown, message: unknown, paths: readonly string[], timeout = LONG_WRITE_MS): Promise<PublishResult> {
-  if (typeof message !== 'string' || !message.trim() || message.includes('\0') || message.length > 16000) {
-    return Promise.resolve(failed('Write a commit message.'))
-  }
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+  return inCheckout(folder, async (repo) => {
     const state = await snapshot(repo)
     if (!state || state.occupied) return stale()
-    // A stash put back can clash with no merge going on: its conflict markers are not committed from here.
-    if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
-    // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
-    const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
-    if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
-    const index = await readStaged(repo)
-    if ('failure' in index) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(index.failure) }
-    if (index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
-      return failed('What is staged is not what was shown, so nothing was committed. Look at the changes on the computer.')
-    }
-    return commitIndex(repo, message, false, timeout)
+    return stageAndCommit(repo, message, paths, timeout)
   })
+}
+
+async function stageAndCommit(repo: Repo, message: unknown, paths: readonly string[], timeout = LONG_WRITE_MS): Promise<PublishResult> {
+  if (typeof message !== 'string' || !message.trim() || message.includes('\0') || message.length > 16000) {
+    return failed('Write a commit message.')
+  }
+  // A stash put back can clash with no merge going on: its conflict markers are not committed from here.
+  if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
+  // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
+  const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
+  if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
+  const index = await readStaged(repo)
+  if ('failure' in index) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(index.failure) }
+  if (index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
+    return failed('What is staged is not what was shown, so nothing was committed. Look at the changes on the computer.')
+  }
+  return commitIndex(repo, message, false, timeout)
 }
 
 const NO_IDENTITY = 'Git does not know your name and email yet. Set user.name and user.email in Git, then commit again.'
@@ -634,13 +638,42 @@ export async function checkoutBranches(folder: unknown): Promise<CheckoutBranche
   return { current, local, remote, inUse }
 }
 
+/** The files Git says a switch would overwrite, from the end of their list of tabbed lines. */
+function inTheWay(said: string): string[] {
+  return [...said.matchAll(/would be (?:overwritten|removed) by checkout:\r?\n((?:\t.*(?:\r?\n|$))+)/g)]
+    .flatMap(([, listed]) => listed!.split(/\r?\n/).flatMap((line) => (line ? [line.slice(1)] : [])))
+}
+
+/**
+ * Bind the review to the destination and to both halves of a partially staged edit. A commit is
+ * offered only when it takes every file in the way: an ignored one would stay, and stop it again.
+ */
+async function blockedSwitch(repo: Repo, name: string, files?: readonly string[]): Promise<BlockedSwitch | undefined> {
+  const state = await snapshot(repo)
+  if (!state) return
+  const { head, index, occupied } = state
+  const blocked = { branch: head.branch }
+  if (!head.oid || occupied || !index || / U\0/.test(index.fingerprint)) return blocked
+  const all = await everythingIn(repo, repo.top, hash('switch', name, state.revision, index.fingerprint))
+  if (typeof all === 'string') return blocked
+  const paths = new Set(pathsOf(all.files))
+  if (index.files.some((file) => !paths.has(file))) return blocked
+  if (files && (!files.length || files.some((file) => !paths.has(file)))) return blocked
+  if (!index.files.length) return { ...blocked, everything: all }
+  const diff = await gitIn(repo, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '--no-textconv', '-z', '--'])
+  if (!diff.ok || diff.partial) return blocked
+  const staged = new Set(index.files)
+  const partial = diff.out !== '' || [...paths].some((path) => !staged.has(path))
+  return { ...blocked, everything: all, partial }
+}
+
 /**
  * Switches the checkout to a branch, or makes one from where it stands and switches to it. Git
  * decides: what it refuses is given back in its own words, and nothing is stashed or forced. While
  * an agent works in this checkout (`working`: the folders of the agents at work), it is done only
  * once that was confirmed.
  */
-export async function switchBranch(folder: unknown, name: unknown, create: unknown, working: unknown, confirmed: unknown): Promise<SwitchBranchResult> {
+export async function switchBranch(folder: unknown, name: unknown, create: unknown, working: unknown, confirmed: unknown, commit?: unknown): Promise<SwitchBranchResult> {
   if (typeof name !== 'string' || !name || name.length > 1024 || name.startsWith('-') || name.includes('\0') || typeof create !== 'boolean') {
     return failed('That is not a branch name.')
   }
@@ -650,11 +683,26 @@ export async function switchBranch(folder: unknown, name: unknown, create: unkno
       const theirs = await Promise.all(folders.map(repoOf))
       if (theirs.some((other) => other && sameFolder(other.gitDir, repo.gitDir))) return { ok: false, error: 'agents-at-work' }
     }
+    if (commit !== undefined) {
+      if (create || !commit || typeof commit !== 'object' || !('revision' in commit) || !('message' in commit)) return stale()
+      const review = await blockedSwitch(repo, name)
+      if (!review?.everything || review.everything.revision !== commit.revision) return stale()
+      const saved = await stageAndCommit(repo, commit.message, pathsOf(review.everything.files))
+      if (!saved.ok) return saved
+      // A hook can leave more changes. Never carry them onto the next branch.
+      const after = await headOf(repo)
+      const clean = await gitIn(repo, ['status', '--porcelain', '--untracked-files=normal'])
+      if (after?.branch !== review.branch || !clean.ok || clean.partial || clean.out.trim() || await writeInProgress(repo)) {
+        return { ...stale(), committed: true }
+      }
+    }
     const everyCore = await checkoutWorkersFlags(repo.top)
-    const done = await heldWhile(repo.top, () => writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])], undefined, undefined, undefined, everyCore))
+    const done = await heldWhile(repo.top, () => writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])], undefined, undefined, { env: { LC_ALL: 'C' } }, everyCore))
     if (done.ok) return { ok: true }
-    if (done.err === TRUST_FIRST) return failed(TRUST_FIRST)
-    return { ...failed('Git could not switch the branch.'), detail: done.err.trim() }
+    const failure = done.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not switch the branch.'), detail: done.err.trim() }
+    if (commit !== undefined) return { ...failure, committed: true }
+    if (!create && /would be (?:overwritten|removed) by checkout/i.test(done.err)) return { ...failure, blocked: await blockedSwitch(repo, name, inTheWay(done.err)) }
+    return failure
   })
 }
 

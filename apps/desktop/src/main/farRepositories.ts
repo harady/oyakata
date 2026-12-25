@@ -39,6 +39,20 @@ export function farRepositoryName(root: string): Promise<string | null | undefin
   return asked
 }
 
+/** How long a menu waits for that machine before it opens. */
+const MENU_MS = 700
+
+/**
+ * As farRepositoryName, for a menu about to open: a machine that gives no answer (cut off without a
+ * word, say) must not hold up the entries that need nothing of it. What it said before is taken then,
+ * and an answer that comes late is there for the next time.
+ */
+export function farRepositoryNameSoon(root: string, ms = MENU_MS): Promise<string | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<string | null | undefined>((done) => { timer = setTimeout(() => done(names.get(root)?.name), ms) })
+  return Promise.race([farRepositoryName(root), late]).then((name) => name ?? null).finally(() => clearTimeout(timer))
+}
+
 let file = ''
 /** The repository agreed to for each folder there, by its key. */
 let agreed = new Map<string, string>()

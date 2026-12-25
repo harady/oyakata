@@ -203,7 +203,12 @@ export function YourTurn(props: {
                     status={item.status}
                     since={item.since}
                     autoFocus
-                    send={async (text) => item.status === 'exited' ? await startAgain(session, text) : (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer', ANSWER_WAIT_MS))}
+                    send={async (text) => {
+                      const shown = await window.oyakata.replyShown(session.id)
+                      const sent = item.status === 'exited' ? await startAgain(session, text) : (await takeUp(session)) && (await terminals.sendMessage(session.id, text, session.vendor, [], 'answer', ANSWER_WAIT_MS))
+                      if (sent) window.oyakata.replyRead(session.id, shown)
+                      return sent
+                    }}
                     ready={() => void takeUp(session)}
                     // A chat with no terminal has none to show; its row's Open goes to it.
                     onShowTerminal={runsChatOnly(session) ? undefined : () => props.onOpen(item)}

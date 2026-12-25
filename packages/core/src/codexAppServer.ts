@@ -17,6 +17,7 @@
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import type { ApprovalAnswer, ApprovalRequest, PermissionSuggestion, TurnPermissions } from './approval.ts'
 import type { AgentHookEvent } from './status.ts'
+import type { CommandItem } from './composerPicker.ts'
 import type { LaunchOptions } from './launch.ts'
 import type { CodexTurnOptions } from './agentInfo.ts'
 import { codexToolSummary } from './codexChat.ts'
@@ -52,6 +53,21 @@ type RpcId = number | string
 export function isCodexCompactCommand(text: string, attachmentCount: number): boolean {
   return attachmentCount === 0 && text.trim() === '/compact'
 }
+
+/** /new leaves the conversation for another in the same session. Its terminal does that itself; the server knows no commands. */
+export function isCodexNewCommand(text: string, attachmentCount: number): boolean {
+  return attachmentCount === 0 && text.trim() === '/new'
+}
+
+/** /init is a request to the agent, which Codex's terminal writes out. */
+export function isCodexInitCommand(text: string, attachmentCount: number): boolean {
+  return attachmentCount === 0 && text.trim() === '/init'
+}
+
+export const CODEX_INIT_REQUEST =
+  'Write an AGENTS.md for this folder: a short guide for coding agents that work in it. If there is one already, leave it as it is and tell me so. ' +
+  'Otherwise look through the files first, then cover how they are laid out, the commands to build, test and run them, the coding style, how tests are written, ' +
+  'and how commits and pull requests are written. Use headings, keep it under 400 words, and write only what holds here.'
 
 /** Bare /plan toggles the mode. A request after it only turns planning on. */
 export function isCodexPlanCommand(text: string, attachmentCount: number): boolean {
@@ -115,6 +131,8 @@ export type CodexServerEvent =
   | { kind: 'retrying'; threadId?: string; attempt: number; max?: number }
   /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
   | { kind: 'goal'; threadId: string; goal: unknown }
+  /** Its skills may have changed on disk: the list is asked for again (see codexSkillItems). */
+  | { kind: 'skills-changed' }
 
 export interface CodexQuestion {
   id: string
@@ -262,6 +280,8 @@ export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): C
     }
     case 'account/rateLimits/updated':
       return isRecord(p.rateLimits) ? [{ kind: 'rate-limits', rateLimits: p.rateLimits }] : []
+    case 'skills/changed':
+      return [{ kind: 'skills-changed' }]
     case 'thread/goal/updated':
     case 'thread/goal/cleared': {
       const threadId = str(p.threadId)
@@ -764,6 +784,22 @@ export function withCodexSandbox(overrides: Record<string, unknown>, own: CodexO
   const sandbox = overrides.sandboxPolicy as { type?: unknown } | undefined
   if (sandbox?.type !== 'workspaceWrite' || (!folders.length && !Object.keys(own.on).length)) return overrides
   return { ...overrides, sandboxPolicy: { ...sandbox, ...own.on, ...(folders.length ? { writableRoots: [...new Set([...own.writableRoots, ...folders])] } : {}) } }
+}
+
+/** How a message names a skill for Codex to run it. */
+export const codexSkillToken = (name: string): string => `$${name}`
+
+/** The skills Codex says are on in a session's folder, for the message box's list (its answer to `skills/list`); null when it does not say. */
+export function codexSkillItems(answer: unknown): CommandItem[] | null {
+  const data = isRecord(answer) ? answer.data : undefined
+  if (!Array.isArray(data)) return null
+  const skills = data.flatMap((entry: unknown) => (isRecord(entry) && Array.isArray(entry.skills) ? (entry.skills as unknown[]) : []))
+  return skills.flatMap((skill) => {
+    if (!isRecord(skill) || skill.enabled === false || typeof skill.name !== 'string' || !/^\S{1,200}$/.test(skill.name)) return []
+    const short = isRecord(skill.interface) ? skill.interface.shortDescription : undefined
+    const says = [short, skill.shortDescription, skill.description].find((x) => typeof x === 'string' && x)
+    return [{ name: skill.name, ...(says ? { description: String(says).slice(0, 1000) } : {}), kind: 'skill' as const, token: codexSkillToken(skill.name) }]
+  })
 }
 
 /** Keeps only what `turn/start` takes of what a change asks for (see codexTurnOverrides). */

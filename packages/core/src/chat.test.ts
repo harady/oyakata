@@ -67,6 +67,19 @@ test('a thought kept with no text (the agent not started to show it) shows nothi
   assert.deepEqual(items, [{ kind: 'text', id: 'a1:1', text: 'Done.' }])
 })
 
+test('what it tells the person before a call is read as words only where the line names that display', () => {
+  const line = (thinkingDisplay?: string) => ({ type: 'assistant', uuid: 'a1', ...(thinkingDisplay ? { thinkingDisplay } : {}), message: { id: 'msg_1', content: [{ type: 'thinking', thinking: 'Reading the settings first.', signature: 'abc' }] } })
+  assert.deepEqual(read(line('updates')), [{ kind: 'text', id: 'a1:0', text: 'Reading the settings first.', update: true }])
+  // Read twice (the conversation loaded again), it is there once.
+  assert.equal(read(line('updates'), line('updates')).length, 1)
+  // An odd one without end is cut, as a thought is.
+  const [long] = read({ ...line('updates'), message: { content: [{ type: 'thinking', thinking: 'x'.repeat(1_000_000) }] } })
+  assert.ok(long?.kind === 'text' && long.text.length < 100_000)
+  // Asked for summaries, or a version that does not say: it may be what it thinks.
+  for (const other of ['summarized', 'omitted', 'later', undefined]) assert.deepEqual(read(line(other)), [{ kind: 'thinking', id: 'a1:0', text: 'Reading the settings first.' }])
+  assert.deepEqual(read({ ...line('updates'), message: { content: [{ type: 'thinking', thinking: '', signature: 'abc' }] } }), [])
+})
+
 test("an image in a tool's result (a screenshot, an image file read) is kept with the call", () => {
   const image = (media_type: string, data: string) => ({ type: 'image', source: { type: 'base64', media_type, data } })
   const [tool] = read(

@@ -11,9 +11,11 @@ import { isValidVendorSessionId, isWorkedIn, type PullRequestToWorkOn } from '@o
 import type { CreateWorktreeResult, MakeWorktreeAgainResult, MoveSends, RemoveWorktreeResult, WorktreeState } from '../../shared/api'
 import { archiveRuns, runArchive, type ArchiveEnd } from '../archiveRun'
 import { realChosenPlace } from '../drivePath'
+import { startGit } from '../gitCloneStart'
 import { githubNameAt } from '../githubName'
 import { isLocalPath } from '../pathChecks'
 import { claudeInOwnWorktree } from '../chatRead'
+import { cloneForApp, cloneProgressOf, stopClone } from '../clonesThere'
 import { handOverBytes, readCodexHandOver } from '../codexHandOver'
 import { forgetOut, packOut, readOut, recordBytes, sendsOut, type OutName, type PackAsked, type SendsAsked } from '../moveOut'
 import { lookAtSource, type SourceLook } from '../moveSource'
@@ -98,6 +100,10 @@ async function archivedAt(tree: MarkedTree, used: readonly unknown[]) {
 const archiving = archiveRuns()
 
 export const worktreeCalls = {
+  /** A repository cloned into a folder the person picked, by the git there (see clonesThere.ts). */
+  'worktrees:clone': (parent: unknown, address: unknown, word: unknown) => cloneForApp(parent, address, word, startGit),
+  'worktrees:clone-progress': (word: unknown) => cloneProgressOf(word),
+  'worktrees:clone-stop': (word: unknown) => stopClone(word),
   'worktrees:root': (folder: unknown) => (isLocalPath(folder) ? repositoryRoot(folder) : null),
   'worktrees:list': (folder: unknown) => (isLocalPath(folder) ? listWorktrees(folder) : null),
   'worktrees:of': (folder: unknown) => (isLocalPath(folder) ? worktreeOf(folder) : null),

@@ -144,8 +144,8 @@ async function askOfMessage(path: string, body: unknown, read: (answer: { ok?: u
 const OPEN_MESSAGES_KEY = 'oyakata-phone-open-messages'
 const messages = new MessagesOnce({
   can: () => phoneHas('message-once'),
-  send: (session, text, photos, id) =>
-    askOfMessage('/api/act', { session, act: { kind: 'message', text, ...(photos.length ? { photos } : {}) }, ...(id ? { id } : {}) }, (a) => (a.ok === true ? 'sent' : a.unsure === true ? 'unsure' : 'not'), 'not'),
+  send: (session, text, photos, id, read) =>
+    askOfMessage('/api/act', { session, act: { kind: 'message', text, ...(photos.length ? { photos } : {}), ...(read !== undefined ? { read } : {}) }, ...(id ? { id } : {}) }, (a) => (a.ok === true ? 'sent' : a.unsure === true ? 'unsure' : 'not'), 'not'),
   settle: (m, ago) =>
     askOfMessage('/api/message-settle', { session: m.sessionId, id: m.id, ago }, (a) => (a.outcome === 'sent' || a.outcome === 'not' ? a.outcome : 'unsure'), 'unsure'),
   load: () => loadJson(OPEN_MESSAGES_KEY),
@@ -217,8 +217,8 @@ export function forgetPhoneMessages(): void {
   waitingMessages.forget()
 }
 
-/** Sends a reply to a session's agent; whether the computer could. */
-export const sendPhoneMessage = (sessionId: string, text: string): Promise<boolean> => messages.send(sessionId, text)
+/** Answers from "Your turn" a session that waits since `since`: it is read then. Whether the computer could send it. */
+export const sendPhoneMessage = (sessionId: string, text: string, since: number): Promise<boolean> => messages.send(sessionId, text, [], since)
 
 export async function sendTerminalLine(sessionId: string, text: string): Promise<boolean> {
   return phoneHas('terminal-message') && (await post(`/api/terminal?session=${encodeURIComponent(sessionId)}`, { text }))?.ok === true
