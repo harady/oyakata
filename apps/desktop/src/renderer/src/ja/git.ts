@@ -2,6 +2,18 @@
 // How it is written: see i18n.ja.ts.
 
 export const git: Readonly<Record<string, string>> = {
+  'Suggested change': '提案された変更',
+  'Only your local file will change. Nothing will be committed.': '手元のファイルだけを変更します。コミットはしません。',
+  'Apply suggestion': '提案を適用',
+  'Open Changes': '変更点を開く',
+  'Applied to {path}. Not committed yet.': '{path} に適用しました。まだコミットしていません。',
+  'Open this pull request’s branch in a local session to apply suggestions.': '提案を適用するには、手元のセッションでこのプルリクエストのブランチを開いてください。',
+  'This file cannot be edited here.': 'このファイルはここでは編集できません。',
+  'These lines have changed. The file was left alone.': 'この行は変わっています。ファイルは変更していません。',
+  'Save or discard your edits to this file first.': 'このファイルに未保存の変更があります。先に保存するか、変更を破棄してください。',
+  'Already applied.': '適用済みです。',
+  'A suggestion is being applied.': '提案を適用しています。',
+  'This suggestion has changed. Reopen the pull request.': '提案が変わりました。プルリクエストを開き直してください。',
   'The session was removed. Its repository is not there, so these files were kept: {path}': 'セッションを削除しました。リポジトリが見つからないため、次のファイルは残しました：{path}',
   'Change working location': '作業場所を変更',
   'Looking for worktrees…': 'ワークツリーを確認中…',
