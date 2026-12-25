@@ -416,24 +416,36 @@ async function stageAndCommit(repo: Repo, message: unknown, paths: readonly stri
   // A stash put back can clash with no merge going on: its conflict markers are not committed from here.
   if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
   const index = join(repo.gitDir, 'index')
-  const [head, before] = await Promise.all([headOf(repo), readFile(index).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : undefined))])
+  const head = await headOf(repo)
+  const before = await readFile(index).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : undefined))
+  const others = await stagedBeside(repo, paths)
   // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
   const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
   if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
   const done = await commitShown(repo, message, paths, timeout)
   // What was staged is as it was again after a commit that was not made: a stopped one may have been.
-  if (!done.ok && before !== undefined && head && (await headOf(repo))?.oid === head.oid) await putIndexBack(index, before)
+  if (!done.ok && before !== undefined && others !== null) {
+    await putIndexBack(index, before, async () => !!head && (await headOf(repo))?.oid === head.oid && await stagedBeside(repo, paths) === others)
+  }
   return done
 }
 
-/** Under Git's own lock, so never in the middle of another write; left as it is when one goes on. Null: there was none yet. */
-async function putIndexBack(index: string, before: Buffer | null): Promise<void> {
+/** What the index has for every other file, to tell whether one was staged meanwhile (by an agent, or by a hook); null when Git cannot tell. */
+async function stagedBeside(repo: Repo, paths: readonly string[]): Promise<string | null> {
+  const out = await gitIn(repo, ['ls-files', '--stage', '-z'])
+  const shown = new Set(paths)
+  return out.ok && !out.partial ? out.out.split('\0').filter((entry) => !shown.has(entry.slice(entry.indexOf('\t') + 1))).join('\0') : null
+}
+
+/** Under Git's own lock, so never in the middle of another write; left as it is when one goes on, or when `same` says that more than was put there has changed. Null: there was none yet. */
+async function putIndexBack(index: string, before: Buffer | null, same: () => Promise<boolean>): Promise<void> {
   const lock = index + '.lock'
   try {
     await writeFile(lock, before ?? '', { flag: 'wx' })
   } catch {
     return
   }
+  if (!await same().catch(() => false)) return rm(lock, { force: true })
   if (before) return rename(lock, index).catch(() => rm(lock, { force: true }))
   await rm(index, { force: true }).finally(() => rm(lock, { force: true }))
 }
