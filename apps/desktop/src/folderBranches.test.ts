@@ -63,6 +63,21 @@ test('the repository of a folder is said on its default branch too', async () =>
   assert.ok(sameFolder(found[repo]!, repo) && sameFolder(found[deep]!, repo), JSON.stringify(found))
 })
 
+test('a folder made a repository since is found when asked anew', async () => {
+  const late = join(work, 'late')
+  mkdirSync(late)
+  assert.deepEqual(await folderRepositories([late]), {})
+  git(late, 'init', '-q', '-b', 'main')
+  assert.deepEqual(await folderRepositories([late]), {}, 'kept for a while')
+  assert.ok(sameFolder((await folderRepositories([late], true))[late]!, late))
+  assert.ok(sameFolder((await folderRepositories([late]))[late]!, late), 'and kept from then on')
+})
+
+test('no folder is left out, however many there are', async () => {
+  const many = Array.from({ length: 230 }, (_, i) => join(work, 'gone', String(i)))
+  assert.deepEqual(Object.keys(await folderRepositories([...many, repo])), [repo])
+})
+
 test('what is no folder of a repository on this computer is left out', async () => {
   const plain = join(work, 'plain')
   mkdirSync(plain)

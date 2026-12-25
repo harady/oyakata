@@ -4,12 +4,12 @@
 
 import { basename } from 'node:path'
 import { autoFixWillAsk, isHere, parseState, pullRequestRepository, SEARCHED_MOST, type ListedPullRequest } from '@oyakata/core'
-import type { PullRequestsOverview } from '../shared/api'
+import type { FolderBranch, PullRequestsOverview } from '../shared/api'
 import { appState } from './appState'
 import { githubRepositoryOf } from './changePublish'
 import { farRepositoryName } from './farRepositories'
 import { farRepositoryRoot } from './farWorktrees'
-import { folderBranches, folderRepositories } from './folderBranches'
+import { folderBranches, FOLDERS_MOST, folderRepositories } from './folderBranches'
 import { githubNameAt } from './githubName'
 import { keepSearched, knownPullRequest, personalPullRequests, pullRequestsOfSessions } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
@@ -46,11 +46,14 @@ async function inTurns<T, R>(all: readonly T[], work: (one: T) => Promise<R>): P
 }
 
 /** The repositories of sessions in ordinary folders, and the folders whose machine did not say which they are in. */
-async function ordinaryFolders(folders: readonly string[]): Promise<{ roots: string[]; unread: string[] }> {
+async function ordinaryFolders(folders: readonly string[], again: boolean): Promise<{ roots: string[]; unread: string[]; branches: Record<string, FolderBranch> }> {
   const unread: string[] = []
-  const here = await folderRepositories(folders.filter(isHere))
+  const here = await folderRepositories(folders.filter(isHere), again)
+  const branches: Record<string, FolderBranch> = {}
+  const inOne = Object.keys(here)
+  for (let i = 0; i < inOne.length; i += FOLDERS_MOST) Object.assign(branches, await folderBranches(inOne.slice(i, i + FOLDERS_MOST)))
   const far = await Promise.all(folders.filter((f) => !isHere(f)).map((f) => farRepositoryRoot(f).catch(() => { unread.push(f); return null })))
-  return { roots: [...new Set([...Object.values(here), ...far.filter((root) => root !== null)])], unread }
+  return { roots: [...new Set([...Object.values(here), ...far.filter((root) => root !== null)])], unread, branches }
 }
 
 /** The window puts each one in its group: it knows how the sessions are now. */
@@ -73,8 +76,8 @@ async function read(again: boolean): Promise<PullRequestsOverview> {
     parents.clear()
   }
   const folders = [...new Set(state.sessions.flatMap((s) => (s.worktree || s.draft || s.archived ? [] : [s.cwd])))]
-  const [branches, ordinary] = await Promise.all([folderBranches(folders.filter(isHere)), ordinaryFolders(folders)])
-  const { list, unread, roots: branchRoots, unreadRoots } = await pullRequestsOfSessions(state.sessions, () => undefined, again ? 0 : undefined, branches)
+  const ordinary = await ordinaryFolders(folders, again)
+  const { list, unread, roots: branchRoots, unreadRoots } = await pullRequestsOfSessions(state.sessions, () => undefined, again ? 0 : undefined, ordinary.branches)
   const roots = [...new Set([...branchRoots, ...ordinary.roots])]
   const named = await inTurns(roots, nameOf)
   // The repository a fork was made from: where no branch of one's own is checked out, nothing else tells of it.
