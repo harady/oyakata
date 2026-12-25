@@ -65,6 +65,9 @@ export const botsApi: BotsApi = {
     return () => ipcRenderer.removeListener('scheduled:changed', handler)
   },
   bots: () => ipcRenderer.invoke('bots:list'),
+  hasBotMemoryHistory: (id) => ipcRenderer.invoke('bots:has-memory-history', id),
+  botMemoryHistory: (id) => ipcRenderer.invoke('bots:memory-history', id),
+  restoreBotMemory: (id, at, preview, current) => ipcRenderer.invoke('bots:restore-memory', id, at, preview, current),
   createBot: (draft) => ipcRenderer.invoke('bots:create', draft),
   updateBot: (id, change) => ipcRenderer.invoke('bots:update', id, change),
   newBotConversation: (id) => ipcRenderer.invoke('bots:new-conversation', id),
