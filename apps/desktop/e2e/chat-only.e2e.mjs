@@ -447,7 +447,7 @@ if (args.includes('--no-session-persistence')) {
           await hook('SubagentStart', { ...child, agent_type: 'Explore' })
         }
         out({ type: 'control_request', request_id: rid, request: { subtype: 'can_use_tool', tool_name: 'AskUserQuestion', input, tool_use_id: 'toolu_' + rid, requires_user_interaction: true, ...child } })
-      } else if (text === 'plan') {
+      } else if (text === 'plan' || text === 'plan the rest') {
         const rid = 'r' + ++n
         const input = { plan: '# The plan\\n1. Write hello.txt' }
         asked.set(rid, 'plan')
@@ -1190,7 +1190,8 @@ await page.evaluate(() => {
     await page.locator('.options-menu').getByRole('menuitemradio', { name }).click()
     await until(() => controls().some((c) => c.subtype === 'set_permission_mode' && c.mode === mode))
   }
-  await box.fill('plan')
+  // Other words than the plan before: the same ones again at once are taken for a second press.
+  await box.fill('plan the rest')
   await box.press('Enter')
   await plan.waitFor()
   check('a plan made from Bypass permissions offers to go back to it', (await plan.getByRole('button').allInnerTexts()).join('|') === 'Yes, and switch to Bypass permissions (no further prompts)|Yes, and manually approve edits|No, keep planning', (await plan.getByRole('button').allInnerTexts()).join('|'))
