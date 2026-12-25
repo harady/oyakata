@@ -1,5 +1,12 @@
-import { unlink } from 'node:fs/promises'
+import { unlinkSync } from 'node:fs'
+import { rename, unlink } from 'node:fs/promises'
 import { isDiskFull, isUnread, renameInTime, writeDone, writeFileInPlaceSync, writeWaits, writeWhole } from './fileInPlace.ts'
+
+/** How it writes and renames; other ones in tests, which stop between two steps. */
+interface Steps {
+  write: (file: string, text: string) => Promise<void>
+  rename: (from: string, to: string) => Promise<void>
+}
 
 /**
  * A small file that holds the newest of a text that changes often, written without holding up the
@@ -10,19 +17,24 @@ import { isDiskFull, isUnread, renameInTime, writeDone, writeFileInPlaceSync, wr
  */
 export class LatestFile {
   private readonly path: () => string
+  private readonly steps: Steps
   /** What the file is to hold, and what it holds by the last write. */
   private newest: string | null = null
   private kept: string | null = null
+  /** Goes up with each save: a write that failed is tried again only for a later one. */
+  private asked = 0
   private writing: Promise<void> | null = null
   /** Goes up as writeNow takes over from a write on its way. */
   private takenOver = 0
 
-  constructor(path: () => string) {
+  constructor(path: () => string, steps: Partial<Steps> = {}) {
     this.path = path
+    this.steps = { write: writeWhole, rename, ...steps }
   }
 
   save(text: string): void {
     this.newest = text
+    this.asked++
     this.start()
   }
 
@@ -31,47 +43,79 @@ export class LatestFile {
     return this.writing
   }
 
-  /** Writes at once what is not written yet, holding up the thread: for the app about to end. */
+  /**
+   * Writes at once what is not written yet, holding up the thread: for the app about to end. A write
+   * on its way may be putting its text in place at this very moment, so what the file holds is not
+   * known then. Its own file is taken away first: its rename has been done by now, and is written
+   * over here, or finds nothing to put in place any more.
+   */
   writeNow(): void {
-    if (this.newest === null || this.newest === this.kept) return
+    if (this.newest === null || (!this.writing && this.newest === this.kept)) return
+    const file = this.path()
     this.takenOver++
-    writeFileInPlaceSync(this.path(), this.newest, { backup: false })
+    try {
+      unlinkSync(partOf(file))
+    } catch {
+      // Not there: not written yet, or in place already.
+    }
+    try {
+      writeFileInPlaceSync(file, this.newest, { backup: false, retry: false })
+    } catch (err) {
+      this.kept = null
+      if (isDiskFull(err)) writeWaits(file, () => this.start())
+      throw err
+    }
     this.kept = this.newest
   }
 
   private start(): void {
-    if (this.writing || this.newest === this.kept) return
-    this.writing = this.write().then((written) => {
+    if (this.writing) return
+    // Back to what the file holds: nothing waits for room any more.
+    if (this.newest === this.kept) return writeDone(this.path())
+    this.writing = this.write().then((asked) => {
       this.writing = null
       // Saved between the last look and here.
-      if (written) this.start()
+      if (asked !== this.asked) this.start()
     })
   }
 
-  /** False when it could not be written: the next change tries again. */
-  private async write(): Promise<boolean> {
+  /** Writes until the file holds the newest text, or that one could not be written. Says up to which save it looked. */
+  private async write(): Promise<number> {
     const file = this.path()
-    const part = `${file}.next.tmp`
-    if (isUnread(file)) return false
+    const part = partOf(file)
+    let asked = this.asked
+    if (isUnread(file)) return asked
     while (this.newest !== null && this.newest !== this.kept) {
       const text = this.newest
       const turn = this.takenOver
       const mine = (): boolean => turn === this.takenOver
+      asked = this.asked
       try {
-        await writeWhole(part, text)
+        await this.steps.write(part, text)
         if (!mine()) continue
-        await renameInTime(part, file, mine)
-        // Taken over as it was put in place: which of the two is there is not known, so once more.
-        this.kept = mine() ? text : null
+        await renameInTime(part, file, mine, this.steps.rename)
+        if (!mine()) {
+          // It was put in place all the same: before writeNow wrote, or after it when its file
+          // could not be taken away. Which one is not known, so once more.
+          this.kept = null
+          continue
+        }
+        this.kept = text
         writeDone(file)
       } catch (err) {
+        // Its file was taken away by writeNow, which wrote the newest text itself.
+        if (!mine()) continue
         await unlink(part).catch(() => {})
         // Written again once there is room, or with the next change.
         if (isDiskFull(err)) writeWaits(file, () => this.start())
-        return false
+        else writeDone(file)
+        if (asked === this.asked) return asked
       }
     }
     if (this.takenOver) await unlink(part).catch(() => {})
-    return true
+    if (this.newest === this.kept) writeDone(file)
+    return asked
   }
 }
+
+const partOf = (file: string): string => `${file}.next.tmp`
