@@ -995,6 +995,7 @@ export function Pane(props: {
     <section
       className={`pane ${props.focused ? 'focused' : ''} ${isSource && !tabbed ? 'drag-source' : ''}${fresh ? ' pane-new' : ''}${props.collapsed ? ' collapsed' : ''}`}
       data-vendor={session?.vendor}
+      data-pane-id={props.paneId}
       onMouseDown={() => {
         props.onFocus()
         if (session && !isDraft) terminals.focusSession(session.id)
