@@ -226,7 +226,7 @@ import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
-import { panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
+import { paneOfKeyboard, panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
 import { isPaneMove } from '../../shared/api/browser'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { OpenElsewhereDialog } from './openElsewhere'
@@ -995,7 +995,7 @@ export function App() {
    */
   /** The keyboard goes to the pane on that side, to where one writes in it. At the edge it stays. */
   const goToPane = (side: PaneSide) => () => {
-    const to = paneToward(panesOnScreen(), focusedId, side)
+    const to = paneToward(panesOnScreen(), paneOfKeyboard() ?? focusedId, side)
     if (!to) return
     setFocusedPaneId(to)
     writtenIn(to)?.focus()

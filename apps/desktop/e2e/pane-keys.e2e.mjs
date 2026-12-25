@@ -132,7 +132,7 @@ try {
   // A pane collapsed to its header is passed over.
   await page.locator('.pane[data-pane-id="p_shell"] .pane-collapse').click()
   await page.locator('.pane.collapsed[data-pane-id="p_shell"]').waitFor()
-  await box.focus()
+  says('a pane just collapsed can be left', await go('Left', 'p_chat', 'box'))
   says('a collapsed pane is passed over', await go('Right', 'p_file', 'file'))
 
   // A dialog keeps the keyboard.

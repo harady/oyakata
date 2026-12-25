@@ -2,14 +2,16 @@
 
 export type PaneSide = 'left' | 'right' | 'up' | 'down'
 
-export interface PaneBox { id: string; left: number; top: number; right: number; bottom: number }
+/** Where a pane is on screen; `collapsed` when only its header shows, which leaves nowhere to write. */
+export interface PaneBox { id: string; left: number; top: number; right: number; bottom: number; collapsed?: boolean }
 
 /** How far apart two edges that touch can be read, in pixels: panes have a divider, and sizes are fractions. */
 const TOUCHING = 2
 
 /**
  * The pane one step to that side of `from`: the nearest that lies wholly on that side and beside it.
- * Of several stacked there, the one that shares most of its edge; of equals, the first. Null at the edge.
+ * Of several stacked there, the one that shares most of its edge; of equals, the first. A collapsed one is
+ * passed over, but can be left. Null at the edge.
  */
 export function paneToward(panes: readonly PaneBox[], from: string, side: PaneSide): string | null {
   const here = panes.find((p) => p.id === from)
@@ -17,7 +19,7 @@ export function paneToward(panes: readonly PaneBox[], from: string, side: PaneSi
   const across = side === 'left' || side === 'right'
   let best: { id: string; gap: number; shared: number } | null = null
   for (const p of panes) {
-    if (p.id === from) continue
+    if (p.id === from || p.collapsed) continue
     const gap = side === 'left' ? here.left - p.right : side === 'right' ? p.left - here.right : side === 'up' ? here.top - p.bottom : p.top - here.bottom
     const shared = across ? Math.min(here.bottom, p.bottom) - Math.max(here.top, p.top) : Math.min(here.right, p.right) - Math.max(here.left, p.left)
     if (gap < -TOUCHING || shared <= TOUCHING) continue
@@ -28,12 +30,17 @@ export function paneToward(panes: readonly PaneBox[], from: string, side: PaneSi
   return best?.id ?? null
 }
 
-/** The panes on screen that show their content: one collapsed to its header has nowhere to write, and is passed over. */
+/** The panes on screen. */
 export function panesOnScreen(): PaneBox[] {
-  return [...document.querySelectorAll<HTMLElement>('.pane[data-pane-id]:not(.collapsed)')].flatMap((el) => {
+  return [...document.querySelectorAll<HTMLElement>('.pane[data-pane-id]')].flatMap((el) => {
     const { left, top, right, bottom } = el.getBoundingClientRect()
-    return right > left && bottom > top ? [{ id: el.dataset.paneId!, left, top, right, bottom }] : []
+    return right > left && bottom > top ? [{ id: el.dataset.paneId!, left, top, right, bottom, collapsed: el.classList.contains('collapsed') }] : []
   })
+}
+
+/** The pane the keyboard is in; null when it is in none (the sidebar, say). */
+export function paneOfKeyboard(): string | null {
+  return document.activeElement?.closest<HTMLElement>('.pane[data-pane-id]')?.dataset.paneId ?? null
 }
 
 /** Where a pane is written in, best first: the message box, the terminal, the file; else what it shows, else its tab. */

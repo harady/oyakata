@@ -22,6 +22,13 @@ test('of three in a row the next one is reached, not the far one', () => {
   assert.equal(paneToward(row, 'far', 'left'), 'next')
 })
 
+test('a collapsed pane is passed over, and can be left', () => {
+  const column = [box('top', 0, 0, 100, 100), { ...box('folded', 0, 100, 100, 130), collapsed: true }, box('low', 0, 130, 100, 200), box('side', 100, 0, 200, 200)]
+  assert.equal(paneToward(column, 'top', 'down'), 'low')
+  assert.equal(paneToward(column, 'side', 'left'), 'top')
+  assert.equal(paneToward(column, 'folded', 'right'), 'side')
+})
+
 test('one that only touches a corner, or a pane that is not there, leads nowhere', () => {
   assert.equal(paneToward([box('a', 0, 0, 100, 100), box('b', 100, 100, 200, 200)], 'a', 'right'), null)
   assert.equal(paneToward([box('a', 0, 0, 100, 100)], 'gone', 'right'), null)

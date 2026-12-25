@@ -12,7 +12,7 @@ Oyakata's keyboard shortcuts, as the app lists them. The same list drives the ke
 - A shortcut is the app's even while a terminal has the keyboard, except where noted.
 - While a dialog or palette is open, keys act on it, not on the sessions behind it (zoom, full screen and developer tools still work).
 - F6 and Shift+F6 go round the areas that are on screen. In a shell terminal that shows a full-screen program (vim, say), F6 goes to the program, so use another shortcut to leave it. An agent's terminal does not keep it.
-- The keys that go to the pane beside put the keyboard where you write there: the message box, the terminal or the file. A pane collapsed to its header is passed over. Some Linux desktops keep Ctrl+Alt with an arrow for switching workspaces; choose other keys there, or in the desktop's settings.
+- The keys that go to the pane beside put the keyboard where you write there: the message box, the terminal or the file. A pane collapsed to its header is passed over. On Linux with GNOME (Ubuntu's own desktop), Ctrl+Alt with an arrow switches workspaces and never reaches the app: give these shortcuts other keys in the shortcut sheet.
 - Holding a key down repeats only next and previous tab (also of the same kind) and zoom. The others act once per press.
 - You can give a shortcut other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside it, then press the new keys; **Reset** puts the first keys back. Rows marked **Fixed** (the text box's own keys, the diff's keys) cannot be changed. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (on macOS, Command or Option) or be a function key, so it never takes the keys typed into a box.
 
