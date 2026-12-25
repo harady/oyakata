@@ -7,6 +7,8 @@ import type { RepositoryToAgree } from './pullRequests'
 export interface WorktreeList {
   /** The repository's main folder. */
   root: string
+  /** What the main folder has checked out, when that is a branch. */
+  rootBranch?: string
   /** `name`: what one the app made side by side is called (its folder is called as its repository is). */
   worktrees: { path: string; branch: string; name?: string }[]
 }

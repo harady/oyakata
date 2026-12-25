@@ -128,9 +128,22 @@
 .changes-file.viewed .changes-file-row { opacity: 0.6; }
 .changes-viewed-count { margin-left: 6px; }
 .changes-publish-actions, .changes-publish-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
+/* What is below waits for the buttons still to come, a second at most. */
+.changes-publish-actions.asking ~ * { visibility: hidden; animation: changes-shown 0s 1s forwards; }
+@keyframes changes-shown { to { visibility: visible; } }
 .changes-publish-actions .primary.mini { background: var(--accent); color: var(--on-accent); border: 0; font-weight: 700; }
 /* As far from the panel's edge as the rows below them. */
 .changes-view > :is(.changes-branch, .changes-total, .changes-publish-actions, .changes-publish-status, .changes-publish-error, .changes-git-operation) { margin-inline: 10px; }
+.changes-publish-error.branch-blocked {
+  display: grid; justify-items: start; gap: 6px; margin-block: 8px 12px; padding: 10px;
+  border: 1px solid var(--line); border-radius: 6px; color: inherit; overflow-wrap: anywhere;
+}
+/* It explains the ways on: not in the red of an error. */
+.changes-publish-error.branch-blocked > p { margin: 0; color: inherit; }
+.branch-blocked details { max-width: 100%; min-width: 0; }
+.branch-blocked summary { cursor: pointer; }
+.branch-choice :is(input, textarea) { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); font: inherit; }
+.branch-choice textarea { resize: vertical; }
 .changes-publish-dialog form { display: grid; gap: 8px; }
 .changes-publish-dialog label { display: grid; gap: 4px; }
 .changes-publish-dialog input, .changes-publish-dialog textarea { width: 100%; box-sizing: border-box; }

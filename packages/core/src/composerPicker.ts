@@ -9,6 +9,8 @@ export interface CommandItem {
   description?: string
   /** Where it comes from, shown beside it. */
   kind: 'command' | 'skill'
+  /** What a pick writes, when that is not `/` and the name: Codex runs a skill named `$my-skill`, and takes `/my-skill` for words. */
+  token?: string
   /**
    * Sent on its own, it opens a screen of the agent's own (a picker or a
    * dialog) that the chat cannot show, so the pane switches to the terminal.
@@ -137,7 +139,7 @@ import type { AppState, Session } from './index.ts'
 import { findSession, sessionReadRefusal } from './sessionSend.ts'
 import type { VendorId } from './vendors.ts'
 
-export type PickerTrigger = { kind: 'command' | 'file' | 'reference'; query: string; start: number }
+export type PickerTrigger = { kind: 'command' | 'skill' | 'file' | 'reference'; query: string; start: number }
 
 // A character of Chinese, Japanese or Korean text, or of its punctuation and brackets. Words are not
 // set apart by spaces there, so one of these ends a word as a space does. The wide forms of Latin
@@ -153,13 +155,16 @@ const REFERENCE = new RegExp(String.raw`(?:^|\s|${UNSPACED})#([^\s#]*)$`, 'u')
  * command or a skill) or after a space (a skill), `@` at the start, after a
  * space or right after Chinese, Japanese or Korean text (a file), and # in the same places (a pull request or an issue).
  * A `#` that begins a line asks only once something follows it, so a Markdown heading (`# Title`,
- * `## Title`) never opens it. `start` is where the `/`, `@` or `#` is.
+ * `## Title`) never opens it. With `dollar`, `$` at the start or after a space asks for a skill too, as in
+ * Codex. `start` is where the `/`, `$`, `@` or `#` is.
  */
-export function pickerTrigger(before: string): PickerTrigger | null {
+export function pickerTrigger(before: string, dollar = false): PickerTrigger | null {
   const lead = /^\/([^\s/]*)$/.exec(before)
   if (lead) return { kind: 'command', query: lead[1] ?? '', start: 0 }
   const mid = /\s\/([^\s/]*)$/.exec(before)
   if (mid) return { kind: 'command', query: mid[1] ?? '', start: before.length - (mid[1] ?? '').length - 1 }
+  const skill = dollar ? /(?:^|\s)\$([^\s$/]*)$/.exec(before) : null
+  if (skill) return { kind: 'skill', query: skill[1] ?? '', start: before.length - (skill[1] ?? '').length - 1 }
   const at = LAST_AT.exec(before) ?? FIRST_AT.exec(before)
   if (at) return { kind: 'file', query: at[1] ?? '', start: before.length - (at[1] ?? '').length - 1 }
   const ref = REFERENCE.exec(before)

@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { shownText } from './shared/shownText.ts'
+
+test('letters that cannot be seen are shown as their codes', () => {
+  for (const [letter, code] of [['\u200b', '200B'], ['\u202e', '202E'], ['\u2066', '2066'], ['\u200f', '200F'], ['\u061c', '061C'], ['\u00a0', '00A0'], ['\u3000', '3000'],
+    ['\u3164', '3164'], ['\u2800', '2800'], ['\u2028', '2028'], ['\r', '000D'], ['\u001b', '001B'], ['\u0085', '0085'], ['\ufe0f', 'FE0F'], ['\ue000', 'E000'], ['\ud800', 'D800'], ['\u{e0041}', 'E0041']] as const)
+    assert.equal(shownText(`a${letter}b`), `a<U+${code}>b`)
+  assert.equal(shownText('a\u200bb', encodeURIComponent), 'a%E2%80%8Bb')
+})
+
+test('all else stays as it is', () => {
+  for (const text of ['node "C:/hooks/check.mjs" --all | tee log.txt\n\tif [ "$1" ]; then', '設計メモ é ü ✓ 😀']) assert.equal(shownText(text), text)
+})

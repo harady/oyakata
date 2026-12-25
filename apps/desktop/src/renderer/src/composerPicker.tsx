@@ -1,5 +1,5 @@
 // The message box's pickers and ＋ menu. Typing `/` lists the agent's
-// commands and skills, `@` the files of the session's folder, `#` its repository's pull
+// commands and skills (`$` in Codex, its skills alone), `@` the files of the session's folder, `#` its repository's pull
 // requests and issues (on the computer); arrows move,
 // Enter or Tab picks, Esc closes. The ＋ menu attaches files or starts either
 // picker. The lists come from the main process and are kept while the box is shown.
@@ -52,7 +52,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   const filesAt = useRef(0)
 
   // Esc closes the picker until the text changes.
-  const found = mode === 'off' || dismissed === text ? null : pickerTrigger(text.slice(0, caret))
+  const found = mode === 'off' || dismissed === text ? null : pickerTrigger(text.slice(0, caret), session.vendor === 'codex')
   const trigger = mode === 'chat' || found?.kind === 'reference' ? found : null
 
   // Look up saved lines once per opening, so edits on the computer reach an open phone chat.
@@ -69,15 +69,16 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     }
   }, [offerQuick, session.id])
 
+  const listsCommands = trigger?.kind === 'command' || trigger?.kind === 'skill'
   useEffect(() => {
-    if (trigger?.kind === 'command' && commands === null) {
+    if (listsCommands && commands === null) {
       void window.oyakata.composerCommands(session.vendor, session.cwd, session.id).then(setCommands, () => setCommands(null)) // Asked again at the next "/".
     }
     if (trigger?.kind === 'file' && (files === null || Date.now() - filesAt.current > (chatTerminal().remote ? PHONE_FILES_FRESH_MS : FILES_FRESH_MS))) {
       filesAt.current = Date.now()
       void window.oyakata.composerFiles(session.cwd, session.id).then(setFiles, () => setFiles(null)) // Asked again at the next "@".
     }
-  }, [trigger?.kind, commands, files, session.vendor, session.cwd, session.id])
+  }, [trigger?.kind, listsCommands, commands, files, session.vendor, session.cwd, session.id])
   // The main process reads GitHub at most once a minute for a repository, whatever is typed; a
   // folder not on GitHub (or without gh) has none, and the picker then never opens. Not on a phone.
   const wantsReferences = trigger?.kind === 'reference' && !chatTerminal().remote
@@ -102,7 +103,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
 
   let items: Item[] = []
   let preferred = 0
-  if (trigger?.kind === 'command') {
+  if (trigger && listsCommands) {
     const seen = new Set<string>()
     // A chat with no terminal offers no command that opens the agent's own screen (its model,
     // its settings…): the chips change what they would, and there is no screen to answer in.
@@ -120,15 +121,17 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     const save: CommandItem[] = onExport
       ? [{ name: 'export', description: t('Save messages and commands as Markdown, without tool output'), kind: 'command' }]
       : []
-    const all = [...side, ...save, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
+    const all = [...side, ...save, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.token ?? c.name) && seen.add(c.token ?? c.name) && !(chatOnly && c.opensInTerminal) &&
+      // Codex's own /new is done by the window of the computer.
+      !(chatOnly && chatTerminal().remote && session.vendor === 'codex' && c.name === 'new'))
     // After a space, `/` is for a skill; a command only works at the start of a message.
-    const allowed = trigger.start === 0 ? all : all.filter((c) => c.kind === 'skill')
+    const allowed = trigger.start === 0 && trigger.kind === 'command' ? all : all.filter((c) => c.kind === 'skill')
     const grouped = groupCommands(allowed, trigger.query)
     preferred = grouped.preferred
     items = grouped.items.map((c) => ({
       key: `${c.kind}:${c.name}`,
-      token: `/${c.name}`,
-      label: `/${c.name}`,
+      token: c.token ?? `/${c.name}`,
+      label: c.token ?? `/${c.name}`,
       detail: c.description,
       kind: c.kind,
       opensInTerminal: c.opensInTerminal,
@@ -231,7 +234,9 @@ export function usePicker(session: Session, text: string, setText: (value: strin
         const item = items[at]
         // Enter does not turn what was typed into a command of another name: it sends it as typed.
         // A candidate chosen with the arrows or the mouse is picked, as Tab does.
-        if (e.key === 'Enter' && item && item.kind !== 'quick' && !chosen && trigger?.kind === 'command' && !enterPicksCommand(item.token.slice(1), trigger.query)) return false
+        if (e.key === 'Enter' && item && item.kind !== 'quick' && !chosen && listsCommands && !enterPicksCommand(item.token.slice(1), trigger?.query ?? '')
+          // A skill named in full after a `/`, which Codex would take for words, is picked: its `$` name goes in.
+          && !(trigger?.kind === 'command' && item.token.startsWith('$') && item.token.slice(1).toLowerCase() === trigger.query.toLowerCase())) return false
         e.preventDefault()
         if (item) pick(item)
         return true

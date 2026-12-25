@@ -67,15 +67,15 @@ export interface ReviewStanding {
   open: boolean
   author: string
   login: string
-  /** `comments`: how many it has on lines, and the words of one of them. */
-  reviews: { id: number; author: string; state: string; body: string; comments?: { count: number; one: string } }[]
+  /** `comments`: how many it has on lines, and the words of one of them. `commit`: the one it is about; `reply`: it only answers a comment. */
+  reviews: { id: number; author: string; state: string; body: string; comments?: { count: number; one: string }; commit?: string; reply?: true }[]
 }
 
 export const REVIEW_STANDING_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
   repository(owner: $owner, name: $name) { pullRequest(number: $number) {
     headRefOid state author { login }
-    reviews(last: 50) { nodes { databaseId state body author { login } comments(first: 1) { totalCount nodes { body } } } }
+    reviews(last: 50) { nodes { databaseId state body author { login } commit { oid } comments(first: 1) { totalCount nodes { body replyTo { databaseId } } } } }
   } }
 }`
 
@@ -93,6 +93,11 @@ export function parseReviewStanding(answer: unknown): ReviewStanding | null {
     const one = Array.isArray(c?.nodes) ? c.nodes[0]?.body : undefined
     return typeof c?.totalCount === 'number' ? { comments: { count: c.totalCount, one: typeof one === 'string' ? one : '' } } : {}
   }
+  const aboutOf = (n: Record<string, unknown>) => {
+    const commit = (n.commit as { oid?: unknown } | null | undefined)?.oid
+    const first = (n.comments as { nodes?: ({ replyTo?: unknown } | null)[] } | null | undefined)?.nodes?.[0]
+    return { ...(typeof commit === 'string' && COMMIT.test(commit) ? { commit } : {}), ...(n.state === 'COMMENTED' && !n.body && first?.replyTo ? { reply: true as const } : {}) }
+  }
   const nodes = (pull.reviews as { nodes?: unknown } | null)?.nodes
   return {
     head: pull.headRefOid,
@@ -100,8 +105,13 @@ export function parseReviewStanding(answer: unknown): ReviewStanding | null {
     author: loginOf(pull.author),
     login,
     reviews: (Array.isArray(nodes) ? nodes : []).flatMap((n: Record<string, unknown> | null) =>
-      n && typeof n.databaseId === 'number' ? [{ id: n.databaseId, author: loginOf(n.author), state: String(n.state), body: typeof n.body === 'string' ? n.body : '', ...commentsOf(n.comments) }] : []),
+      n && typeof n.databaseId === 'number' ? [{ id: n.databaseId, author: loginOf(n.author), state: String(n.state), body: typeof n.body === 'string' ? n.body : '', ...commentsOf(n.comments), ...aboutOf(n) }] : []),
   }
+}
+
+/** The commit the person signed in last reviewed; an answer to a comment is no look at the changes. */
+export function lastReviewed(now: ReviewStanding): string | undefined {
+  return now.reviews.findLast((r) => r.author.toLowerCase() === now.login.toLowerCase() && r.state !== 'PENDING' && !r.reply && r.commit)?.commit
 }
 
 /**

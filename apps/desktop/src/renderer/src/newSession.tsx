@@ -223,7 +223,8 @@ export function NewSessionPage(props: {
   const folderReady = !!session.cwd && !carriedScratch
   const ready = folderReady && !missing
   const [folderQuery, setFolderQuery] = useState('')
-  const [cloning, setCloning] = useState(false)
+  /** Where a clone is to go, while its form is open. */
+  const [cloning, setCloning] = useState<string | false>(false)
   const [picksFar, setPicksFar] = useState<boolean | WslFolder>(false)
   // A folder chosen in the system's dialog that no session can run in, and why.
   const [notTaken, setNotTaken] = useState<string | null>(null)
@@ -577,14 +578,15 @@ export function NewSessionPage(props: {
                 </span>
               </button>
               {notTaken && <p className="hint clone-error" role="alert">{notTaken}</p>}
-              <button className="pick-item more" aria-expanded={cloning} onClick={() => { setCloning((open) => !open); setPicksFar(false) }}>
+              <button className="pick-item more" aria-expanded={cloning !== false} onClick={() => { setCloning((open) => (open === false ? parentFolder(folders[0]) : false)); setPicksFar(false) }}>
                 <span className="pi-text">
                   <span className="pi-label">{t('Clone from URL…')}</span>
                 </span>
               </button>
-              {cloning && (
+              {cloning !== false && (
                 <CloneFromUrl
-                  startIn={parentFolder(folders[0])}
+                  key={cloning}
+                  startIn={cloning}
                   onClose={() => setCloning(false)}
                   onDone={(folder) => {
                     setCloning(false)
@@ -609,6 +611,10 @@ export function NewSessionPage(props: {
                     props.onPickFolder(folder)
                     setFolderQuery('')
                   }}
+                  onClone={(folder) => {
+                    setPicksFar(false)
+                    setCloning(folder)
+                  }}
                   onTerminal={props.onTerminal}
                 />
               )}
@@ -616,7 +622,7 @@ export function NewSessionPage(props: {
             {/* Beside the choice it is about; an agent that is not here has its own guidance above, so the two do not compete. */}
             {!shell && shownFolder && <OtherFolders folder={shownFolder} folders={props.otherFoldersOf(shownFolder)} agent={label} givable={primaryView !== 'chat' || chatTakesFolders(session.vendor)} worktree={worktree && !there} ownBranch={!choice.mode} />}
             {there && !shell && <FarAgentNote key={`${there.kind}:${there.name} ${session.vendor}`} machine={there} system={windowsThere ? 'win32' : 'linux'} vendor={session.vendor} onSetup={props.onSetup} onAgentFound={props.onAgentFound} />}
-            {!folderReady && !missing && !picksFar && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
+            {!folderReady && !missing && !picksFar && cloning === false && <p className="new-note" role="note">{t('Choose a folder to start in.')}</p>}
           </section>
         </div>
       </div>

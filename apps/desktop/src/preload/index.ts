@@ -115,6 +115,7 @@ const api: OyakataApi = {
   pointerOutside: () => ipcRenderer.invoke('window:pointer-outside'),
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
+  quietSessions: () => ipcRenderer.invoke('agent:quiet'),
   sessionResources: () => ipcRenderer.invoke('session:resources'),
   notStopped: () => ipcRenderer.invoke('session:not-stopped'),
   onNotStopped: (listener) => {
@@ -220,6 +221,8 @@ const api: OyakataApi = {
   pageStorageChanged: () => ipcRenderer.send('page-storage:changed'),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   notePrompt: (id, source) => ipcRenderer.send('attention:prompt', id, source),
+  replyShown: (sessionId) => ipcRenderer.invoke('attention:reply-shown', sessionId),
+  replyRead: (sessionId, shown) => ipcRenderer.send('attention:reply-read', sessionId, shown),
   setUnread: (sessionId, on, agentStart) => ipcRenderer.send('attention:set-unread', sessionId, on, agentStart),
   clearUnread: () => ipcRenderer.send('attention:clear-unread'),
   turnShown: (on) => ipcRenderer.send('attention:turn-shown', on),
@@ -378,6 +381,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
   },
   codexGoal: (sessionId) => ipcRenderer.invoke('codex:goal', sessionId),
+  trustCodexHooks: (sessionId, ids) => ipcRenderer.invoke('codex:trust-hooks', sessionId, ids),
   changeCodexGoal: (sessionId, change) => ipcRenderer.invoke('codex:goal-change', sessionId, change),
   onCodexGoal: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, id: string, goal: Parameters<typeof listener>[1]) => listener(id, goal)
@@ -396,12 +400,18 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('stream:tasks', handler)
   },
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
+  streamShowThoughts: (sessionId, show) => ipcRenderer.send('stream:show-thoughts', sessionId, show),
   codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),
   acpSetOptions: (sessionId, change) => ipcRenderer.invoke('acp:set-options', sessionId, change),
   onStreamEvent: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, event: ClaudeStreamEvent) => listener(id, event)
     ipcRenderer.on('stream:event', handler)
     return () => ipcRenderer.removeListener('stream:event', handler)
+  },
+  onQuietSessions: (listener) => {
+    const handler = (_e: IpcRendererEvent, quiet: [string, number][]) => listener(quiet)
+    ipcRenderer.on('agent:quiet', handler)
+    return () => ipcRenderer.removeListener('agent:quiet', handler)
   },
   onAgentStatus: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => listener(sessionId, status, source, awaitResult, end, resetsAt)

@@ -140,6 +140,7 @@ import {
   hasLaunchOptions,
   newSessionDefaults,
   worktreeRemembered,
+  worktreeOptions,
   permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
@@ -317,6 +318,7 @@ import { SavedFilesBar } from './savedFilesBar'
 import { agreesToRepository, useAutoFix, useAutoFixQuestions } from './autoFix'
 import { useCiResultWatch } from './ciResults'
 import { ArchiveCommandDialog } from './archiveCommandDialog'
+import { AppLinkDialog } from './appLinkDialog'
 import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
 import { createWorkbenchArchive } from './appHooks/workbenchArchive'
 import { createDraftStart } from './appHooks/draftStart'
@@ -2474,6 +2476,7 @@ export function App() {
             folders={sideChoices}
             onFolder={(folder) => shownSession && showFolderBeside(shownSession.id, folder)}
             busy={sideBusy}
+            branchTree={{ folder: worktreeOptions(state.settings).folder, open: (cwd) => openNew({ cwd, existingWorktree: true }) }}
             workingFolders={() => (stateRef.current?.sessions ?? [])
               .filter((s) => s.vendor !== 'shell' && !s.archived && ['working', 'background', 'needs-approval'].includes(sessionStatus(s.id)))
               .map((s) => s.cwd)}
@@ -2650,6 +2653,7 @@ export function App() {
           if (paneId) setEditorJump({ path, match, workbenchId: wb.id, paneId })
         }} />}
       <ArchiveCommandDialog />
+      <AppLinkDialog />
       {canUndoArchive && (
         <div className="archive-undo">
           <span role="status">{undoNote(archiveUndo)}</span>

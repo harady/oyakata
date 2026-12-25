@@ -23,8 +23,8 @@ export interface Delivery {
 interface Parts {
   /** Whether the app on the computer remembers messages by their IDs. */
   can: () => boolean
-  /** Sends one; `id` only when the app remembers it. */
-  send: (sessionId: string, text: string, photos: string[], id?: string) => Promise<MessageAnswer>
+  /** Sends one; `id` only when the app remembers it. `read`: since when the reply it answers has waited (see core's MobileAct). */
+  send: (sessionId: string, text: string, photos: string[], id?: string, read?: number) => Promise<MessageAnswer>
   /** Asks what became of one written `ago` ms ago. */
   settle: (message: OpenMessage, ago: number) => Promise<MessageAnswer>
   load: () => unknown
@@ -60,13 +60,13 @@ export class MessagesOnce {
   }
 
   /** Sends a message; whether it went. One that did not, or that no answer came of, is for the caller to give back. */
-  async send(sessionId: string, text: string, photos: string[] = []): Promise<boolean> {
-    return (await this.deliver(sessionId, text, photos)).answer === 'sent'
+  async send(sessionId: string, text: string, photos: string[] = [], read?: number): Promise<boolean> {
+    return (await this.deliver(sessionId, text, photos, read)).answer === 'sent'
   }
 
   /** The same, told apart: `lost` with no `open`, it was not sent, or cannot be asked about. */
-  async deliver(sessionId: string, text: string, photos: string[] = []): Promise<Delivery> {
-    if (!this.parts.can()) return { answer: await this.parts.send(sessionId, text, photos) }
+  async deliver(sessionId: string, text: string, photos: string[] = [], read?: number): Promise<Delivery> {
+    if (!this.parts.can()) return { answer: await this.parts.send(sessionId, text, photos, undefined, read) }
     // What became of those before it here is known first: the same words again may be one that went.
     for (const before of this.list().filter((m) => m.sessionId === sessionId)) {
       const answer = await this.ask(before)
@@ -77,7 +77,7 @@ export class MessagesOnce {
       if (answer === 'sent' && before.text === text && before.photos.join() === photos.join()) return { answer }
     }
     const message: OpenMessage = { id: newId(), sessionId, text, photos, at: this.now() }
-    const answer = await this.parts.send(sessionId, text, photos, message.id)
+    const answer = await this.parts.send(sessionId, text, photos, message.id, read)
     if (answer !== 'lost') return { answer }
     this.keep([...this.list(), message].slice(-OPEN_MOST))
     const asked = this.ask(message)

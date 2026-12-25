@@ -225,3 +225,20 @@ test('putting files back to before a message changes what the edits since change
   assert.deepEqual(claudeRewindFilesArgs(conv, msg), ['-p', '--resume', conv, '--rewind-files', msg])
   assert.equal(claudeRewindFilesArgs(conv, 'u2'), null)
 })
+
+test('what the agent told of its work on the way folds with it, and is never the answer', () => {
+  const user = (id: string): ChatItem => ({ kind: 'user', id, text: 'Go', images: [] })
+  const text = (id: string): ChatItem => ({ kind: 'text', id, text: id })
+  const update = (id: string): ChatItem => ({ kind: 'text', id, text: id, update: true })
+  const shown = (items: ChatItem[], active = false) => shownConversation(items, active, { items: [], shown: [] }, false, 'normal')
+    .map((b) => (b.kind === 'turn-steps' ? `steps(${b.blocks.flatMap((x) => (x.kind === 'tool-run' ? x.tools.map((t) => t.id) : [x.id])).join(',')})` : b.id))
+  const turn = [user('u'), update('n1'), tool('t1', 'Read'), update('n2'), tool('t2', 'Edit')]
+  // In view while it works, a call on its own on either side.
+  assert.deepEqual(shown(turn, true), ['u', 'n1', 't1', 'n2', 't2'])
+  assert.deepEqual(shown([...turn, text('answer')]), ['u', 'steps(n1,t1,n2,t2)', 'answer'])
+  // Stopped after one: there is no answer, and nothing folds under it.
+  assert.deepEqual(shown([...turn, update('n3')]), ['u', 'n1', 't1', 'n2', 't2', 'n3'])
+  // Words followed by one, then by work, fold as when the work follows at once; those before a question stay.
+  assert.deepEqual(shown([user('u'), text('a'), update('n'), tool('t1', 'Read'), text('answer')]), ['u', 'steps(a,n,t1)', 'answer'])
+  assert.deepEqual(shown([user('u'), tool('t1', 'Read'), text('which?'), update('n'), tool('q', 'AskUserQuestion'), text('answer')]), ['u', 'steps(t1)', 'which?', 'n', 'q', 'answer'])
+})

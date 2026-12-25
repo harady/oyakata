@@ -8,6 +8,7 @@ import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/ap
 import { t } from './i18n'
 import { mergeNotice, PublishDialog } from './changesPublish'
 import { BLOCKER_TEXT, METHOD_LABEL } from './mergeWords'
+import type { SeenCommit } from './checks'
 
 interface Target { root: string; branch: string; pr: PullRequest }
 
@@ -57,8 +58,10 @@ function useRead<T>(read: () => Promise<T>, failed: T): [T | undefined, () => vo
  * is done as. While GitHub holds it back for checks or reviews, auto-merge can be turned on
  * instead (GitHub merges it once they allow), and turned off again.
  */
-export function PullRequestMergeDialog({ root, branch, pr, checkout, method, deleteMergedIn, onDeleteMergedIn, onMethodChange, onChanged, onClose }: Target & {
+export function PullRequestMergeDialog({ root, branch, pr, seen, checkout, method, deleteMergedIn, onDeleteMergedIn, onMethodChange, onChanged, onClose }: Target & {
   checkout?: { id: string; folder: string; show: () => void }
+  /** The commit that was read or reviewed where this was opened from: no later one is merged before it is looked at. */
+  seen?: SeenCommit
   deleteMergedIn?: string
   onDeleteMergedIn: (repo?: string) => void
   method?: MergeMethod
@@ -115,8 +118,9 @@ export function PullRequestMergeDialog({ root, branch, pr, checkout, method, del
     : canAutoMerge(merge) ? 'auto-on'
     : undefined
   const needsMethod = action === 'merge' || action === 'auto-on'
+  const newer = needsMethod && !!seen && merge?.head !== seen.head
   const send = async () => {
-    if (!view?.ok || !merge || !action || (needsMethod && !chosen) || sending) return
+    if (!view?.ok || !merge || !action || (needsMethod && !chosen) || newer || sending) return
     setSending(true)
     setError('')
     if (action === 'ready') {
@@ -204,9 +208,12 @@ export function PullRequestMergeDialog({ root, branch, pr, checkout, method, del
             {beforeBranch}<bdi className="pr-land-title" title={branch}>{branch}</bdi>{afterBranch}
           </label>}
         </>}
-        {error && <p role="alert">{t(error)}</p>}
+        {newer ? <div role="alert">
+          <p>{t('The pull request has new commits. Look at them before merging.')}</p>
+          <button type="button" className="mini" onClick={() => { onClose(); seen.latest() }}>{t('Show the latest changes')}</button>
+        </div> : error && <p role="alert">{t(error)}</p>}
         <div className="pr-land-actions">
-          <button type="button" className="primary" disabled={!action || (needsMethod && !chosen) || sending} onClick={() => void send()}>
+          <button type="button" className="primary" disabled={!action || (needsMethod && !chosen) || newer || sending} onClick={() => void send()}>
             {action === 'ready' ? t('Ready for review') : action === 'auto-off' ? t('Turn off auto-merge') : action === 'auto-on' ? t('Enable auto-merge') : chosen ? t(METHOD_LABEL[chosen]) : t('Merge')}
           </button>
           <button type="button" className="mini" disabled={sending} onClick={onClose}>{t('Cancel')}</button>

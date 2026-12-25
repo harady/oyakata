@@ -13,6 +13,7 @@ import {
   type ShownCache,
   isOverSsh,
   formatChatQuote,
+  filesChangedSince,
   filesToRestore,
   latestTodos,
   claudeGoal,
@@ -123,6 +124,8 @@ export function ChatView(props: {
   onRewind?: (req: RewindRequest) => Promise<string | null>
   /** Goes back to the conversation just cleared; unset where it cannot be. */
   onUndoClear?: () => void
+  /** Leaves the conversation for a new one in this session. */
+  onNewConversation?: () => void
   /** Opens the session a message came from, by its name; null when no such session is there. */
   openSessionNamed?: (name: string) => (() => void) | null
 }) {
@@ -145,10 +148,11 @@ export function ChatView(props: {
   const rewind = useMemo(
     () =>
       onRewind && session.chatOnly && session.vendorSessionId && (session.vendor === 'claude' || codexRewind)
-        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, filesToRestore: async (messageId: string) => {
-            if (codexRewind) return { files: [], all: true }
+        ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, onNews: conversationFor(session).listeners.subscribe, filesToRestore: async (messageId: string) => {
+            const itemsNow = () => conversationFor(session).view.items
+            if (codexRewind || !filesChangedSince(itemsNow(), messageId).length) return { files: [], all: true }
             const told = await window.oyakata.streamFilesToRestore(session.id, messageId).catch(() => null)
-            const files = filesToRestore(itemsNow.current, messageId, told)
+            const files = filesToRestore(itemsNow(), messageId, told)
             const others = files.length && isHere(session.cwd) ? await window.oyakata.otherChanges(session.vendorSessionId!, messageId, files.map((file) => file.path)).catch(() => ({})) as Record<string, OtherChanges> : {}
             return { files: files.map((file) => (others[file.path] ? { ...file, others: others[file.path] } : file)), all: !!told }
           } }
@@ -578,6 +582,7 @@ export function ChatView(props: {
         agentMissing={props.agentMissing}
         conversationGone={props.conversationGone}
         onContinueInCopy={props.onContinueInCopy}
+        onNewConversation={props.onNewConversation}
         onMoveBack={unansweredThere ? props.onChangeLocation : undefined}
         session={session}
         status={status}
