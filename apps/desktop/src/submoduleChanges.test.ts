@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { base, git, root, worktree } from './submodulesRepo.ts'
 
-const { setSessionFolders } = await import('./main/changes.ts')
+const { branchChanges, setSessionFolders } = await import('./main/changes.ts')
 const { submoduleChanges, submoduleDiff } = await import('./main/submoduleChanges.ts')
 const NAME = 'libs/one'
 const lines = (patch: Awaited<ReturnType<typeof submoduleDiff>>) => patch?.lines.filter((line) => line.kind === 'add' || line.kind === 'del').map((line) => `${line.kind} ${line.text}`)
@@ -76,6 +76,24 @@ test('moved to another commit with more not committed in it: both are in the one
     assert.deepEqual(lines(await submoduleDiff(w.path, 'uncommitted', NAME, 'file.txt', undefined, scope)), ['add committed', 'add still open'])
     assert.deepEqual(lines(await submoduleDiff(w.path, 'uncommitted', NAME, 'fresh.txt', undefined, scope)), ['add fresh'])
   }
+})
+
+test('moved to another folder: only what changed in it is listed, not all it has', async () => {
+  const w = opened()
+  const at = join(w.path, 'v', 'one')
+  mkdirSync(join(w.path, 'v'))
+  git(w.path, 'mv', NAME, 'v/one')
+  const read = async (scope?: string, group = 'uncommitted') => {
+    const row = (await branchChanges(w.path, scope))[group as 'uncommitted' | 'committed'].find((f) => f.path === 'v/one')
+    assert.equal(row?.oldPath, NAME)
+    return (await submoduleChanges(w.path, group, 'v/one', scope, undefined, row?.oldPath))?.files.map((f) => f.path)
+  }
+  assert.deepEqual([await read(), await read('staged')], [[], []])
+  writeFileSync(join(at, 'file.txt'), 'two\n')
+  assert.deepEqual([await read(), await read('staged')], [['file.txt'], []])
+  assert.deepEqual(lines(await submoduleDiff(w.path, 'uncommitted', 'v/one', 'file.txt', undefined, undefined, undefined, NAME)), ['del one', 'add two'])
+  git(w.path, 'commit', '-qm', 'Move it')
+  assert.deepEqual(await read(undefined, 'committed'), [])
 })
 
 test('one it does not have checked out, a link in its place or a path that is no submodule has nothing to list', async () => {

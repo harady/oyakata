@@ -24,19 +24,21 @@ interface Range {
 }
 
 /** The submodule's repository and what is compared in it; null when the entry is no submodule checked out here. */
-async function rangeOf(folder: unknown, group: unknown, path: unknown, scope: unknown, comparison: unknown): Promise<Range | null> {
-  if (!folderOk(folder) || (group !== 'uncommitted' && group !== 'committed') || !indexPath(path)) return null
+async function rangeOf(folder: unknown, group: unknown, path: unknown, scope: unknown, comparison: unknown, oldPath: unknown): Promise<Range | null> {
+  if (!folderOk(folder) || (group !== 'uncommitted' && group !== 'committed') || !indexPath(path) || (oldPath !== undefined && !indexPath(oldPath))) return null
   const outer = await repoOf(folder)
   if (!outer) return null
   const raw = ['--raw', '--no-abbrev', '-z', '--submodule=short']
+  // A moved one is asked about by both its paths: by the new one alone it would be one just added.
+  const paths = (oldPath === undefined ? [path] : [oldPath, path]).map(pathspec)
   let args: string[]
   if ((group as ChangeGroup) === 'committed') {
     const range = await committedRange(outer, comparison)
     if (!range) return null
-    args = committedDiff(range, raw, [pathspec(path)])
-  } else args = ['diff', ...raw, ...PLAIN, ...uncommittedArgs(scope), '--', pathspec(path)]
+    args = committedDiff(range, raw, paths)
+  } else args = ['diff', ...raw, '-M', ...PLAIN, ...uncommittedArgs(scope), '--', ...paths]
   const entry = await gitIn(outer, args)
-  const found = entry.ok && /^:([0-7]{6}) 160000 ([0-9a-f]+) ([0-9a-f]+) [AMT]\0/.exec(entry.out)
+  const found = entry.ok && /^:([0-7]{6}) 160000 ([0-9a-f]+) ([0-9a-f]+) (?:[AMT]|R\d+)\0/.exec(entry.out)
   if (!found) return null
   const at = join(outer.top, path)
   try {
@@ -57,8 +59,8 @@ async function rangeOf(folder: unknown, group: unknown, path: unknown, scope: un
 const between = (range: Range) => [range.before, ...(range.after ? [range.after] : [])]
 
 /** The files changed inside a submodule, for its row in the changes; null when they cannot be read. */
-export async function submoduleChanges(folder: unknown, group: unknown, path: unknown, scope?: unknown, comparison?: unknown): Promise<SubmoduleChanges | null> {
-  const range = await rangeOf(folder, group, path, scope, comparison)
+export async function submoduleChanges(folder: unknown, group: unknown, path: unknown, scope?: unknown, comparison?: unknown, oldPath?: unknown): Promise<SubmoduleChanges | null> {
+  const range = await rangeOf(folder, group, path, scope, comparison, oldPath)
   if (!range) return null
   const { repo, after } = range
   const [tracked, untracked, head] = await Promise.all([
@@ -79,9 +81,9 @@ export async function submoduleChanges(folder: unknown, group: unknown, path: un
 }
 
 /** The lines changed in one file of a submodule; null when it cannot be shown line by line. */
-export async function submoduleDiff(folder: unknown, group: unknown, path: unknown, file: unknown, oldFile?: unknown, scope?: unknown, comparison?: unknown): Promise<RecordedPatch | null> {
+export async function submoduleDiff(folder: unknown, group: unknown, path: unknown, file: unknown, oldFile?: unknown, scope?: unknown, comparison?: unknown, oldPath?: unknown): Promise<RecordedPatch | null> {
   if (typeof file !== 'string' || !insidePath(file) || (oldFile !== undefined && (typeof oldFile !== 'string' || !insidePath(oldFile)))) return null
-  const range = await rangeOf(folder, group, path, scope, comparison)
+  const range = await rangeOf(folder, group, path, scope, comparison, oldPath)
   if (!range) return null
   if (!range.after && indexPath(file)) {
     // A new file Git does not know yet: only one it lists as such (not an ignored one).
