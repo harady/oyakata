@@ -18,6 +18,7 @@ import { createRequire } from 'node:module'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { networkMove } from './networkMove.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
 const windows = process.platform === 'win32'
@@ -170,7 +171,8 @@ const alive = (pid) => {
   }
 }
 
-const app = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0' } })
+const move = process.platform === 'linux' ? await networkMove({ appDir, userData, root, agent, until, wait }) : null
+const app = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env: { ...env, ...move?.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0' } })
 const appPid = await app.evaluate(() => process.pid)
 /** The programs through which the app reaches that machine: `kind` for those of one kind only. */
 const connections = (kind = '') => {
@@ -229,12 +231,14 @@ try {
   await wait(2000)
   if (failed) throw new Error('nothing to cut')
   const atFirst = connections('connect').length
+  if (move) await move.begin(app, page, shell)
 
   for (let n = 1; n <= CUTS; n++) {
     const away = !windows && n % 3 === 1
     await send(`hello ${n}`)
     check(`cut ${n}: a message goes`, await until(() => received(`hello ${n}`) === 1), await said())
     if (away) writeFileSync(down, '')
+    if (n === 1 && move) await move.suspend(app)
     check(`cut ${n}: the connection is cut`, cut() > 0)
     if (away) {
       check(`cut ${n}: the sessions read as reconnecting`, await until(async () => (await reconnecting()) === (n > 4 ? 2 : 3), 10_000), await said())
@@ -243,7 +247,9 @@ try {
       await wait(2500)
     }
     if (n === 4) process.kill(endsPid, 'SIGKILL')
+    if (n === 1 && move) await move.wake(app, page)
     if (away) rmSync(down)
+    if (n === 1 && move) await move.reconnect(app, page)
     const back = async () => (await reconnecting()) === 0 && (await box.isEnabled()) && !(await restarts(chat)) && !(await restarts(shell))
     // Cut again and again within a minute, the waits grow (see machineReconnect.ts): Restart
     // then tries at once, and so does a network that is there again.
@@ -254,6 +260,7 @@ try {
     check(`cut ${n}: they come back${n > 3 ? '' : ' by themselves'}`, await until(back), await said())
     check(`cut ${n}: the answer shows`, await until(async () => (await chat.innerText()).includes(`Answer to hello ${n}.`)), await said())
     check(`cut ${n}: the message arrived once`, received(`hello ${n}`) === 1, read(join(folder('chat'), 'received.log')))
+    if (n === 1 && move) await move.finish(app, page)
     check(`cut ${n}: the same agent runs`, starts() === 1, read(join(folder('chat'), 'started.log')))
     check(`cut ${n}: and the same shell`, (await pidOf(shell, `again${n}`)) === shellPid, await said())
     if (n < 4) check(`cut ${n}: and the other`, (await pidOf(ends, `other${n}`)) === endsPid, await said())
@@ -313,6 +320,7 @@ try {
   rmSync(down, { force: true })
   rmSync(refuses, { force: true })
   check('the app closes by itself', await closeApp(app, 'far-reconnect'))
+  move?.end()
   putBack()
 }
 
