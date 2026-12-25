@@ -126,7 +126,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Right-click **＋** to open a terminal in the folder. You can also start a shell session with your choice of shell and arguments.
 - For Claude Code or Codex started in a terminal, Ctrl+Shift+F11 switches between the terminal and chat views of the same session.
 - From a Claude Code or Codex chat started without a terminal, [Continue in terminal](chat.md#move-between-chat-and-terminal) opens a copy in a new tab.
-- Ctrl+F searches terminal output. Ctrl+click opens a URL or file path, or shows a runnable file in its folder.
+- Ctrl+F searches terminal output. Ctrl+click opens a URL, or a file path in the built-in editor at its line; right-click opens the file in another app.
 - Right-click a file path in a chat or terminal and choose **Open in** to use an installed editor. A path such as `src/app.ts:12:5` takes you to the line and column.
 - On Windows, Ctrl+C copies selected text or interrupts the program when nothing is selected.
 - If the mouse or keys stop behaving normally, right-click the tab and choose **Terminal → Reset terminal**. The agent keeps running.
