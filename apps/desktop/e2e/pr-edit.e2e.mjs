@@ -130,35 +130,42 @@ try {
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'detached' })
   stand()
+  const thread = (body) => writeFileSync(comments, JSON.stringify({ login: 'maple', comments: [{
+    id: 81, path: 'src/loader.ts', line: 3, body, user: { login: 'reviewer' },
+    pull_request_url: 'https://api.github.com/repos/example/app/pulls/7',
+  }] }))
+  thread('How many rows?')
   await app.evaluate(({ ipcMain }) => {
     ipcMain.removeHandler('pr:review-view')
     ipcMain.handle('pr:review-view', () => ({ ok: true, head: 'a'.repeat(40), login: 'maple', own: true }))
     ipcMain.removeHandler('pr:review-submit')
-    ipcMain.handle('pr:review-submit', () => new Promise((resolve) => {
+    const reply = new Promise((resolve) => {
       globalThis.finishReview = () => resolve({ ok: true })
-    }))
+    })
+    ipcMain.handle('pr:review-submit', () => reply)
   })
   await open()
+  await button(words['Reply…']).click()
+  const reply = dialog.locator('.review-comment-form textarea')
+  await reply.fill('Fifty at a time.')
   const write = button(words['Write a review'])
   await write.click()
   await dialog.locator('.pr-review textarea').fill('Ready to try.')
   await button(words['Submit review']).click()
   await button(common['Sending…']).waitFor()
   const edit = button(common.Edit)
-  const started = await edit.isEnabled()
-  if (started) {
-    await edit.click()
-    await body.fill('Show the first page while the rest loads.')
-  }
+  assert.equal(await edit.isDisabled(), true)
+  thread('How many rows per page?')
   await app.evaluate(() => globalThis.finishReview())
   await dialog.locator('.pr-review-sent').waitFor()
-  if (started) assert.deepEqual(await body.evaluateAll((nodes) => nodes.map((n) => n.value)), ['Show the first page while the rest loads.'])
-  assert.equal(started, false)
+  await dialog.getByText('How many rows per page?').waitFor()
+  assert.equal(await reply.inputValue(), 'Fifty at a time.')
   await edit.click()
   await body.fill('Describe the next page.')
   assert.equal(await write.isDisabled(), true)
-  await button(common.Cancel).click()
+  await dialog.locator('.pr-description-edit').getByRole('button', { name: common.Cancel }).click()
   assert.equal(await write.isEnabled(), true)
+  assert.equal(await reply.inputValue(), 'Fifty at a time.')
   console.log('all passed')
 } finally {
   await closeApp(app)
