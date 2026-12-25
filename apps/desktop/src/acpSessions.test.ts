@@ -410,10 +410,15 @@ function readBackWithMode(id: string, modeOptional: boolean) {
     onCommands: () => {},
     onFailed: (m) => failures.push(m),
   })
-  feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
-  feed(rpc({ id: sent().find((m) => m.method === 'session/load')!.id, result: {} }))
-  feed(rpc({ id: sent().find((m) => m.method === 'session/set_mode')!.id, error: { code: -32602, message: 'unknown mode id' } }))
-  return { failures, opened }
+  try {
+    feed(rpc({ id: sent().find((m) => m.method === 'initialize')!.id, result: { protocolVersion: 1 } }))
+    feed(rpc({ id: sent().find((m) => m.method === 'session/load')!.id, result: {} }))
+    feed(rpc({ id: sent().find((m) => m.method === 'session/set_mode')!.id, error: { code: -32602, message: 'unknown mode id' } }))
+    return { failures, opened }
+  } finally {
+    // The fake terminal never reports an exit to clear the session-open timer after a refusal.
+    acpEnded(id, terminal)
+  }
 }
 
 test('a silent command cut off by a limit does not say it was done, and any reason lets the turn end', () => {

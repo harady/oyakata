@@ -71,6 +71,8 @@ export interface BrowserApi {
   picturePagePart(webContentsId: number, rect: { x: number; y: number; width: number; height: number }): Promise<string | null>
   /** A picture of a page of the app's browser as shown (its view's width and height), as a PNG data URL, not saved; or null. */
   picturePage(webContentsId: number, size: { width: number; height: number }): Promise<string | null>
+  /** Copy a browser tab's visible page to the clipboard as an image. */
+  copyPageImage(webContentsId: number): Promise<boolean>
   /** The card that asks to let a session's agent use a site in its browser tab (see main/agentBrowser.ts). */
   pendingBrowserAccess(): Promise<BrowserAccessRequest[]>
   answerBrowserAccess(id: string, answer: BrowserAccessAnswer): Promise<boolean>

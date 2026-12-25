@@ -115,11 +115,11 @@ try {
   await first.locator('.pane .tab', { hasText: 'New session' }).first().click()
   check('back on its tab, the page has what was typed and chosen', await until(() => kept().catch(() => false)))
 
-  // In a narrow pane its tab, the tab's × and Cancel are all there, whole.
+  // In a narrow pane its tab, the tab's ×, +, the space to drag the pane by and Cancel are all there, whole.
   const narrowPane = (width) => first.locator('.pane').first().evaluate((e, width) => { e.style.maxWidth = width }, width)
   const covered = () => first.locator('.pane-head').first().evaluate((head) => {
     const edge = head.getBoundingClientRect()
-    return ['.tab.on .tab-title', '.tab.on .tab-x', '.draft-cancel', '.pane-more'].filter((s) => {
+    return ['.tab.on .tab-title', '.tab.on .tab-x', '.tab-new', '.pane-grip', '.draft-cancel', '.pane-more'].filter((s) => {
       const e = head.querySelector(s)
       const at = e?.getBoundingClientRect()
       return !at?.width || (s.endsWith('title') && at.width < 60) || at.left < edge.left || at.right > edge.right || !e.contains(document.elementFromPoint(at.right - 2, (at.top + at.bottom) / 2))
@@ -127,7 +127,7 @@ try {
   })
   for (const width of ['300px', '205px']) {
     await narrowPane(width)
-    check(`in a pane ${width} wide, its name can be read, and its × and Cancel pressed`, await until(async () => (await covered()).length === 0, 5_000), (await covered()).join())
+    check(`in a pane ${width} wide, its name can be read, its × and Cancel pressed, and the pane dragged`, await until(async () => (await covered()).length === 0, 5_000), (await covered()).join())
   }
   await narrowPane('')
 
