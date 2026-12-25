@@ -43,6 +43,9 @@ import {
   parsePullRequestFiles,
   parsePullRequestNumbers,
   parsePullRequests,
+  branchOwners,
+  BRANCH_OWNER_SETTINGS,
+  BRANCH_TIP_REFS,
   parsePullRequestView,
   parseProjectPullRequests,
   PROJECT_PULL_REQUEST_FIELDS,
@@ -67,15 +70,16 @@ import { askWithChecks } from './checksRefused'
 import { isFar } from './farFiles'
 import { githubAccounts, repositoryNotSeen } from './githubAccounts'
 import { githubNameAt } from './githubName'
+import { editablePullRequest } from './pullRequestEdit'
 import { LOOK_AGAIN_MS, pullRequestReviewActor, REVIEW_COMMENTS_LIMIT, reviewFixture, reviewResource, reviewRow } from './pullRequestComments'
 // What other parts of the app take from here, as before the comments on pull requests had a file of their own.
-export { listPullRequestReviewComments, LOOK_AGAIN_MS, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequestComments'
+export { listPullRequestReviewComments, LOOK_AGAIN_MS, pullRequestReviewActor, resolvedThreads, resolvePullRequestThread, reviewResource, writePullRequestReviewComment } from './pullRequestComments'
 import { farRepositoryName, repositoryToAgree } from './farRepositories'
 import { farHeadOfOurs, farRepositoryRoot } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'
 import { git, repositoryRoot, SAFE_GIT_ENV } from './worktrees'
 import { headOfOurs, type WatchRead } from './pullRequestWatches'
-import { GITHUB_REACTIONS, type FixChecksReply, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestPartsReply, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type PullRequestMade, type PullRequestNotMade, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
+import { GITHUB_REACTIONS, type FixChecksReply, type FolderBranch, type GithubReferencesReply, type GitHubIssue, type PullRequestReviewComment, type PullRequestStateReply, type PullRequestPartsReply, type ProjectPullRequestsReply, type PublishResult, type PullRequestDraft, type PullRequestDraftResult, type PullRequestMade, type PullRequestNotMade, type RepositoryDraft, type ReviewCommentWrite } from '../shared/api'
 
 /** After a failed lookup (no gh, signed out, offline, rate limited), the repository is left alone this long. */
 const RETRY_AFTER_MS = 10 * 60_000
@@ -117,6 +121,18 @@ async function pullRequestByNumber(root: string, number: number): Promise<PullRe
   return result.failed ? undefined : parsePullRequestNumbers(`[${result.out}]`)[number]
 }
 
+/** Whose each branch of a repository here is, by its git settings and commits; not known on another machine. */
+async function ownersAt(root: string): Promise<ReturnType<typeof branchOwners> | undefined> {
+  if (!isLocalPath(root)) return undefined
+  try {
+    const [settings, refs] = await Promise.all([['config', '-z', '--get-regexp', BRANCH_OWNER_SETTINGS], ['for-each-ref', ...BRANCH_TIP_REFS]]
+      .map((args) => git(root, args, 10_000, undefined, { optional: true })))
+    return settings!.ok ? branchOwners(settings!.out, refs!.ok ? refs!.out : '') : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function look(root: string): Promise<void> {
   if (changing.has(root)) return Promise.resolve()
   const running = looking.get(root)
@@ -124,9 +140,9 @@ function look(root: string): Promise<void> {
   const wanted = tied.get(root)
   tiedSeen.set(root, tiedKey(root))
   lookedAt.set(root, Date.now())
-  const p = listOf(root)
-    .then(async (json) => {
-      const byBranch = parsePullRequests(json)
+  const p = Promise.all([listOf(root), ownersAt(root)])
+    .then(async ([json, ownerOf]) => {
+      const byBranch = parsePullRequests(json, ownerOf)
       // A branch whose pull request a person named gets that one, whatever branch it comes from: every
       // action on it (merge, close, review) is then done on that pull request.
       if (wanted?.size) {
@@ -269,6 +285,17 @@ export function pullRequestPage(root: unknown, branch: unknown): string | null {
   return found.get(root)?.[branch]?.url ?? null
 }
 
+/** Those the items' page has listed, by repository and number: found by a search over many, so in neither list of the repository's own. */
+const searched = new Map<string, Map<number, PullRequest>>()
+
+/**
+ * Lets the view of one the items' page lists be opened, with all that is done there. It is kept once it is
+ * no longer listed: one just approved asks for no review, and its view may still be open.
+ */
+export function keepSearched(root: string, pr: PullRequest): void {
+  searched.set(root, (searched.get(root) ?? new Map<number, PullRequest>()).set(pr.number, pr))
+}
+
 /**
  * A pull request the app has found in the repository, by its number: a session's branch's, or one
  * its project's list read. Only these are read or written by number, never one the page names.
@@ -278,11 +305,12 @@ export function knownPullRequest(root: string, number: number): PullRequest | un
   if (ofBranch) return ofBranch
   const listed = projectPullsRead.get(root)?.reply
   const pr = listed?.ok ? listed.pulls.find((p) => p.number === number) : undefined
-  return pr && { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) }
+  if (!pr) return searched.get(root)?.get(number)
+  return { number: pr.number, state: pr.draft ? 'draft' : 'open', url: pr.url, title: pr.title, ...(pr.review ? { review: pr.review } : {}) }
 }
 
 /** What `gh pr view` says of a pull request, as JSON; or why it said nothing. */
-async function viewOf(root: string, n: number): Promise<{ json: string } | { error: string }> {
+export async function viewOf(root: string, n: number): Promise<{ json: string } | { error: string }> {
   // The checks drive a stand-in for gh: a file of pull requests by number.
   const stand = process.env.OYAKATA_E2E_PULL_REQUEST_VIEW
   if (stand) {
@@ -349,8 +377,12 @@ type GhResult = { out: string; failed: false } | { out: string; err: string; kin
 /** The commands of gh that find their repository by the folder they run in; the others name it, or need none. */
 const BY_FOLDER = ['pr', 'issue']
 
+/** Whether GitHub refused what was asked in GraphQL: it says so in the answer itself, with no HTTP status. A timeout of its own is told there too, and may be done all the same. */
+const refusedInWords = (sent: Extract<GhResult, { failed: true }>) =>
+  /"errors"\s*:/.test(sent.out) && !/something went wrong|timeout|timed out/i.test(sent.out)
+
 /** A write that ended with no answer from GitHub: neither refused by it nor never sent, so it may be done all the same. */
-export const noAnswer = (sent: Extract<GhResult, { failed: true }>) =>
+export const noAnswer = (sent: Extract<GhResult, { failed: true }>) => !refusedInWords(sent) &&
   !['rate-limited', 'missing-cli', 'authentication'].includes(sent.kind) && !/HTTP 4\d\d/.test(sent.err)
 
 const accounts = githubAccounts({
@@ -436,7 +468,7 @@ export function githubBudget(): Promise<BudgetResult> {
 
 /** Review activity is fetched only when asked, for a pull request already found for the repository. */
 export async function pullRequestActivity(root: unknown, number: unknown): Promise<
-  { ok: true; activity: PullRequestActivity } | { ok: false; error: string }> {
+  { ok: true; activity: PullRequestActivity; edit?: import('../shared/api').EditablePullRequest } | { ok: false; error: string }> {
   const pr = typeof root === 'string' && typeof number === 'number'
     ? knownPullRequest(root, number) : undefined
   if (typeof root !== 'string' || !pr) return { ok: false, error: 'There is no such pull request.' }
@@ -449,7 +481,7 @@ export async function pullRequestActivity(root: unknown, number: unknown): Promi
   if (!result) return { ok: false, error: 'There is no such pull request.' }
   if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
   const activity = parsePullRequestActivity(result.out)
-  return activity ? { ok: true, activity } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  return activity ? { ok: true, activity, edit: editablePullRequest(result.out, pr) } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
 }
 
 /** At most this many commits or files are read (GitHub's largest page): the pull request's page has the rest. */
@@ -733,7 +765,7 @@ export async function changePullRequestState(root: unknown, branch: unknown, con
  * repository, who is asked to review and who could be, the account, and a refusal to merge.
  * The writes asked of GitHub are kept beside it.
  */
-export interface LandFixture { pull?: unknown; repo?: unknown; requested?: unknown; assignees?: unknown; login?: string; refuse?: 'moved' | 'not-ready'
+export interface LandFixture { origin?: string; pull?: unknown; repo?: unknown; requested?: unknown; assignees?: unknown; login?: string; refuse?: 'moved' | 'not-ready'
   refuseAuto?: 'not-allowed' | 'clean' | 'moved' | 'not-ready' }
 
 export async function ghRead(root: string, resource: string): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
@@ -878,14 +910,27 @@ export async function projectPullRequests(folder: unknown, again: unknown): Prom
   // Opened again soon, the list is the one just read; reading again asks GitHub anew.
   const had = projectPullsRead.get(root)
   if (again !== true && had && Date.now() - had.at < PROJECT_PULLS_FRESH_MS) return had.reply
+  const asked = ++projectPullsAsked
   const reply = await readProjectPullRequests(root)
-  if (reply.ok) projectPullsRead.set(root, { at: Date.now(), reply })
+  // One asked before the answer that is kept, or before a review was sent, is older than what is known.
+  if (reply.ok && asked > projectPullsOutdated && asked > (projectPullsRead.get(root)?.asked ?? 0)) projectPullsRead.set(root, { at: Date.now(), asked, reply })
   return reply
 }
 
 /** A project's list is read from GitHub again no sooner than this, unless the person asks. */
 const PROJECT_PULLS_FRESH_MS = 30_000
-const projectPullsRead = new Map<string, { at: number; reply: ProjectPullRequestsReply }>()
+const projectPullsRead = new Map<string, { at: number; asked: number; reply: ProjectPullRequestsReply }>()
+/** The reads are numbered as they are asked; one up to `projectPullsOutdated` is not kept. */
+let projectPullsAsked = 0
+let projectPullsOutdated = 0
+/**
+ * A review was sent: a list opened next is read anew, as the review may no longer be asked for. Until
+ * then the pull requests of the one kept are still known (see knownPullRequest): one may be open.
+ */
+export function forgetProjectPullRequests(): void {
+  projectPullsOutdated = projectPullsAsked
+  for (const read of projectPullsRead.values()) read.at = 0
+}
 
 async function readProjectPullRequests(root: string): Promise<ProjectPullRequestsReply> {
   try {
@@ -1012,7 +1057,7 @@ export async function notePullRequest(root: string, branch: string, pr: PullRequ
 export async function noteMadePullRequest(folder: string, draft: PullRequestDraft, address: string | undefined): Promise<PullRequest | undefined> {
   const number = address ? pullRequestAsked(address)?.number : undefined
   if (!address || !number) return undefined
-  const pr: PullRequest = { number, url: address, title: draft.title.trim(), state: draft.draft ? 'draft' : 'open' }
+  const pr: PullRequest = { number, url: address, title: draft.title.trim(), state: draft.draft ? 'draft' : 'open', own: true }
   await notePullRequest(folder, draft.branch, pr)
   return pr
 }
@@ -1140,11 +1185,14 @@ const LISTED_FRESH_MS = 60_000
 /**
  * The open pull requests of these sessions, of their branches or linked to them, with what each stands at:
  * one for each however many sessions work on it; and the repositories GitHub told nothing of.
+ * `folders`: what the ordinary folders of sessions have checked out, for those to count as well.
  */
-export async function pullRequestsOfSessions(sessions: readonly Session[], statusOf: (sessionId: string) => SessionStatus | undefined, freshMs = LISTED_FRESH_MS): Promise<{ list: ListedPullRequest[]; unread: string[]; roots: string[]; unreadRoots: string[] }> {
+export async function pullRequestsOfSessions(sessions: readonly Session[], statusOf: (sessionId: string) => SessionStatus | undefined, freshMs = LISTED_FRESH_MS, folders: Record<string, FolderBranch> = {}): Promise<{ list: ListedPullRequest[]; unread: string[]; roots: string[]; unreadRoots: string[] }> {
   const trees = sessions.flatMap((session) => {
     const own = session.draft || session.archived ? undefined : session.worktree
-    return own?.branch ? [own, ...(own.others ?? [])].map(({ root, branch }) => ({ root, branch, session })) : []
+    if (own?.branch) return [own, ...(own.others ?? [])].map(({ root, branch }) => ({ root, branch, session }))
+    const at = session.draft || session.archived || session.worktree ? undefined : folders[session.cwd]
+    return at ? [{ ...at, session }] : []
   }).filter((t) => (isFullPath(t.root) || isFar(t.root)) && t.branch)
   const roots = [...new Set(trees.map((t) => t.root))]
   const linking = sessions.filter((s) => !s.draft && !s.archived && s.pullRequestLinks)
@@ -1157,6 +1205,8 @@ export async function pullRequestsOfSessions(sessions: readonly Session[], statu
   for (const { root, branch, session } of trees) {
     const pr = found.get(root)?.[branch]
     if (!pr || (pr.state !== 'open' && pr.state !== 'draft')) continue
+    // In an ordinary folder, only one known to be of the branch there: anyone may have a branch of that name.
+    if (!session.worktree && !pr.own) continue
     const listed = byKey.get(pr.url) ?? { root, at: { root, branch }, number: pr.number, url: pr.url, title: pr.title, draft: pr.state === 'draft', review: pr.review, sessions: [] }
     byKey.set(pr.url, listed)
     listed.sessions.push({ id: session.id, name: session.title, status: statusOf(session.id) })

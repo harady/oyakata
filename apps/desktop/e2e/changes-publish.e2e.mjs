@@ -286,8 +286,38 @@ try {
   await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await push.getByRole('alert').getByText(/Origin has different commits/).waitFor()
+  await push.getByRole('button', { name: 'Merge from origin' }).waitFor()
   check('an older branch cannot overwrite the new remote commit', git(origin, ['rev-parse', headRef]) === remoteHead)
+  const askAgent = 'Ask the agent to fix this'
+  check('a plain terminal, with no agent to ask, offers no such button', await push.getByRole('button', { name: askAgent }).count() === 0)
   await push.getByRole('button', { name: 'Cancel' }).click()
+  // In an agent's session, it can be asked to bring in what origin has.
+  await page.locator('.pane .tab-title', { hasText: /^Agent chat$/ }).click()
+  const beforeAsking = commits(repo)
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  await push.getByRole('alert').getByText(/Origin has different commits/).waitFor()
+  const checkBoth = async (parent, action) => {
+    const merge = parent.getByRole('button', { name: 'Merge from origin' })
+    const ask = parent.getByRole('button', { name: askAgent })
+    await merge.waitFor()
+    await ask.waitFor()
+    check(action + ' keeps the merge primary and offers asking the agent separately',
+      await merge.evaluate((button) => button.classList.contains('primary')) && !await ask.evaluate((button) => button.classList.contains('primary')))
+    check(action + ' keeps the error color on the message and off the agent button', await ask.evaluate((button) =>
+      getComputedStyle(button).color !== getComputedStyle(button.closest('[role=alert]').querySelector('p')).color))
+    await capture(action + '-both')
+  }
+  await checkBoth(push, 'push')
+  await push.getByRole('button', { name: askAgent }).click()
+  await push.waitFor({ state: 'hidden' })
+  await until('the request to bring in the commits of origin', async () => (await asked.inputValue()).includes('Origin has commits on the branch ' + branch))
+  const integrate = await asked.inputValue()
+  check('a push stopped by the commits of origin asks the agent to bring them in and not to push, unsent',
+    integrate.includes('Do not push, and never force a push') && !integrate.includes('Git hook') &&
+    commits(repo) === beforeAsking && git(origin, ['rev-parse', headRef]) === remoteHead)
+  await asked.fill('')
+  await page.locator('.pane .tab-title', { hasText: /^Work checkout$/ }).click()
 
   // This origin exercises URL parsing. GitHub and remote network transport are both stood in for.
   git(repo, ['remote', 'set-url', 'origin', 'https://github.com/example/test-app.git'])
@@ -334,6 +364,10 @@ try {
   check('it is no draft unless chosen, and then its button says so', !(await asDraft.isChecked()) &&
     await asDraft.check().then(() => pr.getByRole('button', { name: 'Create draft pull request' }).isVisible()))
   await capture('draft')
+  const rowMark = page.locator('.sidebar .session', { hasText: 'Work checkout' }).locator('.s-pr')
+  const unmarked = (await rowMark.count()) === 0
+  // What GitHub lists once it is made.
+  writeFileSync(pulls, JSON.stringify([{ number: 42, title: 'Publish selected changes', url: 'https://github.com/example/test-app/pull/42', state: 'OPEN', isDraft: true, headRefName: branch, headRepositoryOwner: { login: 'example' }, updatedAt: '2026-12-01T00:00:00Z' }]))
   await pr.getByRole('button', { name: 'Create draft pull request' }).click()
   await pr.waitFor({ state: 'hidden', timeout: 10_000 }).catch(async (error) => {
     throw new Error(`The pull request form stayed open: ${await pr.getByRole('alert').allTextContents()}`, { cause: error })
@@ -342,12 +376,37 @@ try {
   check('the approved title and description reach the stand-in for the exact repo and account', reads().length === 1 &&
     reads()[0].login === 'fixture-author' && reads()[0].repo === 'example/test-app' && reads()[0].head === branch &&
     reads()[0].title === 'Publish selected changes' && reads()[0].draft === true && reads()[0].body.includes('\n\nThe second paragraph.'))
+  await until('the pull request just made on its row', async () => (await rowMark.count()) === 1 && (await rowMark.textContent()).includes('#42'))
+  check('its session shows it at once, with no wait for the next look at GitHub', unmarked)
+  writeFileSync(pulls, '[]')
   const madeView = page.getByRole('dialog', { name: /^Pull request #\d+$/ })
   await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
   await madeView.waitFor()
   check('the one just made opens in the app', await madeView.getByText('Publish selected changes').isVisible())
   await madeView.getByRole('button', { name: 'Close', exact: true }).click()
   await until('closing it goes back to its button', () => sidebar.getByRole('button', { name: 'Open the pull request' }).evaluate((b) => b === document.activeElement))
+  check('it takes the place of making one, before GitHub lists it', await createPull.count() === 0 && await sidebar.locator('[data-publish-next="pr"]').count() === 0)
+  // As GitHub lists it: one that ended leaves room for another, an open one does not, whoever made it.
+  // A lookup still under way answers with the list of before, so the window comes back until it shows.
+  const listed = async (state) => {
+    writeFileSync(pulls, JSON.stringify(state ? [{ number: 41, title: 'Made elsewhere', url: 'https://github.com/example/test-app/pull/41', state, isDraft: false,
+      headRefName: branch, updatedAt: '2026-12-01T00:00:00Z' }] : []))
+    await until('the panel to follow a list with ' + (state ?? 'none'), async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await new Promise((done) => setTimeout(done, 500))
+      return (await createPull.count()) === (state === 'OPEN' ? 0 : 1)
+    })
+  }
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Cancel' }).click()
+  await listed('OPEN')
+  await capture('pull-request-open')
+  await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
+  await page.getByRole('dialog', { name: 'Pull request #41' }).getByText('Made elsewhere').waitFor()
+  check('an open one made elsewhere is opened, not made again', true)
+  await page.getByRole('dialog', { name: 'Pull request #41' }).getByRole('button', { name: 'Close', exact: true }).click()
+  await listed('MERGED')
+  await listed()
 
   // Pull needs a branch that origin has moved on: it only fast-forwards, and refuses anything else.
   git(repo, ['remote', 'set-url', 'origin', origin])
@@ -361,6 +420,7 @@ try {
   git(other, ['commit', '--allow-empty', '-qm', 'Advance the remote again'])
   git(other, ['push', '-q', 'origin', branch])
   git(repo, ['commit', '--allow-empty', '-qm', 'A local commit'])
+  await page.locator('.pane .tab-title', { hasText: /^Agent chat$/ }).click()
   const diverged = commits(repo)
   git(repo, ['fetch', '-q', 'origin'])
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -369,6 +429,55 @@ try {
   await sidebar.getByRole('alert').getByText(/Origin has different commits/).waitFor()
   check('Pull refuses diverged commits and leaves the branch as it was, with no merge', commits(repo) === diverged &&
     git(repo, ['rev-list', '--merges', '-n', '1', 'HEAD']) === '')
+  await next.getByText('Merge from origin', { exact: true }).waitFor()
+  await checkBoth(sidebar, 'pull')
+  git(repo, ['switch', '-qc', 'feature/looked-at'])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await next.getByText('Push', { exact: true }).waitFor()
+  await sidebar.getByRole('alert').waitFor({ state: 'detached' })
+  git(repo, ['switch', '-q', branch])
+  git(repo, ['branch', '-q', '-D', 'feature/looked-at'])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await next.getByText('Pull', { exact: true }).waitFor()
+  check('the refusal goes with the branch it was about', await sidebar.getByRole('alert').count() === 0)
+  await next.click()
+  await sidebar.getByRole('alert').getByRole('button', { name: askAgent }).click()
+  await until('the same request after a refused Pull', async () => (await asked.inputValue()).includes('Origin has commits on the branch ' + branch))
+  check('Pull asks the agent the same, and its message is gone from the panel', await sidebar.getByRole('alert').count() === 0 && commits(repo) === diverged)
+  await asked.fill('')
+  await page.locator('.pane .tab-title', { hasText: /^Work checkout$/ }).click()
+  await next.getByText('Pull', { exact: true }).waitFor()
+  await next.click()
+  await next.getByText('Merge from origin', { exact: true }).waitFor()
+  await next.click()
+  await sidebar.getByText(/Nothing has been pushed yet/).waitFor()
+  const incoming = commits(other)
+  check('merging after Pull keeps both commits and leaves origin alone',
+    git(repo, ['rev-parse', 'HEAD^1']) === diverged && git(repo, ['rev-parse', 'HEAD^2']) === incoming && git(origin, ['rev-parse', headRef]) === incoming)
+  await next.getByText('Push', { exact: true }).waitFor()
+  await capture('integrated')
+
+  // A rejected push offers the same explicit merge. Conflicts stay in Changes.
+  for (const [cwd, text] of [[other, 'theirs'], [repo, 'ours']]) {
+    writeFileSync(join(cwd, 'both.txt'), text)
+    git(cwd, ['add', 'both.txt'])
+    git(cwd, ['commit', '-qm', 'Edit on ' + text])
+  }
+  git(other, ['push', '-q', 'origin', branch])
+  const theirs = commits(other)
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  const mergeButton = push.getByRole('button', { name: 'Merge from origin' })
+  await mergeButton.waitFor()
+  await capture('push-diverged')
+  await mergeButton.click()
+  await sidebar.getByText(/caused a conflict in one file/).waitFor()
+  await sidebar.getByRole('button', { name: 'Compare and resolve both.txt' }).waitFor()
+  await sidebar.getByRole('button', { name: 'Abort merge…' }).waitFor()
+  check('merging after a rejected push leaves conflicts for review without pushing',
+    git(repo, ['ls-files', '--unmerged']).includes('both.txt') && git(origin, ['rev-parse', headRef]) === theirs)
+  await capture('integrate-conflict')
+  git(repo, ['merge', '--abort'])
   git(repo, ['reset', '-q', '--hard', remoteHead])
 
   // Pull is always there, and checks origin itself: nothing has fetched here yet.
@@ -458,6 +567,20 @@ try {
   git(repo, ['commit', '--allow-empty', '-qm', 'Keep this message'])
   const original = commits(repo)
   const amend = commitDialog.getByRole('button', { name: 'Amend last commit…' })
+  // A repository made here and pushed does not record origin's default branch, as a clone does.
+  git(repo, ['remote', 'set-head', 'origin', '--delete'])
+  await commit.click()
+  await commitDialog.getByText(/cannot tell which branch is the default one of origin/).waitFor()
+  check('with no default branch to tell, amend is not offered and the dialog says why',
+    await amend.count() === 0 && !await history('commit') && !git(repo, ['for-each-ref', 'refs/remotes/origin/main', 'refs/remotes/origin/master']))
+  await commitDialog.getByRole('button', { name: 'Cancel' }).click()
+  git(repo, ['update-ref', 'refs/remotes/origin/main', 'refs/heads/main'])
+  check('with main on origin, another branch can be amended', (await history('commit'))?.head === original)
+  git(repo, ['update-ref', 'refs/remotes/origin/' + branch, original])
+  check('but not once origin has the commit', !await history('commit'))
+  git(repo, ['update-ref', 'refs/remotes/origin/' + branch, original + '~1'])
+  git(repo, ['update-ref', '-d', 'refs/remotes/origin/main'])
+  git(repo, ['remote', 'set-head', 'origin', 'trunk'])
   const amendDialog = page.getByRole('dialog', { name: 'Amend last commit?' })
   const amendNow = amendDialog.getByRole('button', { name: 'Amend last commit', exact: true })
   writeFileSync(join(repo, 'picked.txt'), 'new selection\n')
@@ -518,11 +641,45 @@ try {
   await sidebar.getByText('Commit created.', { exact: true }).waitFor()
   check('all of what was listed is committed together', git(repo, ['status', '--porcelain']) === '' &&
     git(repo, ['show', '-s', '--format=%s']) === 'Everything' && git(repo, ['show', 'HEAD:late.txt']) !== '')
+  // The commit just made is taken back, and made again from what that leaves.
+  const undoCommit = commitDialog.getByRole('button', { name: 'Undo last commit' })
+  const everythingMade = commits(repo)
+  await commit.click()
+  await message.fill('Typed before')
+  await undoCommit.dblclick()
+  await commitDialog.getByText('The last commit was undone. Its changes are staged.').waitFor()
+  check('undo takes back the last commit, leaves its changes staged and returns its message before what was typed', commits(repo) === beforeAll &&
+    git(repo, ['diff', '--cached', '--name-only', everythingMade]) === '' && git(repo, ['diff', '--name-only']) === '' &&
+    await message.inputValue() === 'Everything\n\nTyped before' && await message.evaluate((box) => box === document.activeElement))
+  await capture('undone')
+  await undoCommit.dispatchEvent('click', { detail: 2 })
+  await new Promise((done) => setTimeout(done, 1000))
+  check('the second press of a double-click does not take back the commit before', commits(repo) === beforeAll && await undoCommit.isEnabled())
+  await commitDialog.getByRole('button', { name: 'Cancel' }).click()
+  await commit.click()
+  await until('the message of the undone commit when the dialog is opened again', async () => await message.inputValue() === 'Everything\n\nTyped before')
+  await message.fill('Everything')
+  await commitDialog.getByRole('button', { name: 'Commit', exact: true }).click()
+  await sidebar.getByText('Commit created.', { exact: true }).waitFor()
+  check('and it can be committed again', git(repo, ['rev-parse', 'HEAD^{tree}', 'HEAD~1']) === git(repo, ['rev-parse', everythingMade + '^{tree}', beforeAll]))
+  const undoable = (folder = repo) => page.evaluate(async (path) => (await window.oyakata.changesPublishState(path, 'commit'))?.undo, folder)
+  const undoShown = await undoable()
+  git(repo, ['commit', '--allow-empty', '-qm', 'Made meanwhile'])
+  const meanwhile = commits(repo)
+  const late = await page.evaluate(([folder, revision]) => window.oyakata.undoLastCommit(folder, revision), [repo, undoShown.revision])
+  check('a commit made meanwhile is not taken back in its place', late.ok === false && commits(repo) === meanwhile)
+  git(repo, ['reset', '-q', '--soft', 'HEAD~1'])
   git(repo, ['push', '-q', 'origin', branch])
+  check('a pushed commit cannot be undone', !await undoable())
   const remoteTip = () => git(origin, ['rev-parse', headRef])
   const beforeRewrite = remoteTip()
   check('a matching branch offers neither rewrite', !await history('commit') && !await history('push'))
   git(repo, ['commit', '--amend', '-qm', 'Rewritten outside the panel'])
+  await settle()
+  await next.getByText('Pull', { exact: true }).waitFor()
+  await pullButton.click()
+  await sidebar.getByRole('alert').getByText(/rewritten locally/).waitFor()
+  check('a refused pull after rewriting does not offer to merge the old tip', await sidebar.getByRole('button', { name: 'Merge from origin' }).count() === 0)
   const openLease = async () => {
     await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
     await push.getByRole('button', { name: 'Force push with lease…' }).click()
@@ -534,6 +691,10 @@ try {
   const leaseOption = push.getByRole('button', { name: 'Force push with lease…' })
   await leaseOption.waitFor()
   await capture('push-options')
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  await push.getByRole('alert').getByText(/rewritten locally/).waitFor()
+  check('a refused push after rewriting keeps the merge out and the lease available',
+    await push.getByRole('button', { name: 'Merge from origin' }).count() === 0 && await leaseOption.isEnabled())
   await leaseOption.click()
   await capture('lease')
   const preview = await lease.textContent()
@@ -631,6 +792,15 @@ try {
   check('staging and committing also work in a repository with no previous commits',
     git(emptyRepo, ['show', '-s', '--format=%s']) === 'First commit')
   check('main does not offer amend even without an origin', !await history('commit', emptyRepo))
+  check('the first commit cannot be undone', !await undoable(emptyRepo))
+  const firstCommit = commits(emptyRepo)
+  for (const subject of ['Second', 'Third']) git(emptyRepo, ['commit', '--allow-empty', '-qm', subject])
+  for (const subject of ['Third', 'Second']) {
+    const last = await undoable(emptyRepo)
+    const taken = last && await page.evaluate(([folder, revision]) => window.oyakata.undoLastCommit(folder, revision), [emptyRepo, last.revision])
+    check('on main too, one after another: ' + subject, last?.subject === subject && taken?.ok === true)
+  }
+  check('back to the first commit', commits(emptyRepo) === firstCommit)
 
   // gh is a stand-in. The repositories it returns are temporary bare directories.
   const privateRemote = join(userData, 'private.git')

@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { keepSentCards, restoredSentCards } from './renderer/src/sentCards.ts'
+import { undelivered, unshownMessages } from '@oyakata/core'
+
+test('a closed tab can distinguish a phone message from the same words recorded earlier', () => {
+  const s = store()
+  keepSentCards('phone', [{ id: 1, text: 'go on', before: [], sentAt: 500 }], s.read, s.write)
+  const cards = restoredSentCards('phone', s.read)
+  const old = { kind: 'user' as const, id: 'old', text: 'go on', images: [], at: 400 }
+  const next = { ...old, id: 'next', at: 550 }
+  assert.equal(undelivered(cards[0]!, [old]), true)
+  assert.deepEqual(unshownMessages(cards, [old]), cards)
+  assert.equal(undelivered(cards[0]!, [old, next]), false)
+  assert.deepEqual(unshownMessages(cards, [old, next]), [])
+})
 
 function store() {
   let value: unknown
@@ -11,8 +24,8 @@ test('what a chat shows as waiting comes back after a restart, to be looked for 
   const s = store()
   keepSentCards('s_a', [{ id: 4, text: 'then add tests', before: ['u1'], files: 2 }, { id: 5, text: 'and docs', before: [], lost: true }], s.read, s.write)
   assert.deepEqual(restoredSentCards('s_a', s.read), [
-    { id: 1, text: 'then add tests', files: 2, before: ['u1'] },
-    { id: 2, text: 'and docs', before: [], lost: true },
+    { id: 1, text: 'then add tests', files: 2, before: ['u1'], kept: true },
+    { id: 2, text: 'and docs', before: [], kept: true, lost: true },
   ])
   assert.deepEqual(restoredSentCards('s_other', s.read), [])
 })

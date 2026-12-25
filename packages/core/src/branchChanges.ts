@@ -27,6 +27,8 @@ export interface BranchChanges {
   uncommitted: BranchFile[]
   /** Committed on the branch since it left its base; none without a base. */
   committed: BranchFile[]
+  /** Only for a comparison showing one commit, never the range since it. */
+  selectedCommit?: { author: string; authoredAt: number; subject: string; body: string }
   /** What the committed ones are counted from (as `origin/main`), or null when there is none. */
   base: string | null
   /** More new files than are listed. */
@@ -37,6 +39,8 @@ export interface BranchChanges {
   apart?: true
   /** The folder is not trusted yet, and some of its changes are not told until it is. */
   untrusted?: true
+  /** The folder is in no Git repository. */
+  outside?: true
 }
 
 /** Which of the two groups a file's change is in. */

@@ -5,16 +5,23 @@ import { useEffect, useState } from 'react'
 import { commentThreads, type PullRequest, type PullRequestActivityRow } from '@oyakata/core'
 import { GITHUB_REACTIONS } from '../../shared/api'
 import { dateLocale, t } from './i18n'
+import { PullRequestDescription, type EditState } from './pullRequestDescription'
 import { OthersWords } from './othersWords'
+import { ReviewSuggestion } from './reviewSuggestion'
 import { reviewStateText } from './reviewState'
 
 type Threads = Awaited<ReturnType<typeof window.oyakata.listPullRequestReviewComments>>
+type Viewer = Awaited<ReturnType<typeof window.oyakata.pullRequestReviewActor>>
 
-/** The comments on lines, and which of their threads are resolved (null when that cannot be read). */
-async function readThreads(root: string, number: number): Promise<Threads & { resolved?: readonly number[] | null }> {
+/** The comments on lines, which of their threads are resolved (null when that cannot be read), and the account that resolves them. */
+async function readThreads(root: string, number: number): Promise<Threads & { resolved?: Readonly<Record<number, boolean>> | null; viewer?: Viewer }> {
   const read = await window.oyakata.listPullRequestReviewComments(root, number)
   if (!read.ok || !read.comments.length) return read
-  return { ...read, resolved: await window.oyakata.resolvedPullRequestThreads(root, number).catch(() => null) }
+  const [resolved, viewer] = await Promise.all([
+    window.oyakata.resolvedPullRequestThreads(root, number).catch(() => null),
+    window.oyakata.pullRequestReviewActor(root, number).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' })),
+  ])
+  return { ...read, resolved, viewer }
 }
 
 function ActivityRows(props: { title: string; empty: string; rows: readonly PullRequestActivityRow[] }) {
@@ -32,7 +39,7 @@ function ActivityRows(props: { title: string; empty: string; rows: readonly Pull
   </section>
 }
 
-function InlineReviewComments({ root, number, url }: { root: string; number: number; url: string }) {
+function InlineReviewComments({ root, number, url, sentReviews }: { root: string; number: number; url: string; sentReviews: number }) {
   const [load, setLoad] = useState(0)
   const [result, setResult] = useState<Awaited<ReturnType<typeof readThreads>>>()
   const [action, setAction] = useState<{ id: number; kind: 'reply' | 'reaction'; above: number }>()
@@ -49,7 +56,7 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
       () => { if (live) setResult({ ok: false, error: 'The GitHub request failed.' }) },
     )
     return () => { live = false }
-  }, [load, root, number])
+  }, [load, root, number, sentReviews])
   useEffect(() => {
     if (!action) return
     let live = true
@@ -66,6 +73,17 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
     setError('')
     setPosted('')
     setAction({ id, kind, above: result?.ok ? Math.max(0, ...result.comments.map((c) => c.id)) : 0 })
+  }
+  /** The thread being resolved, or the one that could not be and why. */
+  const [marking, setMarking] = useState<{ id: number; error?: string }>()
+  const mark = async (id: number, resolved: boolean) => {
+    if (!result?.ok || !result.viewer?.ok) return
+    setMarking({ id })
+    setPosted('')
+    const reply = await window.oyakata.resolvePullRequestThread(root, number, url, id, resolved, result.viewer.login).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+    setMarking(reply.ok ? undefined : { id, error: reply.error })
+    // Also after a refusal: the account, or the state of the thread, may be another by now.
+    setLoad((count) => count + 1)
   }
   const send = async () => {
     if (!action || !actor?.ok || sending) return
@@ -107,6 +125,7 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
   </div>
   return <section className="pr-activity-section" aria-label={t('Inline review comments')}>
     <h2>{t('Inline review comments')}</h2>
+    {result?.ok && result.resolved && result.viewer && <p className="hint">{result.viewer.ok ? t('Conversations are resolved on GitHub as @{login} using gh.', { login: result.viewer.login }) : t(result.viewer.error)}</p>}
     {!result ? <p className="hint" role="status">{t('Loading…')}</p>
       : !result.ok ? <div>
         <p className="hint" role="status">{t(result.error)}</p>
@@ -115,6 +134,7 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
       : result.comments.length === 0 ? <p className="hint">{t('No inline review comments yet.')}</p> : <ul>
         {commentThreads(result.comments).map((thread) => {
           const [first] = thread.comments
+          const resolved = !!result.resolved?.[thread.id]
           const place = <code className="review-comment-path">{first!.path}{first!.line ? ':' + first!.line : ''}</code>
           const talk = <>
             {first!.under && <pre className="pr-thread-lines">
@@ -126,14 +146,20 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
                 {comment.reactions > 0 && <span>{t('{n} reactions', { n: comment.reactions })}</span>}
                 <button type="button" className="mini" disabled={sending} onClick={() => start(comment.id, 'reaction')}>{t('Add reaction…')}</button>
               </header>
-              <OthersWords className="pr-words" text={comment.body} />
+              <ReviewSuggestion key={comment.suggestionKey} root={root} number={number} comment={comment} />
               {action?.kind === 'reaction' && action.id === comment.id && form}
             </div>)}
             {action?.kind === 'reply' && action.id === thread.id ? form
-              : <button type="button" className="mini" disabled={sending} onClick={() => start(thread.id, 'reply')}>{t('Reply…')}</button>}
+              : <div className="review-comment-actions">
+                <button type="button" className="mini" disabled={sending} onClick={() => start(thread.id, 'reply')}>{t('Reply…')}</button>
+                {result.viewer?.ok && result.resolved && thread.id in result.resolved && <button type="button" className="mini" disabled={!!marking && !marking.error} onClick={() => void mark(thread.id, !resolved)}>
+                  {t(resolved ? 'Unresolve conversation' : 'Resolve conversation')}
+                </button>}
+              </div>}
+            {marking?.id === thread.id && marking.error && <p role="alert">{t(marking.error)}</p>}
           </>
           return <li key={thread.id} className="pr-thread">
-            {result.resolved?.includes(thread.id)
+            {resolved
               ? <details><summary>{place} <span className="pr-thread-resolved">{t('Resolved')}</span></summary>{talk}</details>
               : <>{place}{talk}</>}
           </li>
@@ -151,8 +177,11 @@ const REACTION_LABEL: Record<ReviewCommentReaction, string> = {
   heart: '❤️ Heart', hooray: '🎉 Hooray', rocket: '🚀 Rocket', eyes: '👀 Eyes',
 }
 
-/** The reviews and comments of a pull request, and its comments on lines: its Conversation tab. */
-export function PullRequestConversation({ root, pr }: { root: string; pr: PullRequest }) {
+type ActivityProps = {
+  root: string; pr: PullRequest; onTitle: (title: string) => void; onState: (state: EditState) => void; reviewSending: boolean
+}
+
+function Activity({ root, pr, onTitle, onState, reviewSending }: ActivityProps) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.pullRequestActivity>>>()
   useEffect(() => {
     let live = true
@@ -162,12 +191,20 @@ export function PullRequestConversation({ root, pr }: { root: string; pr: PullRe
     )
     return () => { live = false }
   }, [root, pr.number])
+  if (!result?.ok) return <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>
   return <>
-    {result?.ok ? <>
-      {result.activity.description && <OthersWords className="pr-words pr-description" text={result.activity.description} />}
-      <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
-      <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
-    </> : <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>}
-    <InlineReviewComments key={pr.url} root={root} number={pr.number} url={pr.url} />
+    <PullRequestDescription root={root} number={pr.number} initial={result.edit} description={result.activity.description}
+      onTitle={onTitle} onState={onState} reviewSending={reviewSending} />
+    <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
+    <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
+  </>
+}
+
+/** After a review, reload the activity and refresh the threads in place to keep a reply being written. */
+export function PullRequestConversation({ editing, sentReviews, ...activity }: ActivityProps & { editing: boolean; sentReviews: number }) {
+  const { root, pr } = activity
+  return <>
+    <Activity key={sentReviews} {...activity} />
+    <div inert={editing}><InlineReviewComments root={root} number={pr.number} url={pr.url} sentReviews={sentReviews} /></div>
   </>
 }

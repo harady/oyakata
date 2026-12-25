@@ -3,6 +3,8 @@
 
 export const files: Readonly<Record<string, string>> = {
   'Save as…': '名前を付けて保存…',
+  'Save your changes before saving a copy.': '未保存の変更があります。先に変更を保存してから、名前を付けて保存してください。',
+  'The destination has unsaved changes. Save them or choose another name.': '保存先のファイルに未保存の変更があります。先に変更を保存するか、別の名前を選んでください。',
   'These files are on {machine}.': '{machine} のファイルです。',
   'That machine is not connected, or was cut off before it answered. Look at the files again before you repeat this.': '接続先とつながっていないか、返事の前に接続が切れました。操作が済んでいる場合もあるので、もう一度行う前にファイルを確認してください。',
   'That machine is not connected, or was cut off before it answered. Some or all of it may be deleted already: look at the files again first.': '接続先とつながっていないか、返事の前に接続が切れました。一部またはすべてが削除されている可能性があります。先にファイルを確認してください。',
@@ -91,6 +93,7 @@ export const files: Readonly<Record<string, string>> = {
   'Failed to insert image.': '画像の挿入に失敗しました。',
   'Use the file on disk': 'ディスクのほうを取る',
   'Keep my edits (overwrite)': 'ここでの変更を残す（上書き）',
+  'This file format cannot be previewed here.': 'この形式のファイルはここではプレビューできません。',
   'This file is not text.': 'このファイルは文字のファイルではありません。',
   'This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.': 'このファイルは UTF-8 のテキストではありません。保存で壊れるのを防ぐため、ここでは開きません。',
   'This file is too large to open here.': 'このファイルは大きすぎて、ここでは開けません。',
@@ -171,4 +174,6 @@ export const files: Readonly<Record<string, string>> = {
   'Could not send the marks.': '注釈を送信できませんでした。もう一度お試しください。',
   'HTML preview': 'HTML プレビュー',
   'Open in Oyakata browser': 'Oyakata のブラウザーで開く',
+  'Go to Definition and Find All References are not available yet for files on another computer.': '別のコンピューターのファイルでは、「定義へ移動」と「すべての参照の検索」はまだ使えません。',
+  'Only the first {count} places are shown: there are more.': '最初の {count} 件だけを表示しています（ほかにもあります）。',
 }

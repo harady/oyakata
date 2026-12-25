@@ -244,6 +244,12 @@ export function FileTree(props: { folder: string; onOpen: (path: string, keep: b
     // On an entry: its own name and its removal, to the trash (never for good here), as the file managers do.
     if (at) {
       const own = (kind: FileTreeAction, label: string) => ({ label, run: () => setAction({ kind, sub, from, target: { path: at.path, name: at.name, folder: at.folder } }) })
+      if (goesOut(at)) {
+        const path = joinPath(folder, at.path)
+        fileActions.push({ label: 'Save as…', run: () => {
+          void window.oyakata.saveCopy(path).then((why) => { if (why) alert(t(why)) })
+        } })
+      }
       fileActions.push(own('rename', 'Rename…'), own('delete', machine ? 'Delete permanently…' : 'Move to trash…'))
     }
     const link: terminals.TerminalLink = { kind: 'file', target: at ? joinPath(folder, at.path) : folder, sessionId: '', cwd: folder }

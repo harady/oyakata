@@ -77,6 +77,8 @@
 .history-when { color: var(--muted); font-size: 11px; white-space: nowrap; }
 .history-meta { grid-column: 2 / 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; }
 .history-snippet { grid-column: 2 / 4; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); opacity: 0.8; font-size: 11px; }
+.history-row > .history-snippet { display: block; margin: -3px 6px 5px 28px; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.history-row > .history-snippet:is(:hover, :focus-visible) { opacity: 1; color: var(--accent); }
 .history-in-app { margin-left: 6px; padding: 0 5px; border-radius: 4px; background: var(--done-soft); color: var(--done); font-size: 10.5px; }
 .history-details { padding: 0 8px 8px 28px; font-size: 12px; }
 .history-details h4 { display: flex; align-items: center; gap: 6px; margin: 8px 0 3px; font-size: 11px; color: var(--muted); font-weight: 700; }
@@ -97,7 +99,13 @@
 .history-actions { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
 .history-actions .primary { padding: 4px 12px; font-size: 12px; }
 .history-more { margin: 6px auto 10px; border: 1px solid var(--line); background: var(--field); border-radius: 6px; padding: 3px 12px; font-size: 12px; color: inherit; }
+.selected-commit { margin: 8px 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; line-height: 1.5; overflow-wrap: anywhere; }
+.selected-commit > div { color: var(--muted); font-size: 12px; }
+.selected-commit p { margin: 6px 0 0; white-space: pre-wrap; user-select: text; }
+.selected-commit summary { margin-top: 4px; cursor: pointer; }
 .changes-group h3 { margin: 8px 10px 4px; font-size: 11px; font-weight: 700; color: var(--muted); }
+.changes-group-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 8px 10px 4px; }
+.changes-group-head h3 { flex: 1 1 auto; margin: 0; }
 .changes-count { font-weight: 400; }
 /* One of a project's folders, where the changes of all of them are shown. */
 .changes-place + .changes-place { margin-top: 10px; border-top: 1px solid var(--line); }
@@ -131,7 +139,7 @@
 .changes-publish-dialog footer { justify-content: flex-end; }
 .changes-publish-dialog p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .changes-publish-files { margin: 0; padding-inline-start: 24px; max-height: 9em; overflow: auto; overflow-wrap: anywhere; }
-.changes-publish-error { color: var(--danger, #c33); }
+.changes-publish-error > :is(p, pre) { color: var(--danger, #c33); }
 .changes-publish-error pre { max-height: 9em; margin: 4px 0 0; padding: 4px 6px; overflow: auto; background: var(--field); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .changes-git-operation { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .changes-index-action, .changes-open-file { margin-right: 10px; }

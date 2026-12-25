@@ -97,6 +97,7 @@ import { isMenuKey } from './popup'
 import { archivableSessions } from './appHooks/workbenchArchive'
 import { t } from './i18n'
 import { itemsOf, useItems } from './items'
+import { ShowSuggestionChange } from './reviewSuggestion'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
@@ -173,11 +174,14 @@ function SidebarLists(props: {
   state: AppState
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
   onShowDraft: (id: string) => void
+  onSuggestionChange: (folder: string, file?: import('@oyakata/core').BranchFile) => void
   statuses: Record<string, SessionStatus>
   /** Whether a session's worktree was taken away outside the app. */
   folderGone: (session: Session) => boolean
   /** The pull request of a session's branch, when one was found. */
   pullRequestOf: (session: Session) => PullRequest | undefined
+  /** The repository and branch its pull request is looked for in. */
+  branchOf: (session: Session) => { root: string; branch: string } | undefined
   /** Its checks (CI), when read. */
   checksOf: (session: Session) => readonly PullRequestCheck[] | undefined
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
@@ -194,6 +198,7 @@ function SidebarLists(props: {
   onToggleAutoFix: (session: Session) => void
   onPullRequestState: (root: string, branch: string, pr: PullRequest) => Promise<void>
   /** The branch's pull request `was` is now `now` (merged from its menu). */
+  pullCheckout: (root: string, branch: string) => { id: string; folder: string; show: () => void } | undefined
   onPullRequestChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
   onNew: (cwd?: string, issue?: string) => void
@@ -1514,7 +1519,7 @@ function SidebarLists(props: {
                                   <RowPullRequests of={[
                                     ...(s.worktree?.others?.length
                                       ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
-                                      : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
+                                      : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: props.branchOf(s)?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
                                     ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
                                   ]} />
                                 ) : s.worktree?.others?.length ? (
@@ -1525,7 +1530,7 @@ function SidebarLists(props: {
                                 ) : (
                                   <>
                                     <PullRequestBadge pr={props.pullRequestOf(s)} autoFix={props.autoFixOn(s)} />
-                                    {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
+                                    {props.pullRequestOf(s) && <ChecksMark root={props.branchOf(s)?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
                                   </>
                                 )}
                                 {s.pinned && <PinIcon />}
@@ -1783,6 +1788,7 @@ function SidebarLists(props: {
           session={menuSession}
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
+          pullRequestAt={props.branchOf(menuSession)}
           otherPullRequests={props.pullRequestsOf(menuSession).slice(1)}
           linkedPullRequests={props.linkedPullRequestsOf(menuSession).map((o) => o.pullRequest)}
           unreadLinks={props.unreadLinksOf(menuSession)}
@@ -1790,7 +1796,8 @@ function SidebarLists(props: {
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
-          autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
+          // Not in an ordinary folder: whoever switches the branch there would have it fix the wrong one.
+          autoFix={menuSession.worktree && showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           workItem={menuSession.worktree?.githubLink}
@@ -1820,8 +1827,16 @@ function SidebarLists(props: {
           onClose={closeRowMenu}
         />
       )}
-      {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
+      {prActivity && <ShowSuggestionChange.Provider value={(folder, file) => {
+        closePrActivity()
+        props.onSuggestionChange(folder, file)
+      }}>
+        <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />
+      </ShowSuggestionChange.Provider>}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
+        checkout={props.pullCheckout(prLand.root, prLand.branch)}
+        deleteMergedIn={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.deleteMergedIn}
+        onDeleteMergedIn={(deleteMergedIn) => props.update((s) => setRepositoryPreference(s, prLand.root, { deleteMergedIn }, window.oyakata.platform))}
         method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
         onMethodChange={(mergeMethod) => props.update((s) => setRepositoryPreference(s, prLand.root, { mergeMethod }, window.oyakata.platform))}
         onChanged={(now) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)} />}

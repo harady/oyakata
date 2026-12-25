@@ -6,10 +6,11 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { atRest, checksMark, PULL_REQUEST_GROUPS, pullRequestRepository, pullRequestStands, type ListedPullRequest, type MergeMethod, type PullRequest, type Said, type Session, type SessionStatus } from '@oyakata/core'
 import type { PullRequestsOverview } from '../../shared/api'
 import { CHECKS_RUNNING_LOOK_MS, PULL_REQUEST_LOOK_MS } from './appHelpers'
-import { CheckRows } from './checks'
+import { CheckRows, PullRequestActivityDialog } from './checks'
 import { dateLocale, t } from './i18n'
 import type { NewSessionPullRequest } from './newSessionKept'
 import { PullRequestMergeDialog } from './pullRequestLand'
+import { useReviewsSent } from './pullRequestReview'
 import { agoText } from './usage'
 
 /** What the page needs of the window for them. */
@@ -22,6 +23,9 @@ export interface PullRequestsPageProps {
   onStartSession: (pullRequest: NewSessionPullRequest) => void
   /** Puts the request to fix its failing checks in the session's message box; why not, or null. */
   onFix: (session: Session, url: string) => Promise<string | null>
+  pullCheckout: (root: string, branch: string) => { id: string; folder: string; show: () => void } | undefined
+  deleteMergedIn: (root: string) => string | undefined
+  onDeleteMergedIn: (root: string, repo?: string) => void
   mergeMethodOf: (root: string) => MergeMethod | undefined
   onMergeMethod: (root: string, method: MergeMethod) => void
   onChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
@@ -68,6 +72,14 @@ export function useOverview(shown: boolean): { overview: PullRequestsOverview | 
       document.removeEventListener('visibilitychange', look)
     }
   }, [shown, read])
+  // One of them was reviewed from here: it may no longer wait for the person.
+  const reviews = useReviewsSent()
+  const seen = useRef(reviews)
+  useEffect(() => {
+    if (!shown || seen.current === reviews) return
+    seen.current = reviews
+    read(true)
+  }, [shown, reviews, read])
   return { overview: kept?.overview, at: kept?.at ?? 0, reading, failed, again: () => read(true) }
 }
 
@@ -89,6 +101,7 @@ export function PullRequestGroups(props: PullRequestsPageProps & {
   const { overview, failed, reading, again } = props.overview
   const [opened, setOpened] = useState<string | null>(null)
   const [merging, setMerging] = useState<ListedPullRequest | null>(null)
+  const [viewing, setViewing] = useState<ListedPullRequest | null>(null)
   if (!overview) return <p className="items-empty" role="status">{t(failed ? 'The GitHub request failed.' : 'Loading…')}</p>
   // As the sessions are now, not as they were when it was read; one removed or put away since is left out.
   const rows = overview.list.map((pr) => {
@@ -101,7 +114,7 @@ export function PullRequestGroups(props: PullRequestsPageProps & {
     {overview.error && <p className="items-empty" role="status">{t(overview.error)}</p>}
     {overview.unread.length > 0 && !overview.error && <p className="items-empty" role="status">{t('Could not be read: {names}', { names: overview.unread.join(', ') })}</p>}
     {failed && <p className="items-empty" role="status">{t('The GitHub request failed.')}</p>}
-    {!rows.length && !overview.error && !failed && <p className="items-empty">{t(reading ? 'Loading…' : 'No open pull requests.')}</p>}
+    {!rows.length && !overview.error && !failed && (reading || !overview.unread.length) && <p className="items-empty">{t(reading ? 'Loading…' : 'No open pull requests.')}</p>}
     {PULL_REQUEST_GROUPS.map((group) => {
       const inGroup = rows.filter((r) => r.group === group.key)
       if (!inGroup.length) return null
@@ -112,15 +125,19 @@ export function PullRequestGroups(props: PullRequestsPageProps & {
             {inGroup.map((r) => (
               <Row key={r.pr.url} pr={r.pr} sessions={r.sessions} said={r.said} mayMerge={r.group === 'ready'}
                 open={opened === r.pr.url} onToggle={() => setOpened(opened === r.pr.url ? null : r.pr.url)}
-                onOpenSession={props.onOpenSession} onStartSession={props.onStartSession} onFix={props.onFix} onMerge={() => setMerging(r.pr)} />
+                onOpenSession={props.onOpenSession} onStartSession={props.onStartSession} onFix={props.onFix} onMerge={() => setMerging(r.pr)} onView={() => setViewing(r.pr)} />
             ))}
           </ul>
         </details>
       )
     })}
     {overview.cut !== undefined && <p className="items-empty" role="status">{t('There are more on GitHub: only the {n} last changed of those you opened, and of those that ask for your review, are read.', { n: overview.cut })}</p>}
+    {viewing?.view && <PullRequestActivityDialog root={viewing.view} pr={asPullRequest(viewing)} onClose={() => setViewing(null)} />}
     {merging?.at && (
       <PullRequestMergeDialog root={merging.at.root} branch={merging.at.branch} pr={asPullRequest(merging)} onClose={() => setMerging(null)}
+        checkout={props.pullCheckout(merging.at.root, merging.at.branch)}
+        deleteMergedIn={props.deleteMergedIn(merging.at.root)}
+        onDeleteMergedIn={(repo) => props.onDeleteMergedIn(merging.at!.root, repo)}
         method={props.mergeMethodOf(merging.at.root)}
         onMethodChange={(method) => props.onMergeMethod(merging.at!.root, method)}
         onChanged={(now) => {
@@ -154,6 +171,7 @@ function Row(props: {
   onStartSession: PullRequestsPageProps['onStartSession']
   onFix: PullRequestsPageProps['onFix']
   onMerge: () => void
+  onView: () => void
 }) {
   const { pr, sessions } = props
   const [error, setError] = useState('')
@@ -187,6 +205,7 @@ function Row(props: {
           {checks.length > 0 && <CheckRows root={pr.at?.root} number={pr.number} checks={checks} />}
           {error && <p role="alert" className="create-bot-error">{error}</p>}
           <div className="items-actions">
+            {pr.view && <button type="button" className="mini" onClick={props.onView}>{t('Show pull request')}</button>}
             <button type="button" className="mini" onClick={() => window.open(pr.url)}>{t('Open on GitHub')}</button>
             {sessions.map((s) => (
               <button key={s.id} type="button" className="mini" title={s.title} onClick={() => props.onOpenSession(s.id)}>{sessions.length > 1 ? s.title : t('Open session')}</button>

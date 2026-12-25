@@ -18,7 +18,9 @@ import { Over } from './phoneOver'
 import { checksText, PhoneMerge } from './phonePull'
 import { PhoneReview } from './phoneReview'
 import { PhonePush } from './phonePush'
+import { ReviewWords } from '../reviewWords'
 import { OthersWords } from '../othersWords'
+import { hasSidebarDraft, useSidebarDraft } from './sidebarDraft'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one (`anew`: see mobileChangesPath); undefined when the computer did not answer. */
@@ -197,7 +199,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
               history.pushState({ changes: id, act }, '')
               setActing({ act, pull })
             }} />}
-            {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t('No changes')}</p>}
+            {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t(changes.outside ? 'This folder is not in a Git repository, so it has no changes to show.' : 'No changes')}</p>}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
               <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {
                 history.pushState({ changes: id, file: chosen.path }, '')
@@ -232,9 +234,10 @@ const COMMIT_WHY: Record<MobileCommitWhy | 'unanswered', string> = {
 
 /** All that is not committed, as one commit with words the person writes. */
 function CommitBox(props: { sessionId: string; stamp: string; count: number; note: string; onNote: (note: '' | 'made' | 'unanswered', lost?: string) => void; onDone: () => void }) {
-  const [open, setOpen] = useState(false)
-  const [message, setMessage] = useState('')
+  const key = 'commit:' + props.sessionId
+  const [open, setOpen] = useState(() => hasSidebarDraft(key))
   const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useSidebarDraft(key, open && !busy)
   // Why it failed: said here alone, as it goes with the box (what is left to commit).
   const [failed, setFailed] = useState('')
   const said = failed || props.note
@@ -405,7 +408,7 @@ function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileAct
             {thread.rows.map((r, i) => (
               <div key={i}>
                 <b>{r.author || '?'}</b>{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
-                <OthersWords className="phone-pr-body" text={r.body} />
+                <ReviewWords body={r.body} suggestion={r.suggestion} />
               </div>
             ))}
             {form(thread.id)}

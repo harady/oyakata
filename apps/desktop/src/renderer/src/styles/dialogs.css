@@ -96,7 +96,8 @@
 .pr-view-tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
 .pr-view-panel .checks-rows { padding: 0; }
 .pr-view-panel .check-log-view pre { max-height: 40vh; }
-.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; margin: 0 0 10px; }
+/* Only the form: the mark on a session's row is a .pr-review too. */
+section.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 12px; margin: 0 0 10px; }
 .pr-review > textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
 .pr-review > .hint { margin: 6px 0 0; }
 .pr-review-comments { margin-top: 6px; font-size: 12px; max-height: 30vh; overflow: auto; }
@@ -109,7 +110,9 @@
 .pr-commit-headline { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pr-commit-by { color: var(--muted); font-size: 12px; }
 .pr-files li { border-top: 1px solid var(--line); }
-.pr-file-row { display: flex; align-items: baseline; gap: 8px; width: 100%; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
+.pr-file-row { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
+.pr-file-heading { display: flex; align-items: center; }
+.pr-files li.viewed .pr-file-row { opacity: 0.6; }
 .pr-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pr-file-status { color: var(--muted); font-size: 12px; }
 .pr-file-added { color: var(--diff-add); font-variant-numeric: tabular-nums; }
@@ -126,6 +129,15 @@
 .pr-land-actions { display: flex; gap: 6px; margin-top: 12px; }
 .link-pr > input { display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
 .pr-activity-section h2 { font-size: 14px; margin: 12px 0 6px; }
+.pr-description-edit { display: grid; gap: 10px; margin-top: 12px; }
+.pr-description-edit label { display: grid; gap: 4px; }
+.pr-text-field { display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
+textarea.pr-text-field { resize: vertical; }
+.pr-description-edit [role="alert"] { padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.pr-description-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.pr-description-actions h2, .pr-description-actions small { margin: 0 auto 0 0; }
+.pr-description-actions h2 { font-size: 14px; }
+.pr-description-actions small { color: var(--muted); }
 .pr-activity-section ul, .github-budget-rows { list-style: none; margin: 0; padding: 0; }
 .pr-activity-section li { padding: 8px 0; border-top: 1px solid var(--line); }
 .pr-activity-section li header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
@@ -147,6 +159,9 @@
 .pr-thread summary { cursor: pointer; }
 .pr-thread-lines { margin: 6px 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-family: var(--editor-font, 'Cascadia Mono', Consolas, monospace); font-size: 12px; line-height: 1.5; }
 .pr-thread-comment { margin: 8px 0; }
+.review-suggestion { margin: 8px 0; }
+.suggestion-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; overflow-wrap: anywhere; }
+.suggestion-actions button { margin-left: auto; }
 .pr-thread-resolved { display: inline-block; margin-left: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; color: var(--muted); }
 .review-comment-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .review-comment-path { overflow-wrap: anywhere; min-width: 0; color: var(--muted); }

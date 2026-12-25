@@ -42,16 +42,16 @@ test("a pull request's commits: the first line of each message, its author and t
 
 test("a pull request's files: their status, counts and diff, without one too large", () => {
   const files = parsePullRequestFiles([
-    { filename: 'src/a.ts', status: 'modified', additions: 2, deletions: 1, patch: '@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d' },
+    { filename: 'src/a.ts', status: 'modified', additions: 2, deletions: 1, sha: SHA, patch: '@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d' },
     { filename: 'src/new.ts', previous_filename: 'src/old.ts', status: 'renamed', additions: 0, deletions: 0 },
-    { filename: 'big.json', status: 'added', additions: 9, deletions: 0, patch: 'x'.repeat(PULL_REQUEST_PATCH_LIMIT + 1) },
-    { filename: 'odd', status: 'strange', additions: -1 },
+    { filename: 'big.json', status: 'added', sha: SHA, additions: 9, deletions: 0, patch: 'x'.repeat(PULL_REQUEST_PATCH_LIMIT + 1) },
+    { filename: 'odd', status: 'strange', sha: 'x', additions: -1 },
     { status: 'added' },
   ])
   assert.deepEqual(files, [
     { path: 'src/a.ts', status: 'modified', added: 2, removed: 1, patch: '@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d' },
     { path: 'src/new.ts', oldPath: 'src/old.ts', status: 'renamed', added: 0, removed: 0 },
-    { path: 'big.json', status: 'added', added: 9, removed: 0 },
+    { path: 'big.json', status: 'added', added: 9, removed: 0, blob: SHA },
     { path: 'odd', status: 'modified', added: 0, removed: 0 },
   ])
 })
@@ -131,6 +131,8 @@ test('activity asks GitHub for one recent page of each collection on the pull re
   const args = pullRequestActivityArgs(pr)
   assert.ok(args)
   assert.deepEqual(args.slice(0, 4), ['api', 'graphql', '--hostname', 'github.example.com'])
+  assert.match(args[5]!, /viewer \{ login \}.*title viewerCanUpdate body/)
+  assert.match(args.at(-1)!, /viewerCanUpdate, login: \$login/)
   assert.match(args[5]!, /comments\(last:\$limit\).*reviews\(last:\$limit\)/)
   assert.deepEqual(args.slice(6, 14), ['-f', 'owner=Owner', '-f', 'repo=repo', '-F', 'number=42', '-F', 'limit=30'])
   assert.ok(!args.includes('--paginate'))

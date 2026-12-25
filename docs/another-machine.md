@@ -206,6 +206,7 @@ On Linux, macOS and in WSL, the agent a terminal runs has the command, and the c
 - A scheduled task there has no check before each run, and a shell command there is not run in the background: both are for folders on this computer.
 - A phone starts a session only in a folder there that you trusted and used before, and not in a new worktree. If the computer cannot be reached then, nothing is started and the phone says so.
 - On a phone, and in the tab of [another computer](phone.md#open-it-on-another-computer), the changes and files of a session there can be read while that machine is connected. Its pull request is not shown there, and nothing can be committed: use the computer Oyakata runs on.
+- The model menu does not list what the agent there offers. For Claude Code it has the newest model of each family; for the others, type a model's ID under **Other model**.
 - The Changes panel does not open a file there, so **Compare and resolve** is not offered for a merge conflict. **Ask agent to resolve conflicts** is there. To open a file, use the **Files** panel.
 - **Inline Git blame** in the editor.
 - A chat waiting for a usage limit goes on at the reset time. When the limit is lifted sooner, only chats on this computer go on early.

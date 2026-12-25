@@ -40,6 +40,7 @@ const api: OyakataApi = {
   mcpSwitch: (folder, name, enabled) => ipcRenderer.invoke('mcp:switch', folder, name, enabled),
   codexMcpList: (folder) => ipcRenderer.invoke('codex-mcp:list', folder),
   codexMcpChange: (folder, change) => ipcRenderer.invoke('codex-mcp:change', folder, change),
+  streamFilesToRestore: (sessionId, messageId) => ipcRenderer.invoke('stream:files-to-restore', sessionId, messageId),
   streamContext: (sessionId) => ipcRenderer.invoke('stream:context', sessionId),
   streamAddDirectory: (sessionId, folder) => ipcRenderer.invoke('stream:add-directory', sessionId, folder),
   streamMcp: (sessionId, op) => ipcRenderer.invoke('stream:mcp', sessionId, op),
@@ -179,7 +180,7 @@ const api: OyakataApi = {
     ipcRenderer.on('window:elsewhere', handler)
     return () => ipcRenderer.removeListener('window:elsewhere', handler)
   },
-  showSessionInWindow: (workbenchId, sessionId, highlight) => ipcRenderer.send('window:show-session', workbenchId, sessionId, highlight),
+  showSessionInWindow: (workbenchId, sessionId, highlight, find) => ipcRenderer.send('window:show-session', workbenchId, sessionId, highlight, find),
   onConversationHistoryMove: (listener) => {
     const handler = (_e: IpcRendererEvent, step: -1 | 1) => listener(step)
     ipcRenderer.on('window:conversation-history', handler)
@@ -331,6 +332,14 @@ const api: OyakataApi = {
   stopProcess: (sessionId, again) => ipcRenderer.invoke('pty:stop', sessionId, again),
   endProcess: (sessionId) => ipcRenderer.invoke('pty:end', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
+  filesBefore: (sessionId) => ipcRenderer.invoke('files-before:of', sessionId),
+  bringFilesBack: (id, over) => ipcRenderer.invoke('files-before:bring-back', id, over),
+  dropFilesBefore: (sessionId) => ipcRenderer.invoke('files-before:drop', sessionId),
+  onFilesBefore: (listener) => {
+    const handler = () => listener()
+    ipcRenderer.on('files-before:changed', handler)
+    return () => ipcRenderer.removeListener('files-before:changed', handler)
+  },
   onData: (listener) => {
     const handler = (_e: IpcRendererEvent, id: string, data: string, again: boolean, size?: TerminalSize) => listener(id, data, again, size)
     ipcRenderer.on('pty:data', handler)
@@ -428,7 +437,7 @@ const api: OyakataApi = {
   foldedView: () => ipcRenderer.invoke('app:folded-view'),
   pendingNotificationClick: () => ipcRenderer.invoke('notify:pending'),
   onNotificationClick: (listener) => {
-    const handler = (_e: IpcRendererEvent, id: string, highlight?: boolean) => listener(id, highlight)
+    const handler = (_e: IpcRendererEvent, id: string, highlight?: boolean, find?: import('../shared/api').HistoryFind) => listener(id, highlight, find)
     ipcRenderer.on('notify:clicked', handler)
     return () => ipcRenderer.removeListener('notify:clicked', handler)
   },

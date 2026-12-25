@@ -6,6 +6,8 @@ import { lineToOpen, placeAfter } from './diffPlace'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import { diffRows } from './diffRows'
+import { linesBetween } from './diffLines'
+import { changedWordsOf, type WordMarks } from './changedWords'
 import { loadJson, saveJson } from './storage'
 
 // How diffs are shown, the same for every diff and kept for this viewer: line numbers, wrapping, and
@@ -42,6 +44,22 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
   return runs
 }
 
+/** A line's text from `from` up to `to`, the words of it that changed marked. */
+function marked(text: string, marks: WordMarks | undefined, from = 0, to = text.length): ReactNode {
+  if (!marks) return text.slice(from, to)
+  const parts: ReactNode[] = []
+  let at = from
+  for (const mark of marks) {
+    const start = Math.max(mark.start, at)
+    const end = Math.min(mark.end, to)
+    if (start >= end) continue
+    parts.push(text.slice(at, start), <span key={start} className="diff-word">{text.slice(start, end)}</span>)
+    at = end
+  }
+  parts.push(text.slice(at, to))
+  return parts
+}
+
 /** The least width a diff is shown side by side in: narrower, it is one column, and the choice is not offered. */
 export const SPLIT_MIN_WIDTH = 600
 
@@ -53,11 +71,22 @@ export interface DiffLineNotes {
   onAdd: (line: DiffLine) => void
   /** What the + says, when it is not a note for the agent. */
   addLabel?: (line: number) => string
+  /** Where one can be on several lines: the + is dragged over them, or another + pressed with Shift. */
+  several?: {
+    /** What the + shows when pointed at. */
+    title: (line: number) => string
+    /** `more`: the one being written is on these now. */
+    onAdd: (lines: readonly DiffLine[], more: boolean) => void
+    /** The lines of the one being written. */
+    writing: () => { start: number; line: number } | undefined
+    /** Whether one is being written on this line, among others. */
+    chosen: (line: DiffLine) => boolean
+  }
 }
 
 /**
  * Changed lines, marked as added (+), removed (−) or kept, with their numbers in the file when
- * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
+ * known; in a line that changed, the words that did are marked too. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
  * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
  * takes a note (its + in the margin), shown under it.
  */
@@ -87,6 +116,7 @@ export function DiffView(props: {
   }, [props.lines.length > 0])
   const split = prefs.split && roomy
   const rows = useMemo(() => (split ? diffRows(props.lines) : null), [split, props.lines])
+  const words = useMemo(() => changedWordsOf(props.lines), [props.lines])
   // The row each line is on, for stepping through the changes.
   const rowOf = useMemo(() => {
     if (!rows) return null
@@ -97,6 +127,49 @@ export function DiffView(props: {
   const mark = useRef<HTMLElement>(null)
   const [chosen, setAt] = useState(-1)
   const hasNotes = !!props.notes
+  // The lines the + is being dragged over: from the one it was pressed on.
+  const [drag, setDrag] = useState<{ from: number; to: number } | null>(null)
+  const dragged = useRef(drag)
+  const dragTo = (next: typeof drag) => {
+    dragged.current = next
+    setDrag(next)
+  }
+  useEffect(() => {
+    if (!drag) return
+    const move = (e: PointerEvent) => {
+      const row = e.target instanceof Element && e.target.closest('.diff-pair, .diff > .diff-line')
+      const add = row && ref.current?.contains(row) ? row.querySelector<HTMLElement>('.diff-note-add') : null
+      const was = dragged.current
+      const to = Number(add?.dataset.line)
+      if (add && was && was.to !== to) dragTo({ ...was, to })
+    }
+    const end = () => {
+      const was = dragged.current
+      dragTo(null)
+      // Let go where it was pressed, it is a press of the button.
+      if (was && was.to !== was.from) props.notes?.several?.onAdd(linesBetween(props.lines, was.from, was.to), false)
+    }
+    const stop = () => dragTo(null)
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', end)
+    window.addEventListener('pointercancel', stop)
+    window.addEventListener('blur', stop)
+    return () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', end)
+      window.removeEventListener('pointercancel', stop)
+      window.removeEventListener('blur', stop)
+    }
+  }, [!drag, props.lines, props.notes])
+  const over = drag && new Set(linesBetween(props.lines, drag.from, drag.to))
+  const isChosen = (l: DiffLine) => over ? over.has(l) : !!props.notes?.several?.chosen(l)
+  const addNote = (l: DiffLine, i: number, more: boolean) => {
+    const several = props.notes?.several
+    const at = more ? several?.writing() : undefined
+    const start = at ? props.lines.findIndex((x) => x.newNo === at.start) : -1
+    if (!several || !at || start < 0) return props.notes?.onAdd(l)
+    several.onAdd(linesBetween(props.lines, i < start ? props.lines.findIndex((x) => x.newNo === at.line) : start, i), true)
+  }
   const lineKeys = useMemo(() => {
     if (!hasNotes) return undefined
     const occurrences = new Map<string, number>()
@@ -191,9 +264,11 @@ export function DiffView(props: {
           type="button"
           className="diff-note-add"
           aria-label={props.notes.addLabel?.(l.newNo) ?? t('Add a note on line {n}', { n: l.newNo })}
-          title={props.notes.addLabel?.(l.newNo) ?? t('Add a note on line {n}', { n: l.newNo })}
+          title={props.notes.several?.title(l.newNo) ?? props.notes.addLabel?.(l.newNo) ?? t('Add a note on line {n}', { n: l.newNo })}
           aria-keyshortcuts="C"
-          onClick={() => props.notes?.onAdd(l)}
+          data-line={i}
+          onPointerDown={(e) => { if (props.notes?.several && e.button === 0 && !e.shiftKey) dragTo({ from: i, to: i }) }}
+          onClick={(e) => addNote(l, i, e.shiftKey)}
           onKeyDown={(e) => {
             if (e.key !== 'c' || e.ctrlKey || e.altKey || e.metaKey || e.nativeEvent.isComposing || e.keyCode === 229) return
             e.preventDefault()
@@ -209,10 +284,10 @@ export function DiffView(props: {
         </>)}
       {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}
       {' '}{props.findMatch?.line === i ? <>
-        {l.text.slice(0, props.findMatch.start)}
-        <mark className="diff-find-hit" ref={mark}>{l.text.slice(props.findMatch.start, props.findMatch.end)}</mark>
-        {l.text.slice(props.findMatch.end)}
-      </> : l.text}
+        {marked(l.text, words.get(i), 0, props.findMatch.start)}
+        <mark className="diff-find-hit" ref={mark}>{marked(l.text, words.get(i), props.findMatch.start, props.findMatch.end)}</mark>
+        {marked(l.text, words.get(i), props.findMatch.end)}
+      </> : marked(l.text, words.get(i))}
       {'\n'}
     </>
   )
@@ -220,7 +295,7 @@ export function DiffView(props: {
   const cell = (i: number | undefined, side: 'left' | 'right', controls: boolean) => {
     if (i === undefined) return <span className="diff-line none">{'\n'}</span>
     const l = props.lines[i]!
-    return <span className={`diff-line ${l.kind}`}>{body(l, i, side, controls)}</span>
+    return <span className={`diff-line ${l.kind} ${side === 'right' && isChosen(l) ? 'chosen' : ''}`}>{body(l, i, side, controls)}</span>
   }
   return (
     <div className="diff-box" ref={box}>
@@ -273,7 +348,7 @@ export function DiffView(props: {
       )}
       <pre
         ref={ref}
-        className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''} ${split ? 'side-by-side' : ''}`}
+        className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''} ${split ? 'side-by-side' : ''} ${drag ? 'choosing' : ''}`}
         tabIndex={0}
         aria-label={t('Changes')}
         onScroll={noteReading}
@@ -319,7 +394,7 @@ export function DiffView(props: {
               {props.lineControls?.get(i) ?? '⋯'}{'\n'}
             </span>
           ) : (
-            <span key={lineKeys?.[i] ?? i} className={`diff-line ${l.kind} ${isCurrent(i) ? 'current' : ''}`}>
+            <span key={lineKeys?.[i] ?? i} className={`diff-line ${l.kind} ${isCurrent(i) ? 'current' : ''} ${isChosen(l) ? 'chosen' : ''}`}>
               {body(l, i)}
               {/* Inside the line, so the lines stay the diff's children one for one (stepping through changes counts them). */}
               {props.notes?.under(l)}

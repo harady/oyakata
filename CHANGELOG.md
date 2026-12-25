@@ -4,6 +4,67 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.6] - 2026-12-25
+
+### Added
+- **Pull requests from draft to merge, in the app.** **Open the pull request** opens the app's own view: the description, the comments under the lines they are about, and conversations you can resolve. A draft has **Ready for review** in its merge window, and a merge done by hand can delete the branch on GitHub.
+- **Apply suggestion** puts a change a reviewer suggested into the local file, for you to look at in **Changes**.
+- **Update branch**, in the merge window of a pull request that is behind or has conflicts, merges the base into its clean local worktree. Also, the title and description can be edited from its conversation.
+- When the branch has other commits on origin, the agent can be asked to bring the two together.
+- Read a GitHub issue in the app and start a session with a reference to it.
+- A repository that the active account of `gh` cannot see is read with another account signed in to `gh`. Before you write, the app names the account.
+- **The file editor** finds and replaces (**Ctrl+F**, **Ctrl+H**), comments lines and edits in several places at once.
+- In local TypeScript and JavaScript files, **F12** goes to a definition and **Shift+F12** finds the uses.
+- **Changes:** with **Unstaged changes** chosen, discard one hunk, or stage or discard every file listed at once. **Unstage all** is with **Staged changes**.
+- **Changes:** the words that changed within a line are marked, and a selected commit shows its author, date and message above the diff.
+- **Accounts:** each project remembers the account last chosen for an agent. Scheduled tasks, and new sessions from the phone, have an account list too.
+- On Windows and Linux, a line under the top bar says when the computer is about to run out of memory, and opens the Resource manager.
+- `/export` saves a Claude Code or Codex conversation as Markdown.
+- Codex: the edit approval card shows the files and the diff. A review can look at one commit or follow your own instructions. Warnings and the progress of MCP tools show in the chat.
+- **Ctrl+Alt with an arrow key** goes to the pane on that side. A pane with all its tabs moves by dragging the space after its tabs.
+- A bot's notes can be previewed as they were on an earlier day, and restored.
+- `oyakata session archive` lets a session archive a finished session that it started.
+- The visible area of a browser tab can be copied as an image.
+
+### Changed
+- **A message that was not read before Oyakata closed** is told of when it opens again: the session is marked unread and its chat says so at once, even with its tab closed before. The question before quitting says so too.
+- Before it closes for an update, Oyakata checks the downloaded file on Windows and Linux, and the free space on Windows and for an AppImage kept on another disk. When something is missing, it stays open and says what.
+- A search of the project's files covers a whole Git repository, and finds again what it was left with.
+- The **Changes** panel follows the files as they are written.
+- **Generate with AI** drafts a commit message in the form of the latest commits, and a pull request in the repository's template.
+- A request typed after `/plan` in a chat on this computer is sent once the agent is in planning mode.
+- A file name in a terminal opens in the editor at its line, and a file opened from its diff opens on the change being read.
+- A session in an ordinary folder, with no worktree of its own, shows the pull request of its branch.
+- A file's diff takes the whole height of its pane.
+- **Restore code** in a Claude Code chat lists every file that changes, and says first when changes made since would be lost.
+- Messages between sessions that are over the number for a minute wait and go in by themselves, instead of being refused.
+- Text in a terminal whose color is close to its background is drawn so that it can be read.
+- Sign-in status is shown for each account and machine by itself.
+- One tilde on each side no longer strikes text through; two still do.
+
+### Fixed
+- Removing a worktree also looks for work inside its submodules: edits hidden by index flags, and files in a submodule that was never fetched.
+- Codex: messages keep their order when a turn ends as one is handed over. A plan shows once.
+- Antigravity: long replies are read whole.
+- An agent run over ACP goes on showing after a restart, with the effort you chose.
+- Text you write is kept: on a question card while you look elsewhere, in a review edited in two windows, in a reply edited while it is sent, and in a new session on the phone while you open a notification.
+- A queued message whose attachment was refused stays at the front with the reason, and the queue is saved again once the disk has room.
+- A session you stopped is not continued by itself.
+- **Restart session host** says when it failed, and the stopped sessions can be started again.
+- Scheduled tasks: changes and item commands are confirmed only once saved. A task that a version cannot read keeps its waiting run and its watch of a pull request.
+- A request that ends directly from the background notifies you.
+- Browser tabs keep their pages and notes over a restart. Pinned tabs come back to their place from a window of their own.
+- The number of checks of a pull request counts all of them, and a pull request shows also when its checks may not be read.
+- A pull request just made shows on its session's row at once, and the mark of a review stays small there.
+- A column of numbers of a CSV or TSV table is sorted by value, also below zero and with decimals.
+- Choosing a folder on a Windows machine over SSH leaves out those Windows hides.
+- Japanese, Chinese and Korean: **@** lists files right after such text, file names in it become links, a web address ends where the text goes on, Enter that ends a conversion confirms nothing in Settings, and a search finds names whichever way their characters are composed.
+- A pane too small to halve stays as it is.
+- Phone: open chats go on after a reconnection, unsent text stays when you switch sessions, a new message is not replaced by an earlier start, and navigation stays in reach on a low screen.
+- A local preview waits for its server to start.
+- On a Mac, the sessions go on when an update cannot be unpacked.
+- On Linux, recent folders whose names differ only in case are kept apart.
+
 ## [0.3.5] - 2026-12-25
 
 When you update from 0.3.3 or earlier, let the messages queued in your chats be sent before you restart: those versions do not keep them.

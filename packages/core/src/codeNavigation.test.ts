@@ -1,0 +1,158 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { definesSymbol, isSymbolWord, ownNames, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage } from './codeNavigation.ts'
+
+test('the files whose names can be followed', () => {
+  for (const name of ['a.ts', 'b.TSX', 'c.mjs', 'd.cjs', 'e.jsx', 'f.mts']) assert.equal(symbolLanguage(name), 'js', name)
+  for (const name of ['a.rb', 'README.md', 'Makefile', 'x.json']) assert.equal(symbolLanguage(name), null, name)
+  assert.ok(symbolFileEnds('js').includes('.tsx'))
+})
+
+test('a name is letters, digits, _ and $', () => {
+  assert.equal(isSymbolWord('openFile'), true)
+  assert.equal(isSymbolWord('$el'), true)
+  assert.equal(isSymbolWord('_x1'), true)
+  assert.equal(isSymbolWord('1x'), false)
+  assert.equal(isSymbolWord('a-b'), false)
+  assert.equal(isSymbolWord(''), false)
+})
+
+test('the lines that define a name', () => {
+  const defines = [
+    'function openFile(path: string) {',
+    'export function openFile(path) {',
+    'export default async function openFile() {',
+    'export function* openFile() {',
+    'class openFile {',
+    'export abstract class openFile<T> extends Base {',
+    'interface openFile {',
+    'export type openFile = { a: 1 }',
+    'type openFile<T> = T[]',
+    'enum openFile { A }',
+    'export const openFile = (p: string) => p',
+    'let openFile: () => void',
+    'var openFile;',
+    '  openFile(path: string): void {',
+    '  private async openFile(path) {',
+    '  static openFile<T>(x: T) {',
+    '  get openFile() {',
+    '  openFile = async (x) => {',
+    '  openFile: (x: number) => x,',
+    '  openFile: function (x) {',
+    'namespace openFile {',
+  ]
+  for (const line of defines) assert.equal(definesSymbol(line, 'openFile', 'js'), true, line)
+  const uses = [
+    'openFile(path)',
+    '  openFile(a, () => {',
+    'useEffect(() => {',
+    'const x = openFile(path)',
+    'import { openFile } from "./files"',
+    '// function openFile() {',
+    ' * class openFile {',
+    'if (openFile(x)) {',
+    'this.openFile = other',
+    'return openFile',
+    'const openFileTab = 1',
+    'function openFileTab() {',
+    'thing.openFile(path) {',
+  ]
+  for (const line of uses) assert.equal(definesSymbol(line, 'openFile', 'js'), false, line)
+  assert.equal(definesSymbol('const $el = document.body', '$el', 'js'), true)
+})
+
+test('git grep lines are read back, a NUL in the text kept', () => {
+  const out = 'src/a.ts\x0012\x005\x00export function go() {\nsrc/b c.ts\x003\x001\x00go()\r\nbad\n'
+  assert.deepEqual(parseGrepLines(out), [
+    { path: 'src/a.ts', line: 12, column: 5, text: 'export function go() {' },
+    { path: 'src/b c.ts', line: 3, column: 1, text: 'go()' },
+  ])
+})
+
+test('the file asked from first, then the closest folders, declarations last', () => {
+  const at = (path: string, line = 1) => ({ path, line, column: 1, text: '' })
+  const ranked = rankHits([at('types/x.d.ts'), at('lib/other/x.ts'), at('src/ui/x.ts'), at('src/ui/here.ts', 9), at('src/x.ts')], 'src/ui/here.ts')
+  assert.deepEqual(ranked.map((h) => h.path), ['src/ui/here.ts', 'src/ui/x.ts', 'src/x.ts', 'lib/other/x.ts', 'types/x.d.ts'])
+})
+
+test('a column after letters of more than one byte is counted as the editor counts it', () => {
+  // git grep counts bytes: three Japanese letters are 9 of them, and 3 for the editor.
+  const text = 'const 日本語 = goToThisVeryLongFunctionNameOfThirtySix()'
+  const bytes = Buffer.byteLength(text.slice(0, text.indexOf('goTo'))) + 1
+  const [hit] = parseGrepLines(`a.ts\x001\x00${bytes}\x00${text}\n`)
+  assert.equal(hit?.column, text.indexOf('goTo') + 1)
+  // And a letter outside the basic plane counts two, as in the editor.
+  const far = '/* 𝒳 */ go()'
+  assert.equal(parseGrepLines(`a.ts\x001\x00${Buffer.byteLength('/* 𝒳 */ ') + 1}\x00${far}\n`)[0]?.column, far.indexOf('go') + 1)
+})
+
+test('the lines that define a name in Python', () => {
+  assert.equal(symbolLanguage('tool.py'), 'py')
+  assert.equal(symbolLanguage('types.pyi'), 'py')
+  assert.ok(symbolFileEnds('py').includes('.py'))
+  const defines = (line: string, word: string) => definesSymbol(line, word, 'py')
+  const lines = (list: [string, string][]) => list
+  for (const [line, word] of lines([
+    ['def helper(x):', 'helper'],
+    ['    async def fetch(self, url: str) -> bytes:', 'fetch'],
+    ['def first[T](items: list[T]) -> T:', 'first'],
+    ['class Store:', 'Store'],
+    ['class Store(Base, metaclass=Meta):', 'Store'],
+    ['LIMIT = 10', 'LIMIT'],
+    ['handlers: dict[str, int] = {}', 'handlers'],
+    ['        self.name = name', 'name'],
+    ['    count: int', 'count'],
+    ['type Point = tuple[float, float]', 'Point'],
+  ])) assert.ok(defines(line, word), line)
+  for (const [line, word] of lines([
+    ['helper(1)', 'helper'],
+    ['from lib.tool import helper', 'helper'],
+    ['    result = helper(2)', 'result'],
+    ['if LIMIT == 10:', 'LIMIT'],
+    ['# def helper(x):', 'helper'],
+    ['    return Store()', 'Store'],
+    ['    other.name = 1', 'name'],
+    ['    key: value,', 'key'],
+  ])) assert.ok(!defines(line, word), line)
+})
+
+test("a function's own names, seen from where a name is used", () => {
+  /** ownNames at the n-th use of the name (from 0) in the text, its places as line:column from 1. */
+  const own = (text: string, word: string, language: 'js' | 'py', n = 0) => {
+    const lines = text.split('\n')
+    const uses = lines.flatMap((line, i) => [...line.matchAll(new RegExp(`(?<![\\w$.])${word}(?![\\w$])`, 'g'))].map((m) => ({ line: i, column: m.index + 1 })))
+    const got = ownNames(lines, uses[n]!, word, language)
+    return { own: got.own.map((p) => `${p.line + 1}:${p.column}`), elsewhere: got.elsewhere.map((l) => l + 1) }
+  }
+  // A parameter of the function the name is used in, and not one of another function.
+  const load = "import { load } from './load'\nfunction run(load: () => void) { load() }\nexport const x = load('a')"
+  assert.deepEqual(own(load, 'load', 'js', 3), { own: ['2:14'], elsewhere: [] })
+  assert.deepEqual(own(load, 'load', 'js', 4), { own: [], elsewhere: [] })
+  const path = 'function a({ path }: P) {\n  return path\n}\nfunction b(path: string) {\n  return path\n}'
+  assert.deepEqual(own(path, 'path', 'js', 1), { own: ['1:14'], elsewhere: [] }, 'a destructured parameter')
+  assert.deepEqual(own(path, 'path', 'js', 3), { own: ['4:12'], elsewhere: [] })
+  // An arrow function's return type, brackets and an arrow in it.
+  const arrow = 'const f = (store: Store): Promise<(x: number) => void> => {\n  return store.open()\n}\nfunction g(store) {}'
+  assert.deepEqual(own(arrow, 'store', 'js', 1), { own: ['1:12'], elsewhere: [] })
+  // Parameters written over several lines, and one given its value.
+  const lines = 'function f(\n  first,\n  second = 2,\n) {\n  return second\n}\nconst second = 3'
+  assert.deepEqual(own(lines, 'second', 'js', 1), { own: ['3:3'], elsewhere: [] })
+  // A parameter of the function around the one the name is used in.
+  assert.deepEqual(own('function outer(cb) {\n  return items.map((x) => {\n    return cb(x)\n  })\n}', 'cb', 'js', 1), { own: ['1:16'], elsewhere: [] })
+  // A const holds in its block: one in another block is not it; one in another function is not either.
+  const blocks = 'function f(text) {\n  if (a) {\n    return command\n  }\n  if (b) {\n    const command = 1\n  }\n}'
+  assert.deepEqual(own(blocks, 'command', 'js'), { own: [], elsewhere: [] })
+  assert.deepEqual(own('const x = 1\nfunction f() {\n  const x = 2\n}\nconsole.log(x)', 'x', 'js', 2), { own: [], elsewhere: [3] })
+  // .catch(name) is a call, not a catch clause.
+  assert.deepEqual(own("import { failed } from './f'\nfunction f() {\n  return start().catch(failed)\n}", 'failed', 'js', 1), { own: [], elsewhere: [] })
+  // Python: a variable made in another function is not this name, nor a parameter of another function.
+  const helper = 'from tools import helper\ndef a():\n    helper = 1\n    return helper\ndef b():\n    return helper(2)'
+  assert.deepEqual(own(helper, 'helper', 'py', 2), { own: ['3:5'], elsewhere: [] })
+  assert.deepEqual(own(helper, 'helper', 'py', 3), { own: [], elsewhere: [3] })
+  const name = 'def a(\n    name,\n):\n    return name\ndef b(name):\n    return name'
+  assert.deepEqual(own(name, 'name', 'py', 1), { own: ['2:5'], elsewhere: [] })
+  assert.deepEqual(own(name, 'name', 'py', 3), { own: ['5:7'], elsewhere: [] })
+  // An argument given by name on a line of a call is not a variable; global is followed out.
+  assert.deepEqual(own("from m import Error\ndef f():\n    raise make(\n        Error=Error,\n    )", 'Error', 'py', 2), { own: [], elsewhere: [] })
+  assert.deepEqual(own('def f():\n    global count\n    count = 1\n    return count', 'count', 'py', 2), { own: [], elsewhere: [] })
+})

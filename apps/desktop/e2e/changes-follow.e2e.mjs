@@ -56,6 +56,15 @@ try {
   }
   await page.waitForSelector('.pane .xterm')
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
+  // The shell has no branch chip of its own. Fail just the Changes panel's first branch read.
+  await app.evaluate(({ ipcMain }) => {
+    const read = ipcMain._invokeHandlers.get('folder:head')
+    ipcMain._invokeHandlers.set('folder:head', () => {
+      ipcMain._invokeHandlers.set('folder:head', read)
+      globalThis.missedHead = true
+      return null
+    })
+  })
   await page.keyboard.press(command('Control+Shift+D'))
   const side = page.locator('.right-side')
   const row = (name) => side.locator('.changes-file', { hasText: name })
@@ -68,6 +77,16 @@ try {
   await short.getByText('two, changed').waitFor()
   put('a-short.txt', 'one\ntwo, changed again\n')
   check('a diff left open follows the file, its counts the same', await until(async () => (await short.textContent()).includes('two, changed again')))
+  check('the branch read failed once', await app.evaluate(() => globalThis.missedHead === true))
+  const branch = side.locator('.changes-branch-name', { hasText: 'main' })
+  const recovered = await until(() => branch.isVisible(), 5000)
+  check('the branch switch returns after reading the changes again without refocusing', recovered)
+  if (recovered) {
+    await branch.click()
+    const menu = page.getByRole('menu', { name: 'Switch branch' })
+    check('the recovered button offers the current branch', await until(async () => (await menu.getByRole('menuitemradio', { name: 'main' }).count()) > 0))
+    await page.keyboard.press('Escape')
+  }
   // Read many times over, as when hunks are staged one after another: the next change is not held up for it.
   await page.evaluate(async () => {
     for (let i = 0; i < 60; i++) {
@@ -152,6 +171,28 @@ try {
     document.dispatchEvent(new Event('visibilitychange'))
   })
   check('back in sight, they are', await until(async () => (await names()).includes('while-away.txt')))
+
+  // While the panel is read again and again, a hunk can be pressed at any moment.
+  await side.locator('select', { has: page.locator('option[value="unstaged"]') }).selectOption('unstaged')
+  await row('a-short.txt').locator('.changes-file-row').click()
+  const stage = row('a-short.txt').getByRole('button', { name: 'Stage hunk from line 1' })
+  await stage.waitFor()
+  await until(() => stage.isEnabled())
+  await stage.evaluate((button) => {
+    const seen = globalThis.heldUp = { disabled: 0, gone: 0 }
+    const look = () => { if (!button.isConnected) seen.gone++; else if (button.disabled) seen.disabled++ }
+    globalThis.heldUpWatch = new MutationObserver(look)
+    globalThis.heldUpWatch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['disabled'] })
+  })
+  for (const n of [1, 2, 3]) {
+    put('busy.txt', 'line\n'.repeat(n))
+    await until(async () => await row('busy.txt').count() > 0 && (await row('busy.txt').locator('.changes-nums').textContent()).includes('+' + n))
+  }
+  const heldUp = await page.evaluate(() => { globalThis.heldUpWatch.disconnect(); return globalThis.heldUp })
+  check('the button of a hunk stays, and stays enabled, as the panel is read again', heldUp.disabled === 0 && heldUp.gone === 0, JSON.stringify(heldUp))
+  await stage.dblclick()
+  check('pressed twice in a row, the hunk is staged and nothing is said', await until(() => git('diff', '--cached', '--name-only').trim() === 'a-short.txt') &&
+    await until(async () => await row('a-short.txt').count() === 0) && await side.locator('[role="alert"]').count() === 0)
 
   git('add', '.')
   git('commit', '-q', '-m', 'second')

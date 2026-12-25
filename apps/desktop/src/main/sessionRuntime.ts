@@ -631,6 +631,8 @@ function sayEnded(sessionId: string, error?: string): void {
  */
 export function endSession(sessionId: string): Promise<boolean> {
   forgetStoppedWork(sessionId)
+  // What was under way is not waited for, nor said: the person stopped it.
+  noteStatus(sessionId, statuses.get(sessionId)?.status ?? 'not-started', 'exited', undefined, undefined, true)
   const tell = (): void => {
     // Started again meanwhile.
     if (ptys.has(sessionId) || starting.has(sessionId)) return

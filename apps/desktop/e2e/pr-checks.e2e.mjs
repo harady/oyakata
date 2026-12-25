@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -259,6 +259,12 @@ try {
   // A pull request tied by hand is the one shown for the branch, until it is let go.
   const prBadge = row.locator('.s-pr')
   const linkDialog = page.getByRole('dialog', { name: 'Link an issue or pull request' })
+  /** Whether a field, off while it is being sent, stays on after the Enter of an input method. */
+  const enterWhileComposing = (field) => field.evaluate(async (el) => {
+    el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, keyCode: 229, bubbles: true, cancelable: true }))
+    await new Promise((done) => setTimeout(done))
+    return !el.disabled
+  })
   await row.click({ button: 'right' })
   check('a session with a branch offers to link a pull request, and no way back while none is linked',
     await sessionMenu.getByText('Link an issue or pull request…', { exact: true }).isVisible() && (await sessionMenu.getByText('Use the pull request of its branch', { exact: true }).count()) === 0)
@@ -270,6 +276,7 @@ try {
   await linkDialog.getByRole('button', { name: 'Link', exact: true }).click()
   check('the address of another repository’s pull request is refused', await until(page, async () => /another repository/.test(await linkDialog.innerText())))
   await linkDialog.getByRole('textbox').fill('#8')
+  check('Enter that ends a conversion does not link it', await enterWhileComposing(linkDialog.getByRole('textbox')))
   await linkDialog.getByRole('textbox').press('Enter')
   check('linking #8 shows it for the session instead of the one its branch finds', await until(page, async () => (await prBadge.getAttribute('aria-label'))?.startsWith('Pull request #8') === true), await prBadge.getAttribute('aria-label'))
   check('the link is saved with the session', await until(page, async () => JSON.parse(readFileSync(join(userData, 'state.json'), 'utf8')).sessions.find((s) => s.id === 's_loader')?.existingWorktree?.pullRequest === 8))
@@ -356,7 +363,7 @@ try {
   check('a result already there when first seen is not said', (await line.count()) === 0)
   spelling('pending', 'IN_PROGRESS')
   await lookAgain()
-  check('while it runs the chat says nothing', await until(page, async () => (await docsRow.locator('.s-checks').innerText().catch(() => '')) !== '✗') && (await line.count()) === 0)
+  check('while it runs the chat says nothing', await until(page, async () => (await docsRow.locator('.s-checks').getAttribute('aria-label').catch(() => ''))?.includes('1 running')) && (await line.count()) === 0)
   spelling('fail', 'FAILURE')
   await lookAgain()
   check('a run that fails is said in the chat, with the check that failed', await until(page, async () => (await line.innerText().catch(() => '')) === 'CI failed on PR #8: spelling'), await line.innerText().catch(() => 'no line'))
@@ -430,6 +437,14 @@ try {
   await settled.locator('summary').click()
   check('and opens when pressed', await settled.getByText('Settled.').isVisible())
   await shot('pr-conversation.png')
+  check('it is said before that which account resolves', await page.getByText('Conversations are resolved on GitHub as @first-user using gh.').isVisible())
+  await settled.getByRole('button', { name: 'Unresolve conversation' }).click()
+  check('a resolved thread is opened again', await until(page, async () => await settled.locator('summary').count() === 0) &&
+    JSON.stringify(writes().at(-1)) === JSON.stringify({ thread: 90, resolved: false }))
+  await settled.getByRole('button', { name: 'Resolve conversation' }).click()
+  check('and resolved from here', await until(page, async () => await settled.locator('summary').count() === 1) &&
+    JSON.stringify(writes().at(-1)) === JSON.stringify({ thread: 90, resolved: true }))
+  rmSync(reviewWrites)
   await thread.getByRole('button', { name: 'Reply…' }).click()
   const sendReply = thread.getByRole('button', { name: 'Send reply' })
   const reply = thread.getByRole('textbox', { name: 'Reply' })
@@ -479,11 +494,11 @@ try {
   check('checks list each one with its state', await activity.getByRole('tabpanel').getByText('1 passed', { exact: true }).isVisible() &&
     await activity.getByRole('tabpanel').getByText('Passed', { exact: true }).isVisible())
   await tab('Files changed').click()
-  const loader = activity.getByRole('button', { name: /src\/loader\.ts/ })
-  await loader.waitFor()
+  const loaderFile = activity.getByRole('button', { name: /src\/loader\.ts/ })
+  await loaderFile.waitFor()
   check('files show their status and counts, diffs folded', await activity.getByText('2 files').isVisible() &&
-    await loader.getAttribute('aria-expanded') === 'false' && await activity.locator('.diff-box').count() === 0)
-  await loader.click()
+    await loaderFile.getAttribute('aria-expanded') === 'false' && await activity.locator('.diff-box').count() === 0)
+  await loaderFile.click()
   await activity.locator('.diff-box').getByText('const c = 4').waitFor()
   check('a file opens its diff in place', await activity.locator('.diff-box').count() === 1)
   await activity.getByRole('button', { name: /assets\/logo\.png/ }).click()
@@ -492,6 +507,74 @@ try {
   await tab('Conversation').click()
   check('going back keeps what was read', await activity.getByText('Keep the fallback.').first().isVisible())
   await activity.getByRole('button', { name: 'Close' }).click()
+
+  // A review suggestion changes only the local worktree. The branch and file can
+  // change while the person has the conversation open.
+  const readme = join(loader, 'README.md')
+  const original = '\uFEFF# app\r\nold\r\nline\r\nend'
+  writeFileSync(readme, original)
+  const offer = (branch, replacement = 'next') => {
+    writeFileSync(reviewView, JSON.stringify({ 7: { ...pr(7, branch, 'Fix the loader'), isCrossRepository: false, comments: [], reviews: [] } }))
+    writeFileSync(reviewComments, JSON.stringify({ login: 'first-user', resolved: [], comments: [{
+      ...comment, path: 'README.md', side: 'RIGHT', start_line: 2, line: 3,
+      diff_hunk: '@@ -1 +1,4 @@\n # app\n+old\n+line', body: 'Try this.\n```suggestion\n' + replacement + '\n```',
+    }] }))
+  }
+  const showOffer = async () => {
+    await openRowMenu()
+    await sessionMenu.getByText('Show pull request', { exact: true }).click()
+    await activity.getByText('Suggested change', { exact: true }).waitFor()
+  }
+  const apply = activity.getByRole('button', { name: 'Apply suggestion' })
+  const again = activity.getByRole('button', { name: 'Check again' })
+  offer('not-here')
+  await showOffer()
+  check('a different branch has a reason and no apply button',
+    await activity.getByText(/Open this pull request’s branch/).isVisible() && !(await apply.count()))
+  offer('feature/loader')
+  await again.click()
+  await apply.waitFor()
+  check('checking again does not write', readFileSync(readme, 'utf8') === original)
+  check('the suggested change shows both sides', (await activity.locator('.review-suggestion .diff-line').allInnerTexts()).join('|') === '-old|-line|+next')
+  await shot('pr-suggestion.png')
+  await page.evaluate((path) => window.oyakata.setFileEdits(true, false, [path]), readme)
+  await apply.click()
+  await activity.getByText(/Save or discard your edits/).waitFor()
+  check('an unsaved edit leaves the file alone', readFileSync(readme, 'utf8') === original)
+  await page.evaluate(() => window.oyakata.setFileEdits(false, false, []))
+  await again.click()
+  await apply.waitFor()
+  writeFileSync(readme, original.replace('old', 'changed'))
+  await apply.click()
+  await activity.getByText(/These lines have changed/).waitFor()
+  check('a concurrent edit remains', readFileSync(readme, 'utf8') === original.replace('old', 'changed'))
+  writeFileSync(readme, original)
+  await again.click()
+  await apply.waitFor()
+  offer('feature/loader', 'a different suggestion')
+  await apply.click()
+  await activity.getByText(/This suggestion has changed/).waitFor()
+  check('an edited suggestion cannot write unseen text', readFileSync(readme, 'utf8') === original)
+  offer('feature/loader')
+  await again.click()
+  const head = git(loader, 'rev-parse', 'HEAD')
+  const posted = writes().length
+  await apply.click()
+  const openChanges = activity.getByRole('button', { name: 'Open Changes' })
+  await openChanges.waitFor()
+  check('applies once and preserves the BOM, CRLF and last line', !await apply.count() &&
+    readFileSync(readme, 'utf8') === '\uFEFF# app\r\nnext\r\nend')
+  check('no staging, commit or GitHub write', !git(loader, 'diff', '--cached', '--name-only') &&
+    head === git(loader, 'rev-parse', 'HEAD') && writes().length === posted)
+  await openChanges.click()
+  check('opens the local change', await until(page, () => page.locator('.right-side .diff-line.add').filter({ hasText: 'next' }).first().isVisible()))
+  await showOffer()
+  check('reopening cannot apply it again', await activity.getByText('Already applied.').isVisible() && !await apply.count())
+  await activity.getByRole('button', { name: 'Close' }).click()
+
+  // Leave the sidebar as it was before opening the change.
+  await page.keyboard.press(command('Control+Shift+D'))
+  await page.locator('.right-side').waitFor({ state: 'hidden' })
 
   // A long discussion: as many comments on lines as are read at once, in 50 threads.
   const words = 'Some **words** with `code`, a [link](https://example.com/page) and a list:\n\n- one\n- two\n\n```js\nconst a = 1\n```'
@@ -583,6 +666,7 @@ try {
     await reviewers.getByText('This will ask on GitHub as @first-user using gh.').isVisible() && landWrites().length === 0)
   await reviewers.getByRole('checkbox', { name: '@amy' }).check()
   await reviewers.getByRole('textbox', { name: 'Someone else' }).fill('@carl')
+  check('Enter that ends a conversion asks no one', await enterWhileComposing(reviewers.getByRole('textbox', { name: 'Someone else' })) && landWrites().length === 0)
   await reviewers.getByRole('button', { name: 'Request review' }).click()
   await reviewers.getByText('Asked: @bea, @amy, @carl', { exact: true }).waitFor()
   check('asking sends the chosen and the typed names, for that pull request',
@@ -597,6 +681,71 @@ try {
     await sessionMenu.getByText('Merge pull request…', { exact: true }).click()
   }
   const merge = page.getByRole('dialog', { name: 'Merge pull request #7' })
+  // The suggestion above deliberately left a local edit. Start the update check clean.
+  git(loader, 'restore', '--worktree', '--', 'README.md')
+  check('only the update check introduces local changes', git(loader, 'status', '--porcelain') === '')
+  // Two worktrees and a private file remote. Updating one must never publish it.
+  const folder = loader
+  const remote = join(userData, 'origin.git')
+  git(repo, 'config', 'user.name', 'Test')
+  git(repo, 'config', 'user.email', 'test@example.com')
+  git(repo, 'clone', '--bare', '--quiet', repo, remote)
+  git(repo, 'remote', 'add', 'origin', remote)
+  const initial = git(folder, 'rev-parse', 'HEAD')
+  const advance = (text) => {
+    writeFileSync(join(repo, 'base.txt'), text)
+    git(repo, 'add', 'base.txt')
+    git(repo, 'commit', '-qm', 'Advance main')
+    git(repo, 'push', '-q', 'origin', 'main')
+  }
+  const updateFixture = (state) => {
+    const project = { full_name: 'example/app' }
+    landFixture({ origin: remote, pull: landPull({
+      mergeable_state: state, head: { repo: project, ref: 'feature/loader', sha: git(folder, 'rev-parse', 'HEAD') },
+      // The pull request still names the original base commit after main has advanced.
+      base: { repo: project, ref: 'main', sha: initial },
+    }) })
+  }
+  const updateBranch = merge.getByRole('button', { name: 'Update branch' })
+  advance('one\n')
+  updateFixture('behind')
+  await openMerge()
+  await updateBranch.waitFor()
+  await shot('pr-update-branch.png')
+  writeFileSync(join(folder, 'base.txt'), 'local\n')
+  await updateBranch.click()
+  await merge.getByText('Commit or set aside your changes before updating the branch.').waitFor()
+  check('a local change stops the update and is kept', readFileSync(join(folder, 'base.txt'), 'utf8') === 'local\n')
+  rmSync(join(folder, 'base.txt'))
+  await updateBranch.click()
+  const updated = page.getByRole('dialog', { name: 'Update branch' })
+  await updated.getByText('Merged main locally. Nothing has been pushed yet.').waitFor()
+  await shot('pr-updated-local.png')
+  await updated.getByRole('button', { name: 'Push…' }).click()
+  const confirmPush = page.getByRole('dialog', { name: 'Push branch to origin' })
+  await confirmPush.getByText(/Push feature\/loader to origin/).waitFor()
+  check('updating brings in the base locally without pushing', git(folder, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'HEAD') &&
+    git(remote, 'rev-parse', 'feature/loader') === initial)
+  await page.keyboard.press('Escape')
+  await updated.waitFor()
+  await page.keyboard.press('Escape')
+  writeFileSync(join(folder, 'base.txt'), 'ours\n')
+  git(folder, 'commit', '-qam', 'Change on the branch')
+  git(folder, 'push', '-q', 'origin', 'feature/loader')
+  advance('theirs\n')
+  updateFixture('dirty')
+  await openMerge()
+  await updateBranch.click()
+  await updated.getByText('Merging main caused a conflict in one file.').waitFor()
+  await updated.getByText('Resolve the conflicts in Changes, then commit and push.').waitFor()
+  await shot('pr-update-conflicts.png')
+  await updated.getByRole('button', { name: 'Open Changes' }).click()
+  await page.getByRole('button', { name: 'Compare and resolve base.txt' }).waitFor()
+  await page.getByRole('button', { name: 'Abort merge…' }).waitFor()
+  check('Changes offers the conflict and a way to abort in this worktree', git(folder, 'ls-files', '--unmerged').includes('base.txt'))
+  await page.keyboard.press(command('Control+Shift+D'))
+  git(folder, 'merge', '--abort')
+  git(repo, 'remote', 'remove', 'origin')
   landFixture({ pull: landPull({ mergeable_state: 'dirty' }) })
   await openMerge()
   await merge.getByText('It has conflicts with its base branch. Resolve them first.').waitFor()
@@ -668,7 +817,7 @@ try {
   // Only the ways the repository allows, and only the commit that was shown.
   landFixture({ refuse: 'moved' })
   await openMerge()
-  await merge.getByText('This will merge it on GitHub as @first-user using gh. The branch is kept.').waitFor()
+  await merge.getByText('This will merge it on GitHub as @first-user using gh.').waitFor()
   check('the merge dialog remembers the method selected for auto-merge in this repository',
     await merge.getByRole('radio').count() === 2 && await merge.getByRole('radio', { name: 'Squash and merge' }).isChecked() &&
     await merge.getByRole('radio', { name: 'Rebase and merge' }).count() === 0)
@@ -716,15 +865,33 @@ try {
   await page.waitForTimeout(500)
   check('closed while it looks again, it is not merged', landWrites().length === asked)
   // GitHub works it out anew as it is asked: a moment, not a refusal.
+  const project = { full_name: 'example/app' }
+  const branchFixture = (changes = {}) => landFixture({
+    repo: { ...project, permissions: { push: true }, default_branch: 'main', delete_branch_on_merge: false, allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false },
+    pull: landPull({ head: { repo: project, ref: 'feature/loader', sha: HEAD }, base: { repo: project, ref: 'main' }, ...changes }),
+  })
+  branchFixture()
   await openMerge()
+  const remove = merge.getByRole('checkbox', { name: 'Delete feature/loader on GitHub after merging' })
+  await remove.waitFor()
+  check('deleting the branch starts off', !await remove.isChecked())
+  await shot('pr-delete-branch.png')
+  await remove.check()
+  await page.keyboard.press('Escape')
+  await openMerge()
+  check('the repository remembers the choice', await remove.isChecked())
   await merge.getByRole('button', { name: 'Create a merge commit' }).waitFor()
-  landFixture({ pull: landPull({ mergeable_state: 'unknown' }) })
+  branchFixture({ mergeable_state: 'unknown' })
   await merge.getByRole('button', { name: 'Create a merge commit' }).click()
   await until(page, async () => await looks() === 'began')
   await app.evaluate(() => globalThis.lookOn())
   await page.waitForTimeout(300)
-  landFixture()
-  check('merging closes the dialog', await until(page, async () => !await merge.isVisible()))
+  branchFixture()
+  check('only after merging, the confirmed GitHub branch is deleted and the worktree stays on its branch',
+    await until(page, async () => !await merge.isVisible()) &&
+    landWrites().length === asked + 2 && !!landWrites().at(-2).merge &&
+    JSON.stringify(landWrites().at(-1)) === JSON.stringify({ deleteBranch: 'feature/loader', repo: 'example/app', head: HEAD }) &&
+    git(join(userData, 'loader'), 'branch', '--show-current') === 'feature/loader')
   await openRowMenu()
   check('then the pull request shows as merged, with nothing left to merge or close',
     await sessionMenu.getByText('Merged', { exact: true }).isVisible() &&

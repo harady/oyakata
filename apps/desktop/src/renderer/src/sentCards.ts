@@ -14,7 +14,26 @@ const TEXT_MAX = 200_000
 /** The conversation's messages named with each, at most: only those of the same words are named (see chat.tsx), so this is never reached in use. */
 const BEFORE_MAX = 2000
 
-type Kept = Record<string, { text: string; before?: string[]; files?: number; lost?: boolean }[]>
+type Kept = Record<string, { text: string; before?: string[]; files?: number; lost?: boolean; sentAt?: number }[]>
+
+/** Each session's messages not shown yet, kept while its chat is not on the page. */
+export const sentCards = new Map<string, SentMessage[]>()
+const openChats = new Map<string, (message: Omit<SentMessage, 'id'>) => void>()
+
+export function onPhoneSent(id: string, add: (message: Omit<SentMessage, 'id'>) => void): () => void {
+  openChats.set(id, add)
+  return () => { if (openChats.get(id) === add) openChats.delete(id) }
+}
+
+/** The phone has its own copy. Keep one on the computer as well, even when its tab is closed. */
+export function phoneSent(id: string, message: Omit<SentMessage, 'id'>): void {
+  const show = openChats.get(id)
+  if (show) return show(message)
+  const previous = sentCards.get(id) ?? restoredSentCards(id)
+  const list = [...previous, { ...message, id: Math.max(0, ...previous.map((m) => m.id)) + 1 }]
+  sentCards.set(id, list)
+  keepSentCards(id, list)
+}
 
 function readKept(read: () => unknown): Kept {
   const raw = read()
@@ -23,10 +42,11 @@ function readKept(read: () => unknown): Kept {
   for (const [id, list] of Object.entries(raw as Record<string, unknown>)) {
     if (!Array.isArray(list)) continue
     const cards = list.flatMap((c) => {
-      const card = c as { text?: unknown; before?: unknown; files?: unknown; lost?: unknown } | null
+      const card = c as { text?: unknown; before?: unknown; files?: unknown; lost?: unknown; sentAt?: unknown } | null
       if (!card || typeof card.text !== 'string' || !card.text.trim() || card.text.length > TEXT_MAX) return []
       const before = Array.isArray(card.before) ? card.before.filter((b): b is string => typeof b === 'string').slice(-BEFORE_MAX) : []
-      return [{ text: card.text, before, ...(typeof card.files === 'number' ? { files: card.files } : {}), ...(card.lost === true ? { lost: true } : {}) }]
+      const time = typeof card.sentAt === 'number' && Number.isFinite(card.sentAt) ? { sentAt: card.sentAt } : {}
+      return [{ text: card.text, before, ...time, ...(typeof card.files === 'number' ? { files: card.files } : {}), ...(card.lost === true ? { lost: true } : {}) }]
     })
     if (cards.length) kept[id] = cards
   }
@@ -39,7 +59,12 @@ function readKept(read: () => unknown): Kept {
  * for it.
  */
 export function restoredSentCards(sessionId: string, read: () => unknown = () => loadJson(KEY)): SentMessage[] {
-  return (readKept(read)[sessionId] ?? []).map((c, i) => ({ id: i + 1, text: c.text, ...(c.files ? { files: c.files } : {}), before: c.before ?? [], ...(c.lost ? { lost: true } : {}) }))
+  return (readKept(read)[sessionId] ?? []).map((c, i) => ({ id: i + 1, text: c.text, ...(c.sentAt ? { sentAt: c.sentAt } : {}), ...(c.files ? { files: c.files } : {}), before: c.before ?? [], kept: true, ...(c.lost ? { lost: true } : {}) }))
+}
+
+/** The sessions a message is kept for that has not been said to be undelivered. */
+export function keptSessions(read: () => unknown = () => loadJson(KEY)): string[] {
+  return Object.entries(readKept(read)).flatMap(([id, cards]) => (cards.some((c) => !c.lost) ? [id] : []))
 }
 
 /** Keeps a session's messages (none: forgets them). What other windows keep for their sessions stays. */
@@ -54,7 +79,7 @@ export function keepSentCards(
   delete kept[sessionId]
   // A compaction under way is shown as the person's own message and is in the conversation already.
   const own = cards.filter((c) => !c.begun && c.text.trim() && c.text.length <= TEXT_MAX)
-  if (own.length) kept[sessionId] = own.map((c) => ({ text: c.text, before: c.before.slice(-BEFORE_MAX), ...(c.files ? { files: c.files } : {}), ...(c.lost ? { lost: true } : {}) }))
+  if (own.length) kept[sessionId] = own.map((c) => ({ text: c.text, before: c.before.slice(-BEFORE_MAX), ...(c.sentAt ? { sentAt: c.sentAt } : {}), ...(c.files ? { files: c.files } : {}), ...(c.lost ? { lost: true } : {}) }))
   const ids = Object.keys(kept)
   for (const id of ids.slice(0, Math.max(0, ids.length - KEPT_SESSIONS))) delete kept[id]
   write(kept)

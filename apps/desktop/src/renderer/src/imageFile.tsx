@@ -60,7 +60,8 @@ export function FileNotShown({ path, why: first, onShowText }: { path: string; w
   if (again && !asked) return <p className="changes-none">{t('Loading…')}</p>
   return (
     <div className="file-not-shown">
-      <p className="changes-none">{why === 'binary' ? t('This file is not text.')
+      <p className="changes-none">{why === 'binary' && /\.(docx|xlsx)$/i.test(path) ? t('This file format cannot be previewed here.')
+        : why === 'binary' ? t('This file is not text.')
         : why === 'encoding' ? t('This file is not UTF-8 text. It is not opened here, so that saving cannot damage it.')
         : why === 'apart' ? t('Not connected to {machine}. Open or restart a session there to connect.', { machine })
         : why === 'large' ? t('This file is too large to open here.')

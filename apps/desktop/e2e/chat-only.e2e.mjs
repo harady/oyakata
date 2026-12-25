@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { questionsOf } from './dialogs.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { command } from './commandKey.mjs'
 
@@ -66,7 +67,7 @@ mkdirSync(appTemp, { recursive: true })
 const fake = join(userData, 'fake-claude.mjs')
 writeFileSync(
   fake,
-  `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+  `import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
@@ -86,6 +87,7 @@ const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : un
 appendFileSync(${JSON.stringify(join(userData, 'checkpoints.log'))}, (process.env.CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING ?? '-') + '\\n')
 // Asked to put its files back (Claude Code's own rewind of files): it says so and ends.
 if (args.includes('--rewind-files')) {
+  if (existsSync('note.txt')) writeFileSync('note.txt', 'as it was before\\n')
   console.log('Files rewound to state at message ' + value('--rewind-files'))
   process.exit(0)
 }
@@ -235,6 +237,14 @@ if (args.includes('--no-session-persistence')) {
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
         continue
       }
+      // Which files putting the code back would change: one it edited earlier too, changed by hand since.
+      if (m.type === 'control_request' && m.request.subtype === 'rewind_files' && m.request.dry_run) {
+        // An older one gives no answer.
+        if (existsSync(${JSON.stringify(join(userData, 'no-files-answer'))})) continue
+        const filesChanged = [join(process.cwd(), 'note.txt'), join(process.cwd(), 'earlier.txt')]
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { canRewind: true, filesChanged, insertions: 1, deletions: 1 } } })
+        continue
+      }
       // Its settings, asked before a folder is added, and the change that adds it.
       if (m.type === 'control_request' && m.request.subtype === 'get_settings') {
         const sources = [{ source: 'flagSettings', settings: { permissions: { additionalDirectories: [${JSON.stringify(join(userData, 'from-the-start'))}] } } }]
@@ -307,6 +317,7 @@ if (args.includes('--no-session-persistence')) {
         // Allowed, the write is kept in the conversation as Claude Code keeps it: the call and its result.
         if (was === 'write' && r.behavior === 'allow') {
           const call = 'toolu_w' + ++n
+          record({ type: 'file-history-delta', trackingPath: 'note.txt', backup: { backupFileName: null, version: 1, realParentDir: process.cwd() } })
           record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
           record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] } })
         }
@@ -1519,6 +1530,7 @@ await page.evaluate(() => {
   await rewindButton.click()
   const rewindMenu = page.locator('.chat-rewind-menu')
   check('which says what it does and offers to restore the conversation', (await rewindMenu.innerText()).includes('stays in the history') && (await rewindMenu.getByRole('menuitem', { name: 'Restore conversation' }).count()) === 1)
+  check('and that files stay as they are, where no code can be put back', (await rewindMenu.innerText()).includes('Files stay as they are.'), await rewindMenu.innerText())
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind.png') })
   const conversationFile = join(claudeConfig, 'projects', 'e2e-project', conv + '.jsonl')
   const recordsBefore = readFileSync(conversationFile, 'utf8')
@@ -1548,19 +1560,76 @@ await page.evaluate(() => {
   }
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
   check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Fork from here|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
   check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
+  check('nor that files stay as they are, where they can be put back', !(await rewindMenu.innerText()).includes('Files stay as they are'), await rewindMenu.innerText())
+  check('a file it only edited earlier is named too, as Claude Code says it changes', (await rewindMenu.innerText()).includes('earlier.txt') && !(await rewindMenu.innerText()).includes('Other files may'), await rewindMenu.innerText())
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind-code.png') })
   const copyRecords = await copiedRecords(copyId, before)
   const writeRecord = copyRecords.filter((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '') === JSON.stringify([{ type: 'text', text: 'write' }])).at(-1)
   const launchesBefore = launches().length
-  await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
   const rewound = () => launches().slice(launchesBefore).find((a) => a.includes('--rewind-files'))
+  const restoring = questionsOf(page)
+  await restoring.clear()
+  await restoring.sayNoTo('Restore code')
+  for (const name of ['Restore code and conversation', 'Restore code']) {
+    // The second time Claude Code does not say which files change.
+    if (name === 'Restore code') writeFileSync(join(userData, 'no-files-answer'), '')
+    await rewindMenu.getByRole('menuitem', { name, exact: true }).click()
+    await until(async () => (await restoring.asked()).some((q) => q.startsWith(name + '?')) && (await rewindMenu.getByRole('menuitem', { name, exact: true }).isEnabled()))
+  }
+  const said = await restoring.asked()
+  check('either way of putting the code back asks once, naming the files and what is lost', said.length === 2 && said.every((q) => q.includes('note.txt') && q.includes('you or other sessions') && q.includes('for 7 days')) && said[0].includes('earlier.txt'), JSON.stringify(said))
+  check('only when Claude Code did not name them does it say that other files may go back too', !said[0]?.includes('Other files may') && !!said[1]?.includes('Other files may'), JSON.stringify(said))
+  rmSync(join(userData, 'no-files-answer'))
+  check('and nothing is put back after a no', !rewound() && (await rewindMenu.count()) === 1, JSON.stringify(rewound()))
+  // A chat that is not running cannot say either: the list and the question both tell that it may miss some.
+  await rewindMenu.getByRole('menuitem', { name: 'Never mind' }).click()
+  check('the chat is ended', await page.evaluate(() => window.oyakata.endProcess('s_chat')))
+  await page.getByRole('button', { name: 'Restart', exact: true }).first().waitFor()
+  await restoring.clear()
+  await writeMessage.hover()
+  await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
+  check('with the chat not running, the list says that other files may go back too', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('Other files may go back too.'), await rewindMenu.innerText())
+  await rewindMenu.getByRole('menuitem', { name: 'Restore code', exact: true }).click()
+  check('and so does the question', await until(async () => (await restoring.asked()).some((q) => q.startsWith('Restore code?') && q.includes('note.txt') && q.includes('Other files may go back too.'))), JSON.stringify(await restoring.asked()))
+  await until(() => rewindMenu.getByRole('menuitem', { name: 'Never mind' }).isEnabled())
+  await rewindMenu.getByRole('menuitem', { name: 'Never mind' }).click()
+  const beforeRestart = launches().length
+  await page.getByRole('button', { name: 'Restart', exact: true }).first().click()
+  check('it is started again', await until(() => launches().length > beforeRestart))
+  await until(async () => (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
+  await writeMessage.hover()
+  await until(() => writeMessage.getByRole('button', { name: 'Rewind to here' }).isEnabled())
+  await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
+  await restoring.sayNoTo(null)
+  // The person has written in that file since: that goes too, and can be brought back.
+  const note = join(work, 'note.txt')
+  writeFileSync(note, 'by the agent\nand by me\n')
+  await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
   check('the files are put back by Claude Code itself, to before that message', await until(() => !!rewound()), JSON.stringify(launches().slice(launchesBefore)))
   check('in this conversation, at that message', JSON.stringify(rewound()) === JSON.stringify(['-p', '--resume', copyId, '--rewind-files', writeRecord?.uuid]), JSON.stringify(rewound()))
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))
   check('then the conversation goes on from before it', await until(() => !!refork()) && refork()[refork().indexOf('--resume-session-at') + 1] === writeRecord?.parentUuid, JSON.stringify(refork()))
   check('the menu closes once done', await until(async () => (await rewindMenu.count()) === 0))
+  const restoredNote = page.locator('.code-restored')
+  check('a note says how many files changed', await until(async () => (await restoredNote.count()) === 1 && (await restoredNote.innerText()).includes('1 file changed')) && readFileSync(note, 'utf8') === 'as it was before\n', readFileSync(note, 'utf8'))
+  const undoFiles = restoredNote.getByRole('button', { name: 'Undo file changes' })
+  await until(() => undoFiles.isEnabled())
+  await page.locator('.chat').first().screenshot({ path: join(shotsDir, 'chat-only-code-restored.png') })
+  writeFileSync(note, 'changed again\n')
+  await restoring.clear()
+  await restoring.sayNoTo('Undo the file changes')
+  await undoFiles.click()
+  check('a file changed again since is asked about, by name', await until(async () => (await restoring.asked()).some((q) => q.includes('note.txt'))), JSON.stringify(await restoring.asked()))
+  check('and left alone after a no', await until(() => undoFiles.isEnabled()) && readFileSync(note, 'utf8') === 'changed again\n')
+  await restoring.sayNoTo(null)
+  await undoFiles.click()
+  check('Undo brings back what the file held, with what the person wrote', await until(() => readFileSync(note, 'utf8') === 'by the agent\nand by me\n'), readFileSync(note, 'utf8'))
+  check('then the note goes, and so do the copies', await until(async () => (await restoredNote.count()) === 0 && readdirSync(join(userData, 'files-before')).length === 0))
 
   // Fork from here: a copy of the conversation up to before the message in a new tab, the
   // message in its box, and the chat as it was left alone.
@@ -1799,9 +1868,11 @@ await page.evaluate(() => {
   writeFileSync(join(appFolder, 'package.json'), JSON.stringify({ scripts: { dev: 'node serve.mjs' } }))
   mkdirSync(dirname(launchFile), { recursive: true })
   writeFileSync(join(appFolder, 'serve.mjs'), `
-    import { writeFileSync } from 'node:fs'
+    import { existsSync, writeFileSync } from 'node:fs'
     import { createServer } from 'node:http'
     const port = Number(process.env.PORT)
+    // Make the first connection arrive before the server listens.
+    while (process.argv[2] !== 'api' && !existsSync('listen')) await new Promise((r) => setTimeout(r, 50))
     createServer((_req, res) => {
       writeFileSync('visited', process.env.PREVIEW_LABEL + ':' + process.argv[2])
       res.end('Project preview')
@@ -1827,6 +1898,13 @@ await page.evaluate(() => {
     const info = join(appFolder, file)
     check(name + ' is listed without running it', !existsSync(info))
     await start.click()
+    if (name === 'Sample app') {
+      await chatTab.click()
+      await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
+      await page.locator('.web-failed-reason:visible').filter({ hasText: 'ERR_CONNECTION_REFUSED' }).waitFor({ timeout: 8000 })
+      writeFileSync(join(appFolder, 'listen'), 'ready')
+      check('a preview opened before the server listens loads without a manual retry', await until(() => existsSync(join(appFolder, 'visited'))))
+    }
     const read = () => JSON.parse(readFileSync(info, 'utf8'))
     if (!(await until(() => read().port > 0))) throw new Error(name + ' did not listen')
     const { port, pid } = read()
@@ -1837,7 +1915,6 @@ await page.evaluate(() => {
     return { port, pid, row }
   }
   const site = await startProjectPreview('Sample app', 'app.json')
-  await localPreviews.getByRole('button', { name: 'Open in browser' }).click()
   const visited = join(appFolder, 'visited')
   check('the browser opens the assigned port and the launch uses the project folder, arguments and environment', await until(() =>
     existsSync(visited) && readFileSync(visited, 'utf8') === 'example:two words'))
