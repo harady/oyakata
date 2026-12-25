@@ -91,15 +91,15 @@ export async function scheduleCommand(sessionId: string, request: ScheduleReques
   const refusal = request.action === 'pause' || request.action === 'remove' ? scheduleStopRefusal(caller, task, request.action) : scheduleStartRefusal(caller, task, request.action === 'resume')
   if (refusal) return { ok: false, message: refusal }
   if (request.action === 'remove') {
-    removeScheduledTask(task.id)
+    if (!removeScheduledTask(task.id)) return { ok: false, message: 'oyakata: the task could not be removed' }
     return { ok: true, message: `Removed the scheduled task "${task.name}"` }
   }
   if (request.action === 'pause') {
-    saveScheduledTask({ ...task, enabled: false })
+    if (!saveScheduledTask({ ...task, enabled: false })) return { ok: false, message: 'oyakata: the task could not be paused' }
     return { ok: true, message: `Paused "${task.name}"` }
   }
   if (request.action === 'resume') {
-    saveScheduledTask({ ...task, enabled: true })
+    if (!saveScheduledTask({ ...task, enabled: true })) return { ok: false, message: 'oyakata: the task could not be resumed' }
     return { ok: true, message: `Resumed "${task.name}"` }
   }
   const limit = counted(sessionId)
@@ -170,7 +170,7 @@ async function add(sessionId: string, request: ScheduleAddRequest, ended: boolea
   if (request.pullRequest && waitsFor) {
     const added = pullRequestWatches()?.add({ root: waitsFor.root, number: request.pullRequest.number, by: taskWatcher(task.id), signals: request.pullRequest.signals, forMs: WATCH_LONGEST_MS, baseline: waitsFor.baseline })
     if (!added?.ok) {
-      removeScheduledTask(task.id)
+      if (!removeScheduledTask(task.id)) return { ok: false, message: `oyakata: the watch failed and the task "${task.name}" (${task.id}) could not be removed` }
       return { ok: false, message: `oyakata: ${added ? added.error : 'the app is still loading'}` }
     }
   }
@@ -227,7 +227,7 @@ async function change(sessionId: string, task: ScheduledTask, request: ScheduleE
     const added = pullRequestWatches()?.add({ root: waitsFor.root, number: request.pullRequest.number, by: taskWatcher(task.id), signals: request.pullRequest.signals, forMs: WATCH_LONGEST_MS, baseline: waitsFor.baseline })
     if (!added?.ok) {
       const { pullRequest: _none, ...without } = saved
-      saveScheduledTask(without, true)
+      if (!saveScheduledTask(without, true)) return { ok: false, message: `oyakata: the watch failed and the pull request setting could not be cleared from "${saved.name}"` }
       return { ok: false, message: `oyakata: "${saved.name}" was changed, but does not wait for the pull request: ${added ? added.error : 'the app is still loading'}` }
     }
   }

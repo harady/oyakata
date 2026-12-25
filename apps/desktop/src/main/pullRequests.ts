@@ -16,11 +16,14 @@ import {
   type Session,
   type SessionStatus,
   actionsJobOf,
+  checksMark,
   failingChecks,
   FIX_LOG_CHECKS,
   fixChecksMessage,
+  fullCheckPage,
   filesHead, gitHubReadError,
   isGitHubLogin,
+  limitChecks,
   logTail,
   parseGitHubBudget,
   parsePullRequestActivity,
@@ -835,7 +838,14 @@ async function readProjectPullRequests(root: string): Promise<ProjectPullRequest
     signedInLogin ??= ghLogin(root, undefined).then((r) => (r.ok ? r.login : ''), () => '')
     const login = await signedInLogin
     if (!login) signedInLogin = undefined
-    return { ok: true, root, pulls: parseProjectPullRequests(result.out, login) }
+    const partial = new Set<number>()
+    const pulls = parseProjectPullRequests(result.out, login, (number) => partial.add(number))
+    // Leave an incomplete success unknown when the extra read fails or exceeds the budget.
+    await Promise.all(pulls.filter((p) => partial.has(p.number)).slice(0, CHECKS_ONE_BY_ONE).map(async (p) => {
+      const checks = await readChecks(root, p.number)
+      if (checks) p.checks = checksMark(checks)
+    }))
+    return { ok: true, root, pulls }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
@@ -1169,7 +1179,7 @@ let watchActor: string | undefined
 /** The checks of GitHub's rollup that failed, as the watch tells them: with the page of each, which tells one run from the next. */
 function rollupChecks(rollup: unknown): PullRequestCheck[] {
   if (!Array.isArray(rollup)) return []
-  return rollup.slice(0, 200).flatMap((item): PullRequestCheck[] => {
+  const checks = rollup.flatMap((item): PullRequestCheck[] => {
     if (!item || typeof item !== 'object') return []
     const o = item as Record<string, unknown>
     const name = String(o.name ?? o.context ?? '').replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 200)
@@ -1178,6 +1188,7 @@ function rollupChecks(rollup: unknown): PullRequestCheck[] {
     const link = String(o.detailsUrl ?? o.targetUrl ?? '')
     return name && state ? [{ name, state, ...(/^https:\/\/\S{1,500}$/.test(link) ? { link } : {}) }] : []
   })
+  return limitChecks(checks)
 }
 
 const WATCH_COMMENTS_LIMIT = 30
@@ -1257,9 +1268,12 @@ export async function readWatchedPullRequests(root: string, numbers: number[]): 
   }
   const byNumber = new Map<number, Record<string, unknown>>()
   for (const r of rows) if (r && typeof r === 'object' && Number.isSafeInteger((r as { number?: unknown }).number)) byNumber.set((r as { number: number }).number, r as Record<string, unknown>)
-  // One older than the list holds is read by itself.
+  // Read older pull requests and those whose checks may not all fit in the list by themselves.
   for (const n of numbers) {
-    if (byNumber.has(n)) continue
+    const listed = byNumber.get(n)
+    if (listed && (!fullCheckPage(listed.statusCheckRollup) || listed.state === 'CLOSED' || listed.state === 'MERGED')) continue
+    // A partial snapshot must not clear a failure when the individual lookup fails.
+    byNumber.delete(n)
     const one = await askWithChecks(WATCH_LIST_FIELDS, (fields) => gh(root, ['pr', 'view', String(n), '--json', fields], 2 * 1024 * 1024))
     if (one.failed) continue
     try {

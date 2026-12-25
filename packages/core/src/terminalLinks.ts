@@ -81,7 +81,26 @@ const PATH = [
   String.raw`(?:\.{1,2}${SEP})?(?:${NAME}${SEP})+${NAME}\.\w+`,
   String.raw`\.{1,2}${SEP}${NAME}\.\w+`,
 ].join('|')
-const PATH_PATTERN = new RegExp(String.raw`(?<path>${PATH})(?::(?<line>\d+)(?::(?<column>\d+))?)?`, 'g')
+const PLACE = String.raw`(?::(?<line>\d+)(?::(?<column>\d+))?)?`
+const PATH_PATTERN = new RegExp(String.raw`(?<path>${PATH})${PLACE}`, 'g')
+
+// The same with letters beyond ASCII in the names (`docs/設計.md`, `C:\Users\me\デスクトップ\a.png`).
+// Such text may have no spaces, so a name can run into the sentence around it. After an extension
+// one of these letters begins the sentence (`設計.mdを見て`), unless it is a number (`v1.2版.md`).
+const WIDE = String.raw`(?!\w)[\p{L}\p{M}\p{N}\u30fb]`
+const WIDE_IN_NAME = String.raw`(?<!\.[A-Za-z]\w*)${WIDE}`
+const ANY_NAME = String.raw`(?:${NAME_CHAR}|${WIDE_IN_NAME}|!(?=${NAME_CHAR})|\[(?:${NAME_CHAR}|${WIDE})+\])+`
+const ANY_PATH = [
+  String.raw`[A-Za-z]:${SEP}(?:${ANY_NAME}${SEP})*${ANY_NAME}`,
+  // A relative one is read from where its first name begins, not again from each letter in it.
+  String.raw`(?<![\w.@~+=-]|${WIDE_IN_NAME})(?:\.{1,2}${SEP})?(?:${ANY_NAME}${SEP})+${ANY_NAME}\.\w+`,
+  String.raw`~?/(?:${ANY_NAME}/)*${ANY_NAME}`,
+  String.raw`\.{1,2}${SEP}${ANY_NAME}\.\w+`,
+].join('|')
+const ANY_PATH_PATTERN = new RegExp(String.raw`(?<path>${ANY_PATH})${PLACE}`, 'gu')
+const WIDE_LETTER = new RegExp(WIDE, 'u')
+const WIDE_START = new RegExp(String.raw`^(?:${WIDE})+`, 'u')
+const WIDE_END = new RegExp(String.raw`(?:${WIDE})+$`, 'u')
 
 // A context line names its file as `grep` was given it: also a file in the folder it runs in, and
 // one from `./` without an extension.
@@ -91,6 +110,56 @@ const WHOLE_PATH = new RegExp(String.raw`^(?:${PATH}|${NAME}\.\w+|\.{1,2}${SEP}$
 export function findPathsInLine(text: string): PathInLine[] {
   // Web addresses are blanked out (same length), so their paths are not taken for files.
   const masked = text.replace(URL_PATTERN, (url) => ' '.repeat(url.length))
+  const found = asciiPathsIn(masked)
+  if (!/[\\/]/.test(masked) || !WIDE_LETTER.test(masked)) return found
+  const wide = widePathsIn(masked)
+  if (!wide.length) return found
+  const within = (p: Reading, w: Reading) => p.start >= w.start && p.end <= w.end
+  const kept = found.filter((p) => !wide.some((w) => within(p, w)))
+  for (const w of wide) {
+    // What the names in ASCII alone give is tried last, but not a piece out of the middle of the path.
+    const cut = (p: Reading) => /[\\/]/.test(masked[p.end] ?? '') || (p.start > w.start && (/[\\/]/.test(masked[p.start - 1]!) || p.path.startsWith('/')))
+    const readings: Reading[] = [w, ...(w.others ?? [])]
+    for (const p of found.filter((p) => within(p, w)).flatMap(({ others, ...own }) => [own, ...(others ?? [])])) {
+      if (!cut(p) && !readings.some((r) => r.start === p.start && r.path === p.path)) readings.push(p)
+    }
+    kept.push(readings.length > 1 ? { ...w, others: readings.slice(1) } : w)
+  }
+  return kept.sort((a, b) => a.start - b.start)
+}
+
+/**
+ * The paths with letters beyond ASCII in them. The sentence may go on without a space on either side,
+ * so each has more than one reading: as written, without the letters it begins with
+ * (`変更はsrc/設計.md`), and without the ones it ends with (`C:\workを見て`).
+ */
+function widePathsIn(masked: string): PathInLine[] {
+  const found: PathInLine[] = []
+  for (const m of masked.matchAll(ANY_PATH_PATTERN)) {
+    const start = m.index ?? 0
+    const groups = m.groups ?? {}
+    let path = groups.path ?? ''
+    if (!WIDE_LETTER.test(path)) continue
+    if (start > 0 && /[\w.@~+=-]/.test(masked[start - 1]!)) continue
+    let end = start + m[0].length
+    const at = groups.line === undefined ? {} : { line: Number(groups.line), ...(groups.column === undefined ? {} : { column: Number(groups.column) }) }
+    if (groups.line === undefined) {
+      const trimmed = path.replace(/\.+$/, '')
+      end -= path.length - trimmed.length
+      path = trimmed
+    }
+    const readings: Reading[] = [{ start, end, path, ...at }]
+    const lead = WIDE_START.exec(path)?.[0].length ?? 0
+    if (lead) readings.push({ start: start + lead, end, path: path.slice(lead), ...at })
+    const short = groups.line === undefined ? path.replace(WIDE_END, '') : path
+    if (short !== path && !/[\\/]$/.test(short)) readings.push({ start, end: start + short.length, path: short })
+    const named = readings.filter((r) => r.path.length >= 3 && (!/^~?\/[^/]+$/.test(r.path) || /\.\w+$/.test(r.path)))
+    if (named.length) found.push({ ...named[0]!, ...(named.length > 1 ? { others: named.slice(1) } : {}) })
+  }
+  return found
+}
+
+function asciiPathsIn(masked: string): PathInLine[] {
   const found: PathInLine[] = []
   // The line starts with it: a context line (what is said after a name in a sentence is not one).
   const contexts = contextLinesAt(masked)
@@ -209,6 +278,11 @@ export interface TextPiece {
   text: string
   /** The file the piece names, without its line number. Unset for plain words. */
   path?: string
+  /**
+   * Set when the piece can be read in more than one way, `path` (all of it) being the first: the
+   * others in the order to try them, each with where in `text` it is. The one on disk is the link.
+   */
+  others?: Array<{ start: number; end: number; path: string }>
 }
 
 /**
@@ -229,7 +303,9 @@ export function pathPieces(text: string): TextPiece[] {
     let at = 0
     for (const found of findPathsInLine(line)) {
       plain(line.slice(at, found.start))
-      pieces.push({ text: line.slice(found.start, found.end), path: found.path })
+      // A line number's readings (`a-2024-b.md`) are the terminal's: here only those of the names' letters.
+      const others = WIDE_LETTER.test(found.path) ? found.others?.map((r) => ({ start: r.start - found.start, end: r.end - found.start, path: r.path })) : undefined
+      pieces.push({ text: line.slice(found.start, found.end), path: found.path, ...(others ? { others } : {}) })
       at = found.end
     }
     plain(line.slice(at))
