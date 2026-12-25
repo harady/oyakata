@@ -178,8 +178,9 @@ async function rewroteTip(repo: Repo, head: Snapshot['head'], expected: string):
   return false
 }
 
-/** Only an explicitly opened dialog asks for a rewrite. Never run this on panel refresh. */
-async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push'): Promise<HistoryChange | undefined> {
+/** Only an explicitly opened dialog asks for a rewrite. Never run this on panel refresh.
+ * 'default-unknown': nothing else is against amending, but this may be origin's default branch. */
+async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push'): Promise<HistoryChange | 'default-unknown' | undefined> {
   const { head, origin, index, revision } = state
   if (!head.oid || state.occupied || !index || /^(main|master|HEAD)$/i.test(head.branch)) return
   const base = await gitIn(repo, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'])
@@ -204,8 +205,16 @@ async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push')
       // A single-branch clone can push a new branch without recording it. Accept only a
       // known mapping for this branch, without exclusions or ambiguous destinations.
       const mapping = fetch.out.trimEnd().replace(/^\+/, '')
-      if (!origin || origin.fetchRaw !== origin.raw || !base.ok || !fetch.ok ||
+      if (!origin || origin.fetchRaw !== origin.raw || !fetch.ok ||
           (mapping !== 'refs/heads/*:refs/remotes/origin/*' && mapping !== `refs/heads/${head.branch}:${tracking}`)) return
+      if (!base.ok) {
+        // Status 1: not recorded, as in a repository made here and pushed. Origin's main or master is then
+        // taken for the default, and this branch, which is neither, for another one.
+        if (base.code !== 1) return
+        const usual = await gitIn(repo, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/remotes/origin/main', 'refs/remotes/origin/master'])
+        if (!usual.ok) return
+        if (!usual.out.trim()) return 'default-unknown'
+      }
     }
     return { kind: 'amend', head: head.oid, revision: hash('amend', revision, index.fingerprint),
       author: author?.slice(0, 80) ?? '', subject: subject?.slice(0, 160) ?? '' }
@@ -253,6 +262,8 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   if (!where) return null
   // A file that clashes (a stash put back does that with no merge going on) is among the staged ones to Git, which then refuses every commit.
   const clashes = dialog === 'commit' && !occupied && !!index && / U\0/.test(index.fingerprint)
+  const history = (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind)
+    ? await historyOf(repo, state, dialog) : undefined
   const everything = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length && where.dirty ? await everythingIn(repo, folder, revision) : undefined
   return {
     branch: head.branch,
@@ -261,8 +272,7 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
     noRemotes: !origin && await noRemotes(repo),
     commitRevision: !occupied && !clashes && index?.files.length ? hash(revision, index.fingerprint) : undefined,
     ...(typeof everything === 'string' ? { notEverything: everything } : everything ? { everything } : {}),
-    history: (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind)
-      ? await historyOf(repo, state, dialog) : undefined,
+    ...(history === 'default-unknown' ? { defaultUnknown: true as const } : { history }),
     origin: head.oid ? origin?.display : undefined,
     github: head.oid ? origin?.github : undefined,
     ...where,
@@ -400,7 +410,7 @@ export function confirmHistoryChange(folder: unknown, change: unknown, message: 
     const state = await snapshot(repo)
     if (!state || state.head.oid !== reviewed.head || (reviewed.kind !== 'amend' && reviewed.kind !== 'lease')) return stale()
     const checked = await historyOf(repo, state, reviewed.kind === 'amend' ? 'commit' : 'push')
-    if (!checked || checked.revision !== reviewed.revision) return stale()
+    if (!checked || checked === 'default-unknown' || checked.revision !== reviewed.revision) return stale()
     // Recheck the checkout after any slow Git reads. The lease below stays pinned to the original tip.
     const now = await snapshot(repo)
     if (!now || now.occupied || now.revision !== state.revision) return stale()

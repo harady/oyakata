@@ -269,7 +269,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           else setError(prepared.error)
         } else if (action === 'push' && !current.origin) {
           setError('Set one push destination for origin first.')
-        } else if (action === 'commit' && !current.commitRevision && !current.everything && !current.history) {
+        } else if (action === 'commit' && !current.commitRevision && !current.everything && !current.history && (current.dirty || !current.defaultUnknown)) {
           setError(whyNotCommit(current, inOperation))
         }
       } catch {
@@ -440,6 +440,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         onClick={() => { setDiverged(undefined); setError(''); setDetail(''); setConfirming(true) }}>
         {t(history.kind === 'amend' ? 'Amend last commit…' : 'Force push with lease…')}
       </button>}
+      {state?.defaultUnknown && action === 'commit' && <p>{t('The last commit cannot be amended here. Oyakata cannot tell which branch is the default one of origin, and this may be it. To record it, run git fetch origin, then git remote set-head origin --auto, in a terminal, and open this again.')}</p>}
       {state && !error && ((action === 'pr' && !draft) || (action === 'repository' && !repository)) && <p role="status">{t('Reading the GitHub account…')}</p>}
       {state && action === 'repository' && repository && <>
         <p>{t('Create a repository under @{login} and push the history of {branch}.', { login: repository.login, branch: state.branch })}</p>
