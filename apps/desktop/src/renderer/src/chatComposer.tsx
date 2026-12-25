@@ -233,7 +233,9 @@ export function Composer(props: {
   approvals.useChatShown(session.id)
   const codex = usesCodexAppServer(session) && !chatTerminal().remote
   const trustFolder = chatTerminal().waitsForTrustOf?.(session.id)
-  const picker = usePicker(session, text, setText, ref, codex)
+  const offersExport = !chatTerminal().remote && (session.vendor === 'claude' || session.vendor === 'codex')
+  const exportDraft = offersExport && text.trim() === '/export'
+  const picker = usePicker(session, text, setText, ref, codex, offersExport ? () => void saveConversation() : undefined)
   const putInComposer = (value: string, caret = value.length) => {
     typedInBox(session.id)
     setText(value)
@@ -494,13 +496,13 @@ export function Composer(props: {
   // one that waits until the turn ends (Codex's app server keeps its own follow-ups, edited below).
   const hold = (into: boolean) => !codex && !into && (status === 'working' || status === 'needs-approval') &&
     !chatTerminal().remote && !props.attachmentsLoading
-  const canSend = hasMessage && (!choosing || !!codexSideDraft || mcpDraft)
+  const canSend = hasMessage && (!choosing || !!codexSideDraft || mcpDraft || exportDraft)
   const showStatus = codex && attachments.length === 0 && text.trim() === '/status'
   const planning = !chatTerminal().remote && runsChatOnly(session) &&
     (codex || session.vendor === 'claude' || (usesAcp(session) && acpLiveModes(session.vendor).includes('plan')))
     ? planRequest(text) : undefined
   const canQueue = codex && (status === 'working' || status === 'needs-approval') && canSend && !props.attachmentsLoading &&
-    !showStatus && !planning && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length) && !codexGoalCommand(text, attachments.length)
+    !exportDraft && !showStatus && !planning && !isCodexPlanCommand(text, attachments.length) && !isCodexCompactCommand(text, attachments.length) && !codexGoalCommand(text, attachments.length)
   const editFollowUp = async (edit: CodexFollowUpEdit) => {
     if (queuePaused && edit.kind === 'send') cancelLimitContinuation(session.id)
     const ok = await window.oyakata.editCodexFollowUp(session.id, edit).catch(() => false)
@@ -510,6 +512,38 @@ export function Composer(props: {
   // Sent while a pasted image is still being saved: it goes once the file is in, with it.
   const [sendQueued, setSendQueued] = useState(false)
   const sending = useRef(false)
+  const [exportNote, setExportNote] = useState<string>()
+  useEffect(() => {
+    if (exportNote !== 'Conversation saved.') return
+    const timer = setTimeout(() => setExportNote(undefined), 4000)
+    return () => clearTimeout(timer)
+  }, [exportNote])
+  async function saveConversation() {
+    if (sending.current || isDraftQueueing(session.id)) return
+    setSideError(undefined)
+    setExportNote(undefined)
+    if (status === 'working' || status === 'needs-approval') return setSideError('Wait for the current turn to finish, then try again.')
+    if (session.clearedAt || !session.vendorSessionId) return setSideError('The conversation could not be read.')
+    sending.current = true
+    setExportNote('Reading the conversation…')
+    try {
+      const result = await window.oyakata.exportChat(session.id, session.vendorSessionId)
+      if (result === 'saved') {
+        if (draftText(session.id) === text) setText('')
+        setExportNote('Conversation saved.')
+        return
+      }
+      setExportNote(undefined)
+      if (result === 'busy') setSideError('Wait for the current turn to finish, then try again.')
+      if (result === 'unreadable') setSideError('The conversation could not be read.')
+      if (result === 'failed') setSideError('It could not be saved.')
+    } catch {
+      setExportNote(undefined)
+      setSideError('It could not be saved.')
+    } finally {
+      sending.current = false
+    }
+  }
   const queueFollowUp = async () => {
     if (!canQueue || sending.current || isDraftQueueing(session.id)) return
     setDraftQueueing(session.id, true)
@@ -571,6 +605,10 @@ export function Composer(props: {
     if (sending.current || isDraftQueueing(session.id) || !hasMessage) return false
     setSideError(undefined)
     setMissingCommand(undefined)
+    if (exportDraft) {
+      await saveConversation()
+      return false
+    }
     if (mcpDraft) {
       setMcpOpen(true)
       setText('')
@@ -1155,6 +1193,7 @@ export function Composer(props: {
       {props.refusedFolder && <div className="composer-note ask" role="status">{t('{file} is a folder. Only files can be sent to {machine}.', { file: props.refusedFolder.name, machine: props.refusedFolder.machine })}</div>}
       {props.photoNote && <div className="composer-note ask" role="status">{t(props.photoNote)}</div>}
       {props.attachmentsError && <div className="composer-note ask" role="status">{t('Some draft attachments could not be saved or removed.')}</div>}
+      {exportNote && <div className="composer-note" role="status">{t(exportNote)}</div>}
       {sideError && <div className="composer-note ask" role="alert">{t(sideError)}</div>}
       {missingCommand && <div className="composer-note ask" role="alert">{t('{agent} has no /{name}, so the message was not sent.', { agent: label, name: missingCommand })}</div>}
       {mcpOpen && <McpPanel sessionId={session.id} folder={session.cwd} onClose={() => setMcpOpen(false)} />}
