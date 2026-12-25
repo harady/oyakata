@@ -1,7 +1,7 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { chatInput, contextReportStart, parseHandoff, parsePullRequestAsk, parseSessionMail, type ChatItem, type FileToRestore, type Session } from '@oyakata/core'
+import { chatInput, contextReportStart, parseHandoff, parsePullRequestAsk, parseSessionMail, isHere, type ChatItem, type FileToRestore, type Session } from '@oyakata/core'
 import { ChatFindTarget, ChatLocation, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
 import { compactNumber, shortPath } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
@@ -147,7 +147,8 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
       ...(now.length ? [[t('These files go back to how they were before this message:'), someNames(now.map((file) => shortPath(file.path, folder)), 10, '\n')].join('\n')] : []),
       ...(all ? [] : [t('Other files may go back too.')]),
       t('Changes you or other sessions made to them since then will be lost too. Files the agent created since then will be deleted.'),
-      t('What the files hold now is kept on this computer for {n} days, so you can undo this.', { n: FILES_KEPT_DAYS }),
+      // Nothing of another machine's files is copied here (see main/filesBefore.ts).
+      isHere(folder) ? t('What the files hold now is kept on this computer for {n} days, so you can undo this.', { n: FILES_KEPT_DAYS }) : t('This cannot be undone.'),
     ].join('\n\n'))
   }
   const go = async (mode: RewindMode, edit?: string) => {
