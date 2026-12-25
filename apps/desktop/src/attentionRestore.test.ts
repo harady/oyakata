@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createInitialState, mobileSnapshot, parseState, phoneTurns, savedState, yourTurnItems, type Session } from '@oyakata/core'
+import { createInitialState, mobileSnapshot, parseState, phoneTurns, savedState, withAttentionMarks, yourTurnItems, type Session } from '@oyakata/core'
 import { delegated, notePrompt, noteState, noteStatus, seen, sendPhoneLine, setUnread, startAttention, withAttention } from './main/attention.ts'
 
 const session = (id: string, extra: Partial<Session> = {}): Session => ({
@@ -27,6 +27,24 @@ const stored = (id: string) => readBack().sessions.find((s) => s.id === id)!
 const notices: string[] = []
 startAttention({ looking: () => false, notify: (note) => notices.push(note.sessionId), sound: () => {}, changed: () => {}, language: () => 'en' })
 noteState(state)
+
+test('restoring an unread mark without a recipient does not turn it into an agent reply', () => {
+  assert.equal(stored('worker').unreadForAgent, undefined)
+  assert.equal(stored('marked').unreadForAgent, true)
+  const both = session('both', { unreadForAgent: true, personReply: true })
+  const conflict = { ...state, sessions: [...state.sessions, both] }
+  const marks = { unread: [both.id], forAgent: [both.id], personReplies: [both.id], lastActive: {} }
+  for (const read of [parseState(conflict)!, withAttentionMarks(conflict, marks)]) {
+    const kept = read.sessions.find((s) => s.id === both.id)!
+    assert.equal(kept.personReply, true)
+    assert.equal(kept.unreadForAgent, undefined)
+  }
+  noteState(conflict)
+  const restored = parseState(savedState(withAttention(conflict)))!.sessions.find((s) => s.id === both.id)!
+  assert.equal(restored.personReply, true)
+  assert.equal(restored.unreadForAgent, undefined)
+  noteState(state)
+})
 
 test('a restored agent request with an older unread mark stays bold but out of both turn lists', () => {
   const restored = readBack()

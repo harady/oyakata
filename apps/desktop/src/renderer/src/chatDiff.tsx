@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { commandKey } from '@oyakata/core'
 import type { DiffLine } from '@oyakata/core'
 import type { DiffHit } from './changesFind'
+import { placeAfter } from './diffPlace'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import { diffRows } from './diffRows'
@@ -129,7 +130,44 @@ export function DiffView(props: {
   const at = chosen < runs.length ? chosen : -1
   const known = props.lines.some((l) => l.oldNo !== undefined || l.newNo !== undefined)
   const numbers = known && prefs.numbers
-  useLayoutEffect(() => { mark.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [props.findMatch])
+  // The first line in sight, so that it stays there as lines come and go above it.
+  const reading = useRef<{ lines: readonly DiffLine[]; line: number; above: number } | null>(null)
+  const noteReading = () => {
+    const pre = ref.current
+    if (!pre) return
+    const top = pre.scrollTop
+    let low = 0
+    let high = pre.children.length - 1
+    while (low < high) {
+      const middle = (low + high) >> 1
+      const row = pre.children[middle] as HTMLElement
+      if (row.offsetTop + row.offsetHeight > top) high = middle
+      else low = middle + 1
+    }
+    const row = pre.children[low] as HTMLElement | undefined
+    const line = rows ? (rows[low]?.right ?? rows[low]?.left ?? rows[low]?.gap) : low
+    // At its very top, what is added there is to be seen.
+    reading.current = top > 0 && row && line !== undefined ? { lines: props.lines, line, above: top - row.offsetTop } : null
+  }
+  const shownLines = useRef(props.lines)
+  useLayoutEffect(() => {
+    const before = shownLines.current
+    shownLines.current = props.lines
+    if (before === props.lines) return
+    if (chosen >= 0) {
+      const start = changeRuns(before)[chosen]?.start
+      const line = start === undefined ? -1 : placeAfter(before, props.lines, start)
+      setAt(runs.findIndex((run) => line >= run.start && line < run.end))
+    }
+    const pre = ref.current
+    const was = reading.current
+    if (!pre || was?.lines !== before) return
+    const line = placeAfter(before, props.lines, was.line)
+    const row = pre.children[rowOf ? rowOf[line]! : line] as HTMLElement | undefined
+    if (row) pre.scrollTop = row.offsetTop + was.above
+    noteReading()
+  }, [props.lines])
+  useLayoutEffect(() => { if (props.findMatch?.step) mark.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [props.findMatch?.step])
   if (!props.lines.length) return null
   const go = (step: 1 | -1) => {
     if (!runs.length) return
@@ -240,6 +278,7 @@ export function DiffView(props: {
         className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''} ${split ? 'side-by-side' : ''}`}
         tabIndex={0}
         aria-label={t('Changes')}
+        onScroll={noteReading}
         onKeyDown={(e) => {
           // Ctrl+Shift+A: a note on the change shown now (the first one before any is stepped to),
           // on the diff itself; the box being written in keeps its own keys.
