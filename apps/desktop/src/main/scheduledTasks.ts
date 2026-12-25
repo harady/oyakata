@@ -59,7 +59,7 @@ let saved: Saved = { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
  * schedule it does not know), and other keys of the file. Written back as they were, with their
  * runs, for going back to that version.
  */
-let notRead: { tasks: unknown[]; keys: Record<string, unknown> } = { tasks: [], keys: {} }
+let notRead: { tasks: unknown[]; keys: Record<string, unknown>; pending?: Pick<Saved, 'waiting' | 'news' | 'apart'> } = { tasks: [], keys: {} }
 let startRun: (task: ScheduledTask, replacedSeen?: number) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
 /** Whether a session waits for the person to trust its folder: its run is not over, but nothing of it runs. */
@@ -142,22 +142,33 @@ function load(dataDir: string): Saved {
     // One of an ID a task read has is not kept: it would be written back beside it.
     const read = new Set(tasks.map((t) => t.id))
     const others = all.filter((t) => !parseTask(t) && typeof (t as { id?: unknown } | null)?.id === 'string' && !read.has((t as { id: string }).id))
+    const unread = new Set(others.map((t) => (t as { id: string }).id))
+    const ids = new Set([...read, ...unread])
+    const keep = <T>(map: Record<string, T> | undefined, wanted: Set<string>): Record<string, T> =>
+      map && typeof map === 'object' ? Object.fromEntries(Object.entries(map).filter(([id]) => wanted.has(id))) : {}
+    // Do not let the scheduler consume a pending run whose task only a newer version can read.
     notRead = { tasks: others, keys: unknownKeys(raw, SAVED_KEYS) }
-    const ids = new Set([...tasks.map((t) => t.id), ...others.map((t) => (t as { id: string }).id)])
-    const keep = <T>(map: unknown): Record<string, T> =>
-      Object.fromEntries(Object.entries(map && typeof map === 'object' ? (map as Record<string, T>) : {}).filter(([id]) => ids.has(id)))
-    const waiting = keep<number>(raw.waiting)
+    if (unread.size) notRead.pending = { waiting: keep(raw.waiting, unread), news: keep(raw.news, unread), apart: keep(raw.apart, unread) }
+    const waiting = keep(raw.waiting, read)
     // Only of a run that waits: an earlier version, which keeps `apart` unread, may have started or dropped it since.
-    const news = Object.fromEntries(Object.entries(keep<number>(raw.news)).filter(([id]) => tasks.some((t) => t.id === id && t.enabled && t.pullRequest)))
-    const apart = Object.fromEntries(Object.entries(keep<NonNullable<Saved['apart']>[string]>(raw.apart)).filter(([id]) => waiting[id] !== undefined || news[id] !== undefined))
-    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting, apart, news, orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
+    const news = Object.fromEntries(Object.entries(keep(raw.news, read)).filter(([id]) => tasks.some((t) => t.id === id && t.enabled && t.pullRequest)))
+    const apart = Object.fromEntries(Object.entries(keep(raw.apart, read)).filter(([id]) => waiting[id] !== undefined || news[id] !== undefined))
+    return { tasks, runs: keep(raw.runs, ids), checkedAt: keep(raw.checkedAt, ids), waiting, apart, news, orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
   } catch {
     return { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   }
 }
 
 function writeTasks(state: Saved, retry = true): void {
-  writeFileInPlaceSync(file, JSON.stringify({ ...notRead.keys, ...state, tasks: [...state.tasks.map(taskToSave), ...notRead.tasks] }), { retry })
+  const { pending } = notRead
+  writeFileInPlaceSync(file, JSON.stringify({
+    ...notRead.keys, ...state, tasks: [...state.tasks.map(taskToSave), ...notRead.tasks],
+    ...(pending && {
+      waiting: { ...pending.waiting, ...state.waiting },
+      news: { ...pending.news, ...state.news },
+      apart: { ...pending.apart, ...state.apart },
+    }),
+  }), { retry })
 }
 
 function save(): void {
