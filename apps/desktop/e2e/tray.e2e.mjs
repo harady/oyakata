@@ -143,7 +143,7 @@ try {
 // Folded: a window closed a while is let go, with its page; the app, its sessions and its host
 // run on, and opening it again makes the window anew, its terminal drawn again from what it
 // printed. Quitting completely meanwhile asks first when an agent works (the app itself asks, with
-// no page to).
+// no page to). A page slow to answer is neither let go nor taken to agree.
 {
   const foldData = tempFolder()
   const cues = join(foldData, 'cues')
@@ -240,6 +240,41 @@ process.stdin.resume()
     await page.keyboard.type('echo AFTER-FOLD')
     await page.keyboard.press('Enter')
     check('and the same session goes on there', await until(async () => /AFTER-FOLD\s+AFTER-FOLD\s[\s\S]*[>$#%]\s*$/.test(await text())), (await text()).slice(-200))
+
+    // The page is held up as it is asked whether the app may quit.
+    const holdUp = (ms) => page.evaluate((held) => {
+      setTimeout(() => {
+        for (const end = Date.now() + held; Date.now() < end; );
+      }, 0)
+    }, ms)
+    cue('work')
+    await sleep(1500)
+    await foldApp.evaluate(() => {
+      globalThis.oyakataTestMainQuestions = []
+      globalThis.oyakataTestMainSayNo = true
+    })
+    await holdUp(6000)
+    await foldApp.evaluate(() => globalThis.oyakataTestTray.quit())
+    check('quitting while the page is held up, the app asks itself', await until(async () => (await asked()).some((q) => q.startsWith('1 session is working. Quit anyway?')), 10_000), JSON.stringify(await asked()))
+    // Answers only once it goes on.
+    await page.evaluate(() => {})
+    await sleep(1500)
+    check('a no keeps it running, and the page asks nothing more once it goes on', proc.exitCode === null && !(await page.evaluate(() => globalThis.oyakataTestDialogs ?? [])).some((q) => q.includes('Quit anyway')))
+    cue('stop')
+    await foldApp.evaluate(() => {
+      globalThis.oyakataTestMainSayNo = false
+    })
+
+    // Held up as it is asked what it keeps: folded only at a later look, when it answers.
+    await holdUp(6000)
+    const closedAt = Date.now()
+    await foldApp.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].close())
+    let earliest = 0
+    check('a window whose page is held up is folded only once that answers', await until(async () => {
+      if ((await windows()) !== 0) return false
+      earliest = Date.now() - closedAt
+      return true
+    }, 20_000) && earliest > 5000, `${earliest} ms`)
   } finally {
     await foldApp.close().catch(() => {})
     await sleep(800)

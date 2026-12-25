@@ -483,7 +483,7 @@ export function App() {
       window.oyakata.onQuitAsked(async () => {
         const running = await window.oyakata.runningOnQuit().catch(() => [] as string[])
         if (!terminals.workingByHooks().length && !running.length) return window.oyakata.answerQuit(true)
-        await window.oyakata.quitAsking()
+        if (!(await window.oyakata.quitAsking())) return
         window.oyakata.answerQuit(terminals.agreeToStopWork('quit', running))
       }),
     [],
