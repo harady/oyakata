@@ -169,20 +169,29 @@ async function readKept(id: string): Promise<Kept | null> {
   }
 }
 
-/** Once the files were put back: notes how each is now, and lets go of those that did not change. */
-export async function settleFilesBefore(id: string): Promise<void> {
+/**
+ * Once the files were put back: notes how each is now, and lets go of those that did not change.
+ * `asLeft`, when given, says whether a file is as the putting back left it: one that is not (an agent
+ * wrote it meanwhile) has no mark of after, so bringing it back asks first.
+ */
+export async function settleFilesBefore(id: string, asLeft?: (paths: string[]) => Promise<ReadonlySet<string>>): Promise<void> {
   try {
     const kept = await readKept(id)
     if (!kept) return
-    const files: KeptFile[] = []
+    const changed: { file: KeptFile; after: Awaited<ReturnType<typeof markNow>> }[] = []
     for (const file of kept.files) {
       const after = await markNow(file.path)
-      if (after !== file.before) files.push({ ...file, ...(after === 'other' ? {} : { after }) })
+      if (after !== file.before) changed.push({ file, after })
     }
+    // All at one look: a discard of many files asks Git a few times in all, not for each.
+    const marked = changed.filter(({ after }) => after !== 'other').map(({ file }) => file.path)
+    const left = asLeft && marked.length ? await asLeft(marked).catch(() => new Set<string>()) : undefined
+    const files: KeptFile[] = changed.map(({ file, after }) =>
+      after !== 'other' && (!left || left.has(file.path)) ? { ...file, after } : file)
     if (!files.length) return await remove(id)
     await writeIndex({ ...kept, files })
-    const left = new Set(files.map((file) => file.copy))
-    for (const { copy } of kept.files) if (copy && !left.has(copy)) await rm(join(folderOf(id), copy), { force: true })
+    const copies = new Set(files.map((file) => file.copy))
+    for (const { copy } of kept.files) if (copy && !copies.has(copy)) await rm(join(folderOf(id), copy), { force: true })
   } catch {
     // The index as it was still names them all.
   } finally {

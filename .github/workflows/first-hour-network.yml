@@ -1,0 +1,140 @@
+# Installs a published Oyakata on GitHub's Windows, macOS and Linux machines, starts it as a person
+# would, and writes down every host it reaches (apps/desktop/e2e/first-hour-network.mjs): with usage
+# counts on as by default, then off in its settings, and from a fresh start with DO_NOT_TRACK=1. It
+# fails when the app reaches a host docs/privacy.md does not list for that case. Run by hand, before a
+# release or after a change to what the app sends:
+#
+#   gh workflow run first-hour-network.yml                       the newest release, 10 minutes each
+#   gh workflow run first-hour-network.yml -f version=0.3.6 -f minutes=60
+#
+# The host that receives usage counts is pointed at this machine itself, so nothing reaches it.
+name: First hour network
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The published version to install (0.3.6). Empty: the newest release'
+        default: ''
+      minutes:
+        description: 'How long each start is watched'
+        type: choice
+        options: ['10', '60']
+        default: '10'
+
+permissions:
+  contents: read
+
+env:
+  MINUTES: ${{ inputs.minutes || '10' }}
+  # What docs/privacy.md lists, for every start: the update check, and a page of this computer.
+  LISTED: github.com api.github.com release-assets.githubusercontent.com objects.githubusercontent.com localhost
+
+jobs:
+  watch:
+    name: ${{ matrix.os }} ${{ matrix.case }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        case: [on-then-off, do-not-track]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 160
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Name the version and what this system may reach
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASKED: ${{ inputs.version }}
+        run: |
+          version="$ASKED"
+          [ -n "$version" ] || version="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)"
+          version="${version#v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected a version number, not $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          # Linux: the spelling dictionary (from Google). Windows: the proxy found on the network, as the system's settings say.
+          case "$RUNNER_OS" in
+            Linux) echo "LISTED=$LISTED redirector.gvt1.com *.gvt1.com" >> "$GITHUB_ENV" ;;
+            Windows) echo "LISTED=$LISTED wpad" >> "$GITHUB_ENV" ;;
+          esac
+          echo "Version $version"
+      - name: Keep usage counts from leaving this machine
+        run: |
+          case "$RUNNER_OS" in
+            Windows) hosts=/c/Windows/System32/drivers/etc/hosts; printf '\r\n127.0.0.1 us.i.posthog.com\r\n::1 us.i.posthog.com\r\n' >> "$hosts" ;;
+            *) printf '\n127.0.0.1 us.i.posthog.com\n::1 us.i.posthog.com\n' | sudo tee -a /etc/hosts >/dev/null ;;
+          esac
+          [ "$RUNNER_OS" != macOS ] || { sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true; }
+          node -e "require('dns').lookup('us.i.posthog.com', (e, a) => { console.log('us.i.posthog.com ->', e ? e.code : a); if (e || (a !== '127.0.0.1' && a !== '::1')) process.exit(1) })"
+      - name: Install the published version
+        run: |
+          base="https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION"
+          case "$RUNNER_OS" in
+            Windows)
+              curl -fsSL -o "$RUNNER_TEMP/setup.exe" "$base/Oyakata-Setup-$VERSION.exe"
+              "$RUNNER_TEMP/setup.exe" /S
+              # The installer starts the app when it is done, with this job's environment: close that one,
+              # found by where it was installed, and remove what it made, so that the watched start is the first.
+              powershell -NoProfile -Command '
+                foreach ($i in 1..20) { if (Get-CimInstance Win32_Process | Where-Object ExecutablePath -like "$env:LOCALAPPDATA\Programs\oyakata\*") { break }; Start-Sleep 1 }
+                Start-Sleep 5
+                Get-CimInstance Win32_Process | Where-Object ExecutablePath -like "$env:LOCALAPPDATA\Programs\oyakata\*" | ForEach-Object { "closing $($_.ProcessId)"; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+                Start-Sleep 3
+                Remove-Item -Recurse -Force -ErrorAction SilentlyContinue "$env:APPDATA\Oyakata"'
+              echo "APP_EXE=$LOCALAPPDATA\\Programs\\oyakata\\Oyakata.exe" >> "$GITHUB_ENV"
+              echo "APP_DATA=$APPDATA\\Oyakata" >> "$GITHUB_ENV" ;;
+            macOS)
+              curl -fsSL -o "$RUNNER_TEMP/app.dmg" "$base/Oyakata-$VERSION-arm64.dmg"
+              hdiutil attach "$RUNNER_TEMP/app.dmg" -nobrowse -readonly -mountpoint "$RUNNER_TEMP/volume" | tail -1
+              ditto "$RUNNER_TEMP/volume/Oyakata.app" /Applications/Oyakata.app
+              hdiutil detach "$RUNNER_TEMP/volume" -force
+              echo "APP_EXE=/Applications/Oyakata.app/Contents/MacOS/Oyakata" >> "$GITHUB_ENV"
+              echo "APP_DATA=$HOME/Library/Application Support/Oyakata" >> "$GITHUB_ENV" ;;
+            Linux)
+              curl -fsSL -o "$RUNNER_TEMP/app.deb" "$base/Oyakata-$VERSION-amd64.deb"
+              sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+              sudo apt-get update -qq
+              sudo apt-get install -y -qq xvfb "$RUNNER_TEMP/app.deb"
+              (Xvfb :99 -screen 0 1280x800x24 >/dev/null 2>&1 &)
+              echo "DISPLAY=:99" >> "$GITHUB_ENV"
+              echo "APP_EXE=/opt/Oyakata/oyakata" >> "$GITHUB_ENV"
+              echo "APP_DATA=$HOME/.config/Oyakata" >> "$GITHUB_ENV" ;;
+          esac
+      # The first start sends usage counts by default (docs/telemetry.md).
+      - name: Watch the first start, usage counts on
+        if: matrix.case == 'on-then-off'
+        run: node apps/desktop/e2e/first-hour-network.mjs --exe "$APP_EXE" --minutes "$MINUTES" --label "$RUNNER_OS-first-start" --out "$RUNNER_TEMP/found" --allow "$LISTED us.i.posthog.com"
+      - name: Turn usage counts off in the saved settings
+        if: ${{ !cancelled() && matrix.case == 'on-then-off' }}
+        run: |
+          node -e "
+            const fs = require('fs'), path = require('path')
+            const file = path.join(process.env.APP_DATA, 'state.json')
+            const state = JSON.parse(fs.readFileSync(file, 'utf8'))
+            state.shareUsageCounts = false
+            fs.writeFileSync(file, JSON.stringify(state))
+          "
+      - name: Watch the next start, usage counts off
+        if: ${{ !cancelled() && matrix.case == 'on-then-off' }}
+        run: node apps/desktop/e2e/first-hour-network.mjs --exe "$APP_EXE" --minutes "$MINUTES" --label "$RUNNER_OS-usage-off" --out "$RUNNER_TEMP/found" --allow "$LISTED"
+      - name: Watch the first start, DO_NOT_TRACK=1
+        if: matrix.case == 'do-not-track'
+        run: node apps/desktop/e2e/first-hour-network.mjs --exe "$APP_EXE" --minutes "$MINUTES" --label "$RUNNER_OS-do-not-track" --out "$RUNNER_TEMP/found" --no-track --allow "$LISTED"
+      - name: Say what was found
+        if: always()
+        run: cat "$RUNNER_TEMP"/found/*.md >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: hosts-${{ matrix.os }}-${{ matrix.case }}
+          path: ${{ runner.temp }}/found/*.md
+          if-no-files-found: ignore
+          retention-days: 7

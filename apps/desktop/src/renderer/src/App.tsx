@@ -6,11 +6,8 @@ import {
   moveTabBack,
   moveTabToWindow,
   shellBeside,
-  setupLine,
   signInCommand,
   windowsTerminalLine,
-  type AgentReadiness,
-  type SetupStep,
   setupLaunch,
   shellLaunch,
   windowsShellPreset,
@@ -24,7 +21,6 @@ import {
   isFolderIn,
   isHere,
   sameFolder,
-  placePlatform,
   viewableFolders,
   type WindowsShellPreset,
   quickCommandsFor,
@@ -141,7 +137,6 @@ import {
   newSessionDefaults,
   worktreeRemembered,
   worktreeOptions,
-  permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
   takeBackPermission,
@@ -184,7 +179,6 @@ import {
   splitPane,
   canSplit,
   updateLayout,
-  offeredAccount,
   projectAccount,
   openDraft,
   addFolderPage,
@@ -221,7 +215,6 @@ import {
   yourTurnItems,
   botWorkShown,
   vendorAccounts,
-  type VendorAccount,
 } from '@oyakata/core'
 import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, isOverSsh, sessionRuns, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
@@ -240,7 +233,6 @@ import { startProblem } from './missingAgent'
 import { BotDialog, botsPausedByFailures, useBots, useBotWakes } from './bots'
 import { OPEN_CHIP_EVENT, setSkippingAllowed } from './agents'
 import { askAside } from './sideQuestion'
-import { doneSetups, noteSetup, sessionsInSight, settleSetup } from './setupTerminals'
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
@@ -284,9 +276,9 @@ import type { DraftWorktreeAttempt } from './newSession'
 import { itemFirstMessage } from './itemFirstMessage'
 import { pullRequestTask } from './itemsPullRequests'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
-import { linkLaunch, openSessionLink } from './appHooks/openSessionLink'
+import { openSessionLink } from './appHooks/openSessionLink'
 import { keepOnlyCutReplies } from './cutReplies'
-import { hasNewSessionReference, keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
+import { keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { anyFirstMessageWaiting, waitingFirstMessage } from './firstMessages'
 import { readConversationEnd } from './chatConversation'
@@ -322,8 +314,7 @@ import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { AppLinkDialog } from './appLinkDialog'
 import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
 import { createWorkbenchArchive } from './appHooks/workbenchArchive'
-import { createDraftStart } from './appHooks/draftStart'
-import { createStartTogether } from './appHooks/startTogether'
+import { createDraftPage } from './appHooks/draftPage'
 import { createRewind } from './appHooks/rewind'
 
 // The chat view talks to the terminals drawn in this window.
@@ -1502,86 +1493,10 @@ export function App() {
     worktreeDraft,
     defaultSessionAgent: defaultVendor(state.settings),
     otherFoldersOf: (folder: string) => otherProjectFolders(state.settings, { cwd: folder }),
-    onDraftVendor: (session: Session, vendor: VendorId) =>
-      update((s) => updateDraft(s, session.id, { vendor, launch: newSessionLink(session.id) ? linkLaunch(s, vendor, session.cwd) : newSessionDefaults(s.settings, vendor, session.cwd) })),
-    onSetDefaultAgent: (vendor: VendorId) => update((s) => updateSettings(s, { defaultVendor: vendor })),
-    // A folder with a remembered permission mode replaces the page's; with none, a mode already
-    // picked on the page stays. The model and effort stay either way.
-    // The folder left is the draft's own current one, not the page's last render: two quick picks compare right.
-    // The worktree is on or off as the last session started in that folder had it.
-    onDraftFolder: (session: Session, cwd: string) =>
-      update((s) => {
-        const draft = s.sessions.find((x) => x.id === session.id)
-        const useWorktree = worktreeRemembered(s.settings, cwd)
-        // Neither the folder's agent nor its permission mode comes to a link's page.
-        if (newSessionLink(session.id)) return updateDraft(s, session.id, { cwd, useWorktree })
-        // Agent, model and effort still as the folder left set them (nothing picked on the page) follow the new folder's project.
-        const left = draft?.cwd
-        const same = (a?: string, b?: string) => (a ?? '') === (b ?? '')
-        if (left && draft && draft.vendor === defaultVendor(s.settings, left)) {
-          const was = newSessionDefaults(s.settings, draft.vendor, left)
-          const held = draft.launch
-          if (same(held?.model, was.model) && same(held?.effort, was.effort) && same(held?.permission, was.permission)) {
-            const vendor = defaultVendor(s.settings, cwd)
-            if (vendor === 'shell' && hasNewSessionReference(session.id)) return updateDraft(s, session.id, { cwd, useWorktree })
-            return updateDraft(s, session.id, { cwd, useWorktree, vendor, launch: newSessionDefaults(s.settings, vendor, cwd) })
-          }
-        }
-        const pick = permissionAfterFolderPick(s.settings, session.vendor, draft?.cwd, cwd, draft?.launch?.permission)
-        if (!pick) return updateDraft(s, session.id, { cwd, useWorktree })
-        return updateDraft(s, session.id, { cwd, useWorktree, launch: { ...draft?.launch, permission: pick.permission } })
-      }),
-    onDraftOptions: (session: Session, launch: LaunchOptions) => update((s) => updateDraft(s, session.id, { launch })),
-    onDraftAccount: (session: Session, account: VendorAccount | null) => update((s) => updateDraft(s, session.id, { account })),
-    accountsFor: (vendor: VendorId) => vendorAccounts(state.settings, vendor),
-    offeredAccountIn: (vendor: VendorId, cwd: string) => offeredAccount(state, vendor, cwd),
-    onDraftWorktree: (session: Session, on: boolean) => update((s) => updateDraft(s, session.id, { useWorktree: on })),
-    onDraftStart: createDraftStart({ stateRef, update, worktreeAttempts, keepWorktreeAttempt }),
-    onDraftStartTogether: createStartTogether({ stateRef, update, worktreeAttempts, keepWorktreeAttempt, focusPane: setFocusedPaneId }),
-    onDraftCancel: (session: Session) => update((s) => removeSession(s, session.id)),
-    // A step of setting the agent up, in a terminal tab beside the page: typed, never entered.
-    onDraftSetup: async (session: Session, step: SetupStep) => {
-      // On another machine the terminal is there, by the agent's usual name: a command set in the settings is of this computer.
-      const there = session.cwd !== '' && !isHere(session.cwd)
-      const wanted = setupLine(session.vendor, step, placePlatform(session.cwd, window.oyakata.platform), there ? vendorById(session.vendor).command : vendorCommand(stateRef.current?.settings, session.vendor))
-      if (!wanted) return
-      const onWindows = !there && window.oyakata.platform === 'win32'
-      const { line, windowsShell: itsShell } = onWindows ? windowsTerminalLine(wanted) : { line: wanted }
-      const cwd = session.cwd || (await window.oyakata.homeFolder())
-      const id = newId('s')
-      const agent = vendorById(session.vendor).label
-      const titles = { install: t('Install {agent}', { agent }), 'sign-in': t('Sign in to {agent}', { agent }), update: t('Update {agent}', { agent }) }
-      const title = titles[step]
-      // The Windows installers are PowerShell commands, whatever shell is set.
-      const windowsShell = step === 'install' && onWindows ? ('powershell' as const) : itsShell
-      terminals.startShellWithAccount(id, session)
-      if (step !== 'update') noteSetup(id, session, step)
-      update((s) => shellBeside(s, session.id, { id, title, cwd, windowsShell, asTab: true, setup: true })?.state ?? s)
-      terminals.typeWhenReady(id, line)
-      setTimeout(() => terminals.focusSession(id), 0)
-    },
-    // The step worked: its terminal is archived, once only, when it is out of sight and back at its prompt. Any other stays, with what it printed.
-    onDraftAgentFound: (session: Session, readiness: AgentReadiness) => {
-      const now = stateRef.current
-      if (!now) return
-      const shown = sessionsInSight(now, elsewhere)
-      const done = doneSetups(session, readiness).filter((id) => !shown.has(id) && !terminals.terminalInWindow(id) && terminals.backAtPrompt(id))
-      const sessions = now.sessions.filter((s) => done.includes(s.id) && !s.archived)
-      if (!sessions.length) return
-      for (const { id } of sessions) settleSetup(id)
-      archiveSessions(sessions)
-    },
+    ...createDraftPage({ state, stateRef, update, worktreeAttempts, keepWorktreeAttempt, focusPane: setFocusedPaneId, archiveSessions: (sessions) => archiveSessions(sessions), elsewhere }),
     onAgentSettings: (vendor: VendorId) => {
       setShowSettings(true)
       setSettingsAgent(vendor)
-    },
-    // A command to reach another machine, in a terminal tab beside the page: typed, never entered.
-    onDraftTerminal: async (session: Session, title: string, line: string) => {
-      const id = newId('s')
-      const cwd = await window.oyakata.homeFolder()
-      update((s) => shellBeside(s, session.id, { id, title, cwd, asTab: true, setup: true })?.state ?? s)
-      terminals.typeWhenReady(id, line)
-      setTimeout(() => terminals.focusSession(id), 0)
     },
     folderGone,
     onRemove: (session: Session) => {
