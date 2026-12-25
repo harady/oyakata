@@ -59,7 +59,9 @@ asking, it cannot move a session that may do more than it may. Nothing is taken 
 
 The message goes to that agent after a line saying it came from this session. Claude Code and a
 Codex chat take it into the turn they are working on; others get it once their turn is over. Until
-it can go in, the app holds it. The answer says whether it was sent or held. At most 3 a minute. Not to a shell, nor to a session not running.
+it can go in, the app holds it. The answer says whether it was sent or held. At most 3 a minute go out from
+one session, and 20 from all together: more are held too, and go in by themselves in the order sent, so never
+send one again. Only a sixth waiting is refused. Not to a shell, nor to a session not running.
 A bot (see the app's Bots) can be named by its own name: what it is sent is kept for it and wakes it.
 
 ## Read what another session was asked and answered
@@ -132,7 +134,7 @@ own, with the same first message, reporting back:
 
 End your turn: each tells this session when it finishes, with its answer. Compare what they
 changed (git diff in each worktree, or oyakata session read), and say which you would keep and
-why. Leave keeping one and removing the others to the person. At most 3 sessions a minute.
+why. Leave keeping one and removing the others to the person. At most 3 sessions a minute, and 5 from all together.
 
 ## Ask another vendor's agent a question
 

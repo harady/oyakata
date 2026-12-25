@@ -414,6 +414,11 @@ test('the folders of past conversations: newest first, each once, no scheduled r
     ['C:\\work\\web', 'c:/work/api/'],
   )
   assert.deepEqual(foldersOfConversations([]), [])
+  assert.deepEqual(foldersOfConversations([
+    at('/work/App', 1), at('/work/app', 2), at('/work/App/', 3),
+    at('/work/a\\b', 4), at('/work/a/b', 5),
+  ], 'linux'), ['/work/a/b', '/work/a\\b', '/work/App/', '/work/app'])
+  assert.deepEqual(foldersOfConversations([at('/work/App', 1), at('/work/app', 2)], 'darwin'), ['/work/app'])
 })
 
 test('the latest turns as of a time leave out what was written after it', () => {

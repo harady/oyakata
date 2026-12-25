@@ -12,6 +12,8 @@ export const app: Readonly<Record<string, string>> = {
   'Reopen pull request…': 'プルリクエストを開き直す…',
   'Close pull request #{number}? The branch will be kept.': 'プルリクエスト #{number} を閉じますか？ ブランチは残ります。',
   'Reopen pull request #{number}?': 'プルリクエスト #{number} を開き直しますか？',
+  'This will close it on GitHub as @{login} using gh.': 'gh を使い、GitHub に @{login} として閉じます。',
+  'This will reopen it on GitHub as @{login} using gh.': 'gh を使い、GitHub に @{login} として開き直します。',
   'Merge pull request…': 'プルリクエストをマージ…',
   'Request review…': 'レビューを頼む…',
   'Auto-fix': '自動で直す',
