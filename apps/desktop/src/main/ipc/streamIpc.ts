@@ -225,7 +225,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     const turn = typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null
     const folder = turn ? sessionById(sessionId as string)?.cwd : undefined
     if (turn?.status !== 'ready' || turn.turnId !== turnId || !folder || !isHere(folder)) return 'gone'
-    const result = await undoTurn(folder, sessionId as string, turn.diff, unkeptToo === true, (path) => shell.trashItem(path)).catch(() => 'failed' as const)
+    const result = await undoTurn(folder, sessionId as string, turn.turnId, turn.diff, unkeptToo === true, (path) => shell.trashItem(path)).catch(() => 'failed' as const)
     if (result === 'failed' || (typeof result === 'object' && 'done' in result)) send('files-before:changed')
     return result
   })

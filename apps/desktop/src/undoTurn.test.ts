@@ -8,7 +8,7 @@ import { spawnSyncHidden } from './shared/hiddenChild.ts'
 
 loadAsBuilt({})
 const { setSessionFolders } = await import('./main/changes.ts')
-const { bringFilesBack, filesBeforeOf, startFilesBefore } = await import('./main/filesBefore.ts')
+const { bringFilesBack, filesBeforeOf, keepFilesBefore, settleFilesBefore, startFilesBefore } = await import('./main/filesBefore.ts')
 const { undoTurn } = await import('./main/undoTurn.ts')
 
 let work = ''
@@ -22,7 +22,7 @@ const git = (...args: string[]) => {
   assert.equal(done.status, 0, args.join(' ') + String(done.stderr))
   return String(done.stdout)
 }
-const undo = (diff: string, unkeptToo = false) => undoTurn(work, 's1', diff, unkeptToo, trash)
+const undo = (diff: string, unkeptToo = false) => undoTurn(work, 's1', 'turn1', diff, unkeptToo, trash)
 
 beforeEach(() => {
   const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'undo-turn-')))
@@ -61,6 +61,7 @@ test('a turn is undone whole: edited, made and deleted files, and that can be un
   assert.deepEqual(['a.txt', 'b.txt', 'new.txt', 'gone.txt'].map(text), [START, START, null, 'was here\n'])
   assert.equal(await undo(diff), 'nothing')
   const note = await filesBeforeOf('s1')
+  assert.equal(note!.turnId, 'turn1')
   assert.deepEqual(await bringFilesBack(note!.id, false, trash), { left: [] })
   assert.deepEqual(['a.txt', 'new.txt', 'gone.txt'].map(text), [START.replace('two', 'TWO'), 'made\n', null])
 })
@@ -130,7 +131,7 @@ test('a file outside the folder, or behind a link, is not touched', async () => 
 
 test('when a step fails, those before it are taken back and nothing stays kept', async () => {
   const diff = changed()
-  const result = await undoTurn(work, 's1', diff, false, async () => { throw new Error('no trash') })
+  const result = await undoTurn(work, 's1', 'turn1', diff, false, async () => { throw new Error('no trash') })
   assert.equal(result, 'failed')
   assert.deepEqual(['a.txt', 'b.txt', 'new.txt', 'gone.txt'].map(text), [START.replace('two', 'TWO'), START.replace('nine', 'NINE'), 'made\n', null])
   assert.deepEqual(readdirSync(kept), [])
@@ -154,4 +155,32 @@ test('a deleted program may be run again', { skip: process.platform === 'win32' 
   const deleted = turn({}, () => rmSync(file('run.sh')))
   assert.deepEqual(await undo(deleted), { done: 1 })
   assert.ok(statSync(file('run.sh')).mode & 0o100)
+})
+
+test('undone after each other in any order, no way back takes another for its own', async () => {
+  const diff = changed()
+  const agent = text('a.txt')!
+  // The person's line, then the turn undone, a discard, and a chat's code put back: three keeps of one file.
+  put('a.txt', agent + 'mine\n')
+  assert.deepEqual(await undo(diff), { done: 4 })
+  const steps: [string, string][] = [['changes:x', START], ['s2', 'older\n']]
+  for (const [owner, next] of steps) {
+    const { id } = await keepFilesBefore(owner, [file('a.txt')])
+    put('a.txt', next)
+    await settleFilesBefore(id!)
+  }
+  const [turnKept, discarded, restored] = await Promise.all(['s1', 'changes:x', 's2'].map((owner) => filesBeforeOf(owner)))
+  // Out of order: asked about, nothing written, and it brings its own text.
+  assert.deepEqual(await bringFilesBack(turnKept!.id, false, trash), { changed: [file('a.txt')] })
+  assert.deepEqual(await bringFilesBack(discarded!.id, false, trash), { changed: [file('a.txt')] })
+  assert.equal(text('a.txt'), 'older\n')
+  assert.deepEqual(await bringFilesBack(discarded!.id, true, trash), { left: [] })
+  assert.equal(text('a.txt'), START + 'mine\n')
+  // The turn's is next to what it left again; the chat's is not.
+  assert.deepEqual(await bringFilesBack(turnKept!.id, false, trash), { left: [] })
+  assert.equal(text('a.txt'), agent + 'mine\n')
+  assert.deepEqual(await bringFilesBack(restored!.id, false, trash), { changed: [file('a.txt')] })
+  assert.deepEqual(await bringFilesBack(restored!.id, true, trash), { left: [] })
+  assert.equal(text('a.txt'), START)
+  assert.deepEqual(readdirSync(kept), [])
 })

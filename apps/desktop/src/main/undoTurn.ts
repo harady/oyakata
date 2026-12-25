@@ -24,7 +24,7 @@ interface Step {
   executable?: boolean
 }
 
-export async function undoTurn(folder: string, owner: string, diff: string, unkeptToo: boolean, trash: (path: string) => Promise<void>): Promise<UndoTurnResult> {
+export async function undoTurn(folder: string, owner: string, turnId: string, diff: string, unkeptToo: boolean, trash: (path: string) => Promise<void>): Promise<UndoTurnResult> {
   const { files, unknown } = patchedFiles(diff)
   if (unknown.length) return { cannot: unknown }
   // The agent names them from the top of the repository, or from its folder where there is none.
@@ -44,7 +44,7 @@ export async function undoTurn(folder: string, owner: string, diff: string, unke
   }
   if (clashing.length) return { clashing }
   if (!steps.length) return 'nothing'
-  const { id, unkept } = await keepFilesBefore(owner, steps.map((step) => step.path), unkeptToo)
+  const { id, unkept } = await keepFilesBefore(owner, steps.map((step) => step.path), unkeptToo, undefined, turnId)
   if (!id && !unkeptToo) return { unkept }
   const done: Step[] = []
   try {

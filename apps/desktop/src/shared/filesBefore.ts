@@ -9,6 +9,8 @@ export const changesOwner = (folder: string): string => `changes:${folder}`
 export interface FilesBefore {
   id: string
   files: string[]
+  /** The turn that was undone, when that is what put them back. */
+  turnId?: string
 }
 
 /**

@@ -15,7 +15,7 @@ import type { OpenChangeRequest } from '@oyakata/core'
 import { someNames } from './someNames'
 import { shortPath } from './chatFormat'
 import { FilesBeforeNote } from './filesBeforeNote'
-import { changesOwner, FILES_KEPT_DAYS, type Unkept } from '../../shared/filesBefore'
+import { changesOwner, FILES_KEPT_DAYS, type FilesBefore, type Unkept } from '../../shared/filesBefore'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { changesRestMs, readingChanges } from './changesPace'
 import { ChangesPublish } from './changesPublish'
@@ -627,13 +627,16 @@ function FolderChanges(props: { folder: string; name: string; busy: boolean; onF
 
 function LastTurnChanges(props: { sessionId: string; folder: string; busy: boolean }) {
   const { sessionId, folder, busy } = props
+  // Undefined until it is known.
+  const [kept, setKept] = useState<FilesBefore | null>()
   return <>
-    {isHere(folder) && <FilesBeforeNote owner={sessionId} folder={folder} busy={busy} turn onDone={() => refreshChanges(folder)} />}
-    <RecordedTurn {...props} />
+    {isHere(folder) && <FilesBeforeNote owner={sessionId} folder={folder} busy={busy} turn onKept={setKept} onDone={() => refreshChanges(folder)} />}
+    <RecordedTurn {...props} kept={kept} />
   </>
 }
 
-function RecordedTurn({ sessionId, folder, busy }: { sessionId: string; folder: string; busy: boolean }) {
+/** `kept`: what an undone turn's files held, with a way to redo it: that turn is not to be undone again meanwhile. */
+function RecordedTurn({ sessionId, folder, busy, kept }: { sessionId: string; folder: string; busy: boolean; kept?: FilesBefore | null }) {
   const [turn, setTurn] = useState<CodexTurnDiff | null>()
   useEffect(() => {
     let live = true
@@ -686,7 +689,7 @@ function RecordedTurn({ sessionId, folder, busy }: { sessionId: string; folder: 
   if (turn.status === 'too-large') return <p className="changes-note">{t('The recorded turn diff is too large to show.')}</p>
   if (!diff) return <p className="changes-none">{t('No changes')}</p>
   return <>
-    {parsed && isHere(folder) && <div className="turn-undo">
+    {parsed && isHere(folder) && kept !== undefined && kept?.turnId !== turn.turnId && <div className="turn-undo">
       <button type="button" className="mini" disabled={undoing} onClick={() => void undo(turn.turnId, parsed.files)}>{t("Undo this turn's changes…")}</button>
     </div>}
     {said?.turnId === turn.turnId && <p className="changes-note" role="alert">{said.words}</p>}

@@ -38,6 +38,8 @@ interface Kept {
   id: string
   /** What put them back: a session's chat, or the changes of a folder (see changesOwner). */
   owner: string
+  /** The turn whose changes were undone, when that is what it was. */
+  turnId?: string
   at: number
   files: KeptFile[]
 }
@@ -113,7 +115,7 @@ async function writeIndex(kept: Kept): Promise<void> {
  * Copies files as they are now, each copy read again before it counts. Nothing of them is changed.
  * `unkept`: those that could not be copied. With any, nothing is kept unless `anyway`.
  */
-export async function keepFilesBefore(owner: string, paths: readonly string[], anyway = false, now = Date.now()): Promise<{ id: string | null; unkept: string[] }> {
+export async function keepFilesBefore(owner: string, paths: readonly string[], anyway = false, now = Date.now(), turnId?: string): Promise<{ id: string | null; unkept: string[] }> {
   const id = `${now}-${randomUUID()}`
   const files: KeptFile[] = []
   const unkept: string[] = []
@@ -148,7 +150,7 @@ export async function keepFilesBefore(owner: string, paths: readonly string[], a
       return { id: null, unkept }
     }
     underWay.add(id)
-    await writeIndex({ id, owner, at: now, files })
+    await writeIndex({ id, owner, ...(turnId ? { turnId } : {}), at: now, files })
     return { id, unkept }
   } catch {
     underWay.delete(id)
@@ -212,7 +214,7 @@ export async function filesBeforeOf(owner: string, now = Date.now()): Promise<Fi
   for (const id of await ids()) {
     if (underWay.has(id) || now - Number(id.slice(0, 13)) > FILES_KEPT_MS) continue
     const kept = await readKept(id)
-    if (kept?.owner === owner) return { id, files: kept.files.map((file) => file.path) }
+    if (kept?.owner === owner) return { id, files: kept.files.map((file) => file.path), ...(kept.turnId ? { turnId: kept.turnId } : {}) }
   }
   return null
 }

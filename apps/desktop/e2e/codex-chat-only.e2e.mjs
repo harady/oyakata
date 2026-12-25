@@ -1651,6 +1651,7 @@ try {
   const undone = right.getByText("The turn's changes were undone in 2 files.")
   await undone.waitFor()
   check('undoing the turn takes back what it edited and made, and leaves the line written since', readFileSync(undoOne, 'utf8') === 'first\nmiddle\nlast\nmine\n' && !existsSync(undoNew))
+  check('an undone turn is not offered to be undone again', await undoTurn.count() === 0)
   check('it asked first, with the files and what it does not undo', await page.evaluate(() => {
     const asked = globalThis.oyakataTestDialogs.at(-1)
     return asked.includes('undo one.txt') && asked.includes('undo new.txt') && asked.includes('shell commands')
@@ -1658,6 +1659,7 @@ try {
   await right.getByRole('button', { name: 'Redo', exact: true }).click()
   await undone.waitFor({ state: 'detached' })
   check('and that can be undone', readFileSync(undoOne, 'utf8') === 'first\nagent\nlast\nmine\n' && readFileSync(undoNew, 'utf8') === 'made\n')
+  check('and undone again after that', await until(() => undoTurn.isVisible()))
   // The folder as it was, for the move that follows.
   rmSync(undoOne)
   rmSync(undoNew)

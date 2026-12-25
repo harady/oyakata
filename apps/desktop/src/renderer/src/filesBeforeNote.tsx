@@ -7,9 +7,9 @@ import { shortPath } from './chatFormat'
 import { t } from './i18n'
 import { someNames } from './someNames'
 
-/** `owner`: whose files (see FilesBefore); `discarded`: they were changes discarded, not a chat's code; `turn`: a turn's. */
-export function FilesBeforeNote(props: { owner: string; folder: string; busy: boolean; discarded?: boolean; turn?: boolean; onDone?: () => void }) {
-  const { owner, folder, discarded, turn } = props
+/** `owner`: whose files (see FilesBefore); `discarded`: they were changes discarded, not a chat's code; `turn`: a turn's. `onKept`: told what is kept, once read. */
+export function FilesBeforeNote(props: { owner: string; folder: string; busy: boolean; discarded?: boolean; turn?: boolean; onDone?: () => void; onKept?: (kept: FilesBefore | null) => void }) {
+  const { owner, folder, discarded, turn, onKept } = props
   const [kept, setKept] = useState<FilesBefore | null>(null)
   const [doing, setDoing] = useState(false)
   const [said, setSaid] = useState('')
@@ -17,7 +17,11 @@ export function FilesBeforeNote(props: { owner: string; folder: string; busy: bo
     let last = 0
     const read = () => {
       const look = ++last
-      void window.oyakata.filesBefore(owner).then((now) => { if (look === last) setKept(now) }, () => {})
+      void window.oyakata.filesBefore(owner).then((now) => {
+        if (look !== last) return
+        setKept(now)
+        onKept?.(now)
+      }, () => {})
     }
     read()
     const stop = window.oyakata.onFilesBefore(read)
@@ -25,7 +29,7 @@ export function FilesBeforeNote(props: { owner: string; folder: string; busy: bo
       last = -1
       stop()
     }
-  }, [owner])
+  }, [owner, onKept])
   if (!kept && !said) return null
   const names = (paths: readonly string[], between: string) => someNames(paths.map((path) => shortPath(path, folder)), 10, between)
   const done = (files: readonly string[]) => {
