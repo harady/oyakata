@@ -361,6 +361,58 @@ test('questions become the chat’s question card, and the answers go back by qu
   assert.deepEqual(JSON.parse(codexServerAnswerLine(ask, null)), { id: 'q-7', result: { answers: {} } })
 })
 
+const mcpRequest = (params: Record<string, unknown>) => one(JSON.stringify({
+  method: 'mcpServer/elicitation/request', id: 8,
+  params: { threadId: 't-1', turnId: 'u-1', serverName: 'notes', mode: 'form', message: 'Allow it?', requestedSchema: { type: 'object', properties: {} }, ...params },
+}))
+const TOOL_MARK = { codex_approval_kind: 'mcp_tool_call', persist: ['session', 'always'], tool_name: 'add_note', tool_params: { text: 'hello' } }
+
+test('a tool of an MCP server is asked about by its server, its name and what it is given', () => {
+  const ask = mcpRequest({ _meta: TOOL_MARK })
+  if (ask.kind !== 'mcp-approval') throw new Error('not a tool approval')
+  const card = codexServerApproval('a5', 's_1', ask)
+  assert.equal(card.toolName, 'notes add_note')
+  assert.equal(card.detail, JSON.stringify({ text: 'hello' }, null, 2))
+  assert.deepEqual(card.suggestions.map((s) => s.label), ["Yes, and don't ask again this session for notes add_note"])
+  assert.deepEqual(codexServerStatusEvent(ask), { name: 'Notification', notificationType: 'permission_prompt' })
+  const answered = (answer: ApprovalAnswer | null) => JSON.parse(codexServerAnswerLine(ask, answer))
+  assert.deepEqual(answered({ behavior: 'allow' }), { id: 8, result: { action: 'accept', content: {}, _meta: null } })
+  assert.deepEqual(answered({ behavior: 'allow', suggestion: 0 }), { id: 8, result: { action: 'accept', content: {}, _meta: { persist: 'session' } } })
+  for (const no of [{ behavior: 'deny' }, { behavior: 'allow', suggestion: 1 }] as const) assert.equal(answered(no).result.action, 'decline')
+  // Nobody answered: not the person's no.
+  assert.deepEqual(answered(null), { id: 8, result: { action: 'cancel', content: null, _meta: { codex_approval_cancellation_reason: 'interrupted' } } })
+})
+
+test('a yes for the session is offered only when Codex takes one', () => {
+  for (const persist of [undefined, 'always', ['always']]) {
+    const ask = mcpRequest({ _meta: { ...TOOL_MARK, persist } })
+    if (ask.kind !== 'mcp-approval') throw new Error('not a tool approval')
+    assert.equal(codexServerApproval('a6', 's_1', ask).suggestions.length, 0)
+    assert.equal(JSON.parse(codexServerAnswerLine(ask, { behavior: 'allow', suggestion: 0 })).result.action, 'decline')
+  }
+})
+
+test('what an MCP server asks that the chat has no card for is let go of, with what it was', () => {
+  const asked = (params: Record<string, unknown>) => {
+    const ask = mcpRequest(params)
+    return ask.kind === 'mcp-unanswered' ? [ask.server, ask.asked] : ask.kind
+  }
+  assert.deepEqual(asked({ _meta: null, requestedSchema: { type: 'object', properties: { color: { type: 'string' } } } }), ['notes', 'form'])
+  assert.deepEqual(asked({ _meta: null, mode: 'url', url: 'https://example.com', requestedSchema: undefined }), ['notes', 'link'])
+  assert.deepEqual(asked({ _meta: { ...TOOL_MARK, tool_name: 5 } }), ['notes', 'permission'])
+  // A form with fields is a form, whatever it is marked as.
+  assert.deepEqual(asked({ _meta: TOOL_MARK, requestedSchema: { type: 'object', properties: { color: { type: 'string' } } } }), ['notes', 'form'])
+})
+
+test('only the server Codex keeps for connected services is shown by the name of the service', () => {
+  const name = (serverName: string) => {
+    const ask = mcpRequest({ serverName, _meta: { ...TOOL_MARK, source: 'connector', connector_name: 'Calendar' } })
+    return ask.kind === 'mcp-approval' ? ask.server : ask.kind
+  }
+  assert.equal(name('codex_apps'), 'Calendar')
+  assert.equal(name('notes'), 'notes')
+})
+
 const PERMISSIONS_METHOD = 'item/permissions/requestApproval'
 const REQUESTED_ACCESS = {
   network: { enabled: true },

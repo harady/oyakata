@@ -52,6 +52,15 @@ export function noteRefused(sessionId: string, refused: Refused): void {
   note(sessionId, 'refused', () => refusedText(refused))
 }
 
+/** An MCP server asked for something the chat cannot show: said, as the tool goes on without an answer. */
+export function noteMcpUnanswered(sessionId: string, { server, asked }: Extract<ClaudeStreamEvent, { kind: 'mcp-unanswered' }>): void {
+  note(sessionId, 'mcp-unanswered', () => asked === 'permission'
+    ? t('The MCP server {server} needs a permission that this chat cannot show. The tool was not run.', { server })
+    : asked === 'link'
+      ? t('The MCP server {server} asked you to open a link. This chat cannot show it yet, so it was not answered. To answer it, switch to the terminal and ask again.', { server })
+      : t('The MCP server {server} asked you to fill in a form. This chat cannot show it yet, so it was not answered. To answer it, switch to the terminal and ask again.', { server }))
+}
+
 function refusedText({ vendor, option, asked, used, own }: Refused): string {
   if (option === 'model') {
     // An alias is named by its family alone ("Opus"), as the list of models writes it.
