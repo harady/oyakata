@@ -142,6 +142,7 @@ export function worktreeProblem(error: string, t: Translate): string {
 }
 
 const START_FORMS: readonly Form[] = [
+  [/^The agent did not open a conversation within (?<seconds>\d+) seconds\. Check that its command runs in a terminal, then start it again\.$/, 'The agent did not open a conversation within {seconds} seconds. Check that its command runs in a terminal, then start it again.'],
   [/^The folder is not there: (?<folder>[^]+)$/, 'The folder is not there: {folder}'],
   [/^(?<machine>[^]+): another machine answers to this name now, so the setup command was not run\.$/, '{machine}: another machine answers to this name now, so the setup command was not run.'],
   [/^(?<machine>[^]+): another machine answers to this name now, so nothing was started\.$/, '{machine}: another machine answers to this name now, so nothing was started.'],
