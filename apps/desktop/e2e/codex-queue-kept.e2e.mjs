@@ -167,7 +167,8 @@ try {
   await until(() => app.page.locator('.composer textarea').isEnabled())
   await app.page.evaluate(() => void window.oyakata.streamSend('s_codex', 'sent elsewhere', [], 'composer'))
   check('a message sent elsewhere is worked on', await until(() => app.page.locator('.composer .stop').isVisible()))
-  check('and the chat, which does not have it yet, does not say there are none', (await nothingYet.count()) === 0, await app.page.locator('.chat-empty').innerText().catch(() => ''))
+  // Watched for a while: the conversation is read, with nothing in it, only after the turn began.
+  check('and the chat, which does not have it yet, does not say there are none', !(await until(async () => (await nothingYet.count()) > 0, 4000)), await app.page.locator('.chat-empty').innerText().catch(() => ''))
   writeFileSync(join(data, 'write'), '')
   check('it shows once the conversation has it', await until(async () => (await app.page.locator('.chat-list').innerText()).includes('sent elsewhere')))
   await idle(app.page)
