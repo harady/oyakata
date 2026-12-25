@@ -96,6 +96,28 @@ Agents connect to their vendors themselves. Oyakata has no proxy setting of its 
 1. Run the agent in the terminal where you normally use it. If it cannot connect there either, ask the vendor's guide or your network's administrator.
 2. If it works there but not in Oyakata, that terminal probably sets variables Oyakata does not have. Put the ones your agent's vendor documents (often `HTTPS_PROXY`) under **Environment variables** for the agent in **Settings → Agents**, one `NAME=value` a line, and start a new session. They are saved as plain text, so keep passwords and keys out.
 
+## On a company network
+
+On a network that reaches the internet only through a proxy, or opens secure connections again with its own certificate, three things matter.
+
+**Proxy.** Oyakata follows the computer's proxy settings. On Windows, `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY` in the computer's environment overrides them, and `NO_PROXY` lists the hosts to reach directly. A proxy that asks for a user name and password takes them in that address, such as `http://name:password@proxy.example:8080`: set it in the computer's environment, not under **Environment variables** in Oyakata, which keeps them as plain text. The phone's relay, notifications to the phone and **Install** go the same way. SOCKS proxies are not used. Each agent connects by itself, as its vendor documents: Claude Code reads `HTTPS_PROXY` ([its guide](https://code.claude.com/docs/en/network-config)).
+
+**Certificate.** The network's root certificate needs to be installed on the computer, usually by whoever runs the network. Oyakata trusts the computer's certificates, for the relay too, and never turns the check off. Claude Code trusts them by default as well. Codex reads a certificate file named in `CODEX_CA_CERTIFICATE` or `SSL_CERT_FILE`.
+
+**Hosts to allow.** Only what you use needs to be open.
+
+| For | Host | When |
+| --- | --- | --- |
+| Updates of Oyakata | `github.com`, `api.github.com`, `release-assets.githubusercontent.com` | The installed app, at launch and every few hours |
+| [Usage data](telemetry.md) | `us.i.posthog.com` | While it is on |
+| Claude Code and Codex update checks | `registry.npmjs.org` | When Oyakata shows their version |
+| Antigravity update checks | `antigravity-cli-auto-updater-974169037036.us-central1.run.app` | When you choose Antigravity |
+| Grok Build's usage | `cli-chat-proxy.grok.com` | When the usage bar shows Grok Build |
+| Node.js for another machine | `nodejs.org` | When Oyakata's parts go on a machine over SSH or in WSL |
+| **Install** | The vendor's own, as its install command names | When you press **Install** |
+| The phone | The relay you set up, and the push service of the phone's browser (for Chrome, `fcm.googleapis.com`) | While the relay or notifications are on |
+| Each agent | Its vendor's hosts, in the vendor's guide | While it runs |
+
 ## Claude sessions stopped at once, or a bar says the Claude sign-in ends
 
 Claude's sign-in lasts a limited time (a few weeks). In the last 3 days Oyakata shows a bar above a Claude session once a day with the date it ends. Choose **Sign in** and finish the sign-in in the terminal before then; when it ends, every Claude session stops until you sign in again. The bar needs a Claude Code that names the date; with an older one, nothing is shown.
