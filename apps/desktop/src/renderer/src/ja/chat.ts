@@ -326,7 +326,7 @@ export const chat: Readonly<Record<string, string>> = {
   '1 Codex hook does not run until you review it.': 'Codex のフックが 1 件、確認待ちです。確認するまで動きません。',
   '{n} Codex hooks do not run until you review them.': 'Codex のフックが {n} 件、確認待ちです。確認するまで動きません。',
   'The hooks you trusted run in new chats, not in this one.': '信頼したフックは、このチャットではなく、新しいチャットから動きます。',
-  'Codex runs a hook only once you trust it. It then runs by itself, outside the sandbox, in every session it is set for.': 'Codex は、信頼したフックだけを動かします。信頼すると、設定した先のどのセッションでも、サンドボックスの外で自動で動きます。',
+  'Codex runs a hook only once you trust it. It then runs by itself, outside the sandbox, in every session it is set for.': 'Codex は、信頼したフックだけを動かします。信頼すると、この設定が効くすべてのセッションで、サンドボックスの外で自動で動きます。',
   'Changed since you trusted it': '信頼したあとに変更されています',
   Trust: '信頼する',
   'Trust all': 'すべて信頼する',
