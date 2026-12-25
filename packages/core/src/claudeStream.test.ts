@@ -32,6 +32,7 @@ import {
   type AppState,
   contextShown,
   claudeContextUsageLine,
+  claudeFilesToRestoreLine,
   compactsBeforeMail,
   claudeStreamLiveChange,
   claudeChangeRefused,
@@ -298,6 +299,13 @@ test('the ring uses the reported full window even when the model names a larger 
   const refused = one('{"type":"control_response","response":{"subtype":"error","request_id":"context-2","error":"Unsupported"}}')
   assert.equal(claudeStreamStatusLine({ usedTokens: 100000, contextWindow: 1000000 }, refused).payload, null)
   assert.deepEqual(JSON.parse(claudeContextUsageLine('context-3')).request, { subtype: 'get_context_usage' })
+})
+
+test('asks which files putting the code back would change, and reads the answer (2.1.358)', () => {
+  assert.deepEqual(JSON.parse(claudeFilesToRestoreLine('files-1', 'm1')).request, { subtype: 'rewind_files', user_message_id: 'm1', dry_run: true })
+  const answer = (response: object) => parseClaudeStreamLine(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'files-1', response } }))[0]
+  assert.deepEqual(answer({ canRewind: true, filesChanged: ['C:\\work\\a.txt'], insertions: 2, deletions: 6 }), { kind: 'control-response', requestId: 'files-1', ok: true, filesChanged: ['C:\\work\\a.txt'] })
+  assert.deepEqual(answer({ canRewind: false, error: 'No file checkpoint found for this message.' }), { kind: 'control-response', requestId: 'files-1', ok: true })
 })
 
 for (const limit of ['maxTokens', 'rawMaxTokens']) {
