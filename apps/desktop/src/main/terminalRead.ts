@@ -26,7 +26,7 @@ const KEYS: [RegExp, string][] = [
 ]
 const withoutKeys = (text: string): string => KEYS.reduce((t, [key, hidden]) => t.replace(key, hidden), text)
 
-/** The last `count` lines a terminal shows, the empty ones at its end left out. `more`: there are earlier ones. */
+/** The last `count` lines a terminal shows, the empty ones at its end left out. `more`: earlier text was omitted. */
 export async function shownLines({ data, size }: RecentOutput, count: number): Promise<{ lines: string[]; more: boolean }> {
   // Loaded when first asked for: most runs of the app never read a terminal.
   const { Terminal } = (await import('@xterm/headless')).default
@@ -49,7 +49,11 @@ export async function shownLines({ data, size }: RecentOutput, count: number): P
     const lines = shown.slice(-count)
     let chars = lines.reduce((sum, line) => sum + line.length + 1, 0)
     while (lines.length > 1 && chars > MAX_CHARS) chars -= lines.shift()!.length + 1
-    if (chars > MAX_CHARS) lines[0] = lines[0]!.slice(-MAX_CHARS)
+    // One line can exceed the whole budget. Do not split a surrogate pair at the cut.
+    if (lines.length === 1 && lines[0]!.length > MAX_CHARS) {
+      const tail = lines[0]!.slice(-MAX_CHARS).replace(/^[\uDC00-\uDFFF]/, '')
+      return { lines: [tail], more: true }
+    }
     return { lines, more: lines.length < shown.length }
   } finally {
     term.dispose()
