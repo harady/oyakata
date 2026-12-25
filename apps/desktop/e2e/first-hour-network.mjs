@@ -84,6 +84,7 @@ function connections(mine) {
 
 const seen = new Map()
 let ended = false
+let endedEarly = false
 app.on('exit', (code) => { ended = true; console.log(`[${label}] the app ended by itself (${code}) after ${Math.round((Date.now() - started) / 1000)} s`) })
 while (!ended && Date.now() - started < minutes * 60_000) {
   try {
@@ -95,6 +96,7 @@ while (!ended && Date.now() - started < minutes * 60_000) {
   } catch (e) { console.log(`[${label}] could not look: ${e.message.split('\n')[0]}`) }
   await sleep(3000)
 }
+endedEarly = ended
 
 // Close it as a person would, so that its network log ends whole.
 if (!ended) {
@@ -113,6 +115,7 @@ if (!ended) {
 
 // The hosts in the network log, with the minute each was first asked for.
 const hosts = new Map()
+let events = []
 if (existsSync(netLog)) {
   let text = readFileSync(netLog, 'utf8')
   let log
@@ -120,7 +123,7 @@ if (existsSync(netLog)) {
     const last = text.lastIndexOf('},')
     try { log = JSON.parse(text.slice(0, last + 1) + ']}') } catch { log = { events: [] } }
   }
-  const events = log.events ?? []
+  events = Array.isArray(log.events) ? log.events : []
   const first = events.length ? Number(events[0].time) : 0
   const note = (host, time) => {
     host = host.toLowerCase()
@@ -151,5 +154,14 @@ writeFileSync(join(out, `${label}.md`), lines.join('\n') + '\n')
 console.log(lines.join('\n'))
 if (unlisted.length) {
   console.log(`::error::${label}: reached ${unlisted.join(', ')}, which the list of what the app sends does not name`)
+  process.exitCode = 1
+}
+// A run that did not watch the app for its whole time, or read nothing of it, says nothing of what it reaches.
+const unwatched = endedEarly ? `the app ended after ${Math.round((Date.now() - started) / 1000)} s, before the ${minutes} min`
+  : !events.length ? 'the network log is missing, empty or could not be read'
+    : !hosts.size ? 'the network log names no host, not even the one updates come from'
+      : null
+if (unwatched) {
+  console.log(`::error::${label}: ${unwatched}, so nothing was checked`)
   process.exitCode = 1
 }
