@@ -11,7 +11,9 @@ import { repositoryRoot } from './worktrees'
 /** How long the repository of a folder and its default branch are taken as they were read; the branch is read every time. */
 const PLACE_KEPT_MS = 5 * 60_000
 /** How many folders are looked at in one go. */
-const FOLDERS_MOST = 200
+export const FOLDERS_MOST = 200
+/** How many are asked about at a time where none is left out: programs are started for each the first time. */
+const ASKED_AT_ONCE = 20
 
 interface Place { root: string; gitDir: string; main: string }
 const places = new Map<string, { at: number; place: Promise<Place | null> }>()
@@ -27,10 +29,14 @@ async function placeOf(folder: string): Promise<Place | null> {
   return { root, gitDir: normalize(dir.out.trim()), main: main.ok ? main.out.trim().replace(/^origin\//, '') : '' }
 }
 
-async function branchOf(folder: string): Promise<FolderBranch | null> {
+function keptPlace(folder: string): Promise<Place | null> {
   let kept = places.get(folder)
   if (!kept || Date.now() - kept.at >= PLACE_KEPT_MS) places.set(folder, kept = { at: Date.now(), place: placeOf(folder).catch(() => null) })
-  const place = await kept.place
+  return kept.place
+}
+
+async function branchOf(folder: string): Promise<FolderBranch | null> {
+  const place = await keptPlace(folder)
   if (!place) return null
   // Read from git's own file: asked every few seconds, so no program is started for it.
   const head = await readFile(join(place.gitDir, 'HEAD'), 'utf8').catch(() => null)
@@ -50,9 +56,25 @@ async function branchOf(folder: string): Promise<FolderBranch | null> {
   return { root: place.root, branch }
 }
 
+const foldersHere = (folders: unknown): string[] => [...new Set((Array.isArray(folders) ? folders : []).filter(isLocalPath))]
+
+/**
+ * The repository of each of these folders on this computer, however many, whatever is checked out; none for
+ * one outside git. `again`: one that was outside git is looked at anew, as it may have been made a repository.
+ */
+export async function folderRepositories(folders: unknown, again = false): Promise<Record<string, string>> {
+  const all = foldersHere(folders)
+  const rootOf = async (folder: string) => {
+    if (again && !(await keptPlace(folder))) places.delete(folder)
+    return [folder, (await keptPlace(folder))?.root] as const
+  }
+  const read: (readonly [string, string | undefined])[] = []
+  for (let i = 0; i < all.length; i += ASKED_AT_ONCE) read.push(...await Promise.all(all.slice(i, i + ASKED_AT_ONCE).map(rootOf)))
+  return Object.fromEntries(read.flatMap(([folder, root]) => (root ? [[folder, root]] : [])))
+}
+
 /** For each of these folders on this computer, its repository and the branch checked out now; none for one outside git, with no branch checked out, or on the default branch. */
 export async function folderBranches(folders: unknown): Promise<Record<string, FolderBranch>> {
-  const wanted = [...new Set((Array.isArray(folders) ? folders : []).filter(isLocalPath))].slice(0, FOLDERS_MOST)
-  const read = await Promise.all(wanted.map(async (folder) => [folder, await branchOf(folder)] as const))
+  const read = await Promise.all(foldersHere(folders).slice(0, FOLDERS_MOST).map(async (folder) => [folder, await branchOf(folder)] as const))
   return Object.fromEntries(read.flatMap(([folder, found]) => (found ? [[folder, found]] : [])))
 }

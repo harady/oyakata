@@ -32,8 +32,13 @@ git(repo, 'worktree', 'add', '-q', '-b', 'feature/loader', loader)
 const url = 'https://github.com/example/app/pull/7'
 const pulls = join(userData, 'prs.json')
 writeFileSync(pulls, JSON.stringify([{ number: 7, title: 'Fix the loader', url, state: 'OPEN', isDraft: false, headRefName: 'feature/loader', updatedAt: '2026-12-01T00:00:00Z' }]))
+const projectPulls = join(userData, 'project-pulls.json')
+const listedPulls = (asked) => writeFileSync(projectPulls, JSON.stringify({ login: 'me', pulls: [[8, 'Faster start', asked], [9, 'New icons', true]].map(([number, title, mine]) => ({ number, title,
+  url: `https://github.com/example/app/pull/${number}`, isDraft: false, author: { login: 'bea' }, headRefName: `feature/${number}`, baseRefName: 'main', isCrossRepository: false,
+  updatedAt: '2026-12-01T00:00:00Z', reviewDecision: '', reviewRequests: mine ? [{ login: 'me' }] : [], statusCheckRollup: [] })) }))
+listedPulls(true)
 const view = join(userData, 'view.json')
-writeFileSync(view, JSON.stringify({ 7: { comments: [], reviews: [] } }))
+writeFileSync(view, JSON.stringify({ 7: { comments: [], reviews: [] }, 8: { comments: [], reviews: [] } }))
 const [FIRST, SECOND] = ['a'.repeat(40), 'b'.repeat(40)]
 const parts = join(userData, 'parts.json')
 const files = (head, patch) => writeFileSync(parts, JSON.stringify({ commits: [], files: [
@@ -68,7 +73,7 @@ const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
   env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PULL_REQUEST_VIEW: view,
-    OYAKATA_E2E_PULL_REQUEST_PARTS: parts, OYAKATA_E2E_PULL_REQUEST_REVIEW: github, OYAKATA_E2E_PULL_REQUEST_CHECKS: '' },
+    OYAKATA_E2E_PULL_REQUEST_PARTS: parts, OYAKATA_E2E_PULL_REQUEST_REVIEW: github, OYAKATA_E2E_PULL_REQUEST_CHECKS: '', OYAKATA_E2E_PROJECT_PULL_REQUESTS: projectPulls },
 })
 let app = await launch()
 try {
@@ -352,6 +357,25 @@ try {
   check('sent in one, it is no longer to send in the other', sent().length === two + 1 && await until(async () => (await wordsOf(again).inputValue()) === '') && await submitOf(again).isDisabled())
   check('the unfinished edit in the first window survives the submission', (await formOf(again).innerText()).includes('New words for the same line') &&
     (await formOf(again).innerText()).includes('Still being written') && sent().at(-1).comments[0].body === 'Original comment')
+
+  // From the project's list: one reviewed no longer waits there.
+  await other.getByRole('dialog', { name: 'Pull request #7' }).getByRole('button', { name: 'Close', exact: true }).first().click()
+  await other.locator('.sidebar .session', { hasText: 'Loader work' }).click({ button: 'right' })
+  await other.getByText('Pull requests…', { exact: true }).click()
+  const list = other.getByRole('dialog', { name: 'Pull requests', exact: true })
+  const asked = list.locator('.project-prs-scopes').getByRole('button', { name: /^Review requested/ })
+  await list.getByRole('button', { name: '#8 Faster start' }).click()
+  check('the list counts those that wait for a review', (await asked.innerText()) === 'Review requested 2', await asked.innerText())
+  await other.getByRole('button', { name: 'Write a review', exact: true }).click()
+  await formOf(other).getByRole('radio', { name: 'Approve' }).check()
+  standing({ headRefOid: SECOND })
+  await until(() => submitOf(other).isEnabled())
+  listedPulls(false)
+  await submitOf(other).click()
+  await other.getByText('Review sent.').waitFor()
+  await other.getByRole('dialog', { name: 'Pull request #8' }).getByRole('button', { name: 'Close', exact: true }).first().click()
+  check('once one is reviewed, the list is read again by itself', await until(async () => (await asked.innerText()) === 'Review requested 1') &&
+    !(await list.getByRole('button', { name: '#8 Faster start' }).isVisible()), await list.innerText())
 } finally {
   await closeApp(app)
 }

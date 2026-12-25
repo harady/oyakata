@@ -9,6 +9,7 @@
 // with their results, its plan as a task list, and notices.
 
 import { withoutAcpNote, type AcpUpdate } from './acp.ts'
+import { acpEdit, type FileEdit } from './fileChanges.ts'
 import { compactionNotice, isCompactCommand, isContextCommand, todoSummary, type ChatEntry, type ChatItem, type ChatTodo, type ChatTool } from './chat.ts'
 
 export interface AcpChat {
@@ -61,7 +62,7 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
       const name = update.kind ? (TOOL_NAMES[update.kind] ?? 'Tool') : (was?.name ?? 'Tool')
       const summary = update.title ?? update.paths?.[0] ?? was?.summary ?? ''
       // Output and status can arrive separately. A result would mark a running tool as done.
-      const tool: ChatTool & { pendingText?: string } = { ...was, kind: 'tool', id: update.toolCallId, name, summary }
+      const tool: ChatTool & { pendingText?: string; pendingEdits?: FileEdit[] } = { ...was, kind: 'tool', id: update.toolCallId, name, summary }
       if (update.text !== undefined) {
         if (tool.result === undefined) tool.pendingText = clip(update.text)
         else tool.result = clip(update.text)
@@ -74,6 +75,18 @@ export function reduceAcpChat(chat: AcpChat, update: AcpUpdate): AcpChat {
         if (update.status === 'failed') tool.isError = true
         // By now the app has given each image as an address (see acpSessions.ts in the app).
         if (update.images?.length) tool.images = update.images
+      }
+      // Content replaces the previous preview. A status-only update keeps it, but only a
+      // successful call can say that the files changed.
+      if (update.diffs || update.text !== undefined) {
+        delete tool.edits
+        delete tool.pendingEdits
+        if (update.diffs?.length) tool.pendingEdits = update.diffs.map(acpEdit)
+      }
+      if (tool.result !== undefined) {
+        if (tool.isError) delete tool.edits
+        else if (tool.pendingEdits) tool.edits = tool.pendingEdits
+        delete tool.pendingEdits
       }
       if (was) return { ...chat, items: chat.items.map((i, n) => (n === at ? tool : i)) }
       return { items: [...chat.items, tool], open: null, n: chat.n }

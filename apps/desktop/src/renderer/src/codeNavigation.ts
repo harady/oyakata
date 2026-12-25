@@ -3,7 +3,7 @@
 // main/codeNavigation.ts). A file it points to opens as a tab at that line.
 
 import type * as Monaco from 'monaco-editor/editor/editor.api'
-import { definesSymbol, parsePlace, symbolLanguage, type FileLinkPosition, type SymbolLanguage } from '@oyakata/core'
+import { definesSymbol, givesName, ownNames, parsePlace, symbolLanguage, type FileLinkPosition, type SymbolLanguage } from '@oyakata/core'
 import type { SymbolHitLine, SymbolSearch } from '../../shared/api'
 
 /** What the lookups say, in the app's language (given by the editor, which has its words). */
@@ -218,7 +218,25 @@ export function addCodeNavigation(api: MonacoApi, words: CodeNavigationWords): v
     const found = await search(from, word, kind, token)
     if (!found || model.isDisposed() || token.isCancellationRequested) return []
     // This file's places from the editor's text, the others' from the search.
-    const hits = [...placesHere(model, word, kind, language), ...(kind === 'definitions' ? found.definitions : found.references).filter((hit) => fullPath(found.folder, hit.path) !== from)]
+    const elsewhere = (kind === 'definitions' ? found.definitions : found.references).filter((hit) => fullPath(found.folder, hit.path) !== from)
+    let hits = [...placesHere(model, word, kind, language), ...elsewhere]
+    // A parameter or variable of a function the place is in is that name, and no other; one made in
+    // another function is not. After a dot (self.name, store.open) it is a member: none of these.
+    const start = model.getWordAtPosition(position)?.startColumn ?? 1
+    const member = model.getLineContent(position.lineNumber)[start - 2] === '.'
+    // A member is never a variable of this file's (a method, def or function, may be one).
+    if (kind === 'definitions' && member) {
+      hits = hits.filter((hit) => {
+        const text = hit.path === '' ? model.getLineContent(hit.line) : ''
+        return !text || !givesName(text, word, language) || /\b(?:def|class|function)\b/.test(text)
+      })
+    }
+    if (kind === 'definitions' && !member) {
+      const names = ownNames(model.getLinesContent(), { line: position.lineNumber - 1, column: position.column }, word, language)
+      hits = names.own.length
+        ? names.own.map((place) => ({ path: '', line: place.line + 1, column: place.column, text: '' }))
+        : hits.filter((hit) => hit.path !== '' || !names.elsewhere.includes(hit.line - 1))
+    }
     try {
       const places = await locations(api, model, from, found, hits, word, token)
       // More than it gives back: the list says it is cut (the peek counts only what it was given).

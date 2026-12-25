@@ -7,6 +7,7 @@ import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
 import { lookForPageStorage } from './pageStorage'
 import { startCarriedFiles, sweepCarriedFiles } from './carriedFiles'
+import { startFilesBefore } from './filesBefore'
 import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
@@ -113,7 +114,7 @@ import {
   stateNamingSessions,
   runsElsewhere,
 } from './appState'
-import { hostHome, setUpSessionHost } from './hostStart'
+import { hostHome, localHome, setUpSessionHost } from './hostStart'
 import { itemsChangedForPhones, noteItemsToldBefore, startPhone } from './phoneHost'
 import { describeSubagent, noteSubagentStarted, stopEndedSubagents, watchedSubagents } from './subagentsSeen'
 
@@ -381,6 +382,7 @@ app.whenReady().then(async () => {
   // A shell slow to start does not hold the window long; what starts after it is read uses its PATH.
   await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
+  startFilesBefore(localHome('files-before'))
   startCarriedFiles(join(app.getPath('userData'), 'carried'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
