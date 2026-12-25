@@ -45,6 +45,8 @@ export interface ChatText {
   kind: 'text'
   id: string
   text: string
+  /** A saved Codex plan. The live reply carries only the body. */
+  codexPlan?: true
   /** The vendor's ID for the reply it is part of, when the file says (Claude Code's `msg_…`). */
   messageId?: string
 }
