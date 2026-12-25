@@ -22,6 +22,21 @@ test('one with nothing of its own in its submodules is taken away, and the main 
   assert.equal(git(join(root, 'libs', 'one', 'deep'), 'log', '-1', '--format=%s'), 'first')
 })
 
+test('edits skipped by git in submodules keep the worktree until explicitly discarded', async () => {
+  const w = worktree()
+  const deep = join(w.lib, 'deep')
+  git(w.lib, 'update-index', '--assume-unchanged', 'file.txt')
+  git(deep, 'update-index', '--skip-worktree', 'file.txt')
+  assert.deepEqual((await state(w)).changes, [])
+  for (const folder of [w.lib, deep]) writeFileSync(join(folder, 'file.txt'), 'edited\n')
+  assert.equal(git(w.path, 'status', '--porcelain', '--ignore-submodules=none'), '')
+  assert.deepEqual((await state(w)).changes.sort(), ['libs/one/deep/file.txt', 'libs/one/file.txt'])
+  assert.deepEqual(await remove(w), { ok: false, reason: 'changes' })
+  for (const folder of [w.lib, deep]) assert.equal(readFileSync(join(folder, 'file.txt'), 'utf8'), 'edited\n')
+  assert.deepEqual(await remove(w, true), { ok: true, branch: 'deleted' })
+  assert.ok(!existsSync(w.path))
+})
+
 test('one git keeps as locked stays, whole, after each try', async () => {
   const w = worktree()
   git(root, 'worktree', 'lock', w.path)
