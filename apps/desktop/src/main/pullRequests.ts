@@ -67,7 +67,7 @@ import { askWithChecks } from './checksRefused'
 import { isFar } from './farFiles'
 import { LOOK_AGAIN_MS, pullRequestReviewActor, REVIEW_COMMENTS_LIMIT, reviewFixture, reviewResource, reviewRow } from './pullRequestComments'
 // What other parts of the app take from here, as before the comments on pull requests had a file of their own.
-export { listPullRequestReviewComments, LOOK_AGAIN_MS, pullRequestReviewActor, resolvedThreads, reviewResource, writePullRequestReviewComment } from './pullRequestComments'
+export { listPullRequestReviewComments, LOOK_AGAIN_MS, pullRequestReviewActor, resolvedThreads, resolvePullRequestThread, reviewResource, writePullRequestReviewComment } from './pullRequestComments'
 import { farRepositoryName, repositoryToAgree } from './farRepositories'
 import { farHeadOfOurs, farRepositoryRoot } from './farWorktrees'
 import { isFullPath, isLocalPath } from './pathChecks'

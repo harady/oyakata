@@ -268,6 +268,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - The same menu item links the issue a session works on, whose number then shows in its row. **Unlink** takes it off.
 - The pull request number shows its state. **Show pull request** opens its description, reviews, comments, commits, checks and file diffs in Oyakata, with the comments on lines by thread under the code they are about.
 - **Write a review** in that view sends your own: comments on kept or added lines, a few words on the whole, and Comment, Approve or Request changes. All of it is shown before you press **Submit review**, stays a draft until then, and is held back if new commits arrived since you read the files.
+- **Resolve conversation** under a thread on lines marks it as resolved on GitHub, and **Unresolve conversation** takes that back.
 - Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrived since you opened the pull request.
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.
 - When a run of checks finishes, the chat shows one line with its result (passed, or failed with the checks that did); choosing it opens the pull request. It goes when you write your next message or a new run starts.

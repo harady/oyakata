@@ -67,6 +67,15 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
     setPosted('')
     setAction({ id, kind, above: result?.ok ? Math.max(0, ...result.comments.map((c) => c.id)) : 0 })
   }
+  /** The thread being resolved, or the one that could not be and why. */
+  const [marking, setMarking] = useState<{ id: number; error?: string }>()
+  const mark = async (id: number, resolved: boolean) => {
+    setMarking({ id })
+    setPosted('')
+    const reply = await window.oyakata.resolvePullRequestThread(root, number, url, id, resolved).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+    setMarking(reply.ok ? undefined : { id, error: reply.error })
+    if (reply.ok) setLoad((count) => count + 1)
+  }
   const send = async () => {
     if (!action || !actor?.ok || sending) return
     setSending(true)
@@ -115,6 +124,7 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
       : result.comments.length === 0 ? <p className="hint">{t('No inline review comments yet.')}</p> : <ul>
         {commentThreads(result.comments).map((thread) => {
           const [first] = thread.comments
+          const resolved = !!result.resolved?.includes(thread.id)
           const place = <code className="review-comment-path">{first!.path}{first!.line ? ':' + first!.line : ''}</code>
           const talk = <>
             {first!.under && <pre className="pr-thread-lines">
@@ -130,10 +140,16 @@ function InlineReviewComments({ root, number, url }: { root: string; number: num
               {action?.kind === 'reaction' && action.id === comment.id && form}
             </div>)}
             {action?.kind === 'reply' && action.id === thread.id ? form
-              : <button type="button" className="mini" disabled={sending} onClick={() => start(thread.id, 'reply')}>{t('Reply…')}</button>}
+              : <div className="review-comment-actions">
+                <button type="button" className="mini" disabled={sending} onClick={() => start(thread.id, 'reply')}>{t('Reply…')}</button>
+                {result.resolved && <button type="button" className="mini" disabled={!!marking && !marking.error} onClick={() => void mark(thread.id, !resolved)}>
+                  {t(resolved ? 'Unresolve conversation' : 'Resolve conversation')}
+                </button>}
+              </div>}
+            {marking?.id === thread.id && marking.error && <p role="alert">{t(marking.error)}</p>}
           </>
           return <li key={thread.id} className="pr-thread">
-            {result.resolved?.includes(thread.id)
+            {resolved
               ? <details><summary>{place} <span className="pr-thread-resolved">{t('Resolved')}</span></summary>{talk}</details>
               : <>{place}{talk}</>}
           </li>

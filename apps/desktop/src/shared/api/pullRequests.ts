@@ -90,6 +90,8 @@ export interface PullRequestsApi {
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
   /** The threads on lines that are resolved, each by its first comment; null when that cannot be read. */
   resolvedPullRequestThreads(root: string, number: number): Promise<number[] | null>
+  /** Resolves the thread on lines begun with this comment, or takes that back. */
+  resolvePullRequestThread(root: string, number: number, url: string, comment: number, resolved: boolean): Promise<{ ok: true } | { ok: false; error: string }>
   listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; more: boolean; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
