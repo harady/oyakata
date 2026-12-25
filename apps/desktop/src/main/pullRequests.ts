@@ -906,6 +906,8 @@ export async function projectPullRequests(folder: unknown, again: unknown): Prom
 /** A project's list is read from GitHub again no sooner than this, unless the person asks. */
 const PROJECT_PULLS_FRESH_MS = 30_000
 const projectPullsRead = new Map<string, { at: number; reply: ProjectPullRequestsReply }>()
+/** A review was sent: a list opened next is read anew, as the review may no longer be asked for. */
+export const forgetProjectPullRequests = (): void => projectPullsRead.clear()
 
 async function readProjectPullRequests(root: string): Promise<ProjectPullRequestsReply> {
   try {
