@@ -179,7 +179,8 @@ try {
     for (const text of [`Read by ${id}`, then]) {
       await send(text, phone)
       check(`${text} reached the agent`, await until(() => times(`${id} ${text}`) === 1), heard().join(' | '))
-      await until(async () => (await phone.locator('.phone-chat .chat-sent-card').count()) === 0)
+      await phone.locator('.phone-chat').getByText(text, { exact: true }).first().waitFor()
+      await phone.locator('.chat-sent-card').waitFor({ state: 'detached' })
     }
     const kept = await page.evaluate((id) => JSON.parse(localStorage.getItem('oyakata.sentCards') ?? '{}')[id]?.map((c) => c.text) ?? [], id)
     console.log(`kept for ${id}: ${JSON.stringify(kept)}`)
