@@ -291,6 +291,19 @@ test('news that waited past the time a run may be caught up with is let go, sayi
   stopScheduledTasks()
 })
 
+test('the first successful connection after restart delivers news that may have arrived while closed', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due + 60 * 60_000 })
+  const { prompts } = await setup({ 'box-1': null }, { 'box-1': { ...onPr, catchUpMinutes: 5 } }, {
+    news: { 'box-1': due }, apart: { 'box-1': { since: due, triedAt: due } },
+  })
+  t.after(stopScheduledTasks)
+  assert.equal(await wakeTaskForPullRequest('box-1', 'NEW'), false)
+  await settled()
+  assert.equal(await wakeTaskForPullRequest('box-1', 'NEW'), true)
+  assert.deepEqual(runs('box-1'), ['started'])
+  assert.deepEqual(prompts, ['Look\n\nNEW'])
+})
+
 test('news that expires during reconnection does not start a run', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: due })
   const { started, answers, kept } = await setup({ 'box-1': APART }, { 'box-1': { ...onPr, catchUpMinutes: 5 } })
