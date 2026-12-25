@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { changedFiles, claudeEdits, lineDiff, parseClaudeTranscriptLine, patchEdits, recordedPatch, reduceChat, type ChatTool } from './index.ts'
+import { changedFiles, claudeEdits, lineDiff, parseClaudeTranscriptLine, patchEdits, recordedCell, recordedPatch, reduceChat, type ChatTool } from './index.ts'
 
 // As Claude Code 2.1.332 records an Edit's result (two parts of one file).
 const STRUCTURED = [
@@ -73,6 +73,21 @@ test('Claude Code edits say which file and how many lines went in and out', () =
   const [m] = claudeEdits('MultiEdit', { file_path: '/x.ts', edits: [{ old_string: 'a', new_string: 'b' }, { old_string: 'c', new_string: 'd\ne' }] })
   assert.deepEqual([m?.added, m?.removed], [3, 2])
   assert.deepEqual(claudeEdits('Read', { file_path: '/x.ts' }), [])
+})
+
+test('a notebook edit counts, with the cell it replaced once that is recorded', () => {
+  const input = { notebook_path: '/w/n.ipynb', cell_id: 'c1', new_source: 'x = 2\ny = 3' }
+  const [e] = claudeEdits('NotebookEdit', input)
+  assert.deepEqual([e?.path, e?.added, e?.removed], ['/w/n.ipynb', 2, 0])
+  const [gone] = claudeEdits('NotebookEdit', { ...input, new_source: '', edit_mode: 'delete' })
+  assert.deepEqual([gone?.path, gone?.added, gone?.removed], ['/w/n.ipynb', 0, 0])
+  const record = { ...input, old_source: 'x = 1', edit_mode: 'replace', error: '' }
+  const counts = (r: object) => { const cell = recordedCell(r); return cell && [cell.added, cell.removed] }
+  assert.deepEqual(counts(record), [2, 1])
+  assert.deepEqual(counts({ ...record, edit_mode: 'delete' }), [0, 1])
+  assert.deepEqual(counts({ ...record, edit_mode: 'insert' }), [2, 0])
+  assert.equal(counts({ ...record, error: 'no such cell' }), null)
+  assert.equal(counts({ filePath: '/w/a.txt' }), null)
 })
 
 test('a Codex patch gives one edit per file', () => {

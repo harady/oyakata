@@ -4,6 +4,7 @@
 
 import type { ChatItem, ChatTool } from './chat.ts'
 import { changedFiles, type ChangedFile } from './fileChanges.ts'
+import type { OtherChanges } from './otherChanges.ts'
 
 /** Several tool calls in a row, shown as one row. */
 export interface ChatToolRun {
@@ -194,8 +195,8 @@ export function filesChangedSince(items: readonly ChatItem[], messageId: string)
   return changedFiles(edits)
 }
 
-/** A file putting the code back changes; the lines are those of the agent's own edits, when it made any since. */
-export type FileToRestore = { path: string; added?: number; removed?: number }
+/** A file putting the code back changes; the lines are those of the agent's own edits, when it made any since. `others`: what else changed in it since, which goes too. */
+export type FileToRestore = { path: string; added?: number; removed?: number; others?: OtherChanges }
 
 /**
  * The files putting the code back to before the user's message `messageId` changes: as Claude Code
