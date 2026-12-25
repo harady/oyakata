@@ -85,6 +85,7 @@ import { UsageLimitBar } from './usageLimit'
 import { WorktreeSetupBar } from './worktreeSetupBar'
 import { KeysNotSentBar } from './keysNotSentBar'
 import { WaitingTaskBar } from './waitingTaskBar'
+import { HandOffWaitingBar, turnUnderWay } from './handOffWaiting'
 import { SetupBar } from './setupBar'
 import { AttentionBadge, ClockIcon, ListIcon, PinIcon, PlusIcon, TabStatus } from './badges'
 import type { DraftWorktreeAttempt, JustTrusted } from './newSession'
@@ -1074,7 +1075,11 @@ export function Pane(props: {
             if (confirm(t('Start a new conversation in "{title}"? The current one will no longer be resumed here.', { title: menuSession.title }))) props.onStartFresh(menuSession)
           } : undefined}
           handOffTargets={canHandOffNow(menuSession) ? handOffTargets(menuSession.vendor).filter((v) => !handOffTo || handOffTo.includes(v.id)) : undefined}
-          onHandOff={(vendor) => void props.onHandOff(menuSession, vendor)}
+          onHandOff={(vendor) => {
+            // It waits for the turn to end: shown, so the line that says so is seen.
+            if (menuSession.id !== shownTab && turnUnderWay(props.statusOf(menuSession.id))) props.onActivate(menuSession.id)
+            void props.onHandOff(menuSession, vendor)
+          }}
           onClose={closeTabMenu}
         />
       )}
@@ -1208,6 +1213,7 @@ export function Pane(props: {
           {session.vendor === 'shell' && !gone && <SetupBar sessionId={session.id} tabs={props.tabs} onBack={props.onActivate} />}
           {!isDraft && !gone && !chat && <KeysNotSentBar key={`keys:${session.id}`} sessionId={session.id} />}
           {!isDraft && !gone && <WaitingTaskBar key={`task:${session.id}`} sessionId={session.id} />}
+          {!isDraft && !gone && <HandOffWaitingBar key={`hand-off:${session.id}`} sessionId={session.id} status={props.status} />}
           {!isDraft && !gone && (
             <SignInBar key={`sign-in:${session.id}`} session={session} status={props.status} onSignIn={() => props.onSignIn(session)} onContinue={() => terminals.continueAfterSignIn(session)} />
           )}

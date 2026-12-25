@@ -152,7 +152,64 @@ const shot = async (name) => {
 
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('claude stand-in ready'), null, { timeout: 30_000 })
-  await page.locator('.pane .tab[data-vendor="claude"]').click({ button: 'right' })
+
+  // Asked for while the agent is at work: a line says it waits for the turn to end, and it can be called off.
+  // What Claude Code tells the app through its hooks is posted from here.
+  const hookUrl = (name) => JSON.parse(readFileSync(join(userData, 'session-hooks', 's_claude', 'claude-settings.json'), 'utf8')).hooks[name][0].hooks[0].url
+  const hook = (name, more = {}) => fetch(hookUrl(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: ID, ...more }) }).catch(() => {})
+  await page.evaluate(() => { window.alert = (m) => { window.__said = String(m) } })
+  const claudeTab = page.locator('.pane .tab[data-vendor="claude"]')
+  const handTo = async (name) => {
+    await claudeTab.click({ button: 'right' })
+    await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Hand off to', exact: true }).hover()
+    const agent = page.getByRole('menu', { name: 'Hand off to', exact: true }).getByRole('menuitemradio', { name, exact: true })
+    await agent.hover()
+    await agent.click()
+  }
+  const toCodexNow = () => handTo('Codex')
+  const line = page.locator('.pane .hand-off-waiting')
+  const lineSays = (text) => line.filter({ hasText: text }).waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  const tabCount = () => page.locator('.pane .tab').count()
+  await hook('UserPromptSubmit', { prompt: 'Please fix that test next' })
+  await page.waitForTimeout(1_000)
+  await toCodexNow()
+  check('asked for during a turn, a line says it waits for the turn to end', await lineSays('Hands off to Codex once this turn ends.'))
+  await shot('handoff-0-working.png')
+  await toCodexNow()
+  await page.waitForTimeout(500)
+  check('asked for again, it waits once', (await line.count()) === 1)
+  await handTo('Grok Build')
+  check('another agent picked meanwhile takes the place of the first', (await lineSays('Hands off to Grok Build once this turn ends.')) && (await line.count()) === 1)
+  await line.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await line.waitFor({ state: 'detached', timeout: 5_000 })
+  await hook('Stop')
+  await page.waitForTimeout(3_000)
+  check('called off, nothing is handed off when the turn ends', (await tabCount()) === 3 && !existsSync(join(userData, 'codex.txt')))
+  check('and nothing is said to be wrong', (await page.evaluate(() => window.__said)) === undefined)
+
+  // While it asks for an approval, from the menu of a tab that is not the one shown.
+  await hook('UserPromptSubmit', { prompt: 'Please fix that test next' })
+  const asked = hook('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: 'a.txt', content: 'hello' } })
+  await page.locator('.pane .tab[data-vendor="grok"]').click()
+  await page.waitForTimeout(1_000)
+  await toCodexNow()
+  check('while it asks, the line says an answer comes first', await lineSays('Hands off to Codex once you have answered and this turn ends.'))
+  check('and the tab it is about is shown', await claudeTab.evaluate((el) => el.classList.contains('on')))
+  await shot('handoff-0-asks.png')
+  await page.waitForTimeout(1_500)
+  check('nothing is handed off before that', (await tabCount()) === 3)
+  await hook('PostToolUse', { tool_name: 'Write', tool_input: { file_path: 'a.txt', content: 'hello' } })
+  check('answered, it still waits for the turn to end', await lineSays('Hands off to Codex once this turn ends.'))
+  await line.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await hook('Stop')
+  await Promise.race([asked, page.waitForTimeout(3_000)])
+
+  // Not called off: it goes through once the turn ends.
+  await hook('UserPromptSubmit', { prompt: 'Please fix that test next' })
+  await page.waitForTimeout(1_000)
+  await handTo('Grok Build')
+  await lineSays('Hands off to Grok Build once this turn ends.')
+  await claudeTab.click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Tab', exact: true })
   const handOff = menu.getByRole('menuitem', { name: 'Hand off to', exact: true })
   check('the tab’s menu groups hand-off into a single row', (await handOff.count()) === 1 &&
@@ -165,6 +222,8 @@ try {
   check('the hand-off submenu lists the other agents that are here', choices.join(',') === 'Codex,Grok Build', choices.join(','))
   await shot('handoff-1-menu.png')
   await sub.getByRole('menuitemradio', { name: 'Codex', exact: true }).click()
+  check('picked during a turn, in place of another agent, it waits', (await lineSays('Hands off to Codex once this turn ends.')) && (await line.count()) === 1 && (await tabCount()) === 3)
+  await hook('Stop')
 
   await page.waitForFunction(() => document.querySelectorAll('.pane .tab').length === 4, null, { timeout: 10_000 })
   const tabs = await page.locator('.pane .tab').evaluateAll((els) => els.map((e) => e.dataset.vendor + (e.classList.contains('on') ? ' on' : '')))
@@ -188,6 +247,7 @@ try {
   const sessions = saved().sessions
   check('the new session is saved as a chat in the same folder', sessions.length === 4 && sessions[3].vendor === 'codex' && sessions[3].cwd === repo && sessions[3].chatOnly === true)
   check('the source conversation file is untouched', readFileSync(transcript, 'utf8') === lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  check('the line is gone once it is handed off', (await line.count()) === 0)
   await shot('handoff-2-tab.png')
 
   // From Grok Build, whose conversation the chat view does not read: the brief comes from its own file.
