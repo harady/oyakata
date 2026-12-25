@@ -4,11 +4,12 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { freemem, totalmem, platform } from 'node:os'
 import { readFileSync } from 'node:fs'
+import { randomFillSync } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 const me = fileURLToPath(import.meta.url)
 const MB = 2 ** 20
 const wait = (ms) => new Promise((r) => setTimeout(r, ms))
-const fill = (mb) => { const b = Buffer.allocUnsafe(mb * MB); for (let i = 0; i < b.length; i += 4096) b.writeDoubleLE(Math.random(), i); return b }
+const fill = (mb) => { const b = Buffer.allocUnsafe(mb * MB); for (let i = 0; i < b.length; i += 64 * MB) randomFillSync(b, i, Math.min(64 * MB, b.length - i)); return b }
 if (process.argv[2] === 'hog') {
   const held = []
   process.on('message', (mb) => { try { for (let n = 0; n < mb; n += 64) held.push(fill(64)) ; process.send(held.length * 64) } catch (e) { process.send(String(e)) } })
@@ -27,7 +28,7 @@ if (process.argv[2] === 'hog') {
   }
   const commit = () => {
     if (platform() === 'linux') { const m = readFileSync('/proc/meminfo', 'utf8'); return `swapfree ${Math.round(Number(/SwapFree: +(\d+)/.exec(m)[1]) / 1024)}` }
-    if (platform() !== 'win32') return spawnSync('sysctl', ['-n', 'vm.swapusage'], { encoding: 'utf8' }).stdout.trim()
+    if (platform() !== 'win32') return 'pressure, level, swap: ' + spawnSync('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level', 'kern.memorystatus_level', 'vm.swapusage'], { encoding: 'utf8' }).stdout.trim().replace(/\s+/g, ' ')
     const out = spawnSync('powershell', ['-NoProfile', '-Command', "$m=Get-CimInstance Win32_OperatingSystem; '{0} {1}' -f [int]($m.FreeVirtualMemory/1024),[int]($m.TotalVirtualMemorySize/1024)"], { encoding: 'utf8', timeout: 60000 }).stdout ?? ''
     return `commit left/all ${out.trim()}`
   }
