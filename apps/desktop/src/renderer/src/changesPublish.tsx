@@ -61,17 +61,15 @@ function usePublishState(folder: string, refresh: unknown, turn: unknown, again:
   const may = !!current?.github && !current.isDefault
   const asks = may && !current.dirty && current.ahead === 0 && current.behind === 0
   const known = pullRequest?.folder === folder && pullRequest.branch === branch
-  // With work still to commit or push, asked once: whether the branch has one already.
-  const needed = asks || (may && !known)
   useEffect(() => {
-    if (!needed || !branch) return
+    // Asked with work still to commit or push too: the branch may have one already.
+    if (!may || !branch) return
     let live = true
     // Only an answer from GitHub counts: when it cannot be asked, no pull request is offered.
     window.oyakata.pullRequests([folder]).then((found) => {
       if (live && found[folder]) setPullRequest({ folder, branch, found: found[folder]?.[branch] })
     }, () => {})
     return () => { live = false }
-    // `known` is left out: an answer alone is no reason to ask again.
   }, [folder, asks, may, branch, turn, again, looked])
   return { state: current, pullRequest: known ? (pullRequest.found ? 'exists' as const : 'none' as const) : 'unknown' as const, found: known ? pullRequest.found : undefined }
 }
