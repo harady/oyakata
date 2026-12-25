@@ -113,9 +113,12 @@ export function HistoryView(props: {
           setGiven(wanted)
         })
         .finally(() => n === asked.current && setLoading(false))
-        // Then the agents that are asked for theirs, whose answer takes a moment longer.
-        .then(() => window.oyakata.askPastConversations(vendors, fresh))
-        .then((changed) => changed && n === asked.current ? window.oyakata.pastConversations(wanted, false, vendors).then((l) => n === asked.current && setList(l)) : false)
+        // Then the agents that are asked for theirs, and the machines connected, whose answers take a moment longer.
+        .then(() => {
+          for (const answer of [window.oyakata.askPastConversations(vendors, fresh), window.oyakata.askPastConversationsThere(fresh)]) {
+            void answer.then((changed) => changed && n === asked.current ? window.oyakata.pastConversations(wanted, false, vendors).then((l) => n === asked.current && setList(l)) : false)
+          }
+        })
     },
     [wanted, vendors],
   )
@@ -131,6 +134,8 @@ export function HistoryView(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [list, limit, typed, props.far, foldersKey, query, sort, vendors, snippets],
   )
+  // Those a machine lists come from their records there: taken off the list, they would be back at once.
+  const listed = useMemo(() => new Set(list?.conversations.map((c) => c.file)), [list])
   const shown = useMemo(() => (typed ? matching.slice(0, foundShown) : matching), [matching, typed, foundShown])
   const now = Date.now()
   // Runs of scheduled tasks are one group of rows (a row a task), unless a search is looking for them.
@@ -175,6 +180,7 @@ export function HistoryView(props: {
       when={agoText(c[sort], now)}
       snippet={pastConversationMatches(c, query) ? undefined : snippets?.get(c.file)}
       open={open === c.file}
+      forgettable={isFarConversation(c) && !listed.has(c.file)}
       inApp={props.inApp.has(conversationKey(c.vendor, c.id))}
       acts={acts}
     />
@@ -305,7 +311,7 @@ interface HistoryRowActs {
 }
 
 interface HistoryRowProps {
-  c: PastConversation; depth: number; when: string; open: boolean; inApp: boolean; snippet?: Excerpt; acts: HistoryRowActs
+  c: PastConversation; depth: number; when: string; open: boolean; inApp: boolean; forgettable: boolean; snippet?: Excerpt; acts: HistoryRowActs
 }
 
 /** Whether a row shows the same: each list asked for has its conversations as new objects, most of them saying what they said. */
@@ -370,7 +376,7 @@ const HistoryRow = memo(function HistoryRow(props: HistoryRowProps) {
       {props.open && <HistoryDetails c={c} inApp={props.inApp} onResume={() => acts.onResume(c)} />}
       {at && <HistoryMenu conversation={c} at={at} command={acts.commandFor(c.vendor)} close={close}
         openTranscript={() => setReadingTranscript(true)} resumeInTerminal={props.inApp ? undefined : () => acts.onResume(c, 'terminal')}
-        forget={far ? () => acts.onForget(c) : undefined}
+        forget={props.forgettable ? () => acts.onForget(c) : undefined}
         deleteConversation={far || props.inApp || (c.vendor !== 'claude' && c.vendor !== 'codex') ? undefined : () => setDeleting(true)} trashes={c.vendor !== 'codex'} />}
       {deleting && <HistoryDeleteDialog conversation={c} onClose={(deleted) => {
         setDeleting(false)
