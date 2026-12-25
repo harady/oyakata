@@ -2,7 +2,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
-import { keepReversedText } from './xtermReversedText'
+import { fitContrast } from './xtermContrast'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
 import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, WEB_ADDRESS, type Session } from '@oyakata/core'
@@ -394,6 +394,6 @@ export function openTerminal(e: Drawing): void {
   e.opened = true
   // Marked on its element, for a check that the changes still fit the xterm the app ships.
   e.host.dataset.quietSelection = quietSelectionRedraws(e.term) ? 'on' : 'off'
-  e.host.dataset.reversedText = keepReversedText(e.term) ? 'on' : 'off'
+  e.host.dataset.contrastFit = fitContrast(e.term) ? 'on' : 'off'
 }
 

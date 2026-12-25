@@ -88,14 +88,14 @@ try {
   check('bold red text is drawn in bright red', await until(async () => /^rgb\(2\d\d, [2-6]\d, [2-6]\d\)$/.test(await boldColor())), await boldColor())
 
   // PowerShell types a command in pale yellow and light gray, whatever is behind them.
-  writeFileSync(join(work, 'colors.txt'), '\x1b[93mPALE\x1b[0m \x1b[37mGRAY\x1b[0m \x1b[90mDARK\x1b[0m \x1b[7mREVERSED\x1b[0m\n')
+  writeFileSync(join(work, 'colors.txt'), '\x1b[93mPALE\x1b[0m \x1b[37mGRAY\x1b[0m \x1b[90mDARK\x1b[0m \x1b[7mREVERSED\x1b[0m\n\x1b[93m  \u2588\u2588\u2588 \u2502BOXED\x1b[0m\n')
   await page.keyboard.type('cat colors.txt')
   await page.keyboard.press('Enter')
   const contrasts = () => page.evaluate(() => {
     const light = (color) => color.match(/[\d.]+/g).slice(0, 3).map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
     const found = {}
     for (const span of document.querySelectorAll('.pane .xterm-rows span')) {
-      const word = /^(PALE|GRAY|DARK|REVERSED)$/.exec(span.textContent.trim())?.[0]
+      const word = /^(PALE|GRAY|DARK|REVERSED|BOXED|\u2588+)$/.exec(span.textContent.trim())?.[0]
       if (!word) continue
       const style = getComputedStyle(span)
       const behind = word === 'REVERSED' ? style.backgroundColor : getComputedStyle(span.closest('.term-host')).backgroundColor
@@ -104,7 +104,7 @@ try {
     }
     return found
   })
-  const readable = async () => { const c = await contrasts(); return ['PALE', 'GRAY', 'DARK'].every((word) => c[word] >= 4.4) && c.REVERSED > 12 }
+  const readable = async () => { const c = await contrasts(); return ['PALE', 'GRAY', 'DARK', 'BOXED'].every((word) => c[word] >= 4.4) && c.REVERSED > 12 && c['\u2588\u2588\u2588'] > 0 }
   const inTheme = async (theme) => {
     await page.emulateMedia({ colorScheme: theme })
     await sleep(500)
@@ -112,6 +112,8 @@ try {
   }
   await inTheme('dark')
   await inTheme('light')
+  // A picture keeps its color, also where a space of the same color comes before it.
+  check('blocks keep the color they were given', (await contrasts())['\u2588\u2588\u2588'] < 2, JSON.stringify(await contrasts()))
 
   const dialog = page.locator('.settings')
   const openTerminalSettings = async () => {
