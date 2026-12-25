@@ -4,7 +4,7 @@
 
 import { appendFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { changeItem, isClosed, itemAnswerMessage, itemsGiven, itemsToMoveAside, itemsWorkStarted, parseItemAnswer, nextItemNumber, parseItem, unknownKeys, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
+import { changeItem, isClosed, itemAnswerMessage, itemsGiven, itemsToMoveAside, itemsWorkStarted, lastItemNumber, parseItemAnswer, nextItemNumber, parseItem, unknownKeys, type Item, type ItemActor, type ItemChange, type ItemChangeResult } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
 
 /** How many closed items stay in items.json, the latest closed first. */
@@ -38,20 +38,25 @@ function fileText(s: Saved): string {
 function load(): Saved {
   const raw = readJsonKeepingUnreadable(file) as Partial<Saved> | null
   const all: unknown[] = Array.isArray(raw?.items) ? raw.items : []
-  const items = all.flatMap((i) => {
+  const items: Item[] = []
+  const read = new Set<number>()
+  let lastN = typeof raw?.lastN === 'number' && Number.isInteger(raw.lastN) ? raw.lastN : 0
+  for (const i of all) {
     const item = parseItem(i)
-    return item ? [item] : []
-  })
-  const numberOf = (i: unknown): number | undefined => {
-    const n = (i as { n?: unknown } | null)?.n
-    return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : undefined
+    if (item) {
+      items.push(item)
+      read.add(item.n)
+    }
   }
-  // One of a number an item read has is not kept: it would be written back beside it.
-  const read = new Set(items.map((i) => i.n))
-  const others = all.filter((i) => !parseItem(i) && numberOf(i) !== undefined && !read.has(numberOf(i)!))
+  // Keep unknown items and reserve their numbers, unless a readable item already has that number.
+  const others = all.filter((i) => {
+    const n = (i as { n?: unknown } | null)?.n
+    if (typeof n !== 'number' || !Number.isInteger(n) || n <= 0) return false
+    lastN = Math.max(lastN, n)
+    return !read.has(n)
+  })
   notRead = { items: others, keys: raw && typeof raw === 'object' ? unknownKeys(raw, FILE_KEYS) : {} }
-  const lastN = typeof raw?.lastN === 'number' && Number.isInteger(raw.lastN) ? raw.lastN : 0
-  return { lastN: Math.max(lastN, ...items.map((i) => i.n), ...others.map((i) => numberOf(i)!)), items }
+  return { lastN, items }
 }
 
 /** Starts keeping the items of `dataDir`. */
@@ -89,7 +94,7 @@ function save(items: Item[]): void {
     }
   }
   const kept = moved.size ? items.filter((i) => !moved.has(i)) : items
-  saved = { lastN: Math.max(saved.lastN, ...items.map((i) => i.n)), items: kept }
+  saved = { lastN: lastItemNumber(items, saved.lastN), items: kept }
   try {
     writeFileInPlaceSync(file, fileText(saved))
   } catch (err) {
