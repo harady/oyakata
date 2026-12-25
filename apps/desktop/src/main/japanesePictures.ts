@@ -3,7 +3,7 @@ import { app, BrowserWindow, type WebContents } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const WIDTHS: number[] = []
+const WIDTHS: number[] = [950, 800]
 let taken = 0
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
