@@ -58,7 +58,7 @@ registerHooks({
     return { format: 'module', source: outputText, shortCircuit: true }
   },
 })
-const { adoptOnMachine, connectToMachine } = await import('./main/sessionHost.ts')
+const { adoptOnMachine, connectToMachine, endFound, keepOnlyOnMachine, onFoundStatus } = await import('./main/sessionHost.ts')
 
 test('what a session taken up answers at once to what is written to it right away is told as new', async () => {
   const box = { kind: 'ssh', name: 'box' } as const
@@ -73,4 +73,21 @@ test('what a session taken up answers at once to what is written to it right awa
   assert.deepEqual(asked[0], { t: 'cpu', belowNormal: false, keepProcessorsFree: false })
   assert.deepEqual(asked.slice(1).map((m) => m.t), ['attach', 'write'])
   assert.deepEqual(heard, [{ data: 'said earlier\n', again: true }, { data: 'answer to first\n', again: false }])
+})
+
+test('a machine answering after Stop cannot report the stopped session as working', async () => {
+  const machine = { kind: 'ssh', name: 'other' } as const
+  const heard: string[] = []
+  onFoundStatus((id, status) => heard.push(id + ' ' + status.status))
+  const link = new Duplex({ read() {}, write(_piece, _encoding, done) { done() } })
+  link.setEncoding('utf8')
+  const terminals = ['stopped', 'kept'].map((id, pid) => ({ id, pid: pid + 8, status: 'working', source: 'hooks' }))
+  Object.assign(globalThis, { hostThere: {
+    stream: link, hello: { terminals, keepsStatus: true, reads: true }, run: { ended: new Promise(() => {}), stop() {} },
+  } })
+  const connecting = connectToMachine(machine, [], { fingerprint: '', taken: (all) => all } as Parameters<typeof connectToMachine>[2])
+  endFound('stopped')
+  assert.deepEqual(await connecting, { ok: true })
+  keepOnlyOnMachine(machine, ['stopped', 'kept'])
+  assert.deepEqual(heard, ['kept working', 'stopped exited'])
 })
