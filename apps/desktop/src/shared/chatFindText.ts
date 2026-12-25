@@ -4,14 +4,14 @@
 
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
-import { githubMarkdown } from './markdownFlavor.ts'
+import { breakTags, githubMarkdown } from './markdownFlavor.ts'
 import remarkRehype from 'remark-rehype'
 import type { ChatText, ChatUser } from '@oyakata/core'
 
 /** Where a query matches: as written, in any case. */
 export const findPattern = (query: string): RegExp => new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
 
-const markdown = unified().use(remarkParse).use(...githubMarkdown).use(remarkRehype, { allowDangerousHtml: true })
+const markdown = unified().use(remarkParse).use(...githubMarkdown).use(breakTags).use(remarkRehype, { allowDangerousHtml: true })
 
 interface MarkdownNode {
   type: string
@@ -22,7 +22,7 @@ interface MarkdownNode {
 }
 
 function appendMarkdownText(node: MarkdownNode, parts: string[]): void {
-  // Like the message renderer, keep literal HTML as text and hide URLs behind link labels.
+  // Like the message renderer, keep literal HTML (but for <br>) as text and hide URLs behind link labels.
   if (node.type === 'text' || node.type === 'raw') {
     parts.push(node.value ?? '')
     return
