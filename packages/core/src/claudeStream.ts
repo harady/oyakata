@@ -91,8 +91,8 @@ export type ClaudeStreamEvent =
    */
   | { kind: 'reply-cut'; threadId: string; turnId?: string }
   | { kind: 'text-delta'; index: number; text: string }
-  /** Chat input held at the transport until a regular Codex turn can start. */
-  | { kind: 'send-queued'; pending: boolean }
+  /** Chat input held at the transport until a regular Codex turn can start. `stuck`: Codex does not answer for the conversation. */
+  | { kind: 'send-queued'; pending: boolean; stuck?: true }
   | { kind: 'thinking-delta'; index: number; text: string }
   /**
    * A question the user has to answer, asked through `can_use_tool`. `agentId`, here and below:

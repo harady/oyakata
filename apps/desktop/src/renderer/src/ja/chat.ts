@@ -182,6 +182,7 @@ export const chat: Readonly<Record<string, string>> = {
   Queued: 'キュー待ち',
   'Waiting to be read': '未読',
   'Handed to {agent}. It reads this when its current step ends.': '{agent} に渡しました。今の手順が終わったところで読まれます',
+  'Not sent yet: Codex does not answer for this conversation. Your message goes once it does.': 'まだ送れていません。Codex がこの会話に応答しません。応答があれば送信します。',
   'Not delivered?': '届いていないようです',
   'Not known yet whether it arrived': 'まだ届いたか分かりません',
   // A sign-in that no longer works.

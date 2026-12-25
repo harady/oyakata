@@ -925,6 +925,10 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   codexGoal(sessionId: string): Promise<AgentGoal | null>
   /** Has Codex trust hooks that wait for a review (by their IDs): resolves to why it could not, or undefined. */
   trustCodexHooks(sessionId: string, ids: string[]): Promise<string | undefined>
+  /** Asks Codex again for a conversation it did not answer for (`stuck` in `send-queued`). */
+  codexOpenAgain(sessionId: string): void
+  /** Takes back the messages waiting for such a conversation, as they were sent: they do not go any more. */
+  codexTakeBackWaiting(sessionId: string): Promise<{ text: string; attachments: ChatAttachment[] }[]>
   /** Changes the goal: resolves to why it could not, or undefined once Codex took it. */
   changeCodexGoal(sessionId: string, change: CodexGoalChange): Promise<string | undefined>
   onCodexGoal(listener: (sessionId: string, goal: AgentGoal | null) => void): () => void
