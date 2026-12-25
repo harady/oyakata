@@ -40,7 +40,7 @@ import { readWhenFree } from './fileInPlace'
 import { endAsked, endedNow, endingHostCame, endingHostGone, titleToKeep } from './notStopped'
 import { StatusTracker, type TrackedStatus } from '../shared/statusTracker'
 import { startAsSession } from '../shared/sessionPriority'
-import { cpuShare, onCpuShare } from './sessionCpu'
+import { cpuShare, cpuShareOn, onCpuShare } from './sessionCpu'
 import {
   CURSOR_ANSWER,
   CURSOR_ANSWER_MS,
@@ -941,8 +941,9 @@ export type MachineReached = { ok: true } | { ok: false; error: string; said?: s
  * The session host on another machine, reached through its connect (`command`, started there; see
  * machineHost.ts). One for each machine, kept till it closes; asked again while it is being reached,
  * the same answer. What it says it runs is told as this computer's host's is. It is given no hooks'
- * address here (its sessions' hooks are its own), and no share of this computer's processors. One
- * there that must be replaced while sessions run in it is replaced only when `own.replace`.
+ * address here (its sessions' hooks are its own), and the priority its sessions run at there (see
+ * cpuShareOn). One there that must be replaced while sessions run in it is replaced only when
+ * `own.replace`.
  * `own.taken`: of the terminals it says it runs, those taken up (see terminalsOn).
  */
 export function connectToMachine(machine: Machine, command: readonly string[], own: MachineOwn): Promise<MachineReached> {
@@ -980,6 +981,8 @@ async function reachMachine(key: string, machine: Machine, command: readonly str
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
   }, key, endingOf(hello), hello.execPath)
   machineHosts.set(key, c)
+  // Before any session of this app starts there: until told, a host starts them below normal.
+  c.send({ t: 'cpu', ...cpuShareOn(machine.kind) })
   holdOpen(machine, hello.pid)
   // Its connect ended (the machine shut down, the network went): so did the connection.
   void run.ended.then(() => stream.destroy())
@@ -1019,9 +1022,10 @@ export function leaveMachineHosts(): void {
   machinesLeft ??= 'stay'
 }
 
-// The settings changed: the host changes its sessions at once.
+// The settings changed: the host changes its sessions at once, and those of the WSL distributions do.
 onCpuShare((share) => {
   if (connection && !connection.closed) connection.send({ t: 'cpu', ...share })
+  for (const [key, c] of machineHosts) if (key.startsWith('wsl:') && !c.closed) c.send({ t: 'cpu', ...cpuShareOn('wsl') })
 })
 
 /** Connect only when the note names a live process that answers with the same PID. `reached`: told once something listens where the note says. */

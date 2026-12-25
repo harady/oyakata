@@ -45,9 +45,12 @@ echo 'no Node there' >&2
 exit 1
 `)
 there.write(`${home}/.local/bin/fake-claude.mjs`, `import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { execFileSync } from 'node:child_process'
+import { getPriority, homedir } from 'node:os'
 import { join } from 'node:path'
 const args = process.argv.slice(2)
+// The priority a chat's program was started at, and that of what it starts.
+if (args.includes('--settings')) appendFileSync('priority.log', getPriority() + ' ' + execFileSync(process.execPath, ['-p', 'os.getPriority()'], { encoding: 'utf8' }).trim() + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 const id = value('--session-id') ?? value('--resume') ?? 'none'
 const dir = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', 'e2e-project')
@@ -196,6 +199,9 @@ try {
 
   // Its hooks post to the host there, which takes them.
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(called()) && /^Stop 20\d$/m.test(called()), 30_000), called())
+  // Over SSH nothing there gives way to who sits at this computer; a distribution of WSL is this computer.
+  const priority = there.run('cat', `${folder}/priority.log`).trim().split('\n').pop()
+  check(`it runs ${place.startsWith('wsl:') ? 'below normal priority' : 'at the usual priority'} there, and what it starts too`, priority === (place.startsWith('wsl:') ? '10 10' : '0 0'), priority)
   const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
   await new Promise((r) => setTimeout(r, 3000))
   check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))
