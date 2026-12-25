@@ -61,6 +61,7 @@ import {
   setSessionsParent,
   parentsInList,
   vendorById,
+  modelNameFromId,
   addAttention,
   workbenchAttention,
   type AttentionSummary,
@@ -94,6 +95,7 @@ import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
 import { ArchivedWorkbenches } from './archivedWorkbenches'
 import { runTimes } from './runTimes'
+import { infoOf } from './terminalStores'
 import { isMenuKey } from './popup'
 import { archivableSessions } from './appHooks/workbenchArchive'
 import { dateLocale, t } from './i18n'
@@ -120,6 +122,14 @@ import { DRAG_TYPE } from './appTypes'
 import { machineOf, placeName } from './moveSends'
 import { ListViewMenu, PaneActionsMenu, SessionRowMenu, WorkbenchGroupMenu, WorkbenchRowMenu, WorkbenchSortMenu } from './menus'
 import { loadItem, loadJson, saveJson } from './storage'
+
+/** The agent and, when known, its model: two sessions of one vendor tell apart by it. */
+function agentOf(session: Session): string {
+  const info = infoOf(session.id)
+  const id = info?.model ?? session.launch?.model
+  const model = id ? (info?.model === id && info.modelName) || modelNameFromId(id) : ''
+  return model ? `${vendorById(session.vendor).label} (${model})` : vendorById(session.vendor).label
+}
 
 // Which projects are folded in the sidebar. A view preference of this window only, so it is not part of the saved state.
 const COLLAPSED_KEY = 'oyakata.collapsedProjects'
@@ -1516,7 +1526,7 @@ function SidebarLists(props: {
                                 e.preventDefault()
                                 setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
                               }}
-                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${vendorById(s.vendor).label} · ${machine ? placeName(s.cwd) : folderName(s.cwd)} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
+                              title={`${s.title}${s.note ? `\n${t('Note: {note}', { note: s.note })}` : ''}\n${agentOf(s)} · ${machine ? placeName(s.cwd) : folderName(s.cwd)}${props.branchOf(s) ? ` · ${props.branchOf(s)!.branch}` : ''} · ${shownIn.length ? t('In: {names}', { names: shownIn.join(', ') }) : t('Not in any workbench')}${s.startedBy ? `\n${t('Started by {name}', { name: s.startedBy })}` : ''}\n${t('Click to show in the focused pane, or drag onto a pane (edges open a new pane)')}\n${t('Double-click to rename')}`}
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData(DRAG_TYPE, s.id)
