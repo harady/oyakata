@@ -50,7 +50,7 @@ import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { setResolveProxy } from './netRoute'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
+import { delegated, endAsKept, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepAgentPace } from './keepAgentPace'
 import { inventoryCommand } from './cliInventory'
@@ -67,7 +67,7 @@ import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { chatNow, reusedLooser } from './scheduledChats'
 import { setupScheduleHere } from './scheduleHere'
 import { archiveBlock } from './sessionArchive'
-import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
+import { botRunAtLimit, botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
@@ -580,6 +580,8 @@ app.whenReady().then(async () => {
     // Of another machine, cut off: it has not ended while it is reconnected, and is taken up when it is back.
     if (ptys.has(id) || takenUpSoon(id) || (status.status === 'exited' && reconnecting(id))) return
     const before = statuses.get(id)?.status ?? 'not-started'
+    const end = endAsKept(id, status.status, status.end)
+    if (end !== status.end) status = { ...status, end }
     statuses.set(id, status)
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
     send('agent:status', id, status.status, status.source, false, status.end, status.resetsAt)
@@ -792,6 +794,7 @@ app.whenReady().then(async () => {
     setWorkSession: setBotWorkSession,
     pause: pauseBot,
     runFailed: botRunFailed,
+    runAtLimit: botRunAtLimit,
     stopLooking: stopBotLooking,
     look: lookAroundOnce,
     tidy: tidyMemoryOnce,

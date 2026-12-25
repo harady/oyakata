@@ -30,6 +30,12 @@ const dueSince = new Map<string, number>()
 let readings: readonly VendorUsage[] = []
 /** Being handed off, and how many times over: not gone on with meanwhile. */
 const handing = new Map<string, number>()
+/**
+ * The bots' work conversations at what the bot was given (or not known yet to be), and whether each
+ * goes on by itself (its bot not paused): the main process wakes them once the limit is lifted (see
+ * main/botWakes.ts), so nothing here does too. A turn of the person's there is as in any chat.
+ */
+let botWork: ReadonlyMap<string, boolean> = new Map()
 let timer: ReturnType<typeof setTimeout> | undefined
 let save: (sessionId: string, wait: LimitWait | undefined) => void = () => {}
 const { subscribe, tell } = createListeners()
@@ -53,6 +59,12 @@ function clear(sessionId: string): void {
   set(sessionId, undefined)
   dueSince.delete(sessionId)
   if (waitOf(sessionId)) save(sessionId, undefined)
+}
+
+export function noteBotWork(work: ReadonlyMap<string, boolean>): void {
+  botWork = work
+  tell()
+  look()
 }
 
 /** Where a choice is saved, and the usage as it is read: the window's first render sets it. */
@@ -79,6 +91,8 @@ export function look(): void {
   for (const session of sessionsSource()) {
     const wait = session.limitWait
     if (!wait || session.archived) continue
+    // Left as it is, rather than taken back: what is known of the bot may be of the turn before.
+    if (botWork.has(session.id)) continue
     // The usage read here is this computer's sign-in, which another machine's agent may not share.
     const due = limitWaitNow(wait, now, isHere(session.cwd) && limitHasRoom(wait, session, readings))
     if (due === 'overdue') {
@@ -152,7 +166,8 @@ function noteLimit(sessionId: string, event: ClaudeStreamEvent): void {
     const limit: SessionLimit = { window: event.window, resetsAt: event.resetsAt, stoppedAt: Date.now(), ...(handedTo ? { handedTo } : {}) }
     set(sessionId, limit)
     dueSince.delete(sessionId)
-    if (!looksAfter(sessionId)) return
+    // What stopped was given to its bot; said before that is known here, look() leaves it alone.
+    if (!looksAfter(sessionId) || (botWork.has(sessionId) && !theirs)) return
     const chosen = !!waitOf(sessionId)
     const goesOn = (chosen && !theirs) || (!handedTo && continuesLimitedChats(settingsSource()) && (inARow.get(sessionId) ?? 0) < LIMIT_CONTINUES_MAX)
     // Asked at the reset and refused still: the person is asked again.
@@ -233,16 +248,17 @@ export function UsageLimitBar(props: { session: Session; handOff?: ReactNode; ha
   // After the app starts again, only the saved choice tells of the limit.
   const limit = seen ?? props.session.limitWait
   if (!limit) return null
+  const bots = botWork.get(id)
   const handedTo = seen?.handedTo && props.hasSession(seen.handedTo.id) ? seen.handedTo : undefined
   return (
     <LimitBand
       vendor={props.session.vendor}
       limit={{ window: limit.window, resetsAt: limit.resetsAt, overdue: seen?.overdue, handedTo }}
-      goesOn={!!props.session.limitWait}
+      goesOn={bots ?? !!props.session.limitWait}
       onContinue={() => window.oyakata.streamSend(id, USAGE_LIMIT_CONTINUE, [], 'composer', true).catch(() => false)}
-      onChoose={(on) => void chooseLimitWait(id, on)}
+      onChoose={bots === undefined ? (on) => void chooseLimitWait(id, on) : undefined}
       onOpenSession={props.onOpenSession}
-      handOff={props.handOff}
+      handOff={bots === undefined && props.handOff}
     />
   )
 }

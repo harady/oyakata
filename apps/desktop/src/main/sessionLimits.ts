@@ -4,6 +4,7 @@
 
 import { limitAfter, type ClaudeStreamEvent, type SessionLimit, type TurnEnd } from '@oyakata/core'
 import { mobileChanged } from './mobile'
+import { LIMIT_UNSAID_MS } from './limitUnsaid.ts'
 
 const limits = new Map<string, SessionLimit>()
 
@@ -15,9 +16,6 @@ function put(sessionId: string, limit: SessionLimit | undefined): void {
 }
 
 export const limitSeen = (sessionId: string): SessionLimit | undefined => limits.get(sessionId)
-
-/** A limit whose end its agent did not say is taken to hold this long. */
-const LIMIT_UNSAID_MS = 5 * 60 * 60_000
 
 /** Whether a limit still holds: it is kept past its reset, until the agent says it is lifted or a reply begins. */
 export const limitHolds = (limit: SessionLimit | undefined, now: number): boolean => !!limit && now < (limit.resetsAt ?? limit.stoppedAt + LIMIT_UNSAID_MS)

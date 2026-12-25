@@ -108,7 +108,7 @@ export function YourTurn(props: {
                       </>
                     )}
                   </div>
-                  {expanded && <p className="turn-done">{row.paused.look ? t('Its looks failed ten times in a row, so it stopped looking around: {reason} Turn it on again in its settings.', { reason: botProblem(failed, t) }) : t('It could not wake by itself three times in a row: {reason}', { reason: botProblem(failed, t) })}</p>}
+                  {expanded && <p className="turn-done">{row.paused.look ? t('Its looks failed ten times in a row, so it stopped looking around: {reason} Turn it on again in its settings.', { reason: botProblem(failed, t) }) : row.paused.limit ? t('Its usage limit stopped the same work twice. Resume it to try again.') : t('It could not wake by itself three times in a row: {reason}', { reason: botProblem(failed, t) })}</p>}
                 </li>
               )
             }

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
-import { lstat } from 'node:fs/promises'
+import { lstat, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { gitFailureLines } from '@oyakata/core'
 import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { commitStamp } from './phoneStamp'
+import { submodulesToPush } from './submodulesToPush'
 import { heldWhile } from './folderHold'
 import { checkoutWorkersFlags, git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
@@ -265,13 +266,26 @@ export function undoLastCommit(folder: unknown, revision: unknown): Promise<Publ
 /** Every path of the files, a moved one's old one too. */
 const pathsOf = (files: CommitEverything['files']): string[] => [...new Set(files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
 
+/** The submodules with changes to files of theirs that are not committed in them, whichever commit they are at; null when Git cannot tell. */
+async function changedInside(repo: Repo): Promise<string[] | null> {
+  if (!await lstat(join(repo.top, '.gitmodules')).catch(() => null)) return []
+  const out = await gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=no'])
+  if (!out.ok || out.partial) return null
+  // "1 .M SCM. <three modes> <two ids> <path>": M in the third place of the submodule's field is a file changed in it.
+  return out.out.split('\0').flatMap((entry) => /^1 \S\S S.M. (?:\S+ ){5}([^]+)$/.exec(entry)?.[1] ?? [])
+}
+
 /** All the changes of a checkout, or why they are not offered as one commit: only what the person can look through is. */
-async function everythingIn(repo: Repo, folder: unknown, revision: string): Promise<CommitEverything | 'conflict' | 'unlisted'> {
+async function everythingIn(repo: Repo, folder: unknown, revision: string): Promise<CommitEverything | 'conflict' | 'unlisted' | 'submodules'> {
   const { uncommitted, more, unread, untrusted } = await branchChanges(folder)
   if (unread || untrusted || more || !uncommitted.length) return 'unlisted'
-  const files = uncommitted.map((f) => ({ path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}), ...(f.untracked || f.created ? { isNew: true as const } : {}) }))
+  const submodules = await changedInside(repo)
+  if (!submodules) return 'unlisted'
+  const taken = uncommitted.filter((f) => !f.insideOnly)
+  if (!taken.length) return 'submodules'
+  const files = taken.map((f) => ({ path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}), ...(f.untracked || f.created ? { isNew: true as const } : {}) }))
   if (await marksInFolder(repo, pathsOf(files))) return 'conflict'
-  return { files, revision: hash('everything', revision, await commitStamp(repo.top, uncommitted, false)) }
+  return { files, revision: hash('everything', revision, await commitStamp(repo.top, taken, false)), ...(submodules.length ? { submodules } : {}) }
 }
 
 // A missing or unreadable origin is not enough. Another remote may already be in use.
@@ -290,11 +304,13 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   if (!where) return null
   // A file that clashes (a stash put back does that with no merge going on) is among the staged ones to Git, which then refuses every commit.
   const clashes = dialog === 'commit' && !occupied && !!index && / U\0/.test(index.fingerprint)
-  const [history, undo] = await Promise.all([
+  const [history, undo, toPush] = await Promise.all([
     (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind) ? historyOf(repo, state, dialog) : undefined,
     dialog === 'commit' && !clashes ? undoOf(repo, state) : undefined,
+    dialog === 'push' && head.oid ? submodulesToPush(repo, head.oid) : [],
   ])
-  const everything = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length && where.dirty ? await everythingIn(repo, folder, revision) : undefined
+  const all = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length ? await everythingIn(repo, folder, revision) : undefined
+  const everything = where.dirty || all === 'submodules' ? all : undefined
   return {
     branch: head.branch,
     revision,
@@ -303,6 +319,7 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
     commitRevision: !occupied && !clashes && index?.files.length ? hash(revision, index.fingerprint) : undefined,
     ...(typeof everything === 'string' ? { notEverything: everything } : everything ? { everything } : {}),
     ...(history === 'default-unknown' ? { defaultUnknown: true as const } : { history }),
+    ...(toPush.length ? { submodulesToPush: toPush } : {}),
     ...(undo ? { undo: { revision: undo.revision, head: undo.head, subject: undo.subject, message: undo.message } } : {}),
     origin: head.oid ? origin?.display : undefined,
     github: head.oid ? origin?.github : undefined,
@@ -328,14 +345,16 @@ export async function aheadOf(repo: Repo, head: { branch: string; oid: string })
 /** Whether anything is uncommitted, how far this branch is from origin's copy of it, and whether it is the default branch. */
 export async function positionOf(repo: Repo, head: { branch: string; oid: string }) {
   const [status, distance, base] = await Promise.all([
-    gitIn(repo, ['status', '--porcelain', '--untracked-files=normal']),
+    // No --ignore-submodules: it would replace what the repository's own settings say of its submodules.
+    gitIn(repo, ['status', '--porcelain=v2', '-z', '--no-renames', '--untracked-files=normal']),
     aheadOf(repo, head),
     gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
   ])
   if (!status.ok || (status.partial && !status.out)) return null
   const defaultName = base.ok ? base.out.trim().replace(/^origin\//, '') : ''
   return {
-    dirty: status.out.trim() !== '',
+    // What changed inside a submodule is not for a commit here: only another commit of it is ("SC..").
+    dirty: status.out.split('\0').some((entry) => entry && !/^1 \.M S\./.test(entry)),
     ...distance,
     isDefault: defaultName ? defaultName === head.branch : head.branch === 'main' || head.branch === 'master',
   }
@@ -396,9 +415,42 @@ async function stageAndCommit(repo: Repo, message: unknown, paths: readonly stri
   }
   // A stash put back can clash with no merge going on: its conflict markers are not committed from here.
   if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
+  const index = join(repo.gitDir, 'index')
+  const head = await headOf(repo)
+  const before = await readFile(index).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? null : undefined))
+  const others = await stagedBeside(repo, paths)
   // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
   const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
   if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
+  const done = await commitShown(repo, message, paths, timeout)
+  // What was staged is as it was again after a commit that was not made: a stopped one may have been.
+  if (!done.ok && before !== undefined && others !== null) {
+    await putIndexBack(index, before, async () => !!head && (await headOf(repo))?.oid === head.oid && await stagedBeside(repo, paths) === others)
+  }
+  return done
+}
+
+/** What the index has for every other file, to tell whether one was staged meanwhile (by an agent, or by a hook); null when Git cannot tell. */
+async function stagedBeside(repo: Repo, paths: readonly string[]): Promise<string | null> {
+  const out = await gitIn(repo, ['ls-files', '--stage', '-z'])
+  const shown = new Set(paths)
+  return out.ok && !out.partial ? out.out.split('\0').filter((entry) => !shown.has(entry.slice(entry.indexOf('\t') + 1))).join('\0') : null
+}
+
+/** Under Git's own lock, so never in the middle of another write; left as it is when one goes on, or when `same` says that more than was put there has changed. Null: there was none yet. */
+async function putIndexBack(index: string, before: Buffer | null, same: () => Promise<boolean>): Promise<void> {
+  const lock = index + '.lock'
+  try {
+    await writeFile(lock, before ?? '', { flag: 'wx' })
+  } catch {
+    return
+  }
+  if (!await same().catch(() => false)) return rm(lock, { force: true })
+  if (before) return rename(lock, index).catch(() => rm(lock, { force: true }))
+  await rm(index, { force: true }).finally(() => rm(lock, { force: true }))
+}
+
+async function commitShown(repo: Repo, message: string, paths: readonly string[], timeout: number): Promise<PublishResult> {
   const index = await readStaged(repo)
   if ('failure' in index) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(index.failure) }
   if (index.files.length !== new Set(index.files).size || index.files.some((f) => !paths.includes(f)) || paths.some((p) => !index.files.includes(p))) {
@@ -655,7 +707,8 @@ async function blockedSwitch(repo: Repo, name: string, files?: readonly string[]
   const blocked = { branch: head.branch }
   if (!head.oid || occupied || !index || / U\0/.test(index.fingerprint)) return blocked
   const all = await everythingIn(repo, repo.top, hash('switch', name, state.revision, index.fingerprint))
-  if (typeof all === 'string') return blocked
+  // What a submodule has inside would stay, and the switch waits for a checkout with nothing left.
+  if (typeof all === 'string' || all.submodules) return blocked
   const paths = new Set(pathsOf(all.files))
   if (index.files.some((file) => !paths.has(file))) return blocked
   if (files && (!files.length || files.some((file) => !paths.has(file)))) return blocked
