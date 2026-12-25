@@ -4,14 +4,14 @@
 
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
-import remarkGfm from 'remark-gfm'
+import { githubMarkdown } from './markdownFlavor.ts'
 import remarkRehype from 'remark-rehype'
 import type { ChatText, ChatUser } from '@oyakata/core'
 
 /** Where a query matches: as written, in any case. */
 export const findPattern = (query: string): RegExp => new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'giu')
 
-const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkRehype, { allowDangerousHtml: true })
+const markdown = unified().use(remarkParse).use(...githubMarkdown).use(remarkRehype, { allowDangerousHtml: true })
 
 interface MarkdownNode {
   type: string

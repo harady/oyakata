@@ -4,11 +4,9 @@
 // few), and an answer that cannot be taken as it is, or a memory that changed while the agent was
 // answering, leaves everything as it was. Only Claude Code for now.
 
-import { appendFile, lstat, mkdir, readdir, readFile, realpath, unlink, writeFile } from 'node:fs/promises'
-import { join, relative } from 'node:path'
+import { appendFile, lstat, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import {
-  MEMORY_TIDY_HISTORY,
-  MEMORY_TIDY_KEPT,
   MEMORY_TIDY_MIN_ENTRIES,
   memoryEntries,
   memoryTidyArgs,
@@ -23,60 +21,11 @@ import { savedSettings } from './appState'
 import { listBots } from './bots'
 import { writeFileInPlaceSync } from './fileInPlace'
 import { runClaudeOnce } from './lookAround'
-
-/** A memory larger than this is left alone (it is read whole, to be written back whole). */
-const MEMORY_BYTES_MAX = 256 * 1024
+import { keepHistory, ownFolder, readMemory } from './botMemoryHistory'
 
 /** The tidies under way, by bot: stopped when the app goes or the bot is removed. */
 const active = new Map<string, AbortController>()
 let stoppedAll = false
-
-/** Whether a file named `name` in the bot's folder is a regular file there (not a link out of it). */
-async function ownFile(folder: string, name: string): Promise<boolean> {
-  try {
-    const path = join(folder, name)
-    return (await lstat(path)).isFile() && relative(await realpath(folder), await realpath(path)) === name
-  } catch {
-    return false
-  }
-}
-
-/** A folder of the bot's folder that is one (not a link), made when it is not there yet. */
-async function ownFolder(folder: string, name: string): Promise<string | null> {
-  const path = join(folder, ...name.split('/'))
-  try {
-    await mkdir(path, { recursive: true })
-    const top = await realpath(folder)
-    return relative(top, await realpath(path)) === join(...name.split('/')) ? path : null
-  } catch {
-    return null
-  }
-}
-
-/** The memory as it is, whole; null when it is not a file of the bot's folder, or too large. */
-async function readMemory(folder: string): Promise<string | null> {
-  if (!(await ownFile(folder, 'MEMORY.md'))) return null
-  try {
-    const data = await readFile(join(folder, 'MEMORY.md'))
-    return data.length <= MEMORY_BYTES_MAX ? data.toString('utf8') : null
-  } catch {
-    return null
-  }
-}
-
-/** The backup of a memory before it is changed; the oldest beyond the ones kept go. */
-async function keepHistory(folder: string, text: string, now: number): Promise<boolean> {
-  const dir = await ownFolder(folder, MEMORY_TIDY_HISTORY)
-  if (!dir) return false
-  try {
-    await writeFile(join(dir, `MEMORY-${new Date(now).toISOString().replace(/[:.]/g, '-')}.md`), text, 'utf8')
-    const mine = (await readdir(dir)).filter((n) => /^MEMORY-[\d-]+T[\d-]+Z\.md$/.test(n)).sort()
-    for (const old of mine.slice(0, Math.max(0, mine.length - MEMORY_TIDY_KEPT))) await unlink(join(dir, old))
-    return true
-  } catch {
-    return false
-  }
-}
 
 /**
  * One tidy for `bot`. Whether it ran: false when it did not (nothing to do for now), null when it

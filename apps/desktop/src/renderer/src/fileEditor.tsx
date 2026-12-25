@@ -7,11 +7,10 @@ import { refreshChanges } from './changes'
 import { showConflicts, type ConflictsLeft, type EditorConflicts } from './editorConflicts'
 import { inlineBlame, setInlineBlame, showBlame } from './editorBlame'
 import { autoSave, EditorDocument, setAutoSave } from './editorDocument'
-import { addLineKeys } from './editorLineKeys'
 import type * as Monaco from 'monaco-editor/editor/editor.api'
 import type { FileContentMatch } from '../../shared/api'
 import { watchFolder } from './files'
-import { t } from './i18n'
+import { currentLanguage, t } from './i18n'
 import { FileNotShown, isOutsidePicture, OpenElsewhere, SvgPreview, type WhyNotShown } from './imageFile'
 import { askForText, forgetText, onTextAsked, textAsked } from './outsideFiles'
 import { chosenShortcutKeys } from './shortcutChoices'
@@ -28,15 +27,26 @@ let monaco: Promise<MonacoApi> | null = null
 /** The editor, loaded once: its code is large, so not before a file is opened. */
 function loadMonaco(): Promise<MonacoApi> {
   monaco ??= (async () => {
+    // Its own words (the find box, its menu) in the app's language: read before the rest of it.
+    if (currentLanguage() === 'ja') await import('monaco-editor/nls/lang/ja')
     const [api, worker] = await Promise.all([import('monaco-editor/editor/editor.api'), import('monaco-editor/editor/editor.worker?worker')])
     // Only the editor's own helper: no language service (they are large). Colors for each
     // language are read when a file of it is opened.
     ;(self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = { getWorker: () => new worker.default() }
-    await import('monaco-editor/basic-languages/monaco.contribution')
-    await import('monaco-editor/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess')
-    await import('monaco-editor/editor/contrib/contextmenu/browser/contextmenu')
-    // Ctrl+Left and Right, and the other keys that move and delete by word (Option on a Mac).
-    await import('monaco-editor/editor/contrib/wordOperations/browser/wordOperations')
+    await Promise.all([
+      import('monaco-editor/basic-languages/monaco.contribution'),
+      import('monaco-editor/editor/standalone/browser/quickAccess/standaloneGotoLineQuickAccess'),
+      import('monaco-editor/editor/contrib/contextmenu/browser/contextmenu'),
+      // Ctrl+Left and Right, and the other keys that move and delete by word (Option on a Mac).
+      import('monaco-editor/editor/contrib/wordOperations/browser/wordOperations'),
+      // Find and replace (Ctrl+F, Ctrl+H), lines commented, moved, copied and deleted, and several cursors.
+      import('monaco-editor/editor/contrib/find/browser/findController'),
+      // The icons of its buttons, by the file's place: the package offers its scripts by name only.
+      import('../../../node_modules/monaco-editor/esm/vs/base/browser/ui/codicons/codicon/codicon.css'),
+      import('monaco-editor/editor/contrib/comment/browser/comment'),
+      import('monaco-editor/editor/contrib/linesOperations/browser/linesOperations'),
+      import('monaco-editor/editor/contrib/multicursor/browser/multicursor'),
+    ])
     return api
   })()
   return monaco
@@ -84,6 +94,22 @@ export const EditorJumpContext = createContext<{ request: EditorJump | null; com
   request: null,
   complete: () => {},
 })
+
+const editorAt = (target: EventTarget | null) =>
+  target instanceof Node ? [...open].find((editor) => editor.getContainerDomNode().contains(target)) : undefined
+
+/** Opens the editor's own find box when the keyboard is in an editor. */
+export function requestEditorFind(target: EventTarget | null): boolean {
+  const find = editorAt(target)?.getAction('actions.find')
+  void find?.run()
+  return !!find
+}
+
+/** Whether the keyboard is in the text of a file that can be changed, where Ctrl+/ comments its lines. */
+export function editsLines(target: EventTarget | null): boolean {
+  const editor = editorAt(target)
+  return !!editor?.hasTextFocus() && !editor.getRawOptions().readOnly
+}
 
 const TOGGLE_MARKDOWN_PREVIEW = 'oyakata:toggle-markdown-preview'
 
@@ -595,7 +621,6 @@ export function FileEditor(props: {
       })
       cleanups.push(() => saveAction.dispose())
       editor.addCommand(api.KeyMod.Alt | api.KeyCode.KeyZ, () => toggleWrap())
-      cleanups.push(addLineKeys(api, editor))
       // Go to line and Reference selection answer to the keys chosen in the shortcut sheet, so the
       // editor reads the key presses itself instead of binding fixed keys.
       // (Ctrl+L stays taken from the editor's own select-line, as before.)

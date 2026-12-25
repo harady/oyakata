@@ -4,6 +4,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import {
   activeWorkbench,
   type AgentChild,
+  cleanName,
   githubWorkItem,
   hidesBotsSection,
   hidesDetachedWorktrees,
@@ -279,6 +280,17 @@ function SidebarLists(props: {
   const closeGroupMenu = useCallback(() => setGroupMenu(null), [])
   // A workbench's row put away or brought back with the keyboard: once the row is gone, the keyboard goes to the workbench shown.
   const workbenchList = useRef<HTMLElement>(null)
+  // Enter and Escape replace the input with a button. A renamed group can move or join another.
+  // Tab and clicks choose their own destination.
+  const returnToRow = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    if (editingWb || groupEdit || !returnToRow.current) return
+    const key = returnToRow.current
+    returnToRow.current = null
+    if (document.activeElement === document.body) {
+      workbenchList.current?.querySelector<HTMLButtonElement>(`[data-wb-row="${CSS.escape(key)}"]`)?.focus()
+    }
+  }, [editingWb, groupEdit])
   const leavingRow = useRef<HTMLElement | null>(null)
   useLayoutEffect(() => {
     if (!leavingRow.current || leavingRow.current.isConnected) return
@@ -1020,8 +1032,14 @@ function SidebarLists(props: {
                       onBlur={(e) => commitGroupName(e.currentTarget.value)}
                       onKeyDown={(e) => {
                         if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                        if (e.key === 'Enter') e.currentTarget.blur()
-                        if (e.key === 'Escape') { groupEditCancelled.current = true; e.currentTarget.blur() }
+                        if (e.key !== 'Enter' && e.key !== 'Escape') return
+                        // Enter would also click the button that takes focus during this keydown.
+                        e.preventDefault()
+                        groupEditCancelled.current = e.key === 'Escape'
+                        const next = groupEditCancelled.current ? '' : cleanName(e.currentTarget.value)
+                        const group = next || groupEdit?.from
+                        returnToRow.current = group ? 'group:' + group : 'workbench:' + groupEdit?.workbenchId
+                        e.currentTarget.blur()
                       }}
                     />
                   </li>
@@ -1049,6 +1067,7 @@ function SidebarLists(props: {
                     <button
                       type="button"
                       className="wb-group-head"
+                      data-wb-row={'group:' + name}
                       aria-expanded={!closed}
                       title={t('Click to fold or open. Right-click for more.')}
                       onClick={() => toggleFolded(`closed:wbg:${name}`)}
@@ -1155,13 +1174,17 @@ function SidebarLists(props: {
                     onKeyDown={(e) => {
                       // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
                       if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                      if (e.key !== 'Enter' && e.key !== 'Escape') return
+                      e.preventDefault()
+                      returnToRow.current = 'workbench:' + w.id
                       if (e.key === 'Enter') e.currentTarget.blur()
-                      if (e.key === 'Escape') setEditingWb(null)
+                      else setEditingWb(null)
                     }}
                   />
                 ) : (
                   <button
                     className="workbench"
+                    data-wb-row={'workbench:' + w.id}
                     aria-current={w.id === props.state.activeWorkbenchId ? 'true' : undefined}
                     title={[inIt.length > 0 && t('{n} sessions', { n: inIt.length }), props.elsewhere.has(w.id) ? t('Open in another window. Click to go to it.') : t('Click to switch. Double-click to rename.')].filter(Boolean).join('\n')}
                     onClick={() => props.onSwitchWorkbench(w.id)}

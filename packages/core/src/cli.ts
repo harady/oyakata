@@ -17,12 +17,14 @@ import { cleanStartingPoint, worktreeNameFrom, type SessionWorktree } from './wo
 import type { BranchFile } from './branchChanges.ts'
 import { canStartAsChat, newSessionViewFields, permissionFolderKey, withoutForbiddenPermission } from './settings.ts'
 import { ASK_HELP, parseAsk, type AskRequest } from './ask.ts'
+import { minuteRefusal } from './minuteLimit.ts'
 import { parseSecretCommand, type SecretCommand } from './secretRequest.ts'
 import { parseBrowserCommand, type BrowserCommand } from './browserCommand.ts'
 import { OYAKATA_GUIDE } from './agentGuide.ts'
 import { CONVERSATION_SEARCH_HELP, parseConversationSearch, type ConversationSearchRequest } from './conversationSearch.ts'
 import { parseTerminalRead, TERMINAL_READ_DEFAULT_LINES, TERMINAL_READ_MAX_LINES, type TerminalReadRequest, SESSION_SEND_HELP, parseSessionRead,parseSessionSend, parseSessionWatch, type SessionListRequest, type SessionReadRequest, type SessionSendRequest, type SessionWatchRequest } from './sessionSend.ts'
 import { parseSessionCompact, type SessionCompactRequest } from './sessionCompact.ts'
+import { parseSessionArchive, type ArchiveStartedRequest, type SessionArchiveRequest } from './sessionArchive.ts'
 import { parseScheduleCommand, SCHEDULE_HELP, type ScheduleRequest } from './scheduleCommand.ts'
 import { ITEM_HELP, parseItemCommand, type ItemRequest } from './itemCommand.ts'
 import { linkPullRequest, pullRequestName, unlinkPullRequest } from './pullRequestLinks.ts'
@@ -207,6 +209,8 @@ export type CliRequest =
   | TerminalReadRequest
   | SessionWatchRequest
   | SessionCompactRequest
+  | SessionArchiveRequest
+  | ArchiveStartedRequest
   | DebugProfileRequest
   | OpenFileRequest
   | FileListRequest
@@ -233,7 +237,7 @@ export const DEBUG_PROFILE_SECONDS = 60
 export const DEBUG_PROFILE_MAX_SECONDS = 300
 
 /** The requests the app's main process answers itself; the others go to the window. */
-export type MainCliRequest = AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest | ItemRequest | PullRequestWatchRequest | PullRequestListRequest | ConversationSearchRequest
+export type MainCliRequest = SessionArchiveRequest | AskRequest | SecretCommand | BrowserCommand | SessionRenameOtherRequest | WorkbenchWriteRequest | SessionListRequest | SessionSendRequest | SessionReadRequest | TerminalReadRequest | SessionWatchRequest | SessionCompactRequest | DebugProfileRequest | CliWorktreeRequest | CliInventoryRequest | CliFileRequest | ScheduleRequest | ItemRequest | PullRequestWatchRequest | PullRequestListRequest | ConversationSearchRequest
 /** The requests the window answers, as it holds the state they change. */
 export type WindowCliRequest = Exclude<CliRequest, MainCliRequest>
 
@@ -250,6 +254,8 @@ export interface CliReply {
   started?: string
   /** The session a command named, once the app has checked it may be acted on (not printed). */
   target?: string
+  /** The archive action checked by the app, for the window only. */
+  archive?: ArchiveStartedRequest
   /** What `workbench new` and `workbench add` ask the window to do, once the app has checked it may (not printed). */
   place?: WorkbenchPlaceRequest
 }
@@ -258,6 +264,7 @@ export const CLI_HELP = [
   'Usage: oyakata <command>',
   '',
   'Commands:',
+  '  session archive <name>    Archive a finished session this one started, by name or ID',
   '  session rename <name>     Rename the session this command runs in; with --session <name or ID>,',
   '                            another one (not to a name another session has; if this session runs',
   '                            commands without asking, not one that may do more than it may)',
@@ -326,7 +333,7 @@ export const CLI_HELP = [
   '  help                      Show this help',
   '',
   `The name can also be given as --name <name>. Names are one line, up to ${NAME_MAX} characters.`,
-  'A session can start at most 3 others a minute (all sessions together, 5), and send at most 3 messages a minute (all together, 5).',
+  'A session can start at most 3 others a minute (all sessions together, 5), and send at most 3 messages a minute (all together, 20; those over it are held and go in by themselves).',
 ].join('\n')
 
 /** Reads `oyakata <args>`. Returns a reply to print at once, or a request for the app. */
@@ -362,6 +369,7 @@ export function parseCliArgs(args: readonly unknown[]): CliRequest | CliReply {
   if (target === 'session' && action === 'read') return parseSessionRead(rest)
   if (target === 'session' && action === 'watch') return parseSessionWatch(rest)
   if (target === 'session' && action === 'compact') return parseSessionCompact(rest)
+  if (target === 'session' && action === 'archive') return parseSessionArchive(rest)
   if (target === 'session' && action === 'note') return parseSessionNote(rest)
   if (target === 'ask') return parseAsk(words.slice(1))
   if (target === 'secret') return parseSecretCommand(action, rest)
@@ -856,12 +864,7 @@ export const SESSION_NEW_LIMITS = { perSession: 3, overall: 5, withinMs: 60_000 
 
 /** Why another session may not be started now (too many just now), or null when it may. */
 export function sessionNewRefusal(recent: readonly { at: number; by: string }[], by: string, now: number): string | null {
-  const lately = recent.filter((r) => now - r.at < SESSION_NEW_LIMITS.withinMs)
-  if (lately.filter((r) => r.by === by).length >= SESSION_NEW_LIMITS.perSession) {
-    return `oyakata: this session has started ${SESSION_NEW_LIMITS.perSession} sessions in the last minute; try again shortly`
-  }
-  if (lately.length >= SESSION_NEW_LIMITS.overall) return `oyakata: ${SESSION_NEW_LIMITS.overall} sessions were started in the last minute; try again shortly`
-  return null
+  return minuteRefusal(recent, by, now, SESSION_NEW_LIMITS, { own: `this session has started ${SESSION_NEW_LIMITS.perSession} sessions`, all: `${SESSION_NEW_LIMITS.overall} sessions were started` })
 }
 
 /** The panes a workbench may have for `--split` to add one: with more, each is too small to read, and agents could go on splitting. */
@@ -972,7 +975,7 @@ function placeOnWorkbench(state: AppState, request: WorkbenchPlaceRequest): { st
 }
 
 /** Applies a request from a session to the app state. */
-export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, SessionNewRequest | FileListRequest | OpenFileRequest | OpenChangeRequest | OpenChangedFilesRequest>, now: number): { state: AppState; reply: CliReply } {
+export function applyCliRequest(state: AppState, sessionId: string, request: Exclude<WindowCliRequest, ArchiveStartedRequest | SessionNewRequest | FileListRequest | OpenFileRequest | OpenChangeRequest | OpenChangedFilesRequest>, now: number): { state: AppState; reply: CliReply } {
   const session = state.sessions.find((s) => s.id === sessionId)
   if (!session) return { state, reply: { ok: false, message: 'oyakata: this session is no longer in the app' } }
   if (request.kind === 'session-rename') {

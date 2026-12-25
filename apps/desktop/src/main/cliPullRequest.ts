@@ -1,7 +1,7 @@
 // `oyakata pr watch`, answered here: the watches are the main process's (pullRequestWatches.ts).
 // Only a bot's conversation may ask: what it is told comes through its inbox, as a schedule's does.
 
-import { isBotId, pullRequestAddress, pullRequestAsked, pullRequestListText, pullRequestName, sessionNewRefusal, type AppState, type CliReply, type PullRequestLinkRequest, type PullRequestWatchRequest, type SessionStatus } from '@oyakata/core'
+import { isBotId, pullRequestAddress, pullRequestAsked, pullRequestListText, pullRequestName, minuteRefusal, SESSION_NEW_LIMITS, type AppState, type CliReply, type PullRequestLinkRequest, type PullRequestWatchRequest, type SessionStatus } from '@oyakata/core'
 import { toldFor } from './botWakes'
 import { linkedPullRequests, pullRequestsOfSessions, readWatchedPullRequests } from './pullRequests'
 import { pullRequestWatches } from './pullRequestWatching'
@@ -60,7 +60,8 @@ export async function pullRequestWatchCommand(sessionId: string, request: PullRe
   }
   const at = Date.now()
   recent = recent.filter((r) => at - r.at < 60_000)
-  if (sessionNewRefusal(recent, by, at)) return refuse('too many pull requests asked to watch in the last minute; try again shortly')
+  const refusal = minuteRefusal(recent, by, at, SESSION_NEW_LIMITS, { own: `this session has asked to watch ${SESSION_NEW_LIMITS.perSession} pull requests`, all: `${SESSION_NEW_LIMITS.overall} pull requests were asked to be watched` })
+  if (refusal) return { ok: false, message: refusal }
   recent.push({ at, by })
   // The pull request is looked at once now: it must be there (and in this repository), and not over.
   const read = (await readWatchedPullRequests(root, [request.number])).get(request.number)
