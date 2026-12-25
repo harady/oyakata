@@ -215,9 +215,15 @@ try {
   await within('the page', phone.goto(`${base}/#pair=${code}`))
   await phone.locator('.phone-session').first().waitFor()
   console.log(await phone.evaluate(() => `${innerWidth} x ${innerHeight}, ${navigator.userAgent}, ${navigator.language}`))
-  // Chrome's own offers, over the page.
+  // Chrome's own offers, over the page: then what is on the screen is Chrome's, without its address bar.
+  // A page the device does not list yet is waited for: back would close Chrome.
   await wait(4000)
-  for (let i = 0; i < 3 && !/android\.webkit\.WebView/.test(tree()); i++) { press(4); await wait(2000) }
+  for (let i = 0; i < 15; i++) {
+    const seen = tree()
+    if (/android\.webkit\.WebView/.test(seen)) break
+    if (seen.includes('package="com.android.chrome"') && !seen.includes('com.android.chrome:id/url_bar')) press(4)
+    await wait(2000)
+  }
   await shot('list')
 
   // 1. Ask, with words written on the device.
