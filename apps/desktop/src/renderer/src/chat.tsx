@@ -30,7 +30,10 @@ import {
   MOBILE_MAX_PHOTOS,
   mobileFileProblem,
   unansweredSinceHandOver,
+  isHere,
+  type OtherChanges,
 } from '@oyakata/core'
+import { FilesBeforeNote } from './filesBeforeNote'
 import { useOwnNotices, withOwnNotices } from './ownNotices'
 import { useStreamMessagesQueued, useStreamingReply, useToolProgress } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
@@ -59,7 +62,6 @@ import { NO_SENDER, SenderOpener } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
-import { CodeRestored } from './codeRestored'
 import { blockKey, useChatWindow } from './chatWindow'
 import { chatOnPage, settleKept, useEndedBefore } from './sentBefore'
 import { keepSentCards, onPhoneSent, restoredSentCards, sentCards } from './sentCards'
@@ -146,10 +148,12 @@ export function ChatView(props: {
         ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, filesToRestore: async (messageId: string) => {
             if (codexRewind) return { files: [], all: true }
             const told = await window.oyakata.streamFilesToRestore(session.id, messageId).catch(() => null)
-            return { files: filesToRestore(itemsNow.current, messageId, told), all: !!told }
+            const files = filesToRestore(itemsNow.current, messageId, told)
+            const others = files.length && isHere(session.cwd) ? await window.oyakata.otherChanges(session.vendorSessionId!, messageId, files.map((file) => file.path)).catch(() => ({})) as Record<string, OtherChanges> : {}
+            return { files: files.map((file) => (others[file.path] ? { ...file, others: others[file.path] } : file)), all: !!told }
           } }
         : null,
-    [onRewind, session.id, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy, edits],
+    [onRewind, session.id, session.vendor, session.chatOnly, session.vendorSessionId, session.cwd, codexRewind, rewindBusy, edits],
   )
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.
@@ -569,7 +573,7 @@ export function ChatView(props: {
       )}
       {(session.vendor === 'claude' || usesCodexAppServer(session)) && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       {props.commandPreviews}
-      {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <CodeRestored key={`restored-${session.id}`} sessionId={session.id} folder={session.cwd} busy={rewindBusy} />}
+      {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <FilesBeforeNote key={`restored-${session.id}`} owner={session.id} folder={session.cwd} busy={rewindBusy} />}
       <Composer
         agentMissing={props.agentMissing}
         conversationGone={props.conversationGone}
