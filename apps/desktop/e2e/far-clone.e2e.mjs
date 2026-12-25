@@ -98,6 +98,7 @@ try {
   await address.fill(source('hello'))
   await clone.click()
   check('how far git is there shows', await until(async () => /42%/.test(await said()), 60_000), await said())
+  check('and nothing says a folder is to be chosen meanwhile', !(await draft.innerText()).includes('Choose a folder to start in.'))
   await shot('progress')
   check('the folder is being made there', files() === 'hello', files())
   await form.getByRole('button', { name: 'Cancel' }).click()
