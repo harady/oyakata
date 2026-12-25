@@ -66,7 +66,7 @@ const session = (id, title) => ({ id, vendor: 'claude', cwd: work, title, create
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [session('s_here', 'Here'), session('s_closed', 'Tab closed'), session('s_read', 'All read'), session('s_on', 'Goes on'), session('s_phone', 'Phone'), session('s_sender', 'Sender')],
+  sessions: [session('s_here', 'Here'), session('s_closed', 'Tab closed'), session('s_read', 'Release notes'), session('s_on', 'Goes on'), session('s_phone', 'Phone'), session('s_sender', 'Sender')],
   workbenches: [
     { id: 'wb_here', name: 'Here now', layout: { kind: 'pane', id: 'p_here', sessionId: 's_here' } },
     { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: 's_closed', tabs: ['s_closed', 's_read', 's_on', 's_phone', 's_sender'] } },
@@ -97,11 +97,11 @@ const mobile = {
   OYAKATA_MOBILE_PORT: String(port),
   OYAKATA_TEST_TAILSCALE: JSON.stringify({ installed: true, running: true, host: 'desk.example.ts.net', ownerLogin: 'owner@example.com', httpsReady: true }),
 }
-const start = async () => {
+const start = async (language = 'en') => {
   const app = await electron.launch({
     executablePath: createRequire(join(appDir, 'package.json'))('electron'),
     args: [...rootArgs, appDir],
-    env: { ...env, ...mobile, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '0', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
+    env: { ...env, ...mobile, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_KEEP_SESSIONS: '0', CLAUDE_CONFIG_DIR: join(userData, 'claude-home') },
   })
   const page = await app.firstWindow()
   await page.locator('.workbench-list .workbench').first().waitFor({ timeout: 40_000 })
@@ -117,18 +117,18 @@ const mail = async (text) => {
   if (new URL(url).hostname !== '127.0.0.1') throw Error('Expected the test agent on this computer')
   const reply = await fetch(url, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ session: 's_sender', args: ['session', 'send', '--to', 'All read', '--message', text] }),
+    body: JSON.stringify({ session: 's_sender', args: ['session', 'send', '--to', 'Release notes', '--message', text] }),
   })
   return (await reply.json()).ok
 }
-const notices = () => heard().filter((line) => line.startsWith('s_sender [Oyakata:') && line.includes('not sent again automatically'))
+const notices = () => heard().filter((line) => line.startsWith('s_sender [Oyakata:') && line.includes('自動では送り直していません'))
 try {
   const send = async (words, surface = page) => {
     const box = surface.locator('.composer textarea:visible')
     await box.fill(words)
     await box.press('Enter')
   }
-  for (const [id, title] of [['s_sender', 'Sender'], ['s_phone', 'Phone'], ['s_on', 'Goes on'], ['s_closed', 'Tab closed'], ['s_read', 'All read']]) {
+  for (const [id, title] of [['s_sender', 'Sender'], ['s_phone', 'Phone'], ['s_on', 'Goes on'], ['s_closed', 'Tab closed'], ['s_read', 'Release notes']]) {
     await page.locator('.pane .tab', { hasText: title }).click()
     await send(`Start with ${id}`)
     await until(() => times(`${id} Start with ${id}`) === 1)
@@ -146,7 +146,7 @@ try {
     await until(async () => (await page.locator('.pane .tab', { hasText: title }).count()) === 0)
   }
   // One sent and its tab closed before the chat has shown it: it was read.
-  await page.locator('.pane .tab', { hasText: 'All read' }).click()
+  await page.locator('.pane .tab', { hasText: 'Release notes' }).click()
   await send('And this one too')
   await page.keyboard.press(command('Control+W'))
   await until(() => times('s_read And this one too') === 1)
@@ -185,19 +185,20 @@ try {
   await closeApp(app)
 }
 
-;({ app, page } = await start())
+// The sender's notice can be prepared before a window is open. Use a different language at restart.
+;({ app, page } = await start('ja'))
 try {
   check('opened again, the session whose tab was closed is unread', await until(() => unread('s_closed')), await row('s_closed').getAttribute('class'))
   check('the other goes on with its turn', await until(() => heard().filter((l) => l.startsWith('s_on')).length === 3, 60_000), heard().join(' | '))
-  await until(async () => (await row('s_on').locator('.status').getAttribute('title')) === 'Working')
+  await until(async () => (await row('s_on').locator('.status').getAttribute('title')) === '作業中')
   await row('s_on').click()
-  check('and says what was not delivered while it works', await until(async () => (await cards().allInnerTexts()).some((c) => c.includes('Not delivered?') && c.includes('Left unread by s_on')), 6_000), (await cards().allInnerTexts()).join(' | '))
-  check('it works still', (await row('s_on').locator('.status').getAttribute('title')) === 'Working')
+  check('and says what was not delivered while it works', await until(async () => (await cards().allInnerTexts()).some((c) => c.includes('届いていないようです') && c.includes('Left unread by s_on')), 6_000), (await cards().allInnerTexts()).join(' | '))
+  check('it works still', (await row('s_on').locator('.status').getAttribute('title')) === '作業中')
   check('one whose messages were all read is not unread', !(await unread('s_read')), await row('s_read').getAttribute('class'))
   await row('s_closed').click()
-  check('the closed one says so as it is opened', await until(async () => (await cards().allInnerTexts()).some((c) => c.includes('Not delivered?') && c.includes('Left unread by s_closed')), 3_000), (await cards().allInnerTexts()).join(' | '))
+  check('the closed one says so as it is opened', await until(async () => (await cards().allInnerTexts()).some((c) => c.includes('届いていないようです') && c.includes('Left unread by s_closed')), 3_000), (await cards().allInnerTexts()).join(' | '))
   check('only of the one not read', (await cards().count()) === 1, (await cards().allInnerTexts()).join(' | '))
-  await cards().getByRole('button', { name: 'Put back in the box' }).click()
+  await cards().getByRole('button', { name: '入力欄に戻す' }).click()
   check('it can be put back in the box', (await page.locator('.composer textarea:visible').inputValue()).includes('Left unread by s_closed') && (await cards().count()) === 0)
   await row('s_read').click()
   await page.locator('.chat').getByText('And this one too').waitFor({ timeout: 10_000 })
@@ -206,15 +207,18 @@ try {
   await row('s_phone').click()
   check('only the missing phone message is offered', await until(async () => {
     const texts = await cards().allInnerTexts()
-    return texts.length === 1 && texts[0].includes('Not delivered?') && texts[0].includes('Phone unread')
+    return texts.length === 1 && texts[0].includes('届いていないようです') && texts[0].includes('Phone unread')
   }), (await cards().allInnerTexts()).join(' | '))
   if (await cards().count() === 1) {
-    await cards().getByRole('button', { name: 'Put back in the box' }).click()
+    await cards().getByRole('button', { name: '入力欄に戻す' }).click()
     check('the phone text goes back into the box', (await page.locator('.composer textarea:visible').inputValue()) === 'Phone unread')
   }
   await row('s_sender').click()
   check('the sender alone hears about the missing message', await until(() => notices().length > 0), heard().join(' | '))
-  check('just the recipient and time, once, without the body', notices().length === 1 && /"All read".*\d\d:\d\d/.test(notices()[0]) && !notices()[0].includes('Mail unread'))
+  check('just the recipient and time, once, without the body', notices().length === 1 && /\d+時\d+分に"Release notes"へ送った文は、読まれないまま相手が終わったようです。/.test(notices()[0]) && !notices()[0].includes('Mail unread'))
+  const notice = page.locator('.chat-user-text', { hasText: '自動では送り直していません' })
+  await notice.waitFor({ timeout: 10_000 })
+  await notice.screenshot({ path: join(appDir, '../../.scratch/e2e/mail-at-restart-ja.png') })
   check('nothing was sent twice', new Set(heard()).size === heard().length, heard().join(' | '))
 } finally {
   await closeApp(app)
