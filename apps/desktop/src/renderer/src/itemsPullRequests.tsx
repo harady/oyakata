@@ -10,6 +10,7 @@ import { CheckRows, PullRequestActivityDialog } from './checks'
 import { dateLocale, t } from './i18n'
 import type { NewSessionPullRequest } from './newSessionKept'
 import { PullRequestMergeDialog } from './pullRequestLand'
+import { useReviewsSent } from './pullRequestReview'
 import { agoText } from './usage'
 
 /** What the page needs of the window for them. */
@@ -71,6 +72,14 @@ export function useOverview(shown: boolean): { overview: PullRequestsOverview | 
       document.removeEventListener('visibilitychange', look)
     }
   }, [shown, read])
+  // One of them was reviewed from here: it may no longer wait for the person.
+  const reviews = useReviewsSent()
+  const seen = useRef(reviews)
+  useEffect(() => {
+    if (!shown || seen.current === reviews) return
+    seen.current = reviews
+    read(true)
+  }, [shown, reviews, read])
   return { overview: kept?.overview, at: kept?.at ?? 0, reading, failed, again: () => read(true) }
 }
 

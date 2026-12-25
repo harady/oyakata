@@ -55,7 +55,8 @@ const until = async (fn, ms = 20_000) => {
 }
 const env = { ...process.env, OYAKATA_USER_DATA: data, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en',
   OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_PERSONAL_PULL_REQUESTS: personal, OYAKATA_E2E_PULL_REQUEST_CHECKS: file('checks.json', {}),
-  OYAKATA_E2E_PULL_REQUEST_VIEW: file('view.json', { 9: { description: 'What each setting does.', comments: [], reviews: [] } }) }
+  OYAKATA_E2E_PULL_REQUEST_VIEW: file('view.json', { 9: { description: 'What each setting does.', comments: [], reviews: [] } }),
+  OYAKATA_E2E_PULL_REQUEST_REVIEW: file('review.json', { answer: { data: { viewer: { login: 'me' }, repository: { pullRequest: { headRefOid: 'a'.repeat(40), state: 'OPEN', author: { login: 'bea' }, reviews: { nodes: [] } } } } } }) }
 const launch = async () => {
   const app = await electron.launch({ executablePath: createRequire(join(appDir, 'package.json'))('electron'), args: [appDir], env })
   const page = await app.firstWindow()
@@ -86,6 +87,19 @@ try {
   check('closed, the list is there as it was', (await view.count()) === 0 && (await row(9).locator('.items-actions').count()) === 1)
   await row(4).locator('.items-pick').click()
   check('one with a session goes to it, and needs no other', (await names(4)).includes('Open session') && !(await names(4)).includes('Start session'), JSON.stringify(await names(4)))
+
+  // Reviewed from here, it no longer waits for the person: the list says so at once, under the view.
+  await row(9).locator('.items-pick').click()
+  await row(9).getByRole('button', { name: 'Show pull request' }).click()
+  await view.getByRole('button', { name: 'Write a review' }).click()
+  await view.getByRole('textbox', { name: 'What you think of the whole' }).fill('Clear now')
+  const submit = view.locator('.pr-review').getByRole('button', { name: 'Submit review' })
+  await until(() => submit.isEnabled())
+  writeFileSync(personal, JSON.stringify(answer(false)))
+  await submit.click()
+  await view.locator('.pr-review-sent').waitFor()
+  check('one reviewed from here leaves the list, and its view stays', await until(async () => (await row(9).count()) === 0) && (await view.count()) === 1, await list.innerText())
+  await view.getByRole('button', { name: 'Close', exact: true }).first().click()
   await closeApp(app)
 
   // A session in a folder on a machine that is not connected: what is there is not known.
