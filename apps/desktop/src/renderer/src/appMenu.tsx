@@ -3,14 +3,14 @@
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { matchAppShortcut } from './shortcutChoices'
-import { keysForPlatform, isMac, PROBLEM_REPORTS_URL, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
+import { keysForPlatform, isMac, matchShortcut, PROBLEM_REPORTS_URL, repeatsWhileHeld, type ShortcutId } from '@oyakata/core'
 import type { MenuAction } from '../../shared/api'
 import { t } from './i18n'
 import { openInBrowser } from './browserOpen'
 import { toggleSide } from './rightSidebar'
 import { requestChangesFind } from './changesFind'
 import { requestBrowserFind } from './browser'
-import { requestMarkdownPreview } from './fileEditor'
+import { editsLines, requestEditorFind, requestMarkdownPreview } from './fileEditor'
 import { moveFocusArea, trackAreaFocus } from './focusAreas'
 import { shellRunsFullScreen } from './terminalPool'
 import { WorktreeCleanup } from './worktreeCleanup'
@@ -243,11 +243,13 @@ export function useAppShortcuts(actions: Partial<Record<ShortcutId, (key?: strin
         e.stopPropagation()
         return
       }
-      if (id === 'findInTerminal' && (requestBrowserFind(e.target) || requestChangesFind(e.target))) {
+      if (id === 'findInTerminal' && (requestBrowserFind(e.target) || requestChangesFind(e.target) || requestEditorFind(e.target))) {
         e.preventDefault()
         e.stopPropagation()
         return
       }
+      // Ctrl+/ comments lines in the editor; keys chosen for the sheet instead open it there too.
+      if (id === 'shortcuts' && matchShortcut(e) === id && editsLines(e.target)) return
       if (id === 'clearUnread' && e.target instanceof Element && e.target.closest('.xterm')) return
       // A full-screen program in a shell (vim, say) may use F6 itself.
       if ((id === 'nextArea' || id === 'previousArea') && shellRunsFullScreen(e.target)) return

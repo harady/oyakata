@@ -1,0 +1,94 @@
+// What an agent is given to draft a commit message or a pull request from. Git is real, in a
+// folder made for the test; the agent is a stand-in that keeps the prompt.
+
+import { strict as assert } from 'node:assert'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { after, test } from 'node:test'
+import { loadAsBuilt } from './mainImports.ts'
+import { spawnSyncHidden } from './shared/hiddenChild.ts'
+
+const agent = { prompt: '' }
+;(globalThis as { draftAgent?: unknown }).draftAgent = agent
+loadAsBuilt({
+  './appState': `export const savedSettings = () => ({}); export const sessionById = () => ({ vendor: 'claude' })`,
+  './folderTrust': `export const folderTrusted = async () => true, repositoryTrusted = async () => true, TRUST_FIRST = ''`,
+  './draftAgent': `export const askAgentOnce = async (_agent, prompt) => { globalThis.draftAgent.prompt = prompt; return { ok: true, text: 'A title\\n\\nA body' } }
+    export const DRAFT_AGENTS = { claude: 'Claude Code' }, isDraftAgent = () => true`,
+  './pullRequests': `export const createGitHubRepository = 0, repositoryOwner = 0, createGitHubPullRequest = 0, openPullRequest = async () => null, knownWithoutPullRequest = () => true, notePullRequest = 0
+    export const prepareGitHubPullRequest = async () => ({ ok: false, error: '' })`,
+})
+const { setSessionFolders } = await import('./main/changes.ts')
+const { hash, inCheckout, snapshot } = await import('./main/changePublish.ts')
+const { draftChangesText } = await import('./main/changesDraft.ts')
+
+const base = mkdtempSync(join(tmpdir(), 'oyakata-changes-draft-'))
+after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }))
+
+function repository(name: string) {
+  const root = join(base, name)
+  mkdirSync(root)
+  const git = (...args: string[]) => {
+    const done = spawnSyncHidden('git', args, { cwd: root, encoding: 'utf8' })
+    assert.equal(done.status, 0, args.join(' ') + String(done.stderr))
+  }
+  git('init', '-q', '-b', 'main')
+  for (const [key, value] of [['user.name', 'Test'], ['user.email', 'test@example.com'], ['core.autocrlf', 'false']] as const) git('config', key, value)
+  const stage = (file: string, text = file) => {
+    mkdirSync(dirname(join(root, file)), { recursive: true })
+    writeFileSync(join(root, file), text)
+    git('add', '--', file)
+  }
+  setSessionFolders([root])
+  const draft = async (kind: 'commit' | 'pr') => {
+    agent.prompt = ''
+    const state = await inCheckout(root, async (repo) => ({ ok: true as const, state: await snapshot(repo) }))
+    assert.ok(state.ok && state.state)
+    const { revision, index } = state.state
+    const answer = await draftChangesText(root, kind === 'commit' ? hash(revision, index!.fingerprint) : revision, kind, 's', 'main')
+    assert.equal(answer.ok, true, JSON.stringify(answer))
+    return agent.prompt
+  }
+  return { git, stage, draft }
+}
+
+test('a commit message is drafted with the latest subjects of the repository, and without any before the first commit', async () => {
+  const at = repository('commit')
+  at.stage('a.txt')
+  assert.doesNotMatch(await at.draft('commit'), /Latest commits/)
+  for (let i = 1; i <= 12; i++) at.git('commit', '-q', '--allow-empty', '-m', `feat(api): step ${i}`, '-m', 'Not a subject')
+  at.stage('b.txt')
+  const prompt = await at.draft('commit')
+  assert.match(prompt, /Latest commits of the repository:\n- feat\(api\): step 12\n/)
+  assert.match(prompt, /- feat\(api\): step 3\n/)
+  assert.doesNotMatch(prompt, /step 2\n|Not a subject/)
+})
+
+test('a pull request is drafted by the template on the base branch, not by one in the folder', async () => {
+  const at = repository('pull')
+  at.stage('.github/PULL_REQUEST_TEMPLATE.md', '## Why\n\n- [ ] Tested\n')
+  at.stage('docs/pull_request_template.md', '## Other\n')
+  at.git('commit', '-q', '-m', 'Start')
+  at.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+  at.git('switch', '-q', '-c', 'feature/next')
+  at.stage('.github/PULL_REQUEST_TEMPLATE.md', '## Changed here\n')
+  at.git('commit', '-q', '-m', 'Next')
+  const prompt = await at.draft('pr')
+  assert.match(prompt, /<template>\n## Why\n\n- \[ \] Tested\n<\/template>/)
+  assert.match(prompt, /- Next\n/)
+})
+
+test('a repository with no template is asked for a short description', async () => {
+  const at = repository('plain')
+  at.stage('a.txt')
+  at.git('commit', '-q', '-m', 'Start')
+  at.git('update-ref', 'refs/remotes/origin/main', 'HEAD')
+  at.git('switch', '-q', '-c', 'feature/next')
+  at.stage('b.txt')
+  at.git('commit', '-q', '-m', 'Next')
+  const prompt = await at.draft('pr')
+  assert.doesNotMatch(prompt, /template/)
+  assert.match(prompt, /a short description of what changed and why/)
+})
