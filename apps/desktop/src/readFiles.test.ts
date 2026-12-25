@@ -16,6 +16,7 @@ const { documentImage, folderEntries, folderStatus, localImage, namedFile, readI
 const { filesWithText, findFileContents, findFileContentsIn, foldersElsewhere } = await import('./main/folderSearch.ts')
 const { diskOnce, LeadsElsewhere, realPlace } = await import('./main/drivePath.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
+const { heldWhile } = await import('./main/folderHold.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-read-files-'))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
@@ -185,6 +186,31 @@ test('a change in a listed folder is told, until it is not watched', async () =>
   await new Promise((r) => setTimeout(r, 400))
   assert.equal(told, before)
   assert.equal(watchShown(join(base, 'gone'), () => told++), false)
+})
+
+test('while a branch is put in a checkout its changes are kept back, and told once as it ends, even when it fails', async (t) => {
+  const held = join(root, 'held')
+  mkdirSync(join(held, 'inner'), { recursive: true })
+  const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
+  let top = 0
+  let inner = 0
+  assert.ok(watchShown(held, () => top++) && watchShown(join(held, 'inner'), () => inner++))
+  t.after(() => [held, join(held, 'inner')].forEach(unwatchShown))
+  await heldWhile(held, async () => {
+    for (let i = 0; i < 4; i++) {
+      writeFileSync(join(held, 'inner', `${i}.txt`), 'x')
+      await wait(200)
+    }
+    assert.deepEqual([top, inner], [0, 0], 'nothing is told half way')
+  })
+  assert.deepEqual([top, inner], [1, 1], 'both are told as it ends')
+  await assert.rejects(heldWhile(held, async () => { throw new Error('refused') }), /refused/)
+  assert.deepEqual([top, inner], [2, 2], 'one that failed is over too')
+  await heldWhile(join(root, 'another'), async () => {
+    writeFileSync(join(held, 'inner', 'later.txt'), 'x')
+    for (const end = Date.now() + 8000; Date.now() < end && inner < 3; await wait(50));
+  })
+  assert.ok(inner >= 3, 'another checkout keeps nothing of this one back')
 })
 
 test('outside git there is nothing to say of the files', async () => {

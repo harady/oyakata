@@ -91,6 +91,8 @@ export interface ListedPullRequest extends PullRequestStanding {
   at?: { root: string; branch: string }
   /** The main folder here of the repository it is in, where a session for it can be started. */
   root?: string
+  /** The main folder by which its view in the app reads it; absent where it can only be read on GitHub. */
+  view?: string
   /** Who opened it (their GitHub login), for one of no session. */
   author?: string
   /** The sessions it is of: of their branch, or linked to them. */

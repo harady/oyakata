@@ -385,6 +385,28 @@ try {
   check('the one just made opens in the app', await madeView.getByText('Publish selected changes').isVisible())
   await madeView.getByRole('button', { name: 'Close', exact: true }).click()
   await until('closing it goes back to its button', () => sidebar.getByRole('button', { name: 'Open the pull request' }).evaluate((b) => b === document.activeElement))
+  check('it takes the place of making one, before GitHub lists it', await createPull.count() === 0 && await sidebar.locator('[data-publish-next="pr"]').count() === 0)
+  // As GitHub lists it: one that ended leaves room for another, an open one does not, whoever made it.
+  // A lookup still under way answers with the list of before, so the window comes back until it shows.
+  const listed = async (state) => {
+    writeFileSync(pulls, JSON.stringify(state ? [{ number: 41, title: 'Made elsewhere', url: 'https://github.com/example/test-app/pull/41', state, isDraft: false,
+      headRefName: branch, updatedAt: '2026-12-01T00:00:00Z' }] : []))
+    await until('the panel to follow a list with ' + (state ?? 'none'), async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await new Promise((done) => setTimeout(done, 500))
+      return (await createPull.count()) === (state === 'OPEN' ? 0 : 1)
+    })
+  }
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Cancel' }).click()
+  await listed('OPEN')
+  await capture('pull-request-open')
+  await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
+  await page.getByRole('dialog', { name: 'Pull request #41' }).getByText('Made elsewhere').waitFor()
+  check('an open one made elsewhere is opened, not made again', true)
+  await page.getByRole('dialog', { name: 'Pull request #41' }).getByRole('button', { name: 'Close', exact: true }).click()
+  await listed('MERGED')
+  await listed()
 
   // Pull needs a branch that origin has moved on: it only fast-forwards, and refuses anything else.
   git(repo, ['remote', 'set-url', 'origin', origin])
@@ -545,6 +567,20 @@ try {
   git(repo, ['commit', '--allow-empty', '-qm', 'Keep this message'])
   const original = commits(repo)
   const amend = commitDialog.getByRole('button', { name: 'Amend last commit…' })
+  // A repository made here and pushed does not record origin's default branch, as a clone does.
+  git(repo, ['remote', 'set-head', 'origin', '--delete'])
+  await commit.click()
+  await commitDialog.getByText(/cannot tell which branch is the default one of origin/).waitFor()
+  check('with no default branch to tell, amend is not offered and the dialog says why',
+    await amend.count() === 0 && !await history('commit') && !git(repo, ['for-each-ref', 'refs/remotes/origin/main', 'refs/remotes/origin/master']))
+  await commitDialog.getByRole('button', { name: 'Cancel' }).click()
+  git(repo, ['update-ref', 'refs/remotes/origin/main', 'refs/heads/main'])
+  check('with main on origin, another branch can be amended', (await history('commit'))?.head === original)
+  git(repo, ['update-ref', 'refs/remotes/origin/' + branch, original])
+  check('but not once origin has the commit', !await history('commit'))
+  git(repo, ['update-ref', 'refs/remotes/origin/' + branch, original + '~1'])
+  git(repo, ['update-ref', '-d', 'refs/remotes/origin/main'])
+  git(repo, ['remote', 'set-head', 'origin', 'trunk'])
   const amendDialog = page.getByRole('dialog', { name: 'Amend last commit?' })
   const amendNow = amendDialog.getByRole('button', { name: 'Amend last commit', exact: true })
   writeFileSync(join(repo, 'picked.txt'), 'new selection\n')
@@ -605,7 +641,36 @@ try {
   await sidebar.getByText('Commit created.', { exact: true }).waitFor()
   check('all of what was listed is committed together', git(repo, ['status', '--porcelain']) === '' &&
     git(repo, ['show', '-s', '--format=%s']) === 'Everything' && git(repo, ['show', 'HEAD:late.txt']) !== '')
+  // The commit just made is taken back, and made again from what that leaves.
+  const undoCommit = commitDialog.getByRole('button', { name: 'Undo last commit' })
+  const everythingMade = commits(repo)
+  await commit.click()
+  await message.fill('Typed before')
+  await undoCommit.dblclick()
+  await commitDialog.getByText('The last commit was undone. Its changes are staged.').waitFor()
+  check('undo takes back the last commit, leaves its changes staged and returns its message before what was typed', commits(repo) === beforeAll &&
+    git(repo, ['diff', '--cached', '--name-only', everythingMade]) === '' && git(repo, ['diff', '--name-only']) === '' &&
+    await message.inputValue() === 'Everything\n\nTyped before' && await message.evaluate((box) => box === document.activeElement))
+  await capture('undone')
+  await undoCommit.dispatchEvent('click', { detail: 2 })
+  await new Promise((done) => setTimeout(done, 1000))
+  check('the second press of a double-click does not take back the commit before', commits(repo) === beforeAll && await undoCommit.isEnabled())
+  await commitDialog.getByRole('button', { name: 'Cancel' }).click()
+  await commit.click()
+  await until('the message of the undone commit when the dialog is opened again', async () => await message.inputValue() === 'Everything\n\nTyped before')
+  await message.fill('Everything')
+  await commitDialog.getByRole('button', { name: 'Commit', exact: true }).click()
+  await sidebar.getByText('Commit created.', { exact: true }).waitFor()
+  check('and it can be committed again', git(repo, ['rev-parse', 'HEAD^{tree}', 'HEAD~1']) === git(repo, ['rev-parse', everythingMade + '^{tree}', beforeAll]))
+  const undoable = (folder = repo) => page.evaluate(async (path) => (await window.oyakata.changesPublishState(path, 'commit'))?.undo, folder)
+  const undoShown = await undoable()
+  git(repo, ['commit', '--allow-empty', '-qm', 'Made meanwhile'])
+  const meanwhile = commits(repo)
+  const late = await page.evaluate(([folder, revision]) => window.oyakata.undoLastCommit(folder, revision), [repo, undoShown.revision])
+  check('a commit made meanwhile is not taken back in its place', late.ok === false && commits(repo) === meanwhile)
+  git(repo, ['reset', '-q', '--soft', 'HEAD~1'])
   git(repo, ['push', '-q', 'origin', branch])
+  check('a pushed commit cannot be undone', !await undoable())
   const remoteTip = () => git(origin, ['rev-parse', headRef])
   const beforeRewrite = remoteTip()
   check('a matching branch offers neither rewrite', !await history('commit') && !await history('push'))
@@ -727,6 +792,15 @@ try {
   check('staging and committing also work in a repository with no previous commits',
     git(emptyRepo, ['show', '-s', '--format=%s']) === 'First commit')
   check('main does not offer amend even without an origin', !await history('commit', emptyRepo))
+  check('the first commit cannot be undone', !await undoable(emptyRepo))
+  const firstCommit = commits(emptyRepo)
+  for (const subject of ['Second', 'Third']) git(emptyRepo, ['commit', '--allow-empty', '-qm', subject])
+  for (const subject of ['Third', 'Second']) {
+    const last = await undoable(emptyRepo)
+    const taken = last && await page.evaluate(([folder, revision]) => window.oyakata.undoLastCommit(folder, revision), [emptyRepo, last.revision])
+    check('on main too, one after another: ' + subject, last?.subject === subject && taken?.ok === true)
+  }
+  check('back to the first commit', commits(emptyRepo) === firstCommit)
 
   // gh is a stand-in. The repositories it returns are temporary bare directories.
   const privateRemote = join(userData, 'private.git')

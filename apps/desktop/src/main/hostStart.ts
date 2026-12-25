@@ -12,10 +12,13 @@ import { productName } from './mainContext'
  * its other folders in the user's local app data, outside the installation folder; else (on macOS
  * and Linux, a development build, a test run) in the app's data folder.
  */
-export function hostHome(): string {
+export const hostHome = (): string => localHome('host')
+
+/** A folder of the app's own that is to stay on this computer: a Windows profile can take its data folder to others. */
+export function localHome(name: string): string {
   const local = process.env.LOCALAPPDATA
-  if (app.isPackaged && !process.env.OYAKATA_USER_DATA && process.platform === 'win32' && local) return join(local, productName, 'host')
-  return join(app.getPath('userData'), 'host')
+  if (app.isPackaged && !process.env.OYAKATA_USER_DATA && process.platform === 'win32' && local) return join(local, productName, name)
+  return join(app.getPath('userData'), name)
 }
 
 /** The terminal library's folder, as it is on disk (an installed app keeps it beside its archive, unpacked). */
