@@ -140,6 +140,7 @@ import {
   hasLaunchOptions,
   newSessionDefaults,
   worktreeRemembered,
+  worktreeOptions,
   permissionAfterFolderPick,
   resolvedLanguage,
   setLaunchOptions,
@@ -2475,6 +2476,7 @@ export function App() {
             folders={sideChoices}
             onFolder={(folder) => shownSession && showFolderBeside(shownSession.id, folder)}
             busy={sideBusy}
+            branchTree={{ folder: worktreeOptions(state.settings).folder, open: (cwd) => openNew({ cwd, existingWorktree: true }) }}
             workingFolders={() => (stateRef.current?.sessions ?? [])
               .filter((s) => s.vendor !== 'shell' && !s.archived && ['working', 'background', 'needs-approval'].includes(sessionStatus(s.id)))
               .map((s) => s.cwd)}
