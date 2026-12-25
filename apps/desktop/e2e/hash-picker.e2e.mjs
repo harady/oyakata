@@ -1,4 +1,4 @@
-// End-to-end check of `#` in a chat's message box: it lists the repository's pull requests and
+// End-to-end check of `#`, and of `@` inside Japanese text, in a chat's message box. `#`: it lists the repository's pull requests and
 // issues (read from a stand-in for `gh`), narrows them by number or by words of the title, and puts
 // in the address and the title, never a body. It never opens at a Markdown heading.
 //
@@ -32,6 +32,7 @@ const until = async (test, ms = 8000) => {
 const data = tempFolder()
 const work = join(data, 'work')
 mkdirSync(work, { recursive: true })
+writeFileSync(join(work, 'notes.md'), 'Notes')
 // A Git repository, which the picker needs to find the repository's pull requests.
 for (const args of [['init', '-q', '-b', 'main'], ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '--allow-empty', '-m', 'first']]) execFileSync('git', args, { cwd: work })
 
@@ -126,6 +127,20 @@ try {
   await page.keyboard.type('## Part')
   await sleep(300)
   check('nor a second-level heading', (await list.count()) === 0 && (await said()) === '## Part')
+
+  // Japanese is written without spaces: @ right after it lists the files, and keeps what follows.
+  const files = page.getByRole('option', { name: 'notes.md' })
+  await box.fill('')
+  await page.keyboard.insertText('これを直して')
+  for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft')
+  await page.keyboard.type('@not')
+  check('@ right after Japanese text lists the files', await until(async () => (await files.count()) === 1))
+  await page.keyboard.press('Enter')
+  check('the file goes in where it was asked for, and the rest of the sentence stays', await until(async () => (await said()) === 'これを @notes.md 直して'), JSON.stringify(await said()))
+  await box.fill('')
+  await page.keyboard.type('me@not')
+  await sleep(600)
+  check('a mail address lists nothing', (await files.count()) === 0)
 } finally {
   await app.close().catch(() => {})
 }

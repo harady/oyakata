@@ -139,10 +139,19 @@ import type { VendorId } from './vendors.ts'
 
 export type PickerTrigger = { kind: 'command' | 'file' | 'reference'; query: string; start: number }
 
+// A character of Chinese, Japanese or Korean text, or of its punctuation and brackets. Words are not
+// set apart by spaces there, so one of these ends a word as a space does. The wide forms of Latin
+// letters and digits are left out: they are part of a word.
+const UNSPACED = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\u30fb\u30fc\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]`
+// The last @ after such text; else the first of the word, whose name may hold another (`@types`).
+const LAST_AT = new RegExp(String.raw`${UNSPACED}@([^\s@]*)$`, 'u')
+const FIRST_AT = new RegExp(String.raw`(?:^|\s|${UNSPACED})@(\S*)$`, 'u')
+const REST_OF_FILE = new RegExp(String.raw`^(?:(?!${UNSPACED})\S)*`, 'u')
+
 /**
  * The picker the text before the caret asks for: `/` at the very start (a
- * command or a skill) or after a space (a skill), `@` at the start or after a
- * space (a file), `#` at the start or after a space (a pull request or an issue of the repository).
+ * command or a skill) or after a space (a skill), `@` at the start, after a
+ * space or right after Chinese, Japanese or Korean text (a file), `#` at the start or after a space (a pull request or an issue of the repository).
  * A `#` that begins a line asks only once something follows it, so a Markdown heading (`# Title`,
  * `## Title`) never opens it. `start` is where the `/`, `@` or `#` is.
  */
@@ -151,7 +160,7 @@ export function pickerTrigger(before: string): PickerTrigger | null {
   if (lead) return { kind: 'command', query: lead[1] ?? '', start: 0 }
   const mid = /\s\/([^\s/]*)$/.exec(before)
   if (mid) return { kind: 'command', query: mid[1] ?? '', start: before.length - (mid[1] ?? '').length - 1 }
-  const at = /(?:^|\s)@([^\s]*)$/.exec(before)
+  const at = LAST_AT.exec(before) ?? FIRST_AT.exec(before)
   if (at) return { kind: 'file', query: at[1] ?? '', start: before.length - (at[1] ?? '').length - 1 }
   const ref = /(^|\s)#([^\s#]*)$/.exec(before)
   if (ref) {
@@ -206,13 +215,17 @@ export function referenceToken(item: GithubReference): string {
 
 /**
  * The text after a pick: the trigger and what was typed after it (to the
- * next space) become the token and one space; the caret goes after them.
+ * next space) become the token and one space; the caret goes after them. For
+ * a file, Chinese, Japanese or Korean text after the caret is the sentence's and
+ * stays, and a space goes before the token too: agents look for one there.
  */
 export function applyPick(text: string, caret: number, trigger: PickerTrigger, token: string): { text: string; caret: number } {
-  const rest = /^\S*/.exec(text.slice(caret))?.[0] ?? ''
+  const file = trigger.kind === 'file'
+  const rest = (file ? REST_OF_FILE : /^\S*/).exec(text.slice(caret))?.[0] ?? ''
   let end = caret + rest.length
   if (text[end] === ' ') end += 1
-  const head = `${text.slice(0, trigger.start)}${token} `
+  const before = text.slice(0, trigger.start)
+  const head = `${before}${file && /\S$/.test(before) ? ' ' : ''}${token} `
   return { text: head + text.slice(end), caret: head.length }
 }
 
