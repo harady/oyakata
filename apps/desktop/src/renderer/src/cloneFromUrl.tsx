@@ -90,7 +90,9 @@ export function CloneFromUrl(props: { startIn: string; onDone: (folder: string) 
     if (!canStart) return
     const into = parent.trim()
     if (there) return cloneThere(there, into, false)
+    const mine = ++tries.current
     const wsl = await wslFolder(into)
+    if (mine !== tries.current) return
     if (typeof wsl === 'string') return setError(notInWslText(wsl))
     if (wsl) return cloneThere(wsl.machine, wsl.path, false)
     clone(into)
