@@ -2,8 +2,8 @@
 // rewind to it), what the agent answered, and what a command printed.
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { chatInput, contextReportStart, parseHandoff, parsePullRequestAsk, parseSessionMail, type ChatItem, type FileToRestore, type Session } from '@oyakata/core'
-import { ChatFindTarget, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
-import { compactNumber } from './chatFormat'
+import { ChatFindTarget, ChatLocation, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
+import { compactNumber, shortPath } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
@@ -83,6 +83,7 @@ function EditMessage(props: {
 /** A sent message and its actions, replaced by a text box while editing. */
 function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; children: ReactNode }) {
   const rewind = useContext(Rewind)
+  const { folder } = useContext(ChatLocation)
   const replyTo = useContext(ReplyTo)
   const replyLocked = useSyncExternalStore(subscribeQueueing, () => !!replyTo && isReplyLocked(replyTo.sessionId))
   const [open, setOpen] = useState(false)
@@ -142,7 +143,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
     const now = await rewind.filesToRestore(item.id)
     return confirm([
       t(mode === 'both' ? 'Restore code and conversation?' : 'Restore code?'),
-      ...(now.length ? [[t('These files go back to how they were before this message:'), someNames(now.map((file) => file.path), 10, '\n')].join('\n')] : []),
+      ...(now.length ? [[t('These files go back to how they were before this message:'), someNames(now.map((file) => shortPath(file.path, folder).replaceAll('\\', '/')), 10, '\n')].join('\n')] : []),
       t('Changes you or other sessions made to them since then will be lost too. Files the agent created since then will be deleted.'),
       t('This cannot be undone.'),
     ].join('\n\n'))
