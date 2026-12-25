@@ -1841,7 +1841,7 @@ function SidebarLists(props: {
       </ShowSuggestionChange.Provider>}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
         // A fork's branch can have the name of one here: only a session on this very pull request can bring it up to date.
-        checkout={props.state.sessions.some((s) => props.pullRequestsOf(s).some((o) => o.root === prLand.root && o.pr?.url === prLand.pr.url)) ? props.pullCheckout(prLand.root, prLand.branch) : undefined}
+        checkout={props.state.sessions.some((s) => props.pullRequestOf(s)?.url === prLand.pr.url || props.pullRequestsOf(s).some((o) => o.pr?.url === prLand.pr.url)) ? props.pullCheckout(prLand.root, prLand.branch) : undefined}
         deleteMergedIn={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.deleteMergedIn}
         onDeleteMergedIn={(deleteMergedIn) => props.update((s) => setRepositoryPreference(s, prLand.root, { deleteMergedIn }, window.oyakata.platform))}
         method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
