@@ -1,6 +1,6 @@
 // How the chat draws a message's text: Markdown with tables, code blocks with a copy button,
 // diagrams, and the file paths and links in it, which open as the app opens files and pages.
-import { Fragment, isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, Fragment, isValidElement, memo, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import { githubMarkdown } from '../../shared/markdownFlavor'
@@ -318,6 +318,9 @@ function ChatVideo({ path, alt }: { path: string; alt: string }) {
   )
 }
 
+/** What is drawn inside a link: a press is the link's. */
+const InLink = createContext(false)
+
 /**
  * A picture the agent made, written in its reply with the path of a file on this computer. It is read once
  * it comes into view, and only from inside the session's folder (see replyImage): what a reply names must
@@ -326,6 +329,7 @@ function ChatVideo({ path, alt }: { path: string; alt: string }) {
  */
 function ChatPicture({ path, alt }: { path: string; alt: string }) {
   const { folder, origin } = useContext(ChatLocation)
+  const inLink = useContext(InLink)
   const box = useRef<HTMLSpanElement>(null)
   const [near, setNear] = useState(typeof IntersectionObserver === 'undefined')
   const [url, setUrl] = useState('')
@@ -349,13 +353,12 @@ function ChatPicture({ path, alt }: { path: string; alt: string }) {
     })
     return () => { live = false }
   }, [near, failed, path, folder])
-  if (failed) return <>{alt && alt !== name && alt !== path ? `${alt} · ` : ''}<FilePath path={path} code>{path}</FilePath></>
+  if (failed) return <>{alt && alt !== name && alt !== path ? `${alt} · ` : ''}{inLink ? <code>{path}</code> : <FilePath path={path} code>{path}</FilePath>}</>
+  const picture = <img src={url} alt={alt || name} decoding="async" draggable={false} onError={() => setFailed(true)} />
   return (
-    <span ref={box} className="chat-picture" onContextMenu={(e) => showPathMenu(e, path, folder)}>
+    <span ref={box} className="chat-picture" onContextMenu={inLink ? undefined : (e) => showPathMenu(e, path, folder)}>
       {url
-        ? <button type="button" title={t('Click to enlarge')} onClick={() => void openFile(path, folder, origin)}>
-            <img src={url} alt={alt || name} decoding="async" draggable={false} onError={() => setFailed(true)} />
-          </button>
+        ? inLink ? picture : <button type="button" title={t('Click to enlarge')} onClick={() => void openFile(path, folder, origin)}>{picture}</button>
         : <span className="chat-picture-wait" role="img" aria-label={alt || name} />}
     </span>
   )
@@ -393,8 +396,9 @@ const MARKDOWN: Components = {
   td: ({ node: _node, ...props }) => <td {...props} dir="auto" />,
   a: ({ href, children }) => {
     const file = fileLinkTarget(href)
-    if (file) return <FilePath path={file} position={fileLinkPosition(href)}>{children}</FilePath>
-    return <WebLink href={href}>{children}</WebLink>
+    const inside = <InLink.Provider value={true}>{children}</InLink.Provider>
+    if (file) return <FilePath path={file} position={fileLinkPosition(href)}>{inside}</FilePath>
+    return <WebLink href={href}>{inside}</WebLink>
   },
   span: ({ node: _node, children, ...rest }) => {
     const { 'data-path': path, 'data-others': others } = rest as Record<string, unknown>
