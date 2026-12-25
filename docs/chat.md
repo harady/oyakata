@@ -21,6 +21,12 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 - When what you typed or pasted looks like an API key, a line above the box says so, showing only how the key begins, and **Remove** takes it out. Nothing stops you from sending it. It knows the keys of Anthropic, OpenAI, OpenRouter, GitHub, Google, AWS (access key IDs), Stripe (live keys), npm and Slack by their form; it does not notice passwords or other keys. Examples such as `sk-xxxx…` and variables a web page shows to everyone (`VITE_…`, `NEXT_PUBLIC_…`) are passed over.
 - Hover over a message you sent to see how long ago it was; point at that for the exact date and time.
 
+## Save a conversation
+
+In a Claude Code or Codex chat on the desktop, wait for the current turn to finish, then choose `/export` from the `/` list. Once Oyakata has read the whole conversation, choose where to save the Markdown file. If a part cannot be read, the save dialog stays closed.
+
+The file includes messages, the senders of messages from other sessions, commands and tool names. When a tool asks a question, the file includes the question and your answer. Images, hidden instructions and other tool output are left out. Check the messages and commands for private details before sharing the file.
+
 ## Send while the agent is working
 
 You do not have to wait for a turn to finish. What happens to a message sent in the middle of a turn depends on the agent (see the table below). For Claude Code:
@@ -64,7 +70,7 @@ Code blocks have a **Copy code** button. Replies and your own messages have a **
 
 These sit at the bottom right of the pane, under the box. Select one to open its menu. **Alt+M**, **Ctrl+Shift+E** and **Ctrl+Shift+M** open the model, effort and permission menus from the keyboard. What is offered comes from the agent itself.
 
-For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To keep your own settings, leave the permission mode at **Agent default**.
+For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To use your own Codex settings, open the permissions menu and choose **Default**. If a mode appears in parentheses after **Default**, that mode is set in Oyakata.
 
 A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
 

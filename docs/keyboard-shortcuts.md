@@ -46,12 +46,12 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 
 | Keys | What happens |
 | --- | --- |
-| Ctrl+\\ | Split right |
-| Ctrl+Shift+\\ | Split down |
+| Ctrl+\\ | Split right (nothing happens when the pane is too narrow to halve) |
+| Ctrl+Shift+\\ | Split down (nothing happens when the pane is too low to halve) |
 | Ctrl+Shift+W | Close the pane |
 | Ctrl+Shift+B | Make the panes the same size |
 | Ctrl+\` | Go to a tab that shows a terminal, or back (nothing happens when there is none) |
-| Ctrl+F | Find in the pane (the chat, the terminal, the browser page or the changes) |
+| Ctrl+F | Find in the pane (the chat, the terminal, the browser page, the changes or a file in the editor) |
 | Ctrl+Shift+F | Find text in the project's files |
 | Ctrl+Shift+L | Show or hide the files, changes and history |
 | Ctrl+Shift+D | Show the changes of the session |
@@ -60,9 +60,20 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | C | Add a note on a diff line |
 | Ctrl+Enter or Cmd+Enter | Send the notes to the agent working in the folder (with the changes in focus) |
 | Ctrl+L | Go to line in the editor |
+| Ctrl+H | Find and replace in the editor |
+| Ctrl+/ | Comment the selected lines in the editor, or take the comment marks off (elsewhere it opens the shortcut sheet) |
 | Alt+K | Reference the lines selected in the editor in the chat (the file must be saved) |
 | Ctrl+Shift+C | Copy the page URL (in the browser) |
 | Ctrl+Shift+S | Pick a part of the page (in the browser) |
+
+In the text of a file, the editor also has the keys most code editors share:
+
+- **F3** and **Shift+F3** go to the next and the previous match. The find box can match case, whole words or a regular expression, and look only in the selected lines.
+- **Alt+Up** and **Alt+Down** move the line, **Shift+Alt+Up** and **Shift+Alt+Down** copy it, and **Ctrl+Shift+K** deletes it.
+- **Ctrl+Enter** and **Ctrl+Shift+Enter** start a new line below and above.
+- **Ctrl+D** also selects the next place with the same text, and **Ctrl+Alt+Up** and **Ctrl+Alt+Down** add a cursor above and below: what you type goes to each of them.
+
+On macOS, replace is **Option+Command+F** and the next match is **Command+G**. On Linux, copying a line is **Ctrl+Alt+Shift+Up** or **Down**, and adding a cursor is **Shift+Alt+Up** or **Down**.
 
 ## Chat
 
@@ -92,7 +103,7 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Keys | What happens |
 | --- | --- |
 | Shift+Esc | Mark all sessions as read (not in a terminal) |
-| Ctrl+/ | Keyboard shortcuts |
+| Ctrl+/ | Keyboard shortcuts (in the text of a file in the editor: comment its lines) |
 | Ctrl+, | Settings |
 | Ctrl+Alt+1 to 9 | Switch to the workbench in that place |
 | Ctrl+Alt+0 | New workbench |

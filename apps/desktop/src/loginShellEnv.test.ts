@@ -1,6 +1,9 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import childProcess, { spawnSync } from 'node:child_process'
+import { EventEmitter, once } from 'node:events'
+import { syncBuiltinESMExports } from 'node:module'
+import { PassThrough } from 'node:stream'
 import { applyShellEnv, mergePath, parseShellEnv, readShellEnv, renewLoginShellPath, takeLoginShellEnv, withInstallersFolders } from './main/loginShellEnv.ts'
 
 const MARK = '_OYAKATA_SHELL_ENV_'
@@ -15,6 +18,28 @@ test('the environment is read from between the marks, whatever the startup files
   assert.equal(parseShellEnv(`${MARK}{not json${MARK}`), null)
   assert.equal(parseShellEnv(`${MARK}${JSON.stringify({ HOME: '/h' })}${MARK}`), null)
   assert.equal(parseShellEnv(`${MARK}[1]${MARK}`), null)
+})
+
+test('a PATH character split between shell writes reaches the app intact', async (t) => {
+  const stdout = new PassThrough()
+  const child = Object.assign(new EventEmitter(), { stdout })
+  const spawn = t.mock.method(childProcess, 'spawn', () => child)
+  syncBuiltinESMExports()
+  try {
+    const result = readShellEnv('/bin/zsh', '/app')
+    const PATH = '/home/\u00e9quipe/bin:/usr/bin'
+    const bytes = Buffer.from(MARK + JSON.stringify({ PATH }) + MARK)
+    const cut = bytes.indexOf(0xc3) + 1
+    const ended = once(stdout, 'end')
+    stdout.write(bytes.subarray(0, cut))
+    stdout.end(bytes.subarray(cut))
+    await ended
+    child.emit('close', 0)
+    assert.equal((await result)?.PATH, PATH)
+  } finally {
+    spawn.mock.restore()
+    syncBuiltinESMExports()
+  }
 })
 
 // A real shell, where there is one: what it exports reaches the app.

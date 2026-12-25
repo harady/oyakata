@@ -557,9 +557,9 @@ export function pastConversationMetadata(vendor: HistoryVendor, tail: string, wh
 
 /** Whether a conversation is found by what was typed: its title, folder, branch, or what was asked. */
 export function pastConversationMatches(c: PastConversation, query: string): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  const words = query.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return true
-  const text = [c.title, c.cwd, c.branch ?? '', c.firstPrompt, c.lastPrompt ?? '', c.vendor].join('\n').toLowerCase()
+  const text = [c.title, c.cwd, c.branch ?? '', c.firstPrompt, c.lastPrompt ?? '', c.vendor].join('\n').normalize('NFC').toLowerCase()
   return words.every((w) => text.includes(w))
 }
 
