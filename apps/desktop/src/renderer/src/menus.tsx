@@ -33,6 +33,7 @@ import {
 import { MenuItem, MenuList, menuKeys } from './agents'
 import { MenuSub } from './menuSub'
 import { editorsKnownYet, fileManagerName, openFileWith, useEditors } from './files'
+import { editorOpens, fileManagerOpens } from '../../shared/openThere'
 import { t } from './i18n'
 import { useTranscriptViewOptions } from './chatViewState'
 import { PULL_REQUEST_STATE_LABEL } from './reviewState'
@@ -45,14 +46,17 @@ import type { ContinueIn, NewTabSearch, PaneMenuTarget } from './appTypes'
  * in the system's file manager. Any session has them; failing (the folder has gone), it says why.
  */
 function OpenInItems(props: { folder: string; pick: (fn: () => void) => () => void }) {
-  const editors = useEditors()
+  const editors = useEditors().filter((e) => editorOpens(e.id, props.folder))
+  const files = fileManagerOpens(props.folder)
   // Only the first menu of a run: they are asked for once.
   const [asking] = useState(() => !editorsKnownYet())
   const say = (why: string) => why && alert(t(why))
+  // For a folder over SSH, with no editor here that goes there.
+  if (!files && !editors.length && !asking) return <hr />
   return (
     <>
       <hr />
-      <MenuItem label={fileManagerName()} onPick={props.pick(() => void window.oyakata.openFile(props.folder).then(say))} />
+      {files && <MenuItem label={fileManagerName()} onPick={props.pick(() => void window.oyakata.openFile(props.folder).then(say))} />}
       {/* Its place is kept, also when there turn out to be none, so the items below do not move under the pointer. */}
       {(editors.length > 0 || asking) && (
         <MenuSub label={t('Open in')} unavailable={!editors.length}>

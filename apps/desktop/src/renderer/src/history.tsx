@@ -5,7 +5,7 @@
 
 import { type CSSProperties, memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { folderName, HISTORY_VENDORS, isFarConversation, nestPastConversations, pastConversationIn, pastConversationMatches, parsePlace, pastHasRecord, planLaunch, vendorById, withFarConversations, type FarConversation, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
+import { folderName, HISTORY_VENDORS, isFarConversation, nestPastConversations, pastConversationIn, pastConversationMatches, parsePlace, pastHasRecord, planLaunch, vendorById, withFarConversations, withSessionNames, type FarConversation, type HistoryVendor, type PastConversation, type PastConversationDetails, type PastTranscript, type VendorId } from '@oyakata/core'
 import { AgentMark } from './agentMark'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
 import { t } from './i18n'
@@ -46,6 +46,8 @@ export function HistoryView(props: {
   projectFolder: string | null
   /** The conversations sessions of the app hold (see conversationKey). */
   inApp: ReadonlySet<string>
+  /** The names given to the sessions that hold them (see core's sessionNames). */
+  names: ReadonlyMap<string, string>
   /** Those kept of other machines (see core's farConversations.ts): listed without asking the machines. */
   far?: readonly FarConversation[]
   onForgetFar: (c: PastConversation) => void
@@ -122,14 +124,15 @@ export function HistoryView(props: {
   useEffect(() => load(false), [load])
   const folders = scope === 'all' ? null : scope === 'project' ? (props.projectFolder ? [props.projectFolder] : []) : props.workbenchFolders
   const foldersKey = folders === null ? '*' : folders.join('\n')
+  const namesKey = [...props.names].join('\n')
   // Without a search, no more than Show more asked for: the longer list a search had goes at once.
   const more = !!list && (list.more || (!typed && list.conversations.length > limit))
   const matching = useMemo(
-    () => (list ? withFarConversations(typed ? list.conversations : list.conversations.slice(0, limit), props.far) : [])
+    () => (list ? withSessionNames(withFarConversations(typed ? list.conversations : list.conversations.slice(0, limit), props.far), props.names) : [])
       .filter((c) => vendors.includes(c.vendor) && pastConversationIn(c, folders) && (pastConversationMatches(c, query) || snippets?.has(c.file) === true))
       .sort((a, b) => b[sort] - a[sort]),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list, limit, typed, props.far, foldersKey, query, sort, vendors, snippets],
+    [list, limit, typed, props.far, namesKey, foldersKey, query, sort, vendors, snippets],
   )
   const shown = useMemo(() => (typed ? matching.slice(0, foundShown) : matching), [matching, typed, foundShown])
   const now = Date.now()

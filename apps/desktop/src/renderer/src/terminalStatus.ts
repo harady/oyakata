@@ -115,6 +115,17 @@ export function useShownStatus(id: string | undefined, status: SessionStatus): S
   return useSyncExternalStore(endListeners.subscribe, () => (id ? shownStatusOf(id, status) : status))
 }
 
+/** For how many minutes each agent at work has not moved, once that is long (see main/quietSessions.ts). */
+let quiet: ReadonlyMap<string, number> = new Map()
+const quietListeners = createListeners()
+
+export function noteQuiet(list: readonly [string, number][]): void {
+  quiet = new Map(list)
+  quietListeners.tell()
+}
+
+export const useQuietMinutes = (id: string | undefined): number | undefined => useSyncExternalStore(quietListeners.subscribe, () => (id ? quiet.get(id) : undefined))
+
 export const limitResetOf = (id: string): number | undefined => limitResets.get(id)
 
 /** Those of every session, for what counts several together. */

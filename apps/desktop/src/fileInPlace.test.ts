@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { diskIsFull, isUnread, onDiskFull, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, savedFileProblems, tryWaiting, writeDone, writeFileInPlaceSync, writeOver, writeWaits } from './main/fileInPlace.ts'
+import { diskIsFull, isUnread, onDiskFull, prepareBackup, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, savedFileProblems, takeFileWaits, tryWaiting, writeDone, writeFileInPlaceSync, writeOver, writeWaits } from './main/fileInPlace.ts'
 
 const busy = (): Error => Object.assign(new Error('busy'), { code: 'EPERM' })
 
@@ -433,5 +433,48 @@ test('what finds the disk full waits for room, told once, until it is written', 
     writeDone('one')
     writeDone('two')
     stop()
+  }
+})
+
+test('a backup made off the thread is a second name or a copy, and leaves the one there is', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-backup-'))
+  const file = join(dir, 'state.json')
+  const part = join(dir, 'state.json.bak.part')
+  const read = (path: string) => readFileSync(path, 'utf8')
+  const refused = () => Promise.reject(Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }))
+  try {
+    writeFileSync(`${file}.bak`, 'the only copy')
+    assert.equal(await prepareBackup(file, part), false)
+    writeFileSync(file, 'one')
+    assert.equal(await prepareBackup(file, part), true)
+    assert.equal(read(part), 'one')
+    // A disk without second names gets a copy, over one left before.
+    writeFileSync(file, 'two')
+    assert.equal(await prepareBackup(file, part, refused), true)
+    assert.equal(read(part), 'two')
+    assert.equal(read(`${file}.bak`), 'the only copy')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the waits for files are added up until asked for, with the longest named', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-waits-'))
+  const file = join(dir, 'state.json')
+  try {
+    takeFileWaits()
+    assert.equal(takeFileWaits(), null)
+    writeFileInPlaceSync(join(dir, 'other.json'), '{}')
+    writeFileSync(`${file}.7.tmp`, '{}')
+    renameSyncInTime(`${file}.7.tmp`, file, () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400) as unknown as void)
+    const waits = takeFileWaits()!
+    assert.equal(waits.longest, 'state.json')
+    assert.ok(waits.longestMs >= 390 && waits.ms > waits.longestMs)
+    assert.equal(takeFileWaits(), null)
+    // One that fails has waited too.
+    assert.throws(() => writeFileInPlaceSync(join(dir, 'none', 'lost.json'), '{}'))
+    assert.equal(takeFileWaits()?.longest, 'lost.json')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
   }
 })

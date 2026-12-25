@@ -17,6 +17,8 @@ import {
   pastGrokConversation,
   pastConversationIn,
   pastConversationMatches,
+  sessionNames,
+  withSessionNames,
   pastConversationMetadata,
   pastConversation,
   pastHead,
@@ -465,4 +467,22 @@ test('a conversation no command resumes opens as a chat even where terminals are
   assert.equal(kimi.session.vendorSessionId, id)
   const opencode = resumePastConversation(state, { vendor: 'opencode', id: 'ses_abc', cwd: '/w', title: 'Plan' })!
   assert.equal(opencode.session.chatOnly, undefined)
+})
+
+test('a conversation is listed under the name its session was given, and found by its own title too', () => {
+  const c = pastClaudeConversation('/f', lines(user('Find the slow query')), lines(user('Find the slow query')), true, 1)!
+  const session = (more: object) => ({ id: 's', vendor: 'claude' as const, cwd: '/work/app', title: 'Reports', titleSince: 5, createdAt: 1, vendorSessionId: c.id, ...more })
+  const listed = (...sessions: object[]) => withSessionNames([c], sessionNames(sessions.map(session), (s) => s.id === 'bot'))[0]!
+  assert.equal(listed({}).title, 'Reports')
+  assert.equal(pastConversationMatches(listed({}), 'reports'), true)
+  assert.equal(pastConversationMatches(listed({}), 'slow query'), true)
+  // Named after its first words were taken for a name, or put away since.
+  assert.equal(listed({ titleTracksClaude: true }).title, 'Reports')
+  assert.equal(listed({ archived: true }).title, 'Reports')
+  assert.equal(listed({}, { id: 's2', title: 'Older', archived: true }).title, 'Reports')
+  // A bot's conversations all start under its name, which tells none of them apart; one renamed since is.
+  assert.equal(listed({ id: 'bot', createdAt: 5, titleSince: 5, archived: true }), c)
+  assert.equal(listed({ id: 'bot', createdAt: 5, titleSince: 6 }).title, 'Reports')
+  // No name anyone gave.
+  for (const more of [{ titleSince: undefined }, { titleSince: undefined, titleTracksClaude: true }, { vendorSessionId: 'other' }, { draft: true }]) assert.equal(listed(more), c, JSON.stringify(more))
 })
