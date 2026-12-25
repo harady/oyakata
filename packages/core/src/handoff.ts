@@ -79,17 +79,22 @@ function askLine(ask: ChatAsk, from: string, unread: boolean): string {
   return `User: [answering ${quoted(ask.question)}] ${typed(ask.answer)}`
 }
 
+/** The plan as the person changed it before they approved it, which Claude Code gives at the end of the result. */
+const EDITED_PLAN = /\n## Approved Plan \(edited by user\):\n([\s\S]+)$/
+
 /** What a call has to say beyond that it was made: its questions, its plan, and the person's "no" with their reason. */
 function decisionLines(tool: ChatTool, from: string): string[] {
   const no = refusalOf(tool)
   const saidNo = (to: string) => (no && !no.stopped ? [`User: [said no to ${to}]${no.reason ? ` ${typed(no.reason)}` : ''}`] : [])
   // A result with an answer to none of them words it in a way not known here.
   const unread = !tool.isError && !!tool.result && !tool.asks?.some((ask) => ask.answer)
-  if (tool.asks) return [...tool.asks.map((ask) => askLine(ask, from, unread)), ...saidNo('answering that')]
+  // One that failed before it was shown was not asked.
+  if (tool.asks && (!tool.isError || no)) return [...tool.asks.map((ask) => askLine(ask, from, unread)), ...saidNo('answering that')]
   if (tool.plan) {
     // Handed to another agent to approve, its result is no error either.
     const approved = !tool.isError && /^User has approved\b/.test(tool.result ?? '')
-    return [[`${from}: [${approved || (no && !no.stopped) ? 'plan' : 'plan, not approved yet'}] ${indent(clip(tool.plan, PLAN_LIMIT))}`, ...(approved ? ['User: [approved that plan]'] : saidNo('that plan'))].join('\n')]
+    const edited = approved ? EDITED_PLAN.exec(tool.result!)?.[1] : undefined
+    return [[`${from}: [${approved || (no && !no.stopped) ? 'plan' : 'plan, not approved yet'}] ${indent(clip(edited ?? tool.plan, PLAN_LIMIT))}`, ...(approved ? [`User: [approved that plan${edited ? ', as I changed it' : ''}]`] : saidNo('that plan'))].join('\n')]
   }
   const call = callOf(tool)
   if (no?.stopped) return [`  (${call} — ${no.stopped === 'either' ? 'refused or ' : ''}stopped by the user: it may have run in part)`]
@@ -184,7 +189,7 @@ function briefParts(text: string, images: readonly string[]): Part[] {
   const parts: string[] = []
   for (const line of lines) {
     // The lines of a part after its first are indented; a call, on one line of its own, is a part.
-    if (parts.length && (line === '' || /^User: \[(?:approved|said no to) that plan\]/.test(line) || (line.startsWith('  ') && !/^ {2}\(.*\)$/.test(line)))) parts[parts.length - 1] += `\n${line}`
+    if (parts.length && (line === '' || /^User: \[(?:approved|said no to) that plan\b/.test(line) || (line.startsWith('  ') && !/^ {2}\(.*\)$/.test(line)))) parts[parts.length - 1] += `\n${line}`
     else parts.push(line)
   }
   return parts

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addSession,
+  answerAsks,
   chatInput,
   contextReportStart,
   latestTodos,
@@ -720,6 +721,9 @@ test('a question put to the user keeps its questions, answered by its result', (
     { type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'The user answered: "Keep the "old" names?"="No: "old" goes", "Layout?"="Tabs", "More?"="Say "hi". Then stop". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.' }] } },
   )[0]
   assert.deepEqual(typed?.kind === 'tool' && typed.asks?.map((a) => a.answer), ['No: "old" goes', 'Tabs', 'Say "hi". Then stop'])
+  // Several choices, and more said of an answer than itself: the next one still begins at its question.
+  const several = answerAsks([{ question: 'A?', options: ['x', 'y'] }, { question: 'B?', options: ['z'] }, { question: 'C?', options: ['w'] }], 'The user answered: "A?"="x, y", "B?"="z, small" note: "try it", "C?"="w". Read the answers carefully — and follow what they actually say.')
+  assert.deepEqual(several.map((a) => a.answer), ['x, y', 'z, small" note: "try it', 'w'])
   // Declined: no answers.
   const declined = read(
     { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Tabs?' }] } }] } },
