@@ -1,11 +1,11 @@
 // What the submodules of a worktree hold is told, and kept from going with it. The rest of taking one away: submodulesRemoved.test.ts.
 
 import { strict as assert } from 'node:assert'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { git, kept, remove, root, state, worktree } from './submodulesRepo.ts'
+import { base, git, kept, remove, root, state, worktree } from './submodulesRepo.ts'
 
 test('files changed, new or ignored in a submodule are named, however deep and whatever its settings say', async () => {
   const w = worktree()
@@ -72,4 +72,13 @@ test('a submodule that cannot be read is not taken for one with nothing in it', 
   assert.equal((await state(w)).unread, true)
   assert.equal((await remove(w)).ok, false)
   assert.ok(existsSync(join(w.lib, 'file.txt')))
+})
+
+test('a worktree asked for in a submodule is refused for what it is', async () => {
+  const { createWorktree } = await import('./main/worktrees.ts')
+  const w = worktree()
+  assert.deepEqual(await createWorktree(w.lib), { ok: false, error: 'A submodule gets no worktree of its own. Start in the repository it is part of.' })
+  const plain = join(base, 'plain')
+  mkdirSync(plain)
+  assert.deepEqual(await createWorktree(plain), { ok: false, error: 'The folder is not in a git repository.' })
 })

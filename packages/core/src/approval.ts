@@ -11,6 +11,7 @@
 import type { AskQuestion, AskSelection } from './agentPrompts.ts'
 import { parseAskQuestions } from './agentPrompts.ts'
 import { toolSummary } from './chat.ts'
+import type { McpAnswer, McpAsk } from './mcpAsk.ts'
 
 /** One of Claude Code's own suggestions, such as "allow this command from now on". */
 export interface PermissionSuggestion {
@@ -59,6 +60,8 @@ export interface ApprovalRequest {
   questions?: AskQuestion[]
   /** The plan an ExitPlanMode asks to go ahead with, as Markdown. */
   plan?: string
+  /** What an MCP server asks the person (see mcpAsk.ts), in place of a tool. */
+  mcpAsk?: McpAsk
   /** The mode it ran in before planning, offered for going ahead with the plan in place of accepting edits. */
   planMode?: 'auto' | 'bypassPermissions'
   /**
@@ -87,6 +90,8 @@ export type ApprovalAnswer =
   /** A plan approved (in a permission mode) or sent back with what should change, the same way. */
   | { behavior: 'plan'; approve: true; mode?: string }
   | { behavior: 'plan'; approve: false; feedback: string }
+  /** What an MCP server asked, answered, declined or set aside. */
+  | { behavior: 'mcp'; answer: McpAnswer }
 
 /** Tools whose summary is the file they read or write. */
 const FILE_TOOLS = new Set(['Read', 'Write', 'Edit', 'NotebookEdit'])
@@ -190,7 +195,7 @@ export function parsePermissionRequest(id: string, sessionId: string, body: unkn
  * prompt. A declined request tells the agent the user said no.
  */
 export function permissionReply(request: ApprovalRequest, answer: ApprovalAnswer | null): string {
-  if (!answer || request.answerInTerminal || answer.behavior === 'answer' || answer.behavior === 'plan') return '{}'
+  if (!answer || request.answerInTerminal || answer.behavior === 'answer' || answer.behavior === 'plan' || answer.behavior === 'mcp') return '{}'
   if (answer.behavior === 'deny') {
     return JSON.stringify({
       hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'deny', message: denialMessage(answer.reason) } },

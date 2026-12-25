@@ -226,7 +226,7 @@ import {
 import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, isOverSsh, sessionRuns, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
-import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
+import { look as lookAtLimitWaits, noteBotWork, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { paneOfKeyboard, panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
@@ -664,6 +664,7 @@ export function App() {
   useEffect(() => watchLimitWaits((id, wait) => update((s) => setLimitWait(s, id, wait))), [update])
   const limitWaits = state?.sessions.flatMap((s) => (s.limitWait ? [`${s.id} ${s.limitWait.resetsAt} ${s.limitWait.refusedEarly ?? ''}`] : [])).join('\n')
   useEffect(() => lookAtLimitWaits(), [limitWaits])
+  useEffect(() => noteBotWork(new Map(bots.flatMap((b) => (b.workSessionId && (!botWakes[b.id] || botWakes[b.id]!.goesOnAtLimit) ? [[b.workSessionId, !b.paused]] : [])))), [bots, botWakes])
   // A Claude Code conversation opened here before it was told where it was launched from (it may sit
   // under another one in the app that launched it): its record is searched once, one at a time, and the
   // answer kept with the session, so the record is never read again.
@@ -2554,6 +2555,7 @@ export function App() {
         keepUrlMenuOnCopy={!!linkTerminalId}
         onOpenBrowser={linkMenu.fromChat && linkMenu.link.kind === 'url' ? (url) => openPage(url, true, focusedId, true) : undefined}
         chatSession={linkMenu.link.sessionId || shownHere}
+        chatFolder={sessionsById.get(linkMenu.link.sessionId || shownHere || '')?.cwd}
         onQuickCommands={linkTerminalId ? () => setQuickCommandsTarget({ sessionId: linkTerminalId, x: linkMenu.x, y: linkMenu.y, mode: 'insert' }) : undefined}
         onClose={closeLinkMenu}
       />}

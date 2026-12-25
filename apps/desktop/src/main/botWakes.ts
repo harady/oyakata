@@ -17,13 +17,17 @@ import {
   botWakeMessage,
   botWorkConversationStale,
   itemBot,
+  limitHasRoom,
+  limitWaitNow,
   localDayKey,
   cleanBotLookAround,
   lookAroundDue,
   memoryTidyHour,
+  newestOfEachTask,
   nextLookAt,
   owedKey,
   owedToBot,
+  parseLimitWait,
   quietItems,
   wakesAllowedToday,
   wakesToday,
@@ -33,11 +37,13 @@ import {
   type ClaudeStreamEvent,
   type ContextUsage,
   type Item,
+  type LimitWait,
   type SessionStatus,
   type VendorUsage,
 } from '@oyakata/core'
 import { readJsonKeepingUnreadable, writeFileInPlaceSync } from './fileInPlace.ts'
 import { isTestRun } from './hiddenRun.ts'
+import { LIMIT_UNSAID_MS } from './limitUnsaid.ts'
 import type { BotWakeInfo } from '../shared/api'
 
 interface BotKept {
@@ -54,6 +60,12 @@ interface BotKept {
   failed?: string
   failedAt?: number
   failedSeen?: true
+  /** It is paused as its agent's usage limit stopped the same work twice. */
+  failedAtLimit?: true
+  /** Its agent's usage limit stopped its last turn: what that was given is kept again, till the limit is lifted (as for a chat, see limitWait.ts in core). */
+  limit?: LimitWait
+  /** With `limit`: a turn of the person's in its work conversation was stopped since, which goes on as any chat does. */
+  limitTheirs?: true
   /** When it last looked around. */
   lookedAt?: number
   /** When its memory was last tidied (or looked at to be: too short to be worth it). */
@@ -70,8 +82,12 @@ interface BotKept {
 
 interface BotTurn {
   botId: string
-  /** The scheduled tasks' runs given in it. */
-  runs: { taskId: string; at: number }[]
+  /** What it was given. */
+  given: BotInboxEntry[]
+  /** Given before the time its limit was to reset, as the usage read since showed room. */
+  early: boolean
+  /** What of it was kept again, a usage limit having stopped it. */
+  back?: BotInboxEntry[]
 }
 
 export interface BotWakeParts {
@@ -99,6 +115,8 @@ export interface BotWakeParts {
   pause(botId: string): void
   /** The turn that was given this run of a scheduled task failed. */
   runFailed?(run: { taskId: string; at: number }, why: string): void
+  /** How a run stands with its agent's usage limit (see botRunAtLimit in main/scheduledTasks.ts). */
+  runAtLimit?(run: { taskId: string; at: number }, status: 'limited' | 'completed' | 'skipped-limit'): void
   /** Has the bot look around once (main/lookAround.ts): false when it did not run, the error when the look failed, null when it was cut short (the app going, the bot removed: neither a failure nor a success), else true. */
   look(bot: Bot): Promise<boolean | string | null>
   /** Tidies the bot's memory once (main/memoryTidy.ts): false when it did not run, null when it was cut short, else true. */
@@ -138,8 +156,8 @@ const replacing = new Map<string, string>()
  * end is not heard (the app closed meanwhile, the agent stopped) counts neither way.
  */
 const turns = new Map<string, BotTurn[]>()
-/** The work conversations whose agent last said its usage limit is reached. */
-const limited = new Set<string>()
+/** The work conversations whose agent last said its usage limit is reached, and what it said of it. */
+const limited = new Map<string, Pick<LimitWait, 'window'> & { resetsAt?: number }>()
 let lastQuietLook = 0
 let timer: ReturnType<typeof setInterval> | undefined
 /** For the soonest time what is kept for a bot has waited enough. */
@@ -173,6 +191,8 @@ function load(): void {
       // Paused by an earlier version, which kept no time: as from now, so Your turn has it.
       ...(typeof b.failed === 'string' ? { failedAt: typeof b.failedAt === 'number' ? b.failedAt : Date.now() } : {}),
       ...(typeof b.failed === 'string' && b.failedSeen === true ? { failedSeen: true as const } : {}),
+      ...(typeof b.failed === 'string' && b.failedAtLimit === true ? { failedAtLimit: true as const } : {}),
+      ...(parseLimitWait(b.limit) ? { limit: parseLimitWait(b.limit)!, ...(b.limitTheirs === true ? { limitTheirs: true as const } : {}) } : {}),
       ...(typeof b.lookedAt === 'number' ? { lookedAt: b.lookedAt } : {}),
       ...(typeof b.tidiedAt === 'number' ? { tidiedAt: b.tidiedAt } : {}),
       ...(typeof b.lookFailures === 'number' && b.lookFailures > 0 ? { lookFailures: b.lookFailures } : {}),
@@ -307,11 +327,13 @@ export function botWakeInfo(bot: Bot, now = Date.now()): BotWakeInfo {
   const k = kept.get(bot.id)
   const wakes = wakesToday(k?.wakes ?? [], now)
   const allowed = wakesAllowedToday(bot.limits, k?.extra, now)
-  const stop = botStop({ now, wakes, allowed, limits: bot.limits, paused: !!bot.paused, usage: parts?.usage(bot) })
-  const failed = bot.paused && k?.failed ? { failed: k.failed, ...(k.failedAt !== undefined ? { failedAt: k.failedAt } : {}), ...(k.failedSeen ? { failedSeen: true } : {}) } : {}
+  const stop = botStop({ now, wakes, allowed, limits: bot.limits, paused: !!bot.paused, usage: parts?.usage(bot), ...limitOf(bot, k, now) })
+  const failed = bot.paused && k?.failed ? { failed: k.failed, ...(k.failedAt !== undefined ? { failedAt: k.failedAt } : {}), ...(k.failedSeen ? { failedSeen: true } : {}), ...(k.failedAtLimit ? { failedAtLimit: true } : {}) } : {}
   const lookStopped = !bot.lookAround && k?.lookFailed ? { lookFailed: k.lookFailed, ...(k.lookFailedAt !== undefined ? { lookFailedAt: k.lookFailedAt } : {}), ...(k.lookFailedSeen ? { lookFailedSeen: true } : {}), ...(k.lookWas ? { lookWas: k.lookWas } : {}) } : {}
   const nextLook = bot.vendor === 'claude' ? nextLookAt(bot.lookAround, k?.lookedAt, now) : undefined
-  return { stop, ...failed, ...lookStopped, ...(nextLook !== undefined ? { nextLookAt: nextLook } : {}), kept: (k?.inbox.length ?? 0) + owedTo(bot.id).length, wakes, allowed }
+  // From when it is given: what stops that turn is the bot's.
+  const goesOn = (k?.limit && !k.limitTheirs) || (bot.workSessionId && turns.has(bot.workSessionId))
+  return { stop, ...(goesOn ? { goesOnAtLimit: true } : {}), ...failed, ...lookStopped, ...(nextLook !== undefined ? { nextLookAt: nextLook } : {}), kept: (k?.inbox.length ?? 0) + owedTo(bot.id).length, wakes, allowed }
 }
 
 /** The person kept the bot paused after its wakes failed (`at`: when, as Your turn showed it): it leaves Your turn. */
@@ -333,12 +355,19 @@ export function botFailurePauseIs(botId: string, at: number): boolean {
 export function botUnpaused(botId: string): void {
   const k = kept.get(botId)
   if (!k || (!k.failures && !k.failed)) return
+  letGoOfFailures(k)
+  save()
+  parts?.changed()
+}
+
+/** The person has it go on: its failed wakes, and the turns a usage limit stopped, count from none. */
+function letGoOfFailures(k: BotKept): void {
   k.failures = 0
   delete k.failed
   delete k.failedAt
   delete k.failedSeen
-  save()
-  parts?.changed()
+  delete k.failedAtLimit
+  k.inbox = k.inbox.map((e) => (e.limited ? { ...e, limited: 0 } : e))
 }
 
 /** "Allow 10 more today": more wakes for today. */
@@ -354,12 +383,12 @@ export function allowMoreWakesToday(botId: string): void {
 /** What the stream of a chat says: how a turn a bot was given ended. */
 export function botTurnEvent(sessionId: string, event: ClaudeStreamEvent): void {
   if (event.kind === 'rate-limit') {
-    if (event.status === 'rejected') limited.add(sessionId)
+    if (event.status === 'rejected') limited.set(sessionId, { ...(event.window ? { window: event.window } : {}), ...(event.resetsAt ? { resetsAt: event.resetsAt } : {}) })
     else limited.delete(sessionId)
   } else if (event.kind === 'message-start' || event.kind === 'sign-in-failed') limited.delete(sessionId)
   else if (event.kind === 'turn-end') {
     const atLimit = event.limited === true || limited.has(sessionId)
-    turnEnded(sessionId, turns.get(sessionId)?.shift(), event.interrupted || (event.isError && atLimit) ? null : !event.isError, event.error)
+    turnEnded(sessionId, turns.get(sessionId)?.shift(), event.interrupted ? null : event.isError && atLimit ? 'limit' : !event.isError, event.error)
   }
 }
 
@@ -368,27 +397,79 @@ export function botTurnHook(sessionId: string, event: { name: string; error?: st
   if (event.name !== 'Stop' && event.name !== 'StopFailure') return
   const turn = turns.get(sessionId)?.at(-1)
   turns.delete(sessionId)
-  turnEnded(sessionId, turn, event.name === 'Stop' ? true : event.error === 'rate_limit' ? null : false, event.error)
+  turnEnded(sessionId, turn, event.name === 'Stop' ? true : event.error === 'rate_limit' ? 'limit' : false, event.error)
 }
 
-/** `went`: whether it went through; null when it counts neither way (the person stopped it, or its usage limit was reached). */
-function turnEnded(sessionId: string, turn: BotTurn | undefined, went: boolean | null, error?: string): void {
+/** `went`: whether it went through; null when it counts neither way (the person stopped it), 'limit' when its agent's usage limit stopped it: nor does that, and what it was given is kept for when the limit is lifted. */
+function turnEnded(sessionId: string, turn: BotTurn | undefined, went: boolean | 'limit' | null, error?: string): void {
   if (turns.get(sessionId)?.length === 0) turns.delete(sessionId)
-  if (!turn || went === null || stopped) return
-  const k = kept.get(turn.botId)
-  if (went) {
-    if (!k?.failures) return
-    k.failures = 0
+  if (went === 'limit' && !turn && !stopped) {
+    const its = parts?.bots().find((b) => b.workSessionId === sessionId)
+    const theirs = its && kept.get(its.id)
+    if (!theirs?.limit || theirs.limitTheirs) return
+    theirs.limitTheirs = true
     save()
+    parts?.changed()
+    return
+  }
+  if (!turn || stopped) return
+  // Its work conversation is at what the bot was given no more (see goesOnAtLimit).
+  if (went === null) return parts?.changed()
+  const k = kept.get(turn.botId)
+  const runs = turn.given.flatMap((e) => (e.run ? [e.run] : []))
+  if (went === 'limit') {
+    const bot = parts?.bots().find((b) => b.id === turn.botId)
+    if (k && bot) keepForLimit(bot, k, turn, limited.get(sessionId), Date.now())
+    return
+  }
+  if (went) {
+    for (const run of runs) parts?.runAtLimit?.(run, 'completed')
+    if (k?.failures) {
+      k.failures = 0
+      save()
+    }
+    parts?.changed()
     return
   }
   const why = error || 'The turn failed'
-  for (const run of turn.runs) parts?.runFailed?.(run, why)
+  for (const run of runs) parts?.runFailed?.(run, why)
   const bot = parts?.bots().find((b) => b.id === turn.botId)
   if (!k || !bot) return
   countFailure(bot, k, why, Date.now())
   save()
   parts?.changed()
+}
+
+/**
+ * Its agent's usage limit stopped a turn: what it was given is kept again, and given once the limit
+ * is lifted. The same work stopped twice (not counting a try before the reset) pauses the bot, and
+ * Your turn asks the person: it would go on being stopped.
+ */
+function keepForLimit(bot: Bot, k: BotKept, turn: BotTurn, said: { window?: string; resetsAt?: number } | undefined, now: number): void {
+  const twice = !turn.early && turn.given.some((e) => (e.limited ?? 0) > 0)
+  turn.back = turn.given.map((e) => ({ ...e, limited: (e.limited ?? 0) + (turn.early ? 0 : 1) }))
+  const all = [...turn.back, ...k.inbox]
+  k.inbox = all.slice(-INBOX_MAX)
+  const dropped = all.slice(0, -INBOX_MAX)
+  delete k.limitTheirs
+  k.limit = { resetsAt: said?.resetsAt ?? now + LIMIT_UNSAID_MS, stoppedAt: now, ...(said?.window ? { window: said.window } : {}), ...(turn.early ? { refusedEarly: true as const } : {}) }
+  for (const e of turn.back) if (e.run) parts?.runAtLimit?.(e.run, dropped.includes(e) ? 'skipped-limit' : 'limited')
+  if (twice && !bot.paused) {
+    k.failed = 'The usage limit stopped the same work twice.'
+    k.failedAt = now
+    k.failedAtLimit = true
+    delete k.failedSeen
+    parts?.pause(bot.id)
+  }
+  save()
+  parts?.changed()
+}
+
+/** Until when the usage limit that stopped the bot's last turn holds, by what a chat that goes on by itself goes by; nothing once it is lifted. */
+function limitOf(bot: Bot, k: BotKept | undefined, now: number): { limitedUntil?: number } {
+  if (!k?.limit) return {}
+  const usage = parts?.usage(bot)
+  return limitWaitNow(k.limit, now, limitHasRoom(k.limit, { vendor: bot.vendor }, usage ? [usage] : [])) === 'wait' ? { limitedUntil: k.limit.resetsAt } : {}
 }
 
 /** A wake failed, or the turn it gave the bot. After BOT_FAILURES_TO_PAUSE in a row the bot is paused, and Your turn says why. */
@@ -399,6 +480,7 @@ function countFailure(bot: Bot, k: BotKept, why: string, now: number): void {
   k.failed = why
   k.failedAt = now
   delete k.failedSeen
+  delete k.failedAtLimit
   parts?.pause(bot.id)
 }
 
@@ -447,10 +529,7 @@ export async function tick(now = Date.now()): Promise<void> {
     const k = kept.get(bot.id)
     // Unpaused by the person since its wakes failed: they count again from none.
     if (k?.failed && !bot.paused) {
-      k.failures = 0
-      delete k.failed
-      delete k.failedAt
-      delete k.failedSeen
+      letGoOfFailures(k)
       save()
     }
     lookAroundIfDue(bot, now)
@@ -471,10 +550,12 @@ export async function tick(now = Date.now()): Promise<void> {
       limits: bot.limits,
       paused: !!bot.paused,
       usage: p.usage(bot),
+      ...limitOf(bot, kNow, now),
       // At a turn, or waiting for the person (a permission asked): after it.
       busy: !!bot.workSessionId && isBusy(p.status(bot.workSessionId)),
       ...(gatherTimes ? { gather: gatherTimes } : {}),
     })
+    if (decision.kind === 'stopped' && decision.stop.kind === 'usage') onlyNewestRuns(kNow)
     if (decision.kind === 'now') void wake(bot, kNow, now)
     if (decision.kind === 'gather') next = Math.min(next, decision.until)
   }
@@ -484,6 +565,16 @@ export async function tick(now = Date.now()): Promise<void> {
     soon = setTimeout(() => void tick(), Math.max(0, next - Date.now()) + 50)
     soon.unref?.()
   }
+}
+
+/** While its agent's usage limit holds a bot, a scheduled task that comes due again takes the place of its run before. */
+function onlyNewestRuns(k: BotKept): void {
+  const { inbox, left } = newestOfEachTask(k.inbox)
+  if (!left.length) return
+  k.inbox = inbox
+  save()
+  for (const run of left) parts?.runAtLimit?.(run, 'skipped-limit')
+  parts?.changed()
 }
 
 /**
@@ -498,7 +589,7 @@ function lookAroundIfDue(bot: Bot, now: number): void {
   const k = kept.get(bot.id)
   if (!lookAroundDue(bot.lookAround, k?.lookedAt, now)) return
   const wakes = wakesToday(k?.wakes ?? [], now)
-  if (botStop({ now, wakes, allowed: wakesAllowedToday(bot.limits, k?.extra, now), limits: bot.limits, paused: !!bot.paused, usage: p.usage(bot) })) return
+  if (botStop({ now, wakes, allowed: wakesAllowedToday(bot.limits, k?.extra, now), limits: bot.limits, paused: !!bot.paused, usage: p.usage(bot), ...limitOf(bot, k, now) })) return
   const mine = keptOf(bot.id)
   mine.lookedAt = now
   mine.wakes = [...mine.wakes, now]
@@ -534,7 +625,7 @@ function tidyIfDue(bot: Bot, now: number): void {
   const k = kept.get(bot.id)
   if (!memoryTidyHour(now, k?.tidiedAt, testTidyAnyHour ? ALL_HOURS : undefined)) return
   const wakes = wakesToday(k?.wakes ?? [], now)
-  if (botStop({ now, wakes, allowed: wakesAllowedToday(bot.limits, k?.extra, now), limits: bot.limits, paused: !!bot.paused, usage: p.usage(bot) })) return
+  if (botStop({ now, wakes, allowed: wakesAllowedToday(bot.limits, k?.extra, now), limits: bot.limits, paused: !!bot.paused, usage: p.usage(bot), ...limitOf(bot, k, now) })) return
   const mine = keptOf(bot.id)
   mine.tidiedAt = now
   mine.wakes = [...mine.wakes, now]
@@ -620,6 +711,8 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
   const message = botWakeMessage([...k.inbox, ...owed])
   /** Lets go of the turn noted for it, unless it went. */
   let notGiven: (() => void) | undefined
+  const limit = k.limit
+  const limitTheirs = k.limitTheirs
   try {
     const was = bot.workSessionId ? p.session(bot.workSessionId) : undefined
     // Replaced, the last one is stopped: not while something it started goes on in the background, or a
@@ -637,12 +730,21 @@ async function wake(bot: Bot, k: BotKept, now: number): Promise<void> {
     const start = stale || status === undefined || status === 'not-started' || status === 'exited'
     p.delegate(sessionId)
     // Noted before it goes: a turn that fails at once may end before it is known to have gone.
-    const turn: BotTurn = { botId: bot.id, runs: message.given.flatMap((e) => (e.run ? [e.run] : [])) }
+    const turn: BotTurn = { botId: bot.id, given: message.given, early: !!limit && now < limit.resetsAt }
     turns.set(sessionId, [...(turns.get(sessionId) ?? []), turn])
+    // One this turn meets is noted anew.
+    delete k.limit
+    delete k.limitTheirs
     notGiven = () => {
       const left = (turns.get(sessionId) ?? []).filter((x) => x !== turn)
       if (left.length) turns.set(sessionId, left)
       else turns.delete(sessionId)
+      // It was kept all along.
+      if (turn.back) k.inbox = k.inbox.filter((e) => !turn.back!.includes(e))
+      if (limit && !k.limit) {
+        k.limit = limit
+        if (limitTheirs) k.limitTheirs = true
+      }
     }
     let gave: typeof owed = []
     let result: Awaited<ReturnType<BotWakeParts['start']>>

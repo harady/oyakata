@@ -48,8 +48,9 @@ import { stopWatchingCodexSession } from './codexSessions'
 import { startHookServer } from '../host/hookServer'
 import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
+import { setResolveProxy } from './netRoute'
 import { startKeepAwake } from './keepAwake'
-import { delegated, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
+import { delegated, endAsKept, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepAgentPace } from './keepAgentPace'
 import { inventoryCommand } from './cliInventory'
@@ -66,7 +67,7 @@ import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { chatNow, reusedLooser } from './scheduledChats'
 import { setupScheduleHere } from './scheduleHere'
 import { archiveBlock } from './sessionArchive'
-import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
+import { botRunAtLimit, botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
 import { botTurnHook, botWakesRemoved, startBotWakes, tellBot } from './botWakes'
@@ -401,6 +402,8 @@ app.whenReady().then(async () => {
   // Before any window: what a reply shows never reaches another computer's files. It is the
   // session's one request listener: no other may be set for it (it would replace this one).
   keepOffOtherComputers(session.defaultSession, app.getAppPath())
+  // The relay and phone notifications go the way Electron would (see netRoute.ts).
+  setResolveProxy((url) => session.defaultSession.resolveProxy(url))
   // Old images are removed once the app has settled, out of the way of its start.
   setTimeout(() => pruneChatImages(), 60_000).unref()
   // The installer of the version now running is no use any more (see updateCache.ts); only an installed app has one.
@@ -450,7 +453,8 @@ app.whenReady().then(async () => {
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
       const browserAsks = event.name === 'PermissionRequest' ? (browserToolHooks.get(event.sessionId) ?? 0) : 0
       if (browserAsks) browserToolHooks.set(event.sessionId, browserAsks - 1)
-      else if (event.sessionId) ptys.get(event.sessionId)?.statusHook(event)
+      // What a chat asks, its stream says too, and what it was doing before (see claudeStreamSessions.ts).
+      else if (event.sessionId && !(event.notificationType === 'elicitation_dialog' && isStreamSession(event.sessionId))) ptys.get(event.sessionId)?.statusHook(event)
       if (event.sessionId && (event.name === 'Stop' || event.name === 'StopFailure')) streamStillAsks(event.sessionId)
       if (event.sessionId && !event.agentId) stopEndedSubagents(event.sessionId)
       if (event.sessionId && event.agentId && (event.name === 'SubagentStart' || (event.name === 'PermissionRequest' && event.agentType))) {
@@ -576,6 +580,8 @@ app.whenReady().then(async () => {
     // Of another machine, cut off: it has not ended while it is reconnected, and is taken up when it is back.
     if (ptys.has(id) || takenUpSoon(id) || (status.status === 'exited' && reconnecting(id))) return
     const before = statuses.get(id)?.status ?? 'not-started'
+    const end = endAsKept(id, status.status, status.end)
+    if (end !== status.end) status = { ...status, end }
     statuses.set(id, status)
     if (status.status === 'exited' && !runsHere(id)) exitedSessions.add(id)
     send('agent:status', id, status.status, status.source, false, status.end, status.resetsAt)
@@ -788,6 +794,7 @@ app.whenReady().then(async () => {
     setWorkSession: setBotWorkSession,
     pause: pauseBot,
     runFailed: botRunFailed,
+    runAtLimit: botRunAtLimit,
     stopLooking: stopBotLooking,
     look: lookAroundOnce,
     tidy: tidyMemoryOnce,

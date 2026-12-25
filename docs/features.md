@@ -44,6 +44,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - See what changed in a session's folder on another machine in the **Changes** panel (beta), and stage, commit and push it there with that machine's git; see [See what changed there](another-machine.md#see-what-changed-there).
 - See the pull request of a session's branch on another machine, with its checks and comments (beta), read with the `gh` of this computer. Before any of it goes to the agent there, Oyakata asks whether it may; see [See its pull requests](another-machine.md#see-its-pull-requests).
 - Read the files of a session's folder on another machine in the **Files** panel and the editor (beta). A file that its chat or terminal names opens there too, and **Download…** saves one on this computer; see [See the files there](another-machine.md#see-the-files-there).
+- Open a session's folder on another machine, or one file of it, in VS Code or Cursor on this computer (beta). The editor connects there by itself; see [See the files there](another-machine.md#see-the-files-there).
 - Use a few `oyakata` commands in a session on another machine (beta): rename it, say what it is doing, and list and send to the sessions on that machine only; see [The `oyakata` command there](another-machine.md#the-oyakata-command-there).
 - Open a `localhost` link of a session over SSH to see the page its server there shows, in your browser here. Oyakata leads a port of this computer to it only once you open the link; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - Sign in from a command on a machine over SSH that waits for your browser, as `codex login` does. Open the link it prints, and the browser gets back to the command there; see [Open a page served there](another-machine.md#open-a-page-served-there).
@@ -104,6 +105,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 - Answer permission requests in the chat. Claude Code also shows questions and plans for you to approve.
 - Approve a plan in a Claude Code chat with no terminal and it goes on in the mode it ran in before planning, when that was **Auto** or **Bypass permissions**. Its card says which.
+- When an [MCP server](settings.md) asks you something in a Claude Code chat with no terminal, its card names the server and takes your answer, or shows the address of the page it wants opened. You can also decline, or close the card without an answer.
 - When Codex asks to edit files, the card shows which files and the diff.
 - What you have picked or written on a card stays while you look at another tab or workbench, until the request is answered or taken back.
 - When a subagent asks for permission, an answer or a plan review, its name appears at the top of the card if known. You can see it in chat, in **Your turn** and on your phone.
@@ -120,6 +122,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Drag the scrollbar to jump to a different part of a long conversation. Ctrl+F searches the chat.
 - Read tables, diagrams and formulas in replies. Expand a group of tool calls to see the steps behind an answer.
 - In a Codex [chat](chat.md), an MCP tool that reports progress shows its latest update while it runs.
+- An MCP tool that needs your permission asks in a Codex chat too, with the server, the tool and what it is given. Allow it once, or for the rest of the session.
 - Inspect each turn's changed files and diffs, including edits an ACP agent reports with a diff. Press F7 or Shift+F7 to move between changes.
 - Hover over a local PNG or JPEG path in a reply for a preview when the file is small enough and inside the session folder.
 - Open an image to zoom in or step through several images. In a chat, choose **Annotate** to mark points or boxes and **Add to message** to include the marked copy and notes.
@@ -271,7 +274,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - In **Changes**, select a single commit to see its author, date and message above the changed files. Expand **Commit message** to read a long explanation.
 - In a local Codex chat, choose **Review with Codex**. Under **Review scope**, pick uncommitted changes, a branch to compare against, a recent commit, or **Write instructions**. Choose **Start review** to get the result in the same chat.
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. If another worktree holds the branch, select it to open that folder. You are asked first before switching while an agent is working in the folder.
-- When Git refuses a switch because it would overwrite changes, open the target branch in a separate worktree or review all changes and commit them locally before switching. The commit is offered only when it takes every file in the way, so not for one Git ignores. It stages the listed files in full, even if a hook stops the commit, and you can stop it while its hooks run. Nothing is pushed. On returning to the original branch, choose **Undo last commit** in the commit dialog to continue editing.
+- When Git refuses a switch because it would overwrite changes, open the target branch in a separate worktree or review all changes and commit them locally before switching. The commit is offered only when it takes every file in the way, so not for one Git ignores. It stages the listed files in full, and you can stop it while its hooks run. If the commit is not made, what was staged is as it was. Nothing is pushed. On returning to the original branch, choose **Undo last commit** in the commit dialog to continue editing.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
 - Expand a file to read its diff. In a line that changed, the words that differ stand out, as in every diff of the app. Mark the file viewed to collapse it. A new change to that file clears the mark.
 - A diff at least 600 pixels wide can show its lines before and after side by side, with **◫** above it; a narrower one stays in one column.
@@ -285,7 +288,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - **Stage all**, **Unstage all** and **Discard all…** act on every file listed, except those that still conflict. Discarding asks first and moves new files to the trash; **Undo** brings the other changes back for 7 days (on another machine nothing can be brought back).
 - With **Last turn** chosen in a Codex chat on this computer, **Undo this turn's changes…** takes back the lines Codex edited and leaves yours; if you changed the same lines since, nothing is undone and the files are named. What shell commands changed is not undone, and **Redo** brings them back for 7 days.
 - The description of a new pull request starts with the repository's template, if it has one, and **Open the pull request** shows the one just made in Oyakata.
-- **Commit** with nothing staged lists every change, new files marked, for you to look through before **Stage all and commit**. If a file changes meanwhile, nothing is committed and the list is shown again.
+- **Commit** with nothing staged lists every change, new files marked, for you to look through before **Stage all and commit**. If a file changes meanwhile, nothing is committed and the list is shown again. Changes not committed inside a submodule stay out of it: the dialog names the submodule, and you commit them in its own folder. **Push** names a submodule whose new commit is on no remote of it, as far as your copy knows, since nobody else could get it from the branch; you can push anyway. If the commit is not made, what was staged is as it was.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
 - Once the branch has an open pull request, **Create pull request…** is **Open the pull request**, and shows it in the app.
 - On a non-default branch, **Amend last commit** updates an unpublished commit with staged changes or a new message. Leave the message blank to keep the original. When it cannot be told which branch is the default one, the dialog says how to record it.
@@ -372,7 +375,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - To have a bot's conversation in another workbench too, drag the bot's row onto a pane there, or choose **Show in this workbench** from its menu. A new conversation takes its place there.
 - A bot knows the other bots (what each is for and its folders) and hands work to one by sending it to the bot's name, so the one that does it keeps what it learns.
 - A bot handles messages and reports from other sessions in a separate work conversation. What comes in is gathered first for about three minutes (fifteen once half of the day's wakes are used), and a suggestion you took up for only thirty seconds.
-- If three wakes in a row fail, or the turns they start end with an error (a sign-in that ran out, say), the bot is paused and **Your turn** tells you why and lets you resume it. A turn you stopped or one at a usage limit does not count.
+- If three wakes in a row fail, or the turns they start end with an error (a sign-in that ran out, say), the bot is paused and **Your turn** tells you why and lets you resume it. A turn you stopped does not count.
+- If the usage limit stops a bot's turn, what it was given is kept and given to it again once the limit resets, and a scheduled task's run shows **Limit reached** until then. If the task comes due again meanwhile, only its newest run is given. The same work stopped twice pauses the bot, and **Your turn** lets you resume it.
 - A bot can follow sessions it starts and check on stalled items. It keeps watching across conversations and app restarts.
 - Turn on **Looking around** for a Claude Code bot to have it look for work on a schedule using read-only tools. Review its suggestions in **Items** and choose **Do it** or **Not this one**.
 - Right-click a bot for **Bot settings…** or **New conversation**. A new conversation keeps the bot's role and memory.

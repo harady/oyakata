@@ -1,12 +1,13 @@
 // A turn a bot was given that ends with an error counts as a failed wake, and its scheduled task's
-// run says so; one stopped by the person, or at a usage limit, counts neither way.
+// run says so; one stopped by the person, or at a usage limit, counts neither way. What a usage limit
+// stopped is kept, and given again once it is lifted; stopped twice, the bot is paused.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Bot, ClaudeStreamEvent } from '@oyakata/core'
+import type { Bot, ClaudeStreamEvent, VendorUsage } from '@oyakata/core'
 
 let runs = 0
 type End = Partial<Extract<ClaudeStreamEvent, { kind: 'turn-end' }>>
@@ -19,6 +20,9 @@ async function start(give: () => void = () => {}) {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-turn-failures-'))
   let bot = { id: 'bot_a', name: 'Scout', vendor: 'claude', homeSessionId: 's_home', limits: { wakesPerDay: 100, usagePercent: 80, workers: 3 } } as unknown as Bot
   const failedRuns: unknown[] = []
+  const atLimit: [number, string][] = []
+  const texts: string[] = []
+  let usage: VendorUsage | undefined
   const given = { count: 0, goes: true, online: true }
   items.startItems(dir, () => false)
   wakes.startBotWakes(dir, {
@@ -27,17 +31,18 @@ async function start(give: () => void = () => {}) {
     status: () => (given.count ? 'waiting' : undefined),
     session: (id) => (id === 's_work' ? { title: 'Scout · Work' } : undefined),
     context: () => undefined,
-    usage: () => undefined,
+    usage: () => usage,
     items: items.allItems,
     itemsGiven: items.keptItemsGiven,
     newSessionId: () => 's_work',
-    send: async () => (given.goes && given.count++, give(), given.goes),
+    send: async (_, text) => (given.goes && (given.count++, texts.push(text)), give(), given.goes),
     delegate: () => {},
-    start: async () => (given.count++, give(), { ok: true, sent: true }),
+    start: async (_bot, _work, text) => (given.count++, texts.push(text), give(), { ok: true, sent: true }),
     inUse: () => true,
     setWorkSession: (_, id) => void (bot = { ...bot, workSessionId: id } as Bot),
     pause: () => void (bot = { ...bot, paused: true } as Bot),
     runFailed: (r, why) => void failedRuns.push([r, why]),
+    runAtLimit: (r, status) => void atLimit.push([r.at, status]),
     look: async () => false,
     stopLooking: () => {},
     changed: () => {},
@@ -51,7 +56,20 @@ async function start(give: () => void = () => {}) {
     await new Promise((r) => setTimeout(r, 10))
     if (given.goes) assert.equal(given.count, before + 1, 'it was given')
   }
-  return { wakes, wake, end, given, failedRuns, bot: () => bot, info: () => wakes.botWakeInfo(bot), stop: () => wakes.stopBotWakes(), dir }
+  /** The turn is stopped by the 5-hour limit, which resets then. */
+  const limit = (resetsAt: number) => {
+    wakes.botTurnEvent('s_work', { kind: 'rate-limit', status: 'rejected', window: 'five_hour', resetsAt, windows: [] })
+    end({ isError: true })
+  }
+  const tick = async (at: number) => {
+    await wakes.tick(at)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  const unpause = () => {
+    bot = { ...bot, paused: undefined } as Bot
+    wakes.botUnpaused(bot.id)
+  }
+  return { wakes, wake, end, limit, tick, unpause, texts, runs: atLimit, setUsage: (u: VendorUsage | undefined) => void (usage = u), given, failedRuns, bot: () => bot, info: () => wakes.botWakeInfo(bot), stop: () => wakes.stopBotWakes(), dir }
 }
 
 test('three turns in a row that fail pause the bot, saying why, and each run is told', async () => {
@@ -109,16 +127,10 @@ test('without a network it is not woken: what comes in is kept, and given once t
 
 test('one stopped by the person or at a usage limit counts neither way', async () => {
   const app = await start()
-  const rejected = () => app.wakes.botTurnEvent('s_work', { kind: 'rate-limit', status: 'rejected', windows: [] })
   await app.wake(1)
   app.end({ interrupted: true })
   await app.wake(2)
-  app.end({ isError: true, limited: true })
-  await app.wake(3)
-  rejected()
-  app.end({ isError: true })
-  await app.wake(4)
-  app.end({ isError: true })
+  app.limit(Date.now() - 60_000)
   assert.deepEqual(app.failedRuns, [])
   // The limit said earlier does not hide a sign-in that ran out since.
   for (let i = 0; i < 2; i++) {
@@ -151,12 +163,142 @@ test('a turn the bot was not given, or whose agent stopped, does not count', asy
 
 test('in a terminal, its agent’s hooks say how the turn ended', async () => {
   const app = await start()
-  await app.wake(1)
-  app.wakes.botTurnHook('s_work', { name: 'StopFailure', error: 'rate_limit' })
   // Stopped by the person: no hook says so.
   await app.wake(2)
   await app.wake(3)
   app.wakes.botTurnHook('s_work', { name: 'StopFailure', error: 'authentication_failed' })
   assert.deepEqual(app.failedRuns, [[{ taskId: 't1', at: 3 }, 'authentication_failed']])
+  await app.wake(4)
+  app.wakes.botTurnHook('s_work', { name: 'StopFailure', error: 'rate_limit' })
+  assert.deepEqual([app.failedRuns.length, app.runs, app.info().kept, app.info().stop?.kind], [1, [[4, 'limited']], 1, 'usage'])
+  app.stop()
+})
+
+const HOUR = 60 * 60_000
+
+test('what a usage limit stopped is given again once it is lifted, and its run says so meanwhile', async () => {
+  const app = await start()
+  const reset = Date.now() + 3 * HOUR
+  await app.wake(1)
+  app.limit(reset)
+  assert.deepEqual([app.info().kept, app.info().stop], [1, { kind: 'usage', percent: 100, label: '', until: reset }])
+  assert.deepEqual(app.runs, [[1, 'limited']])
+  await app.tick(reset)
+  assert.equal(app.given.count, 1, 'not before it is lifted')
+  await app.tick(reset + 60_000)
+  assert.equal(app.given.count, 2)
+  assert.match(app.texts[1]!, /some of it may be done already/)
+  assert.match(app.texts[1]!, /\(stopped by the usage limit\):\n   Look\./)
+  assert.doesNotMatch(app.texts[0]!, /usage limit/)
+  app.end()
+  assert.deepEqual([app.runs.at(-1), app.info().kept, app.info().stop], [[1, 'completed'], 0, null])
+  await app.tick(reset + HOUR)
+  assert.equal(app.given.count, 2, 'and once only')
+  app.stop()
+})
+
+test('one stopped before it is known to have gone is kept once', async () => {
+  const now: { end?: () => void } = {}
+  const app = await start(() => now.end?.())
+  now.end = () => app.limit(Date.now() + HOUR)
+  await app.wake(1)
+  assert.deepEqual([app.info().kept, app.info().stop?.kind], [1, 'usage'])
+  app.stop()
+})
+
+test('one that did not go after all is kept once, and waits no longer than it did', async () => {
+  const app = await start(() => app.limit(Date.now() + HOUR))
+  app.given.goes = false
+  await app.wake(1)
+  // Its first wake starts the work conversation, which goes; from then on it is typed in.
+  const kept = app.info().kept
+  await app.tick(Date.now() + 2 * HOUR)
+  assert.deepEqual([kept, app.info().kept, app.given.count], [1, 1, 1])
+  app.stop()
+})
+
+test('a turn of the person’s in the work conversation goes on as any chat’s does, not as the bot’s', async () => {
+  const app = await start()
+  // Nothing of the bot's was stopped.
+  app.limit(Date.now() + HOUR)
+  assert.deepEqual([app.info().goesOnAtLimit, app.info().kept, app.info().stop], [undefined, 0, null])
+  await app.wake(1)
+  assert.equal(app.info().goesOnAtLimit, true, 'from when it is given')
+  app.end()
+  assert.equal(app.info().goesOnAtLimit, undefined)
+  await app.wake(2)
+  app.limit(Date.now() + HOUR)
+  assert.deepEqual([app.info().goesOnAtLimit, app.info().kept], [true, 1])
+  // Theirs, stopped after it: what the bot was given is still kept for it.
+  app.limit(Date.now() + HOUR)
+  assert.deepEqual([app.info().goesOnAtLimit, app.info().kept, app.info().stop?.kind], [undefined, 1, 'usage'])
+  assert.equal(JSON.parse(readFileSync(join(app.dir, 'bot-wakes.json'), 'utf8')).bots.bot_a.limitTheirs, true)
+  await app.tick(Date.now() + 2 * HOUR)
+  assert.equal(app.info().goesOnAtLimit, true, 'given again, it is the bot’s once more')
+  app.limit(Date.now() + 3 * HOUR)
+  assert.equal(app.info().goesOnAtLimit, true)
+  app.stop()
+})
+
+test('the same work stopped twice pauses the bot and is still kept; let go on, it is given again', async () => {
+  const app = await start()
+  await app.wake(1)
+  app.limit(Date.now() + HOUR)
+  await app.tick(Date.now() + 2 * HOUR)
+  app.limit(Date.now() + HOUR)
+  assert.deepEqual([app.bot().paused, app.info().failedAtLimit, app.info().kept, app.given.count], [true, true, 1, 2])
+  await app.tick(Date.now() + 3 * HOUR)
+  assert.equal(app.given.count, 2)
+  app.unpause()
+  assert.equal(app.info().failedAtLimit, undefined)
+  await app.tick(Date.now() + 3 * HOUR)
+  assert.equal(app.given.count, 3)
+  app.limit(Date.now() + HOUR)
+  assert.ok(!app.bot().paused, 'counted from none')
+  app.stop()
+})
+
+test('with room again before the reset it is given early; refused then, it waits for the reset and does not count', async () => {
+  const app = await start()
+  const reset = Date.now() + 3 * HOUR
+  await app.wake(1)
+  app.limit(reset)
+  await new Promise((r) => setTimeout(r, 5))
+  app.setUsage({ vendor: 'claude', state: 'ok', readAt: Date.now(), windows: [{ label: '5h', usedPercent: 3, resetsAt: reset }] } as unknown as VendorUsage)
+  await app.tick(Date.now() + HOUR)
+  assert.equal(app.given.count, 2)
+  app.limit(reset)
+  await app.tick(Date.now() + HOUR)
+  assert.deepEqual([app.given.count, app.bot().paused, app.info().stop?.kind], [2, undefined, 'usage'])
+  app.setUsage(undefined)
+  await app.tick(reset + 60_000)
+  assert.equal(app.given.count, 3)
+  app.stop()
+})
+
+test('days of the same task held by the limit are given once, as the newest run', async () => {
+  const app = await start()
+  await app.wake(1)
+  app.limit(Date.now() + 72 * HOUR)
+  for (const at of [2, 3]) app.wakes.tellBot('bot_a', { kind: 'schedule', fromTitle: 'Morning look', text: 'Look.', run: { taskId: 't1', at } })
+  app.wakes.tellBot('bot_a', { kind: 'mail', from: 's_x', text: 'The build is green.' })
+  await app.tick(Date.now() + HOUR)
+  assert.equal(app.info().kept, 2)
+  assert.deepEqual(app.runs, [[1, 'limited'], [1, 'skipped-limit'], [2, 'skipped-limit']])
+  await app.tick(Date.now() + 73 * HOUR)
+  assert.equal(app.texts[1]!.match(/Look\./g)?.length, 1)
+  assert.match(app.texts[1]!, /some of it may be done already/)
+  app.end()
+  assert.deepEqual(app.runs.at(-1), [3, 'completed'])
+  app.stop()
+})
+
+test('what is kept for a limit is still there after the app starts again', async () => {
+  const app = await start()
+  const reset = Date.now() + HOUR
+  await app.wake(1)
+  app.limit(reset)
+  const saved = JSON.parse(readFileSync(join(app.dir, 'bot-wakes.json'), 'utf8')).bots.bot_a
+  assert.deepEqual([saved.limit.resetsAt, saved.limit.window, saved.inbox[0].limited, saved.inbox[0].run.at], [reset, 'five_hour', 1, 1])
   app.stop()
 })

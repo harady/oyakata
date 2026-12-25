@@ -911,8 +911,8 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
   const viewedCount = props.files.filter((f) => stillViewed(marks[viewedKey(props.folder, props.group, f)], f)).length
   if (!props.files.length) return null
   const action = props.indexAction
-  // One that clashes is left out: staged, it would count as resolved, and discarded, what was resolved so far would be lost.
-  const all = action ? props.files.filter((file) => !props.conflicts?.includes(file.path) && !('cliPreviewOnly' in file && file.cliPreviewOnly)) : []
+  // So is a submodule with changes only inside it, which Git stages nothing of. One that clashes is left out: staged, it would count as resolved, and discarded, what was resolved so far would be lost.
+  const all = action ? props.files.filter((file) => !file.insideOnly && !props.conflicts?.includes(file.path) && !('cliPreviewOnly' in file && file.cliPreviewOnly)) : []
   const discardable = action?.discardAll ? all.filter((file) => !file.oldPath) : []
   return (
     <section className="changes-group" aria-label={props.title}>
@@ -1002,7 +1002,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const html = recorded === undefined && isHere(props.folder) && /\.html?$/i.test(file.path)
   const [asPages, setAsPages] = useState(false)
   const requested = 'cliPreviewOnly' in file
-  const action = requested && file.cliPreviewOnly === true ? undefined : indexAction
+  const action = file.insideOnly || (requested && file.cliPreviewOnly === true) ? undefined : indexAction
   const [shown, setShown] = useState(requested)
   const pending = useContext(RequestedChangeContext)
   const showRequested = props.group === 'uncommitted' && pending?.request.folder === props.folder &&
@@ -1191,7 +1191,9 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           {places && <span className="changes-tag">{t(places.count === 1 ? '1 conflict' : '{n} conflicts', { n: places.count })}</span>}
           {fileNotes.length > 0 && <span className="changes-tag notes">{t(fileNotes.length === 1 ? '1 note' : '{n} notes', { n: fileNotes.length })}</span>}
           <span className="changes-nums">
-            {props.operation ? t(props.operation) : file.uncounted ? (
+            {props.operation ? t(props.operation) : file.insideOnly ? (
+              <span title={t('Changes inside a submodule are committed in its own folder.')}>{t('Changes inside a submodule')}</span>
+            ) : file.uncounted ? (
               <span title={t('Too large to count its lines')}>?</span>
             ) : file.binary ? (
               t('Binary')
