@@ -23,6 +23,7 @@ export const pullRequestsApi: PullRequestsApi = {
   pullRequestReviewers: (root, branch, confirmedUrl) => ipcRenderer.invoke('pr:reviewers', root, branch, confirmedUrl),
   requestPullRequestReviewers: (root, branch, confirmedUrl, logins, login) => ipcRenderer.invoke('pr:request-reviewers', root, branch, confirmedUrl, logins, login),
   githubIssues: (folder) => ipcRenderer.invoke('github:issues', folder),
+  githubIssueBody: (folder, url) => ipcRenderer.invoke('github:issue-body', folder, url),
   githubReferences: (folder) => ipcRenderer.invoke('github:references', folder),
   projectPullRequests: (folder, again) => ipcRenderer.invoke('github:pull-requests', folder, again),
   githubBudget: () => ipcRenderer.invoke('github:budget'),

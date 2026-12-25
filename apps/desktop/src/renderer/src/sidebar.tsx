@@ -196,7 +196,7 @@ function SidebarLists(props: {
   /** The branch's pull request `was` is now `now` (merged from its menu). */
   onPullRequestChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
-  onNew: (cwd?: string) => void
+  onNew: (cwd?: string, issue?: string) => void
   /** Opens the settings at a project's repository preferences. */
   onProjectSettings: (folder: string) => void
   /** The bots made: listed in a group of their own, their workbenches and conversations out of the other lists. */
@@ -1844,7 +1844,7 @@ function SidebarLists(props: {
           setLinkPull(null)
           linkPull.from?.focus()
         }} />}
-      {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
+      {issues && <GitHubIssuesDialog folder={issues.folder} onStart={(token) => props.onNew(issues.folder, token)} onClose={() => {
         setIssues(null)
         issues.from?.focus()
       }} />}
