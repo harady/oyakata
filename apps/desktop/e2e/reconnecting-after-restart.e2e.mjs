@@ -1,6 +1,7 @@
 // End-to-end check that a terminal on another machine from before the app was closed says that it is being
 // reconnected, when that takes more than a moment: in the terminal, on its tab and in the sidebar. Where it
-// is connected in a moment nothing is said, and nothing is left of it afterwards. Hidden like layout.e2e.mjs.
+// is connected in a moment nothing is said, and nothing is left of it afterwards: where it cannot be connected
+// the terminal says why. Hidden like layout.e2e.mjs.
 //
 //   pnpm build && node e2e/reconnecting-after-restart.e2e.mjs
 //
@@ -27,10 +28,11 @@ const electronPath = createRequire(join(appDir, 'package.json'))('electron')
 const data = tempFolder()
 const folder = there.run('mktemp', '-d', `${there.home}/oyakata-early-XXXXXX`)
 const held = join(data, 'held')
-// `ssh` waits while the file is there: a connection that takes its time.
+const refused = join(data, 'refused')
+// `ssh` waits while the one file is there: a connection that takes its time. With the other it then fails.
 const ssh = join(there.env.PATH.split(delimiter)[0], 'ssh')
 renameSync(ssh, `${ssh}-now`)
-writeFileSync(ssh, `#!/bin/sh\nwhile [ -e '${held}' ]; do sleep 0.2; done\nexec '${ssh}-now' "$@"\n`, { mode: 0o755 })
+writeFileSync(ssh, `#!/bin/sh\nwhile [ -e '${held}' ]; do sleep 0.2; done\n[ -e '${refused}' ] && { echo 'ssh: no route to that machine' >&2; exit 255; }\nexec '${ssh}-now' "$@"\n`, { mode: 0o755 })
 writeFileSync(join(data, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
@@ -125,10 +127,23 @@ try {
     if (Date.now() - from < 1500) seen.push(now)
   }
   check('in the first moments nothing is said', seen.every((s) => s === NONE), seen.find((s) => s !== NONE))
+  await quit()
+
+  writeFileSync(held, '')
+  writeFileSync(refused, '')
+  page = await open()
+  await until(async () => (await marks(page)).screen)
+  await sleep(1000)
+  check('held up again, it says so', (await marks(page)).screen, await screen(page))
+  rmSync(held)
+  // Across the width of the terminal, words may be broken over two lines.
+  const says = async (words) => (await screen(page)).replace(/\s+/g, '').includes(words.replace(/\s+/g, ''))
+  check('not connected in the end, the terminal says why, and no longer that it is reconnecting', await until(async () => (await says('Could not start:')) && (await says('To try again, press Restart above.')) && JSON.stringify(await marks(page)) === NONE, 90_000), JSON.stringify([await marks(page), await screen(page)]))
 } catch (err) {
   check('the check ran to its end', false, String(err))
 } finally {
   rmSync(held, { force: true })
+  rmSync(refused, { force: true })
   if (now) await now.page?.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
   await sleep(2000)
   const host = existsSync(join(data, 'session-host.json')) ? JSON.parse(readFileSync(join(data, 'session-host.json'), 'utf8')).pid : 0

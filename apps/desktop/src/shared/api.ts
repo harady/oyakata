@@ -627,6 +627,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onHostSlow(listener: (slow: boolean) => void): () => void
   /** The sessions whose connection to their machine went, those being reconnected and those left to the person. */
   reconnecting(): Promise<Record<string, CutSession>>
+  /** Whether the machine a place is on is connected to now; true for a folder of this computer. */
+  machineConnected(place: string): Promise<boolean>
   onReconnecting(listener: (sessions: Record<string, CutSession>) => void): () => void
   /** Has a session being reconnected tried at once; answers when that try is over. */
   reconnectNow(sessionId: string): Promise<ReconnectNow>

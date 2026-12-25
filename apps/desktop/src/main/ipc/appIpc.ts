@@ -45,7 +45,8 @@ import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, quitS
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { readProcessUsage } from '../processUsage'
 import { networkIsBack, reconnectingNow, reconnectNow, stopReconnecting } from '../machineBack'
-import { foundTerminalPids, hostIsSlow, leaveMachineHosts, onHostSlow } from '../sessionHost'
+import { machinePlace } from '../machineSessions'
+import { foundTerminalPids, hostIsSlow, leaveMachineHosts, machineConnection, onHostSlow } from '../sessionHost'
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { createSessionRuntime, endSession, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
@@ -306,6 +307,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('host:is-slow', () => hostIsSlow())
   onHostSlow((slow) => send('host:slow', slow))
   ipcMain.handle('machine:reconnecting', () => reconnectingNow())
+  ipcMain.handle('machine:connected', (_e, place: unknown) => {
+    const there = typeof place === 'string' ? machinePlace(place) : null
+    return !there || machineConnection(there.machine) !== null
+  })
   ipcMain.handle('machine:reconnect-now', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? reconnectNow(sessionId) : 'ended'))
   // Only a page is told that there is a network again; the system says when the computer wakes.
   ipcMain.on('machine:network-back', networkIsBack)

@@ -49,7 +49,7 @@ import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type KeptSetup, type N
 import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
-import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setAwaited, setReconnecting } from './reconnecting'
+import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, sayingReconnecting, setAwaited, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
@@ -113,6 +113,7 @@ function wireIpc(): void {
       if (drawnElsewhereHas(id)) setStatusElsewhere(id, 'exited')
       return
     }
+    if (e.drawing) unsayReconnecting(e.drawing)
     const to = said === MACHINE_CONNECTION_LOST ? reconnectingTo(id) : undefined
     const error = said === MACHINE_CONNECTION_LOST ? (to ? reconnectingWords(to) : connectionLost(id)) : said
     // Nothing feeds what it said of itself any more (its context count, its mode): the next process starts it over.
@@ -425,8 +426,6 @@ const askToReplaceHost = hostReplaceAsk(
   },
 )
 
-/** A machine reached sooner than this is not said to be connected to. */
-const SAY_RECONNECTING_MS = 2_000
 const openedAt = Date.now()
 const saysReconnecting = new Set<Drawing>()
 
@@ -434,26 +433,25 @@ function unsayReconnecting(d: Drawing): void {
   if (saysReconnecting.delete(d)) d.term.write('\x1b8\x1b[J')
 }
 
-/** Starts a session's terminal or chat, or takes up the one that runs for it. One on another machine from before the app was closed says so when that takes a while. */
-export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
-  const before = !session.draft && machineOf(session.id) && session.createdAt < openedAt
-  const timer = before && setTimeout(() => {
-    if (entries.get(session.id) !== e || untrusted.has(session.id)) return
+/** Starts a session; one on another machine from before the app was closed says meanwhile that it is being reconnected. */
+function spawnSaying(session: Session, e: Entry, d: Drawing | null, req: Parameters<typeof window.oyakata.spawn>[0]): ReturnType<typeof window.oyakata.spawn> {
+  const started = window.oyakata.spawn(req)
+  if (!machineOf(session.id) || session.createdAt >= openedAt) return started
+  return sayingReconnecting(started, () => window.oyakata.machineConnected(session.cwd), () => {
+    if (entries.get(session.id) !== e) return () => {}
     setAwaited(session.id, true)
-    if (e.stream || e.drawing !== d) return
-    saysReconnecting.add(d)
-    d.term.write(`\x1b7\x1b[90m[${t('Reconnecting…')}]\x1b[0m`)
-  }, SAY_RECONNECTING_MS)
-  try {
-    await startOrTakeUp(session, e, d)
-  } finally {
-    if (timer) clearTimeout(timer)
-    setAwaited(session.id, false)
-    unsayReconnecting(d)
-  }
+    if (d && e.drawing === d) {
+      saysReconnecting.add(d)
+      d.term.write(`\x1b7\x1b[90m[${t('Reconnecting…')}]\x1b[0m`)
+    }
+    return () => {
+      setAwaited(session.id, false)
+      if (d) unsayReconnecting(d)
+    }
+  })
 }
 
-async function startOrTakeUp(session: Session, e: Entry, d: Drawing): Promise<void> {
+export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
   // A New session page is not a session yet: its folder is not where it will run, nor its view chosen.
   if (session.draft) return
   hostRestarting.delete(session.id)
@@ -561,7 +559,7 @@ async function startOrTakeUp(session: Session, e: Entry, d: Drawing): Promise<vo
     : undefined
   rememberStartedShell(session.id, shell?.file)
   const asked = { cols: d.term.cols, rows: d.term.rows }
-  const res = await window.oyakata.spawn({
+  const res = await spawnSaying(session, e, d, {
     sessionId: session.id,
     vendor: session.vendor,
     cwd: session.cwd,
@@ -715,7 +713,7 @@ async function startStream(session: Session, e: Entry): Promise<void> {
   const plan = named
     ? { start: { resume: conversation, fork, beforeTurn, options }, resumed: !!conversation }
     : claudeStreamPlan(kept, session.vendorSessionId && !kept.vendorSessionId ? session.vendorSessionId : crypto.randomUUID())
-  const res = await window.oyakata.spawn({
+  const res = await spawnSaying(session, e, null, {
     sessionId: session.id,
     vendor: session.vendor,
     cwd: session.cwd,
