@@ -86,7 +86,7 @@ const issue = (number, title, body, state = 'OPEN') => ({
 })
 const description = '## Steps\n\n1. Choose **Sign in**.\n2. Return to the cart.\n\n[Details](https://example.invalid/info)\n\n![Figure](https://example.invalid/image.png)\n\n<img src="https://example.invalid/raw.png">\n\n'
 writeFileSync(issues, JSON.stringify([
-  issue(12, 'Login fails', description + 'The cart is empty.\n\n'.repeat(100)),
+  issue(12, 'Login fails', description + 'https://example.invalid/cartを開いて\n\n' + 'The cart is empty.\n\n'.repeat(100)),
   issue(13, 'Empty issue', '', 'CLOSED'), issue(14, 'Unavailable issue', undefined),
 ]))
 const shots = resolve(appDir, '../../.scratch/e2e')
@@ -201,11 +201,13 @@ try {
   await search.fill('#12')
   await choose(12)
   await dialog.locator('.md strong').waitFor()
+  const link = dialog.getByRole('link', { name: 'Details' })
   check('Markdown shows formatting and links without loading images or interpreting HTML',
-    await dialog.locator('.md strong').innerText() === 'Sign in' && await dialog.locator('a').getAttribute('href') === 'https://example.invalid/info' &&
+    await dialog.locator('.md strong').innerText() === 'Sign in' && await link.getAttribute('href') === 'https://example.invalid/info' &&
     await dialog.locator('img').count() === 0 && (await dialog.innerText()).includes('<img src='))
+  check('Japanese after a bare issue link stays outside the address',
+    await dialog.locator('.md a').last().evaluate((a) => a.href === 'https://example.invalid/cart' && a.nextSibling?.textContent === 'を開いて'))
   // Observe the page's handling without sending the link to the operating system.
-  const link = dialog.locator('a')
   await link.evaluate((el) => {
     for (const type of ['click', 'contextmenu']) {
       document.addEventListener(type, (event) => {

@@ -54,6 +54,7 @@ import { dropApproval, holdStreamApproval, pendingApprovals, releaseSession } fr
 import { botOfSession } from './bots'
 import { codexToolProgress } from './codexToolProgress'
 import { CodexTasks } from './codexTasks'
+import { codexChatWarnings } from './codexChatWarnings'
 import { givenFoldersOf } from './givenFolders'
 import { keepCodexQueue, leftCodexQueue } from './queuedMessages'
 import type { OnceOpen } from './sentOnceOpen'
@@ -219,6 +220,8 @@ export function codexServerStarted(
   const approvalIds = new Map<string | number, string>()
   const edits = new CodexEditPreviews()
   let refusedSaid = false
+  const source = start ?? retained
+  const warnings = codexChatWarnings(source?.far ? undefined : source?.cwd, (event) => page('stream:event', sessionId, event))
   const left = leftCodexQueue(sessionId)
   const s: CodexSession = {
     p,
@@ -356,6 +359,7 @@ export function codexServerStarted(
     // Taken up: the commands it left running started before this app was attached.
     if (s.adopted) s.tasks.recover()
     onThread(threadId)
+    warnings.open(threadId)
     drainChatQueue(sessionId, s)
   }
   if (start) {
@@ -614,6 +618,9 @@ export function codexServerStarted(
             })
             break
           }
+          case 'warning':
+            warnings.accept(event)
+            break
           case 'permission-refused':
             // Said of its own settings too, when nothing was chosen here.
             if (!refusedSaid && start?.options?.permission) {
