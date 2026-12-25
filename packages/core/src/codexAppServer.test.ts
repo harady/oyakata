@@ -13,6 +13,7 @@ import {
   codexLimitReset,
   codexOwnWritableRoots,
   codexRequirementsRefuse,
+  codexReviewTarget,
   codexThreadOptions,
   codexThreadPreset,
   codexThreadActive,
@@ -28,6 +29,18 @@ import {
   type ApprovalAnswer,
   type CodexServerEvent,
 } from './index.ts'
+
+test('a review has exactly one target, with a full commit ID or nonempty instructions', () => {
+  const sha = 'ab'.repeat(20)
+  assert.deepEqual(codexReviewTarget(null), { type: 'uncommittedChanges' })
+  assert.deepEqual(codexReviewTarget('main'), { type: 'baseBranch', branch: 'main' })
+  assert.deepEqual(codexReviewTarget({ type: 'commit', sha }), { type: 'commit', sha })
+  assert.deepEqual(codexReviewTarget({ type: 'custom', instructions: '  Check the UI\nand tests ' }),
+    { type: 'custom', instructions: 'Check the UI\nand tests' })
+  for (const scope of ['--all', '', { type: 'commit', sha: 'HEAD' }, { type: 'commit', sha, instructions: 'extra' },
+    { type: 'custom', instructions: '   ' }, { type: 'custom', instructions: 'a'.repeat(16_001) },
+    { type: 'custom', instructions: 'extra', sha }]) assert.equal(codexReviewTarget(scope), null)
+})
 
 // Lines as codex-cli 0.172.0's app-server wrote them, cut down to the fields that matter, with IDs
 // and paths shortened.
