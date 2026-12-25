@@ -1,7 +1,7 @@
 // Commit with nothing staged: every change is listed first, and only what was listed is committed.
 
 import { strict as assert } from 'node:assert'
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,7 +19,7 @@ const { setSessionFolders } = await import('./main/changes.ts')
 const { changesPublishState, commitAllChanges, commitEverything } = await import('./main/changePublish.ts')
 const { noteTrustSettings } = await import('./main/folderTrust.ts')
 
-const base = mkdtempSync(join(tmpdir(), 'oyakata-commit-all-'))
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-commit-all-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }))
 const trust = (...folders: string[]) => noteTrustSettings({ commands: {}, trustedFolders: folders })
 trust(base)

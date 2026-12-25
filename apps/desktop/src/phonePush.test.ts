@@ -1,7 +1,7 @@
 // A push from a phone: only what the person was shown goes, to a folder made for the test.
 
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,7 +20,7 @@ const { commitStamp } = await import('./main/phoneStamp.ts')
 const { phoneCommit } = await import('./main/phoneCommit.ts')
 const { phonePush, phonePushArrived, phoneUnsent, pushFromPhone } = await import('./main/phonePush.ts')
 
-const base = mkdtempSync(join(tmpdir(), 'oyakata-phone-push-'))
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-phone-push-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }))
 const trust = (...folders: string[]) => noteTrustSettings({ commands: {}, trustedFolders: folders })
 trust(base)
