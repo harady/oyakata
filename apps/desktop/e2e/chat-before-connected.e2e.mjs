@@ -255,6 +255,8 @@ try {
   // What runs on the other machine goes on without the app, as it should: ended here. In WSL the numbers are not this computer's.
   const ran = there.run('ps', '-axo', 'pid=,command=').split('\n').filter((l) => l.includes(`${there.home}/`) && /early-chat-claude|\.oyakata/.test(l)).map((l) => l.trim().split(/\s+/)[0])
   if (ran.length) try { there.run('kill', ...ran) } catch { /* One ended with another. */ }
+  // What its conversation says was used would be counted by the checks that run there after this one.
+  try { there.run('rm', '-rf', '--', `${there.home}/.claude/projects/e2e-early-chat`, folder) } catch { /* Left to the machine. */ }
   for (const p of [...pids, host]) if (p && alive(p)) process.kill(p)
 }
 process.exit(failed ? 1 : 0)
