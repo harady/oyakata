@@ -65,6 +65,8 @@ git(repo, ['config', 'core.hooksPath', hooks])
 writeFileSync(commitMsg, '#!/bin/sh\nif grep -q "Rejected commit" "$1"; then\n  echo "Fixture rejected the message" >&2\n  exit 1\nfi\n')
 chmodSync(commitMsg, 0o755)
 writeFileSync(pulls, '[]')
+const views = join(userData, 'views.json')
+writeFileSync(views, '{}')
 // Claude Code, as a stand-in that only stays alive: the session is there to receive a message in its box.
 writeFileSync(join(userData, 'fake-claude.mjs'), `const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('2.1.333 (Claude Code)'); process.exit(0) }
@@ -87,7 +89,7 @@ const trace = join(userData, 'git-trace.json')
 const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: {
   ...process.env, GIT_TRACE2_EVENT: trace.replaceAll('\\', '/'),
   OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_USER_DATA: userData,
-  GIT_ALLOW_PROTOCOL: 'file', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_CREATE_PR: fixture,
+  GIT_ALLOW_PROTOCOL: 'file', OYAKATA_E2E_PULL_REQUESTS: pulls, OYAKATA_E2E_CREATE_PR: fixture, OYAKATA_E2E_PULL_REQUEST_VIEW: views,
   OYAKATA_E2E_CREATE_REPOSITORY: createRepo,
 } })
 let failures = 0
@@ -300,8 +302,19 @@ try {
   check('pull request creation requires the checked commit to be published', reads().length === 0)
   await pr.getByRole('button', { name: 'Cancel' }).click()
   published(committed)
+  // The template of the base branch, as origin has it.
+  const store = (args, input) => {
+    const done = spawnSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true, input })
+    if (done.status !== 0) throw new Error(done.stderr)
+    return done.stdout.trim()
+  }
+  const tree = store(['mktree'], `100644 blob ${store(['hash-object', '-w', '--stdin'], '## Why\n\n- [ ] Tested\n')}\tpull_request_template.md\n`)
+  store(['update-ref', 'refs/remotes/origin/main', store(['commit-tree', tree, '-m', 'Template'])])
   await createPull.click()
   await pr.getByText(/@fixture-author using gh/).waitFor()
+  check('the description starts with the template of the repository',
+    await pr.getByRole('textbox', { name: 'Pull request description' }).inputValue() === '## Why\n\n- [ ] Tested\n')
+  store(['update-ref', '-d', 'refs/remotes/origin/main'])
   check('the account, origin, head and base are visible before submitting', reads().length === 0 &&
     await pr.getByText('From feature/publish-example into main in example/test-app').isVisible())
   await pr.getByRole('textbox', { name: 'Pull request title' }).fill('Publish selected changes')
@@ -329,6 +342,12 @@ try {
   check('the approved title and description reach the stand-in for the exact repo and account', reads().length === 1 &&
     reads()[0].login === 'fixture-author' && reads()[0].repo === 'example/test-app' && reads()[0].head === branch &&
     reads()[0].title === 'Publish selected changes' && reads()[0].draft === true && reads()[0].body.includes('\n\nThe second paragraph.'))
+  const madeView = page.getByRole('dialog', { name: /^Pull request #\d+$/ })
+  await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
+  await madeView.waitFor()
+  check('the one just made opens in the app', await madeView.getByText('Publish selected changes').isVisible())
+  await madeView.getByRole('button', { name: 'Close', exact: true }).click()
+  await until('closing it goes back to its button', () => sidebar.getByRole('button', { name: 'Open the pull request' }).evaluate((b) => b === document.activeElement))
 
   // Pull needs a branch that origin has moved on: it only fast-forwards, and refuses anything else.
   git(repo, ['remote', 'set-url', 'origin', origin])
