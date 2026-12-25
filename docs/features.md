@@ -224,6 +224,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past conversations of Claude Code and Codex (across accounts), Grok Build and Antigravity in **History**, by what was said in them too; those of OpenCode and Kimi Code can be found by title. The search shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
 - An agent can run `oyakata search "<words>"` to find how something was decided in an earlier conversation of the project. See the [command guide](cli.md#oyakata-search-words-options).
+- While a machine (WSL or over SSH) is connected, **History** lists the conversations you had there without Oyakata too. See [Searching past conversations](history.md#conversations-on-another-machine).
 - A conversation on another machine stays in **History** after you remove its session, and resuming it connects to that machine. See [Searching past conversations](history.md#conversations-on-another-machine).
 - You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 

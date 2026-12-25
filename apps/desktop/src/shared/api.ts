@@ -676,11 +676,14 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   projectPreviews(folder: string): Promise<ProjectPreviews>
   /**
    * The newest past conversations of the agents (Claude Code, Codex), from their own files, and
-   * whether there are older ones. A list found lately is given again unless `fresh`.
+   * whether there are older ones. A list found lately is given again unless `fresh`. `there`: the
+   * `file` of each that a connected machine lists, also of those past `limit`.
    */
-  pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean }>
+  pastConversations(limit: number, fresh?: boolean, vendors?: readonly HistoryVendor[]): Promise<{ conversations: PastConversation[]; more: boolean; there?: string[] }>
   /** Starts the agents that keep their own conversations to ask for them; true when `pastConversations` now has other ones. */
   askPastConversations(vendors: readonly HistoryVendor[], fresh?: boolean): Promise<boolean>
+  /** Asks the other machines that are connected for the conversations agents had there; true when `pastConversations` now has other ones. */
+  askPastConversationsThere(fresh?: boolean): Promise<boolean>
   /** The folders the agents' recent conversations began in that are still there, newest first (up to 8; read only). */
   recentAgentFolders(): Promise<string[]>
   /**
@@ -714,8 +717,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   agentMissing(vendor: VendorId, command: string, refresh?: boolean): Promise<boolean>
   /** Whether a conversation's record is in none of the folders its agent may keep it in. False also when that cannot be told. */
   conversationGone(vendor: VendorId, conversationId: string, command: string): Promise<boolean>
-  /** Whether another program surely has a conversation open. False also when that cannot be told. */
-  conversationOpenElsewhere(vendor: VendorId, conversationId: string): Promise<boolean>
+  /** Whether another program surely has a conversation open, on the machine of `folder`, where it was had. False also when that cannot be told. */
+  conversationOpenElsewhere(vendor: VendorId, conversationId: string, folder: string): Promise<boolean>
   /**
    * Installed and signed in? Cached until `force`; the model lists and default
    * settings are read again each time. `cwd` adds that folder's own settings. `light`: for a list

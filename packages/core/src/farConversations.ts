@@ -1,14 +1,14 @@
 // Conversations had on another machine by sessions since removed. Their records stay on that
 // machine, where the history does not look: listing them would mean connecting to it. So what the
 // History tab needs to list and resume one is kept here, with the state, and nothing is asked of
-// the machine until one is resumed.
+// the machine until one is resumed. While a machine is connected, its own list of the conversations
+// agents had there comes beside these (see pastConversationOn).
 
 import type { PastConversation } from './history.ts'
 import { isHistoryVendor } from './history.ts'
 import type { AppState, Session, VendorId } from './index.ts'
-import { isHere, parsePlace } from './place.ts'
-import { isCarriedRecord } from './resume.ts'
-import { isSessionConversationId } from './resume.ts'
+import { isHere, parsePlace, placeText, type Machine } from './place.ts'
+import { isCarriedRecord, isSessionConversationId, isValidVendorSessionId } from './resume.ts'
 
 export interface FarConversation {
   /** Which one it is in the list: `far:<agent>:<conversation>`. Never the name of a file. */
@@ -86,9 +86,31 @@ const listed = (c: FarConversation): PastConversation => ({
   ...(c.carried ? { carried: c.carried } : {}),
 })
 
-/** Past conversations of this computer with those kept of other machines, newest first. */
+/**
+ * Past conversations with those kept of other machines, newest first. One its machine lists as well is
+ * there once: under the name its session had, and with the file it was carried to.
+ */
 export function withFarConversations(list: readonly PastConversation[], far: readonly FarConversation[] | undefined): PastConversation[] {
-  return far?.length ? [...list, ...far.map(listed)].sort((a, b) => b.updatedAt - a.updatedAt) : [...list]
+  if (!far?.length) return [...list]
+  const kept = new Map(far.map((c) => [c.id, c]))
+  const both = list.map((c) => {
+    const had = kept.get(c.file)
+    if (!had) return c
+    kept.delete(c.file)
+    return { ...c, title: had.title, ...(had.carried ? { carried: had.carried } : {}) }
+  })
+  return [...both, ...[...kept.values()].map(listed)].sort((a, b) => b.updatedAt - a.updatedAt)
+}
+
+/** A conversation as a machine lists it, for the history here; null for what no session could have. */
+export function pastConversationOn(machine: Machine, raw: unknown): PastConversation | null {
+  if (!raw || typeof raw !== 'object') return null
+  const { vendor, id, cwd, branch, title, createdAt, updatedAt, scheduledTask, parent } = raw as Partial<Record<keyof PastConversation, unknown>>
+  if (typeof cwd !== 'string' || !cwd) return null
+  const [c] = parseFarConversations([{ vendor, conversation: id, cwd: placeText(machine, cwd), title, createdAt, updatedAt }])
+  if (!c) return null
+  const short = (v: unknown): v is string => typeof v === 'string' && v !== '' && v.length <= TITLE_MAX
+  return { ...listed(c), ...(short(branch) ? { branch } : {}), ...(short(scheduledTask) ? { scheduledTask } : {}), ...(isValidVendorSessionId(parent) ? { parent } : {}) }
 }
 
 /** Whether a listed conversation is one kept of another machine. */
