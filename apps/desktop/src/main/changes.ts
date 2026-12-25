@@ -349,9 +349,14 @@ export async function discardDiffHunk(folder: unknown, path: unknown, revision: 
     const raw = await gitIn(repo, [...filters, ...indexDiffArgs('unstaged', path)])
     const diff = raw.ok ? indexedDiff(raw.out) : null
     if (!diff || diff.revision !== revision || !diff.hunks[hunk]) return 'stale'
-    // Emptied, the file has no line that says how its lines ended: Git writes it as it checks it out.
-    if (!text.length) return discardChangeFile(folder, path, false)
-    const kept = withoutHunk(text, diff.hunks[hunk])
+    // How its lines end where the file as it is does not say: as Git would write what is staged.
+    const smudge = await disabledFilters(repo, true)
+    if (typeof smudge === 'string') return 'failed'
+    // Unlike other commands, this one finds the attributes only from the top of the folder.
+    const staged = await git(tmpdir(), ['-C', repo.top, `--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...smudge, 'cat-file', '--filters', `--path=${path}`, diff.before], undefined, undefined,
+      { about: repo.top, optional: true, localObjectsOnly: true, base64Limit: HUNK_TEXT_MAX * 4 })
+    if (!staged.ok) return 'failed'
+    const kept = withoutHunk(text, diff.hunks[hunk], Buffer.from(staged.out, 'base64'))
     if (!kept) return 'failed'
     return (await replaceFile(file, kept, text)) === 'written' ? 'ok' : 'stale'
   } catch (error) {
