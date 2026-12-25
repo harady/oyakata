@@ -35,6 +35,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { command } from './commandKey.mjs'
+import { advanceMainTime, advancePageTime } from './testClock.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -90,9 +91,17 @@ const id = value('--session-id') ?? value('--resume') ?? randomUUID()
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'walk-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
-const alive = join(${JSON.stringify(pids)}, (process.env.OYAKATA_SESSION_ID ?? 'none') + '.' + process.pid)
+const note = (what) => {
+  if (process.env.OYAKATA_SESSION_ID === 's_walk_4') appendFileSync(join(${JSON.stringify(userData)}, 'events'), JSON.stringify([process.pid,Date.now(),what]) + '\\n')
+}
+note('begin')
+process.on('exit',()=>note('end'))
+// A forced exit leaves this file behind. A new stand-in with the same process
+// number must replace its old owner's marker, even when the session changed.
+const alive = join(${JSON.stringify(pids)}, String(process.pid))
+if (process.env.OYAKATA_CLI_URL) writeFileSync(join(${JSON.stringify(userData)}, process.env.OYAKATA_SESSION_ID + '.address'), process.env.OYAKATA_CLI_URL)
 // What started it, said where two run at once for one session.
-writeFileSync(alive, JSON.stringify({ ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now() }))
+writeFileSync(alive, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now() }))
 process.on('exit', () => rmSync(alive, { force: true }))
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => process.exit(0))
 let last = null
@@ -108,11 +117,13 @@ let model = value('--model') ?? 'stand-in'
 let mode = value('--permission-mode') ?? 'default'
 send({ type: 'system', subtype: 'init', model, permissionMode: mode, slash_commands: [] })
 process.stdin.setEncoding('utf8')
-process.stdin.on('end', () => process.exit(0))
+process.stdin.on('end', () => { note('eof'); process.exit(0) })
 let rest = ''
 let n = 0
 let stopped = false
 process.stdin.on('data', async (d) => {
+  if (process.env.OYAKATA_SESSION_ID === 's_walk_4') appendFileSync(join(${JSON.stringify(userData)}, 'input'), d)
+  note('read-' + d.includes('walk message 9') + '-' + d.includes('walk message 10'))
   rest += d
   let i
   while ((i = rest.indexOf('\\n')) >= 0) {
@@ -120,14 +131,17 @@ process.stdin.on('data', async (d) => {
     rest = rest.slice(i + 1)
     if (m.type === 'control_request') {
       if (m.request?.subtype === 'interrupt') stopped = true
-      if (m.request?.subtype === 'set_model' && typeof m.request.model === 'string') model = m.request.model
+      // With no model named, the default one, as Claude Code does.
+      if (m.request?.subtype === 'set_model') model = typeof m.request.model === 'string' ? m.request.model : 'stand-in'
       if (m.request?.subtype === 'set_permission_mode' && typeof m.request.mode === 'string') mode = m.request.mode
-      send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } })
+      // The answer to a change of model names the one it runs now, as Claude Code's does.
+      send({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request?.subtype === 'set_model' ? { model } : {} } })
     }
     if (m.type !== 'user') continue
     const text = (m.message.content ?? []).map((c) => c.text ?? '').join('')
     appendFileSync(${JSON.stringify(received)}, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, text, at: Date.now() }) + '\\n')
     record('user', m.message.content)
+    note('record-' + text.includes('walk message 9') + '-' + text.includes('walk message 10'))
     n++
     stopped = false
     const answer = 'Answer ' + n + ': done.'
@@ -154,11 +168,13 @@ process.stdin.on('data', async (d) => {
     const layout = panes.length === 1 ? panes[0] : { kind: 'split', id: `sp_${b}`, direction: 'row', sizes: panes.map(() => 1 / panes.length), children: panes }
     return { id: `wb_${b}`, name: `Bench ${b + 1}`, layout }
   })
+  sessions.push({ ...sessions[0], id: 's_extra', title: 'Extra chat', createdAt: 7 })
+  workbenches[0].layout.children[0].tabs = [sessions[0].id, 's_extra']
   writeFileSync(join(userData, 'state.json'), JSON.stringify({
     version: 2, chosenPermissions: true, sessions, workbenches, activeWorkbenchId: 'wb_0',
     settings: { commands: { claude: process.platform === 'win32' ? `node "${standIn}"` : `node '${standIn}'` } },
   }))
-  return { userData, pids, received, sessions }
+  return { userData, work, pids, received, sessions }
 }
 
 const ACTIONS = ['send', 'send', 'send', 'stop', 'closeTab', 'reopenTab', 'split', 'closePane', 'nextTab', 'recentTab',
@@ -180,7 +196,7 @@ async function walk({ steps: given, seed, until }) {
     app = await electron.launch({
       executablePath: electronPath, args: [appDir],
       // Its folders are made up: trusted, as the checks have them, so that a chat takes a message.
-      env: { ...process.env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', OYAKATA_USER_DATA: world.userData, CLAUDE_CONFIG_DIR: join(world.userData, 'claude-config') },
+      env: { ...process.env, OYAKATA_CLI_URL: '', OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', OYAKATA_USER_DATA: world.userData, CLAUDE_CONFIG_DIR: join(world.userData, 'claude-config') },
     })
     app.process().once('exit', (code, signal) => {
       if (app && !app.closing) problems.push(`the app ended by itself (${signal ?? code})`)
@@ -201,20 +217,19 @@ async function walk({ steps: given, seed, until }) {
   }
 
   const received = () => (existsSync(world.received) ? readFileSync(world.received, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+  const discarded = new Map()
   const running = () => readdirSync(world.pids).map((name) => {
-    const [session, pid] = [name.slice(0, name.lastIndexOf('.')), Number(name.slice(name.lastIndexOf('.') + 1))]
+    const pid = Number(name)
+    if (!Number.isSafeInteger(pid) || pid <= 0) return null
     try {
       process.kill(pid, 0)
+      const about = JSON.parse(readFileSync(join(world.pids, name), 'utf8'))
+      if (!about.session || discarded.get(pid) === about.started) return null
+      return { pid, ...about }
     } catch {
+      // Gone or still writing the marker.
       return null
     }
-    let about = {}
-    try {
-      about = JSON.parse(readFileSync(join(world.pids, name), 'utf8'))
-    } catch {
-      // Being written.
-    }
-    return { session, pid, ...about }
   }).filter(Boolean)
   /**
    * What the system says of these processes: when each began, what it runs, and what started it.
@@ -247,8 +262,10 @@ async function walk({ steps: given, seed, until }) {
     if (!found) return agents
     return agents.filter((a) => {
       const p = found.get(a.pid)
-      const same = p && p.line.includes('walk-agent') && Math.abs(p.began - a.started) < 5000
-      if (!same) rmSync(join(world.pids, `${a.session}.${a.pid}`), { force: true })
+      const same = p && p.line.includes('walk-agent') && Math.abs(p.began - a.started) < 5000 &&
+        (process.platform !== 'win32' || p.ppid === a.ppid)
+      // Never unlink a marker that another process may just have taken over.
+      if (!same) discarded.set(a.pid, a.started)
       return same
     }).map((a) => ({ ...a, parentLine: (found.get(a.ppid)?.line ?? 'gone').slice(0, 160) }))
   }
@@ -256,7 +273,9 @@ async function walk({ steps: given, seed, until }) {
   const twoSince = new Map()
   const titleOf = async (pane) => {
     const tab = pane.locator('[role="tab"][aria-selected="true"]').first()
-    const title = (await tab.count()) ? await tab.getAttribute('title') : await pane.locator('.tab-title').first().innerText().catch(() => '')
+    // An empty pane has neither: not waited for, as an element that is not there would be (30 seconds).
+    const named = pane.locator('.tab-title').first()
+    const title = (await tab.count()) ? await tab.getAttribute('title', { timeout: 1000 }).catch(() => '') : (await named.count()) ? await named.innerText({ timeout: 1000 }).catch(() => '') : ''
     return (title ?? '').split('\n')[0].trim()
   }
   const sessionTitled = (title) => world.sessions.find((s) => s.title === title)
@@ -317,7 +336,8 @@ async function walk({ steps: given, seed, until }) {
    * Whether a chat's chips say what it runs with: until its agent has said, they say they are
    * checking. A chat not started shows what was chosen, with no "…", so its agent must run too.
    */
-  const settled = (chip) => !chip.endsWith('…')
+  // Until it has named its model, one with none chosen shows "Default model".
+  const settled = (chip) => !chip.endsWith('…') && !chip.startsWith('Default model')
   const agentsRunning = () => new Set(running().filter(Boolean).map((agent) => agent.session))
   /** Quits and opens again, then says what did not come back as it was, and how many chats it compared. */
   const restartAndCompare = async () => {
@@ -362,9 +382,125 @@ async function walk({ steps: given, seed, until }) {
     return `${compared} of ${before.chips.size} chats came back as they were`
   }
 
+  // The tab strip carries this pane as a whole. Locate panes by ID after the drop,
+  // since both their order and their size can change.
+  const movePane = async (at) => {
+    const all = page.locator('.pane[data-pane-id]')
+    const read = () => all.evaluateAll((panes) => panes.map((p) => ({
+      id: p.dataset.paneId,
+      grip: !!p.querySelector('.pane-grip'),
+      tabs: [...p.querySelectorAll('[role="tab"]')].map((tab) =>
+        [tab.querySelector('.tab-title')?.textContent, tab.getAttribute('aria-selected')]),
+    })))
+    const before = await read()
+    const movable = before.filter((p) => p.grip && p.tabs.length > 1)
+    if (before.length < 2 || !movable.length) return 'no pane of tabs to move'
+    const from = movable[at % movable.length]
+    const others = before.filter((p) => p.id !== from.id)
+    const target = others[Math.floor(at / 2) % others.length]
+    await all.nth(before.indexOf(from)).locator('.pane-grip').dragTo(all.nth(before.indexOf(target)), { timeout: 3000 })
+    const swapped = await waitFor(async () => {
+      const after = await read()
+      return after[before.indexOf(from)]?.id === target.id && after[before.indexOf(target)]?.id === from.id
+    }, 1200)
+    const after = await read()
+    for (const p of [from, target]) {
+      if (JSON.stringify(after.find((q) => p.id === q.id)?.tabs) !== JSON.stringify(p.tabs))
+        problems.push('moving a pane changed its tabs or selection')
+    }
+    return swapped ? 'moved ' + from.tabs.length + ' tabs together' : 'could not: panes stayed in place'
+  }
+
+  // Use just the stand-ins of this run. A fourth message waits for the next minute.
+  // As in the session send check, advance the test app's clock and send a fifth to wake delivery.
+  const batches = []
+  const checkBatches = (got) => {
+    for (const batch of batches) {
+      const deliveries = got.flatMap(({ session, text }) =>
+        [...text.matchAll(/walk-letter-(\d+)-([1-5])\b/g)]
+          .filter((m) => Number(m[1]) === batch.n).map((m) => ({ session, i: Number(m[2]) })))
+      if (deliveries.some((d) => d.session !== batch.to)) problems.push('a queued letter went to another session')
+      const order = deliveries.map((d) => d.i).join('')
+      if (order !== '12345') problems.push('queued letters arrived in the order "' + order + '"')
+    }
+  }
+  const sendBatch = async (step) => {
+    const live = agentsRunning()
+    const active = world.sessions.filter((s) => live.has(s.id) && existsSync(join(world.userData, s.id + '.address')))
+    if (active.length < 2) return 'no pair of agents running'
+    const from = active[step.at % active.length]
+    const to = active[(step.at + 1) % active.length]
+    const address = new URL(readFileSync(join(world.userData, from.id + '.address'), 'utf8'))
+    if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1') throw Error('expected a local stand-in')
+    const letter = (i) => 'walk-letter-' + step.n + '-' + i
+    const ask = (i) => fetch(address, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: from.id, cwd: world.work, args: ['session', 'send', '--to', to.title, letter(i)] }),
+    }).then((r) => r.json())
+    for (const i of [1, 2, 3, 4]) {
+      const r = await ask(i)
+      if (!r.ok) return 'could not: send ' + i + ': ' + r.message
+      if (i === 4 && !r.message.includes('no need to send it again')) problems.push('the fourth letter was not held')
+    }
+    if (received().some((m) => m.text.includes(letter(4)))) problems.push('the fourth letter arrived early')
+    await advancePageTime(page, 61_000)
+    await advanceMainTime(app, 61_000)
+    const fifth = await ask(5)
+    if (!fifth.ok) problems.push('a fifth letter was refused')
+    await waitFor(async () => received().some((m) => m.text.includes(letter(5))), 30_000)
+    batches.push({ n: step.n, to: to.id })
+    checkBatches(received())
+    return 'sent five letters from ' + from.title + ' to ' + to.title + ', fourth held'
+  }
+
+  // A file in the temporary checkout with two separate edits and one staged change.
+  const discardHunk = async (step) => {
+    const { work } = world
+    const available = await page.evaluate(() => typeof window.oyakata.discardDiffHunk === 'function')
+    const file = 'walk-changes.txt'
+    const path = join(work, file)
+    const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.fsmonitor=false', ...args],
+      { cwd: work, encoding: 'utf8', windowsHide: true })
+    const content = (first, last, middle) => [first, ...Array(12).fill('a'), middle, ...Array(12).fill('b'), last, ''].join('\n')
+    if (!existsSync(join(work, '.git'))) {
+      git('init', '--template=', '-q', '-b', 'main')
+      git('config', 'core.autocrlf', 'false')
+      writeFileSync(path, content('first', 'last', 'middle'))
+      git('add', '--', file)
+      git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'Start the check')
+    }
+    const index = content('first', 'last', 'staged ' + step.n)
+    writeFileSync(path, index)
+    git('add', '--', file)
+    const a = 'changed first ' + step.n
+    const b = 'changed last ' + step.n
+    writeFileSync(path, content(a, b, 'staged ' + step.n))
+    if (!available) {
+      writeFileSync(path, content('first', b, 'staged ' + step.n))
+      return 'prepared'
+    }
+    const revision = await page.evaluate(async ([cwd, name]) =>
+      (await window.oyakata.changeDiff(cwd, 'uncommitted', name, undefined, 'unstaged'))?.hunkRevision, [work, file])
+    if (!revision) return 'could not: no hunk revision'
+    const which = step.at % 2
+    const stale = step.at % 3 === 0
+    const newer = content(a, b + ' updated', 'staged ' + step.n)
+    if (stale) writeFileSync(path, newer)
+    const result = await page.evaluate(([cwd, name, rev, n]) =>
+      window.oyakata.discardDiffHunk(cwd, name, rev, n), [work, file, revision, which])
+    const expected = stale ? newer : content(which ? a : 'first', which ? 'last' : b, 'staged ' + step.n)
+    if (result !== (stale ? 'stale' : 'ok') || readFileSync(path, 'utf8') !== expected || git('show', ':' + file) !== index)
+      problems.push('discarding a hunk did not preserve the other changes: ' + result)
+    return stale ? 'checked a stale hunk' : 'discarded hunk ' + which
+  }
+
   /** Does one step. A step that finds nothing to do it on does nothing: that is not a problem. */
   const act = async (step) => {
     switch (step.action) {
+      case 'movePane': return movePane(step.at)
+      case 'sendBatch': return sendBatch(step)
+      case 'discardHunk': return discardHunk(step)
       case 'send': {
         const panes = await chatPanes()
         if (!panes.length) return 'no chat shown'
@@ -466,6 +602,7 @@ async function walk({ steps: given, seed, until }) {
   /** What should always hold. Messages are given time to arrive: a turn under way takes a moment. */
   const look = async (settle) => {
     const got = received()
+    checkBatches(got)
     for (const message of got) {
       const meant = sent.find((s) => s.text === message.text)
       if (meant && meant.session !== message.session) problems.push(`"${message.text}" reached ${message.session}, not ${meant.session}`)
@@ -511,21 +648,96 @@ async function walk({ steps: given, seed, until }) {
   }
 
   const results = { steps, problems, seed, userData: world.userData }
+  if (SEED >= 819316 && SEED <= 819319) {
+    const trace = async (where) => {
+      const messages = received().map((m) => m.text).filter((t) => t.startsWith('walk message'))
+      const file = join(world.userData, 'queued-messages.json')
+      const queue = existsSync(file) ? JSON.parse(readFileSync(file,'utf8')) : {}
+      const waiting = Object.entries(queue).map(([id,q])=>[id, q.messages.map((m)=>m.text)])
+      const shown = await page.locator('.queued-message-row .chat-sent-text').allInnerTexts()
+      const resume = page.getByRole('button', {name:'Resume',exact:true})
+      const draft = await page.locator('.composer textarea').evaluateAll((boxes) => boxes.map((b) => b.value))
+      const body = await page.locator('body').innerText()
+      const checkpoint = sent.map((m) => ({
+        n: Number(m.text.split(' ')[2]), count:messages.filter((t) => t === m.text).length,
+        disk:waiting.some(([id,list])=>id === m.session && list.includes(m.text)),
+        row:shown.includes(m.text), draft:draft.includes(m.text), visible:body.includes(m.text)
+      }))
+      const text = 'walk message 10 for Walk 5'
+      const read = (file) => existsSync(file) ? readFileSync(file,'utf8') : ''
+      const raw = read(join(world.userData,'input'))
+      const base = join(world.userData,'claude-config','projects','walk-project')
+      const inLog = existsSync(base) && readdirSync(base).some((f)=>f.endsWith('.jsonl') && read(join(base,f)).includes(text))
+      const place = await page.getByText(text,{exact:true}).evaluateAll((els)=>els.map(el=>[el.className,el.parentElement?.className,el.parentElement?.parentElement?.className]))
+      const events = read(join(world.userData,'events')).split('\n').filter(Boolean).map(l=>JSON.parse(l))
+      const live = running().filter(a=>a.session==='s_walk_4').map(a=>a.pid)
+      console.log('Sample', seed, where, JSON.stringify({checkpoint:checkpoint.filter(m=>m.n===10),resume:await resume.count(),input:raw.includes(text),received:received().some(m=>m.text.includes(text)),inLog,place,live,events}))
+    }
+    try {
+      await launch()
+      const list = [['discardHunk',554,2],['chooseSend',451,3],['reload',832,5],['closePane',93,6],['wait',231,7],['sidebar',520,8],['send',498,9],['sendClose',487,10],['restart',187,23]]
+      const full = Array.from({length:23},(_,i) => {
+        const action = pick(ACTIONS), at = Math.floor(random()*1000)
+        return [i === 0 || at < 32 ? 'movePane' : i === 1 || at < 48 ? 'discardHunk' : i === 10 || at < 53 ? 'sendBatch' : action, at, i+1]
+      })
+      const selected = list
+      for (const [action,at,n] of selected) {
+        steps.push({action,at,n})
+        if (n === 23) console.log('Boundary', Date.now(), running().filter(a=>a.session==='s_walk_4').map(a=>a.pid))
+        try { await act({action,at,n}) } catch { console.log('Skipped', n) }
+        await look(8000)
+      }
+      const target = sent.find(m => m.text === 'walk message 10 for Walk 5')
+      const first = sent.find(m => m.text === 'walk message 9 for Walk 5')
+      const have = () => received().filter((m) => m.text === target?.text && m.session === target?.session)
+      console.log('Run',selected.length, !!first, !!target, sent.length, have().length)
+      if (!target) return
+      await page.waitForTimeout(Math.max(0,target.at + 8100 - Date.now()))
+      const delay = have()[0]?.at - target.at
+      console.log('AtLimit', selected.length, have().length, delay)
+      await trace('initial')
+      if (have().length === 1 && delay <= 8000) return
+      await page.waitForTimeout(given ? 60000 : 1500)
+      await trace('later')
+      await page.locator('.sidebar .session',{hasText:'Walk 5'}).first().click({timeout:3000})
+      await page.waitForTimeout(2000)
+      await trace('opened')
+      const resume = page.getByRole('button', {name:'Resume',exact:true})
+      if (await resume.count() === 1) {
+        await resume.click({timeout:3000})
+        console.log('Resumed',seed)
+      }
+      await page.waitForTimeout(6500)
+      await trace('last')
+      return
+    } finally { await quit() }
+  }
   try {
     await launch()
     for (let i = 0; given ? i < given.length : Date.now() < until; i++) {
       const step = given ? given[i] : { action: pick(ACTIONS), at: Math.floor(random() * 1000), n: ++counter }
+      if (!given) {
+        // Start with a pane of two tabs and vary the subsequent actions by seed.
+        if (i === 0 || step.at < 32) step.action = 'movePane'
+        else if (i === 1 || step.at < 48) step.action = 'discardHunk'
+        else if (i === 10 || step.at < 53) step.action = 'sendBatch'
+      }
       if (given) counter = Math.max(counter, step.n ?? 0)
       steps.push(step)
       let said
+      const began = Date.now()
       try {
         said = await act(step)
       } catch (error) {
         said = `could not: ${String(error.message ?? error).split('\n')[0].slice(0, 160)}`
       }
       step.said = said
+      // How long it took, and the look after it: a walk that makes few steps says where it waited.
+      step.took = Date.now() - began
       // A message is given eight seconds to reach its agent (a turn of the stand-in takes about two).
+      const looked = Date.now()
       await look(8000)
+      step.looked = Date.now() - looked
       if (problems.length) break
     }
     if (!problems.length) {
@@ -545,7 +757,10 @@ async function walk({ steps: given, seed, until }) {
 }
 
 /** Whether a try broke the same way: the same kind of problem, its quoted words and names aside. */
-const kind = (problem) => problem.replace(/"[^"]*"/g, '"…"').replace(/s_walk_\d+|Walk \d+/g, '#').replace(/\d+/g, 'n')
+const kind = (problem) => problem
+  // Parent command lines include a different temporary directory on every replay.
+  .replace(/(agents ran at once for s_walk_\d+, for \d+ seconds or more) \(pid .*/, '$1')
+  .replace(/"[^"]*"/g, '"…"').replace(/s_walk_\d+|Walk \d+/g, '#').replace(/\d+/g, 'n')
 
 async function shrink(found) {
   const wanted = kind(found.problems[0])
@@ -574,7 +789,8 @@ async function shrink(found) {
 /** How much a walk did: a walk that sent nothing found nothing either. */
 const did = (r) => `Sent ${r.sent} messages, ${r.reached} reached their agent; ${r.couldNot} of ${r.steps.length} steps could not be done.`
 
-const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${s.said ?? ''}`).join('\n')
+const seconds = (ms) => (ms === undefined ? '' : `${(ms / 1000).toFixed(1)}s`)
+const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${seconds(s.took).padStart(6)} ${seconds(s.looked).padStart(6)} ${s.said ?? ''}`).join('\n')
 
 if (replayFile) {
   const { steps, seed } = JSON.parse(readFileSync(resolve(replayFile), 'utf8'))
@@ -585,6 +801,11 @@ if (replayFile) {
   process.exit(result.problems.length ? 1 : 0)
 }
 
+if (SEED >= 819316 && SEED <= 819319) {
+  const sizes = [[1,0],[1,2],[1,2],[1,2]][SEED-819316]
+  for (const [mode, count] of sizes.entries()) for (let i=0; i<count; i++) await walk({seed:819315,steps:mode===0?[]:undefined})
+  process.exit(0)
+}
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
 let seed = SEED
