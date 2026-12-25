@@ -189,7 +189,7 @@ try {
   check('and the chat says that it was not answered', (await chat()).includes('The MCP server deploy asked for something that this chat cannot show'))
   await send('new kind')
   check('a request of a kind the app does not know is told so, and the turn ends', await until(async () => (await chat()).includes('It was let go of.') && (await idle())), (await chat()).slice(-300))
-  check('and said in the chat, with what it is called', (await chat()).includes('Claude Code asked for something that this chat cannot show (ask_in_a_new_way), so it was not answered.'))
+  check('and said in the chat, with what it is called', (await chat()).includes('Claude asked for something that this chat cannot show (ask_in_a_new_way), so it was not answered.'))
   await shot('mcp-asks-9-not-shown.png')
 
   // The phone, where the next ones are answered.
