@@ -265,6 +265,8 @@ export async function readyPullRequest(root: unknown, branch: unknown, confirmed
           await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
           const after = await read()
           if (!after.ok || !after.now) return { ok: false, why: 'unknown', error: 'GitHub did not answer, so it is not known whether the pull request is ready for review. Look at GitHub before you try again.' }
+          // Closed or merged by someone else meanwhile: not open, whatever became of the request.
+          if (after.now.blocker === 'closed') return { ok: false, error: CHANGED }
           if (after.now.blocker === 'draft') return { ok: false, error: 'GitHub did not answer. Oyakata checked, and the pull request is still a draft. Try again.' }
         }
       }
