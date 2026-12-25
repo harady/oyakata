@@ -517,7 +517,7 @@ writeFileSync(
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_chat' } },
       { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
-    settings: { commands: { claude: 'claude' } },
+    settings: { mobile: true, commands: { claude: 'claude' } },
   }),
 )
 
@@ -553,6 +553,9 @@ const launches = () => (existsSync(argsLog) ? readFileSync(argsLog, 'utf8').trim
 // Room on the computer, for what the app sends at a limit's reset (see goOnTurns.ts).
 const roomFile = join(userData, 'room.json')
 writeFileSync(roomFile, JSON.stringify({ freeMB: 20_000, totalMB: 60_000, busy: 0.1 }))
+// The phone's page, which answers a plan too.
+const phonePort = 20000 + Math.floor(Math.random() * 20000)
+const phoneBase = `http://127.0.0.1:${phonePort}`
 const launch = () => electron.launch({
   executablePath: electronPath,
   args: [appDir],
@@ -563,6 +566,7 @@ const launch = () => electron.launch({
     OYAKATA_USER_DATA: userData,
     OYAKATA_HIDDEN: '1',
     OYAKATA_LANGUAGE: 'en',
+    OYAKATA_MOBILE_PORT: String(phonePort),
     CLAUDE_CONFIG_DIR: claudeConfig,
     TMP: appTemp,
     TEMP: appTemp,
@@ -1196,8 +1200,31 @@ await page.evaluate(() => {
   await plan.waitFor()
   check('a plan made from Bypass permissions offers to go back to it', (await plan.getByRole('button').allInnerTexts()).join('|') === 'Yes, and switch to Bypass permissions (no further prompts)|Yes, and manually approve edits|No, keep planning', (await plan.getByRole('button').allInnerTexts()).join('|'))
   await captureWindow(app, join(shotsDir, 'chat-only-plan-back-to-bypass.png'))
-  await plan.getByRole('button', { name: 'Yes, and switch to Bypass permissions (no further prompts)' }).click()
+  // The phone shows the same card, and is where this one is answered.
+  await until(async () => (await fetch(phoneBase)).status === 200)
+  const code = await page.evaluate(async () => (await window.oyakata.mobilePair())?.code)
+  const opened = app.waitForEvent('window')
+  const phoneId = await app.evaluate(({ BrowserWindow }, url) => {
+    const w = new BrowserWindow({ width: 390, height: 844, x: -32000, y: -32000, show: false, skipTaskbar: true, focusable: false, webPreferences: { backgroundThrottling: false } })
+    w.once('ready-to-show', () => w.showInactive())
+    void w.loadURL(url)
+    return w.id
+  }, `${phoneBase}/#pair=${code}`)
+  const phone = await opened
+  await phone.locator('.phone-session .ps-title').getByText(await chatTitle.innerText(), { exact: true }).click()
+  const phonePlan = phone.locator('.phone-chat .plan-card')
+  await phonePlan.waitFor()
+  check('the phone offers the same', (await phonePlan.getByRole('button').allInnerTexts()).join('|') === (await plan.getByRole('button').allInnerTexts()).join('|'), (await phonePlan.getByRole('button').allInnerTexts()).join('|'))
+  const phoneShot = await app.evaluate(async ({ BrowserWindow }, id) => {
+    const { webContents } = BrowserWindow.fromId(id)
+    webContents.invalidate()
+    await new Promise((r) => setTimeout(r, 300))
+    return (await webContents.capturePage()).toPNG().toString('base64')
+  }, phoneId)
+  writeFileSync(join(shotsDir, 'chat-only-plan-on-phone.png'), Buffer.from(phoneShot, 'base64'))
+  await phonePlan.getByRole('button', { name: 'Yes, and switch to Bypass permissions (no further prompts)' }).click()
   check('and approving it does', await until(async () => (await page.locator('.chat-list').innerText()).includes('Plan approved (bypassPermissions).')) && await until(async () => (await permissionChip.innerText()) === 'Bypass permissions'), await permissionChip.innerText())
+  await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.fromId(id)?.destroy(), phoneId)
   // Default chosen: the chip names the mode the agent then says it runs in, and the choice stays Default.
   await permissionChip.click()
   await page.locator('.options-menu').getByRole('menuitemradio', { name: /^Default/ }).click()

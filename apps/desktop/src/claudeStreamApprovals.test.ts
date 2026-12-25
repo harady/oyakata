@@ -26,6 +26,8 @@ function chat(id: string) {
         .map((line) => JSON.parse(line))
         .filter((o) => o.type === 'control_response')
         .map((o) => [o.response.request_id, o.response.response.behavior, o.response.response.message]),
+    /** The mode each plan was approved in. */
+    modes: () => written.map((line) => JSON.parse(line)).filter((o) => o.type === 'control_response').map((o) => o.response.response.updatedPermissions?.[0]?.mode),
     open: () => pendingApprovals().filter((r) => r.sessionId === id),
     end: () => streamEnded(id, terminal),
   }
@@ -80,6 +82,15 @@ test('a plan offers to go on in the mode the chat ran in before it', () => {
   setMayBypass(() => false)
   assert.equal(offered(['bypassPermissions', 'plan']), undefined)
   setMayBypass(() => true)
+  // Turned off while the card is open: approved all the same, asking each time.
+  const c = chat('mode-turned-off')
+  for (const permissionMode of ['bypassPermissions', 'plan']) c.say({ type: 'system', subtype: 'init', session_id: 'x', permissionMode })
+  c.ask('plan', 'ExitPlanMode', { plan: '1. Write a.txt' })
+  setMayBypass(() => false)
+  answerApproval(c.open()[0]!.id, { behavior: 'plan', approve: true, mode: 'bypassPermissions' })
+  assert.deepEqual(c.modes(), ['default'])
+  setMayBypass(() => true)
+  c.end()
 })
 
 test('a tool, a question and a plan asked in the stream wait for the person, however long', ({ mock }) => {

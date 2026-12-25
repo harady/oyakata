@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { pendingApprovals } from './main/approvals.ts'
 import { streamEnded, streamEnterPlan, streamSend, streamSetOptions, streamStarted } from './main/claudeStreamSessions.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -23,7 +24,12 @@ function chat(startedIn?: string) {
     const id = wrote.filter((w) => w.request?.subtype === subtype).at(nth)!.request_id
     feed(JSON.stringify({ type: 'control_response', response: { request_id: id, ...response } }) + '\n')
   }
-  return { feed, refused, modes, models, answer, end: () => streamEnded('s', terminal) }
+  /** The mode a plan shown now offers to go on in. */
+  const planned = () => {
+    feed(JSON.stringify({ type: 'control_request', request_id: 'plan', request: { subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: '1. Write a.txt' } } }) + '\n')
+    return pendingApprovals().find((r) => r.sessionId === 's')!.planMode
+  }
+  return { feed, refused, modes, models, answer, planned, end: () => streamEnded('s', terminal) }
 }
 const settle = () => new Promise((r) => setTimeout(r, 0))
 
@@ -106,6 +112,60 @@ test('two modes chosen in a row and both refused go back to the one it runs in',
   answer('set_permission_mode', error, 3)
   await settle()
   assert.equal(modes.at(-1), 'plan')
+  end()
+})
+
+test('a plan is not offered to go on in a mode the settings refused', async () => {
+  const error = { subtype: 'error', error: 'Cannot set permission mode to bypassPermissions: disabled by settings' }
+  const hello = (mode: string) => ({ subtype: 'success', response: { current_permission_mode: mode } })
+  // Bypass permissions refused after Plan was chosen, before it, and while planning.
+  for (const order of ['after', 'before', 'planning'] as const) {
+    const { answer, planned, end } = chat()
+    answer('initialize', hello(order === 'planning' ? 'plan' : 'acceptEdits'))
+    await streamSetOptions('s', { permission: 'bypassPermissions' })
+    if (order === 'before') {
+      answer('set_permission_mode', error)
+      await settle()
+    }
+    if (order !== 'planning') await streamSetOptions('s', { permission: 'plan' })
+    if (order !== 'before') answer('set_permission_mode', error, 0)
+    if (order !== 'planning') answer('set_permission_mode', { subtype: 'success', response: {} })
+    await settle()
+    assert.equal(planned(), undefined, order)
+    end()
+  }
+  // Started in another mode than asked for, said before or after Plan was chosen.
+  for (const early of [true, false]) {
+    const { feed, answer, planned, end } = chat('bypassPermissions')
+    feed(JSON.stringify({ type: 'system', subtype: 'init', session_id: 'x', permissionMode: 'bypassPermissions' }) + '\n')
+    if (early) await streamSetOptions('s', { permission: 'plan' })
+    answer('initialize', hello('default'))
+    if (!early) await streamSetOptions('s', { permission: 'plan' })
+    answer('set_permission_mode', { subtype: 'success', response: {} })
+    await settle()
+    assert.equal(planned(), undefined)
+    end()
+  }
+  // Refused auto in a chat that never asks: that one is still offered.
+  const kept = chat()
+  kept.answer('initialize', hello('bypassPermissions'))
+  await streamSetOptions('s', { permission: 'auto' })
+  await streamSetOptions('s', { permission: 'plan' })
+  kept.answer('set_permission_mode', { subtype: 'error', error: 'Cannot set permission mode to auto: auto mode disabled by settings' }, 0)
+  kept.answer('set_permission_mode', { subtype: 'success', response: {} })
+  await settle()
+  assert.equal(kept.planned(), 'bypassPermissions')
+  kept.end()
+})
+
+test('a mode it says it changed to as it runs is shown', () => {
+  const { feed, answer, modes, end } = chat()
+  answer('initialize', { subtype: 'success', response: { current_permission_mode: 'plan' } })
+  const says = (permissionMode: string) => feed(JSON.stringify({ type: 'system', subtype: 'status', status: null, permissionMode, session_id: 'x' }) + '\n')
+  says('plan')
+  says('default')
+  says('default')
+  assert.deepEqual(modes, ['plan', 'manual'])
   end()
 })
 

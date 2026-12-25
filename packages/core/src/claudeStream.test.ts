@@ -377,6 +377,8 @@ test('gives the status events the hooks leave out', () => {
   assert.equal(status(TEXT_DELTA), null)
   assert.deepEqual(status(JSON.stringify({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } })), { name: 'TurnGoesOn' })
   assert.deepEqual(status(JSON.stringify({ type: 'system', subtype: 'status', status: 'requesting', session_id: 's' })), { name: 'TurnGoesOn' })
+  // The mode it changed to as it runs, as once a plan is approved.
+  assert.deepEqual(one(JSON.stringify({ type: 'system', subtype: 'status', status: null, permissionMode: 'acceptEdits', session_id: 's' })), { kind: 'mode', permissionMode: 'acceptEdits' })
   const asks = (tool_name: string, more = {}) => status(JSON.stringify({ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name, input: {}, ...more } }))
   assert.deepEqual(asks('Bash'), { name: 'PermissionRequest' })
   assert.deepEqual(asks('Bash', { agent_id: 'a1' }), { name: 'PermissionRequest', agentId: 'a1' })

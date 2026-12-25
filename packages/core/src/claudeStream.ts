@@ -72,6 +72,8 @@ export type ClaudeStreamEvent =
   | { kind: 'prompt-suggestion'; text: string }
   /** It sent a request to the model: a turn goes on. A short reply comes whole, long after this. */
   | { kind: 'requesting' }
+  /** The permission mode it runs in changed as it runs, as when a plan is approved. */
+  | { kind: 'mode'; permissionMode: string }
   /** A new reply message started: drop the text shown while the previous one was written. */
   | { kind: 'message-start'; messageId?: string; at?: number }
   /**
@@ -157,7 +159,7 @@ export function parseClaudeStreamLine(line: string): ClaudeStreamEvent[] {
       if (o.subtype === 'compact_boundary') return compactedEvent(o)
       if (o.subtype === 'api_retry') return retryingEvent(o)
       if (o.subtype === 'informational') return modelRefused(o.model_restriction)
-      if (o.subtype === 'status' && o.status === 'requesting' && !o.parent_tool_use_id) return [{ kind: 'requesting' }]
+      if (o.subtype === 'status') return o.parent_tool_use_id ? [] : statusEvent(o)
       return o.subtype === 'init' ? initEvent(o) : claudeTaskSystemEvents(o)
     case 'stream_event':
       return o.parent_tool_use_id ? [] : streamEvent(o.event)
@@ -221,6 +223,11 @@ function initEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
   const mode = str(o.permissionMode)
   if (mode) event.permissionMode = mode
   return [event]
+}
+
+function statusEvent(o: Record<string, unknown>): ClaudeStreamEvent[] {
+  const permissionMode = str(o.permissionMode)
+  return [...(permissionMode ? [{ kind: 'mode', permissionMode } as const] : []), ...(o.status === 'requesting' ? [{ kind: 'requesting' } as const] : [])]
 }
 
 function streamEvent(e: unknown): ClaudeStreamEvent[] {
