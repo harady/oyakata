@@ -6,11 +6,12 @@ import { folderBranches } from '../folderBranches'
 import { showsElsewhere } from '../farPages'
 import { openUrl } from '../outsideApp'
 import { answerAutoFixQuestion, autoFixOff, autoFixOn, pullRequestWatches, takeAutoFixQuestion } from '../pullRequestWatching'
+import { sessionById } from '../appState'
 import { send } from '../mainContext'
 import { desktopReviewComments, reviewSuggestion } from '../reviewSuggestion'
 import { pullRequestReviewView, submitPullRequestReview } from '../pullRequestReview'
 import { changePullRequestState, fixChecksText, githubBudget, githubIssueBody, githubIssues, githubReferences, linkedPullRequests, projectPullRequests, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestsOf, pullRequestToTie, resolvedThreads, resolvePullRequestThread, writePullRequestReviewComment } from '../pullRequests'
-import { autoMergePullRequest, mergePullRequest, pullRequestMergeView, pullRequestReviewers, readyPullRequest, requestPullRequestReviewers } from '../pullRequestMerge'
+import { updatePullRequestBranch, autoMergePullRequest, mergePullRequest, pullRequestMergeView, pullRequestReviewers, readyPullRequest, requestPullRequestReviewers } from '../pullRequestMerge'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   // Those of every repository together, for the items' page.
@@ -44,6 +45,14 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:edit', (_e, ...args: Parameters<typeof editPullRequest>) => editPullRequest(...args))
   ipcMain.handle('pr:parts', (_e, root: unknown, number: unknown, part: unknown) => pullRequestParts(root, number, part))
   ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state, login) => changePullRequestState(root, branch, confirmedUrl, state, login))
+  ipcMain.handle('pr:update-branch', (_e, id, root, branch, url, head, base) => {
+    const session = typeof id === 'string' ? sessionById(id) : undefined
+    const tree = session?.worktree
+    if (!tree || session?.archived || tree.root !== root || tree.branch !== branch) {
+      return { ok: false, error: 'The branch or its changes changed. Review the current state and try again.' }
+    }
+    return updatePullRequestBranch(root, branch, url, head, base, tree.path)
+  })
   ipcMain.handle('pr:merge-view', (_e, root, branch, confirmedUrl, settled) => pullRequestMergeView(root, branch, confirmedUrl, settled === true))
   ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head, login, remove) => mergePullRequest(root, branch, confirmedUrl, method, head, login, remove === true))
   ipcMain.handle('pr:auto-merge', (_e, root, branch, confirmedUrl, method, head, login) => autoMergePullRequest(root, branch, confirmedUrl, method, head, login))
