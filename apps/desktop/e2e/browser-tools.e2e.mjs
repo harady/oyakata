@@ -136,6 +136,11 @@ const site = createServer((req, res) => {
     if (host === 'shop.example.com') res.setHeader('set-cookie', 'signed-in=yes; max-age=3600')
     return res.end(`<title>${host}</title><p>Words of ${host}${url.pathname}</p><a href="http://shop.example.com/">To the shop</a><a href="/two">Second page</a><input placeholder="Note"><button onclick="fetch('/bought')">Buy it</button>`)
   }
+  if (url.pathname.startsWith('/locked') && req.headers.authorization !== `Basic ${Buffer.from('ada:open sesame').toString('base64')}`) {
+    res.writeHead(401, { 'www-authenticate': `Basic realm="${url.pathname}"` })
+    return res.end('<title>Refused</title><p>Refused</p>')
+  }
+  if (url.pathname.startsWith('/locked')) return res.end(`<title>Locked</title><p>Behind the lock ${url.pathname}</p>`)
   if (url.pathname === '/draft') return res.end("<title>Draft</title><p>Half written</p><script>addEventListener('beforeunload', (e) => e.preventDefault())</script>")
   // Never answered: a load of it does not end.
   if (url.pathname === '/never') return void neverAsked++
@@ -300,6 +305,28 @@ try {
     await until(async () => (await page.locator('webview').count()) === 0)
     // Longer than the app's own look at the page: an error there fails the check at its end.
     await new Promise((r) => setTimeout(r, 600))
+  }
+
+  // A site that asks for a user name and a password itself: the person is asked in the tab, the agent told so.
+  const locked = page.locator('.web-sign-in')
+  for (const [where, path] of [['a new tab', 'locked'], ['the tab that is there', 'locked/two']]) {
+    // Forgotten first, so that the site asks again.
+    await page.evaluate(() => window.oyakata.clearBrowserStorage('all', ['cookies']))
+    const from = Date.now()
+    const told = await call('open', address + path)
+    check(`in ${where}, the agent is told at once that the person is asked`, told.ok === false && /asks for a user name and a password/.test(told.message) && Date.now() - from < 8000, `${Date.now() - from} ms ${JSON.stringify(told)}`)
+    check('and the person is, without the keyboard taken from them', await until(async () => locked.isVisible(), 5000) && await page.evaluate(() => document.activeElement?.closest('.web-sign-in') === null))
+    const waiting = await call('snapshot')
+    check('what it calls meanwhile says the same', waiting.ok === false && /asks for a user name and a password/.test(waiting.message), JSON.stringify(waiting))
+    await locked.getByLabel('User name').fill('ada')
+    await locked.getByLabel('Password').fill('open sesame')
+    await locked.getByRole('button', { name: 'Sign in' }).click()
+    let through
+    check('once they have answered, it goes on', await until(async () => {
+      through = await call('snapshot')
+      return through.ok === true && through.message.includes(`Behind the lock /${path}`)
+    }), JSON.stringify(through))
+    check('and is not told what they typed', !through?.message.includes('open sesame'))
   }
 
   // Those the page marks as the person's to fill.
