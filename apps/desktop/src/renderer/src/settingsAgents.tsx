@@ -6,7 +6,7 @@ import { hasLaunchOptions, allowsSkippingPermissions, compactsIdleClaude, contin
 import { SignInNote, useAgentCheck, useAgentUpdate } from './agents'
 import { CopyTextButton } from './chatMarkdown'
 import type { ProjectTools } from '../../shared/api'
-import { t } from './i18n'
+import { sentences, t } from './i18n'
 import { CodexMcpServers } from './codexMcpServers'
 import { McpServers } from './mcpServers'
 import { InstructionFiles } from './instructionFilesList'
@@ -481,7 +481,7 @@ function AgentRow(props: { vendor: VendorId; settings: AppSettings | undefined; 
         below={<>
           {newer && updateLine && (
             <p className="hint agent-update" role="note">
-              {t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: newer.version })} {t('Type this in a terminal:')} <code>{updateLine}</code>{' '}
+              {sentences(t('{agent} {version} is available.', { agent: vendorProgram(vendor), version: newer.version }), t('Type this in a terminal:'))} <code>{updateLine}</code>{' '}
               <CopyTextButton label="Copy command" read={() => updateLine} />
             </p>
           )}

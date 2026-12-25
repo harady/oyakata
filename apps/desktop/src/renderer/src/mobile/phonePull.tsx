@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { MERGE_METHODS, mobilePullPath, type MergeMethod, type MobileChecks, type MobileMerge, type MobilePull, type MobilePullAsk } from '@oyakata/core'
-import { t } from '../i18n'
+import { inOneLine, sentences, t } from '../i18n'
 import { BLOCKER_TEXT, METHOD_LABEL } from '../mergeWords'
 import { agoText } from '../usage'
 import { askOfPull, readFromComputer } from './bridge'
@@ -13,12 +13,12 @@ import { Over } from './phoneOver'
 import './phonePull.css'
 
 /** How the checks stand, in one line. */
-export const checksText = (checks: MobileChecks): string => ([
+export const checksText = (checks: MobileChecks): string => inOneLine(([
   [checks.failed, '{n} failed'],
   [checks.running, '{n} running'],
   [checks.passed, '{n} passed'],
   [checks.skipped, '{n} skipped'],
-] as const).flatMap(([n, words]) => (n ? [t(words, { n })] : [])).join(', ')
+] as const).flatMap(([n, words]) => (n ? [t(words, { n })] : [])))
 
 /** The pull request as it stands now, read when its screen opens and when asked. `onRead`: it is there. */
 export function usePull(sessionId: string, number: number, onRead?: () => void) {
@@ -149,7 +149,7 @@ export function PhoneMerge(props: { sessionId: string; pull: MobilePull; onChang
         {act === 'auto-on' && (
           <>
             {ways || (chosen && <p className="hint">{t('How: {method} (the only way this repository allows)', { method: t(METHOD_LABEL[chosen]) })}</p>)}
-            <p className="hint">{t('With auto-merge, GitHub merges it by itself once they allow.')} {t('Commits pushed after this are merged with it.')}</p>
+            <p className="hint">{sentences(t('With auto-merge, GitHub merges it by itself once they allow.'), t('Commits pushed after this are merged with it.'))}</p>
             <p className="hint">{t('This will turn on auto-merge on GitHub as @{login} using gh. The branch is kept.', { login })}</p>
           </>
         )}
