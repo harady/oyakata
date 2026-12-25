@@ -58,14 +58,14 @@ const marks = (app) => app.evaluate(({ webContents }) => {
   return [all.find((w) => w.getType() === 'window'), all.find((w) => w.getType() === 'webview')].map((w) => w?.session.isSpellCheckerEnabled())
 })
 const both = async (app, on) => JSON.stringify(await marks(app)) === JSON.stringify([on, on])
-/** Writes misspelled words in a box laid over the window, black on white, and counts what is red in it. */
+/** Writes misspelled words in a box laid over the window. The letters are not drawn: Windows colors their edges, and only the underline is counted. */
 const write = async (page) => {
   await page.evaluate(() => {
     document.getElementById('words')?.remove()
     const box = document.body.appendChild(document.createElement('textarea'))
     box.id = 'words'
     box.lang = 'en-US'
-    box.style.cssText = 'position:fixed;left:300px;top:200px;width:400px;height:80px;z-index:9999;background:#fff;color:#000;caret-color:#000;border:0;outline:0;font:20px sans-serif'
+    box.style.cssText = 'position:fixed;left:300px;top:200px;width:400px;height:80px;z-index:9999;background:#fff;color:transparent;caret-color:#000;border:0;outline:0;font:20px sans-serif'
     box.focus()
   })
   await page.keyboard.type('thiss sentense is wrogn ', { delay: 30 })
@@ -105,7 +105,9 @@ try {
   // A Mac or a Linux machine with no dictionary to use has nothing to show.
   if (process.platform === 'win32') check('a misspelled word is underlined', underlined, String(await red(app)))
   else console.log(`underlined: ${underlined} (${await red(app)})`)
+  await page.evaluate(() => document.getElementById('words')?.style.setProperty('color', '#000'))
   await captureWindow(app, join(shotsDir, 'spell-check-1-on.png'))
+  await page.evaluate(() => document.getElementById('words')?.style.setProperty('color', 'transparent'))
 
   await page.evaluate(() => document.getElementById('words')?.blur())
   await page.getByRole('button', { name: 'Settings' }).first().click()
