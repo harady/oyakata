@@ -5,6 +5,7 @@ import type { DiffHit } from './changesFind'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import { diffRows } from './diffRows'
+import { changedWordsOf, type WordMarks } from './changedWords'
 import { loadJson, saveJson } from './storage'
 
 // How diffs are shown, the same for every diff and kept for this viewer: line numbers, wrapping, and
@@ -41,6 +42,22 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
   return runs
 }
 
+/** A line's text from `from` up to `to`, the words of it that changed marked. */
+function marked(text: string, marks: WordMarks | undefined, from = 0, to = text.length): ReactNode {
+  if (!marks) return text.slice(from, to)
+  const parts: ReactNode[] = []
+  let at = from
+  for (const mark of marks) {
+    const start = Math.max(mark.start, at)
+    const end = Math.min(mark.end, to)
+    if (start >= end) continue
+    parts.push(text.slice(at, start), <span key={start} className="diff-word">{text.slice(start, end)}</span>)
+    at = end
+  }
+  parts.push(text.slice(at, to))
+  return parts
+}
+
 /** The least width a diff is shown side by side in: narrower, it is one column, and the choice is not offered. */
 export const SPLIT_MIN_WIDTH = 600
 
@@ -56,7 +73,7 @@ export interface DiffLineNotes {
 
 /**
  * Changed lines, marked as added (+), removed (−) or kept, with their numbers in the file when
- * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
+ * known; in a line that changed, the words that did are marked too. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
  * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
  * takes a note (its + in the margin), shown under it.
  */
@@ -84,6 +101,7 @@ export function DiffView(props: {
   }, [props.lines.length > 0])
   const split = prefs.split && roomy
   const rows = useMemo(() => (split ? diffRows(props.lines) : null), [split, props.lines])
+  const words = useMemo(() => changedWordsOf(props.lines), [props.lines])
   // The row each line is on, for stepping through the changes.
   const rowOf = useMemo(() => {
     if (!rows) return null
@@ -155,10 +173,10 @@ export function DiffView(props: {
         </>)}
       {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}
       {' '}{props.findMatch?.line === i ? <>
-        {l.text.slice(0, props.findMatch.start)}
-        <mark className="diff-find-hit" ref={mark}>{l.text.slice(props.findMatch.start, props.findMatch.end)}</mark>
-        {l.text.slice(props.findMatch.end)}
-      </> : l.text}
+        {marked(l.text, words.get(i), 0, props.findMatch.start)}
+        <mark className="diff-find-hit" ref={mark}>{marked(l.text, words.get(i), props.findMatch.start, props.findMatch.end)}</mark>
+        {marked(l.text, words.get(i), props.findMatch.end)}
+      </> : marked(l.text, words.get(i))}
       {'\n'}
     </>
   )

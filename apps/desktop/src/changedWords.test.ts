@@ -43,6 +43,16 @@ test('very long lines are marked from the first difference to the last', () => {
   assert.ok(changed?.[0]?.startsWith('new ') && changed[0].endsWith(' new'))
 })
 
+test('a diff with a great deal to compare takes little time', () => {
+  const line = (n: number, by: number) => Array.from({ length: 90 }, (_, i) => `w${(i * by + n) % 97}`).join(' ')
+  const lines: DiffLine[] = Array.from({ length: 2000 }, (_, n) => (n < 1000 ? { kind: 'del', text: line(n, 1) } : { kind: 'add', text: line(n - 1000, 3) }))
+  const from = performance.now()
+  changedWordsOf(lines)
+  const took = performance.now() - from
+  assert.ok(took < 1500, `${took} ms`)
+  assert.equal(changedWords(`a ${'x'.repeat(6000)}`, `b ${'x'.repeat(6000)}`), null)
+})
+
 test('each removed line is compared with the one added in its place', () => {
   const lines: DiffLine[] = [
     { kind: 'ctx', text: 'start' },

@@ -10,13 +10,21 @@ export type WordMarks = readonly { start: number; end: number }[]
 const PARTS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー])[\p{L}\p{M}\p{N}_])+|\s+|[^]/gu
 /** Lines with more to compare than this (words of one by words of the other) are marked from the first difference to the last. */
 const COMPARED_MAX = 40_000
+/** The same for all the lines of a diff: past it, the rest are marked from the first difference to the last. */
+const COMPARED_IN_ALL = 4_000_000
+/** A line longer than this (a file made by a tool, say) is not looked into. */
+const LINE_MAX = 5_000
 /** Less than this part of the longer line kept, they are two lines rather than one that changed. */
 const KEPT_LEAST = 0.3
 
 const weight = (part: string) => part.trim().length
 
-/** What differs between two lines, in each; null when they have too little in common for it to say anything. */
-export function changedWords(before: string, after: string): { before: WordMarks; after: WordMarks } | null {
+/**
+ * What differs between two lines, in each; null when they have too little in common for it to say
+ * anything. `budget`: how much may still be compared in the diff they are of.
+ */
+export function changedWords(before: string, after: string, budget = { left: COMPARED_IN_ALL }): { before: WordMarks; after: WordMarks } | null {
+  if (before.length > LINE_MAX || after.length > LINE_MAX) return null
   const a = before.match(PARTS) ?? []
   const b = after.match(PARTS) ?? []
   let head = 0
@@ -27,7 +35,8 @@ export function changedWords(before: string, after: string): { before: WordMarks
   const m = b.length - head - tail
   const keptA = a.map((_, i) => i < head || i >= a.length - tail)
   const keptB = b.map((_, i) => i < head || i >= b.length - tail)
-  if (n && m && n * m <= COMPARED_MAX) {
+  if (n && m && n * m <= Math.min(COMPARED_MAX, budget.left)) {
+    budget.left -= n * m
     // The longest run of parts both have, in order.
     const wide = m + 1
     const longest = new Uint32Array((n + 1) * wide)
@@ -69,9 +78,10 @@ function marksOf(parts: readonly string[], kept: readonly boolean[]): WordMarks 
 /** The marks of each line of a diff that was changed rather than only removed or added. */
 export function changedWordsOf(lines: readonly DiffLine[]): ReadonlyMap<number, WordMarks> {
   const marks = new Map<number, WordMarks>()
+  const budget = { left: COMPARED_IN_ALL }
   for (const { left, right } of diffRows(lines)) {
     if (left === undefined || right === undefined || left === right) continue
-    const found = changedWords(lines[left]!.text, lines[right]!.text)
+    const found = changedWords(lines[left]!.text, lines[right]!.text, budget)
     if (!found) continue
     if (found.before.length) marks.set(left, found.before)
     if (found.after.length) marks.set(right, found.after)
