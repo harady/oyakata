@@ -753,7 +753,7 @@ export async function changePullRequestState(root: unknown, branch: unknown, con
  * repository, who is asked to review and who could be, the account, and a refusal to merge.
  * The writes asked of GitHub are kept beside it.
  */
-export interface LandFixture { pull?: unknown; repo?: unknown; requested?: unknown; assignees?: unknown; login?: string; refuse?: 'moved' | 'not-ready'
+export interface LandFixture { origin?: string; pull?: unknown; repo?: unknown; requested?: unknown; assignees?: unknown; login?: string; refuse?: 'moved' | 'not-ready'
   refuseAuto?: 'not-allowed' | 'clean' | 'moved' | 'not-ready' }
 
 export async function ghRead(root: string, resource: string): Promise<{ ok: true; value: unknown } | { ok: false; error: string }> {
