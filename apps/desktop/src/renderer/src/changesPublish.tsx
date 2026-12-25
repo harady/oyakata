@@ -243,6 +243,8 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [detail, setDetail] = useState('')
+  /** Git's own line that says why, shown before the error (see PublishResult). */
+  const [said, setSaid] = useState('')
   // The push was refused because origin has commits that are not here.
   const [diverged, setDiverged] = useState<'merge' | 'ask'>()
   const [busy, setBusy] = useState(false)
@@ -308,7 +310,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     const revision = action === 'commit' ? state.commitRevision : state.revision
     if (!revision || (action === 'pr' && !draft)) return
     setError('')
-    setDetail('')
+    setDetail(''); setSaid('')
     setDrafting(true)
     try {
       const result = await window.oyakata.draftChangesText(folder, revision, action === 'commit' ? 'commit' : 'pr', draftSessionId, draft?.base)
@@ -349,7 +351,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     const undo = state?.undo
     if (busy || drafting || !undo) return
     setError('')
-    setDetail('')
+    setDetail(''); setSaid('')
     setUndone(false)
     setBusy(true)
     try {
@@ -384,7 +386,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   const submit = async () => {
     if (canMerge || busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
     setError('')
-    setDetail('')
+    setDetail(''); setSaid('')
     setDiverged(undefined)
     setBusy(true)
     write.starts()
@@ -403,6 +405,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         setError(result?.error ?? 'The Git operation failed.')
         if (result?.repositoryCreated) setRepository(undefined)
         setDetail((result && 'detail' in result && result.detail) || '')
+        setSaid((result && 'said' in result && result.said) || '')
         if (result && 'why' in result && result.why === 'diverged') {
           setDiverged('canMerge' in result && result.canMerge ? 'merge' : 'ask')
         }
@@ -477,7 +480,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         <button type="button" className="mini" title={t('Takes back the last commit. Its changes stay, staged, and its message comes back here.')} disabled={busy || drafting} onClick={(event) => { if (event.detail < 2) void undoCommit() }}>{t('Undo last commit')}</button>
       </>}
       {history && !confirming && <button type="button" className="mini" disabled={!canRewrite || busy || drafting}
-        onClick={() => { setDiverged(undefined); setError(''); setDetail(''); setConfirming(true) }}>
+        onClick={() => { setDiverged(undefined); setError(''); setDetail(''); setSaid(''); setConfirming(true) }}>
         {t(history.kind === 'amend' ? 'Amend last commit…' : 'Force push with lease…')}
       </button>}
       {state?.defaultUnknown && action === 'commit' && <p>{t('The last commit cannot be amended here. Oyakata cannot tell which branch is the default one of origin, and this may be it. To record it, run git fetch origin, then git remote set-head origin --auto, in a terminal, and open this again.')}</p>}
@@ -510,6 +513,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
       </>}
       <FollowedWrite under={write.under} pushing={pushing} />
       {error && <div className="changes-publish-error" role="alert">
+        {said && <p><bdi>{said}</bdi></p>}
         <p>{t(error)}</p>
         {detail && <pre>{detail}</pre>}
         {(detail || diverged) && onAskAgent && (action === 'commit' || action === 'push') && <button type="button" className="mini" disabled={busy} onClick={askToFix}>{t(ASK_AGENT)}</button>}
