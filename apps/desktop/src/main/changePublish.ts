@@ -6,6 +6,7 @@ import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { commitStamp } from './phoneStamp'
 import { submodulesToPush } from './submodulesToPush'
+import { signingOf, signingRefusal } from './commitSigning'
 import { heldWhile } from './folderHold'
 import { checkoutWorkersFlags, git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
@@ -44,13 +45,16 @@ const LONG_WRITE_MS = 30 * 60_000
 /** Where nothing shows how long it runs nor stops it (the phone, a repository being created): as other writes. */
 export const SHORT_WRITE_MS = 120_000
 /** The push or commit under way in each repository, by its Git folder: how to stop it, when it began, and the last line it wrote. */
-const pushes = new Map<string, { stop: () => void; began: number; last: string }>()
+const pushes = new Map<string, { stop: () => void; began: number; last: string; keyWindow?: true }>()
 const pushKey = (repo: Repo) => (process.platform === 'win32' ? repo.gitDir.toLowerCase() : repo.gitDir)
 
-/** A push or commit, followed (changesPushProgress) and stoppable (stopChangesPush) while it runs. */
-async function followedWrite(repo: Repo, args: string[], input: string | undefined, timeout: number, env?: Record<string, string>): Promise<GitResult> {
+/**
+ * A push or commit, followed (changesPushProgress) and stoppable (stopChangesPush) while it runs.
+ * `keyWindow`: a window of gpg may ask for the key's passphrase meanwhile.
+ */
+async function followedWrite(repo: Repo, args: string[], input: string | undefined, timeout: number, env?: Record<string, string>, keyWindow = false): Promise<GitResult> {
   const key = pushKey(repo)
-  const write = { stop: () => {}, began: Date.now(), last: '' }
+  const write = { stop: () => {}, began: Date.now(), last: '', ...(keyWindow ? { keyWindow: true as const } : {}) }
   try {
     return await writeGit(repo, args, input, timeout, {
       started: (stop) => pushes.set(key, Object.assign(write, { stop })),
@@ -74,11 +78,14 @@ export async function stopChangesPush(folder: unknown): Promise<boolean> {
   return true
 }
 
-/** How long the push or commit under way in a session's folder has run, and the last line it (or a hook of it) wrote. */
-export async function changesPushProgress(folder: unknown): Promise<{ seconds: number; last: string } | null> {
+/**
+ * How long the push or commit under way in a session's folder has run, and the last line it (or a hook
+ * of it) wrote. `keyWindow`: a commit signed with GPG, whose passphrase gpg may be asking for in a window.
+ */
+export async function changesPushProgress(folder: unknown): Promise<{ seconds: number; last: string; keyWindow?: true } | null> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
   const push = repo && pushes.get(pushKey(repo))
-  return push ? { seconds: Math.floor((Date.now() - push.began) / 1000), last: push.last } : null
+  return push ? { seconds: Math.floor((Date.now() - push.began) / 1000), last: push.last, ...(push.keyWindow ? { keyWindow: true as const } : {}) } : null
 }
 
 async function headOf(repo: Repo): Promise<{ branch: string; oid: string } | null> {
@@ -466,10 +473,13 @@ const NO_IDENTITY = 'Git does not know your name and email yet. Set user.name an
 async function commitIndex(repo: Repo, message: string, amend: boolean, timeout = LONG_WRITE_MS): Promise<PublishResult> {
   // Keep the configured hooks and pass no paths, so unstaged edits stay outside the commit.
   const args = ['commit', ...(amend ? ['--amend'] : [])]
-  const before = (await headOf(repo))?.oid
+  const [head, signing] = await Promise.all([headOf(repo), signingOf(repo)])
+  const before = head?.oid
+  // Only gpg opens a window for a passphrase; ssh-keygen, with no terminal, refuses at once.
+  const keyWindow = signing === 'openpgp' || signing === 'x509'
   const result = message.trim()
-    ? await followedWrite(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n', timeout)
-    : await followedWrite(repo, [...args, '--no-edit'], undefined, timeout)
+    ? await followedWrite(repo, [...args, '--file=-', '--cleanup=verbatim'], message.trim() + '\n', timeout, undefined, keyWindow)
+    : await followedWrite(repo, [...args, '--no-edit'], undefined, timeout, undefined, keyWindow)
   if (result.ok) return { ok: true }
   if (result.err === TRUST_FIRST) return failed(TRUST_FIRST)
   // No index lock is left: git lets it go before the hooks of a commit of what is staged.
@@ -478,6 +488,8 @@ async function commitIndex(repo: Repo, message: string, amend: boolean, timeout 
   const detail = gitFailureLines(`${result.out}\n${result.err}`, 30)
   // Asked of Git itself: what it said of the commit is in the person's language.
   if (detail && !(await gitIn(repo, ['var', 'GIT_AUTHOR_IDENT'], 10_000)).ok) return { ...failed(NO_IDENTITY), detail }
+  const refused = detail ? signingRefusal(detail, signing) : null
+  if (refused) return { ...failed(refused.error), ...(refused.said ? { said: refused.said } : {}), detail }
   return detail ? { ...failed('Git could not create the commit. A Git hook may have refused it.'), detail } : failed('Git could not create the commit.')
 }
 
