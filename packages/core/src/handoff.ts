@@ -2,7 +2,7 @@
 //
 // The receiving agent is a fresh session of the other vendor in the same
 // folder. Its first message is written here: a short brief, then the
-// conversation so far as plain text (read from the source vendor's own
+// conversation so far as plain text, with what the person decided in it (read from the source vendor's own
 // conversation file through the chat view's parsers), and where that file is
 // for anything left out. The project's files carry the work itself; the
 // brief carries the context. Nothing is written to either vendor's files or
@@ -10,7 +10,9 @@
 // a brief: it is taken apart again, so that a third agent reads the words and
 // work of each before it in their order.
 
-import type { ChatItem } from './chat.ts'
+import { withoutApiKeys } from './apiKeysInText.ts'
+import type { ChatAsk, ChatItem, ChatTool } from './chat.ts'
+import { refusalOf } from './refusal.ts'
 import type { PastTurn } from './history.ts'
 import { allVendors, type VendorId } from './index.ts'
 
@@ -18,11 +20,15 @@ import { allVendors, type VendorId } from './index.ts'
 export const HANDOFF_LIMIT = 20_000
 const USER_LIMIT = 3_000
 const ANSWER_LIMIT = 2_500
+const PLAN_LIMIT = 4_000
+const QUESTION_LIMIT = 500
 /** At most this many pictures go with it, the latest: each takes room in the receiving agent's context. */
 export const HANDOFF_PICTURES = 5
 
+const KEY_LEFT_OUT = '(API key left out)'
+
 function clip(text: string, limit: number): string {
-  const t = text.trim()
+  const t = withoutApiKeys(text.trim(), KEY_LEFT_OUT)
   return t.length > limit ? `${t.slice(0, limit)} … (${t.length - limit} more characters)` : t
 }
 
@@ -41,6 +47,42 @@ function pictureNote(numbers: readonly number[]): string {
   ].join('; ')}]`
 }
 
+/** What asks for a secret, in the languages people work in. */
+const SECRET = 'pass(?:word|code|phrase)|passwor[dt]|\\bpin\\b|secret|credential|\\btoken|api[ _-]?key|private key|contraseña|mot de passe|senha|パスワード|パスコード|パスフレーズ|暗証番号|合言葉|秘密|認証コード|トークン|シークレット|API ?キー|密码|密碼|비밀번호'
+const ASKS_SECRET = new RegExp(SECRET, 'i')
+const SAID_SECRET = new RegExp(`((?:${SECRET})[^\\s:=：]{0,12}\\s*(?:is\\b|[:=：]|は|が)\\s*)\\S+`, 'gi')
+
+/** What the person typed to a question or a refusal, without what looks like a secret. */
+const typed = (text: string): string => indent(clip(text, USER_LIMIT).replace(SAID_SECRET, '$1(left out)'))
+const callOf = (tool: ChatTool): string => tool.name + (tool.summary ? `: ${withoutApiKeys(tool.summary, KEY_LEFT_OUT)}` : '')
+const quoted = (text: string): string => `"${clip(text.replace(/\s+/g, ' '), QUESTION_LIMIT)}"`
+
+/**
+ * A question and what came of it. An answer reads as the person's own words: the receiving agent
+ * must not take it for the other agent's idea. One the agent asked for as a secret, or typed to a question
+ * about one, stays behind.
+ */
+function askLine(ask: ChatAsk, from: string): string {
+  if (!ask.answer) return `${from}: [asked me, and has no answer] ${indent(clip(ask.question, QUESTION_LIMIT))}${ask.options ? ` (choices: ${ask.options.join(' / ')})` : ''}`
+  const offered = ask.options?.includes(ask.answer) || ask.answer.split(', ').every((part) => ask.options?.includes(part))
+  if (ask.secret || (!offered && ASKS_SECRET.test(ask.question))) return `User: [answered ${quoted(ask.question)}; the answer may be a secret and is not passed on]`
+  return `User: [answering ${quoted(ask.question)}] ${typed(ask.answer)}`
+}
+
+/** What a call has to say beyond that it was made: its questions, its plan, and the person's "no" with their reason. */
+function decisionLines(tool: ChatTool, from: string): string[] {
+  const no = refusalOf(tool)
+  const saidNo = (to: string) => (no && !no.stopped ? [`User: [said no to ${to}]${no.reason ? ` ${typed(no.reason)}` : ''}`] : [])
+  if (tool.asks) return [...tool.asks.map((ask) => askLine(ask, from)), ...saidNo('answering that')]
+  if (tool.plan) {
+    const approved = tool.result !== undefined && !tool.isError
+    return [`${from}: [${approved || no ? 'plan' : 'plan, not approved yet'}] ${indent(clip(tool.plan, PLAN_LIMIT))}`, ...(approved ? ['User: [approved that plan]'] : saidNo('that plan'))]
+  }
+  const call = callOf(tool)
+  if (no?.stopped) return [`  (${call} — stopped by the user: it may have run in part)`]
+  return no?.reason ? [`  (${call} — not run)`, ...saidNo(call)] : no ? [`  (${call} — not run: the user said no)`] : []
+}
+
 /** One conversation item as plain text, or null when it says nothing worth passing on. `pictures`: the number of each of its pictures (see pictureNote). */
 function itemLine(item: ChatItem, from: string, pictures: readonly number[] = []): string | null {
   switch (item.kind) {
@@ -52,7 +94,7 @@ function itemLine(item: ChatItem, from: string, pictures: readonly number[] = []
       return `${from}: ${indent(clip(item.text, ANSWER_LIMIT))}`
     case 'tool': {
       const state = item.result === undefined ? 'no result' : item.autoMode ? 'not run: stopped by auto mode' : item.isError ? 'failed' : 'done'
-      return `  (${item.name}${item.summary ? `: ${item.summary}` : ''} — ${state})`
+      return `  (${callOf(item)} — ${state})`
     }
     case 'notice':
       return `  (${item.text})`
@@ -87,6 +129,8 @@ interface Part {
 function partsOf(items: readonly ChatItem[], from: string): Part[] {
   return items.flatMap((item): Part[] => {
     if (item.kind === 'user' && parseHandoff(item.text)) return briefParts(item.text, item.images)
+    const decided = item.kind === 'tool' ? decisionLines(item, from) : []
+    if (decided.length) return decided.map((line) => ({ text: () => line, pictures: [], fromUser: line.startsWith('User:') }))
     if (itemLine(item, from, picturesOf(item).map(() => 0)) === null) return []
     return [{ text: (numbers) => itemLine(item, from, numbers)!, pictures: picturesOf(item), fromUser: item.kind === 'user' }]
   })

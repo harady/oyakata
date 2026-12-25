@@ -711,7 +711,7 @@ test('a question put to the user keeps its questions, answered by its result', (
   const tool = items[0]
   assert.ok(tool && tool.kind === 'tool')
   assert.deepEqual(tool.asks, [
-    { question: 'Tabs or one page?', answer: 'Tabs' },
+    { question: 'Tabs or one page?', options: ['Tabs', 'One page'], answer: 'Tabs' },
     { question: 'Keep the old names?', answer: 'No, rename them' },
   ])
   // Declined: no answers.

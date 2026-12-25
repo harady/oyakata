@@ -94,6 +94,10 @@ export interface ChatAsk {
   /** The vendor's ID for the question, which its answer names (Codex). */
   id?: string
   answer?: string
+  /** The answers it offered, by their labels. */
+  options?: string[]
+  /** The agent asked for something that is not to be shown as it is typed (Codex's `isSecret`). */
+  secret?: true
 }
 /** One item of an agent's task list. */
 export interface ChatTodo {
@@ -445,7 +449,8 @@ export function askQuestions(input: unknown): ChatAsk[] | undefined {
   const asks = questions.flatMap((q) => {
     const o = (q && typeof q === 'object' ? q : {}) as Record<string, unknown>
     const question = str(o.question).trim()
-    return question ? [{ question, ...(str(o.id) ? { id: str(o.id) } : {}) }] : []
+    const options = (Array.isArray(o.options) ? o.options : []).map((option) => str((option as { label?: unknown } | null)?.label).trim()).filter(Boolean)
+    return question ? [{ question, ...(str(o.id) ? { id: str(o.id) } : {}), ...(options.length ? { options } : {}), ...(o.isSecret === true ? { secret: true as const } : {}) }] : []
   })
   return asks.length ? asks : undefined
 }
