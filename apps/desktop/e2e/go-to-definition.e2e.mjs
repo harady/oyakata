@@ -49,6 +49,10 @@ writeFileSync(join(work, 'src', 'box.py'), 'class Box:\n    def __init__(self, n
 // Go: a method of a type in one package, called in another.
 writeFileSync(join(work, 'lib', 'store.go'), 'package lib\n\ntype Store struct {\n\tName string\n}\n\nfunc (s *Store) Open(path string) error {\n\treturn nil\n}\n')
 writeFileSync(join(work, 'src', 'use.go'), 'package main\n\nfunc run(s *lib.Store) {\n\ts.Open("x")\n}\n')
+// A function's own names: a parameter with the name of an import, written over lines; the import used
+// out of that function; and a member of the same name as a variable of the file's.
+writeFileSync(join(work, 'src', 'own.ts'), "import { openFile } from '../lib/files'\nexport function run(\n  openFile: Opener,\n) {\n  return openFile('a')\n}\nexport const later = openFile('b')\nexport function use(store: Store) {\n  const open = 2\n  return store.open() + open\n}\n")
+writeFileSync(join(work, 'lib', 'store.ts'), 'export class Store {\n  open() {\n    return 1\n  }\n}\n')
 // More uses of one name in a file than are read from one.
 writeFileSync(join(work, 'lib', 'many.ts'), Array.from({ length: 250 }, (_, k) => `export const m${k} = many()`).join('\n') + '\n')
 const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', ...args], { cwd: work, windowsHide: true, stdio: 'ignore' })
@@ -71,7 +75,8 @@ const python = `file:${join(work, 'src', 'use.py')}`
 const stub = `file:${join(work, 'src', 'stub.pyi')}`
 const box = `file:${join(work, 'src', 'box.py')}`
 const goFile = `file:${join(work, 'src', 'use.go')}`
-state([tab, python, stub, box, goFile])
+const ownFile = `file:${join(work, 'src', 'own.ts')}`
+state([tab, python, stub, box, goFile, ownFile])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -331,6 +336,37 @@ try {
   const uses = await until(async () => /References \(4\)|\b4 references/.test(((await peek.innerText().catch(() => '')).replace(/\u00a0/g, ' '))))
   check('and its uses are each listed, both on that line among them', uses, (await peek.innerText().catch(() => '')).split('\n')[0])
   await page.keyboard.press('Escape')
+  await until(async () => (await peek.count()) === 0)
+  // The value given (self.name = name) is the parameter of the function it is in.
+  await at(3, 22)
+  await page.keyboard.press('F12')
+  await until(async () => (await editor.locator('.active-line-number').innerText().catch(() => '')).trim() !== '3')
+  const parameter = await cursorIn()
+  check("in Python, a function's parameter is gone to from its use", parameter.includes('(self, ¦name)'), parameter)
+
+  // A parameter named as an import: from its use in the function, the parameter (over lines).
+  await page.locator('.pane .tab', { hasText: 'own.ts' }).click()
+  await until(async () => (await shown()).some((l) => l.includes("return openFile('a')")))
+  await at(5, 11)
+  await page.keyboard.press('F12')
+  await until(async () => (await editor.locator('.active-line-number').innerText().catch(() => '')).trim() !== '5')
+  const ownParameter = await cursorIn()
+  check("F12 on a function's parameter goes to it, not to the import of the same name", (await shows('own.ts').count()) > 0 && ownParameter.includes("¦openFile: Opener"), ownParameter)
+  // Out of that function, the import's: the file that defines it.
+  await at(7, 23)
+  await page.keyboard.press('F12')
+  const imported = await until(async () => (await shows('files.ts').count()) > 0 && (await shown()).some((l) => l.includes('export function openFile')))
+  check('and out of the function, to the file the name is imported from', imported)
+  if (imported) await page.keyboard.press('ControlOrMeta+W')
+  // A member (store.open) is not the file's variable of that name.
+  await page.locator('.pane .tab', { hasText: 'own.ts' }).click()
+  await until(async () => (await shown()).some((l) => l.includes('store.open()')))
+  await at(10, 17)
+  await page.keyboard.press('F12')
+  const method = await until(async () => (await shows('store.ts').count()) > 0 && (await shown()).some((l) => l.includes('open() {')))
+  const methodAt = method ? await cursorIn() : ''
+  check('F12 on a member goes to the method, not to a variable of the same name', method && methodAt.includes('¦open() {'), methodAt)
+  if (method) await page.keyboard.press('ControlOrMeta+W')
 
   // Go: F12 on a method called opens where it is defined, at its name.
   await page.locator('.pane .tab', { hasText: 'use.go' }).click()
