@@ -437,3 +437,18 @@ export function parsePullRequestFiles(list: unknown): PullRequestFile[] {
     }]
   })
 }
+
+/**
+ * GitHub's comparison of two commits of a pull request: the files changed after the first. `rewritten`: the
+ * first is no longer behind the second, so the comparison starts elsewhere and its files are left out.
+ * `merged`: another branch was merged in between, or there are too many commits to tell.
+ */
+export function parseCommitsBetween(answer: unknown): { files: PullRequestFile[]; rewritten: boolean; merged: boolean } | null {
+  const a = (answer && typeof answer === 'object' ? answer : {}) as { status?: unknown; files?: unknown; commits?: unknown; total_commits?: unknown }
+  if (typeof a.status !== 'string') return null
+  if (a.status !== 'ahead' && a.status !== 'identical') return { files: [], rewritten: true, merged: false }
+  if (!Array.isArray(a.files)) return null
+  const commits = Array.isArray(a.commits) ? (a.commits as ({ parents?: unknown } | null)[]) : []
+  const merged = commits.length !== a.total_commits || commits.some((c) => Array.isArray(c?.parents) && c.parents.length > 1)
+  return { files: parsePullRequestFiles(a.files), rewritten: false, merged }
+}
