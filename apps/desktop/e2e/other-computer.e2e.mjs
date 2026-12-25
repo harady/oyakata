@@ -322,10 +322,13 @@ try {
       field.dispatchEvent(new Event('input', { bubbles: true }))
     }`)
     const read = (selector) => inTab(`document.querySelector('${selector}')?.value`)
-    const openCommit = async () => {
+    const openChanges = async () => {
       await until(() => inTab("!!document.querySelector('.phone-changes')"))
       await inTab("document.querySelector('.phone-changes').click()")
       await until(() => inTab("!!document.querySelector('.phone-commit')"))
+    }
+    const openCommit = async () => {
+      await openChanges()
       await inTab("document.querySelector('.phone-commit > button')?.click()")
       await until(() => inTab("!!document.querySelector('.phone-commit textarea')"))
     }
@@ -354,8 +357,12 @@ try {
     await write(commit, 'Build draft')
     await switchTo('Docs')
     check('the sidebar restores the terminal draft', await read(line) === 'Unsent line')
+    await openChanges()
+    check('opening Changes shows the commit draft without another click', await read(commit) === 'Docs draft')
+    await switchTo('Build')
+    await switchTo('Docs')
     await openCommit()
-    check('the sidebar restores the commit draft', await read(commit) === 'Docs draft')
+    check('the commit draft survives another switch after just viewing Changes', await read(commit) === 'Docs draft')
     await inTab("document.querySelector('.phone-over .phone-back').click()")
     await until(() => inTab("!document.querySelector('.phone-over')"))
     await openCommit()

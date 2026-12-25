@@ -5,6 +5,10 @@ import { inAppTab } from './pagePush'
 
 const drafts = new Map<string, string>()
 
+export function hasSidebarDraft(key: string): boolean {
+  return drafts.has(key)
+}
+
 export function forgetSidebarDrafts(): void {
   drafts.clear()
 }
