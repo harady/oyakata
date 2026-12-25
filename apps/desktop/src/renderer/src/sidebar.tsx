@@ -1033,6 +1033,8 @@ function SidebarLists(props: {
                       onKeyDown={(e) => {
                         if (e.nativeEvent.isComposing || e.keyCode === 229) return
                         if (e.key !== 'Enter' && e.key !== 'Escape') return
+                        // Enter would also click the button that takes focus during this keydown.
+                        e.preventDefault()
                         groupEditCancelled.current = e.key === 'Escape'
                         const next = groupEditCancelled.current ? '' : cleanName(e.currentTarget.value)
                         const group = next || groupEdit?.from
@@ -1172,9 +1174,11 @@ function SidebarLists(props: {
                     onKeyDown={(e) => {
                       // Enter and Esc in the middle of a Japanese (IME) conversion belong to the conversion.
                       if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                      if (e.key === 'Enter' || e.key === 'Escape') returnToRow.current = 'workbench:' + w.id
+                      if (e.key !== 'Enter' && e.key !== 'Escape') return
+                      e.preventDefault()
+                      returnToRow.current = 'workbench:' + w.id
                       if (e.key === 'Enter') e.currentTarget.blur()
-                      if (e.key === 'Escape') setEditingWb(null)
+                      else setEditingWb(null)
                     }}
                   />
                 ) : (

@@ -67,6 +67,12 @@ try {
 
   check('with no group, nothing is added to the list', (await list.locator('.wb-group').count()) === 0 && (await listed()).join() === 'Alpha,Beta,Gamma,Delta', (await listed()).join())
 
+  // Enter must not also click the button that gets focus back.
+  await row('Beta').locator('.workbench').press('Shift+F10')
+  await page.getByRole('menuitemradio', { name: /Rename/ }).press('Enter')
+  await list.locator('.wb-edit').press('Enter')
+  check('editing a different workbench leaves the current one open', await row('Alpha').locator('.workbench').getAttribute('aria-current') === 'true')
+
   // A new group from a workbench's menu.
   const field = list.locator('.wb-group input')
   const focused = (button) => button.evaluate((el) => el === document.activeElement)
