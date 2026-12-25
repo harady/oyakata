@@ -141,7 +141,7 @@ interface CodexSession {
   /** What the user's own Codex settings say of its sandbox, once read: kept when it is given more folders or another permission. */
   ownSandbox: CodexOwnSandbox
   /** It was opened with rules of its folder: said once when it is to read only, as they go on counting. */
-  folderRules?: boolean
+  folderRules?: CodexFolderSettings['rules']
   /**
    * The turn whose requests the app allows as they come, as full access was chosen while it ran
    * ('starting': chosen before Codex named it). Codex takes the permission only with the next turn.
@@ -1265,8 +1265,8 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
       const applied = overridePermission(overrides)
       if (applied) s.reportPermissions({ codexActivePermission: applied, codexNextPermission: overridePermission(s.nextTurn) ?? null, codexNetwork: codexNetwork(overrides.sandboxPolicy) })
       if (applied === 'read-only' && s.folderRules) {
-        s.folderRules = false
-        s.report({ kind: 'codex-folder-settings', unused: [], none: 'rules-stay' })
+        s.report({ kind: 'codex-folder-settings', unused: [], none: s.folderRules === 'chat' ? 'rules-stay' : 'rules-always' })
+        s.folderRules = undefined
       }
       reportTurnOptions(s)
       onStarted?.()

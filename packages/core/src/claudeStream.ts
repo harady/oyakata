@@ -80,8 +80,9 @@ export type ClaudeStreamEvent =
   /**
    * A Codex chat: what of its folder's own settings it does not use (see codexFolderSettings.ts).
    * `rules-stay`: it was opened with them, and only reads from now on; its rules go on counting.
+   * `rules-always`: they do in each chat there, as Codex itself trusts the folder.
    */
-  | { kind: 'codex-folder-settings'; unused: CodexFolderSettings['unused']; none?: CodexFolderSettings['none'] | 'rules-stay' }
+  | { kind: 'codex-folder-settings'; unused: CodexFolderSettings['unused']; none?: CodexFolderSettings['none'] | 'rules-stay' | 'rules-always' }
   /** No message clears this call's progress. */
   | { kind: 'codex-progress'; threadId: string; itemId: string; message?: string }
   /**

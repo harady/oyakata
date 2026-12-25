@@ -101,9 +101,9 @@ test('settings with rules for commands are not used by a chat that only reads', 
   assert.deepEqual(withRules(READ_ONLY), { config: NO_TRUST, unused: [], none: 'rules' })
   assert.deepEqual(withRules(null), { config: { approval_policy: 'on-request', sandbox_mode: 'read-only', ...NO_TRUST }, unused: [], none: 'rules' })
   assert.deepEqual(read(folder, {}, READ_ONLY), { config: TRUST, unused: [] })
-  for (const chosen of [WORKSPACE, FULL]) assert.deepEqual(withRules(chosen), { config: TRUST, unused: [], rules: true })
+  for (const chosen of [WORKSPACE, FULL]) assert.deepEqual(withRules(chosen), { config: TRUST, unused: [], rules: 'chat' })
   // Codex's own word on the folder stands.
-  assert.equal(withRules(READ_ONLY, {}, true).none, undefined)
+  assert.deepEqual(withRules(READ_ONLY, {}, true), { config: TRUST, unused: [], rules: 'always' })
   // The person's own settings, where none is chosen.
   assert.equal(withRules(null, { sandbox_mode: 'workspace-write' }).none, undefined)
   for (const [profile, none] of [[':read-only', 'rules'], ['mine', 'rules-custom'], [':workspace', undefined], [':danger-full-access', undefined]] as const) assert.equal(withRules(null, { default_permissions: profile }).none, none, profile)

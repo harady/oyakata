@@ -18,8 +18,8 @@ export interface CodexFolderSettings {
    * only reads (`rules-custom`: it has a profile of the person's own, which may do no more).
    */
   none?: 'widens' | 'untrusted' | 'unread' | 'rules' | 'rules-custom'
-  /** The rules of the folder count in this conversation because of what it is opened with. */
-  rules?: true
+  /** The folder's rules for commands count in this conversation: because of what it is opened with (`chat`), or in each one, as Codex itself trusts the folder. */
+  rules?: 'chat' | 'always'
 }
 
 /** The permission chosen for a chat, as a conversation is opened with it. */
@@ -249,5 +249,5 @@ export function codexFolderSettings(answer: unknown, cwd: string, trusted: reado
 
   if (stuck.length) return { config: { ...asBefore, ...trust('untrusted', [cwd, ...trusted]) }, unused: stuck, none: 'widens' }
   // Full access asks nothing and keeps nothing in: none of them would widen it. They are still put back, for a permission chosen later.
-  return { config: { ...config, ...(trusted.length ? trust('trusted', [cwd, ...trusted]) : {}) }, unused: sandbox === 'danger-full-access' ? [] : unused, ...(rules && !layers.used ? { rules: true } : {}) }
+  return { config: { ...config, ...(trusted.length ? trust('trusted', [cwd, ...trusted]) : {}) }, unused: sandbox === 'danger-full-access' ? [] : unused, ...(rules ? { rules: layers.used ? 'always' : 'chat' } : {}) }
 }

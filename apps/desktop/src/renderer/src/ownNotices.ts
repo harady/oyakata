@@ -92,7 +92,8 @@ export function noteFolderSettings(sessionId: string, { unused, none }: Extract<
     if (none === 'untrusted') return t('This chat does not use the Codex settings in this folder: the folder is not trusted.')
     if (none === 'rules') return t('This chat does not use the Codex settings in this folder in “Read only”, as they have rules for commands that run without asking (.codex/rules).')
     if (none === 'rules-custom') return t('This chat does not use the Codex settings in this folder with your own permission profile, as they have rules for commands that run without asking (.codex/rules).')
-    if (none === 'rules-stay') return t('In this chat, commands that the rules of this folder (.codex/rules) allow still run without asking in “Read only”. A new chat in “Read only” does not use them.')
+    if (none === 'rules-stay') return t('In this chat, commands that the rules of this folder (.codex/rules) allow still run without asking in “Read only”. To stop that, start a new chat in “Read only”.')
+    if (none === 'rules-always') return t('In this chat, commands that the rules of this folder (.codex/rules) allow still run without asking in “Read only”.')
     if (none === 'unread') return t('Codex did not say in time what settings this folder has, so this chat uses none of them.')
     const named = unused.slice(0, SETTINGS_NAMED).map((name) => seenText(name.length > SETTING_NAME ? `${name.slice(0, SETTING_NAME)}…` : name)).join(', ')
     const settings = unused.length > SETTINGS_NAMED ? t('{settings} and {n} more', { settings: named, n: unused.length - SETTINGS_NAMED }) : named
