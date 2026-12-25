@@ -9,20 +9,25 @@
  * written on its command line.
  */
 export const POWERSHELL_ENV_PROXY = [
-  "$p = $env:HTTPS_PROXY; if (-not $p) { $p = $env:HTTP_PROXY }",
-  "if ($p) {",
+  // In a script block of its own, so none of its variables stay in the shell; anything it cannot
+  // read leaves the shell as it is, with nothing printed.
+  "& { try {",
+  "  $ErrorActionPreference = 'Stop'",
+  "  $p = $env:HTTPS_PROXY; if (-not $p) { $p = $env:HTTP_PROXY }",
+  "  if (-not $p) { return }",
+  "  if ($p -notmatch '://') { $p = 'http://' + $p }",
+  "  $a = [uri]$p",
+  // .NET Framework takes only http proxies: with any other, requests go as before.
+  "  if ($a.Scheme -ne 'http') { return }",
   "  $u = 'https://example.com/'; $d = [System.Net.WebRequest]::DefaultWebProxy",
-  "  if (-not $d -or $d.GetProxy($u).AbsoluteUri -eq $u) {",
-  "    if ($p -notmatch '://') { $p = 'http://' + $p }",
-  "    $a = [uri]$p",
-  "    $x = New-Object System.Net.WebProxy(($a.Scheme + '://' + $a.Host + ':' + $a.Port), $true)",
+  "  if ($d -and $d.GetProxy($u).AbsoluteUri -ne $u) { return }",
+  "  $x = New-Object System.Net.WebProxy(($a.Scheme + '://' + $a.Host + ':' + $a.Port), $true)",
   // .NET matches each entry against "scheme://host[:port]".
-  "    $b = @(($env:NO_PROXY -split '[,\\s]+') | Where-Object { $_ } | ForEach-Object { if ($_ -eq '*') { '.*' } else { '://(.*\\.)?' + [regex]::Escape($_.TrimStart('*').TrimStart('.')) + '(:\\d+)?$' } })",
-  "    if ($b.Count) { $x.BypassList = $b }",
-  "    if ($a.UserInfo) { $n, $w = $a.UserInfo -split ':', 2; $x.Credentials = New-Object System.Net.NetworkCredential([uri]::UnescapeDataString($n), [uri]::UnescapeDataString([string]$w)) }",
-  "    [System.Net.WebRequest]::DefaultWebProxy = $x",
-  "  }",
-  "}",
+  "  $b = @(($env:NO_PROXY -split '[,\\s]+') | Where-Object { $_ } | ForEach-Object { if ($_ -eq '*') { '.*' } else { '://(.*\\.)?' + [regex]::Escape($_.TrimStart('*').TrimStart('.')) + '(:\\d+)?$' } })",
+  "  if ($b.Count) { $x.BypassList = $b }",
+  "  if ($a.UserInfo) { $n, $w = $a.UserInfo -split ':', 2; $x.Credentials = New-Object System.Net.NetworkCredential([uri]::UnescapeDataString($n), [uri]::UnescapeDataString([string]$w)) }",
+  "  [System.Net.WebRequest]::DefaultWebProxy = $x",
+  "} catch { } }",
 ].join('\n')
 
 /** A script for PowerShell's -EncodedCommand: base64 of its UTF-16LE text. */
