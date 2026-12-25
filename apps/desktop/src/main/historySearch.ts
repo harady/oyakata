@@ -4,9 +4,10 @@
 // The word is looked for in the bytes as they are, in one buffer for the whole search: made into
 // text first, thousands of files leave tens of MB of it behind for as long as the worker lives.
 
+import { createHash } from 'node:crypto'
 import { open } from 'node:fs/promises'
 import { isCodexInjected } from '@oyakata/core'
-import { BODY_MATCH_MAX, BODY_SEARCH_SECONDS } from '../shared/api.ts'
+import { BODY_MATCH_MAX, BODY_SEARCH_SECONDS, type HistoryMatch } from '../shared/api.ts'
 
 const BLOCK = 4 * 1024 * 1024
 /** How much of a block is looked through at once: V8 keeps larger strings apart, and gives their memory back late. */
@@ -136,7 +137,11 @@ let spare: SearchBuffer | null = null
  * A snippet around the first place `word` is in the text of a conversation's file (not in its
  * field names), or null: not there, `stop()` said so, or the file could not be read.
  */
-export async function searchConversationFile(file: string, word: string, stop: () => boolean, into = searchBuffer()): Promise<string | null> {
+export async function searchConversationFile(file: string, word: string, stop: () => boolean): Promise<string | null> {
+  return (await firstMatch(file, word, stop, searchBuffer()))?.snippet ?? null
+}
+
+async function firstMatch(file: string, word: string, stop: () => boolean, into: SearchBuffer): Promise<HistoryMatch | null> {
   const lower = word.trim().toLowerCase()
   const plain = plainPart(lower)
   if (!lower || !plain) return null
@@ -162,7 +167,7 @@ export async function searchConversationFile(file: string, word: string, stop: (
       // Lines are whole up to the last newline; the rest waits for the next block (or the end).
       const end = at >= size ? filled : bytes.subarray(0, filled).lastIndexOf(NEWLINE) + 1
       const found = snippetInLines(bytes.subarray(0, end), finder, lower)
-      if (found) return found
+      if (found) return { ...found, at: at - filled + found.at, file, size }
       carry = filled - end > LINE_BYTES ? 0 : filled - end
       bytes.copyWithin(0, filled - carry, filled)
     }
@@ -173,7 +178,7 @@ export async function searchConversationFile(file: string, word: string, stop: (
 }
 
 /** A snippet of the first line of `lines` (whole ones) with the word in what was said. */
-function snippetInLines(lines: Buffer, finder: RegExp, lower: string): string | null {
+function snippetInLines(lines: Buffer, finder: RegExp, lower: string): Omit<HistoryMatch, 'file' | 'size'> | null {
   for (let from = 0; from < lines.length; ) {
     // Whole lines, as many as fit in a piece, or one longer than that.
     let to = Math.min(from + PIECE, lines.length)
@@ -190,7 +195,10 @@ function snippetInLines(lines: Buffer, finder: RegExp, lower: string): string | 
       const stopAt = newline < 0 ? piece.length : newline
       const line = lines.toString('utf8', from + start, from + stopAt)
       const found = line.length <= LINE_MAX ? snippetInLine(line, lower) : null
-      if (found) return found
+      if (found) return {
+        snippet: found, at: from + start, length: stopAt - start,
+        digest: createHash('sha256').update(lines.subarray(from + start, from + stopAt)).digest('hex'),
+      }
       finder.lastIndex = stopAt + 1
     }
     from = to
@@ -198,10 +206,7 @@ function snippetInLines(lines: Buffer, finder: RegExp, lower: string): string | 
   return null
 }
 
-export interface BodyMatch {
-  file: string
-  snippet: string
-}
+type BodyMatch = HistoryMatch
 
 /**
  * Searches `files` (newest first) one by one, nothing in parallel, until the time limit or `max`
@@ -218,8 +223,8 @@ export async function searchFiles(files: readonly string[], word: string, max: n
   try {
     for (const file of files) {
       if (stop() || matches.length >= max) return partial()
-      const snippet = await searchConversationFile(file, word, stop, buffer)
-      if (snippet) matches.push({ file, snippet })
+      const match = await firstMatch(file, word, stop, buffer)
+      if (match) matches.push(match)
     }
     return stop() ? partial() : { matches, complete: true }
   } finally {
