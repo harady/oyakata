@@ -109,7 +109,7 @@ const closeFrame = async (page) => {
 }
 /** The first pane holds its two tabs again, Two in front, and no other workbench is left. */
 const isBack = (page) => async () =>
-  app.windows().length === 1 && (await tabsIn(page)).sort().join() === 'One,Three,Two' &&
+  app.windows().length === 1 && (await tabsIn(page)).join() === 'One,Two,Three' &&
   (await page.locator('.pane').first().locator('.tab.on').innerText()).includes('Two') && saved().workbenches.length === 1
 try {
   const first = await app.firstWindow()

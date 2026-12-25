@@ -1,15 +1,37 @@
-import type { IpcMain } from 'electron'
+import { BrowserWindow, dialog, type IpcMain } from 'electron'
 import { acpAgentArgs, type ChatEntry, type VendorId } from '@oyakata/core'
 import { acpChatItems, acpUnwatch, acpWatch, isAcpSession } from '../acpSessions'
-import { sessionById } from '../appState'
+import { isWorkingStatus, sessionById } from '../appState'
+import { exportTo } from '../exportFile'
 import { handoffSource } from '../handoffSource'
-import { findInChat, glimpseChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
-import { sessionFolders } from '../mainContext'
+import { exportMarkdown, findInChat, glimpseChat, outlineChat, readChatPart, readConversation, readNewerChat, readOlderChat, readToolDetail, unwatchChat, watchChat } from '../chatWatch'
+import { sessionFolders, statuses } from '../mainContext'
 
 /** Who follows a session's chat: a window's page, by its id. */
 const chatKey = (pageId: number, sessionId: string): string => `${pageId}\n${sessionId}`
 
 export function registerChatIpc(ipcMain: IpcMain): void {
+  ipcMain.handle('chat:export', async (e, id: unknown, conversation: unknown) => {
+    if (typeof id !== 'string' || typeof conversation !== 'string') return 'unreadable'
+    const session = sessionById(id)
+    if (!session || session.clearedAt || session.vendorSessionId !== conversation ||
+        (session.vendor !== 'claude' && session.vendor !== 'codex')) return 'unreadable'
+    if (isWorkingStatus(statuses.get(id)?.status)) return 'busy'
+    const text = await exportMarkdown(session.vendor, conversation).catch(() => null)
+    const current = sessionById(id)
+    if (!text || e.sender.isDestroyed() || current?.vendorSessionId !== conversation || current.clearedAt) return 'unreadable'
+    if (isWorkingStatus(statuses.get(id)?.status)) return 'busy'
+    try {
+      const window = BrowserWindow.fromWebContents(e.sender)
+      const options = { defaultPath: 'conversation.md', filters: [{ name: 'Markdown', extensions: ['md'] }] }
+      const picked = await (window ? dialog.showSaveDialog(window, options) : dialog.showSaveDialog(options))
+      if (picked.canceled || !picked.filePath) return 'canceled'
+      return await exportTo(picked.filePath, text) ? 'saved' : 'failed'
+    } catch {
+      return 'failed'
+    }
+  })
+
   // The chat view follows the vendor's own conversation file, read only (an agent run over ACP: the
   // chat its messages make). Each window's page follows on its own, from where it got to: two
   // windows showing one chat each get all of it.

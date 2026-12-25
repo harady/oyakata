@@ -180,6 +180,26 @@ try {
   await shot('mobile-new-pull-4-draft.png')
   await sheet.getByRole('checkbox', { name: 'Create as draft' }).uncheck()
 
+  // The phone's back button can leave a pending creation. Its reply must spare a newer title.
+  let pendingCreation
+  await phone.route('**/api/new-pull', (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    pendingCreation = route
+  })
+  await sheet.getByRole('button', { name: 'Create pull request' }).click()
+  await until(async () => !!pendingCreation)
+  await phone.evaluate(() => history.back())
+  await sheet.waitFor({ state: 'hidden' })
+  await open()
+  await title.fill('Another title')
+  await pendingCreation.fulfill({ json: { ok: true } })
+  await phone.unroute('**/api/new-pull')
+  await phone.evaluate(() => history.back())
+  await sheet.waitFor({ state: 'hidden' })
+  await open()
+  check('the earlier creation left the newer title in place', await title.inputValue() === 'Another title')
+  await title.fill('Show the next run')
+
   // An agent commits, and the account changes, while the person looks.
   commit('docs.txt', 'Say it in the docs')
   await sheet.getByRole('button', { name: 'Create pull request' }).click()

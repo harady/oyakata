@@ -159,6 +159,12 @@ body { -webkit-text-size-adjust: 100%; }
 .phone .approval-actions > .mini { order: 2; }
 .phone .approval-actions > .approval-terminal { order: 3; min-height: 44px; }
 .phone .approval-detail { max-height: min(160px, 25vh); max-height: min(160px, 25vh, max(44px, 100dvh - 270px)); }
+/* A phone on its side has no room for them one below the other: Yes and No share a row, the others stay full-width below. */
+@media (max-height: 400px) {
+  .phone .approval-actions:has(> .approval-no) { flex-flow: row wrap; }
+  .phone .approval-actions:has(> .approval-no) > * { flex: 1 0 100%; }
+  .phone .approval-actions:has(> .approval-no) > :is(.primary, .approval-no) { flex: 1 1 40%; margin-bottom: 8px; }
+}
 .phone .question-step, .phone .question-dismiss { width: 44px; height: 44px; }
 .phone .question-other { min-height: 44px; }
 
@@ -196,7 +202,13 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-chat .composer-box textarea { max-height: min(200px, 100dvh - 180px); }
 .phone-chat .composer:has(.approval, .question-card) .composer-box textarea { max-height: clamp(24px, 100dvh - 290px, 200px); }
 @media (max-height: 180px) {
-  .phone > .phone-head, .phone-chat > :is(.phone-changes, .phone-files-line) { display: none; }
+  .phone-chat > :is(.phone-head, .phone-changes, .phone-files-line) { display: none; }
+  /* Scroll the header away with the form. A focus change during a tap must not move the button. */
+  .phone-over { overflow-y: auto; }
+  .phone-over > .phone-head { position: static; flex: none; }
+  .phone-over > :is(.phone-files, .phone-pull) { flex: none; overflow: visible; }
+  .phone-over > .phone-diff { flex: none; height: 100dvh; }
+  .phone-over .phone-commit textarea { max-height: 100dvh; }
   .phone-chat .chat-list { padding-block: 0; }
   .phone-chat .composer-box textarea { max-height: max(24px, 100dvh - 48px); }
 }

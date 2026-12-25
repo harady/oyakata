@@ -320,6 +320,7 @@ export * from './devData.ts'
 export * from './cli.ts'
 export * from './sessionNewLaunch.ts'
 export * from './ask.ts'
+export * from './minuteLimit.ts'
 export * from './sessionSend.ts'
 export * from './flags.ts'
 export * from './farCli.ts'
@@ -339,6 +340,7 @@ export * from './scheduleAccess.ts'
 export * from './heldMail.ts'
 export * from './tabWindow.ts'
 export * from './sessionCompact.ts'
+export * from './sessionArchive.ts'
 export * from './projectFolders.ts'
 import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
@@ -1230,7 +1232,7 @@ function parseArchivedWorkbenches(raw: unknown, sessions: readonly Session[]): A
     const layout = x && typeof x === 'object' && typeof w.id === 'string' && w.id && !ids.has(w.id) && typeof w.name === 'string' ? usableLayout(w.layout) : null
     if (!layout) return []
     const { archivedAt, pages: savedPages, pageNotes: savedNotes, ...rest } = w
-    const pages = parseBrowserPages(savedPages)
+    const pages = parseBrowserPages(savedPages, [{ layout }])
     const pageNotes = parsePageNotes(savedNotes).filter((n) => pages.some((p) => p.id === n.pageId))
     const read: ArchivedWorkbench = {
       ...readWorkbench(rest, layout),
@@ -1307,8 +1309,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (pinned === true) out.pinned = true
       if (unread === true) {
         out.unread = true
-        if (personReply === true && unreadForAgent !== true) out.personReply = true
-        if (unreadForAgent === true) out.unreadForAgent = true
+        if (personReply === true) out.personReply = true
+        if (unreadForAgent === true && !out.personReply) out.unreadForAgent = true
         else if (typeof yourTurnAt === 'number' && Number.isFinite(yourTurnAt) && yourTurnAt > 0) out.yourTurnAt = yourTurnAt
       }
     }
@@ -1364,7 +1366,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     : workbenches[0]!.id
   const settings = parseSettings((raw as { settings?: unknown }).settings)
   const diffNotes = parseDiffNotes((raw as { diffNotes?: unknown }).diffNotes)
-  const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages)
+  const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages, workbenches)
   // Notes on pages still open.
   const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
   const farConversations = parseFarConversations((raw as { farConversations?: unknown }).farConversations)

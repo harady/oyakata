@@ -8,7 +8,7 @@ import { cleanCommitId, isNetworkPath, type SessionWorktree } from '@oyakata/cor
 import type { RemoveWorktreeResult } from '../shared/api'
 import { realChosenPlace } from './drivePath'
 import { LinkHeld, outsideLinks, putLinksBack, takeLinksAway, type OutsideLink } from './outsideLinks'
-import { submodulesOf, submoduleWork, type Submodule } from './submodules'
+import { submoduleWork, type Submodule } from './submodules'
 import { closing, folderKey, git, gitIdle, sleep } from './gitRun'
 import { forgetGone, forgetWorktree, registered, sameFolder, unseenWork } from './worktrees'
 
@@ -37,8 +37,8 @@ export async function checkArchivedWorktree(tree: Pick<SessionWorktree, 'root' |
   // Only ordinary cached entries (H) let us rely on a clean status.
   let submodules: Submodule[]
   try {
-    submodules = await submodulesOf(path)
-    const work = await submoduleWork(path, submodules)
+    const work = await submoduleWork(path)
+    submodules = work.submodules
     if (work.onlyHere.length) return { reason: 'unpushed' }
     if (work.changes.length || work.ignored.length) return { reason: 'changes' }
   } catch {
@@ -132,12 +132,13 @@ export async function deleteFolder(path: string, maxRetries: number, retryDelay:
  */
 async function needsForce(path: string): Promise<{ ok: true; force: boolean } | Extract<RemoveWorktreeResult, { ok: false }>> {
   try {
-    const submodules = await submodulesOf(path)
-    if (!submodules.length) return { ok: true, force: false }
-    const work = await submoduleWork(path, submodules)
+    const work = await submoduleWork(path)
+    // Even when none was fetched, files may have been written into an empty submodule folder.
+    if (work.changes.length || work.onlyHere.length) return { ok: false, reason: 'changes' }
+    if (!work.submodules.length) return { ok: true, force: false }
     const status = await git(path, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'], 60_000)
     if (!status.ok) return { ok: false, reason: 'error', error: status.err.trim() }
-    if (status.out || work.changes.length || work.onlyHere.length) return { ok: false, reason: 'changes' }
+    if (status.out) return { ok: false, reason: 'changes' }
     return { ok: true, force: true }
   } catch (e) {
     return { ok: false, reason: 'error', error: e instanceof Error ? e.message : String(e) }
