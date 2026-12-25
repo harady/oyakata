@@ -9,6 +9,7 @@
 
 import { firstValues, readFlags } from './flags.ts'
 import { vendorsWith } from './vendorAbilities.ts'
+import { minuteRefusal } from './minuteLimit.ts'
 
 /** The vendors `oyakata ask` puts a question to. */
 export const ASK_AGENTS = vendorsWith('ask')
@@ -126,8 +127,5 @@ export function readAgyAnswer(stdout: string): { answer: string } | { error: str
 
 /** Why another question may not be asked now (too many just now), or null when it may. */
 export function askRefusal(recent: readonly { at: number; by: string }[], by: string, now: number): string | null {
-  const lately = recent.filter((r) => now - r.at < ASK_LIMITS.withinMs)
-  if (lately.filter((r) => r.by === by).length >= ASK_LIMITS.perSession) return `oyakata: this session has asked ${ASK_LIMITS.perSession} questions in the last minute; try again shortly`
-  if (lately.length >= ASK_LIMITS.overall) return `oyakata: ${ASK_LIMITS.overall} questions were asked in the last minute; try again shortly`
-  return null
+  return minuteRefusal(recent, by, now, ASK_LIMITS, { own: `this session has asked ${ASK_LIMITS.perSession} questions`, all: `${ASK_LIMITS.overall} questions were asked` })
 }
