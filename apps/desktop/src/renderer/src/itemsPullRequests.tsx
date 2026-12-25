@@ -7,7 +7,7 @@ import { atRest, checksMark, PULL_REQUEST_GROUPS, pullRequestRepository, pullReq
 import type { PullRequestsOverview } from '../../shared/api'
 import { CHECKS_RUNNING_LOOK_MS, PULL_REQUEST_LOOK_MS } from './appHelpers'
 import { CheckRows, PullRequestActivityDialog } from './checks'
-import { dateLocale, t } from './i18n'
+import { dateLocale, inOneLine, t } from './i18n'
 import type { NewSessionPullRequest } from './newSessionKept'
 import { PullRequestMergeDialog } from './pullRequestLand'
 import { useReviewsSent } from './pullRequestReview'
@@ -179,7 +179,7 @@ function Row(props: {
   const mark = checksMark(pr.checks)
   const at = pullRequestRepository(pr.url)
   const session = sessions[0]
-  const names = sessions.map((s) => s.title).join(', ')
+  const names = inOneLine(sessions.map((s) => s.title))
   const fix = async () => {
     if (busy || !session) return
     setBusy(true)

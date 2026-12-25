@@ -49,7 +49,7 @@ import { discoveredCommands } from './composerSources'
 import { farAll, isFar } from './farFiles'
 import { folderFiles } from './folderSearch'
 import { acpCommands } from './acpSessions'
-import { streamCommands, streamStillAsks } from './claudeStreamSessions'
+import { streamCommandsNow, streamStillAsks } from './claudeStreamSessions'
 
 /** A test run's Tailscale, as OYAKATA_TEST_TAILSCALE gives it (JSON); none when it gives nothing. */
 function testTailscaleState(): TailscaleState {
@@ -386,7 +386,8 @@ export function startPhone({ phoneTerminal, recentOutput }: {
           if (session.draft || session.archived || !folder) return []
           return quickCommandsFor(savedSettings(), folder, process.platform).map(([, { name, command }]) => ({ name, command }))
         }
-        return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder, codexSkills(sessionId))]
+        const onDisk = discoveredCommands(session.vendor, session.cwd, session.account?.folder, codexSkills(sessionId))
+        return [...await streamCommandsNow(sessionId, onDisk), ...acpCommands(sessionId), ...onDisk]
       },
       changes: (sessionId, file, phone, anew) => {
         const session = sessionById(sessionId)

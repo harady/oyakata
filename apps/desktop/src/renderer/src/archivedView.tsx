@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { isHere, reduceChat, type ChatItem, type Session } from '@oyakata/core'
 import { MessageText } from './chatMarkdown'
 import { noRecordWords } from './conversationGone'
-import { t } from './i18n'
+import { sentences, t } from './i18n'
 
 /** How many of the latest messages are shown; an older part stays in the agent's own file. */
 const SHOWN = 60
@@ -62,7 +62,7 @@ export function ArchivedView(props: { session: Session; command: string; onUnarc
         ) : items === null ? (
           <p role="status" className="history-note">{t('The conversation could not be read.')}</p>
         ) : items === 'gone' ? (
-          <p role="status" className="history-note">{noRecordWords(session.vendor)} {t('Unarchived, it cannot go on: only a new conversation can be started there.')}</p>
+          <p role="status" className="history-note">{sentences(noRecordWords(session.vendor), t('Unarchived, it cannot go on: only a new conversation can be started there.'))}</p>
         ) : items.length === 0 ? (
           <p role="status" className="history-note">{t('There is nothing to read in this conversation.')}</p>
         ) : (

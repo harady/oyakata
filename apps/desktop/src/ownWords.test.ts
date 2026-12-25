@@ -120,6 +120,7 @@ test('why a worktree was not made is shown in Japanese, with the names as they a
 
 test('why a session did not start, or a bot stopped, is shown in Japanese where the words are the app’s', () => {
   assert.equal(whyNotStarted('The folder is not there: C:\\work', inJapanese), 'フォルダーがありません：C:\\work')
+  assert.match(whyNotStarted('The agent did not open a conversation within 60 seconds. Check that its command runs in a terminal, then start it again.', inJapanese), /60 秒以内/)
   assert.match(whyNotStarted('devbox: another machine answers to this name now, so the setup command was not run.', inJapanese), /^devbox：.*[ぁ-ん]/)
   assert.match(whyNotStarted('devbox: another machine answers to this name now, so nothing was started.', inJapanese), /^devbox：.*[ぁ-ん]/)
   assert.match(whyNotStarted('my tool was not found on me@dev-box.example. Install it there, then restart this session.', inJapanese), /^my tool が me@dev-box\.example に見つかりません/)

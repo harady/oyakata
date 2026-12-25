@@ -237,6 +237,16 @@ if (args.includes('--no-session-persistence')) {
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
         continue
       }
+      // It looks for skills anew, and names all it takes when one was added.
+      if (m.type === 'control_request' && m.request.subtype === 'reload_skills') {
+        appendFileSync(${JSON.stringify(join(userData, 'controls.log'))}, JSON.stringify(m.request) + '\\n')
+        out({ type: 'system', subtype: 'commands_changed', commands: [
+          { name: 'stand-in:helper', description: '(stand-in) Helps with the stand-in work', argumentHint: '<what>' },
+          { name: 'just-written', description: 'As Claude Code read it (project)', argumentHint: '', descriptionEnding: ' (project)' },
+        ] })
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { skills: [] } } })
+        continue
+      }
       // Which files putting the code back would change: one it edited earlier too, changed by hand since.
       if (m.type === 'control_request' && m.request.subtype === 'rewind_files' && m.request.dry_run) {
         // An older one gives no answer.
@@ -741,6 +751,20 @@ await page.evaluate(() => {
   const pluginSkill = picker.locator('[role="option"]', { hasText: '/stand-in:helper' })
   check('/ offers the skills Claude Code said it takes, a plugin’s among them', await until(async () => (await pluginSkill.count()) === 1), (await picker.locator('.picker-label').allInnerTexts().catch(() => [])).join(' '))
   check('with what they do', ((await pluginSkill.innerText().catch(() => '')).includes('Helps with the stand-in work')))
+  // A skill written while the chat is open: Claude Code is asked to look for it, once.
+  await box.fill('')
+  const writtenSkill = join(work, '.claude', 'skills', 'just-written')
+  mkdirSync(writtenSkill, { recursive: true })
+  writeFileSync(join(writtenSkill, 'SKILL.md'), '---\nname: just-written\ndescription: As it is on disk\n---\nDo it.\n')
+  const looked = () => readFileSync(join(userData, 'controls.log'), 'utf8').split('reload_skills').length - 1
+  for (const opening of ['first', 'second']) {
+    await box.fill('/just')
+    check(`a skill just written is offered, as Claude Code takes it (${opening} opening)`, await until(async () =>
+      (await picker.locator('[role="option"]', { hasText: '/just-written' }).allInnerTexts()).some((text) => text.includes('As Claude Code read it'))), (await picker.innerText().catch(() => '')))
+    await box.fill('')
+  }
+  check('and Claude Code was asked to look for it once', looked() === 1, String(looked()))
+  rmSync(writtenSkill, { recursive: true })
   await box.fill('/')
   // A resting pointer under the list does not take the choice from the keys; a moving one does.
   const options = picker.locator('[role="option"]')
@@ -2078,6 +2102,8 @@ await page.evaluate(() => {
   await box.press('Enter')
   check('the same words entered again at once leave the box, not sent again', (await box.inputValue()) === '', await box.inputValue())
   await until(async () => (await repeatedAnswered()) === 1)
+  // The answer comes as it is written; what was sent, once its conversation's file is read, a moment later.
+  await until(async () => (await repeatedAsked()) === 1)
   // Twice the time the first took to be answered: a second one would be in by then.
   await page.waitForTimeout(Math.max(500, 2 * (Date.now() - repeatedAt)))
   // When it fails, what tells "sent twice" from "not sent yet": the counts, what waits in the app's queue, and how long it has been.

@@ -4,7 +4,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react'
 import { actionsJobOf, checksMark, failingChecks, type CheckState, type PullRequest, type PullRequestCheck } from '@oyakata/core'
-import { t } from './i18n'
+import { inOneLine, t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
 import { canLeaveEdit, type EditState } from './pullRequestDescription'
 import { PullRequestConversation } from './pullRequestConversation'
@@ -154,7 +154,7 @@ export function checksSummary(checks: readonly PullRequestCheck[]): string {
     [count(['pass']), '{n} passed'],
     [count(['skipped']), '{n} skipped'],
   ] as const
-  return parts.flatMap(([n, words]) => (n ? [t(words, { n })] : [])).join(', ')
+  return inOneLine(parts.flatMap(([n, words]) => (n ? [t(words, { n })] : [])))
 }
 
 /**

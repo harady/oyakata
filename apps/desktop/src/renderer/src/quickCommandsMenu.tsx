@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { cleanCommandPreviewUrl, cleanQuickCommand, QUICK_COMMAND_MAX, QUICK_COMMAND_NAME_MAX, type QuickCommand } from '@oyakata/core'
 import type { ProjectPreview, ProjectPreviews, StartedPreview } from '../../shared/api'
 import { FolderTrustPath } from './folderTrustPath'
-import { t } from './i18n'
+import { sentences, t } from './i18n'
 import { useInWindow, useMenuDismiss } from './popup'
 
 export interface QuickCommandsTarget {
@@ -171,7 +171,7 @@ export function QuickCommandsMenu(props: {
           ))}
           {problems.map((problem) => (
             <p className="menu-note" role="alert" key={problem.place}>
-              {t('Project preview {name} is left out.', { name: problem.name ?? `#${problem.place}` })} {t(problem.why, problem.values)}
+              {sentences(t('Project preview {name} is left out.', { name: problem.name ?? `#${problem.place}` }), t(problem.why, problem.values))}
             </p>
           ))}
           {previews.invalid && <p className="menu-note" role="alert">{t('Could not read the project preview configuration.')}</p>}

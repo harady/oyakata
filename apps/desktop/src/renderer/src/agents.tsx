@@ -53,7 +53,7 @@ import {
 import type { AgentCheck } from '../../shared/api'
 import { OPEN_CHIP_EVENT } from './chatTerminal'
 import { firstScreen } from './firstScreen'
-import { t } from './i18n'
+import { sentences, t } from './i18n'
 import * as terminals from './terminalPool'
 
 /** What a running session's agent says about itself (model, effort, fast mode, context), kept current. */
@@ -991,7 +991,7 @@ function ModelMenu(props: {
         <>
           <MenuItem
             label={t('Update {agent}', { agent })}
-            detail={`${t('{agent} {version} is available.', { agent, version: update.version })} ${t('Opens a terminal with the command typed. You press Enter.')}`}
+            detail={sentences(t('{agent} {version} is available.', { agent, version: update.version }), t('Opens a terminal with the command typed. You press Enter.'))}
             onPick={() => { close(); props.onUpdate?.(update.step) }}
             onHover={() => setSub(null)}
           />

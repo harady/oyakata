@@ -18,6 +18,8 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize, relative } from 'node:path'
+import { fetch } from 'undici'
+import { dispatcherFor } from './netRoute.ts'
 import {
   MOBILE_PAIR_MS,
   MOBILE_FILE_BYTES,
@@ -1209,7 +1211,8 @@ function pushToPhones(to: { device: Device; subscription: PushSubscriptionInfo }
       to.map(async ({ device, subscription }) => {
         try {
           const { headers, body } = await pushRequest(subscription, message, keys, { subject: PUSH_SUBJECT, topic })
-          const res = await fetch(subscription.endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(15_000) })
+          // The way the rest of the app goes out (see netRoute.ts).
+          const res = await fetch(subscription.endpoint, { method: 'POST', headers, body, signal: AbortSignal.timeout(15_000), dispatcher: await dispatcherFor(subscription.endpoint) })
           if (!pushSubscriptionGone(res.status)) return
           device.push = (device.push ?? []).filter((p) => p.endpoint !== subscription.endpoint)
           if (!device.push.length) delete device.push
