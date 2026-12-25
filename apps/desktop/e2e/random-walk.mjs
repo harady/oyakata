@@ -479,6 +479,7 @@ async function walk({ steps: given, seed, until, recovery = false }) {
   // Use just the stand-ins of this run. A fourth message waits for the next minute.
   // As in the session send check, advance the test app's clock and send a fifth to wake delivery.
   const batches = []
+  let heldCount = 0
   const checkBatches = (got) => {
     for (const batch of batches) {
       const deliveries = got.flatMap(({ session, text }) =>
@@ -530,6 +531,7 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     for (const i of [1, 2, 3, 4]) {
       const r = await ask(i)
       console.log('Reply', step.n, i, r.message)
+      if (r.message.startsWith('Held for ')) heldCount++
       if (!r.ok) return 'could not: send ' + i + ': ' + r.message
       if (i === 4 && !r.message.includes('no need to send it again')) problems.push('the fourth letter was not held')
     }
@@ -538,16 +540,29 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     await advanceMainTime(app, 61_000)
     const fifth = await ask(5)
     console.log('Reply', step.n, 5, fifth.message)
+    const waiting = fifth.message.startsWith('Held for ')
+    if (waiting) heldCount++
+    if (step.n === 2331 && waiting !== (SEED !== 819315)) problems.push('unexpected fifth status')
     if (!fifth.ok) problems.push('a fifth letter was refused')
     const start = Date.now()
+    const notes = () => received(world.input).filter((m) => m.session === from.id).flatMap((m) =>
+      [...m.text.matchAll(/your (?:(\d+) )?messages? to the session [^\n]+?been typed in there now/g)]
+        .map((match) => ({ count: Number(match[1] || 1), ms: m.at - start })))
+    const told = () => notes().reduce((sum, item) => sum + item.count, 0)
     const order = (file) => received(file).flatMap(({text}) => [...text.matchAll(/walk-letter-(\d+)-([1-5])\b/g)]
       .filter((m) => Number(m[1]) === step.n).map((m) => m[2])).join('')
     const here = async () => order() === '12345'
     if (!await waitFor(here, 30_000)) {
       console.log('At 30 seconds', step.n, order(world.input), order())
+      console.log('Sender at 30', step.n, heldCount, told(), JSON.stringify(notes()))
+      if (told() !== heldCount - 1) problems.push('wrong number of delivery notices while waiting')
       await waitFor(here, 50_000)
     }
     console.log('Final order', step.n, order(world.input), order(), 'after', Date.now() - start)
+    await waitFor(async () => told() === heldCount, 5000)
+    console.log('Sender after', step.n, heldCount, told(), JSON.stringify(notes()))
+    if (told() !== heldCount) problems.push('wrong number of delivery notices after delivery')
+    if (waiting && notes().at(-1)?.ms < 59_000) problems.push('early delivery notice')
     batches.push({ n: step.n, to: to.id })
     checkBatches(received())
     return 'sent five letters from ' + from.title + ' to ' + to.title + ', fourth held'
