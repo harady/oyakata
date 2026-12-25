@@ -12,6 +12,7 @@ Oyakata's keyboard shortcuts, as the app lists them. The same list drives the ke
 - A shortcut is the app's even while a terminal has the keyboard, except where noted.
 - While a dialog or palette is open, keys act on it, not on the sessions behind it (zoom, full screen and developer tools still work).
 - F6 and Shift+F6 go round the areas that are on screen. In a shell terminal that shows a full-screen program (vim, say), F6 goes to the program, so use another shortcut to leave it. An agent's terminal does not keep it.
+- The keys that go to the pane beside put the keyboard where you write there: the message box, the terminal or the file. A pane collapsed to its header is passed over. On Windows and macOS the file editor keeps up and down to add a cursor; other keys chosen for these go to the pane from there too. On Linux with GNOME (Ubuntu's own desktop), Ctrl+Alt with an arrow switches workspaces and never reaches the app: give these shortcuts other keys in the shortcut sheet.
 - Holding a key down repeats only next and previous tab (also of the same kind) and zoom. The others act once per press.
 - You can give a shortcut other keys in the shortcut sheet (**Ctrl+/**): press **Change** beside it, then press the new keys; **Reset** puts the first keys back. Rows marked **Fixed** (the text box's own keys, the diff's keys) cannot be changed. A moved shortcut no longer answers to its first keys, and a key already in use is refused. A shortcut you choose must hold Ctrl or Alt (on macOS, Command or Option) or be a function key, so it never takes the keys typed into a box.
 
@@ -50,6 +51,10 @@ With the keyboard on a tab, the Menu key or Shift+F10 opens the tab's menu (the 
 | Ctrl+Shift+\\ | Split down (nothing happens when the pane is too low to halve) |
 | Ctrl+Shift+W | Close the pane |
 | Ctrl+Shift+B | Make the panes the same size |
+| Ctrl+Alt+Left | Go to the pane on the left |
+| Ctrl+Alt+Right | Go to the pane on the right |
+| Ctrl+Alt+Up | Go to the pane above (in the file editor on Windows and macOS: add a cursor above) |
+| Ctrl+Alt+Down | Go to the pane below (in the file editor on Windows and macOS: add a cursor below) |
 | Ctrl+\` | Go to a tab that shows a terminal, or back (nothing happens when there is none) |
 | Ctrl+F | Find in the pane (the chat, the terminal, the browser page, the changes or a file in the editor) |
 | Ctrl+Shift+F | Find text in the project's files |

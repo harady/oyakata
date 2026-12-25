@@ -19,6 +19,7 @@ import { userInfo } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
+import { COMMAND, shownKeys } from './commandKey.mjs'
 import { changedRepository, checkChangesThere, gitIn } from './farChanges.mjs'
 import { checkFilesThere, downloadTo } from './farFiles.mjs'
 import { farMachine, LINK } from './farMachine.mjs'
@@ -188,6 +189,24 @@ try {
     const own = userInfo()
     check('it is the person’s own shell, with their home', await until(async () => (await text()).includes(`HOME=${own.homedir}=${own.shell}=END`), 30_000), (await text()).slice(-400))
     await shot('running')
+    // A file of that machine, named in its terminal, opens in the editor at its line.
+    await page.keyboard.type('seq 90 > lines.txt; echo "./lines.txt:40"')
+    await page.keyboard.press('Enter')
+    const named = page.locator('.pane .xterm-rows > div', { hasText: /^\.\/lines\.txt:40/ })
+    await named.waitFor({ timeout: 30_000 })
+    const box = await named.boundingBox()
+    await page.mouse.move(box.x + 20, box.y - 20)
+    await page.mouse.move(box.x + 20, box.y + box.height / 2, { steps: 5 })
+    await page.locator(`.pane .term-host[title="${shownKeys('Ctrl+click to open')}"]`).waitFor({ timeout: 15_000 }).catch(() => {})
+    await page.keyboard.down(COMMAND)
+    await page.mouse.click(box.x + 20, box.y + box.height / 2)
+    await page.keyboard.up(COMMAND)
+    const linesTab = page.locator('.pane .tab.file-tab', { hasText: 'lines.txt' })
+    const lineShown = page.locator('.pane .file-editor .active-line-number').first()
+    check('a file its terminal names opens in the editor at its line', await until(async () => (await linesTab.count()) === 1 && (await lineShown.textContent({ timeout: 500 }).catch(() => '')) === '40', 30_000), await linesTab.count())
+    if (await linesTab.count()) await linesTab.locator('.tab-x').click()
+    rmSync(join(there, 'work', 'my app', 'lines.txt'), { force: true })
+    await page.locator('.pane .xterm').first().click()
     await checkChangesThere(page, check, until, gitIn(join(there, 'work', 'my app')), { shot, pushes: true })
     // Its connection is cut, and none can be made for a while.
     const side = page.locator('.right-side')

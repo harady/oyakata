@@ -127,7 +127,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Right-click **＋** to open a terminal in the folder. You can also start a shell session with your choice of shell and arguments.
 - For Claude Code or Codex started in a terminal, Ctrl+Shift+F11 switches between the terminal and chat views of the same session.
 - From a Claude Code or Codex chat started without a terminal, [Continue in terminal](chat.md#move-between-chat-and-terminal) opens a copy in a new tab.
-- Ctrl+F searches terminal output. Ctrl+click opens a URL or file path, or shows a runnable file in its folder.
+- Ctrl+F searches terminal output. Ctrl+click opens a URL, or a file path in the built-in editor at its line; right-click opens the file in another app.
 - Right-click a file path in a chat or terminal and choose **Open in** to use an installed editor. A path such as `src/app.ts:12:5` takes you to the line and column.
 - On Windows, Ctrl+C copies selected text or interrupts the program when nothing is selected.
 - If the mouse or keys stop behaving normally, right-click the tab and choose **Terminal → Reset terminal**. The agent keeps running.
@@ -152,6 +152,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Drag tabs to reorder them or choose **Pin tab** to keep one on the left. Pinned tabs stay open when you close the other tabs.
 - Press Ctrl+Shift+T to reopen the last closed tab. Repeat to go back through earlier tabs.
 - Press Ctrl+J to jump to a session by its title, branch or pull request (number or title), with those waiting for you first, or to a workbench by its name. Ctrl+/ lists [keyboard shortcuts](keyboard-shortcuts.md) and lets you change many of them.
+- Press Ctrl+Alt with an arrow key (Cmd+Option on a Mac) to go to the pane on that side and write there at once.
 - Press F6 (Shift+F6 to go back) to move the keyboard between the sidebar, the conversation, its message box and the side panel, as in a browser. A dialog keeps the keyboard, and so does a full-screen program in a shell.
 - The lower left of the pane shows the folder, worktree and branch, and the name of the machine when it is [another one](another-machine.md). Click the folder to copy its path, show it in the file manager or open a terminal there.
 
@@ -185,7 +186,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Files and history
 
-- Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file and Ctrl+Shift+F searches project text.
+- Press Ctrl+Shift+L to open the right sidebar for files, changes and conversation history. Ctrl+P finds a file, and Ctrl+Shift+F searches project text, by case, whole word or regular expression too, and keeps the last results.
 - A folder whose only content is another folder shows on one row, such as `src/main/java`, and splits again when something else comes into it.
 - Open files in editor tabs and preview Markdown, HTML, tables and notebooks. HTML previews refresh when the file changes.
 - Drag a file from the **Files** panel to your file manager, a web page or another app to give it a copy. Dropped on a chat it is attached, and on a terminal its path is written; folders, links and files on another machine stay in the app.
@@ -243,7 +244,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 
 ### Review and publish changes
 
-- Press Ctrl+Shift+D, or choose **Changes** in the right sidebar. The Changes panel separates uncommitted edits from commits on the branch.
+- Press Ctrl+Shift+D, or choose **Changes** in the right sidebar. The Changes panel follows the files as they are written and separates uncommitted edits from commits on the branch.
+- In a local Codex chat, choose **Review with Codex**. Under **Review scope**, pick uncommitted changes, a branch to compare against, a recent commit, or **Write instructions**. Choose **Start review** to get the result in the same chat.
 - The branch name at the top of the Changes panel opens a searchable list to switch branches or create one. Git's refusal is shown as it is, nothing is stashed, and you are asked first while an agent is working in that folder.
 - A changed HTML file in the Changes panel can be shown as its rendered pages, before and after side by side. They are drawn like the HTML preview, without scripts or network access, with the styles and pictures as they are now.
 - Expand a file to read its diff and mark it viewed to collapse it. A new change to that file clears the mark.
@@ -265,6 +267,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Pull requests
 
 - With the GitHub CLI, browse repository issues and pull requests from a session's menu. Filter pull requests by those awaiting your review, your own or all open ones.
+- Read an issue in Oyakata and choose **Start session** to put its link and title in a new first message. You can also type `#` in **New session** to pick an issue or pull request before sending.
+- Signed in to the GitHub CLI with more than one account, a repository the active one cannot see is read with another that can. A comment, a review, a merge or another change to a pull request names the account it goes as first. The active account of `gh` stays as it is.
 - If the pull request found by a session's branch is not the one you mean, choose **Link an issue or pull request…** in its menu and give a number or address. **Use the pull request of its branch** undoes it.
 - The same menu item links the issue a session works on, whose number then shows in its row. **Unlink** takes it off.
 - The pull request number shows its state. **Show pull request** opens the discussion, reviews, commits, checks and file diffs in Oyakata.
@@ -294,6 +298,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - `oyakata session new --worktree new` starts it in a new worktree; `--worktree-name` names that and its branch, and `--from` says which branch it starts from.
 - `oyakata session new --split` shows it in a pane beside the caller, not as a tab behind it.
 - `oyakata session new --cwd ssh://…` or `wsl://…` starts one [on another machine](another-machine.md) you have worked on, or says what stopped it.
+- [`oyakata session archive`](cli.md#oyakata-session-archive-name-or-id) puts away a finished session that the calling session started. You can restore it from Archived.
 - `oyakata ask` gets a read-only opinion from another agent in the same folder.
 - `oyakata session send --wait` prints the answer and gives scripts distinct exit codes for success, failure and timeout.
 - `oyakata file list` shows open files in the workbench, selected tabs and unsaved edits. It omits file contents.
@@ -319,7 +324,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Oyakata makes a [folder for each bot](bots.md#what-a-bot-keeps) under `bots` in its data folder, for example `bots/docs-keeper` for **Docs keeper**. The chat asks you to trust it only if something was put there before the bot first started, another folder has taken its place or the bot was made with an earlier version.
 - At each conversation start, Oyakata restores the role you set in `AGENTS.md` so the bot cannot change it permanently. It rewrites `CLAUDE.md` to load that file and the bot's notes in `MEMORY.md`.
 - Between 3:00 and 8:00, once a day, a Claude Code bot whose `MEMORY.md` has 40 or more entries has its memory tidied: its agent, with no tools, says which entries to merge, retire or move into `memory/<topic>.md`. A tidy counts as one of the bot's wakes toward its daily and usage limits.
-- In a tidy, Oyakata only removes or moves whole entries (a quarter at most) and never rewrites them. The memory as it was is kept in `memory/.history` (the latest ten); copy one back to undo.
+- In a tidy, Oyakata only removes or moves whole entries (a quarter at most) and never rewrites them. **Bot settings… → Memory history** lets you preview and restore one of the ten latest versions in `memory/.history`. Restoring also saves the current contents first.
 - A Claude Code bot can run `oyakata item`, `oyakata session list` and `oyakata session read` without a prompt when it runs each command separately.
 - The **Bots** group is in the sidebar before you make a bot, with a **New bot** line. Hide it with **Hide this group** if you have no use for bots.
 - Open a bot from the **Bots** group to see its workbench, where the sessions it starts appear beside your conversation.
@@ -384,6 +389,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - If Claude Code or Codex has no record of a conversation, its pane says so and offers **New conversation** in the same tab.
 - Use **Run agents at low priority** to give your other work priority. On Windows, **Keep processors free for using the computer** limits which processors agents can use.
 - The **Resource manager** in the View menu lists the running sessions by the memory each takes with everything it started, and its share of the processors. **Stop** in a row ends that session alone; its conversation can be resumed.
+- On Windows and Linux, while the computer is about to run out of memory, a line under the top bar says so and opens the Resource manager. Oyakata stops nothing by itself.
 - If a session's program is still running a while after it was stopped or removed, a notice says so and offers **Stop again**. The Resource manager lists it until it ends, also after Oyakata was closed and opened again.
 - If sessions stop responding, **Restart session host** in the Resource manager restarts all sessions it runs. The rest of the app stays open.
 - A full disk leaves saved files, and a file saved from the editor, as they were. A line under the top bar says that changes are not being saved, and they are saved once there is room, with no restart.

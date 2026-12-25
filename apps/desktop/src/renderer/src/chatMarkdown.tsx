@@ -6,8 +6,9 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import { githubMarkdown } from '../../shared/markdownFlavor'
 import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
+import { remarkWebAddresses } from './remarkWebAddresses'
 import { mayNameWindowsPath, remarkWindowsPaths } from './remarkWindowsPaths'
-import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition } from '@oyakata/core'
+import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition, type TextPiece } from '@oyakata/core'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
 import { ChatLocation } from './chatContexts'
 import { clipboardCode, SAFE_IMAGE } from './chatFormat'
@@ -111,7 +112,7 @@ function remarkFilePaths() {
       if (!pieces.some((p) => p.path)) return [child]
       return pieces.map((p) =>
         p.path
-          ? { type: 'filePath', data: { hName: 'span', hProperties: { dataPath: p.path }, hChildren: [{ type: 'text', value: p.text }] } }
+          ? { type: 'filePath', data: { hName: 'span', hProperties: { dataPath: p.path, ...(p.others ? { dataOthers: JSON.stringify(p.others) } : {}) }, hChildren: [{ type: 'text', value: p.text }] } }
           : { type: 'text', value: p.text },
       )
     })
@@ -121,6 +122,26 @@ function remarkFilePaths() {
 
 /** The name of an image a Grok Build reply gives as `images/<name>` (it saves what it makes there, under its conversation), else null. */
 const grokImageName = (path: string): string | null => /^(?:\.\/)?images\/([\w.-]+\.(?:png|jpe?g|gif|webp))$/i.exec(path)?.[1] ?? null
+
+/** Words that can be read as more than one path (see TextPiece.others): the first on disk is the link, the rest stay words. */
+function PathReadings({ text, path, others }: { text: string; path: string; others: NonNullable<TextPiece['others']> }) {
+  const { folder } = useContext(ChatLocation)
+  const [chosen, setChosen] = useState<{ start: number; end: number; path: string } | null>(null)
+  const tried = JSON.stringify(others)
+  useEffect(() => {
+    let live = true
+    setChosen(null)
+    const readings = [{ start: 0, end: text.length, path }, ...(JSON.parse(tried) as typeof others)].filter((r) => !isNetworkPath(r.path))
+    void Promise.all(readings.map((r) => fileExists(r.path, folder))).then((there) => {
+      if (live) setChosen(readings[there.indexOf(true)] ?? null)
+    })
+    return () => {
+      live = false
+    }
+  }, [text, path, tried, folder])
+  if (!chosen) return <>{text}</>
+  return <>{text.slice(0, chosen.start)}<FilePath path={chosen.path}>{text.slice(chosen.start, chosen.end)}</FilePath>{text.slice(chosen.end)}</>
+}
 
 /**
  * A file path in a reply. Once it is found on disk (from the session's folder when it is
@@ -333,7 +354,8 @@ const MARKDOWN: Components = {
     return <WebLink href={href}>{children}</WebLink>
   },
   span: ({ node: _node, children, ...rest }) => {
-    const path = (rest as Record<string, unknown>)['data-path']
+    const { 'data-path': path, 'data-others': others } = rest as Record<string, unknown>
+    if (typeof path === 'string' && typeof others === 'string' && typeof children === 'string') return <PathReadings text={children} path={path} others={JSON.parse(others)} />
     return typeof path === 'string' ? <FilePath path={path}>{children}</FilePath> : <span {...rest}>{children}</span>
   },
   code: ({ node: _node, children, ...rest }) => {
@@ -357,6 +379,18 @@ const MARKDOWN: Components = {
   table: ({ children }) => <MessageTable>{children}</MessageTable>,
 }
 
+/** GitHub text can come from anyone. Keep chat formatting without loading media or looking up local files. */
+const ISSUE_MARKDOWN: Components = {
+  ...MARKDOWN,
+  img: ({ alt }) => <>{alt}</>,
+  // A chat's browser and link menu would open behind the modal dialog.
+  a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <>{children}</>,
+}
+
+export const IssueText = memo(function IssueText({ text }: { text: string }) {
+  return <div className="md"><Markdown remarkPlugins={[githubMarkdown, remarkMath, remarkLineBreaks]} components={ISSUE_MARKDOWN}>{text}</Markdown></div>
+})
+
 function MessageTable({ children }: { children: ReactNode }) {
   const table = useRef<HTMLTableElement>(null)
   const csv = () => {
@@ -377,8 +411,8 @@ function MessageTable({ children }: { children: ReactNode }) {
   )
 }
 
-const REMARK_PLUGINS = [githubMarkdown, remarkMath, remarkLineBreaks, remarkFilePaths]
-const REMARK_PLUGINS_WITH_PATHS = [githubMarkdown, remarkMath, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS = [githubMarkdown, remarkMath, remarkWebAddresses, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS_WITH_PATHS = [githubMarkdown, remarkMath, remarkWebAddresses, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
 
 /**
  * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the

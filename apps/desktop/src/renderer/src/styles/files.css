@@ -13,7 +13,11 @@
 .image-file-size { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .file-editor-box { flex: 1; min-height: 0; }
 .file-editor-box.hidden { display: none; }
-.file-editor-diff { flex: 1; overflow: auto; padding: 6px; }
+.file-editor-diff { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; padding: 6px; }
+/* A long diff takes the pane's whole height, a short one its own. */
+.file-editor-diff .diff-box { min-height: 0; display: flex; flex-direction: column; }
+.file-editor-diff .diff-tools { flex-shrink: 0; }
+.file-editor-diff .diff { min-height: 0; max-height: none; }
 /* Who last changed the cursor's line, after it. */
 .editor-blame { color: var(--muted); opacity: .75; font-style: italic; }
 /* The two sides of a merge conflict (editorConflicts.ts). */

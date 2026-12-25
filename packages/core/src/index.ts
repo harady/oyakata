@@ -272,6 +272,7 @@ export * from './chatQuote.ts'
 export * from './agentInfo.ts'
 export * from './terminalLinks.ts'
 export * from './codeNavigation.ts'
+export * from './webAddress.ts'
 export * from './layout.ts'
 export * from './launch.ts'
 export * from './fileTree.ts'
@@ -292,6 +293,7 @@ export * from './usageCount.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
 export * from './history.ts'
+import { recentFolderKey } from './history.ts'
 export * from './farConversations.ts'
 export * from './diffNotes.ts'
 export * from './documentNotes.ts'
@@ -321,6 +323,7 @@ export * from './devData.ts'
 export * from './cli.ts'
 export * from './sessionNewLaunch.ts'
 export * from './ask.ts'
+export * from './minuteLimit.ts'
 export * from './sessionSend.ts'
 export * from './flags.ts'
 export * from './farCli.ts'
@@ -340,6 +343,7 @@ export * from './scheduleAccess.ts'
 export * from './heldMail.ts'
 export * from './tabWindow.ts'
 export * from './sessionCompact.ts'
+export * from './sessionArchive.ts'
 export * from './projectFolders.ts'
 import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
@@ -781,7 +785,7 @@ function mainFolderOf(s: Pick<Session, 'cwd' | 'worktree'>): string {
  * (a worktree is chosen from that folder's own worktree menu). Nor is the folder a set-up terminal
  * opened in (see Session.setup).
  */
-export function recentFolders(sessions: readonly Session[], limit = 6): string[] {
+export function recentFolders(sessions: readonly Session[], limit = 6, platform?: string): string[] {
   const used = sessions
     .filter((s) => !s.draft && !s.setup && s.cwd)
     .map((s) => ({ cwd: mainFolderOf(s), at: s.lastActiveAt ?? s.createdAt }))
@@ -789,7 +793,7 @@ export function recentFolders(sessions: readonly Session[], limit = 6): string[]
   const seen = new Set<string>()
   const out: string[] = []
   for (const { cwd } of used) {
-    const key = cwd.replace(/[\\/]+$/, '').toLowerCase()
+    const key = recentFolderKey(cwd, platform)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(cwd)
@@ -1308,8 +1312,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (pinned === true) out.pinned = true
       if (unread === true) {
         out.unread = true
-        if (personReply === true && unreadForAgent !== true) out.personReply = true
-        if (unreadForAgent === true) out.unreadForAgent = true
+        if (personReply === true) out.personReply = true
+        if (unreadForAgent === true && !out.personReply) out.unreadForAgent = true
         else if (typeof yourTurnAt === 'number' && Number.isFinite(yourTurnAt) && yourTurnAt > 0) out.yourTurnAt = yourTurnAt
       }
     }

@@ -61,5 +61,5 @@ export const filesApi: FilesApi = {
   },
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   isFolder: (path) => ipcRenderer.invoke('file:is-folder', path),
-  findFileContents: (folder, query) => ipcRenderer.invoke('files:find-contents', folder, query),
+  findFileContents: (folder, query, look) => ipcRenderer.invoke('files:find-contents', folder, query, look),
 }

@@ -139,10 +139,19 @@ import type { VendorId } from './vendors.ts'
 
 export type PickerTrigger = { kind: 'command' | 'file' | 'reference'; query: string; start: number }
 
+// A character of Chinese, Japanese or Korean text, or of its punctuation and brackets. Words are not
+// set apart by spaces there, so one of these ends a word as a space does. The wide forms of Latin
+// letters and digits are left out: they are part of a word.
+const UNSPACED = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\u30fb\u30fc\uff01-\uff0f\uff1a-\uff20\uff3b-\uff40\uff5b-\uff65]`
+// The last @ after such text; else the first of the word, whose name may hold another (`@types`).
+const LAST_AT = new RegExp(String.raw`${UNSPACED}@([^\s@]*)$`, 'u')
+const FIRST_AT = new RegExp(String.raw`(?:^|\s|${UNSPACED})@(\S*)$`, 'u')
+const REFERENCE = new RegExp(String.raw`(?:^|\s|${UNSPACED})#([^\s#]*)$`, 'u')
+
 /**
  * The picker the text before the caret asks for: `/` at the very start (a
- * command or a skill) or after a space (a skill), `@` at the start or after a
- * space (a file), `#` at the start or after a space (a pull request or an issue of the repository).
+ * command or a skill) or after a space (a skill), `@` at the start, after a
+ * space or right after Chinese, Japanese or Korean text (a file), and # in the same places (a pull request or an issue).
  * A `#` that begins a line asks only once something follows it, so a Markdown heading (`# Title`,
  * `## Title`) never opens it. `start` is where the `/`, `@` or `#` is.
  */
@@ -151,11 +160,11 @@ export function pickerTrigger(before: string): PickerTrigger | null {
   if (lead) return { kind: 'command', query: lead[1] ?? '', start: 0 }
   const mid = /\s\/([^\s/]*)$/.exec(before)
   if (mid) return { kind: 'command', query: mid[1] ?? '', start: before.length - (mid[1] ?? '').length - 1 }
-  const at = /(?:^|\s)@([^\s]*)$/.exec(before)
+  const at = LAST_AT.exec(before) ?? FIRST_AT.exec(before)
   if (at) return { kind: 'file', query: at[1] ?? '', start: before.length - (at[1] ?? '').length - 1 }
-  const ref = /(^|\s)#([^\s#]*)$/.exec(before)
+  const ref = REFERENCE.exec(before)
   if (ref) {
-    const query = ref[2] ?? ''
+    const query = ref[1] ?? ''
     const start = before.length - query.length - 1
     // At the start of a line a lone # is the start of a heading.
     const startsLine = start === 0 || before[start - 1] === '\n'
@@ -204,15 +213,51 @@ export function referenceToken(item: GithubReference): string {
   return title ? `${item.url} (${title})` : item.url
 }
 
+/** In small letters, each in its own place: a letter that would become two (U+0130) is left as it is. */
+function smallLetters(text: string): string {
+  const small = text.toLowerCase()
+  if (small.length === text.length) return small
+  return text.split('').map((c) => (c.toLowerCase().length === 1 ? c.toLowerCase() : c)).join('')
+}
+
+/**
+ * How much of the text after the caret is the rest of a file's name whose beginning is `typed`: the
+ * longest of the paths, or of their ends (`main.ts` of `src/main.ts`), that is written there.
+ * Nothing after a lone `@`: a name there may as well be the sentence's.
+ */
+function restOfName(typed: string, after: string, paths: readonly string[]): number {
+  if (!typed) return 0
+  const written = smallLetters(typed + after).replace(/\\/g, '/')
+  let longest = typed.length
+  for (const path of paths) {
+    const name = smallLetters(path.endsWith('/') ? path.slice(0, -1) : path)
+    for (let at = 0; name.length - at > longest;) {
+      if (name[at] === written[0] && written.startsWith(name.slice(at))) longest = name.length - at
+      const slash = name.indexOf('/', at)
+      if (slash < 0) break
+      at = slash + 1
+    }
+  }
+  return longest - typed.length
+}
+
 /**
  * The text after a pick: the trigger and what was typed after it (to the
- * next space) become the token and one space; the caret goes after them.
+ * next space) become the token and one space; the caret goes after them. For
+ * a file, what follows the caret goes only as far as it is the rest of the name of one of `paths` (a
+ * mention picked again): anything else is the sentence's and stays. A reference keeps the text
+ * after the caret too. A space goes before the token
+ * too, so a mention inside text without spaces stands apart as one typed after a space.
  */
-export function applyPick(text: string, caret: number, trigger: PickerTrigger, token: string): { text: string; caret: number } {
-  const rest = /^\S*/.exec(text.slice(caret))?.[0] ?? ''
-  let end = caret + rest.length
+export function applyPick(text: string, caret: number, trigger: PickerTrigger, token: string, paths: readonly string[] = []): { text: string; caret: number } {
+  const file = trigger.kind === 'file'
+  const after = text.slice(caret)
+  // A reference can be inserted in the middle of a sentence without spaces.
+  const reference = trigger.kind === 'reference'
+  let end = caret + (file ? restOfName(trigger.query, after, paths) : reference ? 0 : /^\S*/.exec(after)![0].length)
   if (text[end] === ' ') end += 1
-  const head = `${text.slice(0, trigger.start)}${token} `
+  const before = text.slice(0, trigger.start)
+  const head = `${before}${(file || reference) && /\S$/.test(before) ? ' ' : ''}${token} `
   return { text: head + text.slice(end), caret: head.length }
 }
 
