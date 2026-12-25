@@ -272,14 +272,16 @@ export function ScheduledPage(props: {
     return { ...task, account: props.accountsOf(task.vendor, task.cwd).chosen }
   }
   const change = (patch: Partial<ScheduledTask>) => {
-    const otherAgent = !!draft && patch.vendor !== undefined && patch.vendor !== draft.vendor
+    // From a bot back to an agent is another agent too, also the bot's own.
+    const otherAgent = !!draft && patch.vendor !== undefined && (patch.vendor !== draft.vendor || !!draft.botId)
     if (otherAgent) accountPicked.current = false
     const follows = otherAgent || (patch.cwd !== undefined && isNew && !accountPicked.current)
     setDraft((d) => {
       if (!d) return d
       const next = { ...d, ...patch }
       if (next.botId) next.account = undefined
-      else if (follows) next.account = props.accountsOf(next.vendor, next.cwd).chosen
+      // Back at the agent it was saved with, a task has the account it was saved with.
+      else if (follows) next.account = saved && !saved.botId && saved.vendor === next.vendor ? saved.account : props.accountsOf(next.vendor, next.cwd).chosen
       return next
     })
   }
