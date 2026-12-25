@@ -18,6 +18,14 @@ const row = (number: number, o: Record<string, unknown> = {}) => ({
   ...o,
 })
 
+test('a failure after two hundred successful checks still marks the pull request as failing', () => {
+  const statusCheckRollup = [
+    ...Array.from({ length: 200 }, (_, i) => ({ name: String(i), status: 'COMPLETED', conclusion: 'SUCCESS' })),
+    { name: 'last', status: 'COMPLETED', conclusion: 'FAILURE' },
+  ]
+  assert.equal(parseProjectPullRequests(JSON.stringify([row(1, { statusCheckRollup })]), '')[0]?.checks, 'fail')
+})
+
 test("a project's pull requests: who is asked, whose, the review and checks of each", () => {
   const list = parseProjectPullRequests(JSON.stringify([
     row(1, { author: { login: 'Me' }, reviewDecision: 'APPROVED', statusCheckRollup: [
