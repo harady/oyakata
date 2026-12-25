@@ -22,6 +22,42 @@ test('one with nothing of its own in its submodules is taken away, and the main 
   assert.equal(git(join(root, 'libs', 'one', 'deep'), 'log', '-1', '--format=%s'), 'first')
 })
 
+test('edits skipped by git in submodules keep the worktree until explicitly discarded', async () => {
+  const w = worktree()
+  const deep = join(w.lib, 'deep')
+  git(w.lib, 'update-index', '--assume-unchanged', 'file.txt')
+  git(deep, 'update-index', '--skip-worktree', 'file.txt')
+  assert.deepEqual((await state(w)).changes, [])
+  for (const folder of [w.lib, deep]) writeFileSync(join(folder, 'file.txt'), 'edited\n')
+  assert.equal(git(w.path, 'status', '--porcelain', '--ignore-submodules=none'), '')
+  assert.deepEqual((await state(w)).changes.sort(), ['libs/one/deep/file.txt', 'libs/one/file.txt'])
+  assert.deepEqual(await remove(w), { ok: false, reason: 'changes' })
+  for (const folder of [w.lib, deep]) assert.equal(readFileSync(join(folder, 'file.txt'), 'utf8'), 'edited\n')
+  assert.deepEqual(await remove(w, true), { ok: true, branch: 'deleted' })
+  assert.ok(!existsSync(w.path))
+})
+
+test('files in an uninitialized submodule prevent removal and archived cleanup', async () => {
+  for (const nested of [false, true]) {
+    const w = worktree(nested)
+    if (nested) git(w.lib, 'submodule', '--quiet', 'deinit', 'deep')
+    const path = nested ? 'libs/one/deep/' : 'libs/one/'
+    const file = join(w.path, path, 'notes.txt')
+    const head = git(w.path, 'rev-parse', 'HEAD')
+    const before = await checkArchivedWorktree(w)
+    assert.ok('head' in before && before.head === head)
+    writeFileSync(file, 'keep this\n')
+    assert.deepEqual((await state(w)).changes, [path])
+    assert.deepEqual(await checkArchivedWorktree(w), { reason: 'changes' })
+    const cleaned = await cleanArchivedWorktree({ ...w, savedPath: w.path }, head, async () => true)
+    assert.equal(cleaned.removed, false)
+    assert.deepEqual(await remove(w), { ok: false, reason: 'changes' })
+    assert.equal(readFileSync(file, 'utf8'), 'keep this\n')
+    assert.equal((await remove(w, true)).ok, true)
+    assert.ok(!existsSync(w.path))
+  }
+})
+
 test('one git keeps as locked stays, whole, after each try', async () => {
   const w = worktree()
   git(root, 'worktree', 'lock', w.path)
