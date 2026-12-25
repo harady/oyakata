@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ChatShown, ChatText } from '@oyakata/core'
-import type { ChatFound } from '../../shared/api'
+import type { ChatFound, HistoryFind } from '../../shared/api'
 import { countMatches, findPattern, replyText, type ChatFindHit } from '../../shared/chatFindText'
 import { t } from './i18n'
 
@@ -98,15 +98,21 @@ export function rangeOfChatMatch(root: HTMLElement, match: ChatFindMatch): Range
 export function ChatFind(props: {
   blocks: readonly ChatShown[]
   focusRequest: number
+  initial?: HistoryFind
   onMatch: (match: ChatFindMatch | null) => void
   onClose: () => void
   /** The parts of a long conversation not read, looked in too. */
   outside?: ChatFindOutside
 }) {
   const { onMatch, onClose, outside } = props
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(props.initial?.query ?? '')
   // The match chosen, kept as matches come and go (those of the parts not read come later).
-  const [chosen, setChosen] = useState<{ key: string | null; index: number }>({ key: null, index: 0 })
+  const [chosen, setChosen] = useState<{ key: string | null; index: number }>(() => {
+    // Do not choose a different occurrence while waiting for the exact message from History.
+    // With a stale location leave the latest in view until the person steps through the hits.
+    if (props.initial) return { key: props.initial.itemId ? props.initial.itemId + '\n0' : '', index: -1 }
+    return { key: null, index: 0 }
+  })
   // What was found in the parts not read, for the query, and which parts were looked in.
   const [found, setFound] = useState<{ query: string; looked: FileRange[]; hits: ChatFindHit[] }>({ query: '', looked: [], hits: [] })
   const [looking, setLooking] = useState(false)
@@ -185,7 +191,7 @@ export function ChatFind(props: {
 
   const step = (direction: number) => {
     if (!matches.length) return
-    const index = (selected + direction + matches.length) % matches.length
+    const index = selected < 0 ? (direction === 1 ? 0 : matches.length - 1) : (selected + direction + matches.length) % matches.length
     setChosen({ key: keyOf(matches[index]!), index })
   }
   const stepNow = useRef(step)
@@ -210,7 +216,7 @@ export function ChatFind(props: {
 
   // "…" while the parts not read are still being looked in.
   const more = looking ? '…' : ''
-  const count = !query.trim() ? '' : active ? `${selected + 1} / ${matches.length}${more}` : more || t('No results')
+  const count = !query.trim() ? '' : active ? `${selected + 1} / ${matches.length}${more}` : matches.length ? `– / ${matches.length}${more}` : more || t('No results')
   return (
     <div className="terminal-search" role="search" onMouseDown={(event) => event.stopPropagation()} onKeyDown={(event) => {
       if (event.nativeEvent.isComposing || event.keyCode === 229) return
@@ -237,8 +243,8 @@ export function ChatFind(props: {
         }}
       />
       <span className="ts-count" aria-live="polite">{count}</span>
-      <button className="mini" aria-label={t('Previous match')} title={t('Previous match')} disabled={!active} onClick={() => step(-1)}>↑</button>
-      <button className="mini" aria-label={t('Next match')} title={t('Next match')} disabled={!active} onClick={() => step(1)}>↓</button>
+      <button className="mini" aria-label={t('Previous match')} title={t('Previous match')} disabled={!matches.length} onClick={() => step(-1)}>↑</button>
+      <button className="mini" aria-label={t('Next match')} title={t('Next match')} disabled={!matches.length} onClick={() => step(1)}>↓</button>
       <button className="mini" title={t('Close (Esc)')} aria-label={t('Close')} onClick={onClose}>×</button>
     </div>
   )
