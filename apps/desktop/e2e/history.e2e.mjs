@@ -206,7 +206,7 @@ writeFileSync(
   join(userData, 'state.json'),
   JSON.stringify({
     version: 2,
-    sessions: [{ id: 's_held', vendor: 'claude', cwd: app, title: 'Held already', createdAt: Date.now() - 3_600_000, vendorSessionId: ids.held }],
+    sessions: [{ id: 's_held', vendor: 'claude', cwd: app, title: 'Held already', titleSince: Date.now() - 3_000_000, createdAt: Date.now() - 3_600_000, vendorSessionId: ids.held }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_held' } }],
     activeWorkbenchId: 'wb_main',
     settings: { commands: { claude: echo, codex: echo, grok: echo, antigravity: echo, opencode: `node "${openCode}"` } },
@@ -250,7 +250,7 @@ try {
 
   // Of the workbench shown at first: its session is in app/.
   const shown = await titles()
-  check('those had in the workbench’s project, newest first, from both agents', ['Readme tidy', 'Parser rewrite', 'Dark mode', 'Held by a session already'].every((t) => shown.includes(t)) && !shown.includes('Find the slow query in the report'), shown.join(' | '))
+  check('those had in the workbench’s project, newest first, from both agents', ['Readme tidy', 'Parser rewrite', 'Dark mode', 'Held already'].every((t) => shown.includes(t)) && !shown.includes('Find the slow query in the report'), shown.join(' | '))
   check('named by its latest title (a /rename), else the agent’s own name for it', shown.includes('Readme tidy') && !shown.includes('README cleanup') && shown.includes('Dark mode'))
   check('a long file: its title read from its end, the rest left unread', shown.includes('Parser rewrite'))
   check('a run no one talked with (codex exec) is left out', !shown.some((t) => t.includes('Summarize this')))
@@ -269,7 +269,8 @@ try {
   check('one another conversation started is listed right under it, a step in', order.indexOf('Child task') === order.indexOf('Readme tidy') + 1 && order.indexOf('Child task') > 0 && (await rows.filter({ hasText: 'Child task' }).first().getAttribute('class')).includes('started-here'), order.join(' | '))
   const leftOf = async (title) => Math.round((await rows.filter({ hasText: new RegExp('^' + title) }).first().boundingBox()).x)
   check('one it started in turn is a step further in', order.indexOf('Grandchild task') === order.indexOf('Child task') + 1 && (await leftOf('Grandchild task')) > (await leftOf('Child task')) && (await leftOf('Child task')) > (await leftOf('Readme tidy')))
-  check('one a session of the app holds says so', (await rows.filter({ hasText: 'Held by a session already' }).locator('.history-in-app').count()) === 1)
+  check('and goes by the name its session was given, not by what it was begun with', !shown.includes('Held by a session already'), shown.join(' | '))
+  check('one a session of the app holds says so', (await rows.filter({ hasText: 'Held already' }).locator('.history-in-app').count()) === 1)
 
   // All of them, and searching.
   await side.getByRole('radio', { name: 'All' }).click()
@@ -396,7 +397,7 @@ try {
   await page.keyboard.press('Escape')
 
   // A Claude Code conversation goes to the Trash from its menu, after asking, with the folder Claude Code keeps beside it; one a session of the app holds is not offered.
-  const heldHead = rows.filter({ hasText: 'Held by a session already' }).locator('.history-head')
+  const heldHead = rows.filter({ hasText: 'Held already' }).locator('.history-head')
   await heldHead.press('Shift+F10')
   await copyMenu.getByRole('menuitem', { name: 'Copy conversation ID' }).waitFor()
   check('a conversation a session of the app holds cannot be deleted', !(await copyMenu.getByRole('menuitem', { name: 'Move conversation to Trash…' }).count()))
@@ -477,7 +478,7 @@ try {
   }
 
   // One held already is shown, not started twice.
-  const heldRow = rows.filter({ hasText: 'Held by a session already' })
+  const heldRow = rows.filter({ hasText: 'Held already' })
   await heldRow.locator('.history-head').click()
   await heldRow.getByRole('button', { name: 'Show' }).click()
   check('one a session holds is shown there, never started twice', await until(page, async () => (await page.locator('.pane .tab.on').innerText()).includes('Held already')) && saved().sessions.filter((s) => s.vendorSessionId === ids.held).length === 1)
