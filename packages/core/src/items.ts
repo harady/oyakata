@@ -315,9 +315,14 @@ export function startTakesItem(item: Pick<Item, 'owner'>, ownerGone: boolean): b
   return item.owner === 'person' || ('session' in item.owner && ownerGone)
 }
 
+/** Include numbers moved aside without passing the whole list as function arguments. */
+export function lastItemNumber(items: readonly Pick<Item, 'n'>[], lastUsed = 0): number {
+  return items.reduce((last, item) => Math.max(last, item.n), lastUsed)
+}
+
 /** The number the next item takes. */
 export function nextItemNumber(items: readonly Pick<Item, 'n'>[], lastUsed = 0): number {
-  return Math.max(lastUsed, ...items.map((i) => i.n)) + 1
+  return lastItemNumber(items, lastUsed) + 1
 }
 
 /**

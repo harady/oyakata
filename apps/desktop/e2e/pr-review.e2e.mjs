@@ -330,13 +330,28 @@ try {
   check('what is written in one window shows in the other', await until(async () => (await wordsOf(other).inputValue()) === 'From the first window'), await wordsOf(other).inputValue())
   await wordsOf(other).fill('From the first window, and the second')
   check('and the other way', await until(async () => (await wordsOf(again).inputValue()).endsWith('and the second')), await wordsOf(again).inputValue())
-  standing({ headRefOid: SECOND })
+  // Start editing a line in the first window while the second is sending it.
+  await again.getByRole('tab', { name: 'Files changed' }).click()
+  const loaderRow = again.locator('.pr-file-row', { hasText: 'src/loader.ts' })
+  if ((await loaderRow.getAttribute('aria-expanded')) !== 'true') await loaderRow.click()
+  await again.getByRole('button', { name: 'Comment on line 3' }).click()
+  const editing = again.getByRole('textbox', { name: 'Comment', exact: true })
+  await editing.fill('Original comment')
+  await again.locator('.diff-note.editing').getByRole('button', { name: 'Add to the review' }).click()
+  await formOf(again).getByText('Original comment').waitFor()
+  await formOf(other).getByText('Original comment').waitFor()
+  standing({ headRefOid: SECOND }, { wait: 4000 })
   const submitOf = (p) => formOf(p).getByRole('button', { name: 'Submit review' })
   await until(() => submitOf(other).isEnabled())
   const two = sent().length
   await submitOf(other).click()
+  await until(() => sent().length === two + 1)
+  await formOf(again).getByRole('button', { name: 'Edit' }).click()
+  await editing.fill('New words for the same line')
   await other.getByText('Review sent.').waitFor()
   check('sent in one, it is no longer to send in the other', sent().length === two + 1 && await until(async () => (await wordsOf(again).inputValue()) === '') && await submitOf(again).isDisabled())
+  check('the unfinished edit in the first window survives the submission', (await formOf(again).innerText()).includes('New words for the same line') &&
+    (await formOf(again).innerText()).includes('Still being written') && sent().at(-1).comments[0].body === 'Original comment')
 } finally {
   await closeApp(app)
 }
