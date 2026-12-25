@@ -527,7 +527,11 @@ async function walk({ steps: given, seed, until }) {
       try {
         said = await act(step)
       } catch (error) {
-        said = `could not: ${String(error.message ?? error).split('\n')[0].slice(0, 160)}`
+        // With the last thing Playwright saw of it (not visible, not enabled, another element over it):
+        // which says whether the walk or the app kept the step from being done.
+        const lines = String(error.message ?? error).split('\n')
+        const why = lines.filter((line) => /^\s+- /.test(line)).map((line) => line.trim().replace(/^-\s*/, '')).filter((line) => !/^(waiting|retrying|attempting|scrolling|locator resolved|elementHandle|- )/.test(line)).at(-1)
+        said = `could not: ${lines[0].slice(0, 160)}${why ? ` (${why.slice(0, 160)})` : ''}`
       }
       step.said = said
       // How long it took, and the look after it: a walk that makes few steps says where it waited.
