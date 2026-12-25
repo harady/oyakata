@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  isCodexPlanCommand,
+  planRequest,
   cleanCodexNextTurn,
   cleanCodexTurnOverrides,
   codexNextTurnStill,
@@ -466,6 +468,14 @@ test('going back to Codex’s own default is not something a turn can ask for', 
   assert.equal(codexTurnOverrides({ effort: 'low' }, {}), null)
   assert.equal(codexTurnOverrides({ permission: 'full-access' }, {}), null)
   assert.equal(codexTurnOverrides({}, { permission: 'nonsense' }), null)
+})
+
+test('a planning request takes only the words after the command and preserves line breaks', () => {
+  assert.equal(planRequest('  /plan  map the files\nthen list tests  '), 'map the files\nthen list tests')
+  assert.equal(planRequest('/plan\ncheck the tests'), 'check the tests')
+  for (const other of ['/plan', '/plan  ', '/planner task', '/plan.md', 'ask /plan first']) assert.equal(planRequest(other), undefined)
+  assert.equal(isCodexPlanCommand('/plan ', 0), true)
+  assert.equal(isCodexPlanCommand('/plan', 1), false)
 })
 
 test('only what a turn takes is passed on', () => {

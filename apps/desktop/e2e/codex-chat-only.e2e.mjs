@@ -1230,16 +1230,55 @@ try {
   check('a late start response does not steer the next message into the ended turn', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'after the late answer'))))
   await settled(page)
 
+  const planMode = page.getByText('Plan mode', { exact: true })
+  // Keep the mode reply back long enough to cancel or edit the request.
+  for (const action of ['stop', 'escape', 'edit']) {
+    await app.evaluate(({ ipcMain }) => {
+      const channel = 'stream:enter-plan'
+      const prepare = ipcMain._invokeHandlers.get(channel)
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, () => new Promise((resolve) => {
+        ipcMain.removeHandler(channel)
+        ipcMain.handle(channel, prepare)
+        globalThis.finishPlanning = () => { delete globalThis.finishPlanning; resolve({}) }
+      }))
+    })
+    const draft = '/plan Keep this request ' + action
+    await box.fill(draft)
+    await box.press('Enter')
+    const stop = page.locator('.composer .stop')
+    await stop.waitFor()
+    if (action === 'stop') {
+      await page.locator('.chat[data-session-id="s_codex"]').screenshot({ path: join(shotsDir, 'codex-plan-pending.png') })
+      await stop.click()
+    } else if (action === 'escape') await box.press('Escape')
+    else await box.fill('A changed request')
+    await app.evaluate(() => globalThis.finishPlanning())
+    await page.locator('.composer .send:not(.stop):enabled').waitFor()
+    check('a planning request stays in the box after ' + action, await box.inputValue() === (action === 'edit' ? 'A changed request' : draft))
+  }
+  await box.fill('/plan Map the steps for a new search filter')
+  await box.press('Enter')
+  check('a planning request starts a plan turn with the request alone', await until(() => sent().some((m) =>
+    m.method === 'turn/start' && m.params.collaborationMode?.mode === 'plan' &&
+    m.params.input.some((x) => x.text === 'Map the steps for a new search filter'))))
+  await settled(page)
+  await planMode.waitFor()
+  check('no cancelled or edited planning request went through', !sent().some((m) =>
+    m.method === 'turn/start' && m.params.input.some((x) => x.text?.includes('Keep this request'))))
+  await page.locator('.chat[data-session-id="s_codex"]').screenshot({ path: join(shotsDir, 'codex-plan-request.png') })
   await box.fill('/plan')
   await box.press('Enter')
-  const planMode = page.getByText('Plan mode', { exact: true })
+  await planMode.waitFor({ state: 'hidden' })
+  await box.fill('/plan')
+  await box.press('Enter')
   check('the plan command shows the selected mode without starting a turn', await until(() => planMode.isVisible()) && !sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === '/plan')))
   const pickOptions = await page.evaluate(() => window.oyakata.codexSetTurnOptions('s_codex', {
     model: 'chosen-model', effort: 'high', approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' },
   }))
   check('a new model, effort and permission can be supplied before the next turn', pickOptions)
   const turnFor = (prompt) => sent().find((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === prompt))?.params
-  await box.fill('plan the task')
+  await box.fill('/plan plan the task')
   await box.press('Enter')
   check('the next turn uses plan mode and keeps the chosen model, effort and permission', await until(() => {
     const p = turnFor('plan the task')
@@ -1261,6 +1300,13 @@ try {
   await box.fill('hold for follow-ups')
   await box.press('Enter')
   check('the current turn is active before queuing', await until(() => !!turnFor('hold for follow-ups')))
+  const deferredPlan = '/plan Outline the tests'
+  await box.fill(deferredPlan)
+  await box.press('Enter')
+  await page.getByText('Wait for the current turn to finish, then try again.', { exact: true }).waitFor()
+  check('a refused mode change leaves the entire planning request in the box',
+    await box.inputValue() === deferredPlan && !sent().some((m) => m.params?.input?.some?.((x) => x.text?.includes('Outline the tests'))))
+  await page.locator('.chat[data-session-id="s_codex"]').screenshot({ path: join(shotsDir, 'codex-plan-wait.png') })
   const pending = page.getByRole('list', { name: 'Queued follow-ups' })
   const interrupts = () => sent().filter((m) => m.method === 'turn/interrupt').length
   const beforeShortcut = interrupts()

@@ -865,12 +865,13 @@ function sendFollowUp(sessionId: string, s: CodexSession, at: number): boolean {
   return sent
 }
 
-export function codexPlanMode(sessionId: string, toggle: boolean): { enabled: boolean; error?: string } {
+export function codexPlanMode(sessionId: string, toggle: boolean | 'plan'): { enabled: boolean; error?: string } {
   const s = sessions.get(sessionId)
   const enabled = s?.mode === 'plan'
   if (!toggle) return { enabled }
   if (!s?.threadId || !s.model) return { enabled, error: 'Wait for Codex to open the conversation, then try again.' }
   if (s.turnId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) return { enabled, error: 'Wait for the current turn to finish, then try again.' }
+  if (toggle === 'plan' && enabled) return { enabled }
   s.mode = enabled ? 'default' : 'plan'
   s.report({ kind: 'codex-plan-mode', enabled: !enabled })
   return { enabled: !enabled }

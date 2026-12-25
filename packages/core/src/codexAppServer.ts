@@ -53,9 +53,15 @@ export function isCodexCompactCommand(text: string, attachmentCount: number): bo
   return attachmentCount === 0 && text.trim() === '/compact'
 }
 
-/** With an attachment or additional text, this is a normal message. */
+/** Bare /plan toggles the mode. A request after it only turns planning on. */
 export function isCodexPlanCommand(text: string, attachmentCount: number): boolean {
   return attachmentCount === 0 && text.trim() === '/plan'
+}
+
+export function planRequest(text: string): string | undefined {
+  const command = text.trim()
+  if (!/^\/plan\s/.test(command)) return undefined
+  return command.slice(5).trimStart()
 }
 
 /** What one line from `codex app-server` says, as far as the app needs. */
