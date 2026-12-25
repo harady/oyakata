@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { claudeRewindFilesArgs, filesChangedSince, foldFinishedTurns, groupToolRuns, reduceChat, shownConversation, summarizeToolRun, toolsIn, type ChatEntry, type ChatItem, type ChatTool, type ShownCache } from './index.ts'
+import { claudeRewindFilesArgs, filesChangedSince, filesToRestore, foldFinishedTurns, groupToolRuns, reduceChat, shownConversation, summarizeToolRun, toolsIn, type ChatEntry, type ChatItem, type ChatTool, type ShownCache } from './index.ts'
 
 const tool = (id: string, name: string, extra: Partial<ChatTool> = {}): ChatTool => ({ kind: 'tool', id, name, summary: '', result: 'ok', ...extra })
 
@@ -213,6 +213,13 @@ test('putting files back to before a message changes what the edits since change
   assert.deepEqual(filesChangedSince(items, 'u1').map((f) => f.path), ['a.txt'])
   assert.deepEqual(filesChangedSince(items, 'u3').map((f) => [f.path, f.added]), [['a.txt', 2]])
   assert.deepEqual(filesChangedSince(items, 'nowhere'), [])
+  // Putting the code back to u3 takes an earlier edit's file with it, when someone changed it since.
+  items.splice(1, 0, tool('t0', 'Write', { edits: [edit('C:\\work\\Early.txt', 4, 0)] }))
+  assert.deepEqual(filesToRestore(items, 'u3'), [{ path: 'a.txt', added: 2, removed: 0 }, { path: 'C:\\work\\Early.txt' }])
+  assert.deepEqual(filesToRestore(items, 'u1', ['c:/work/early.txt', 'new.txt']), [{ path: 'c:/work/early.txt', added: 4, removed: 0 }, { path: 'new.txt' }])
+  assert.deepEqual(filesToRestore(items, 'u3', []), [])
+  assert.deepEqual(filesToRestore([...items, user('u4'), tool('t7', 'Bash')], 'u4', ['a.txt']), [])
+  assert.deepEqual(filesToRestore(items, 'nowhere'), [])
   const conv = '0140f63e-375c-4363-ab0a-9f192e0a26f5'
   const msg = 'e5393ea1-3299-4680-b920-4c1c9b1d2ca0'
   assert.deepEqual(claudeRewindFilesArgs(conv, msg), ['-p', '--resume', conv, '--rewind-files', msg])

@@ -287,7 +287,24 @@ try {
   await push.getByRole('button', { name: 'Push to origin' }).click()
   await push.getByRole('alert').getByText(/Origin has different commits/).waitFor()
   check('an older branch cannot overwrite the new remote commit', git(origin, ['rev-parse', headRef]) === remoteHead)
+  const askAgent = 'Ask the agent to fix this'
+  check('a plain terminal, with no agent to ask, offers no such button', await push.getByRole('button', { name: askAgent }).count() === 0)
   await push.getByRole('button', { name: 'Cancel' }).click()
+  // In an agent's session, it can be asked to bring in what origin has.
+  await page.locator('.pane .tab-title', { hasText: /^Agent chat$/ }).click()
+  const beforeAsking = commits(repo)
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Push to origin' }).click()
+  await push.getByRole('alert').getByText(/Origin has different commits/).waitFor()
+  await push.getByRole('button', { name: askAgent }).click()
+  await push.waitFor({ state: 'hidden' })
+  await until('the request to bring in the commits of origin', async () => (await asked.inputValue()).includes('Origin has commits on the branch ' + branch))
+  const integrate = await asked.inputValue()
+  check('a push stopped by the commits of origin asks the agent to bring them in and not to push, unsent',
+    integrate.includes('Do not push, and never force a push') && !integrate.includes('Git hook') &&
+    commits(repo) === beforeAsking && git(origin, ['rev-parse', headRef]) === remoteHead)
+  await asked.fill('')
+  await page.locator('.pane .tab-title', { hasText: /^Work checkout$/ }).click()
 
   // This origin exercises URL parsing. GitHub and remote network transport are both stood in for.
   git(repo, ['remote', 'set-url', 'origin', 'https://github.com/example/test-app.git'])
@@ -334,6 +351,10 @@ try {
   check('it is no draft unless chosen, and then its button says so', !(await asDraft.isChecked()) &&
     await asDraft.check().then(() => pr.getByRole('button', { name: 'Create draft pull request' }).isVisible()))
   await capture('draft')
+  const rowMark = page.locator('.sidebar .session', { hasText: 'Work checkout' }).locator('.s-pr')
+  const unmarked = (await rowMark.count()) === 0
+  // What GitHub lists once it is made.
+  writeFileSync(pulls, JSON.stringify([{ number: 42, title: 'Publish selected changes', url: 'https://github.com/example/test-app/pull/42', state: 'OPEN', isDraft: true, headRefName: branch, headRepositoryOwner: { login: 'example' }, updatedAt: '2026-12-01T00:00:00Z' }]))
   await pr.getByRole('button', { name: 'Create draft pull request' }).click()
   await pr.waitFor({ state: 'hidden', timeout: 10_000 }).catch(async (error) => {
     throw new Error(`The pull request form stayed open: ${await pr.getByRole('alert').allTextContents()}`, { cause: error })
@@ -342,6 +363,9 @@ try {
   check('the approved title and description reach the stand-in for the exact repo and account', reads().length === 1 &&
     reads()[0].login === 'fixture-author' && reads()[0].repo === 'example/test-app' && reads()[0].head === branch &&
     reads()[0].title === 'Publish selected changes' && reads()[0].draft === true && reads()[0].body.includes('\n\nThe second paragraph.'))
+  await until('the pull request just made on its row', async () => (await rowMark.count()) === 1 && (await rowMark.textContent()).includes('#42'))
+  check('its session shows it at once, with no wait for the next look at GitHub', unmarked)
+  writeFileSync(pulls, '[]')
   const madeView = page.getByRole('dialog', { name: /^Pull request #\d+$/ })
   await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
   await madeView.waitFor()
@@ -361,6 +385,7 @@ try {
   git(other, ['commit', '--allow-empty', '-qm', 'Advance the remote again'])
   git(other, ['push', '-q', 'origin', branch])
   git(repo, ['commit', '--allow-empty', '-qm', 'A local commit'])
+  await page.locator('.pane .tab-title', { hasText: /^Agent chat$/ }).click()
   const diverged = commits(repo)
   git(repo, ['fetch', '-q', 'origin'])
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -369,6 +394,20 @@ try {
   await sidebar.getByRole('alert').getByText(/Origin has different commits/).waitFor()
   check('Pull refuses diverged commits and leaves the branch as it was, with no merge', commits(repo) === diverged &&
     git(repo, ['rev-list', '--merges', '-n', '1', 'HEAD']) === '')
+  git(repo, ['switch', '-qc', 'feature/looked-at'])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await sidebar.getByRole('alert').waitFor({ state: 'detached' })
+  git(repo, ['switch', '-q', branch])
+  git(repo, ['branch', '-q', '-D', 'feature/looked-at'])
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await next.getByText('Pull', { exact: true }).waitFor()
+  check('the refusal goes with the branch it was about', await sidebar.getByRole('alert').count() === 0)
+  await next.click()
+  await sidebar.getByRole('alert').getByRole('button', { name: askAgent }).click()
+  await until('the same request after a refused Pull', async () => (await asked.inputValue()).includes('Origin has commits on the branch ' + branch))
+  check('Pull asks the agent the same, and its message is gone from the panel', await sidebar.getByRole('alert').count() === 0 && commits(repo) === diverged)
+  await asked.fill('')
+  await page.locator('.pane .tab-title', { hasText: /^Work checkout$/ }).click()
   git(repo, ['reset', '-q', '--hard', remoteHead])
 
   // Pull is always there, and checks origin itself: nothing has fetched here yet.
