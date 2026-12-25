@@ -102,6 +102,7 @@ export async function scrollGaps({ minutes = 4.2, traced = true, builds = 24, ag
       })
       await app.evaluate(() => { globalThis.__late.length = 0 })
       const acks = []
+      const before = busyTime()
       for (let i = 0; i < 50; i++) {
         const t = performance.now()
         await page.mouse.move(area.x + area.width / 2 + (i % 10) * 8, area.y + area.height / 2 + (i % 7) * 6)
@@ -109,6 +110,7 @@ export async function scrollGaps({ minutes = 4.2, traced = true, builds = 24, ag
         acks.push(Math.round(performance.now() - t))
         await wait(30)
       }
+      const used = share(before, busyTime())
       const got = await page.evaluate(() => { window.__on = false; return { frames: window.__frames.slice(2), late: window.__late.map((l) => ({ end: l.end - performance.timeOrigin - window.__zero, ms: l.ms })), zero: performance.timeOrigin + window.__zero } })
       const mainLate = await app.evaluate((_, zero) => globalThis.__late.map((l) => ({ end: l.end - zero, ms: l.ms })), got.zero)
       stopLoad()
@@ -117,7 +119,7 @@ export async function scrollGaps({ minutes = 4.2, traced = true, builds = 24, ag
       const max = Math.max(...got.frames.map((f) => f.ms))
       seen[way].push(Math.round(max))
       const sorted = got.frames.map((f) => f.ms).sort((a, b) => a - b)
-      log(`ROUND ${round} ${way}: frames ${sorted.length}, half within ${sorted[sorted.length >> 1]?.toFixed(0)} ms, longest ${max.toFixed(0)}; slowest wheel answer ${Math.max(...acks)}; page timer late ${say(got.late)}; main timer late ${say(mainLate)}`)
+      log(`ROUND ${round} ${way}: processors ${used}% busy; frames ${sorted.length}, half within ${sorted[sorted.length >> 1]?.toFixed(0)} ms, longest ${max.toFixed(0)}; slowest wheel answer ${Math.max(...acks)}; page timer late ${say(got.late)}; main timer late ${say(mainLate)}`)
       if (recording && gaps.length) report(recording, gaps)
       if (typing) { await page.keyboard.press('Control+A'); await page.keyboard.press('Delete') }
       await wait(1500)
@@ -129,6 +131,9 @@ export async function scrollGaps({ minutes = 4.2, traced = true, builds = 24, ag
     rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
 }
+
+const busyTime = () => cpus().reduce((t, { times }) => ({ idle: t.idle + times.idle, all: t.all + times.user + times.nice + times.sys + times.irq + times.idle }), { idle: 0, all: 0 })
+const share = (a, b) => Math.round(100 * (1 - (b.idle - a.idle) / (b.all - a.all)))
 
 /** Ends the recording and reads it. */
 async function stopped(cdp) {
