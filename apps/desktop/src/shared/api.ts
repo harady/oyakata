@@ -382,8 +382,10 @@ export type UpdateStatus =
   | { kind: 'checking' }
   | { kind: 'up-to-date'; checkedAt: number }
   | { kind: 'available'; version: string }
-  | { kind: 'downloading'; version: string; percent: number }
-  | { kind: 'ready'; version: string }
+  /** `again`: what was downloaded was gone or damaged when the person asked to restart. */
+  | { kind: 'downloading'; version: string; percent: number; again?: true }
+  /** `missingRoom`: how many bytes more must be free on the disk to install it, seen when the person asked to restart. `missingOn`: on which drive (as D:), told when two are written to. */
+  | { kind: 'ready'; version: string; missingRoom?: number; missingOn?: string }
   /** The only newer version is still being built: it has no files yet. */
   | { kind: 'preparing'; version: string }
   | { kind: 'failed'; message: string }
