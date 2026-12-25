@@ -10,8 +10,9 @@ export function canLeaveEdit(state: EditState) {
   return state !== 'saving' && (state !== 'dirty' || confirm(t('Discard your changes to the title and description?')))
 }
 
-export function PullRequestDescription({ root, number, initial, description, onTitle, onState }: {
+export function PullRequestDescription({ root, number, initial, description, onTitle, onState, reviewSending }: {
   root: string; number: number; initial?: EditablePullRequest; description?: string
+  reviewSending: boolean
   onTitle: (title: string) => void; onState: (state: EditState) => void
 }) {
   const [before, setBefore] = useState(initial)
@@ -73,7 +74,7 @@ export function PullRequestDescription({ root, number, initial, description, onT
   return <section className="pr-description-edit">
     <div className="pr-description-actions">
       <h2>{t('Description')}</h2>
-      {!draft && <button type="button" className="mini" onClick={() => update({ title: before.title, body: before.body })}>{t('Edit')}</button>}
+      {!draft && <button type="button" className="mini" disabled={reviewSending} onClick={() => update({ title: before.title, body: before.body })}>{t('Edit')}</button>}
     </div>
     {draft ? <>
       <PullRequestFields value={draft} disabled={busy} onChange={update} />

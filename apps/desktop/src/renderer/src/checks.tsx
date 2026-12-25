@@ -129,7 +129,7 @@ export function PullRequestActivityDialog({ root, pr, onMerge, onClose }: {
     </div>
     {PULL_REQUEST_TABS.filter((x) => shown.has(x.id)).map((x) => <div key={x.id} role="tabpanel" id={`${title}-${x.id}-panel`}
       aria-labelledby={`${title}-${x.id}`} className="pr-view-panel" hidden={tab !== x.id}>
-      {x.id === 'conversation' ? <PullRequestConversation key={sentReviews} root={root} pr={pr}
+      {x.id === 'conversation' ? <PullRequestConversation key={pr.url} root={root} pr={pr} sentReviews={sentReviews} reviewSending={draft.sending}
         onTitle={setHeadline} onState={setEdit} editing={edit !== 'reading'} />
         : x.id === 'checks' ? <PullRequestChecks root={root} pr={pr} />
         : x.id === 'commits' ? <PullRequestCommits root={root} pr={pr} />
