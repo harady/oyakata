@@ -118,7 +118,8 @@ try {
   /** The cursor in a line and column (from 1), moved there by keys. */
   const at = async (line, column) => {
     await lines.click()
-    await page.keyboard.press('Control+Home')
+    // To the start of the text: Control+Home does nothing on a Mac.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home')
     for (let i = 1; i < line; i++) await page.keyboard.press('ArrowDown')
     for (let i = 1; i < column; i++) await page.keyboard.press('ArrowRight')
   }
@@ -146,7 +147,7 @@ try {
   await shot('go-to-definition-1-opened.png')
   // And back where it left from (Ctrl+- on a Mac).
   await page.keyboard.press(process.platform === 'darwin' ? 'Control+Minus' : 'Alt+ArrowLeft')
-  check('Alt+Left goes back to the file it left from', await until(async () => (await shows('file0.ts').count()) > 0))
+  check('Alt+Left goes back to the file it left from', went.result.opened && await until(async () => (await shows('file0.ts').count()) > 0), went.result.opened ? '' : 'F12 opened nothing to go back from')
 
   // Shift+F12 on handler0 back in the first file: its uses, in the peek.
   await page.locator('.pane .tab', { hasText: 'file0.ts' }).click()
@@ -205,7 +206,7 @@ try {
     await page.keyboard.type('¦')
     let line = ''
     await until(async () => { line = (await shown()).find((l) => l.includes('¦')) ?? ''; return line !== '' }, 5000)
-    await page.keyboard.press('Control+Z')
+    await page.keyboard.press('ControlOrMeta+Z')
     return line
   }
   // Two lines added at the top and not saved: F12 goes to where the definition is now, not where it was on disk.
@@ -226,7 +227,7 @@ try {
     return (await shown())[0]?.startsWith('import { openFile }') === true
   }
   for (let i = 0; i < 4 && !(await asItWas()); i++) {
-    await page.keyboard.press('Control+Z')
+    await page.keyboard.press('ControlOrMeta+Z')
     await until(asItWas, 1500)
   }
   check('and the lines added are taken back', await asItWas(), (await shown()).slice(0, 2).join(' / '))
@@ -238,7 +239,7 @@ try {
   await page.waitForTimeout(500)
   const landed = await cursorIn()
   check('after letters of more than one byte, F12 lands on the name', japanese && landed.includes('export function ¦nameAfterJapanese()'), `${japanese ? 'jp.ts opened' : 'jp.ts not opened'}: ${landed}`)
-  if (japanese) await page.keyboard.press('Control+W')
+  if (japanese) await page.keyboard.press('ControlOrMeta+W')
   await page.locator('.pane .tab', { hasText: 'file0.ts' }).click()
   await lines.waitFor()
 
@@ -274,7 +275,7 @@ try {
   for (const name of ['files.ts', 'new.ts']) {
     await page.locator('.pane .tab', { hasText: name }).click()
     await lines.waitFor()
-    await page.keyboard.press('Control+W')
+    await page.keyboard.press('ControlOrMeta+W')
     await until(async () => (await page.locator('.pane .tab', { hasText: name }).count()) === 0)
   }
   await page.waitForTimeout(2000)
