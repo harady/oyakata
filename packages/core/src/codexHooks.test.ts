@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import {
+  withCodexProcessOfItsOwn,
   CODEX_PERMISSION_TIMEOUT_SEC,
   CODEX_STATUS_HOOKS,
   claudeHookSettings,
@@ -19,6 +20,13 @@ import {
 
 const sha256Hex = (text: string) => createHash('sha256').update(text).digest('hex')
 const ENDPOINT = 'http://127.0.0.1:51234/hook/0123abcd?session=s_abc123'
+
+test('Codex without the hooks still runs in a process of its own', () => {
+  assert.equal(withCodexProcessOfItsOwn('codex resume x', 'win32'), "codex resume x -c 'projects={}'")
+  assert.equal(withCodexProcessOfItsOwn('codex', 'linux'), "codex -c 'projects={}'")
+  // With them it does by theirs, the permission hook's alone too.
+  for (const status of [true, false]) assert.ok(codexHookArgs('/data/status.sh', 'linux', sha256Hex, '/data/permission.sh', status)!.some((arg) => arg.startsWith('hooks.state=')))
+})
 
 test('turning status hooks off keeps the approval relay for both agents', () => {
   assert.deepEqual(Object.keys(claudeHookSettings(ENDPOINT, false).hooks), ['PermissionRequest'])

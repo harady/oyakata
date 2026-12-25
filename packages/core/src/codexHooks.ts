@@ -12,6 +12,8 @@
 // that launch only, so the app passes the hash of its own hooks next to them.
 // The user's own hooks, and hooks from projects, are still checked as usual.
 
+import { quoteShellArg } from './claudeHooks.ts'
+
 /** Hook events the app listens to, with the labels Codex uses in trust keys. */
 export const CODEX_STATUS_HOOKS = {
   UserPromptSubmit: 'user_prompt_submit',
@@ -217,6 +219,16 @@ export function codexHookIdentity(eventLabel: string, command: string, timeout =
     event_name: eventLabel,
     hooks: [{ async: false, command, timeout, type: 'command' }],
   })
+}
+
+/**
+ * A Codex command that carries none of the hooks' overrides, with one that changes nothing, so that
+ * the terminal runs its commands in a process of its own as it does with them. Codex shares a process
+ * between terminals only where none is given (its switches, `features.*`, apart), and a command run
+ * there has the variables of the terminal that started it. Codex from before that takes it too.
+ */
+export function withCodexProcessOfItsOwn(command: string, platform: string): string {
+  return `${command} -c ${quoteShellArg('projects={}', platform)}`
 }
 
 /** The source name Codex gives hooks that come from `-c` overrides. */
