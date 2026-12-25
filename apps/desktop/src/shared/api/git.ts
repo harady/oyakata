@@ -1,7 +1,7 @@
 // The part of the bridge (see ../api.ts) that is about repositories, their branches and changes.
 
 import type { BranchChanges, ChangeGroup, PullRequest } from '@oyakata/core'
-import type { ChangePatch } from '../api'
+import type { ChangePatch, UpdateBranchResult } from '../api'
 
 /**
  * What a folder has checked out: a branch, or no branch (a detached HEAD) at a commit, with
@@ -119,7 +119,6 @@ export interface ChangePreviews { revision: string; before: ChangePreviewSide; a
 /** `inUse`: held by another worktree of the repository. `remote`: only a remote has it yet. */
 export interface CheckoutBranches { current: string | undefined; local: string[]; remote: string[]; inUse: string[] }
 
-/** `detail` is what git said. The error `agents-at-work` asks for a confirmation. */
 /** A refused switch can be retried with a local commit of exactly the changes shown. */
 export interface BlockedSwitch {
   branch: string
@@ -128,13 +127,14 @@ export interface BlockedSwitch {
 }
 
 export interface SwitchCommit { revision: string; message: string }
+/** `detail` is what git said. The error `agents-at-work` asks for a confirmation. `committed`: the work was committed, whatever came next. */
 export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string; blocked?: BlockedSwitch; committed?: true }
 
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
 /** `pullRequest`: the one made, to show in the app. */
 export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
 /** Of a push or a pull. `why`: what stopped it, where it is known: origin has commits that are not here, or it was cut off part way. */
-export type PushResult = PublishResult & { why?: 'diverged' | 'stopped' }
+export type PushResult = PublishResult & { why?: 'diverged' | 'stopped'; canMerge?: true }
 
 /** Why a pull request was not made, where more is known than the sentence says. `open`: the branch has this one already, as GitHub gave it. `unknown`: it may have been made. */
 export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }
@@ -204,6 +204,7 @@ export interface GitApi {
   changesPushProgress(folder: string): Promise<{ seconds: number; last: string } | null>
   /** Bring origin's new commits on the checked-out branch in by a fast-forward only, if the checkout still matches the confirmed revision. */
   pullChangesBranch(folder: string, revision: string): Promise<PushResult>
+  mergeChangesBranch(folder: string, revision: string): Promise<UpdateBranchResult>
   /** The account, base and default title a new pull request would use. */
   previewChangesPullRequest(folder: string, revision: string): Promise<PullRequestDraftResult>
   /** Create the pull request shown in the draft, for the pushed branch. */

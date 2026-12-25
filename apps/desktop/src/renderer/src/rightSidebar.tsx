@@ -187,8 +187,9 @@ export function RightSidebar(props: {
   onAskToResolve?: (paths: string[]) => string | null
   /** Puts a message for the shown session's agent in its box; the reason when it could not. */
   onAskAgent?: (message: string) => string | null
-  /** The folders of the agents at work, asked before the branch is switched under one. */
+  /** Where a branch is opened in a worktree, and what opens it. */
   branchTree: BranchTree
+  /** The folders of the agents at work, asked before the branch is switched under one. */
   workingFolders: () => readonly string[]
   reviewSessionId?: string
   /** The session whose agent can write a draft of a commit message or a pull request's text. */

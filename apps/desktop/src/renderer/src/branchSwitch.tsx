@@ -2,7 +2,7 @@
 // another, or to create one by name.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { isHere } from '@oyakata/core'
+import { isHere, type BranchChanges } from '@oyakata/core'
 import { BranchRecovery, existingCheckout, type BranchTree } from './branchRecovery'
 import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys } from './agents'
@@ -17,6 +17,8 @@ const DRAWN_MOST = 200
 export function BranchSwitch(props: {
   folder: string
   busy: boolean
+  /** A fresh list that shows this folder belongs to a repository. */
+  refresh?: BranchChanges
   /** The folders of the agents at work now. */
   working: () => readonly string[]
   tree: BranchTree
@@ -24,7 +26,11 @@ export function BranchSwitch(props: {
   onSwitched: () => void
 }) {
   const { folder, busy } = props
-  const { head } = useGitHead(folder, busy)
+  const { head, readHead, missing } = useGitHead(folder, busy)
+  // The checkout and the list arrive independently. Retry a missed lookup in either arrival order.
+  useEffect(() => {
+    if (missing && props.refresh) void readHead()
+  }, [missing, props.refresh, readHead])
   const [from, setFrom] = useState<HTMLElement | null>(null)
   const [pending, setPending] = useState(false)
   const [failure, setFailure] = useState<Extract<SwitchBranchResult, { ok: false }> & { name: string }>()
