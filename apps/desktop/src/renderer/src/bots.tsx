@@ -61,13 +61,15 @@ export interface BotPausedByFailures {
   failed: string
   /** Not paused: it stopped looking around (its looks failed over and over); the rest of its wakes go on. */
   look?: true
+  /** Its agent's usage limit stopped the same work twice. */
+  limit?: true
 }
 
 /** The bots paused as their wakes failed, or stopped looking around as their looks did, not yet dealt with in Your turn, the first stopped first. */
 export function botsPausedByFailures(bots: readonly Bot[], wakes: Record<string, BotWakeInfo>): BotPausedByFailures[] {
   return bots.flatMap((bot): BotPausedByFailures[] => {
     const w = wakes[bot.id]
-    const paused = bot.paused && w?.failed && w.failedAt !== undefined && !w.failedSeen ? [{ bot, at: w.failedAt, failed: w.failed }] : []
+    const paused = bot.paused && w?.failed && w.failedAt !== undefined && !w.failedSeen ? [{ bot, at: w.failedAt, failed: w.failed, ...(w.failedAtLimit ? { limit: true as const } : {}) }] : []
     const looked = !bot.lookAround && w?.lookFailed && w.lookFailedAt !== undefined && !w.lookFailedSeen ? [{ bot, at: w.lookFailedAt, failed: w.lookFailed, look: true as const }] : []
     return [...paused, ...looked]
   }).sort((a, b) => a.at - b.at)
