@@ -430,6 +430,7 @@ try {
   await settled.locator('summary').click()
   check('and opens when pressed', await settled.getByText('Settled.').isVisible())
   await shot('pr-conversation.png')
+  check('it is said before that which account resolves', await page.getByText('Conversations are resolved on GitHub as @first-user using gh.').isVisible())
   await settled.getByRole('button', { name: 'Unresolve conversation' }).click()
   check('a resolved thread is opened again', await until(page, async () => await settled.locator('summary').count() === 0) &&
     JSON.stringify(writes().at(-1)) === JSON.stringify({ thread: 90, resolved: false }))

@@ -85,10 +85,10 @@ async function commentsThere(target: NonNullable<ReturnType<typeof reviewResourc
   }) }
 }
 
-function threadsRead(target: NonNullable<ReturnType<typeof reviewResource>>) {
+function threadsRead(target: NonNullable<ReturnType<typeof reviewResource>>, token?: string) {
   const [, owner, repo] = target.repository.split('/')
   return gh(target.root, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${RESOLVED_THREADS_QUERY}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`,
-    '-F', `number=${target.pull.split('/').pop()!}`, '--jq', '.data.repository.pullRequest.reviewThreads.nodes'])
+    '-F', `number=${target.pull.split('/').pop()!}`, '--jq', '.data.repository.pullRequest.reviewThreads.nodes'], 1024 * 1024, false, { token })
 }
 
 /** Whether each thread on the lines of a pull request is resolved, by its first comment; undefined when that cannot be read. */
@@ -112,13 +112,18 @@ export const LOOK_AGAIN_MS = 1500
 
 const resolving = (resolved: boolean) => `mutation($id: ID!) { x: ${resolved ? 'resolveReviewThread' : 'unresolveReviewThread'}(input: { threadId: $id }) { thread { isResolved } } }`
 
-/** Marks the thread begun with this comment as resolved, or not any more. `url`: of the pull request the person was shown. */
-export async function resolvePullRequestThread(root: unknown, number: unknown, url: unknown, comment: unknown, resolved: unknown): Promise<ReviewWriteResult> {
+/** Marks the thread begun with this comment as resolved, or not any more. `url`: of the pull request the person was shown; `login`: only as this account. */
+export async function resolvePullRequestThread(root: unknown, number: unknown, url: unknown, comment: unknown, resolved: unknown, login: unknown): Promise<ReviewWriteResult> {
   const target = reviewResource(root, number)
-  if (!target || !Number.isSafeInteger(comment) || typeof resolved !== 'boolean') return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  if (!target || !Number.isSafeInteger(comment) || typeof resolved !== 'boolean' || typeof login !== 'string') return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   if (url !== target.url) return { ok: false, error: 'The pull request changed. Open its menu again.' }
   try {
     const stand = reviewFixture()
+    const token = stand ? undefined : await githubCredential(target.root) ?? undefined
+    if (!stand && !token) return { ok: false, error: GITHUB_READ_MESSAGES.authentication }
+    const actor = await pullRequestReviewActor(root, number, token)
+    if (!actor.ok) return actor
+    if (actor.login.toLowerCase() !== login.toLowerCase()) return { ok: false, error: 'The GitHub account changed. Reopen this action and try again.' }
     if (stand) {
       if (stand.fail) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
       const others = (Array.isArray(stand.resolved) ? stand.resolved : []).filter((id) => id !== comment)
@@ -127,7 +132,7 @@ export async function resolvePullRequestThread(root: unknown, number: unknown, u
       return { ok: true }
     }
     const look = async () => {
-      const read = await threadsRead(target)
+      const read = await threadsRead(target, token)
       return read.failed ? read : { failed: false as const, thread: threadOf(JSON.parse(read.out), comment as number) }
     }
     const before = await look()
@@ -135,10 +140,10 @@ export async function resolvePullRequestThread(root: unknown, number: unknown, u
     if (!before.thread) return { ok: false, error: 'This review comment is no longer available.' }
     if (before.thread.resolved === resolved) return { ok: true }
     const sent = await gh(target.root, ['api', '--hostname', 'github.com', 'graphql', '--input', '-'],
-      64 * 1024, false, { input: JSON.stringify({ query: resolving(resolved), variables: { id: before.thread.id } }) })
+      64 * 1024, false, { token, input: JSON.stringify({ query: resolving(resolved), variables: { id: before.thread.id } }) })
     if (!sent.failed) return { ok: true }
     // GitHub lets only some people do it, and says so in words.
-    if (!noAnswer(sent)) return { ok: false, error: /GraphQL|"errors"/.test(`${sent.err}\n${sent.out}`) ? 'GitHub did not change this conversation. You may not have permission in this repository.' : GITHUB_READ_MESSAGES[sent.kind] }
+    if (!noAnswer(sent)) return { ok: false, error: /FORBIDDEN|permission|not accessible/i.test(`${sent.err}\n${sent.out}`) ? 'GitHub did not change this conversation. You may not have permission in this repository.' : GITHUB_READ_MESSAGES[sent.kind] }
     // With no answer it may be done all the same. It can be asked again without harm.
     await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
     const after = await look()
