@@ -31,7 +31,7 @@ import {
   unansweredSinceHandOver,
 } from '@oyakata/core'
 import { useOwnNotices, withOwnNotices } from './ownNotices'
-import { useStreamMessagesQueued, useStreamingReply } from './streamingReplies'
+import { useStreamMessagesQueued, useStreamingReply, useToolProgress } from './streamingReplies'
 import { useFadeIn } from './streamingFade'
 import { chatTerminal, phoneCan } from './chatTerminal'
 import { isPhotoFile } from './mobile/phonePhoto'
@@ -45,7 +45,7 @@ import { ATTACH_EVENT, useAttachments, useFileDrop, type DraggedChatImage } from
 import { useSessionAttachments } from './draftAttachments'
 import { ChatTasks } from './chatTasks'
 import { ChatFind, type ChatFindMatch, type ChatFindOutside } from './chatFind'
-import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolsStopped, UndoClear, type RewindRequest } from './chatContexts'
+import { BackgroundTools, ChatFindTarget, ChatLocation, FollowLatest, NO_STEERED_MESSAGES, ReadWhole, ReplyTo, Rewind, SentNow, ToolProgress, ToolsStopped, UndoClear, type RewindRequest } from './chatContexts'
 import { MessageText } from './chatMarkdown'
 import { QuoteOffer } from './chatQuote'
 import { askAside, hasSideQuestion } from './sideQuestion'
@@ -150,6 +150,7 @@ export function ChatView(props: {
   const chatOnly = runsChatOnly(session)
   const showTerminal = chatOnly || chatTerminal().remote ? undefined : props.onShowTerminal
   const streaming = useStreamingReply(session.id)
+  const progress = useToolProgress(session.id, session.vendorSessionId)
   // Kept past the turn's end only for this conversation: one cleared has none of it.
   const streamingText = useMemo(() => (streaming.ended && (!items.length || session.clearedAt) ? [] : streamingReplyText(streaming, items)), [streaming, items, session.clearedAt])
   // Interruptions the app caused with Send now are not shown; the messages they brought in
@@ -330,8 +331,8 @@ export function ChatView(props: {
   const shownCache = useRef<ShownCache>({ items: [], shown: [] })
   const ownNotices = useOwnNotices(session.id)
   const blocks = useMemo(
-    () => withOwnNotices(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), ownNotices, session.clearedAt),
-    [shownItems, busy, sawWorking, view, ownNotices, session.clearedAt],
+    () => withOwnNotices(shownConversation(shownItems, busy, shownCache.current, sawWorking, view), ownNotices, session.clearedAt, session.vendorSessionId),
+    [shownItems, busy, sawWorking, view, ownNotices, session.clearedAt, session.vendorSessionId],
   )
   const todos = useMemo(() => latestTodos(items), [items])
   const unansweredThere = useMemo(() => session.vendor === 'codex' && !!session.movedFrom && unansweredSinceHandOver(items), [items, session.vendor, session.movedFrom])
@@ -459,6 +460,7 @@ export function ChatView(props: {
     <Rewind.Provider value={rewind}>
     <UndoClear.Provider value={session.clearedAt && !rewindBusy && props.onUndoClear ? props.onUndoClear : null}>
     <FollowLatest.Provider value={followLatest}>
+    <ToolProgress.Provider value={progress}>
     <ToolsStopped.Provider value={toolsStopped}>
     <BackgroundTools.Provider value={session.vendor === 'claude' && chatOnly && !chatTerminal().remote && !toolsStopped ? session.id : null}>
     <SenderOpener.Provider value={props.openSessionNamed ?? NO_SENDER}>
@@ -570,6 +572,7 @@ export function ChatView(props: {
     </SenderOpener.Provider>
     </BackgroundTools.Provider>
     </ToolsStopped.Provider>
+    </ToolProgress.Provider>
     </FollowLatest.Provider>
     </UndoClear.Provider>
     </Rewind.Provider>

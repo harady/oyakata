@@ -12,9 +12,9 @@ import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached,
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { isMobileTerminalLine, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileItemEnded, type MobileItemMerged, type MobileItemNext, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
+import { isMobileTerminalLine, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileItemEnded, type MobileItemMerged, type MobileItemNext, type MobileSession, type MobileSnapshot, type MobileStartChoices, type PhoneAccount, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
 import { ApiKeyNote } from '../apiKeyNote'
 import { MissingAgentNote, useMissingAgent } from '../missingAgent'
@@ -36,7 +36,7 @@ import { phoneChangesShown } from './phoneOver'
 import { PhoneFiles } from './phoneFolder'
 import { PhoneHistory } from './phoneHistory'
 import { PhoneLimit } from './phoneLimit'
-import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions } from './phoneStartOptions'
+import { chosenToSend, NOTHING_CHOSEN, PhoneStartOptions, type StartChosen } from './phoneStartOptions'
 import { dismissInstall, installApp, installDismissed, installWay, onInstallChanged } from './pageInstall'
 import '../styles.css'
 import './mobile.css'
@@ -453,7 +453,7 @@ function App() {
   )
   const lastComputer = phase.kind === 'other' && lastSeen()?.snapshot.computer?.name
   const form = starting && phase.kind === 'live' && phase.snapshot && (
-    <NewSession key={startingItem?.n ?? 'new'} off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => stopStarting()} onStarted={(id) => { stopStarting(); show(id) }} onResumed={showInstead} />
+    <NewSession hidden={starting === 'behind' || !!chat || !!preferences} key={startingItem?.n ?? 'new'} off={off} connected={phase.connected} choices={phase.snapshot.start} link={link} lost={lost(true)} from={startingItem} onBack={() => stopStarting()} onStarted={(id) => { stopStarting(); show(id) }} onResumed={showInstead} />
   )
   const list = !chat && !preferences && (!form || starting === 'behind') && (
     <div className={`phone ${off ? 'off' : ''}`}>
@@ -971,7 +971,7 @@ async function missingOnComputer(vendor: MobileSession['vendor']): Promise<boole
  * and the first message. The rest (model, permission, branch) is what a new session has on the
  * computer by default, unless chosen under Options: the app starts it as it starts a scheduled run.
  */
-function NewSession(props: { off: boolean; connected: boolean; choices: MobileStartChoices; from?: MobileItemNext; link: React.ReactNode; lost: React.ReactNode; onBack: () => void; onStarted: (id: string) => void; onResumed: (id: string) => void }) {
+function NewSession(props: { hidden: boolean; off: boolean; connected: boolean; choices: MobileStartChoices; from?: MobileItemNext; link: React.ReactNode; lost: React.ReactNode; onBack: () => void; onStarted: (id: string) => void; onResumed: (id: string) => void }) {
   const { agents, elsewhere = [] } = props.choices
   const folders = [...props.choices.folders, ...elsewhere.map((f) => ({ path: f.path, name: `${f.name} · ${f.machine}`, git: undefined }))]
   const [vendor, setVendor] = useState(agents[0]?.id ?? '')
@@ -995,11 +995,40 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
   // For a folder on another machine, the agent there is looked for as it starts.
   const agent = useMissingAgent(elsewhere.some((f) => f.path === folder) ? undefined : chosen, '', missingOnComputer)
   const worktree = fresh && phoneHas('new-worktree') && folders.some((f) => f.path === folder && f.git)
+  // The account it runs on: its project's until another is chosen here. Not on another machine, which has its own.
+  const hasOwn = phoneHas('start-account') && !elsewhere.some((f) => f.path === folder)
+  const accounts = agents.find((a) => a.id === vendor)?.accounts ?? []
+  const [picked, setPicked] = useState<PhoneAccount | '' | null>(null)
+  // As it was when the folder was picked: a choice made on the computer meanwhile does not change it under the person.
+  const offeredIn = (path: string) => props.choices.folders.find((f) => f.path === path)?.accounts?.[vendor as (typeof agents)[number]['id']] ?? ''
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const offered = useMemo(() => offeredIn(folder), [vendor, folder])
+  const account = (hasOwn && (picked ?? offered)) || undefined
+  /** The options for another account: its models and efforts are its own. */
+  const optionsFor = (next: PhoneAccount | '' | undefined, kept: StartChosen): StartChosen => ((next || undefined)?.mark === account?.mark ? kept : { ...kept, model: '', effort: '' })
+  // Taken off the list on the computer since: still said, and refused by it.
+  const listed = account && !accounts.some((a) => a.mark === account.mark) ? [...accounts, account] : accounts
   const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
+  // A reply belongs to this draft only while it stays in front and unchanged. A notification
+  // can cover the form without unmounting it, and coming back must not revive a pending retry.
+  const pending = useRef<AbortController | null>(null)
+  useLayoutEffect(() => {
+    setBusy(false)
+    setError('')
+    return () => {
+      pending.current?.abort()
+      pending.current = null
+    }
+  }, [props.hidden, past, vendor, folder, prompt, fresh, options, account?.mark, item])
   const start = async () => {
+    if (pending.current) return
+    const request = new AbortController()
+    pending.current = request
     setBusy(true)
     setError('')
-    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree), ...(item ? { item: item.n } : {}) })
+    const result = await startPhoneSession({ vendor: vendor as (typeof agents)[number]['id'], folder, prompt, ...(worktree ? { worktree: true as const } : {}), ...chosenToSend(options, worktree), ...(account ? { account: account.mark } : {}), ...(item ? { item: item.n } : {}) }, request.signal)
+    if (request.signal.aborted) return
+    pending.current = null
     setBusy(false)
     if (result.ok) props.onStarted(result.sessionId)
     else setError(t(result.error || 'It could not be started.', { machine: result.machine ?? '' }))
@@ -1017,12 +1046,25 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
       {folders.length === 0 ? <p className="phone-note">{t('Start a session on the computer first; its folder shows here.')}</p> : (
         <form className="phone-new-form" onSubmit={(e) => { e.preventDefault(); if (ready) void start() }}>
           <label>{t('Agent')}
-            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setError(''); setOptions({ ...NOTHING_CHOSEN, from: options.from }) }}>
+            <select value={vendor} onChange={(e) => { setVendor(e.currentTarget.value as typeof vendor); setPicked(null); setError(''); setOptions({ ...NOTHING_CHOSEN, from: options.from }) }}>
               {agents.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
             </select>
           </label>
+          {hasOwn && (accounts.length > 0 || account) && (
+            <label>{t('Account')}
+              <select value={account?.mark ?? ''} onChange={(e) => {
+                const next = listed.find((a) => a.mark === e.currentTarget.value) ?? ''
+                setPicked(next)
+                setOptions(optionsFor(next, options))
+                setError('')
+              }}>
+                <option value="">{t('Default account')}</option>
+                {listed.map((a) => <option key={a.mark} value={a.mark}>{a.name}</option>)}
+              </select>
+            </label>
+          )}
           <label>{t('Folder')}
-            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setError(''); setOptions(elsewhere.some((f) => f.path === e.currentTarget.value) ? { ...NOTHING_CHOSEN, permission: options.permission } : { ...options, from: '' }) }}>
+            <select value={folder} onChange={(e) => { setFolder(e.currentTarget.value); setError(''); setOptions(elsewhere.some((f) => f.path === e.currentTarget.value) ? { ...NOTHING_CHOSEN, permission: options.permission } : optionsFor(picked ?? offeredIn(e.currentTarget.value), { ...options, from: '' })) }}>
               {folders.map((f) => <option key={f.path} value={f.path}>{f.name}</option>)}
             </select>
           </label>
@@ -1044,7 +1086,7 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
             <ApiKeyNote text={prompt} onChange={setPrompt} />
             <textarea id="phone-first-message" rows={5} value={prompt} onChange={(e) => setPrompt(e.currentTarget.value)} />
           </div>
-          {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
+          {phoneHas('start-options') && chosen && <PhoneStartOptions vendor={chosen} folder={folder} account={account?.mark ?? ''} worktree={worktree} chosen={options} onChange={(next) => { setOptions(next); setError('') }} />}
           {agent.missing && chosen ? <MissingAgentNote vendor={chosen} onCheck={() => void agent.check()} /> : error && <p className="warn" role="status">{error}</p>}
           <button type="submit" className="phone-start" disabled={!ready}>{busy ? t('Starting…') : t('Start')}</button>
         </form>

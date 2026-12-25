@@ -10,6 +10,8 @@ type ReviewCommentResult = { ok: true; /** There may be older ones, not read. */
 type ReviewActorResult = { ok: true; login: string } | { ok: false; error: string }
 type ReviewWriteResult = { ok: true } | { ok: false; error: string }
 export const REVIEW_COMMENTS_LIMIT = 30
+/** The same for a person who reads them: GitHub's largest page. */
+const COMMENTS_READ = 100
 const writingReviewComments = new Set<string>()
 
 export function reviewResource(root: unknown, number: unknown) {
@@ -110,11 +112,11 @@ export async function listPullRequestReviewComments(root: unknown, number: unkno
   try {
     const stand = reviewFixture()
     const result = stand ? null : await gh(target.root, ['api', '--hostname', 'github.com',
-      `${target.pull}/comments?per_page=${REVIEW_COMMENTS_LIMIT}&sort=created&direction=desc`])
+      `${target.pull}/comments?per_page=${COMMENTS_READ}&sort=created&direction=desc`], 16 * 1024 * 1024)
     if (result?.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
     const list: unknown = stand?.comments ?? JSON.parse(result?.out ?? 'null')
     if (!Array.isArray(list)) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
-    return { ok: true, more: list.length >= REVIEW_COMMENTS_LIMIT, comments: list.slice(0, REVIEW_COMMENTS_LIMIT)
+    return { ok: true, more: list.length >= COMMENTS_READ, comments: list.slice(0, COMMENTS_READ)
       .map((row) => reviewRow(row, target.pull)).filter((row) => row !== null) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
