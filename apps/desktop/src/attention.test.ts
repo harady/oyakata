@@ -193,6 +193,32 @@ test('a personal turn ending directly from the background is reported once, incl
   assert.deepEqual(attentionMarks().personReplies, ['done', 'failed'])
 })
 
+test('background milestones stay silent and later reports of the same turn do not sound again', ({ mock }) => {
+  mock.timers.enable({ apis: ['Date'], now: 10_000 })
+  let sounds = 0
+  const id = 'background-sound'
+  startAttention({ looking: () => false, notify: () => assert.fail('sound only'), sound: () => sounds++, changed: () => {}, language: () => 'en' })
+  noteState({ sessions: [{ id, title: 'Job', vendor: 'claude', cwd: '/fixture' }], settings: { notifyFinished: 'sound' } })
+  notePrompt(id, 'composer')
+  noteStatus(id, 'working', 'background')
+  noteStatus(id, 'background', 'working')
+  noteStatus(id, 'working', 'background')
+  assert.equal(sounds, 0)
+  assert.ok(attentionMarks().personPending?.includes(id))
+  noteStatus(id, 'background', 'waiting')
+  assert.equal(sounds, 1)
+  // Past the notification cooldown: the turn itself has already been reported.
+  mock.timers.tick(10_000)
+  noteStatus(id, 'background', 'waiting')
+  noteStatus(id, 'waiting', 'working')
+  noteStatus(id, 'working', 'waiting')
+  assert.equal(sounds, 1)
+  notePrompt(id, 'composer')
+  noteStatus(id, 'waiting', 'working')
+  noteStatus(id, 'working', 'waiting')
+  assert.equal(sounds, 2)
+})
+
 test('a background command that ends tells the person only of what a person asked for', () => {
   const notes: string[] = []
   startAttention({ looking: () => false, notify: (note) => notes.push(note.sessionId), sound: () => {}, changed: () => {}, language: () => 'en' })
