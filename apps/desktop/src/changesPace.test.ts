@@ -1,41 +1,63 @@
 import assert from 'node:assert/strict'
-import { mock, test } from 'node:test'
+import { afterEach, beforeEach, mock, test } from 'node:test'
 import { changesRestMs, readingChanges } from './renderer/src/changesPace.ts'
 
-/** A reading that is over once told, and the time with it. */
-function reading(folder: string): (failed?: boolean) => Promise<void> {
+beforeEach(() => mock.timers.enable({ apis: ['Date'], now: 1_000_000 }))
+afterEach(() => mock.timers.reset())
+const pass = (ms: number) => mock.timers.tick(ms)
+
+/** A reading, of the list or of a diff, that is over once told. */
+function reading(folder: string, list = false): (failed?: boolean) => Promise<void> {
   let settle: (failed: boolean) => void = () => {}
   const read = new Promise<void>((done, fail) => { settle = (failed) => (failed ? fail(new Error('not read')) : done()) })
-  const counted = readingChanges(folder, read)
+  const counted = readingChanges(folder, read, list)
   return async (failed = false) => {
     settle(failed)
     await counted.catch(() => {})
   }
 }
 
-test('a folder is left alone longer the longer its list and its open diffs took, and one not read yet is not', async () => {
-  mock.timers.enable({ apis: ['Date'], now: 1_000_000 })
+test('a folder is left alone for four times what its list and its open diffs took', async () => {
   assert.equal(changesRestMs('a'), 0)
-  const list = reading('a')
+  const list = reading('a', true)
+  pass(200)
   assert.equal(changesRestMs('a'), 250)
-  mock.timers.tick(200)
-  assert.equal(changesRestMs('a'), 800)
   await list()
   // The diffs left open are read next, two at once: one time with the list.
-  mock.timers.tick(10)
+  pass(10)
   const [first, second] = [reading('a'), reading('a')]
-  mock.timers.tick(90)
+  pass(90)
   await first()
-  mock.timers.tick(100)
+  pass(100)
+  assert.equal(changesRestMs('a'), 250)
   await second(true)
   assert.equal(changesRestMs('a'), 1600)
   assert.equal(changesRestMs('b'), 0)
-  mock.timers.tick(1600)
+  pass(1600)
   assert.equal(changesRestMs('a'), 0)
-  // What was slow once does not count against the next.
-  const quick = reading('a')
-  mock.timers.tick(20)
-  await quick()
-  assert.equal(changesRestMs('a'), 80)
-  mock.timers.reset()
+})
+
+test('many readings in a row do not add up to a long rest', async () => {
+  for (let i = 0; i < 50; i++) {
+    const list = reading('c', true)
+    pass(100)
+    // The next begins before the diffs of this one are read.
+    const diff = reading('c')
+    await list()
+    pass(20)
+    await diff()
+  }
+  assert.equal(changesRestMs('c'), 480)
+})
+
+test('a slow reading, or one that never ends, holds the next up for ten seconds at most', async () => {
+  const slow = reading('d', true)
+  pass(6000)
+  await slow()
+  assert.equal(changesRestMs('d'), 10_000)
+  void reading('e', true)
+  pass(9999)
+  assert.equal(changesRestMs('e'), 250)
+  pass(1)
+  assert.equal(changesRestMs('e'), 0)
 })

@@ -88,7 +88,7 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
     found.set(key, changes)
     for (const notify of listeners) notify()
   }
-  void readingChanges(folder, window.oyakata.branchChanges(folder, scope)).then((changes) => {
+  void readingChanges(folder, window.oyakata.branchChanges(folder, scope), scope === 'all').then((changes) => {
     keep(changes)
     done()
   }, () => {

@@ -68,6 +68,13 @@ try {
   await short.getByText('two, changed').waitFor()
   put('a-short.txt', 'one\ntwo, changed again\n')
   check('a diff left open follows the file, its counts the same', await until(async () => (await short.textContent()).includes('two, changed again')))
+  // Read many times over, as when hunks are staged one after another: the next change is not held up for it.
+  await page.evaluate(async () => {
+    for (let i = 0; i < 60; i++) {
+      window.dispatchEvent(new Event('focus'))
+      await new Promise((r) => setTimeout(r, 100))
+    }
+  })
   put('new.txt', 'new\n')
   check('a new file is listed', await until(async () => await names() === 'a-short.txt,b-long.txt,new.txt'), await names())
 
