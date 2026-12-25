@@ -91,6 +91,11 @@ const id = value('--session-id') ?? value('--resume') ?? randomUUID()
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'walk-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
+const note = (what) => {
+  if (process.env.OYAKATA_SESSION_ID === 's_walk_4') appendFileSync(join(${JSON.stringify(userData)}, 'events'), JSON.stringify([process.pid,Date.now(),what]) + '\\n')
+}
+note('begin')
+process.on('exit',()=>note('end'))
 // A forced exit leaves this file behind. A new stand-in with the same process
 // number must replace its old owner's marker, even when the session changed.
 const alive = join(${JSON.stringify(pids)}, String(process.pid))
@@ -112,11 +117,13 @@ let model = value('--model') ?? 'stand-in'
 let mode = value('--permission-mode') ?? 'default'
 send({ type: 'system', subtype: 'init', model, permissionMode: mode, slash_commands: [] })
 process.stdin.setEncoding('utf8')
-process.stdin.on('end', () => process.exit(0))
+process.stdin.on('end', () => { note('eof'); process.exit(0) })
 let rest = ''
 let n = 0
 let stopped = false
 process.stdin.on('data', async (d) => {
+  if (process.env.OYAKATA_SESSION_ID === 's_walk_4') appendFileSync(join(${JSON.stringify(userData)}, 'input'), d)
+  note('read-' + d.includes('walk message 9') + '-' + d.includes('walk message 10'))
   rest += d
   let i
   while ((i = rest.indexOf('\\n')) >= 0) {
@@ -134,6 +141,7 @@ process.stdin.on('data', async (d) => {
     const text = (m.message.content ?? []).map((c) => c.text ?? '').join('')
     appendFileSync(${JSON.stringify(received)}, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, text, at: Date.now() }) + '\\n')
     record('user', m.message.content)
+    note('record-' + text.includes('walk message 9') + '-' + text.includes('walk message 10'))
     n++
     stopped = false
     const answer = 'Answer ' + n + ': done.'
@@ -449,7 +457,7 @@ async function walk({ steps: given, seed, until }) {
   // A file in the temporary checkout with two separate edits and one staged change.
   const discardHunk = async (step) => {
     const { work } = world
-    if (!(await page.evaluate(() => typeof window.oyakata.discardDiffHunk === 'function'))) return 'no hunk action'
+    const available = await page.evaluate(() => typeof window.oyakata.discardDiffHunk === 'function')
     const file = 'walk-changes.txt'
     const path = join(work, file)
     const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.fsmonitor=false', ...args],
@@ -468,6 +476,10 @@ async function walk({ steps: given, seed, until }) {
     const a = 'changed first ' + step.n
     const b = 'changed last ' + step.n
     writeFileSync(path, content(a, b, 'staged ' + step.n))
+    if (!available) {
+      writeFileSync(path, content('first', b, 'staged ' + step.n))
+      return 'prepared'
+    }
     const revision = await page.evaluate(async ([cwd, name]) =>
       (await window.oyakata.changeDiff(cwd, 'uncommitted', name, undefined, 'unstaged'))?.hunkRevision, [work, file])
     if (!revision) return 'could not: no hunk revision'
@@ -651,7 +663,15 @@ async function walk({ steps: given, seed, until }) {
         disk:waiting.some(([id,list])=>id === m.session && list.includes(m.text)),
         row:shown.includes(m.text), draft:draft.includes(m.text), visible:body.includes(m.text)
       }))
-      console.log('Sample', seed, where, JSON.stringify({checkpoint,resume:await resume.count()}))
+      const text = 'walk message 10 for Walk 5'
+      const read = (file) => existsSync(file) ? readFileSync(file,'utf8') : ''
+      const raw = read(join(world.userData,'input'))
+      const base = join(world.userData,'claude-config','projects','walk-project')
+      const inLog = existsSync(base) && readdirSync(base).some((f)=>f.endsWith('.jsonl') && read(join(base,f)).includes(text))
+      const place = await page.getByText(text,{exact:true}).evaluateAll((els)=>els.map(el=>[el.className,el.parentElement?.className,el.parentElement?.parentElement?.className]))
+      const events = read(join(world.userData,'events')).split('\n').filter(Boolean).map(l=>JSON.parse(l))
+      const live = running().filter(a=>a.session==='s_walk_4').map(a=>a.pid)
+      console.log('Sample', seed, where, JSON.stringify({checkpoint:checkpoint.filter(m=>m.n===10),resume:await resume.count(),input:raw.includes(text),received:received().some(m=>m.text.includes(text)),inLog,place,live,events}))
     }
     try {
       await launch()
@@ -660,9 +680,14 @@ async function walk({ steps: given, seed, until }) {
         const action = pick(ACTIONS), at = Math.floor(random()*1000)
         return [i === 0 || at < 32 ? 'movePane' : i === 1 || at < 48 ? 'discardHunk' : i === 10 || at < 53 ? 'sendBatch' : action, at, i+1]
       })
-      const selected = given ? list : full
+      const selected = given.close ? list : list.map(([a,b,c])=>[a==='sendClose'?'send':a,b,c])
+      console.log('Variant', given.close, given.ms)
       for (const [action,at,n] of selected) {
         steps.push({action,at,n})
+        if (n === 23) {
+          if (given.ms) await page.waitForTimeout(given.ms)
+          console.log('Boundary', Date.now(), running().filter(a=>a.session==='s_walk_4').map(a=>a.pid))
+        }
         try { await act({action,at,n}) } catch { console.log('Skipped', n) }
         await look(8000)
       }
@@ -674,9 +699,9 @@ async function walk({ steps: given, seed, until }) {
       await page.waitForTimeout(Math.max(0,target.at + 8100 - Date.now()))
       const delay = have()[0]?.at - target.at
       console.log('AtLimit', selected.length, have().length, delay)
-      if (have().length === 1 && delay <= 8000) return
       await trace('initial')
-      await page.waitForTimeout(60000)
+      if (have().length === 1 && delay <= 8000) return
+      await page.waitForTimeout(given.wait)
       await trace('later')
       await page.locator('.sidebar .session',{hasText:'Walk 5'}).first().click({timeout:3000})
       await page.waitForTimeout(2000)
@@ -781,8 +806,13 @@ if (replayFile) {
 }
 
 if (SEED >= 819316 && SEED <= 819319) {
-  const sizes = [[1,0],[3,3],[3,3],[3,4]][SEED-819316]
-  for (const [mode, count] of sizes.entries()) for (let i=0; i<count; i++) await walk({seed:819315,steps:mode===0?[]:undefined})
+  const cases = [
+    [[true,0]],
+    Array(5).fill([false,0]),
+    [0,100,250,500,1000,2000,3000].map(ms=>[true,ms]),
+    [0,0,0,0,0,100,250,500,1000,2000,3000].map(ms=>[false,ms]),
+  ]
+  for (const [close,ms] of cases[SEED-819316]) await walk({seed:819315,steps:{close,ms,wait:SEED===819317?60000:800}})
   process.exit(0)
 }
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
