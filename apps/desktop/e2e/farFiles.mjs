@@ -8,7 +8,8 @@ import { join } from 'node:path'
 import { tempFolder } from './testData.mjs'
 
 /** Says something of a file to the stand-in for an agent, which says it again: its reply names the file. */
-export async function nameFileInChat(page, check, until) {
+/** `place`: the session's folder, as the app names it. */
+export async function nameFileInChat(page, check, until, app, place) {
   const box = page.locator('.composer textarea')
   await until(() => box.isEnabled(), 60_000)
   await box.fill('look at `./a.txt` and `./none.txt`')
@@ -21,6 +22,19 @@ export async function nameFileInChat(page, check, until) {
   check('@ finds a file there by its name', await until(async () => (await offered.allInnerTexts()).some((row) => row.includes('new.txt')), 30_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
   await page.keyboard.press('Escape')
   await box.fill('')
+  // While the agent runs: a chat whose agent has ended takes no files.
+  await fileLinks(page).last().click({ button: 'right' })
+  await page.locator('.link-menu .menu-item').filter({ hasText: /^Attach to chat/ }).click()
+  check('attached from its menu, the message names the file by where it is there', await until(async () => (await box.inputValue()).trim() === '@a.txt'), await box.inputValue())
+  await page.waitForTimeout(1000)
+  check('and no list of files is left open over it', (await page.locator('.picker').count()) === 0)
+  await box.fill('')
+  const { opened, forget } = openedBy(app)
+  await forget()
+  await fileLinks(page).last().click({ button: 'right' })
+  await page.locator('.link-menu .menu-item').filter({ hasText: /^Open in VS Code$/ }).click()
+  check('named with ./, it opens in VS Code by where it is there', await until(async () => (await opened())?.path === `${addressOf(place)}/a.txt:1`), JSON.stringify(await opened()))
+  await forget()
 }
 const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasText: 'a.txt' })
 
@@ -50,6 +64,11 @@ const openedBy = (app) => ({
   opened: () => app.evaluate(() => globalThis.oyakataTestOpened ?? null),
   forget: () => app.evaluate(() => { globalThis.oyakataTestOpened = undefined }),
 })
+/** The address VS Code opens what is there by. */
+const addressOf = (place) => {
+  const machine = place.replace(/^wsl:\/\//, 'wsl%2B').replace(/^ssh:\/\//, 'ssh-remote%2B').split('/')
+  return `vscode://vscode-remote/${[machine[0], ...machine.slice(1).map(encodeURIComponent)].join('/')}`
+}
 const pathInWindows = (place) => {
   const wsl = /^wsl:\/\/([^/]+)(.*)$/.exec(place)
   return wsl && `\\\\wsl.localhost\\${wsl[1]}${wsl[2].replaceAll('/', '\\')}`
@@ -75,8 +94,7 @@ async function openFolderFromHere(page, check, until, app, place) {
   } else check('File Explorer, which gets to no folder over SSH, is not offered', (await files.count()) === 0, (await menu.innerText()))
   await menu.getByRole('menuitem', { name: 'Open in', exact: true }).hover()
   await page.locator('.menu-item').filter({ hasText: /^VS Code$/ }).click()
-  const machine = place.replace(/^wsl:\/\//, 'wsl%2B').replace(/^ssh:\/\//, 'ssh-remote%2B').split('/')
-  const address = `vscode://vscode-remote/${[machine[0], ...machine.slice(1).map(encodeURIComponent)].join('/')}?windowId=_blank`
+  const address = `${addressOf(place)}?windowId=_blank`
   check('VS Code opens it by the machine it is on', await until(async () => (await opened())?.path === address, 30_000), `${JSON.stringify(await opened())} for ${address}`)
   await forget()
 }
@@ -161,11 +179,20 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   await menu.waitFor()
   const items = (await menu.locator('.menu-item').allInnerTexts()).map((item) => item.split('\n')[0])
   check('its menu opens it, copies its path and downloads it', ['Open file', 'Copy path', 'Copy relative path', 'Copy file name', 'Download…'].every((item) => items.includes(item)), items.join())
-  check('and offers nothing that opens it with a program here, nor a trash there', !items.some((item) => /^(Move|Open in|Reveal|Copy$|Attach|Save)/.test(item)), items.join())
+  const editors = items.filter((item) => item.startsWith('Open in '))
+  check('it offers the editors that get to it there', editors.includes('Open in VS Code') && editors.every((item) => /^Open in (VS Code|VS Code Insiders|Cursor)$/.test(item)), items.join())
+  check('and nothing else that opens it with a program here, nor a trash there', !items.some((item) => /^(Move|Reveal|Copy$|Save)/.test(item)), items.join())
   await shot('files-menu')
   await menu.locator('.menu-item').filter({ hasText: /^Copy path$/ }).click()
   const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
   check('the path copied is the one it has there', await until(async () => (await copied()) === `${place.replace(/^[a-z]+:\/\/[^/]+/, '').replace(/^\/(?=[A-Z]:)/, '')}/a.txt`), await copied())
+
+  const { opened, forget } = openedBy(app)
+  await forget()
+  await row('a.txt').click({ button: 'right' })
+  await menu.locator('.menu-item').filter({ hasText: /^Open in VS Code$/ }).click()
+  check('VS Code opens the file there, not as a folder', await until(async () => (await opened())?.path === `${addressOf(place)}/a.txt:1`), JSON.stringify(await opened()))
+  await forget()
 
   // A folder is made, then a file in it, which gets another name, and both are deleted.
   const choose = async (path, label) => {

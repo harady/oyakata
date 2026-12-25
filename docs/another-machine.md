@@ -139,7 +139,7 @@ Right-click the list to make, rename or delete a file or folder, as here. What y
 
 To have a file on this computer, right-click it and choose **Download…**, or use the button its tab shows when it cannot be opened, and pick where it goes. How it goes on shows below the list, up to three files at once from one machine. It gets its name only once it is whole: if you cancel it, the connection is lost or you quit Oyakata, nothing of it is left. Files are downloaded one by one, not a folder as a whole.
 
-To work on the folder in an editor of this computer, right-click the session and choose **Open in**, then VS Code, VS Code Insiders or Cursor. The editor connects to the machine by itself, with its own extension for SSH or WSL, and asks for that when it is missing. A folder in WSL also opens in **File Explorer**.
+To work on the folder in an editor of this computer, right-click the session and choose **Open in**, then VS Code, VS Code Insiders or Cursor. The editor connects to the machine by itself, with its own extension for SSH or WSL, and asks for that when it is missing. A folder in WSL also opens in **File Explorer**. For one file, right-click it in **Files**, or where a chat or terminal names it, and choose **Open in VS Code** (or the others): it opens at the line named. **Attach to chat** there puts the file's path in the message, for the agent to read it where it is.
 
 ## See what changed there
 
