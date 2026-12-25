@@ -55,6 +55,7 @@ const finishIndex = join(userData, 'finish-index')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
+const hooksKnown = join(userData, 'hooks-known.json')
 const finishHelper = join(userData, 'finish-helper')
 const finishRest = join(userData, 'finish-rest')
 const recordSlow = join(userData, 'record-slow')
@@ -168,6 +169,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       const active = turn || existsSync(${JSON.stringify(activeOnRead)})
       const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : existsSync(${JSON.stringify(errorOnRead)}) ? 'systemError' : 'idle'
       out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: status } } } })
+    } else if (m.method === 'hooks/list') {
+      out({ id: m.id, result: { data: [{ cwd: m.params.cwds[0], hooks: existsSync(${JSON.stringify(hooksKnown)}) ? JSON.parse(readFileSync(${JSON.stringify(hooksKnown)}, 'utf8')) : [], warnings: [], errors: [] }] } })
+    } else if (m.method === 'config/batchWrite') {
+      writeFileSync(${JSON.stringify(hooksKnown)}, readFileSync(${JSON.stringify(hooksKnown)}, 'utf8').replace('modified', 'trusted'))
+      out({ id: m.id, result: {} })
     } else if (m.method === 'config/read') {
       out({ id: m.id, result: { config: { mcp_servers: { sample: { enabled: true } } } } })
     } else if (m.method === 'thread/fork') {
@@ -1663,6 +1669,46 @@ try {
   // The folder as it was, for the move that follows.
   rmSync(undoOne)
   rmSync(undoNew)
+  const hook = (currentHash, trustStatus) => writeFileSync(hooksKnown, JSON.stringify([{ key: 'hooks.json:pre_tool_use:0:0', currentHash, trustStatus, enabled: true, isManaged: false, source: 'project', eventName: 'preToolUse', matcher: 'Bash', command: 'node check.mjs \u202e\u200b--all' }]))
+  const hooksNote = page.locator('.codex-hooks-note')
+  const answered = async (text) => { await box.fill(text); await box.press('Enter'); await until(async () => (await history.innerText()).includes('Got it: ' + text)) }
+  check('nothing is said of hooks where there is none', (await hooksNote.count()) === 0)
+  hook('sha256:1', 'untrusted')
+  await answered('One hook now')
+  check('a hook Codex leaves out until it is reviewed is said, with the way to its review', await until(async () =>
+    (await hooksNote.innerText()).includes('1 Codex hook does not run until you review it.') && await hooksNote.getByRole('button', { name: 'Review hooks' }).isVisible()))
+  await capture('codex-chat-hooks.png')
+  await hooksNote.getByRole('button', { name: 'Close' }).click()
+  await answered('The same hook')
+  await page.waitForTimeout(500)
+  check('closed, the same hook is not said again', (await hooksNote.count()) === 0)
+  hook('sha256:2', 'modified')
+  await answered('The hook changed')
+  check('a changed hook is said again', await until(() => hooksNote.getByText('1 Codex hook does not run until you review it.').isVisible()))
+  await hooksNote.getByRole('button', { name: 'Review hooks' }).click()
+  const review = page.getByRole('dialog', { name: 'Review hooks' })
+  const shown = await review.innerText()
+  check('the review shows when it runs and what, with unseen letters as codes, and that it changed', ['PreToolUse · Bash', 'node check.mjs <U+202E><U+200B>--all', 'Changed since you trusted it'].every((words) => shown.includes(words)), shown)
+  await capture('codex-chat-hooks-review.png')
+  check('nothing is trusted before the person presses for it', !sent().some((m) => m.method === 'config/batchWrite'))
+  await review.getByRole('button', { name: 'Trust', exact: true }).click()
+  check('Codex is asked to trust the hook as it was shown', await until(() => sent().some((m) => m.method === 'config/batchWrite' &&
+    JSON.stringify(m.params.edits) === JSON.stringify([{ keyPath: 'hooks.state', value: { 'hooks.json:pre_tool_use:0:0': { trusted_hash: 'sha256:2' } }, mergeStrategy: 'upsert' }]))))
+  check('the review closes, and one changed meanwhile is said to run in new chats', await until(async () =>
+    (await review.count()) === 0 && await hooksNote.getByText('The hooks you trusted run in new chats, not in this one.').isVisible()))
+  // Codex's server knows no commands: what its own terminal does for these, the app does.
+  const said = () => sent().flatMap((m) => (m.params?.input ?? []).map((x) => x.text ?? ''))
+  await box.fill('/init')
+  await box.press('Enter')
+  check('/init asks for an AGENTS.md in words', await until(() => said().some((words) => words.startsWith('Write an AGENTS.md for this folder'))) && !said().includes('/init'))
+  await settled(page)
+  const threadsThen = sent().filter((m) => m.method === 'thread/start').length
+  const startsBeforeNew = appServers()
+  await box.fill('/new')
+  await box.press('Enter')
+  check('/new starts another conversation in the session', await until(() => sent().filter((m) => m.method === 'thread/start').length === threadsThen + 1) &&
+    await until(async () => !(await history.innerText()).includes('Write an AGENTS.md')) && appServers() === startsBeforeNew + 1)
+  check('and is not sent as words, nor left in the box', !said().includes('/new') && (await box.inputValue()) === '')
   await app.close()
   await checkAdoptedHandoff()
 } finally {

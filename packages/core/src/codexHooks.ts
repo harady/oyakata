@@ -33,6 +33,59 @@ const TIMEOUT_SEC = 3
  */
 export const CODEX_PERMISSION_TIMEOUT_SEC = 600
 
+/** A hook Codex leaves out until the person has reviewed it, as they are shown it. */
+export interface CodexHookToReview {
+  /** Its place and what it is now: changed, it is another. */
+  id: string
+  key: string
+  hash: string
+  /** The event it runs at and what it is for there, as its file has them: `PreToolUse`, `Bash`. */
+  event: string
+  matcher?: string
+  /** What it runs. */
+  runs: string
+  file?: string
+  /** Trusted before, and changed since. */
+  changed?: true
+}
+
+/**
+ * What `hooks/list` of Codex's app-server says: the hooks that wait for a review, and the IDs of
+ * those reviewed. Not those the app starts Codex with, those turned off, or those an organization
+ * manages.
+ */
+export function codexHooksReview(result: unknown): { waiting: CodexHookToReview[]; trusted: string[] } {
+  const record = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {})
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+  const text = (v: unknown): string => (typeof v === 'string' ? v : '')
+  const waiting = new Map<string, CodexHookToReview>()
+  const trusted = new Set<string>()
+  for (const hook of list(record(result).data).flatMap((folder) => list(record(folder).hooks)).map(record)) {
+    const key = text(hook.key)
+    const hash = text(hook.currentHash)
+    if (!key || !hash || hook.enabled === false || hook.isManaged === true || hook.source === 'sessionFlags') continue
+    const id = `${key} ${hash}`
+    if (hook.trustStatus === 'trusted') trusted.add(id)
+    if (hook.trustStatus !== 'untrusted' && hook.trustStatus !== 'modified') continue
+    const event = text(hook.eventName)
+    waiting.set(id, {
+      id, key, hash,
+      event: event.charAt(0).toUpperCase() + event.slice(1),
+      ...(text(hook.matcher) ? { matcher: text(hook.matcher) } : {}),
+      runs: text(hook.command) || [text(hook.server), text(hook.tool)].filter(Boolean).join(' / ') || text(hook.handlerType),
+      ...(text(hook.sourcePath) ? { file: text(hook.sourcePath) } : {}),
+      ...(hook.trustStatus === 'modified' ? { changed: true as const } : {}),
+    })
+  }
+  return { waiting: [...waiting.values()].slice(0, 100), trusted: [...trusted].slice(0, 100) }
+}
+
+/** What Codex's own review asks its app-server to keep, for `config/batchWrite`: these hooks, as they were shown. */
+export function codexTrustHooksParams(hooks: readonly CodexHookToReview[]): Record<string, unknown> {
+  const value = Object.fromEntries(hooks.map(({ key, hash }) => [key, { trusted_hash: hash }]))
+  return { edits: [{ keyPath: 'hooks.state', value, mergeStrategy: 'upsert' }], reloadUserConfig: true }
+}
+
 export interface RelayScript {
   fileName: string
   content: string

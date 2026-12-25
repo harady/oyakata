@@ -1,17 +1,15 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { elapsedText } from './chatFormat'
-import { commandKey, isHere, type PullRequest } from '@oyakata/core'
+import { commandKey, isHere, type BranchChanges, type PullRequest } from '@oyakata/core'
 import { PullRequestFields } from './pullRequestFields'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
+import { FollowedWrite, useFollowedWrite } from './followedWrite'
 import { t } from './i18n'
 import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
 import { PULL_REQUEST_MADE_EVENT } from './gitHead'
 
 type PublishAction = 'commit' | 'push' | 'pr' | 'repository'
-/** A push is said to take a while once it has run this long. */
-const PROGRESS_AFTER_S = 5
 
 const TEXT = {
   commit: { open: 'Commit…', title: 'Commit staged changes', submit: 'Commit', done: 'Commit created.' },
@@ -45,7 +43,7 @@ const integrateText = (branch: string): string => [
  * Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it.
  * GitHub is not asked again for each file written, but when `turn` changes (an agent's turn started or ended).
  */
-function usePublishState(folder: string, refresh: unknown, turn: unknown, again: number) {
+function usePublishState(folder: string, refresh: BranchChanges, turn: unknown, again: number) {
   // A fetch or a push made elsewhere (a terminal) shows when the window is looked at again.
   const [looked, setLooked] = useState(0)
   useEffect(() => {
@@ -81,7 +79,7 @@ function usePublishState(folder: string, refresh: unknown, turn: unknown, again:
     }, () => {})
     return () => { live = false }
   }, [folder, asks, may, branch, turn, again, looked])
-  return { state: current, pullRequest: known ? (pullRequest.found ? 'exists' as const : 'none' as const) : 'unknown' as const, found: known ? pullRequest.found : undefined }
+  return { state: current, unanswered: state?.folder !== folder, pullRequest: known ? (pullRequest.found ? 'exists' as const : 'none' as const) : 'unknown' as const, found: known ? pullRequest.found : undefined }
 }
 
 export function ChangesPublish({ folder, disabled, inOperation, onChanged, draftSessionId, refresh, turn, onAskAgent }: {
@@ -91,8 +89,8 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   inOperation: boolean
   onChanged: () => void
   draftSessionId?: string
-  /** Anything that changes when the folder's changes do, to read the checkout's state again. */
-  refresh?: unknown
+  /** The folder's changes: the checkout's state is read again with them. */
+  refresh: BranchChanges
   /** Changes as an agent's turn in the folder starts or ends: it may have opened the pull request. */
   turn?: unknown
   /** Puts a message for the session's agent in its box; the reason when that could not be done. */
@@ -104,12 +102,16 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
   const [pullError, setPullError] = useState<{ branch: string; error: string; detail?: string; diverged?: boolean; mergeRevision?: string }>()
-  const { state, pullRequest, found } = usePublishState(folder, refresh, turn, again)
+  const { state, unanswered, pullRequest, found } = usePublishState(folder, refresh, turn, again)
   // One just made is shown at once, before GitHub's list has it. A merged or closed one leaves room for another.
   const made = done?.pullRequest && done.branch === state?.branch ? done.pullRequest : undefined
   const openPull = found?.state === 'open' || found?.state === 'draft' ? found : made?.number !== found?.number ? made : undefined
   const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
     github: !!state.github, isDefault: state.isDefault }, openPull ? 'exists' : pullRequest) : null
+  // The files below must not move as the answer adds buttons. With an origin and something to commit, the list
+  // tells which they will be, and they have their room meanwhile; otherwise the files are shown with the answer.
+  const foretold = !!refresh.base?.startsWith('origin/') && (inOperation || refresh.uncommitted.length > 0)
+  const room = unanswered && foretold ? inOperation ? ['pull' as const] : ['commit' as const, 'pull' as const] : []
   const canMerge = !!state && state.revision === pullError?.mergeRevision && !inOperation
   const branch = state?.branch
   useEffect(() => {
@@ -159,7 +161,8 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     requestAnimationFrame(() => { if (button) button.focus() })
   }
   return <>
-    <div ref={controls} className="changes-publish-actions">
+    <div ref={controls} className={'changes-publish-actions' + (unanswered && !foretold ? ' asking' : '')}>
+      {room.map((step) => <button key={'room:' + step} type="button" className={step === 'pull' ? 'mini' : 'primary mini'} style={{ visibility: 'hidden' }} aria-hidden="true" disabled>{t(NEXT_LABEL[step])}</button>)}
       {canMerge ? <button type="button" className="primary mini" data-publish-next="merge" disabled={disabled || pulling} onClick={() => void pull()}>
         {t(pulling ? 'Working…' : 'Merge from origin')}
       </button> : next && <button type="button" className="primary mini" data-publish-next={next} disabled={disabled || pulling}
@@ -245,11 +248,6 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   useEffect(() => {
     if (diverged && !busy && currentBranch && currentBranch !== state?.branch) onClose()
   }, [diverged, busy, currentBranch, state?.branch, onClose])
-  // A push runs as long as its hooks do: while it runs, its button stops it.
-  const [stopping, setStopping] = useState(false)
-  const stopAsked = useRef(false)
-  // A push that takes a while says for how long, and what its hooks last wrote.
-  const [progress, setProgress] = useState<{ seconds: number; last: string } | null>(null)
   useEffect(() => {
     dialog.current?.showModal()
     let live = true
@@ -339,27 +337,8 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   const history = state?.history
   const canRewrite = history && (history.kind === 'lease' || !!state?.staged.length || !!message.trim())
   const pushing = action === 'push' || (confirming && history?.kind === 'lease')
-  // A push or a commit runs as long as its hooks: it says for how long, and can be stopped.
   const followed = (pushing && !canMerge) || action === 'commit'
-  useEffect(() => {
-    setProgress(null)
-    if (!busy || !followed) return
-    let live = true
-    const read = () => void window.oyakata.changesPushProgress(folder).then((now) => live && setProgress(now), () => {})
-    const timer = setInterval(read, 2000)
-    return () => {
-      live = false
-      clearInterval(timer)
-    }
-  }, [busy, followed, folder])
-  const stopPush = async () => {
-    setStopping(true)
-    stopAsked.current = true
-    if (!await window.oyakata.stopChangesPush(folder).catch(() => false)) {
-      setStopping(false)
-      stopAsked.current = false
-    }
-  }
+  const write = useFollowedWrite(folder, busy && followed)
   const [undone, setUndone] = useState(false)
   useEffect(() => { if (undone) dialog.current?.querySelector('textarea')?.focus() }, [undone])
   // Its message comes back to the box, before anything typed there already.
@@ -404,8 +383,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     setDetail('')
     setDiverged(undefined)
     setBusy(true)
-    setStopping(false)
-    stopAsked.current = false
+    write.starts()
     try {
       const result = confirming && history ? await window.oyakata.confirmHistoryChange(folder, history, message)
         : action === 'commit' && state.commitRevision ? await window.oyakata.commitStagedChanges(folder, state.commitRevision, message)
@@ -422,7 +400,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           setDiverged('canMerge' in result && result.canMerge ? 'merge' : 'ask')
         }
         // Stopped part way, the branch is read again before it is pushed or committed again.
-        if (stopAsked.current) {
+        if (write.stopAsked.current) {
           const now = await window.oyakata.changesPublishState(folder, pushing ? 'push' : 'commit').catch(() => null)
           if (now) setState(now)
         }
@@ -521,10 +499,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           {t('Create as draft')}
         </label>
       </>}
-      {busy && followed && progress && progress.seconds >= PROGRESS_AFTER_S && <div role="status">
-        <p>{t(pushing ? 'Pushing for {time}. Git and its hooks are still at work.' : 'Committing for {time}. Git and its hooks are still at work.', { time: elapsedText(progress.seconds) })}</p>
-        {progress.last && <p><bdi>{progress.last}</bdi></p>}
-      </div>}
+      <FollowedWrite under={write.under} pushing={pushing} />
       {error && <div className="changes-publish-error" role="alert">
         <p>{t(error)}</p>
         {detail && <pre>{detail}</pre>}
@@ -536,8 +511,8 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           {t(busy ? 'Working…' : 'Merge from origin')}
         </button> : action === 'repository' ? repository && <button type="button" className="primary" disabled={!canSubmit || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : TEXT.repository.submit)}
-        </button> : busy && followed ? <button key="stop" type="button" className="primary" disabled={stopping} onClick={() => void stopPush()}>
-          {t(stopping ? 'Stopping…' : pushing ? 'Stop push' : 'Stop commit')}
+        </button> : busy && followed ? <button key="stop" type="button" className="primary" disabled={write.stopping} onClick={() => void write.stop()}>
+          {t(write.stopping ? 'Stopping…' : pushing ? 'Stop push' : 'Stop commit')}
         </button> : confirming ? <button key="rewrite" type="button" className="mini" disabled={!canRewrite || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : action === 'commit' ? 'Amend last commit' : 'Force push with lease')}
         </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : draft?.draft ? 'Create draft pull request' : TEXT[action].submit)}</button>}

@@ -85,7 +85,7 @@ export async function farRepositoryRoot(folder: string): Promise<string | null> 
 export async function listFarWorktrees(folder: string): Promise<WorktreeList | null> {
   const list = await ask<WorktreeList>(folder, 'worktrees:list')
   const at = (path: string) => placeText(machineOf(folder), path)
-  return list && { root: at(list.root), worktrees: list.worktrees.map((tree) => ({ ...tree, path: at(tree.path) })) }
+  return list && { ...list, root: at(list.root), worktrees: list.worktrees.map((tree) => ({ ...tree, path: at(tree.path) })) }
 }
 
 export async function farWorktreeOf(folder: string): Promise<SessionWorktree | null> {

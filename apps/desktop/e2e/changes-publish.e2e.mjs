@@ -935,6 +935,32 @@ try {
   await sidebar.getByText('Branch pushed to origin.', { exact: true }).waitFor()
   check('ordinary Push can send the new tip after review without another creation',
     creations().length === requests + 1 && git(newRemote, ['rev-parse', 'refs/heads/topic']) === commits(linked))
+
+  // The buttons that come with the answer about the branch must not push the files down once they are shown.
+  const firstRowPlaces = async () => {
+    await sidebar.getByRole('tab', { name: /^Files/ }).click()
+    await sidebar.locator('.changes-publish-actions').waitFor({ state: 'detached' })
+    await page.evaluate(() => {
+      window.rowPlaces = new Set()
+      const look = () => {
+        const row = document.querySelector('.changes-file-row')
+        if (row && getComputedStyle(row).visibility === 'visible') window.rowPlaces.add(Math.round(row.getBoundingClientRect().top))
+        window.rowLook = requestAnimationFrame(look)
+      }
+      look()
+    })
+    await sidebar.getByRole('tab', { name: /^Changes/ }).click()
+    await sidebar.locator('[data-publish-pull]').waitFor()
+    await page.waitForTimeout(100)
+    return page.evaluate(() => { cancelAnimationFrame(window.rowLook); return [...window.rowPlaces] })
+  }
+  writeFileSync(join(linked, 'new.txt'), 'new\n')
+  await sidebar.locator('.changes-file-row', { hasText: 'new.txt' }).waitFor()
+  const together = await firstRowPlaces()
+  check('the files are shown where they stay, with the buttons beside a branch without a base on origin', together.length === 1)
+  git(linked, ['update-ref', 'refs/remotes/origin/main', 'main'])
+  const foretold = await firstRowPlaces()
+  check('and at once, with room for the buttons, where the list tells which will come', foretold.length === 1)
 } finally {
   await app.close()
 }
