@@ -107,9 +107,9 @@ writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
   sessions: [
-    { id: 's_usual', vendor: 'claude', cwd: work, title: 'Usual', createdAt: 1 },
-    { id: 's_hobby', vendor: 'shell', cwd: hobby, title: 'Hobby', createdAt: 2, archived: true },
-    { id: 's_shop', vendor: 'shell', cwd: shop, title: 'Shop', createdAt: 3, archived: true },
+    { id: 's_usual', vendor: 'claude', cwd: work, title: 'Usual', createdAt: 3 },
+    { id: 's_hobby', vendor: 'shell', cwd: hobby, title: 'Hobby', createdAt: 1, archived: true },
+    { id: 's_shop', vendor: 'shell', cwd: shop, title: 'Shop', createdAt: 2, archived: true },
   ],
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: 's_usual' } }],
   activeWorkbenchId: 'wb',
