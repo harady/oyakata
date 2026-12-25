@@ -3,7 +3,8 @@
 // a file not yet committed included, and Alt+Left goes back; Shift+F12 shows its uses in the editor's peek; a name
 // defined nowhere says so, and more uses than are shown say they are cut; and the window goes on being drawn
 // while the folder is searched. F12 elsewhere goes on opening the developer tools. It says how long each took, and how much memory the app's processes held
-// before and after, and, launched again, how much opening the same tabs by hand takes.
+// before and after, whether it comes back once the peek and the tabs are closed (and does not grow with use),
+// and, launched again, how much opening the same tabs by hand takes.
 //
 //   pnpm build && node e2e/go-to-definition.e2e.mjs        (OYAKATA_DEFINITION_FILES: how many files, 12000)
 //
@@ -61,7 +62,7 @@ const check = (name, ok, detail = '') => {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
-let app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+let app = await electron.launch({ executablePath: electronPath, args: ['--js-flags=--expose-gc', ...rootArgs, appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
@@ -70,6 +71,12 @@ const shot = async (name) => {
     return (await wc.capturePage()).toPNG().toString('base64')
   })
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
+}
+/** The window's script memory in MB, after collecting what is no longer held. */
+const heap = async (page) => {
+  await page.evaluate(() => /** @type {any} */ (globalThis).gc?.())
+  await page.waitForTimeout(500)
+  return Math.round(await page.evaluate(() => /** @type {any} */ (performance).memory.usedJSHeapSize) / 1024 / 1024)
 }
 /** Whether the window's developer tools are open. */
 const devTools = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isDevToolsOpened())
@@ -101,6 +108,7 @@ try {
   const lines = editor.locator('.view-lines')
   await lines.waitFor({ timeout: 30_000 })
   await page.waitForTimeout(1000)
+  const startHeap = await heap(page)
   const before = await memory()
   const direct = await page.evaluate((p) => window.oyakata.findSymbol(p, 'openFile', 'definitions'), start)
   check('the folder is searched for the name', !!direct?.definitions.some((h) => h.path === 'lib/files.ts' && h.line === 2), direct ? `${direct.definitions.length} found in ${direct.ms} ms` : 'nothing')
@@ -190,10 +198,43 @@ try {
   await page.keyboard.press('F12')
   await until(async () => !(await devTools()), 5000)
 
+  // Used many times, and then closed: what it took comes back, and does not grow with each use.
+  await page.locator('.pane .tab', { hasText: 'file0.ts' }).click()
+  await lines.waitFor()
+  const usedSet = await memory()
+  const usedHeap = await heap(page)
+  for (let round = 0; round < 10; round++) {
+    await at(2, 18)
+    await page.keyboard.press('Shift+F12')
+    await until(async () => (await peek.count()) > 0)
+    await page.keyboard.press('Escape')
+    await until(async () => (await peek.count()) === 0)
+    await at(3, 11)
+    await page.keyboard.press('F12')
+    await until(async () => (await shows('files.ts').count()) > 0)
+    await page.keyboard.press(process.platform === 'darwin' ? 'Control+Minus' : 'Alt+ArrowLeft')
+    await until(async () => (await shows('file0.ts').count()) > 0)
+  }
+  const roundsSet = await memory()
+  const roundsHeap = await heap(page)
+  for (const name of ['files.ts', 'new.ts']) {
+    await page.locator('.pane .tab', { hasText: name }).click()
+    await lines.waitFor()
+    await page.keyboard.press('Control+W')
+    await until(async () => (await page.locator('.pane .tab', { hasText: name }).count()) === 0)
+  }
+  await page.waitForTimeout(2000)
+  const closedSet = await memory()
+  const closedHeap = await heap(page)
+  const mb = (n) => `${n >= 0 ? '+' : ''}${n} MB`
+  console.log(`after 10 more uses: processes ${mb(roundsSet - usedSet)}, window's script memory ${usedHeap} → ${roundsHeap} MB (${mb(roundsHeap - usedHeap)})`)
+  console.log(`with the peek and the two tabs closed: processes ${closedSet} MB (${mb(closedSet - before)} from the start), window's script memory ${closedHeap} MB (${startHeap} MB at the start)`)
+  check('ten more uses do not keep adding to the window\'s script memory', roundsHeap - usedHeap < 30, mb(roundsHeap - usedHeap))
+
   // Against: the same tabs opened by hand, without a search, launched again.
   await app.close()
   state([tab, `file:${join(work, 'lib', 'files.ts')}`, `file:${join(work, 'src', 'new.ts')}`])
-  app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+  app = await electron.launch({ executablePath: electronPath, args: ['--js-flags=--expose-gc', ...rootArgs, appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
   const again = await app.firstWindow()
   const againLines = again.locator('.pane .file-editor .view-lines')
   await againLines.waitFor({ timeout: 30_000 })
