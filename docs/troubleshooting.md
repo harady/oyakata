@@ -100,7 +100,7 @@ Agents connect to their vendors themselves. Oyakata has no proxy setting of its 
 
 On a network that reaches the internet only through a proxy, or opens secure connections again with its own certificate, three things matter.
 
-**Proxy.** Oyakata follows the computer's proxy settings. On Windows, `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY` in the computer's environment overrides them, and `NO_PROXY` lists the hosts to reach directly. A proxy that asks for a user name and password takes them in that address, such as `http://name:password@proxy.example:8080`: set it in the computer's environment, not under **Environment variables** in Oyakata, which keeps them as plain text. The phone's relay, notifications to the phone and **Install** go the same way. SOCKS proxies are not used. Each agent connects by itself, as its vendor documents: Claude Code reads `HTTPS_PROXY` ([its guide](https://code.claude.com/docs/en/network-config)).
+**Proxy.** Oyakata follows the computer's proxy settings, automatic detection included. On Windows, `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY` in the computer's environment overrides them, and `NO_PROXY` lists the hosts to reach directly. A proxy that asks for a user name and password takes them in that address, such as `http://name:password@proxy.example:8080`: set it in the computer's environment, not under **Environment variables** in Oyakata, which keeps them as plain text. The phone's relay, notifications to the phone and **Install** go the same way. SOCKS proxies are not used. Each agent connects by itself, as its vendor documents: Claude Code reads `HTTPS_PROXY` ([its guide](https://code.claude.com/docs/en/network-config)).
 
 **Certificate.** The network's root certificate needs to be installed on the computer, usually by whoever runs the network. Oyakata trusts the computer's certificates, for the relay too, and never turns the check off. Claude Code trusts them by default as well. Codex reads a certificate file named in `CODEX_CA_CERTIFICATE` or `SSL_CERT_FILE`.
 
@@ -113,7 +113,7 @@ On a network that reaches the internet only through a proxy, or opens secure con
 | Claude Code and Codex update checks | `registry.npmjs.org` | When Oyakata shows their version |
 | Antigravity update checks | `antigravity-cli-auto-updater-974169037036.us-central1.run.app` | When you choose Antigravity |
 | Grok Build's usage | `cli-chat-proxy.grok.com` | When the usage bar shows Grok Build |
-| [A spelling dictionary](privacy.md#what-oyakata-sends), on Linux | `*.gvt1.com` (`redirector.gvt1.com` and the server it names) | While **Settings → General → Spell check** is on |
+| [A spelling dictionary](privacy.md#what-oyakata-sends), on Linux | `*.gvt1.com` (`redirector.gvt1.com` and the server it names) | Once, at the first start, while **Settings → General → Spell check** is on |
 | Node.js for another machine | `nodejs.org` | When Oyakata's parts go on a machine over SSH or in WSL |
 | **Install** | The vendor's own, as its install command names | When you press **Install** |
 | The phone | The relay you set up, and the push service of the phone's browser (for Chrome, `fcm.googleapis.com`) | While the relay or notifications are on |
