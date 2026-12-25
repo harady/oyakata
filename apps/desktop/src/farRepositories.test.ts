@@ -6,12 +6,15 @@ import { execFileSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PassThrough } from 'node:stream'
 import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
 const { asGithubName, githubNameAt, githubNameOf } = await import('./main/githubName.ts')
-const { forgetRepositoriesOn, repositoryToAgree, startFarRepositories } = await import('./main/farRepositories.ts')
+const { farRepositoryNameSoon, forgetRepositoriesOn, repositoryToAgree, startFarRepositories } = await import('./main/farRepositories.ts')
+const { setStartFarFolder } = await import('./main/farFolder.ts')
+const { FAR_ANSWER } = await import('./shared/farJobs.ts')
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-repositories-'))
 after(() => rmSync(dir, { recursive: true, force: true }))
@@ -44,6 +47,26 @@ test('of several remotes the one gh would take counts', async () => {
   assert.equal(await githubNameAt(dir), 'person/fork')
   git('config', 'remote.origin.gh-resolved', 'example/chosen')
   assert.equal(await githubNameAt(dir), 'example/chosen')
+})
+
+test('a menu waits only a moment for the machine, and has a name that came late the next time', async () => {
+  const output = new PassThrough()
+  const late: (() => void)[] = []
+  setStartFarFolder(() => {
+    const input = new PassThrough()
+    input.setEncoding('utf8').on('data', (text: string) => {
+      const n = /"n":(\d+)/.exec(text)?.[1]
+      if (n) late.push(() => void output.write(`\n${FAR_ANSWER}${JSON.stringify({ n: Number(n), part: JSON.stringify({ ok: true, value: 'example/app' }), last: true })}\n`))
+    })
+    return { input, output, errors: new PassThrough(), ended: new Promise(() => {}), stop: () => {} }
+  })
+  const root = 'ssh://quiet/srv/app'
+  const start = Date.now()
+  assert.equal(await farRepositoryNameSoon(root, 50), null)
+  assert.ok(Date.now() - start < 5_000)
+  late[0]!()
+  await new Promise((done) => setTimeout(done, 100))
+  assert.equal(await farRepositoryNameSoon(root, 50), 'example/app')
 })
 
 test('a repository is agreed to once for each folder there, and again when it is another', () => {
