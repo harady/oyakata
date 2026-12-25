@@ -58,9 +58,9 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   })
   ipcMain.handle('changes:checkout-branches', read('changes:checkout-branches', null))
   const switchBranch = act('changes:switch', CUT_OFF)
-  ipcMain.handle('changes:switch', (e, folder: unknown, name, create, working: unknown, confirmed) => switchBranch(e, folder, name, create,
+  ipcMain.handle('changes:switch', (e, folder: unknown, name, create, working: unknown, confirmed, commit) => switchBranch(e, folder, name, create,
     // The agents at work on that machine, by their folders there.
-    elsewhere(folder) && Array.isArray(working) ? working.flatMap((at) => (typeof at === 'string' && machineKey(at) === machineKey(folder) ? parsePlace(at)?.path ?? [] : [])) : working, confirmed))
+    elsewhere(folder) && Array.isArray(working) ? working.flatMap((at) => (typeof at === 'string' && machineKey(at) === machineKey(folder) ? parsePlace(at)?.path ?? [] : [])) : working, confirmed, commit))
   ipcMain.handle('changes:publish-state', read('changes:publish-state', null))
   ipcMain.handle('changes:confirm-history', act('changes:confirm-history', CUT_OFF))
   ipcMain.handle('changes:preview-repository', (_e, folder, revision) => previewChangesRepository(folder, revision))

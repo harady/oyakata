@@ -113,7 +113,15 @@ export interface ChangePreviews { revision: string; before: ChangePreviewSide; a
 export interface CheckoutBranches { current: string | undefined; local: string[]; remote: string[]; inUse: string[] }
 
 /** `detail` is what git said. The error `agents-at-work` asks for a confirmation. */
-export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string }
+/** A refused switch can be retried with a local commit of exactly the changes shown. */
+export interface BlockedSwitch {
+  branch: string
+  everything?: CommitEverything
+  staged: boolean
+}
+
+export interface SwitchCommit { revision: string; message: string }
+export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string; blocked?: BlockedSwitch; committed?: true }
 
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
 /** `pullRequest`: the one made, to show in the app. */
@@ -163,7 +171,7 @@ export interface GitApi {
   /** The branches the session's checkout can be switched to. */
   checkoutBranches(folder: string): Promise<CheckoutBranches | null>
   /** Switches the checkout to a branch, or creates it; `working` are the folders of agents at work. */
-  switchBranch(folder: string, name: string, create: boolean, working: readonly string[], confirmed: boolean): Promise<SwitchBranchResult>
+  switchBranch(folder: string, name: string, create: boolean, working: readonly string[], confirmed: boolean, commit?: SwitchCommit): Promise<SwitchBranchResult>
   /** The recent commits reachable from the checked-out commit. */
   comparisonCommits(folder: string): Promise<ComparisonCommit[]>
   /** The branch, staged files and origin of a checkout, with the revisions its actions must match. */
