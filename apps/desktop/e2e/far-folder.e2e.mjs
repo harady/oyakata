@@ -249,7 +249,8 @@ try {
     const editor = page.locator('.pane .file-editor')
     await until(async () => /thing/.test(await editor.locator('.view-lines').innerText()), 30_000)
     await editor.locator('.view-lines').click()
-    await page.keyboard.press('Control+Home')
+    // To the start of the text: Control+Home does nothing on a Mac.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home')
     for (let i = 0; i < 19; i++) await page.keyboard.press('ArrowRight')
     await page.keyboard.press('F12')
     const note = editor.locator('.monaco-editor-overlaymessage')
@@ -257,7 +258,7 @@ try {
     check('and does not open the developer tools', !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isDevToolsOpened())))
     await page.keyboard.press('Escape')
     // Its tab closed, for the one editor below.
-    await page.keyboard.press('Control+W')
+    await page.keyboard.press('ControlOrMeta+W')
     await until(async () => (await page.locator('.pane .tab', { hasText: 'far.ts' }).count()) === 0)
 
     // The connection is cut with the files shown: they stay in view, and are followed again after it.
