@@ -4,14 +4,18 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { endWithConsole, endWithConsolesSync } from './main/consoleEnd.ts'
 import { spawnHidden } from './shared/hiddenChild.ts'
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
-/** Git running a shell line as it runs a hook, in which a second script waits until it may go on. */
-async function gitWithScripts() {
+/**
+ * Git running a shell line as it runs a hook, in which a second script waits until it may go on. What
+ * is left of it when the test is over, one that failed too, is let go on to its end: running on, it
+ * would keep this file from ending, and why the test failed from being said.
+ */
+async function gitWithScripts(t: TestContext) {
   const folder = mkdtempSync(join(tmpdir(), 'oyakata-console-end-'))
   const file = (name: string) => join(folder, name).replaceAll('\\', '/')
   writeFileSync(file('inner.sh'), `echo started > "${file('started')}"\nwhile [ ! -f "${file('go-on')}" ]; do sleep 1; done\necho ended > "${file('ended')}"\n`)
@@ -23,6 +27,15 @@ async function gitWithScripts() {
   child.stdout?.resume()
   child.stderr?.resume()
   const closed = new Promise<true>((done) => child.once('close', () => done(true)))
+  t.after(async () => {
+    writeFileSync(file('go-on'), '')
+    if (!(await Promise.race([closed, wait(10_000).then(() => false)]))) {
+      child.kill('SIGKILL')
+      child.stdout?.destroy()
+      child.stderr?.destroy()
+    }
+    rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
+  })
   for (let i = 0; i < 300 && !existsSync(file('started')); i++) await wait(100)
   assert.ok(existsSync(file('started')), 'the script started')
   return {
@@ -35,7 +48,6 @@ async function gitWithScripts() {
       assert.ok(inTime, 'its output closed')
       assert.ok(!existsSync(file('ended')), 'the second script did not go on')
       assert.ok(!existsSync(file('after')), 'nor the first')
-      rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
     },
     /** It was left alone: both scripts go on to their end once they may. */
     async goesOn() {
@@ -43,25 +55,24 @@ async function gitWithScripts() {
       writeFileSync(file('go-on'), '')
       assert.ok(await Promise.race([closed, wait(30_000).then(() => false)]), 'it ended by itself')
       assert.ok(existsSync(file('ended')) && existsSync(file('after')), 'both scripts went on to their end')
-      rmSync(folder, { recursive: true, force: true, maxRetries: 5 })
     },
   }
 }
 
-test('ending git ends the script its hook runs, and what that runs', { timeout: 120_000 }, async () => {
-  const git = await gitWithScripts()
+test('ending git ends the script its hook runs, and what that runs', { timeout: 120_000 }, async (t) => {
+  const git = await gitWithScripts(t)
   endWithConsole(git.child, { group: true })
   await git.allEnded()
 })
 
-test('as the app ends too, several at once', { skip: process.platform !== 'win32' && 'for Windows', timeout: 120_000 }, async () => {
-  const gits = [await gitWithScripts(), await gitWithScripts()]
+test('as the app ends too, several at once', { skip: process.platform !== 'win32' && 'for Windows', timeout: 120_000 }, async (t) => {
+  const gits = [await gitWithScripts(t), await gitWithScripts(t)]
   endWithConsolesSync(gits.map((git) => git.child.pid!))
   for (const git of gits) await git.allEnded()
 })
 
-test('what runs beside it goes on: another git with its script, a terminal, another program', { timeout: 120_000 }, async () => {
-  const other = await gitWithScripts()
+test('what runs beside it goes on: another git with its script, a terminal, another program', { timeout: 120_000 }, async (t) => {
+  const other = await gitWithScripts(t)
   const program = spawnHidden(process.execPath, ['-e', 'setTimeout(() => {}, 90_000)'], { stdio: 'ignore' })
   const pty = createRequire(import.meta.url)('node-pty') as typeof import('node-pty')
   const terminal = process.platform === 'win32' ? pty.spawn(process.env.ComSpec || 'cmd.exe', '/d /k', { cols: 80, rows: 24 }) : pty.spawn('/bin/sh', [], { cols: 80, rows: 24 })
@@ -73,7 +84,7 @@ test('what runs beside it goes on: another git with its script, a terminal, anot
     done()
   }))
   try {
-    const git = await gitWithScripts()
+    const git = await gitWithScripts(t)
     endWithConsole(git.child, { group: true })
     await git.allEnded()
     assert.equal(program.exitCode ?? program.signalCode, null, 'the other program runs')
