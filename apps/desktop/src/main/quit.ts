@@ -35,7 +35,7 @@ import { stopLookArounds } from './lookAround'
 import { stopMemoryTidies } from './memoryTidy'
 import { saveTerminalHistoryNow } from './terminalHistory'
 import { stopTray } from './tray'
-import { stopUpdater } from './updater'
+import { lookBeforeInstallOnQuit, stopUpdater } from './updater'
 import { showWindow } from './windowManager'
 import { closeSideChats } from './sideChats'
 
@@ -356,6 +356,9 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     if (stateWriting) return waitFor(stateWriting)
     const draftWrites = draftAttachments.flushing()
     if (draftWrites) return waitFor(draftWrites)
+    // An update that cannot be installed is not begun: it would leave the app in pieces.
+    const looking = quitState.sessionEnds ? null : lookBeforeInstallOnQuit()
+    if (looking) return waitFor(looking)
     // What Tailscale serves of the phone's page is undone as the page goes.
     // Windows shutting down is not held up for it.
     if (!quitState.unserved) {

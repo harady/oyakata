@@ -10,7 +10,7 @@ import { forgetApprovalAgent, pendingApprovals, releaseSession } from './approva
 import { openScheduleAsks, releaseScheduleHere } from './scheduleHere'
 import { releaseSecrets } from './secrets'
 import { releaseBrowser } from './agentBrowser'
-import { agentsWorkingChanged, appState, isWorkingStatus, keepState, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
+import { agentsWorkingChanged, appState, forgetStoppedWork, isWorkingStatus, keepState, noteRanOn, noteWorking, savedSettings, sessionAccountFolder, sessionById } from './appState'
 import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
@@ -629,6 +629,7 @@ function sayEnded(sessionId: string, error?: string): void {
  * again there. Its own exit says nothing, as it was stopped from the app (see runTerminal).
  */
 export function endSession(sessionId: string): Promise<boolean> {
+  forgetStoppedWork(sessionId)
   const tell = (): void => {
     // Started again meanwhile.
     if (ptys.has(sessionId) || starting.has(sessionId)) return

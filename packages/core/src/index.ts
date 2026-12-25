@@ -1231,7 +1231,7 @@ function parseArchivedWorkbenches(raw: unknown, sessions: readonly Session[]): A
     const layout = x && typeof x === 'object' && typeof w.id === 'string' && w.id && !ids.has(w.id) && typeof w.name === 'string' ? usableLayout(w.layout) : null
     if (!layout) return []
     const { archivedAt, pages: savedPages, pageNotes: savedNotes, ...rest } = w
-    const pages = parseBrowserPages(savedPages)
+    const pages = parseBrowserPages(savedPages, [{ layout }])
     const pageNotes = parsePageNotes(savedNotes).filter((n) => pages.some((p) => p.id === n.pageId))
     const read: ArchivedWorkbench = {
       ...readWorkbench(rest, layout),
@@ -1365,7 +1365,7 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
     : workbenches[0]!.id
   const settings = parseSettings((raw as { settings?: unknown }).settings)
   const diffNotes = parseDiffNotes((raw as { diffNotes?: unknown }).diffNotes)
-  const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages)
+  const browserPages = parseBrowserPages((raw as { browserPages?: unknown }).browserPages, workbenches)
   // Notes on pages still open.
   const pageNotes = parsePageNotes((raw as { pageNotes?: unknown }).pageNotes).filter((n) => browserPages.some((p) => p.id === n.pageId))
   const farConversations = parseFarConversations((raw as { farConversations?: unknown }).farConversations)
