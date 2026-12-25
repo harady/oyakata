@@ -90,9 +90,11 @@ const id = value('--session-id') ?? value('--resume') ?? randomUUID()
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'walk-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
-const alive = join(${JSON.stringify(pids)}, (process.env.OYAKATA_SESSION_ID ?? 'none') + '.' + process.pid)
+// A forced exit leaves this file behind. A new stand-in with the same process
+// number must replace its old owner's marker, even when the session changed.
+const alive = join(${JSON.stringify(pids)}, String(process.pid))
 // What started it, said where two run at once for one session.
-writeFileSync(alive, JSON.stringify({ ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now() }))
+writeFileSync(alive, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now() }))
 process.on('exit', () => rmSync(alive, { force: true }))
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => process.exit(0))
 let last = null
@@ -203,20 +205,19 @@ async function walk({ steps: given, seed, until }) {
   }
 
   const received = () => (existsSync(world.received) ? readFileSync(world.received, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+  const discarded = new Map()
   const running = () => readdirSync(world.pids).map((name) => {
-    const [session, pid] = [name.slice(0, name.lastIndexOf('.')), Number(name.slice(name.lastIndexOf('.') + 1))]
+    const pid = Number(name)
+    if (!Number.isSafeInteger(pid) || pid <= 0) return null
     try {
       process.kill(pid, 0)
+      const about = JSON.parse(readFileSync(join(world.pids, name), 'utf8'))
+      if (!about.session || discarded.get(pid) === about.started) return null
+      return { pid, ...about }
     } catch {
+      // Gone or still writing the marker.
       return null
     }
-    let about = {}
-    try {
-      about = JSON.parse(readFileSync(join(world.pids, name), 'utf8'))
-    } catch {
-      // Being written.
-    }
-    return { session, pid, ...about }
   }).filter(Boolean)
   /**
    * What the system says of these processes: when each began, what it runs, and what started it.
@@ -249,8 +250,10 @@ async function walk({ steps: given, seed, until }) {
     if (!found) return agents
     return agents.filter((a) => {
       const p = found.get(a.pid)
-      const same = p && p.line.includes('walk-agent') && Math.abs(p.began - a.started) < 5000
-      if (!same) rmSync(join(world.pids, `${a.session}.${a.pid}`), { force: true })
+      const same = p && p.line.includes('walk-agent') && Math.abs(p.began - a.started) < 5000 &&
+        (process.platform !== 'win32' || p.ppid === a.ppid)
+      // Never unlink a marker that another process may just have taken over.
+      if (!same) discarded.set(a.pid, a.started)
       return same
     }).map((a) => ({ ...a, parentLine: (found.get(a.ppid)?.line ?? 'gone').slice(0, 160) }))
   }
@@ -555,7 +558,10 @@ async function walk({ steps: given, seed, until }) {
 }
 
 /** Whether a try broke the same way: the same kind of problem, its quoted words and names aside. */
-const kind = (problem) => problem.replace(/"[^"]*"/g, '"…"').replace(/s_walk_\d+|Walk \d+/g, '#').replace(/\d+/g, 'n')
+const kind = (problem) => problem
+  // Parent command lines include a different temporary directory on every replay.
+  .replace(/(agents ran at once for s_walk_\d+, for \d+ seconds or more) \(pid .*/, '$1')
+  .replace(/"[^"]*"/g, '"…"').replace(/s_walk_\d+|Walk \d+/g, '#').replace(/\d+/g, 'n')
 
 async function shrink(found) {
   const wanted = kind(found.problems[0])
