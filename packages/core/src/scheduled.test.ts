@@ -16,6 +16,8 @@ test('the runs skipped while the last one is still going are counted for its ses
   assert.deepEqual(skips([...runs, run('started', 's_3')], 's_3'), { count: 0, more: false })
   assert.equal(skips([], 's_1'), undefined)
   assert.equal(skips([...runs, { ...run('skipped-running'), at: 5 }], 's_2', 5)!.count, 1, 'those before it asked are left out')
+  const busy = Array.from({ length: 60 }, (_, i) => run('started', `d_${i}`)).concat(run('skipped-running'), run('skipped-running'), run('skipped-running')).reduce((all, r) => addRuns(all, [r]), [] as ScheduledRun[])
+  assert.deepEqual(skips(busy, 'd_59'), { count: 3, more: false }, 'a full list with none of these gone')
   // However many are skipped, the one that started stays, and its session is still known to be going.
   const long = Array.from({ length: 200 }, () => run('skipped-running')).reduce((all, r) => addRuns(all, [r]), runs)
   assert.equal(long.length, SCHEDULED_RUNS_KEPT)

@@ -154,7 +154,7 @@ export function runsSkippedFor(runs: readonly ScheduledRun[], sessionId: string,
   const last = runs.findLastIndex((r) => r.status === 'started')
   if (last < 0 || runs[last]!.sessionId !== sessionId) return undefined
   const after = runs.slice(last + 1)
-  return { count: after.filter((r) => r.status === 'skipped-running' && r.at >= since).length, more: runs.length >= SCHEDULED_RUNS_KEPT && !!after[0] && after[0].at >= since }
+  return { count: after.filter((r) => r.status === 'skipped-running' && r.at >= since).length, more: last === 0 && runs.length >= SCHEDULED_RUNS_KEPT && !!after[0] && after[0].at >= since }
 }
 
 /** Missed times older than this are not run, only recorded as skipped. */
