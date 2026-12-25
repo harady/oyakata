@@ -83,6 +83,8 @@ export interface ChangesPublishState {
   everything?: CommitEverything
   /** In the commit dialog, why that is not offered: a clash is not resolved, not every file can be shown, or only submodules have changes, inside them. */
   notEverything?: 'conflict' | 'unlisted' | 'submodules'
+  /** In the push dialog: submodules at a commit that, as far as is known here, is on no remote of theirs. */
+  submodulesToPush?: string[]
   history?: HistoryChange
   /** In the commit dialog: the last commit could be amended, but this may be the default branch of origin, which is not recorded here. */
   defaultUnknown?: true

@@ -462,6 +462,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         </label>
       </>}
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
+      {state?.submodulesToPush && action === 'push' && <p role="note">{t('{names} is at a commit that no remote of it is known to have. Others cannot get it from this branch until you push it in the submodule\'s own folder.', { names: inOneLine(state.submodulesToPush) })}</p>}
       {state?.undo && action === 'commit' && !(state.commitRevision || everything || history || undone) && <p>{t(whyNotCommit(state, inOperation))}</p>}
       {undone && !error && <p role="status">{t('The last commit was undone. Its changes are staged.')}</p>}
       {/* The commit before is offered in the same place next: a double-click takes back only one. */}
@@ -517,7 +518,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           {t(write.stopping ? 'Stopping…' : pushing ? 'Stop push' : 'Stop commit')}
         </button> : confirming ? <button key="rewrite" type="button" className="mini" disabled={!canRewrite || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : action === 'commit' ? 'Amend last commit' : 'Force push with lease')}
-        </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : draft?.draft ? 'Create draft pull request' : TEXT[action].submit)}</button>}
+        </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : draft?.draft ? 'Create draft pull request' : action === 'push' && state?.submodulesToPush ? 'Push anyway' : TEXT[action].submit)}</button>}
       </footer>
     </form>
   </dialog>
