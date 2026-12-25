@@ -4,7 +4,7 @@ import { AGENT_REMOVED, isRemovedAgent, FOLDER_NOT_TRUSTED } from '@oyakata/core
 import type { AgentEvent, SpawnReply, SpawnRequest } from '../../shared/api'
 import { pendingApprovals } from '../approvals'
 import { stateNamingSessions } from '../appState'
-import { earlyKeys } from '../earlyKeysHeld'
+import { dropEarlyKeys } from '../earlyKeysHeld'
 import { noteStatus } from '../attention'
 import { streamStillAsks } from '../claudeStreamSessions'
 import { watchGrokConversation } from '../grokWatch'
@@ -85,7 +85,7 @@ export function registerSessionStartIpc(ipcMain: IpcMain, { adoptSession, startT
     if (waitingForTrust.delete(req.sessionId)) mobileChanged()
     void started.then((r) => {
       // Taken up, it was given what was typed for it already.
-      earlyKeys.drop(req.sessionId)
+      dropEarlyKeys(req.sessionId)
       if (!r.ok && !ptys.has(req.sessionId) && (stops.get(req.sessionId) ?? 0) === stopsAt) {
         exitedSessions.add(req.sessionId)
         // One waiting for its folder to be trusted starts once it is.
