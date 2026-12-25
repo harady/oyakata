@@ -7,9 +7,12 @@ import { t } from './i18n'
 /** One is said to take a while once it has run this long. */
 const PROGRESS_AFTER_S = 5
 
+/** `keyWindow`: a commit signed with GPG, whose passphrase may be asked for in a window behind the app's. */
+type Under = { seconds: number; last: string; keyWindow?: true }
+
 /** The push or commit under way in a folder, looked at while `on`. `under`: null when none is known to run. */
 export function useFollowedWrite(folder: string, on: boolean) {
-  const [under, setUnder] = useState<{ seconds: number; last: string } | null>(null)
+  const [under, setUnder] = useState<Under | null>(null)
   const [stopping, setStopping] = useState(false)
   /** Whether stopping the last one was asked for. */
   const stopAsked = useRef(false)
@@ -36,9 +39,10 @@ export function useFollowedWrite(folder: string, on: boolean) {
   return { under, stopping, stopAsked, starts, stop }
 }
 
-export function FollowedWrite({ under, pushing }: { under: { seconds: number; last: string } | null; pushing?: boolean }) {
+export function FollowedWrite({ under, pushing }: { under: Under | null; pushing?: boolean }) {
   return under && under.seconds >= PROGRESS_AFTER_S && <div role="status">
     <p>{t(pushing ? 'Pushing for {time}. Git and its hooks are still at work.' : 'Committing for {time}. Git and its hooks are still at work.', { time: elapsedText(under.seconds) })}</p>
+    {under.keyWindow && !pushing && <p>{t("A window asking for the key's passphrase may be open behind this one.")}</p>}
     {under.last && <p><bdi>{under.last}</bdi></p>}
   </div>
 }

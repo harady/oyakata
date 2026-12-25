@@ -259,7 +259,25 @@ try {
   check('returning after the version changed leaves no stale Update button', await update.count() === 0)
   await agents.getByRole('radio', { name: /Claude/ }).click()
   check('the setup check has not launched the session', !existsSync(startedLater))
-  await page.locator('.new-page').getByRole('button', { name: /Start in the terminal/ }).click()
+  // Asked about again while a start looks for its program (each look is held here): it starts all the same.
+  await app.evaluate(({ ipcMain }) => {
+    const look = ipcMain._invokeHandlers.get('agent:missing')
+    globalThis.looks = 0
+    ipcMain._invokeHandlers.set('agent:missing', async (...args) => {
+      globalThis.looks++
+      while (!globalThis.letLook) await new Promise((r) => setTimeout(r, 50))
+      return look(...args)
+    })
+  })
+  const looks = () => app.evaluate(() => globalThis.looks)
+  await signInButton.waitFor()
+  await page.locator('.new-page textarea').first().press('Enter')
+  check('Enter looks for the program first', await until(async () => (await looks()) === 1), String(await looks()))
+  // As when the person comes back to the window.
+  await advancePageTime(page, 10_000)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  check('and it is looked for again meanwhile', await until(async () => (await looks()) === 2), String(await looks()))
+  await app.evaluate(() => { globalThis.letLook = true })
   check('the newly installed agent actually starts in this app instance', await until(() => existsSync(startedLater)))
 } catch (error) {
   failed++

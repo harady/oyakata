@@ -154,6 +154,13 @@ test('what the person decided goes along as their words, and what is still open 
 
   const plan = (result?: string): ChatItem => ({ kind: 'tool', id: 'p', name: 'ExitPlanMode', summary: '', plan: '# Plan\n1. Store', ...(result ? { result, isError: result.startsWith('The user') } : {}) })
   assert.equal(said('Claude', plan('User has approved your plan.')), 'Claude: [plan] # Plan\n  1. Store\nUser: [approved that plan]')
+  // Changed by the person first: theirs is the one that counts, also when it is handed on.
+  const changed = plan('User has approved your plan. You can now start coding.\n\n## Approved Plan (edited by user):\n# Plan\n1. Store, twice\n')
+  assert.equal(said('Claude', changed), 'Claude: [plan] # Plan\n  1. Store, twice\nUser: [approved that plan, as I changed it]')
+  const brief = handoffPrompt({ from: 'Claude', items: [items[0]!, changed], cwd: '/w' })
+  assert.match(handoffPrompt({ from: 'Codex', items: [{ kind: 'user', id: 'b', text: brief, images: [] }], cwd: '/w' }), /\n {2}1\. Store, twice\nUser: \[approved that plan, as I changed it\]\n---/)
+  // A question that failed before it was shown was not asked.
+  assert.match(said('Claude', { kind: 'tool', id: 'q', name: 'AskUserQuestion', summary: '', asks: [{ question: 'Tabs?' }], result: 'InputValidationError: no', isError: true }), /^ {2}\(AskUserQuestion — failed: "InputValidationError: no"\)$/)
   assert.equal(said('Claude', plan()), 'Claude: [plan, not approved yet] # Plan\n  1. Store')
   assert.equal(said('Claude', plan(`${REFUSED} ${STOP}`)), 'Claude: [plan, not approved yet] # Plan\n  1. Store')
   assert.equal(said('Claude', plan('Your plan was sent to the lead.')), 'Claude: [plan, not approved yet] # Plan\n  1. Store')
