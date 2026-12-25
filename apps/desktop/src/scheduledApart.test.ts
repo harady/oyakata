@@ -94,6 +94,32 @@ test('at a later time only the later run waits, and past its time none does', as
   stopScheduledTasks()
 })
 
+test('a machine reached just after the catch-up deadline cannot start the expired run', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due + 299_000 })
+  const { started, asked, answers, kept } = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 5 } })
+  t.after(stopScheduledTasks)
+  answers['box-1'] = null
+  scheduledMachineReached('ssh:box')
+  assert.equal(asked.length, 2)
+  t.mock.timers.setTime(due + 301_000)
+  await settled()
+  assert.deepEqual(started, [])
+  assert.deepEqual(runs('box-1'), ['skipped-apart'])
+  assert.deepEqual([kept().waiting, kept().apart], [{}, {}])
+})
+
+test('a machine reached exactly at the catch-up deadline can still start the run', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due + 299_000 })
+  const { started, answers } = await setup({ 'box-1': APART }, { 'box-1': { catchUpMinutes: 5 } })
+  t.after(stopScheduledTasks)
+  answers['box-1'] = null
+  scheduledMachineReached('ssh:box')
+  t.mock.timers.setTime(due + 300_000)
+  await settled()
+  assert.deepEqual(started, ['box-1'])
+  assert.deepEqual(runs('box-1'), ['started'])
+})
+
 test('what waiting does not mend is said at once', async () => {
   const { started } = await setup({ 'box-1': { why: 'the folder is not there on box', apart: false } })
   const [run] = scheduledTasks().runs['box-1']!
@@ -248,6 +274,25 @@ test('news that waited past the time a run may be caught up with is let go, sayi
   assert.deepEqual([run!.status, run!.detail, run!.dueAt, started.length], ['skipped-apart', 'box', old, 0])
   assert.deepEqual([kept().news, kept().apart], [{}, {}])
   stopScheduledTasks()
+})
+
+test('news that expires during reconnection does not start a run', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due })
+  const { started, answers, kept } = await setup({ 'box-1': APART }, { 'box-1': { ...onPr, catchUpMinutes: 5 } })
+  t.after(stopScheduledTasks)
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  await settled()
+  answers['box-1'] = null
+  t.mock.timers.setTime(due + 299_000)
+  scheduledMachineReached('ssh:box')
+  const retry = wakeTaskForPullRequest('box-1', 'ONE')
+  t.mock.timers.setTime(due + 301_000)
+  assert.equal(await retry, false)
+  await settled()
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), true)
+  assert.deepEqual(started, [])
+  assert.deepEqual(runs('box-1'), ['skipped-apart'])
+  assert.deepEqual([kept().news, kept().apart], [{}, {}])
 })
 
 test('newer news starts the wait anew', async () => {

@@ -381,7 +381,13 @@ function reachFor(task: ScheduledTask): void {
           saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: Date.now(), status: 'failed', detail: no.why }])
         }
       } else {
-        reachedAt.set(id, Date.now())
+        const now = Date.now()
+        // The connection itself can take the run past its catch-up deadline.
+        if (dueAt !== undefined && pastCatchUp(task, dueAt, now)) {
+          notWaiting(id)
+          saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
+        }
+        reachedAt.set(id, now)
         // The others on that machine need not wait for their next try.
         tryApartNow(machineKey(task.cwd)!)
       }
@@ -757,12 +763,13 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
   if (!task || !task.enabled) return true
   if (stopping || goingOn(task) || (!last && justStarted(task))) return false
   const now = Date.now()
-  if (!last && !isHere(task.cwd) && !reachedLately(id)) {
+  if (!last && !isHere(task.cwd)) {
     const refused = refusedNews.get(id)
     const newer = newsText.has(id) && newsText.get(id) !== news
     const cameAt = newer ? now : (saved.news?.[id] ?? now)
     // The first time after a start its machine is tried before anything is let go: what came while the app was closed may be new.
-    const late = refused === undefined && newsText.has(id) && !!saved.apart?.[id] && pastCatchUp(task, cameAt, now)
+    // Check again after the machine answers, even though it is no longer marked apart.
+    const late = refused === undefined && newsText.has(id) && pastCatchUp(task, cameAt, now)
     if (refused !== undefined || late) {
       if (refused !== undefined) tellStopped(task, refused)
       saved.runs[id] = addRuns(saved.runs[id] ?? [], [refused !== undefined
@@ -772,13 +779,15 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
       save()
       return true
     }
-    newsText.set(id, news)
-    if (saved.news?.[id] !== cameAt) {
-      saved.news = { ...saved.news, [id]: cameAt }
-      save()
+    if (!reachedLately(id)) {
+      newsText.set(id, news)
+      if (saved.news?.[id] !== cameAt) {
+        saved.news = { ...saved.news, [id]: cameAt }
+        save()
+      }
+      reachFor(task)
+      return false
     }
-    reachFor(task)
-    return false
   }
   noNews(id)
   // A run that could not start is in the task's history as failed; the news is not held for it again and again.
