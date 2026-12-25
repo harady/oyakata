@@ -1,10 +1,10 @@
-import { app, type IpcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
+import { app, shell, type IpcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { acpAgentArgs, acpAnnouncesOptions, acpCommandLine, acpCopiesForTerminal, acpForksChat, acpLiveConfigIds, acpLiveModes, type ChatAttachment, cleanCodexGoalChange, cleanCodexTurnOverrides, folderTrustedHere, isHere, isValidOptionValue, isValidVendorSessionId, parsePlace, parseState, type Session, vendorCommand, vendorEnv, vendorStart } from '@oyakata/core'
 import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion, CodexSideReply, SideExchange } from '../../shared/api'
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions } from '../acpSessions'
-import { appState, savedSettings } from '../appState'
+import { appState, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
 import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
 import { changeCodexGoal, codexFollowUps, codexGoalOf, codexPlanMode, codexServerAtRest, codexServerInterrupt, codexServerOpening, codexServerReview, codexServerSend, codexServerSetTurnOptions, codexStopTask, codexTaskOutput, codexTasks, codexTurnDiff, editCodexFollowUp } from '../codexAppServerSessions'
@@ -15,7 +15,9 @@ import { askInSideChat, closeSideChat, type SideCopy } from '../sideChats'
 import { machineSide } from '../machineReady'
 import { sideProgramHere } from '../sideProgram'
 import type { StartPiped } from '../../shared/pipedProgram'
-import { movingSessions, ptys, unconfirmedCodex } from '../mainContext'
+import { movingSessions, ptys, send, unconfirmedCodex } from '../mainContext'
+import { undoTurn } from '../undoTurn'
+import type { UndoTurnResult } from '../../shared/filesBefore'
 import { isFullPath } from '../pathChecks'
 import { sentOnceOpen, type OnceOpen } from '../sentOnceOpen'
 import { chatKind } from '../sessionKind'
@@ -218,6 +220,15 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
   })
   ipcMain.handle('codex:plan-mode', (_e, sessionId: unknown, toggle: unknown) => typeof sessionId === 'string' ? codexPlanMode(sessionId, toggle === true) : { enabled: false })
   ipcMain.handle('codex:follow-ups', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexFollowUps(sessionId) : [])
+  // From what this process holds of the turn, not what a page says it was.
+  ipcMain.handle('codex:undo-turn', async (_e, sessionId: unknown, turnId: unknown, unkeptToo: unknown): Promise<UndoTurnResult> => {
+    const turn = typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null
+    const folder = turn ? sessionById(sessionId as string)?.cwd : undefined
+    if (turn?.status !== 'ready' || turn.turnId !== turnId || !folder || !isHere(folder)) return 'gone'
+    const result = await undoTurn(folder, sessionId as string, turn.turnId, turn.diff, unkeptToo === true, (path) => shell.trashItem(path)).catch(() => 'failed' as const)
+    if (result === 'failed' || (typeof result === 'object' && 'done' in result)) send('files-before:changed')
+    return result
+  })
   ipcMain.handle('codex:turn-diff', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexTurnDiff(sessionId) : null)
   ipcMain.handle('codex:goal', (_e, sessionId: unknown) => typeof sessionId === 'string' ? codexGoalOf(sessionId) : null)
   ipcMain.handle('codex:goal-change', (_e, sessionId: unknown, change: unknown) => {

@@ -146,12 +146,18 @@ test('an image outside the folders is given when it is asked for, by what is in 
 
 test('a text file outside the folders is given to read when it is asked for, and no other', async (t) => {
   const put = (name: string, data: string | Buffer) => { writeFileSync(join(outside, name), data); return join(outside, name) }
-  const why = async (...ask: Parameters<typeof readOutsideText>) => { const got = await readOutsideText(...ask); return 'error' in got ? got.error : got.text }
+  const why = async (...ask: Parameters<typeof readOutsideText>) => { const got = await readOutsideText(...ask); return 'error' in got ? got.error : 'same' in got ? 'same' : got.text }
   const plan = put('plan.md', '\uFEFF# Plan\n')
   const real = realpathSync.native(plan)
-  assert.deepEqual(await readOutsideText(plan), { path: plan, real, text: '# Plan\n' })
+  const first = await readOutsideText(plan)
+  assert.ok('stamp' in first)
+  const { stamp } = first
+  assert.deepEqual(first, { path: plan, real, stamp, text: '# Plan\n' })
+  // The one shown is not read again until it is written to; where it leads is looked at each time.
+  assert.equal(await why(plan, undefined, real, stamp), 'same')
+  assert.equal(await why(plan, undefined, join(outside, 'other.md'), stamp), 'moved')
   // As a chat names it: from the session's folder.
-  assert.deepEqual(await readOutsideText('../outside/plan.md', root), { path: plan, real, text: '# Plan\n' })
+  assert.deepEqual(await readOutsideText('../outside/plan.md', root), { path: plan, real, stamp, text: '# Plan\n' })
   assert.equal(await why(put('bin.txt', Buffer.from([1, 0]))), 'binary')
   assert.equal(await why(put('sjis.txt', Buffer.from([0x82, 0xa0]))), 'encoding')
   assert.equal(await why(put('large.txt', Buffer.alloc(5 * 1024 * 1024 + 1, 97))), 'large')
@@ -160,6 +166,8 @@ test('a text file outside the folders is given to read when it is asked for, and
   // Where it led when it was asked for is where it must lead still.
   assert.equal(await why(plan, undefined, real), '# Plan\n')
   assert.equal(await why(plan, undefined, join(outside, 'other.md')), 'moved')
+  put('plan.md', '# Plan, longer\n')
+  assert.equal(await why(plan, undefined, real, stamp), '# Plan, longer\n')
   if (process.platform === 'win32') {
     writeFileSync(plan + ':more', 'more')
     assert.equal(await why(plan + ':more'), 'unreadable')
