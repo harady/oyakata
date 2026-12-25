@@ -399,6 +399,47 @@ try {
   const diff = page.getByRole('region', { name: 'Changes from HEAD' })
   check('the file tab compares the live file to HEAD', await until(page, async () => await diff.locator('.diff-line.add').getByText('Folder needle [test]').count() === 1))
   await shot('files-in-tab-diff.png')
+  // A long diff, changed at both ends of the file, fills the pane; its end is never cut off.
+  const lines = diff.locator('.diff')
+  check('a short diff is as high as its lines', await lines.evaluate((el) => el.scrollHeight <= el.clientHeight && el.clientHeight < 200))
+  const many = (from) => Array.from({ length: 100 }, (_, i) => `export const n${from + i} = ${i}\n`).join('')
+  writeFileSync(join(repo, 'src', 'deep', 'util.ts'), `${many(0)}export const u = 1\n${many(100)}`)
+  await until(page, async () => await lines.getByText('n199 =').count() === 1)
+  /** Its height, how far its lower edge is from the pane's, and what of its last line and its tools is in sight at its end. */
+  const fills = async () => await lines.evaluate((el) => {
+    const pane = el.closest('.file-editor-diff')
+    const top = el.scrollTop
+    el.scrollTop = el.scrollHeight
+    const [box, around, last, tools] = [el, pane, el.lastElementChild, pane.querySelector('.diff-tools')].map((e) => e.getBoundingClientRect())
+    el.scrollTop = top
+    return { height: Math.round(box.height), left: Math.round(around.bottom - box.bottom), last: last.bottom <= box.bottom && last.bottom <= around.bottom, tools: tools.top >= around.top && tools.height > 10, outer: pane.scrollHeight - pane.clientHeight }
+  })
+  const whole = (f) => f.left >= 0 && f.left <= 14 && f.last && f.tools && f.outer <= 0
+  let filled = await fills()
+  check('a long one takes the height of the pane', whole(filled) && filled.height > 400, JSON.stringify(filled))
+  await shot('files-in-tab-diff-long.png')
+  await diff.getByRole('button', { name: 'Next change' }).click()
+  await diff.getByRole('button', { name: 'Next change' }).click()
+  check('the arrows go to the next change in it', await until(page, async () => await lines.evaluate((el) => {
+    const line = [...el.children].find((c) => c.textContent.includes('n100 =')).getBoundingClientRect()
+    const box = el.getBoundingClientRect()
+    return line.top >= box.top && line.top < box.top + 40
+  })))
+  const beside = diff.getByRole('button', { name: 'Before and after side by side' })
+  if (await beside.isVisible()) {
+    await beside.click()
+    filled = await fills()
+    check('before and after side by side, it does too', whole(filled) && filled.height > 400, JSON.stringify(filled))
+    await beside.click()
+  } else check('there is room for before and after side by side', false)
+  const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
+  const high = await page.evaluate(() => innerHeight)
+  await app.evaluate(({ BrowserWindow }, [width]) => BrowserWindow.getAllWindows()[0].setSize(width, 480), size)
+  await until(page, async () => await page.evaluate(() => innerHeight) < 500)
+  filled = await fills()
+  check('and in a low window', whole(filled) && filled.height > 60, JSON.stringify(filled))
+  await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), size)
+  await until(page, async () => await page.evaluate(() => innerHeight) === high)
   await tools().click()
   await page.getByText('Show changes from HEAD', { exact: true }).click()
   check('returning to the editor keeps the file open', !await diff.isVisible() && await page.locator('.file-editor .view-lines').isVisible())
