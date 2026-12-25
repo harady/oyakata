@@ -288,6 +288,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
     }
   }
   const [undone, setUndone] = useState(false)
+  useEffect(() => { if (undone) dialog.current?.querySelector('textarea')?.focus() }, [undone])
   // Its message comes back to the box, before anything typed there already.
   const undoCommit = async () => {
     const undo = state?.undo
@@ -300,7 +301,6 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
       const result = await window.oyakata.undoLastCommit(folder, undo.revision)
       if (result.ok) {
         setMessage((typed) => [undo.message, typed].filter((text) => text.trim()).join('\n\n'))
-        setUndone(true)
         onUndone()
       } else {
         setError(result.error)
@@ -308,11 +308,11 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
       }
       const now = await window.oyakata.changesPublishState(folder, 'commit')
       if (now) setState(now)
+      setUndone(result.ok)
     } catch {
       setError('The Git operation failed.')
     } finally {
       setBusy(false)
-      requestAnimationFrame(() => (dialog.current?.querySelector('textarea') ?? cancel.current)?.focus())
     }
   }
   const submit = async () => {
@@ -405,7 +405,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         onClick={() => { setError(''); setDetail(''); setConfirming(true) }}>
         {t(history.kind === 'amend' ? 'Amend last commit…' : 'Force push with lease…')}
       </button>}
-      {state?.defaultUnknown && action === 'commit' && <p>{t('The last commit cannot be amended here: this may be the default branch of origin, and which one that is is not recorded. To record it, run git fetch origin, then git remote set-head origin --auto, in a terminal and open this again.')}</p>}
+      {state?.defaultUnknown && action === 'commit' && <p>{t('The last commit cannot be amended here. Oyakata cannot tell which branch is the default one of origin, and this may be it. To record it, run git fetch origin, then git remote set-head origin --auto, in a terminal, and open this again.')}</p>}
       {state && !error && ((action === 'pr' && !draft) || (action === 'repository' && !repository)) && <p role="status">{t('Reading the GitHub account…')}</p>}
       {state && action === 'repository' && repository && <>
         <p>{t('Create a repository under @{login} and push the history of {branch}.', { login: repository.login, branch: state.branch })}</p>
