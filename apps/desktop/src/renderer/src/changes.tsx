@@ -61,7 +61,10 @@ const lookedAt = new Map<string, number>()
 /** What was told and what was looked at, in the order it happened: a look begun after a telling has seen what was told. */
 let happened = 0
 const lookedAfter = new Map<string, number>()
-/** A branch switched to is told as the folder's change just before it is said to be done: the look that began is the one. */
+const toldOf = new Map<string, number>()
+/** Whether what a folder's files were last told to have done has been looked at, or is being. */
+const seen = (folder: string): boolean => (lookedAfter.get(`${folder}\0all`) ?? 0) > (toldOf.get(folder) ?? 0)
+/** A branch switched to is told as the folder's change just before it is said to be done. */
 const SWITCHED_MS = 300
 /** The window coming back looks again at most this often (it can come back many times a minute). */
 const BACK_GAP_MS = 5000
@@ -132,6 +135,11 @@ export function refreshAllChanges(which: (folder: string) => boolean = () => tru
   }
 }
 
+/** Looks at a folder once another branch is in it, unless what it was told began that already. */
+function refreshSwitched(folder: string): void {
+  refreshChanges(folder, seen(folder) ? SWITCHED_MS : 0)
+}
+
 /** Looks again at those on another machine, once it is connected or cut off. */
 export const refreshChangesElsewhere = (): void => refreshAllChanges((folder) => !isHere(folder))
 
@@ -145,10 +153,9 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
     let timer: ReturnType<typeof setTimeout> | undefined
     // Out of sight, nothing is looked at: what changed meanwhile is, as the window comes back.
     let missed = false
-    let told = 0
     const follow = () => {
       timer = undefined
-      if ((lookedAfter.get(`${folder}\0all`) ?? 0) > told) return
+      if (seen(folder)) return
       if (document.hidden) {
         missed = true
         return
@@ -158,7 +165,7 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
       else refreshChanges(folder)
     }
     const stop = watchFolder(folder, () => {
-      told = ++happened
+      toldOf.set(folder, ++happened)
       if (!timer) follow()
     })
     const onBack = () => {
@@ -512,7 +519,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
         <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
-          onSwitched={() => { refreshChanges(folder, SWITCHED_MS); requestOptions() }} />
+          onSwitched={() => { refreshSwitched(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
         {!all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
           folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} turn={props.busy} onAskAgent={props.onAskAgent} disabled={indexPending} inOperation={!!operation} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
