@@ -151,6 +151,10 @@ try {
   check('the run has ended', await until(async () => (await rows()) === 'Exited'), await said())
   end('')
   rmSync(down)
+  // A run that started less than 10 seconds ago counts as at work (SETTLE_MS in scheduledTasks.ts), and that is counted by
+  // the real clock: the hours above can go by in less.
+  const startedAt = await page.evaluate(async () => (await window.oyakata.scheduledTasks()).runs.far.find((r) => r.status === 'started').at)
+  await page.waitForTimeout(Math.max(0, startedAt + 11_000 - Date.now()))
   await lookAt(13)
   check('its next run starts', await until(async () => began() === 2 && (await runs()) === 'started,skipped-running,skipped-running,started', 60_000), await said())
 } finally {
