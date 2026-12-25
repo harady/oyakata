@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createInitialState, mobileSnapshot, parseState, phoneTurns, savedState, withAttentionMarks, yourTurnItems, type Session } from '@oyakata/core'
-import { delegated, notePrompt, noteState, noteStatus, seen, sendPhoneLine, setUnread, startAttention, withAttention } from './main/attention.ts'
+import { archiveSession, createInitialState, mobileSnapshot, parseState, phoneTurns, savedState, withAttentionMarks, yourTurnItems, type Session } from '@oyakata/core'
+import { delegated, endAsKept, notePrompt, noteState, noteStatus, seen, sendPhoneLine, setUnread, startAttention, withAttention } from './main/attention.ts'
 
 const session = (id: string, extra: Partial<Session> = {}): Session => ({
   id, title: id, cwd: '/work', vendor: 'claude', createdAt: 1, lastActiveAt: 20, unread: true, ...extra,
@@ -20,6 +20,8 @@ const state = {
     session('away', { unread: undefined, personPending: true }),
     session('live', { unread: undefined, vendor: 'antigravity' }),
     session('host', { unread: undefined, vendor: 'antigravity' }),
+    session('asking', { unread: undefined }),
+    session('limited', { unread: undefined, limitEnded: true }),
   ],
 }
 const readBack = () => parseState(JSON.parse(JSON.stringify(savedState(withAttention(state)))))!
@@ -121,6 +123,32 @@ test('reconnecting to a waiting session does not move it to the time of the rest
   assert.equal(stored('older').lastActiveAt, 20)
   noteStatus('older', 'waiting', 'working')
   assert.ok(stored('older').lastActiveAt! > 20)
+})
+
+test('taking up a session that still asks does not move it to the time of the restart', () => {
+  noteStatus('asking', 'not-started', 'needs-approval')
+  assert.equal(stored('asking').lastActiveAt, 20)
+  // Asked while the app is here, it is news.
+  noteStatus('asking', 'needs-approval', 'working')
+  const lastActive = stored('asking').lastActiveAt!
+  assert.ok(lastActive > 20)
+  noteStatus('asking', 'working', 'needs-approval')
+  assert.ok(stored('asking').lastActiveAt! >= lastActive)
+})
+
+test('a turn the usage limit stopped is still said to be so after a restart, till the next one', () => {
+  assert.equal(stored('limited').limitEnded, true)
+  assert.equal(endAsKept('limited', 'waiting', 'failed'), 'limit')
+  // Told more than once, as a host does while it is taken up.
+  assert.equal(endAsKept('limited', 'waiting', undefined), undefined)
+  assert.equal(endAsKept('limited', 'waiting', 'failed'), 'limit')
+  assert.equal(stored('limited').limitEnded, true)
+  endAsKept('limited', 'working', undefined)
+  assert.equal(stored('limited').limitEnded, undefined)
+  assert.equal(endAsKept('limited', 'waiting', 'failed'), 'failed')
+  assert.equal(endAsKept('limited', 'waiting', 'limit'), 'limit')
+  assert.equal(stored('limited').limitEnded, true)
+  assert.equal(archiveSession(readBack(), 'limited').sessions.find((s) => s.id === 'limited')!.limitEnded, undefined)
 })
 
 test('a delegated finish corrects a pre-existing unread mark with no answer to the person', () => {

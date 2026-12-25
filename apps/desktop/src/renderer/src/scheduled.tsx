@@ -66,13 +66,14 @@ const RUN_WORDS: Record<ScheduledRun['status'], string> = {
   'skipped-check': 'Skipped by its check before the run',
   'skipped-apart': 'Skipped: could not connect to {machine}',
   'skipped-limit': 'Skipped: usage limit reached',
+  limited: 'Limit reached',
   'skipped-canceled': 'Skipped: canceled while it waited to be sent',
   completed: 'Completed',
   failed: 'Failed',
 }
 
 function lastRunWords(run: ScheduledRun): string {
-  const status = t(run.status === 'started' ? 'Started' : run.status === 'completed' ? 'Completed' : run.status === 'failed' ? 'Failed' : 'Skipped')
+  const status = t(run.status === 'started' ? 'Started' : run.status === 'completed' ? 'Completed' : run.status === 'failed' ? 'Failed' : run.status === 'limited' ? 'Limit reached' : 'Skipped')
   return t('Last run: {status} · {when}', { status, when: new Date(run.at).toLocaleString(dateLocale()) })
 }
 
@@ -237,7 +238,7 @@ export function ScheduledPage(props: {
   const query = search.trim().toLocaleLowerCase()
   const filteredTasks = list.tasks.filter((task) => {
     const status = list.runs[task.id]?.at(-1)?.status
-    const outcome = status?.startsWith('skipped-') ? 'skipped' : status === 'completed' ? 'started' : status ?? 'never'
+    const outcome = status?.startsWith('skipped-') ? 'skipped' : status === 'completed' || status === 'limited' ? 'started' : status ?? 'never'
     return (statusFilter === 'all' || (statusFilter === 'enabled') === task.enabled) &&
       (!agentFilter || task.vendor === agentFilter) &&
       (runFilter === 'all' || runFilter === outcome) &&

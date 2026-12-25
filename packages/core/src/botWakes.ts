@@ -25,6 +25,8 @@ export interface BotInboxEntry {
   text: string
   /** The scheduled task's run it is, to be recorded as failed when the turn it is given fails. */
   run?: { taskId: string; at: number }
+  /** Given before, in a turn its agent's usage limit stopped, and kept again: how many times over since the person last let the bot go on. */
+  limited?: number
 }
 
 /** How long the first thing to come in waits for others, to be given together. */
@@ -101,6 +103,8 @@ export interface BotWakeInput {
   paused: boolean
   /** Its agent's usage, as last read (none for an agent whose usage is not known: then the wakes alone count). */
   usage?: VendorUsage | null
+  /** Its last turn was stopped by its agent's usage limit, which holds until then. */
+  limitedUntil?: number
   /** Its work conversation is at a turn now. */
   busy: boolean
   /** How long what comes in waits for more, when not BOT_GATHER_MS and BOT_GATHER_SLOW_MS (a check). */
@@ -110,6 +114,7 @@ export interface BotWakeInput {
 export function botStop(input: Omit<BotWakeInput, 'firstAt' | 'busy'>): BotStop | null {
   if (input.paused) return { kind: 'paused' }
   if (input.wakes >= input.allowed) return { kind: 'limit', until: nextLocalMidnight(input.now) }
+  if (input.limitedUntil !== undefined) return { kind: 'usage', percent: 100, label: '', until: input.limitedUntil }
   // A Claude reading that could not be refreshed still holds up to a reset it knows: usage only rises until then.
   const lost = input.usage?.vendor === 'claude' && input.usage.state === 'unavailable'
   if (input.usage && (input.usage.state === 'ok' || lost)) {
@@ -172,6 +177,23 @@ function entryHead(e: BotInboxEntry): string {
 }
 
 /**
+ * What is kept for a bot held by its agent's usage limit, with one entry for each scheduled task:
+ * the same prompt for several days is given once, as its newest run. Says which runs that leaves out.
+ */
+export function newestOfEachTask(inbox: readonly BotInboxEntry[]): { inbox: BotInboxEntry[]; left: { taskId: string; at: number }[] } {
+  const newest = new Map<string, BotInboxEntry>()
+  const keyOf = (e: BotInboxEntry) => (e.run ? `${e.run.taskId}\n${e.text}` : null)
+  // Stopped in an earlier one, some of it may be done already: that is still said.
+  for (const e of inbox) {
+    const key = keyOf(e)
+    if (key !== null) newest.set(key, { ...e, ...(newest.get(key)?.limited !== undefined ? { limited: Math.max(newest.get(key)!.limited!, e.limited ?? 0) } : {}) })
+  }
+  const left = inbox.flatMap((e) => (e.run && newest.get(keyOf(e)!)!.run !== e.run ? [e.run] : []))
+  if (!left.length) return { inbox: [...inbox], left }
+  return { inbox: inbox.flatMap((e) => (!e.run ? [e] : newest.get(keyOf(e)!)!.run === e.run ? [newest.get(keyOf(e)!)!] : [])), left }
+}
+
+/**
  * What a bot's work conversation is given when it wakes: what came in, oldest first, each with
  * where it came from, and which of it that is. Long words are cut; past BOT_WAKE_TEXT_MAX the rest
  * is left for its next wake, and counted. It starts "[Oyakata:", so it is never taken for the
@@ -184,7 +206,7 @@ export function botWakeMessage(entries: readonly BotInboxEntry[]): { text: strin
   let left = 0
   for (const [i, e] of sorted.entries()) {
     // Its words are indented under its head.
-    const part = `${i + 1}. ${entryHead(e)}, ${clock(e.at)}:\n   ${clip(e.text.trim(), BOT_ENTRY_TEXT_MAX).replace(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/g, '\n   ')}`
+    const part = `${i + 1}. ${entryHead(e)}, ${clock(e.at)}${e.limited !== undefined ? ' (stopped by the usage limit)' : ''}:\n   ${clip(e.text.trim(), BOT_ENTRY_TEXT_MAX).replace(/\r\n|[\r\n\v\f\u0085\u2028\u2029]/g, '\n   ')}`
     if (length + part.length > BOT_WAKE_TEXT_MAX && parts.length > 0) {
       left = sorted.length - i
       break
@@ -195,7 +217,8 @@ export function botWakeMessage(entries: readonly BotInboxEntry[]): { text: strin
   const given = sorted.slice(0, parts.length)
   const head = given.length === 1 ? 'One thing came in for you while you were away.' : `${given.length} things came in for you while you were away, oldest first.`
   const tail = left > 0 ? `\n\n${left} more came in; you are given them next time.` : ''
-  return { text: `[Oyakata: for you, as a bot] ${head} Deal with them, keep your items up to date (\`oyakata item\`), and stop when there is nothing more to do.\n\n${parts.join('\n\n')}${tail}`, given }
+  const again = given.some((e) => e.limited !== undefined) ? ' The usage limit stopped you at what is marked so below: some of it may be done already, so look before you do it again.' : ''
+  return { text: `[Oyakata: for you, as a bot] ${head}${again} Deal with them, keep your items up to date (\`oyakata item\`), and stop when there is nothing more to do.\n\n${parts.join('\n\n')}${tail}`, given }
 }
 
 /** Whether a bot's work conversation is replaced by a new one before it wakes: on a new day, or once it has read too much. */

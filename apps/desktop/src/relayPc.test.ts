@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict'
 import { after, test } from 'node:test'
 import { createHash } from 'node:crypto'
+import { channel } from 'node:diagnostics_channel'
+import { createServer as createTcpServer } from 'node:net'
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fromBase64Url, relayPhoneHello, toBase64Url, type RelayChannel, type RelayMessage } from '@oyakata/core'
-import { initRelay, relayAfterSleep, relayNetworkBack, relayPhonesChanged, relayStatus, setRelay } from './main/relay.ts'
+import { initRelay, relayAfterSleep, relayNetworkBack, relayNotReachedWhy, relayPhonesChanged, relayStatus, setRelay } from './main/relay.ts'
 
 // The computer's side of the relay (see main/relay.ts), against a stand-in relay and a stand-in
 // phone page: it connects with its invitation, meets a phone, and passes the phone's requests to
@@ -145,8 +147,8 @@ const servers: Server[] = [page]
 let changes = 0
 /** The tokens of the phones paired. */
 const paired = new Set(['Bearer phone-token'])
-const start = (showPairedMs?: number) =>
-  initRelay({ userData, mobilePort: () => pagePort, isPaired: (a) => !!a && paired.has(a), onChange: () => changes++, showPairedMs })
+const start = (showPairedMs?: number, sayWhyAfterMs?: number) =>
+  initRelay({ userData, mobilePort: () => pagePort, isPaired: (a) => !!a && paired.has(a), onChange: () => changes++, showPairedMs, sayWhyAfterMs })
 
 after(() => {
   setRelay(false)
@@ -471,4 +473,49 @@ test('turned off, it lets the relay go', async () => {
   assert.equal(sides[0]!.path, `/v1/pc/${(JSON.parse(readFileSync(join(userData, 'relay-identity.json'), 'utf8')) as { pcId: string }).pcId}`)
   setRelay(false)
   assert.equal(relayStatus().state, 'off')
+})
+
+test('a relay not reached for a while says what may be in the way, and keeps trying', async () => {
+  setRelay(false)
+  // A port nothing listens on: every try fails at once.
+  const gone = createServer()
+  await new Promise<void>((r) => gone.listen(0, '127.0.0.1', () => r()))
+  const port = (gone.address() as AddressInfo).port
+  await new Promise((r) => gone.close(r))
+  start(undefined, 0)
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: `http://127.0.0.1:${port}`, invite: 'the-invitation' }))
+  setRelay(true)
+  await until(() => !!relayStatus().error, 'a reason')
+  assert.equal(relayStatus().state, 'connecting')
+  assert.equal(relayStatus().error, relayNotReachedWhy(''))
+  setRelay(false)
+  start()
+})
+
+test('why a try failed is read from what undici tells of it, for the relay only', async (t) => {
+  setRelay(false)
+  // Takes the connection and drops it: the WebSocket fails with no reason of its own.
+  const dropping = createTcpServer((s) => s.destroy())
+  await new Promise<void>((r) => dropping.listen(0, '127.0.0.1', () => r()))
+  // Closed even when the test fails, or the open server keeps the run going.
+  t.after(() => dropping.close())
+  start(undefined, 0)
+  writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: `http://127.0.0.1:${(dropping.address() as AddressInfo).port}`, invite: 'the-invitation' }))
+  setRelay(true)
+  const told = channel('undici:client:connectError')
+  // Another host's failure is not the relay's.
+  told.publish({ connectParams: { hostname: 'elsewhere.example' }, error: Object.assign(new Error('Proxy response (407) !== 200 when HTTP Tunneling'), { code: 'UND_ERR_ABORTED' }) })
+  told.publish({ connectParams: { hostname: '127.0.0.1' }, error: Object.assign(new Error('self-signed certificate in certificate chain'), { code: 'SELF_SIGNED_CERT_IN_CHAIN' }) })
+  await until(() => !!relayStatus().error, 'a reason')
+  assert.match(relayStatus().error!, /certificate is not trusted/)
+  setRelay(false)
+  start()
+})
+
+test('the reason fits what the last try was told', () => {
+  assert.match(relayNotReachedWhy('Proxy response (407) !== 200 when HTTP Tunneling'), /user name and password/)
+  assert.match(relayNotReachedWhy('self-signed certificate in certificate chain SELF_SIGNED_CERT_IN_CHAIN'), /certificate is not trusted/)
+  assert.match(relayNotReachedWhy('UNABLE_TO_VERIFY_LEAF_SIGNATURE'), /certificate is not trusted/)
+  assert.match(relayNotReachedWhy('connect ECONNREFUSED'), /has not answered for a while/)
+  assert.match(relayNotReachedWhy(''), /proxy settings if the network goes through one/)
 })

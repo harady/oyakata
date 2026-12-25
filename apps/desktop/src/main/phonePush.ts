@@ -8,6 +8,7 @@ import { PHONE_PUSH_MAX, phonePathHidden, type MobilePush, type MobilePushArrive
 import { folderOk, gitIn, repoOf, type Repo } from './changes'
 import { aheadOf, changesPushProgress, hash, inCheckout, originHas, positionOf, pushTip, SHORT_WRITE_MS, snapshot } from './changePublish'
 import { ownFiltersBeforeTrust } from './repoFilters'
+import { submodulesToPush } from './submodulesToPush'
 
 type Snapshot = NonNullable<Awaited<ReturnType<typeof snapshot>>>
 
@@ -58,7 +59,8 @@ async function pushOf(repo: Repo, state: Snapshot): Promise<MobilePush | null> {
   const why = where.behind ? 'diverged' : where.ahead > PHONE_PUSH_MAX || secret === 'unread' ? 'many' : secret ? 'secret' : undefined
   // A folder of the computer is named, not where it is.
   const to = origin.github ?? (isAbsolute(origin.display) ? basename(origin.display) : origin.display)
-  return { to, branch: head.branch, commits, isDefault: where.isDefault, stamp: stampOf(state), ...(why ? { why } : {}) }
+  const submodules = why ? [] : await submodulesToPush(repo, head.oid)
+  return { to, branch: head.branch, commits, isDefault: where.isDefault, stamp: stampOf(state), ...(submodules.length ? { submodules } : {}), ...(why ? { why } : {}) }
 }
 
 /** What a push would send, to be looked at first; null when there is nothing to push or nowhere to. */
