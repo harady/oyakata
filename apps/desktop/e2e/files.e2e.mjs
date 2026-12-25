@@ -428,7 +428,8 @@ try {
   const size = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getSize())
   const high = await page.evaluate(() => innerHeight)
   // Offered where the pane is wide enough for it.
-  await app.evaluate(({ BrowserWindow }, [, height]) => BrowserWindow.getAllWindows()[0].setSize(2400, height), size)
+  const wholePane = page.locator('.pane').filter({ has: diff })
+  await wholePane.getByRole('button', { name: 'Maximize' }).click()
   const beside = diff.getByRole('button', { name: 'Before and after side by side' })
   await beside.click()
   filled = await fills()
@@ -440,6 +441,7 @@ try {
   check('and in a low window', whole(filled) && filled.height > 60, JSON.stringify(filled))
   await app.evaluate(({ BrowserWindow }, [width, height]) => BrowserWindow.getAllWindows()[0].setSize(width, height), size)
   await until(page, async () => await page.evaluate(() => innerHeight) === high)
+  await wholePane.getByRole('button', { name: 'Restore' }).click()
   await tools().click()
   await page.getByText('Show changes from HEAD', { exact: true }).click()
   check('returning to the editor keeps the file open', !await diff.isVisible() && await page.locator('.file-editor .view-lines').isVisible())
