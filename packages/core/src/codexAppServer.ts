@@ -203,7 +203,7 @@ export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): C
       const request = permissionsApproval(id, p)
       if (request) return [request]
     }
-    if (method === MCP_ASKS) return [mcpAsk(id, p)]
+    if (method === MCP_ASKS) return [mcpAsked(id, p)]
     if (method === 'item/tool/requestUserInput') {
       const questions = codexQuestions(p.questions)
       if (questions.length) return [{ kind: 'question', rpcId: id, threadId: str(p.threadId), itemId: str(p.itemId) ?? '', questions }]
@@ -561,7 +561,7 @@ const CODEX_APPS_SERVER = 'codex_apps'
  * run: a request with a mark and nothing to fill in. One that has fields is the server's own form,
  * whatever it is marked as, and only Codex's own server is shown by another name than its own.
  */
-function mcpAsk(id: RpcId, p: Record<string, unknown>): CodexServerEvent {
+function mcpAsked(id: RpcId, p: Record<string, unknown>): CodexServerEvent {
   const meta = isRecord(p._meta) ? p._meta : {}
   const server = (p.serverName === CODEX_APPS_SERVER && shortLine(meta.connector_name)) || shortLine(p.serverName) || 'MCP'
   const fields = isRecord(p.requestedSchema) && isRecord(p.requestedSchema.properties) ? Object.keys(p.requestedSchema.properties) : null
