@@ -644,22 +644,43 @@ async function walk({ steps: given, seed, until }) {
       const waiting = Object.entries(queue).map(([id,q])=>[id, q.messages.map((m)=>m.text)])
       const shown = await page.locator('.queued-message-row .chat-sent-text').allInnerTexts()
       const resume = page.getByRole('button', {name:'Resume',exact:true})
-      console.log('Receipt',seed,where,JSON.stringify({messages,waiting,shown,resume:await resume.count()}))
+      const draft = await page.locator('.composer textarea').evaluateAll((boxes) => boxes.map((b) => b.value))
+      const body = await page.locator('body').innerText()
+      const checkpoint = sent.map((m) => ({
+        n: Number(m.text.split(' ')[2]), count:messages.filter((t) => t === m.text).length,
+        disk:waiting.some(([id,list])=>id === m.session && list.includes(m.text)),
+        row:shown.includes(m.text), draft:draft.includes(m.text), visible:body.includes(m.text)
+      }))
+      console.log('Sample', seed, where, JSON.stringify({checkpoint,resume:await resume.count()}))
     }
     try {
       await launch()
       const list = [['discardHunk',554,2],['chooseSend',451,3],['reload',832,5],['closePane',93,6],['wait',231,7],['sidebar',520,8],['send',498,9],['sendClose',487,10],['restart',187,23]]
-      const selected = seed === 1 ? list : seed === 2 ? list.slice(5) : seed === 3 ? list.slice(5,-1) : list.slice(5).map(([a,b,c])=>[a === 'sendClose' ? 'send' : a,b,c])
+      const full = Array.from({length:23},(_,i) => {
+        const action = pick(ACTIONS), at = Math.floor(random()*1000)
+        return [i === 0 || at < 32 ? 'movePane' : i === 1 || at < 48 ? 'discardHunk' : i === 10 || at < 53 ? 'sendBatch' : action, at, i+1]
+      })
+      const selected = given ? list : full
       for (const [action,at,n] of selected) {
-        const answer = await act({action,at,n})
-        console.log('Step',seed,n,answer)
-        if (n >= 9) await trace('step-' + n)
+        steps.push({action,at,n})
+        try { await act({action,at,n}) } catch { console.log('Skipped', n) }
+        await look(8000)
       }
-      await page.waitForTimeout(11000)
-      await trace('eleven-seconds')
+      const target = sent.find(m => m.text === 'walk message 10 for Walk 5')
+      const first = sent.find(m => m.text === 'walk message 9 for Walk 5')
+      const have = () => received().filter((m) => m.text === target?.text && m.session === target?.session)
+      console.log('Run',selected.length, !!first, !!target, sent.length, have().length)
+      if (!target) return
+      await page.waitForTimeout(Math.max(0,target.at + 8100 - Date.now()))
+      const delay = have()[0]?.at - target.at
+      console.log('AtLimit', selected.length, have().length, delay)
+      if (have().length === 1 && delay <= 8000) return
+      await trace('initial')
+      await page.waitForTimeout(60000)
+      await trace('later')
       await page.locator('.sidebar .session',{hasText:'Walk 5'}).first().click({timeout:3000})
       await page.waitForTimeout(2000)
-      await trace('tab-opened')
+      await trace('opened')
       const resume = page.getByRole('button', {name:'Resume',exact:true})
       if (await resume.count() === 1) {
         await resume.click({timeout:3000})
@@ -760,7 +781,8 @@ if (replayFile) {
 }
 
 if (SEED >= 819316 && SEED <= 819319) {
-  for (let i=0; i<2; i++) await walk({seed:SEED-819315})
+  const sizes = [[1,0],[3,3],[3,3],[3,4]][SEED-819316]
+  for (const [mode, count] of sizes.entries()) for (let i=0; i<count; i++) await walk({seed:819315,steps:mode===0?[]:undefined})
   process.exit(0)
 }
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
