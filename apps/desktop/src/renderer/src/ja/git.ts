@@ -437,6 +437,7 @@ export const git: Readonly<Record<string, string>> = {
   'Amend last commit…': '直前のコミットを修正…',
   'Amend last commit?': '直前のコミットを修正しますか？',
   'Amend last commit': '直前のコミットを修正',
+  'To amend the last commit, this checkout must know which branch is the default one on origin. Run git fetch origin, then git remote set-head origin --auto, in a terminal and open this again.': '直前のコミットを修正するには、origin のデフォルトブランチがどれかを、この作業フォルダーが知っている必要があります。ターミナルで git fetch origin、続けて git remote set-head origin --auto を実行してから、開き直してください。',
   'Commit amended.': '直前のコミットを修正しました。',
   'Enter a new message to amend the last commit.': '直前のコミットを修正するには、新しいメッセージを入力してください。',
   'Replace commit {head} on {branch}? A blank message keeps the previous message.': '{branch} のコミット {head} を置き換えますか？ メッセージが空の場合は前のメッセージを使います。',

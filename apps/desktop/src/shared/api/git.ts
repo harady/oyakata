@@ -78,6 +78,8 @@ export interface ChangesPublishState {
   /** In the commit dialog, why that is not offered: a clash is not resolved, or not every file can be shown. */
   notEverything?: 'conflict' | 'unlisted'
   history?: HistoryChange
+  /** In the commit dialog: the last commit could be amended, but this may be the default branch of origin, which is not recorded here. */
+  defaultUnknown?: true
   noRemotes: boolean
   origin?: string
   github?: string

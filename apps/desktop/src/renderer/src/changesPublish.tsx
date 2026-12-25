@@ -208,7 +208,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
           else setError(prepared.error)
         } else if (action === 'push' && !current.origin) {
           setError('Set one push destination for origin first.')
-        } else if (action === 'commit' && !current.commitRevision && !current.everything && !current.history) {
+        } else if (action === 'commit' && !current.commitRevision && !current.everything && !current.history && (current.dirty || !current.defaultUnknown)) {
           setError(whyNotCommit(current, inOperation))
         }
       } catch {
@@ -366,6 +366,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         onClick={() => { setError(''); setDetail(''); setConfirming(true) }}>
         {t(history.kind === 'amend' ? 'Amend last commit…' : 'Force push with lease…')}
       </button>}
+      {state?.defaultUnknown && action === 'commit' && <p>{t('To amend the last commit, this checkout must know which branch is the default one on origin. Run git fetch origin, then git remote set-head origin --auto, in a terminal and open this again.')}</p>}
       {state && !error && ((action === 'pr' && !draft) || (action === 'repository' && !repository)) && <p role="status">{t('Reading the GitHub account…')}</p>}
       {state && action === 'repository' && repository && <>
         <p>{t('Create a repository under @{login} and push the history of {branch}.', { login: repository.login, branch: state.branch })}</p>
