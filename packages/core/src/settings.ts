@@ -1463,8 +1463,8 @@ export function parseEnvLines(text: unknown): Record<string, string> {
   return out
 }
 
-/** The environment variables a vendor's sessions start with, from settings, and those of the account chosen. */
-export function vendorEnv(settings: AppSettings | undefined, vendor: VendorId, account?: VendorAccount): Record<string, string> {
+/** The environment variables a vendor's sessions start with, from settings, and those of the account chosen: always said, null or undefined for the usual one. */
+export function vendorEnv(settings: AppSettings | undefined, vendor: VendorId, account: VendorAccount | null | undefined): Record<string, string> {
   return vendor === 'shell' ? {} : { ...parseEnvLines(settings?.agentEnv?.[vendor]), ...accountEnv(vendor, account?.folder) }
 }
 

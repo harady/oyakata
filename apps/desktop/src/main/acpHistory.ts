@@ -25,10 +25,11 @@ const asking = new Map<Vendor, Promise<boolean>>()
 async function ask(vendor: Vendor): Promise<PastConversation[]> {
   const settings = parseState(appState())?.settings
   if (!agentShown(settings, vendor) || !agentWasStarted(vendor) || !acpAgentArgs(vendor)) return []
-  const line = acpCommandLine(vendor, vendorCommand(settings, vendor))
+  const run = agentHere(settings, vendor, null)
+  const line = acpCommandLine(vendor, run.command)
   if (!line) return []
   try {
-    const env = { ...process.env, ...line.env, ...vendorEnv(settings, vendor, undefined) }
+    const env = { ...run.env, ...line.env, ...vendorEnv(settings, vendor, null) }
     const { file, args } = pipeCommand(line.command, env)
     const child = startAsSession(() => spawnHidden(file, [...args, ...line.args], { cwd: homedir(), env }))
     const lines = new JsonLineSplitter()

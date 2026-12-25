@@ -1,8 +1,9 @@
 // What an agent has at hand in a folder: MCP servers, the project's tools and instructions, commands and previews.
 import { app, type IpcMain } from 'electron'
-import { acpForksChat, type McpAddRequest, type McpScope, parseState, vendorCommand, vendorEnv, type VendorId } from '@oyakata/core'
+import { acpForksChat, type McpAddRequest, type McpScope, parseState, type VendorId } from '@oyakata/core'
 import type { CodexMcpChange } from '../../shared/api'
 import { previewTrusted, terminalAsksAbout } from '../folderTrust'
+import { agentHere } from '../agentHere'
 import { appState, sessionById } from '../appState'
 import { codexSkills } from '../codexAppServerSessions'
 import { discoveredCommands } from '../composerSources'
@@ -29,11 +30,11 @@ export function registerAgentToolsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('project:instructions-create', (_e, folder: unknown, name: unknown) => createInstructionFile(folder, name))
   const claudeAgent = () => {
     const state = parseState(appState())
-    return { command: vendorCommand(state?.settings, 'claude'), env: { ...process.env, ...vendorEnv(state?.settings, 'claude') }, settings: state?.settings }
+    return { ...agentHere(state?.settings, 'claude', null), settings: state?.settings }
   }
   const codexAgent = () => {
     const state = parseState(appState())
-    return { command: vendorCommand(state?.settings, 'codex'), env: { ...process.env, ...vendorEnv(state?.settings, 'codex') }, settings: state?.settings, version: app.getVersion() }
+    return { ...agentHere(state?.settings, 'codex', null), settings: state?.settings, version: app.getVersion() }
   }
   ipcMain.handle('codex-mcp:list', (_e, folder: unknown) => codexMcpList(folder, codexAgent()))
   ipcMain.handle('codex-mcp:change', (_e, folder: unknown, change: CodexMcpChange) => codexMcpChange(folder, change, codexAgent()))

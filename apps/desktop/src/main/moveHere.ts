@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
 import { app } from 'electron'
-import { cleanStartingPoint, machineKey, parsePlace, placeText, vendorCommand, vendorEnv, worktreeOptions, type Session } from '@oyakata/core'
+import { cleanStartingPoint, machineKey, parsePlace, placeText, worktreeOptions, type Session } from '@oyakata/core'
 import { FAR_FILE_MAX_BYTES, type GoesOn, type MoveProblem, type WorkLocationPlan, type WorkLocationResult } from '../shared/api'
 import { savedSettings } from './appState'
 import { dropCarriedFolder, makeCarriedFolder } from './carriedFiles'
@@ -20,6 +20,7 @@ import { farMoveSends, farMoveSource, fetchFromFar } from './farWorktrees'
 import { reachForFolder } from './machineReady'
 import type { MoveSource } from './moveSource'
 import { keepMade, lookAtTarget, moveIn, type MoveIn } from './moveTarget'
+import { agentHere } from './agentHere'
 import { sideProgramHere } from './sideProgram'
 import type { StartPiped } from '../shared/pipedProgram'
 
@@ -43,8 +44,8 @@ const staysInside = (path: unknown): path is string => typeof path === 'string' 
 
 /** Codex on this computer, run in `folder` beside the sessions. With no account of the session's own: that was let go of as it went there. */
 const codexIn = (folder: string): StartPiped => {
-  const settings = savedSettings()
-  return sideProgramHere(vendorCommand(settings, 'codex'), folder, { ...process.env, ...vendorEnv(settings, 'codex') })
+  const { command, env } = agentHere(savedSettings(), 'codex', null)
+  return sideProgramHere(command, folder, env)
 }
 
 /** Whether Codex here can be given a conversation. */

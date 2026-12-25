@@ -4,6 +4,7 @@ import type { AcpSideQuestion, ClaudeSideQuestion, CodexSideQuestion, CodexSideR
 import { folderTrusted } from '../folderTrust'
 import { copyAcpConversation } from '../acpCopy'
 import { acpCancel, acpEnterPlan, acpOpening, acpSend, acpSetOptions } from '../acpSessions'
+import { agentHere } from '../agentHere'
 import { appState, savedSettings, sessionById } from '../appState'
 import { notePrompt, goalChanged } from '../attention'
 import { streamAddDirectory, streamAtRest, streamContext, streamEnterPlan, streamFilesToRestore, streamInterrupt, streamMcp, streamSend, streamSetOptions, streamShowThoughts, streamBackgroundTask, streamStopTask, streamTaskOutput, streamTasks } from '../claudeStreamSessions'
@@ -201,7 +202,7 @@ export function registerStreamIpc(ipcMain: IpcMain): void {
     if (!session || !acpCopiesForTerminal(session.vendor) || !session.chatOnly || !session.cwd || !isHere(session.cwd) || !session.vendorSessionId) return null
     const line = acpCommandLine(session.vendor, vendorCommand(state?.settings, session.vendor))
     if (!line) return null
-    const env = { ...process.env, ...line.env, ...vendorEnv(state?.settings, session.vendor, session.account) }
+    const env = { ...agentHere(state?.settings, session.vendor, session.account).env, ...line.env, ...vendorEnv(state?.settings, session.vendor, session.account) }
     if (!(await folderTrusted(state?.settings, session.vendor, session.cwd, env))) return null
     return copyAcpConversation(session.vendor, session.vendorSessionId, { cwd: session.cwd, command: line.command, args: line.args, env, version: app.getVersion() })
   })

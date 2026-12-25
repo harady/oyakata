@@ -38,7 +38,7 @@ test('keeps only accounts with a name and a full folder path, each once', () => 
 test("an account's sessions start with its folder, over a variable set by hand; others are unchanged", () => {
   const { settings } = setVendorEnv(withWork(), 'claude', 'CLAUDE_CONFIG_DIR=/by/hand\nA=1')
   assert.deepEqual(vendorEnv(settings, 'claude', work), { CLAUDE_CONFIG_DIR: work.folder, A: '1' })
-  assert.deepEqual(vendorEnv(settings, 'claude'), { CLAUDE_CONFIG_DIR: '/by/hand', A: '1' })
+  assert.deepEqual(vendorEnv(settings, 'claude', null), { CLAUDE_CONFIG_DIR: '/by/hand', A: '1' })
   // On another machine, that machine's own command and account: nothing set here goes there.
   const own = { ...settings, commands: { claude: 'C:\\Tools\\claude.exe' } }
   assert.deepEqual(vendorStart(own, { vendor: 'claude', cwd: '/work/app', account: work }), { command: 'C:\\Tools\\claude.exe', env: { CLAUDE_CONFIG_DIR: work.folder, A: '1' } })
