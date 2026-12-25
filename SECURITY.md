@@ -34,7 +34,7 @@ Oyakata opens nothing to the network. It listens on 127.0.0.1 and on pipes of th
 
 - **Permission modes.** It is a vulnerability if `oyakata session new` starts a session with a looser permission mode than the agent that ran it, or, when run from a plain shell, with a looser one than asking.
 - **Untrusted content.** It is a vulnerability if repository files, branch and file names, pull request and issue text, agent output, or pages in the browser pane or the HTML preview can run code in the app or reach its internal interface.
-- **Credentials.** It is a vulnerability if the token Oyakata reads to show Grok Build's usage goes anywhere but Grok's own usage endpoint, or ends up in logs, usage counts or anything shown.
+- **Credentials.** It is a vulnerability if the token Oyakata reads to show Grok Build's usage goes anywhere but Grok's own usage endpoint, or ends up in logs, usage data or anything shown.
 - **Updates.** It is a vulnerability if the app installs an update from anywhere but the release source it is set to.
 
 ### Out of scope

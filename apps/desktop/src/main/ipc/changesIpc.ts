@@ -74,6 +74,7 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   ipcMain.handle('changes:stop-push', act('changes:stop-push', false))
   ipcMain.handle('changes:push-progress', read('changes:push-progress', null))
   ipcMain.handle('changes:pull', act('changes:pull', CUT_OFF))
+  ipcMain.handle('changes:merge-origin', act('changes:merge-origin', CUT_OFF))
   ipcMain.handle('changes:preview-pr', (_e, folder: unknown, revision) => (elsewhere(folder) ? previewFarPullRequest(folder, revision) : previewChangesPullRequest(folder, revision)))
   ipcMain.handle('changes:create-pr', async (_e, folder: unknown, revision, draft) => {
     const made = await (elsewhere(folder) ? publishFarPullRequest(folder, revision, draft) : publishChangesPullRequest(folder, revision, draft))
