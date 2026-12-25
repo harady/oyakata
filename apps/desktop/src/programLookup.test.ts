@@ -20,7 +20,11 @@ test("a program found only as an editor's launcher is marked as one", async () =
     put('bin', 'agent')
     const env: NodeJS.ProcessEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH'))
     env.PATH = [join(dir, 'copilot-shim'), join(dir, 'bin')].join(delimiter)
-    const names = ['agent', 'copilot', 'not-installed-here']
+    // A command of a module is no agent: looking through the modules is what takes PowerShell seconds.
+    mkdirSync(join(dir, 'modules', 'HasOne'), { recursive: true })
+    writeFileSync(join(dir, 'modules', 'HasOne', 'HasOne.psm1'), 'function only-in-a-module { }\n')
+    env.PSModulePath = [join(dir, 'modules'), env.PSModulePath].filter(Boolean).join(delimiter)
+    const names = ['agent', 'copilot', 'not-installed-here', 'only-in-a-module']
     const [file, args] = windows
       ? [join(process.env.SystemRoot!, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', lookupLine(names)]]
       : ['/bin/sh', ['-c', lookupLine(names)]]
