@@ -468,7 +468,7 @@ export interface MemorySnapshot {
 export interface SessionAnnouncement {
   sessionId: string
   title: string
-  reason: import('@oyakata/core').Attention
+  reason: import('@oyakata/core').Attention | 'stopped'
 }
 
 /** `failed`: the computer refused the last one. `unsupported`: it has nothing that shows any. */

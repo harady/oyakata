@@ -1,5 +1,6 @@
 // "Your turn": the sessions waiting for the person, to answer one after another. One is waiting
-// while its agent asks for approval or asks a question, or has an unread reply to the person. The one that has waited longest comes first.
+// while its agent asks for approval or asks a question, or has an unread reply to the person, or ended
+// before it gave one. The one that has waited longest comes first.
 
 import { jumpItems, type JumpItem } from './jumpPalette.ts'
 import type { AppState, Session, Workbench } from './index.ts'
@@ -14,11 +15,12 @@ export interface TurnItem extends JumpItem {
 
 /**
  * Whether a session with this status, read or not, waits for the person. A question waits whoever
- * asked for the turn; a finished turn only if it was theirs (`forAgent`: another agent's).
+ * asked for the turn; a finished turn, or one its agent ended in the middle of, only if it was theirs
+ * (`forAgent`: another agent's).
  */
 export function isPersonsTurn(status: SessionStatus, unread: boolean, forAgent = false): boolean {
   if (status === 'needs-approval') return true
-  return unread && !forAgent && (status === 'waiting' || status === 'quiet')
+  return unread && !forAgent && (status === 'waiting' || status === 'quiet' || status === 'exited')
 }
 
 /**

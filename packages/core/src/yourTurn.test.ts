@@ -17,7 +17,9 @@ test('a question waits whether read or not; a finished turn only until it is loo
   // A turn another agent asked for is not the person's; a question is, whoever asked.
   assert.equal(isPersonsTurn('waiting', true, true), false)
   assert.equal(isPersonsTurn('needs-approval', true, true), true)
-  for (const status of ['working', 'background', 'running', 'exited', 'not-started'] as const) assert.equal(isPersonsTurn(status, true), false)
+  for (const status of ['working', 'background', 'running', 'not-started'] as const) assert.equal(isPersonsTurn(status, true), false)
+  // Its agent ended before it gave its answer.
+  assert.deepEqual([isPersonsTurn('exited', true), isPersonsTurn('exited', false), isPersonsTurn('exited', true, true)], [true, false, false])
 })
 
 test('lists the longest waiting first, leaving out shells, drafts, archived sessions and those at work', () => {

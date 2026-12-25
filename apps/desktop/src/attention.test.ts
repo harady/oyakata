@@ -292,7 +292,8 @@ test('the end of the person\'s turn is kept while unread, whatever another agent
 })
 
 
-test('an answer replied to waits no more once that turn is cut off; quitting leaves the turn under way', () => {
+test('an answer replied to waits no more once that turn is cut off; quitting leaves the turn under way', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
   let leaving = false
   startAttention({ looking: () => false, notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en', leaving: () => leaving })
   const ids = ['ended', 'quit', 'rest']
@@ -313,6 +314,72 @@ test('an answer replied to waits no more once that turn is cut off; quitting lea
   assert.equal(marked('unread').length, 3)
   assert.deepEqual(marked('personReplies'), ['cut-quit', 'cut-rest'])
   assert.deepEqual(marked('personPending'), ['cut-quit'])
+  mock.timers.tick(3000)
+})
+
+test('agents that end in the middle of a turn are said once, all together, and wait for the person', ({ mock }) => {
+  mock.timers.enable({ apis: ['setTimeout'] })
+  const told: string[] = []
+  let leaving = false
+  let looking = ''
+  let language: 'en' | 'ja' = 'en'
+  const say = (where: string) => (note: { sessionId: string; title: string; body: string }) => told.push(`${where} ${note.sessionId}: ${note.title} | ${note.body}`)
+  startAttention({ looking: (id) => id === looking, notify: say('pc'), push: say('phone'), sound: () => told.push('sound'), changed: () => {}, language: () => language, leaving: () => leaving })
+  const ids = ['a', 'b', 'c', 'quiet', 'agents', 'rest', 'seen', 'again', 'stopped', 'gone', 'quit']
+  const all = ids.map((id) => ({ id: `mid-${id}`, title: id.toUpperCase(), vendor: 'claude', cwd: id === 'quiet' ? '/code/quiet' : '/code/shop' }))
+  const quiet = { repositoryPreferences: [{ folder: '/code/quiet', muted: true }] }
+  noteState({ sessions: all, settings: quiet })
+  const end = (id: string, before: SessionStatus = 'working', stopped = false) => {
+    if (id !== 'agents') notePrompt(`mid-${id}`, 'composer')
+    noteStatus(`mid-${id}`, before, 'exited', undefined, undefined, stopped)
+  }
+  const waits = () => (attentionMarks().personReplies ?? []).filter((id) => id.startsWith('mid-'))
+
+  end('a')
+  assert.deepEqual([told, waits()], [[], []], 'not said at once: the computer may be shutting down')
+  mock.timers.tick(3000)
+  assert.deepEqual(told.splice(0), ['phone mid-a: A - Claude stopped before finishing | In shop', 'pc mid-a: A - Claude stopped before finishing | In shop'])
+  assert.deepEqual(waits(), ['mid-a'])
+  assert.deepEqual(attentionMarks().personPending?.filter((id) => id.startsWith('mid-')), [])
+
+  // Their host went: one note for all. A muted project's is only marked.
+  end('b', 'needs-approval')
+  mock.timers.tick(1000)
+  end('c', 'background')
+  end('quiet')
+  mock.timers.tick(3000)
+  assert.deepEqual(told.splice(0), ['phone mid-b: 2 sessions stopped before finishing | B, C', 'pc mid-b: 2 sessions stopped before finishing | B, C'])
+  assert.deepEqual(waits(), ['mid-a', 'mid-b', 'mid-c', 'mid-quiet'])
+
+  // Another agent's turn, one at rest, one in sight, one started again, one a person or the app stopped, one removed.
+  end('agents')
+  end('rest', 'waiting')
+  looking = 'mid-seen'
+  end('seen')
+  end('again')
+  noteStatus('mid-again', 'not-started', 'running')
+  end('stopped', 'working', true)
+  end('gone')
+  noteState({ sessions: all.filter((s) => s.id !== 'mid-gone'), settings: quiet })
+  mock.timers.tick(3000)
+  assert.deepEqual([told, waits().length], [[], 4])
+
+  // The app quits, or the computer shuts down, just after.
+  end('quit')
+  leaving = true
+  mock.timers.tick(3000)
+  assert.deepEqual([told, waits().length], [[], 4])
+  leaving = false
+
+  language = 'ja'
+  noteState({ sessions: all, settings: { notifyFinished: 'sound' } })
+  end('a')
+  mock.timers.tick(3000)
+  assert.deepEqual(told.splice(0), ['phone mid-a: A - Claude が途中で終了しました | shop で', 'sound'])
+  noteState({ sessions: all, settings: { notifyFinished: false } })
+  end('a')
+  mock.timers.tick(3000)
+  assert.deepEqual(told, [])
 })
 
 test('scheduled tasks that did not run are told of once for all of them, by name when it is one', () => {

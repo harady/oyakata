@@ -5,6 +5,8 @@
 //     seconds). A finished turn only calls for the person when they submitted input to it.
 //   - a session the person can see (shown in the window, with the window in front, and them not away
 //     from the computer) is read;
+//   - one whose agent ended by itself in the middle of a turn of theirs is unread too, and said: all
+//     that end together in one note. One a person or the app stopped is not (see endedMidway).
 //   - each session's last activity (a prompt, a reply, a request), for the lists' order.
 // The window shows the marks and says what it shows. They stay in the app's state (state.json),
 // as before: whatever writes it (the window, or this when no window does), they are written as
@@ -55,7 +57,15 @@ const TIMED: readonly VendorId[] = ['claude', 'codex', 'antigravity']
 const UNDER_WAY: readonly SessionStatus[] = ['working', 'needs-approval', 'background']
 const lastActive = new Map<string, number>()
 const lastNotified = new Map<string, number>()
-const pendingAnnouncements = new Map<string, Attention>()
+/**
+ * How long an agent that ended in the middle of a turn is waited for before it is said: all that end
+ * together (their host went) are said once, and a computer that shuts down has ended the app by then.
+ */
+const ENDED_TOGETHER_MS = 3000
+/** Sessions whose agent ended by itself in the middle of a person's turn, not said yet. */
+const endedMidway = new Set<string>()
+let endedTimer: ReturnType<typeof setTimeout> | undefined
+const pendingAnnouncements = new Map<string, SessionAnnouncement['reason']>()
 let announcementTimer: ReturnType<typeof setTimeout> | undefined
 /** Sessions at work for another agent (see sessionMail.ts, which says so). */
 export const delegated = new DelegatedTurns()
@@ -75,7 +85,7 @@ let hooks: {
   /** The marks changed: the window is told, and the state written. */
   changed: () => void
   language: () => 'en' | 'ja'
-  /** Whether the app is quitting, and ends the sessions with it: a turn cut off by that is still under way for the next start. */
+  /** Whether the app ends the sessions itself, quitting or to start their host again: a turn cut off by that is still under way for the next start. */
   leaving?: () => boolean
 } | null = null
 
@@ -195,7 +205,7 @@ export function sendPhoneLine(id: string, text: string, terminal: { write(data: 
 
 // Batch nearby changes into one live-region update. Bound the wait from the first change
 // so a steady stream of requests cannot keep postponing the announcement.
-function queueAnnouncement(id: string, reason: Attention): void {
+function queueAnnouncement(id: string, reason: SessionAnnouncement['reason']): void {
   if (!hooks?.announce) return
   pendingAnnouncements.set(id, reason)
   announcementTimer ??= setTimeout(() => {
@@ -211,10 +221,18 @@ function queueAnnouncement(id: string, reason: Attention): void {
   }, 300)
 }
 
-/** `asks`: what it needs the person for, where the note says so: to trust its folder, before it starts. */
-export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust', end?: TurnEnd): void {
+/**
+ * `asks`: what it needs the person for, where the note says so: to trust its folder, before it starts.
+ * `stopped`: a person or the app ended it, so that is no news.
+ */
+export function noteStatus(sessionId: string, before: SessionStatus, after: SessionStatus, asks?: 'trust', end?: TurnEnd, stopped = false): void {
   if (!hooks || (after === 'exited' && UNDER_WAY.includes(before) && hooks.leaving?.())) return
   if (before !== after) pendingAnnouncements.delete(sessionId)
+  if (after !== 'exited') endedMidway.delete(sessionId)
+  else if (!stopped && UNDER_WAY.includes(before) && delegated.pendingIds().includes(sessionId) && !hooks.looking(sessionId)) {
+    endedMidway.add(sessionId)
+    endedTimer ??= setTimeout(tellEndedMidway, ENDED_TOGETHER_MS)
+  }
   let changed = false
   // A host first reports what was already on screen. An idle prompt as the process opens
   // likewise says nothing about when the last reply arrived.
@@ -248,6 +266,41 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     }
   }
   if (changed) hooks.changed()
+}
+
+/** The agents that ended in the middle of a turn: each waits for the person as a finished turn does, and all are said in one note. */
+function tellEndedMidway(): void {
+  endedTimer = undefined
+  const ended = [...endedMidway]
+  endedMidway.clear()
+  if (!hooks || hooks.leaving?.()) return
+  const told: { id: string; session: SessionFacts }[] = []
+  for (const id of ended) {
+    const session = sessions.get(id)
+    if (!session || session.archived || session.draft || session.vendor === 'shell' || hooks.looking(id)) continue
+    unread.add(id)
+    unknownRecipient.delete(id)
+    replies.add(id)
+    if (TIMED.includes(session.vendor)) yourTurnAt.set(id, Date.now())
+    queueAnnouncement(id, 'stopped')
+    told.push({ id, session })
+  }
+  if (!told.length) return
+  hooks.changed()
+  const delivery = notificationDelivery(settings, 'finished')
+  const heard = told.filter(({ session }) => !projectMuted(settings, session, process.platform, knownPlace))
+  const first = heard[0]
+  if (delivery === 'unread' || !first) return
+  for (const { id } of heard) lastNotified.set(id, Date.now())
+  const ja = hooks.language() === 'ja'
+  const agent = vendorById(first.session.vendor).label
+  const folder = basename(first.session.cwd) || first.session.cwd
+  const note = heard.length === 1
+    ? { sessionId: first.id, title: `${first.session.title} - ${ja ? `${agent} が途中で終了しました` : `${agent} stopped before finishing`}`, body: ja ? `${folder} で` : `In ${folder}` }
+    : { sessionId: first.id, title: ja ? `${heard.length} 件のセッションが途中で終了しました` : `${heard.length} sessions stopped before finishing`, body: heard.map(({ session }) => session.title).join(ja ? '、' : ', ') }
+  hooks.push?.(note)
+  if (delivery === 'sound') hooks.sound()
+  else hooks.notify(note)
 }
 
 function notifyOf(sessionId: string, session: SessionFacts, reason: Attention, asks?: 'trust', end?: TurnEnd): void {

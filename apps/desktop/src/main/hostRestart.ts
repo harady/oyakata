@@ -13,6 +13,9 @@ import { ownerOf } from './viewers'
 /** A restart under way: one asked again meanwhile (another window's) is that one. */
 let restarting: Promise<HostRestartReply> | null = null
 
+/** Whether it is being restarted: its sessions end with it only to start again. */
+export const hostRestarting = (): boolean => restarting !== null
+
 export function restartHostFromApp(): Promise<HostRestartReply> {
   restarting ??= restart().finally(() => {
     restarting = null
