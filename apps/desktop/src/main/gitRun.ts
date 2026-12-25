@@ -2,7 +2,7 @@
 // counted by the folder it is about, so that a worktree is taken away only once none runs there
 // (see removeWorktree in worktrees.ts).
 
-import { killTree, killTreesSync } from '../shared/childEnd'
+import { endWithConsole, endWithConsolesSync } from './consoleEnd'
 import { execFileHidden, spawnHidden } from '../shared/hiddenChild'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { gitOnlyOffersTools } from './macGit'
@@ -139,7 +139,7 @@ const STOPPABLE_OUTPUT_MAX = 1024 * 1024
 /**
  * Ends those still running when the app ends, so that neither git nor its hooks go on with no one
  * to see them: elsewhere than Windows each leads a group of its own, which does not end with the app.
- * On Windows they are ended together, waited for: taskkill started and not waited for may come too
+ * On Windows they are ended together, waited for: ending them without waiting may come too
  * late, after a hook has gone on.
  */
 const stoppableGits = new Map<() => void, number | undefined>()
@@ -174,14 +174,14 @@ function runStoppableGit(cwd: string, args: string[], timeout: number, input: st
     const stop = () => {
       if (stopped || ended) return
       stopped = true
-      killTree(child, { group })
+      endWithConsole(child, { group })
     }
     const timer = setTimeout(stop, timeout)
     stoppableGits.set(stop, child.pid)
     if (!endsWithApp) {
       endsWithApp = true
       process.once('exit', () => {
-        if (process.platform === 'win32') killTreesSync([...stoppableGits.values()].filter((pid): pid is number => !!pid))
+        if (process.platform === 'win32') endWithConsolesSync([...stoppableGits.values()].filter((pid): pid is number => !!pid))
         else for (const end of stoppableGits.keys()) end()
       })
     }
