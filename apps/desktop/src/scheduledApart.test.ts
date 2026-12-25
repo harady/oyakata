@@ -120,6 +120,21 @@ test('a machine reached exactly at the catch-up deadline can still start the run
   assert.deepEqual(runs('box-1'), ['started'])
 })
 
+test('waiting for a free slot while connected does not expire a remote run', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due + 1000 })
+  const { started, asked } = await setup({ one: null, two: null, 'box-1': null }, {
+    one: { cwd: tmpdir() }, two: { cwd: tmpdir() }, 'box-1': { catchUpMinutes: 5 },
+  })
+  t.after(stopScheduledTasks)
+  assert.deepEqual(started, ['one', 'two'])
+  t.mock.timers.setTime(due + 600_000)
+  await lookNow()
+  await settled()
+  await lookNow()
+  assert.deepEqual(asked, ['box-1', 'box-1'])
+  assert.deepEqual(runs('box-1'), ['started'])
+})
+
 test('what waiting does not mend is said at once', async () => {
   const { started } = await setup({ 'box-1': { why: 'the folder is not there on box', apart: false } })
   const [run] = scheduledTasks().runs['box-1']!
@@ -293,6 +308,21 @@ test('news that expires during reconnection does not start a run', async (t) => 
   assert.deepEqual(started, [])
   assert.deepEqual(runs('box-1'), ['skipped-apart'])
   assert.deepEqual([kept().news, kept().apart], [{}, {}])
+})
+
+test('news held for another run while connected does not expire', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: due })
+  const { prompts } = await setup({ 'box-1': null }, { 'box-1': { ...onPr, catchUpMinutes: 5 } })
+  t.after(stopScheduledTasks)
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  await settled()
+  assert.equal((await runScheduledTaskNow('box-1'))?.status, 'started')
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  t.mock.timers.setTime(due + 540_000)
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  await settled()
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), true)
+  assert.deepEqual(prompts, ['Look', 'Look\n\nONE'])
 })
 
 test('newer news starts the wait anew', async () => {

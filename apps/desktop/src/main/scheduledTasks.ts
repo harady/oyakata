@@ -101,7 +101,7 @@ const starting = new Set<string>()
 const reaching = new Set<string>()
 const reachedAt = new Map<string, number>()
 /** The news a task waits to run for, as last given (to tell newer news from the same given again), and why a task's machine refuses its run now. */
-const newsText = new Map<string, string>()
+const newsText = new Map<string, { text: string; expired?: boolean }>()
 const refusedNews = new Map<string, string>()
 /** What the tasks in folders on other machines need of the app. */
 export interface FarTaskParts {
@@ -382,11 +382,14 @@ function reachFor(task: ScheduledTask): void {
         }
       } else {
         const now = Date.now()
-        // The connection itself can take the run past its catch-up deadline.
-        if (dueAt !== undefined && pastCatchUp(task, dueAt, now)) {
+        // Only time waiting for a machine counts here. A connected task may have waited for a free slot.
+        if (before && dueAt !== undefined && pastCatchUp(task, dueAt, now)) {
           notWaiting(id)
           saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
         }
+        // The watch gives the news again after this, possibly with newer news.
+        const held = newsText.get(id)
+        if (before && held && news !== undefined && pastCatchUp(task, news, now)) held.expired = true
         reachedAt.set(id, now)
         // The others on that machine need not wait for their next try.
         tryApartNow(machineKey(task.cwd)!)
@@ -765,11 +768,12 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
   const now = Date.now()
   if (!last && !isHere(task.cwd)) {
     const refused = refusedNews.get(id)
-    const newer = newsText.has(id) && newsText.get(id) !== news
+    const held = newsText.get(id)
+    const newer = held && held.text !== news
     const cameAt = newer ? now : (saved.news?.[id] ?? now)
     // The first time after a start its machine is tried before anything is let go: what came while the app was closed may be new.
     // Check again after the machine answers, even though it is no longer marked apart.
-    const late = refused === undefined && newsText.has(id) && pastCatchUp(task, cameAt, now)
+    const late = refused === undefined && held && !newer && (held.expired || (saved.apart?.[id] && pastCatchUp(task, cameAt, now)))
     if (refused !== undefined || late) {
       if (refused !== undefined) tellStopped(task, refused)
       saved.runs[id] = addRuns(saved.runs[id] ?? [], [refused !== undefined
@@ -780,7 +784,7 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
       return true
     }
     if (!reachedLately(id)) {
-      newsText.set(id, news)
+      newsText.set(id, { text: news })
       if (saved.news?.[id] !== cameAt) {
         saved.news = { ...saved.news, [id]: cameAt }
         save()
