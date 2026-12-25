@@ -72,6 +72,7 @@ function makeWorld() {
   const work = join(userData, 'work')
   const pids = join(userData, 'pids')
   const received = join(userData, 'received.jsonl')
+  const input = join(userData, 'input.jsonl')
   mkdirSync(work)
   mkdirSync(pids)
   const standIn = join(userData, 'walk-agent.mjs')
@@ -112,6 +113,18 @@ let model = value('--model') ?? 'stand-in'
 let mode = value('--permission-mode') ?? 'default'
 send({ type: 'system', subtype: 'init', model, permissionMode: mode, slash_commands: [] })
 process.stdin.setEncoding('utf8')
+let wire = ''
+process.stdin.on('data', (d) => {
+  wire += d
+  const lines = wire.split('\\n')
+  wire = lines.pop()
+  for (const line of lines) {
+    const m = JSON.parse(line)
+    if (m.type !== 'user') continue
+    const text = (m.message.content ?? []).map((c) => c.text ?? '').join('')
+    appendFileSync(${JSON.stringify(input)}, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, text, at: Date.now() }) + '\\n')
+  }
+})
 process.stdin.on('end', () => process.exit(0))
 let rest = ''
 let n = 0
@@ -166,7 +179,7 @@ process.stdin.on('data', async (d) => {
     version: 2, chosenPermissions: true, sessions, workbenches, activeWorkbenchId: 'wb_0',
     settings: { commands: { claude: process.platform === 'win32' ? `node "${standIn}"` : `node '${standIn}'` } },
   }))
-  return { userData, work, pids, received, sessions }
+  return { userData, work, pids, input, received, sessions }
 }
 
 const ACTIONS = ['send', 'send', 'send', 'stop', 'closeTab', 'reopenTab', 'split', 'closePane', 'nextTab', 'recentTab',
@@ -208,7 +221,8 @@ async function walk({ steps: given, seed, until }) {
     app = null
   }
 
-  const received = () => (existsSync(world.received) ? readFileSync(world.received, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+  const received = (file = world.received) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+  const warned = new Set()
   const discarded = new Map()
   const running = () => readdirSync(world.pids).map((name) => {
     const pid = Number(name)
@@ -595,10 +609,41 @@ async function walk({ steps: given, seed, until }) {
     return 'unknown step'
   }
 
+  const checkCard = async (message) => {
+    const session = world.sessions.find((s) => s.id === message.session)
+    const processed = () => received().some((m) => m.session === message.session && m.text === message.text)
+    if (processed()) return
+    const card = page.locator('.pane .chat-sent-card.lost').filter({hasText: message.text})
+    const shows = async () => {
+      if (await card.count() !== 1 || !await card.isVisible()) return false
+      const pane = card.locator('xpath=ancestor::section[contains(@class, "pane")][1]')
+      if (await titleOf(pane) !== session.title) return false
+      return (await card.locator('.chat-sent-state').textContent({ timeout: 500 }))?.trim() === 'Not delivered?' &&
+        await card.getByRole('button', { name: 'Put back in the box' }).isEnabled({ timeout: 500 })
+    }
+    if (!(await chatPanes()).some((p) => p.session.id === session.id)) {
+      await page.locator('.sidebar .session', { hasText: session.title }).first().click({ timeout: 3000 })
+    }
+    const settled = await waitFor(async () => processed() || await shows(), 36_000)
+    if (processed()) return
+    if (settled && await shows()) {
+      warned.add(message.text)
+      console.log('Restorable', message.text)
+    } else problems.push('no recovery action for "' + message.text + '"')
+  }
+
   /** What should always hold. Messages are given time to arrive: a turn under way takes a moment. */
   const look = async (settle) => {
     const got = received()
     checkBatches(got)
+    const onWire = received(world.input)
+    const intended = new Map(sent.map((m) => [m.text, m.session]))
+    const arrivals = new Set()
+    for (const m of onWire) {
+      if (!intended.has(m.text)) continue
+      if (intended.get(m.text) !== m.session || arrivals.has(m.text)) problems.push('unexpected input for "' + m.text + '"')
+      arrivals.add(m.text)
+    }
     for (const message of got) {
       const meant = sent.find((s) => s.text === message.text)
       if (meant && meant.session !== message.session) problems.push(`"${message.text}" reached ${message.session}, not ${meant.session}`)
@@ -608,7 +653,11 @@ async function walk({ steps: given, seed, until }) {
     for (const [text, n] of counts) if (n > 1 && text.startsWith('walk message')) problems.push(`"${text}" reached its agent ${n} times`)
     const late = Date.now() - settle
     for (const message of sent) {
-      if (message.at < late && !got.some((m) => m.text === message.text)) problems.push(`"${message.text}" was taken by the box and never reached its agent`)
+      if (message.at >= late) continue
+      if (!arrivals.has(message.text)) problems.push(`"${message.text}" was taken by the box and never reached its agent`)
+      else if (counts.has(message.text)) {
+        if (warned.has(message.text)) problems.push('already offered for recovery: "' + message.text + '"')
+      } else if (!warned.has(message.text)) await checkCard(message)
     }
     const alive = new Map()
     for (const agent of running()) alive.set(agent.session, [...(alive.get(agent.session) ?? []), agent])
@@ -683,6 +732,8 @@ async function walk({ steps: given, seed, until }) {
     await quit()
   }
   results.sent = sent.length
+  results.input = received(world.input).filter((m) => sent.some((s) => s.text === m.text)).length
+  results.warned = warned.size
   results.reached = received().filter((m) => sent.some((s) => s.text === m.text)).length
   results.couldNot = steps.filter((s) => String(s.said ?? '').startsWith('could not')).length
   return results
@@ -719,7 +770,7 @@ async function shrink(found) {
 }
 
 /** How much a walk did: a walk that sent nothing found nothing either. */
-const did = (r) => `Sent ${r.sent} messages, ${r.reached} reached their agent; ${r.couldNot} of ${r.steps.length} steps could not be done.`
+const did = (r) => `Sent ${r.sent} messages, ${r.input} received, ${r.reached} processed, ${r.warned} marked for recovery; ${r.couldNot} of ${r.steps.length} steps could not be done.`
 
 const seconds = (ms) => (ms === undefined ? '' : `${(ms / 1000).toFixed(1)}s`)
 const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${seconds(s.took).padStart(6)} ${seconds(s.looked).padStart(6)} ${s.said ?? ''}`).join('\n')
@@ -737,13 +788,15 @@ log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
 let seed = SEED
 let found = null
-const total = { sent: 0, reached: 0, couldNot: 0, steps: [] }
+const total = { sent: 0, input: 0, reached: 0, warned: 0, couldNot: 0, steps: [] }
 while (Date.now() < ends && !found) {
   tries++
   const result = await walk({ seed, until: ends })
   log(`Try ${tries} (seed ${seed}): ${result.steps.length} steps, ${result.problems.length ? 'broke' : 'nothing broke'}`)
   writeFileSync(join(out, `steps-${seed}.txt`), say(result))
   total.sent += result.sent
+  total.input += result.input
+  total.warned += result.warned
   total.reached += result.reached
   total.couldNot += result.couldNot
   total.steps.push(...result.steps)
