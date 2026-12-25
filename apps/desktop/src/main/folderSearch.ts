@@ -177,19 +177,24 @@ parentPort.on('message', ({ text, most }) => {
   }
   parentPort.postMessage(hits)
 })`
-/** One file taking longer than this ends the search. */
+/** One file taking longer than this ends the search, */
 const FILE_MS = 3000
+/** and so do all of them together. */
+const FILES_MS = 10_000
 
 function lineMatcher(pattern: RegExp): { lines: (text: string, most: number) => Promise<LineHit[] | null>; end: () => void } {
   const worker = new Worker(MATCHER, { eval: true, workerData: { pattern, after: SHOWN_AFTER } })
   let answer: (hits: LineHit[] | null) => void = () => {}
   worker.on('message', (hits: LineHit[]) => answer(hits))
   worker.on('error', () => answer(null))
+  let left = FILES_MS
   return {
     lines: (text, most) => new Promise((done) => {
-      const late = setTimeout(() => answer(null), FILE_MS)
+      const from = Date.now()
+      const late = setTimeout(() => answer(null), Math.max(0, Math.min(FILE_MS, left)))
       answer = (hits) => {
         clearTimeout(late)
+        left -= Date.now() - from
         done(hits)
       }
       worker.postMessage({ text, most })
