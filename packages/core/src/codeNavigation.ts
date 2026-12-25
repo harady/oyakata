@@ -11,9 +11,10 @@ const LANGUAGES: Record<string, SymbolLanguage> = {
   '.go': 'go',
   '.rs': 'rs',
   '.cs': 'cs',
+  '.java': 'java',
 }
 
-export type SymbolLanguage = 'js' | 'py' | 'go' | 'rs' | 'cs'
+export type SymbolLanguage = 'js' | 'py' | 'go' | 'rs' | 'cs' | 'java'
 
 /** The language of a file, when its names can be followed; null for any other. */
 export function symbolLanguage(path: string): SymbolLanguage | null {
@@ -129,6 +130,35 @@ function csDefinitions(word: string): RegExp[] {
   ]
 }
 
+/** Java's words that may stand where a name does: never a name that is defined. */
+const JAVA_KEYWORDS = new Set('return new throw case default yield instanceof var when'.split(' '))
+
+/** Annotations (@Override, @Test(timeout = 1)) and modifiers before Java's shapes. */
+const JAVA_MODIFIERS = '(?:@[\\w.]+(?:\\([^)]*\\))?\\s*)*(?:(?:public|private|protected|static|final|abstract|sealed|non-sealed|strictfp|default|synchronized|native|transient|volatile)\\s+)*'
+/** A type: int, List<String>, Map<K, List<V>>, String[], a.b.C. */
+const JAVA_TYPE = '[\\w.]+(?:<[^;=()]*>)?(?:\\s*\\[\\s*\\])*'
+/** Words that start a statement, not a type: return f(x); new F(…); throw new E(…). */
+const JAVA_STATEMENT = '(?!(?:return|new|throw|else|yield|case|assert|instanceof|import|package|var\\s+\\w+\\s*\\()\\b)'
+
+/** The shapes of a line that defines `word` in Java. */
+function javaDefinitions(word: string): RegExp[] {
+  const w = escape(word)
+  const [modifiers, type, statement] = [JAVA_MODIFIERS, JAVA_TYPE, JAVA_STATEMENT]
+  return [
+    // class C, interface I, enum E, record R(…), @interface A.
+    new RegExp(`^\\s*${modifiers}(?:class|interface|enum|record|@interface)\\s+${w}(?![\\w])`),
+    // A method: T m(…), <T> T m(…), after any annotations and modifiers.
+    new RegExp(`^\\s*${modifiers}${statement}(?:<[^>]*>\\s+)?${type}\\s+${w}\\s*\\(`),
+    // A constructor: a modifier, then its name and (.
+    new RegExp(`^\\s*(?:@[\\w.]+(?:\\([^)]*\\))?\\s*)*(?:(?:public|private|protected)\\s+)+(?:<[^>]*>\\s+)?${w}\\s*\\(`),
+  ]
+}
+
+/** A Java field: T name; T name = …; T a, name; which it is only in a type (see definesSymbolAt). */
+function javaBlockDefinitions(word: string): RegExp[] {
+  return [new RegExp(`^\\s*${JAVA_MODIFIERS}${JAVA_STATEMENT}${JAVA_TYPE}\\s+(?:\\w+\\s*(?:=[^,;]*)?,\\s*)*${escape(word)}\\s*(?:[;=,]|$)`)]
+}
+
 /** A C# field or property: T name; T name = …; T Name { get; } T Name => …, which it is only in a type (see definesSymbolAt). */
 function csBlockDefinitions(word: string): RegExp[] {
   return [new RegExp(`^\\s*${CS_MODIFIERS}${CS_STATEMENT}${CS_TYPE}\\s+${escape(word)}\\s*(?:[;={]|=>|$)`)]
@@ -162,7 +192,7 @@ const opensGoBlock = (line: string) => /^(?:var|const|type)\s*\(/.test(line) || 
 
 /** The shapes that define a name only in a block of the right kind (see definesSymbolAt). */
 function blockDefinitions(word: string, language: SymbolLanguage): RegExp[] {
-  return language === 'go' ? goIndentedDefinitions(word) : language === 'rs' ? rsBlockDefinitions(word) : language === 'cs' ? csBlockDefinitions(word) : []
+  return language === 'go' ? goIndentedDefinitions(word) : language === 'rs' ? rsBlockDefinitions(word) : language === 'cs' ? csBlockDefinitions(word) : language === 'java' ? javaBlockDefinitions(word) : []
 }
 
 /** A line's code without its strings and its comment at the end, for counting braces. */
@@ -204,11 +234,12 @@ function blockHead(lines: readonly string[], index: number, column = Infinity): 
 
 /** Whether the head of a block opens a type whose lines may define names (a struct, a class). */
 const opensTypeBlock = (head: string, language: SymbolLanguage) => language === 'rs' ? /\b(?:struct|union)\s+\w+/.test(head)
-  : language === 'cs' ? /\b(?:class|struct|record|interface)\s+\w+/.test(head) : false
+  : language === 'cs' ? /\b(?:class|struct|record|interface)\s+\w+/.test(head)
+  : language === 'java' ? /\b(?:class|record|interface|enum)\s+\w+/.test(head) : false
 
 /** Whether a line might define `word` once the block it is in is known: a field, in Go a group's name. */
 export function mayDefineInBlock(line: string, word: string, language: SymbolLanguage): boolean {
-  return !(language === 'go' && GO_KEYWORDS.has(word)) && !(language === 'cs' && CS_KEYWORDS.has(word)) && !/^\s*\/[/*]/.test(line) && blockDefinitions(word, language).some((shape) => shape.test(line))
+  return !keywordOf(word, language) && !/^\s*\/[/*]/.test(line) && blockDefinitions(word, language).some((shape) => shape.test(line))
 }
 
 /**
@@ -242,10 +273,13 @@ export function definesSymbolAt(lines: readonly string[], index: number, word: s
 export function definesSymbol(line: string, word: string, language: SymbolLanguage): boolean {
   // A comment is not a definition.
   const code = language === 'py' ? line.replace(/^\s*#.*$/, '') : line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
-  const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : language === 'rs' ? rsDefinitions(word) : language === 'cs' ? csDefinitions(word) : jsDefinitions(word)
-  if ((language === 'go' && GO_KEYWORDS.has(word)) || (language === 'cs' && CS_KEYWORDS.has(word))) return false
+  const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : language === 'rs' ? rsDefinitions(word) : language === 'cs' ? csDefinitions(word) : language === 'java' ? javaDefinitions(word) : jsDefinitions(word)
+  if (keywordOf(word, language)) return false
   return code !== '' && shapes.some((shape) => shape.test(code))
 }
+
+/** Whether a word is a keyword of the language that can stand where a name does. */
+const keywordOf = (word: string, language: SymbolLanguage) => (language === 'go' && GO_KEYWORDS.has(word)) || (language === 'cs' && CS_KEYWORDS.has(word)) || (language === 'java' && JAVA_KEYWORDS.has(word))
 
 const indentOf = (line: string) => /^\s*/.exec(line)?.[0].length ?? 0
 /** A line's code without its strings and its comment at the end (for braces and heads). */
