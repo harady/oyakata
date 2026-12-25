@@ -15,6 +15,13 @@ test('what an MCP server asks is read from the stream, also from the hello’s a
   assert.deepEqual(parseClaudeStreamLine(hello).at(-1), { kind: 'mcp-ask', requestId: 'r1', server: 'deploy', ask })
 })
 
+test('the server is named as the person set it up, and all it says the question is about is shown', () => {
+  const [event] = parseClaudeStreamLine(line({ display_name: 'Payments', title: 'Allow a transfer', description: 'To the shop', message: 'Go on?' }))
+  assert.deepEqual(event, { kind: 'mcp-ask', requestId: 'r1', server: 'deploy', ask: { server: 'deploy', message: 'Payments\nAllow a transfer\nTo the shop\nGo on?', fields: [] } })
+  const [again] = parseClaudeStreamLine(line({ title: 'Go on?', message: 'Go on?' }))
+  assert.equal(again?.kind === 'mcp-ask' && again.ask?.message, 'Go on?')
+})
+
 test('each kind of value is read, with what it starts as', () => {
   const { fields } = form({
     name: { type: 'string', title: 'Name', description: 'Of the site', minLength: 2, maxLength: 5, default: 'web' },
