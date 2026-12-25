@@ -264,6 +264,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - When the conflicts of a merge or rebase are resolved and staged, **Continue** in Changes carries it on with Git's own commit message. A file that still has conflict markers is asked about before it is staged or committed.
 - Stage, unstage or discard edits, then commit, push and open a pull request from Changes, as a draft if you like. The main button suggests the next step.
 - With **Unstaged changes** chosen, **Stage hunk** and **Discard hunk…** act on one place of a file. Discarding asks first, and leaves the rest of the file and what is staged as they are.
+- **Stage all**, **Unstage all** and **Discard all…** act on every file listed, except those that still conflict. Discarding asks first and moves new files to the trash (on another machine they are deleted); other changes cannot be brought back.
 - The description of a new pull request starts with the repository's template, if it has one, and **Open the pull request** shows the one just made in Oyakata.
 - **Commit** with nothing staged lists every change, new files marked, for you to look through before **Stage all and commit**. If a file changes meanwhile, nothing is committed and the list is shown again.
 - With no remotes, **Publish to GitHub** creates a repository under your signed-in GitHub CLI account and pushes the current branch. It defaults to private and keeps `origin` if you need to retry the push.
@@ -282,6 +283,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - The same menu item links the issue a session works on, whose number then shows in its row. **Unlink** takes it off.
 - The pull request number shows its state. **Show pull request** opens its description, reviews, comments, commits, checks and file diffs in Oyakata, with the comments on lines by thread under the code they are about.
 - **Write a review** in that view sends your own: comments on kept or added lines, a few words on the whole, and Comment, Approve or Request changes. All of it is shown before you press **Submit review**, stays a draft until then, and is held back if new commits arrived since you read the files.
+- **Resolve conversation** under a thread on lines marks it as resolved on GitHub, and **Unresolve conversation** takes that back.
 - Request a review, close or reopen a pull request, or merge it using a method the repository allows. A manual merge stops if new commits arrived since you opened the pull request.
 - **Merge pull request…** on a draft offers **Ready for review** first; then you can merge it in the same window.
 - Where GitHub allows it, enable auto-merge while you wait for required reviews or checks. A clock shows that the merge is pending.

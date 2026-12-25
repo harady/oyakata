@@ -19,6 +19,7 @@ import { checksText, PhoneMerge } from './phonePull'
 import { PhoneReview } from './phoneReview'
 import { PhonePush } from './phonePush'
 import { OthersWords } from '../othersWords'
+import { hasSidebarDraft, useSidebarDraft } from './sidebarDraft'
 import './phoneChanges.css'
 
 /** Asks for a session's changes, or with `file` the diff of that one (`anew`: see mobileChangesPath); undefined when the computer did not answer. */
@@ -232,9 +233,10 @@ const COMMIT_WHY: Record<MobileCommitWhy | 'unanswered', string> = {
 
 /** All that is not committed, as one commit with words the person writes. */
 function CommitBox(props: { sessionId: string; stamp: string; count: number; note: string; onNote: (note: '' | 'made' | 'unanswered', lost?: string) => void; onDone: () => void }) {
-  const [open, setOpen] = useState(false)
-  const [message, setMessage] = useState('')
+  const key = 'commit:' + props.sessionId
+  const [open, setOpen] = useState(() => hasSidebarDraft(key))
   const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useSidebarDraft(key, open && !busy)
   // Why it failed: said here alone, as it goes with the box (what is left to commit).
   const [failed, setFailed] = useState('')
   const said = failed || props.note
