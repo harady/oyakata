@@ -1,4 +1,4 @@
-import { app, clipboard, type IpcMain, webContents } from 'electron'
+import { app, clipboard, ClipboardItem, type IpcMain, webContents } from 'electron'
 import { hiddenWindow } from '../mainContext'
 import { saveAttachment } from '../attachments'
 import { savedSettings } from '../appState'
@@ -27,11 +27,22 @@ export function registerBrowserIpc(ipcMain: IpcMain): void {
     const page = typeof id === 'number' ? webContents.fromId(id) : undefined
     if (!page || page.isDestroyed() || page.hostWebContents !== event.sender || page.getType() !== 'webview' || !isBrowserSession(page.session)) return false
     const url = page.getURL()
-    const image = await page.capturePage().catch(() => null)
-    if (!image || image.isEmpty() || page.isDestroyed() || page.hostWebContents !== event.sender || page.getURL() !== url) return false
-    if (hiddenWindow) (globalThis as { oyakataTestImageSize?: Electron.Size }).oyakataTestImageSize = image.getSize()
-    else clipboard.writeImage(image)
-    return true
+    // Suppress the viewport rails for this capture only. Cropping would change the chosen size.
+    const key = await page.insertCSS(':root { scrollbar-width: none !important; }', { cssOrigin: 'user' }).catch(() => null)
+    if (!key) return false
+    try {
+      const image = await page.capturePage()
+      if (image.isEmpty() || page.isDestroyed() || page.hostWebContents !== event.sender || page.getURL() !== url) return false
+      const png = new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' })
+      const item = new ClipboardItem({ 'image/png': png })
+      if (hiddenWindow) (globalThis as { oyakataTestClipboardImage?: ClipboardItem }).oyakataTestClipboardImage = item
+      else await clipboard.write([item])
+      return true
+    } catch {
+      return false
+    } finally {
+      if (!page.isDestroyed()) await page.removeInsertedCSS(key).catch(() => {})
+    }
   })
   ipcMain.on('agentbrowser:opened', (_e, id: unknown, guestId: unknown) => tabOpened(id, guestId))
   ipcMain.handle('browser:idle-position', (e, id: unknown, url: unknown) => idleBrowserPosition(e.sender, id, url, agentUsesGuest))
