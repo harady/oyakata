@@ -88,11 +88,22 @@ try {
     for (let i = 0; i < CHATS; i++) appendFileSync(files[i], lines(t, `s${i}g`))
   }, 1000)
   await page.waitForTimeout(3000)
+  const browser = await page.context().newCDPSession(page)
+  await browser.send('Performance.enable')
+  /** What the page has spent on each part of its work so far, in seconds. */
+  const partsNow = async () => {
+    const { metrics: all } = await browser.send('Performance.getMetrics')
+    const of = (name) => all.find((m) => m.name === name)?.value
+    return { script: of('ScriptDuration'), style: of('RecalcStyleDuration'), layout: of('LayoutDuration') }
+  }
+  const partsBefore = await partsNow()
   const before = await metrics()
   const started = Date.now()
   await page.waitForTimeout(SECONDS * 1000)
   const after = await metrics()
   const secs = (Date.now() - started) / 1000
+  const partsAfter = await partsNow()
+  if (sample) result.parts = Object.fromEntries(Object.entries(partsAfter).map(([part, spent]) => [part, ((spent - partsBefore[part]) / secs) * 1000]))
   result.growingCpu =
     after.filter((m) => m.type === 'Tab').reduce((n, m) => n + Math.max(0, m.cpu - (before.find((b) => b.pid === m.pid)?.cpu ?? m.cpu)), 0) / secs * 100
 } finally {

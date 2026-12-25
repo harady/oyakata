@@ -73,7 +73,7 @@ const measure = (app) => {
   })
   const sample = /^PERF-LOAD-SAMPLE\t(.*)$/m.exec(r.stdout ?? '')
   if (r.error || r.status !== 0 || !sample) throw new Error(`Measuring failed: ${r.error?.message ?? r.status}\n${(r.stdout ?? '').slice(-2500)}\n${(r.stderr ?? '').slice(-2500)}`)
-  return JSON.parse(sample[1]).growingCpu
+  return JSON.parse(sample[1])
 }
 
 const monitor = values['wait-for-quiet'] ? watchOtherLoad() : null
@@ -82,8 +82,8 @@ try {
   for (let round = 0; round < ROUNDS; round++) {
     for (const name of ORDERS[round]) {
       if (monitor && !(await monitor.quiet(180_000))) console.log('Measuring without a quiet moment from other programs')
-      const cpu = measure(built.get(versions[name === 'again' ? 'previous' : name]))
-      readings.push({ computer: Number(values.computer), round, name, cpu })
+      const { growingCpu: cpu, parts } = measure(built.get(versions[name === 'again' ? 'previous' : name]))
+      readings.push({ computer: Number(values.computer), round, name, cpu, parts })
       console.log(`Round ${round + 1}/${ROUNDS} ${name}: ${cpu.toFixed(2)}% of one core`)
     }
   }
