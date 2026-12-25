@@ -253,6 +253,14 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'completed' } } })
         continue
       }
+      if (text === 'hello') {
+        out({ method: 'configWarning', params: { summary: 'Machine settings' } })
+        out({ method: 'warning', params: { threadId, message: 'Machine settings' } })
+        out({ method: 'warning', params: { threadId: 'other', message: 'Another chat' } })
+        out({ method: 'warning', params: { message: 'Machine warning' } })
+        for (let i = 0; i < 2; i++) out({ method: 'warning', params: { threadId, message: 'The catalog is using cached data.' } })
+        out({ method: 'configWarning', params: { summary: 'The project configuration includes an unknown catalog option. Check the spelling of the option in the project settings before refreshing the index.', path: join(process.cwd(), '.codex', 'config.toml') } })
+      }
       if (text === 'hello') appendFileSync(file, JSON.stringify({ type: 'turn_context', payload: { model: 'stand-in' } }) + '\\n')
       recordEvent({ type: 'task_started', turn_id: turn })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
@@ -720,6 +728,12 @@ try {
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
+  const warnings = page.locator('.chat-warning')
+  check('only this chat and project appear, each warning once', await until(async () =>
+    await warnings.count() === 2 && await warnings.filter({ hasText: 'using cached data' }).count() === 1 && await warnings.filter({ hasText: 'project configuration' }).count() === 1))
+  check('the full warning fits without horizontal scrolling', await warnings.last().evaluate((el) => el.scrollWidth <= el.clientWidth && el.innerText.includes('refreshing the index.')))
+  const warningArea = await page.locator('.chat-list').boundingBox()
+  if (warningArea) await captureWindow(app, join(shotsDir, 'codex-chat-warnings.png'), Object.fromEntries(Object.entries(warningArea).map(([key, n]) => [key, Math.round(n)])))
   const turnsBeforeRecall = sent().filter((m) => m.method === 'turn/start' || m.method === 'turn/steer').length
   await box.press('ArrowUp')
   check('Up recalls the previous prompt into an empty composer', await box.inputValue() === 'hello')
