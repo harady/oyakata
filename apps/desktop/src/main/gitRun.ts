@@ -193,9 +193,15 @@ function runStoppableGit(cwd: string, args: string[], timeout: number, input: st
       done(result)
     }
     child.on('error', (e) => finish({ ok: false, out, err: e.message }))
-    child.on('close', (code) => finish(stopped
+    const finishWith = (code: number | null) => finish(stopped
       ? { ok: false, out, err, stopped: true }
-      : { ok: code === 0, out, err, ...(typeof code === 'number' && code !== 0 ? { code } : {}) }))
+      : { ok: code === 0, out, err, ...(typeof code === 'number' && code !== 0 ? { code } : {}) })
+    child.on('close', finishWith)
+    // Something a hook left running (a server) may hold git's output open: not waited for long. Git that
+    // was stopped is waited for until its output closes, so that nothing of it runs once it is said to be stopped.
+    child.on('exit', (code) => {
+      if (!stopped) setTimeout(() => finishWith(code), 1000)
+    })
     started(stop)
     child.stdin?.end(input ?? '')
   })
