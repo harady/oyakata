@@ -4,11 +4,61 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { nextItemNumber } from '@oyakata/core'
-import { allItems, changeKeptItem, changeSavedItem, startItems } from './main/items.ts'
+import { allItems, answerKeptItem, changeKeptItem, changeSavedItem, onItemsChanged, startItems } from './main/items.ts'
+import { tryWaiting, writeDone } from './main/fileInPlace.ts'
+import { loadAsBuilt } from './mainImports.ts'
+
+loadAsBuilt({ './appState': 'export const appState = () => null', './bots': 'export const listBots = () => []; export const botOfSession = () => null' })
+const { itemCommand } = await import('./main/cliItems.ts')
+
+test('an answer and a command wait for a successful save, and a refused edit stays refused when space returns', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-items-'))
+  const file = join(dir, 'items.json')
+  const actor = { session: 's1' }
+  const add = () => itemCommand('s1', { kind: 'item', action: 'change', n: 0, change: { kind: 'add', title: 'Next' } })
+  startItems(dir, () => false)
+  assert.ok(add().ok)
+  assert.ok(changeKeptItem(1, { kind: 'ask', question: 'Go?', choices: ['Yes', 'Wait'] }, actor).ok)
+  const at = allItems()[0]!.ask!.at
+  let heard = 0
+  const off = onItemsChanged(() => heard++)
+  let code = 'EACCES'
+  const open = fs.openSync
+  const mock = t.mock.method(fs, 'openSync', (path: string, flags: string, mode?: number) => {
+    if (code && path === file + '.tmp') throw Object.assign(new Error(code), { code })
+    return open(path, flags, mode)
+  })
+  syncBuiltinESMExports()
+  try {
+    assert.deepEqual(answerKeptItem(1, { choice: 0 }, at), { ok: false, error: 'It could not be saved.' })
+    assert.equal(add().ok, false)
+    code = 'ENOSPC'
+    assert.equal(changeSavedItem(0, { kind: 'add', title: 'Rejected' }, 'person').ok, false)
+    code = ''
+    tryWaiting()
+    assert.equal(heard, 0)
+    assert.equal(allItems().length, 1)
+    assert.equal(allItems()[0]!.ask?.at, at)
+    startItems(dir, () => false)
+    assert.equal(allItems().length, 1)
+    assert.ok(answerKeptItem(1, { choice: 0 }, at).ok)
+    assert.ok(add().ok)
+    startItems(dir, () => false)
+    assert.equal(allItems()[0]!.answer?.text, 'Yes')
+    assert.deepEqual(allItems().map((i) => i.n), [1, 2])
+  } finally {
+    off()
+    mock.mock.restore()
+    syncBuiltinESMExports()
+    writeDone(file)
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('large lists reserve every number without exceeding the function argument limit', () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-items-'))
