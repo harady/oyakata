@@ -2,7 +2,7 @@
 // their chats. Those of this computer are started in sessionRuntime.ts, which follows both to their end.
 
 import { app } from 'electron'
-import { asksTrustForTerminal, trustedAround, CLI_BIN_VAR, isPlaceIn, quoteShellArg, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isCustomAgentId, isValidVendorSessionId, worktreeLabel, type ClaudeStreamStart, codexFarRelays, type FarRelays, apiKeysIn, KEY_IN_COMMAND } from '@oyakata/core'
+import { asksTrustForTerminal, trustedAround, CLI_BIN_VAR, isPlaceIn, quoteShellArg, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeHookSettings, HOOK_TOKEN_VAR, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, folderTrustedHere, isCustomAgentId, isValidVendorSessionId, worktreeLabel, type ClaudeStreamStart, codexFarRelays, type FarRelays, apiKeysIn, KEY_IN_COMMAND, withCodexProcessOfItsOwn } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteGoOnTurn, savedSettings, sessionById } from './appState'
 import { claudeWroteOn } from './chatWatch'
@@ -146,6 +146,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       if (claudeHooked) command = `${command} --settings ${quoteShellArg(`${folder}/claude-settings.json`, windows ? 'win32' : 'linux')}`
       const codexHooked = codex && folder ? withFarCodexHooks(command, folder, codex.relays, windows ? 'win32' : 'linux') : null
       if (codexHooked) command = codexHooked.command
+      else if (req.vendor === 'codex' && command.trim()) command = withCodexProcessOfItsOwn(command, windows ? 'win32' : 'linux')
       const farEnv = windows ? env : null
       const cli = cliKeys && helper && folder ? farCliEnv({ sessionId: req.sessionId, url: hookEndpoints(cliKeys).cliEndpoint(req.sessionId), folder, helper, windows, home: farEnv?.USERPROFILE }) : null
       // Known once it is reached: a Windows machine runs it in PowerShell, with its own variables.

@@ -132,7 +132,7 @@ export function indexPath(path: unknown): path is string {
 
 // Escape the last character as well as any metacharacters. A literal pathspec can match
 // descendants after a file becomes a directory, whereas this matches only the file itself.
-const exactIndexPathspec = (file: string, ignoreCase = false) =>
+export const exactIndexPathspec = (file: string, ignoreCase = false) =>
   `:(top,glob${ignoreCase ? ',icase' : ''})${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`
 export const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
 

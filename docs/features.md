@@ -463,8 +463,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Export your settings and workbenches to a file, and import it on another computer or to go back. You see [what will change](settings.md#settings-file) first, and keys, commands and folders are never in it.
 - In **Terminal**, customize the cursor, colors, scrollback and clipboard access, and whether bold text is drawn in bright colors. Text in a color too close to what is behind it is drawn darker or lighter, so that it can be read.
 - Under **Agents → Project tools**, check, add, remove, turn off or sign in to the MCP servers of Claude Code and Codex. [How each agent's servers are listed and changed](settings.md#agents).
-- Oyakata uses the system proxy for update checks, usage data, the usage bar and the in-app browser.
-- On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass.
+- Oyakata uses the system proxy for update checks, usage data, the usage bar, the in-app browser, the phone's relay and notifications to the phone. See [On a company network](troubleshooting.md#on-a-company-network).
+- On Windows, you can override the system proxy with `HTTPS_PROXY`, `HTTP_PROXY` or `ALL_PROXY`, in that order. Use `NO_PROXY` to list hosts to bypass; **Install** follows them too.
 - Turn off [usage data](telemetry.md) under **General → Privacy**. To opt out before the first launch, set `DO_NOT_TRACK=1` before starting Oyakata.
 - If a pane or sidebar fails to load, use **Retry** there.
 - For a [problem report](troubleshooting.md), choose **Help → Save diagnostic bundle…**.
