@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { reduceChat, setCustomAgents, unshownMessages, type ChatAttachment, type ChatEntry, type ChatItem } from '@oyakata/core'
-import { acpAskAside, acpCancel, acpChatItems, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpTakesPictures, acpUnwatchPage, acpWatch } from './main/acpSessions.ts'
+import { acpAskAside, acpAtRest, acpCancel, acpChatItems, acpCommandNames, acpEnded, acpSend, acpSetOptions, acpStarted, acpTakesPictures, acpUnwatchPage, acpWatch } from './main/acpSessions.ts'
 import { onApprovals, pendingApprovals } from './main/approvals.ts'
 import type { Terminal } from './main/sessionHost.ts'
 
@@ -316,6 +316,7 @@ test("a command of the app's own is answered aside: not in the chat, not in the 
   assert.equal(c.prompts().length, 0)
 
   const answer = acpAskAside('usage', (id) => id === 's_aside')
+  assert.equal(acpAtRest('s_aside'), false)
   assert.deepEqual(c.prompts().map((p) => p.text), ['/usage'])
   assert.equal(await acpAskAside('usage', any), null, 'one at a time')
   c.says('### Quota')
@@ -841,11 +842,15 @@ test('the mode, the model and the effort are set one at a time, and a message wa
 test('options changed as a chat runs are set one at a time too, and a message sent meanwhile runs with them', () => {
   const a = sideBySide('s_live', {})
   try {
+    assert.equal(acpAtRest('s_live'), false)
     a.answer({ result: { protocolVersion: 1 } })
     a.answer({ result: { sessionId: 'acp-1' } })
+    assert.equal(acpAtRest('s_live'), true)
     assert.equal(acpSetOptions('s_live', { config: CHOSEN }), true)
+    assert.equal(acpAtRest('s_live'), false)
     assert.equal(acpSetOptions('s_live', { config: [], mode: 'plan' }), true)
     assert.equal(acpSend('s_live', '/hello', []), true)
+    assert.equal(acpAtRest('s_live'), false)
     assert.deepEqual(a.told(), ['model=m'])
     a.answer({ result: {} })
     a.answer({ result: {} })
@@ -858,6 +863,9 @@ test('options changed as a chat runs are set one at a time too, and a message se
     assert.equal(a.told().at(-1), 'thought_level=low')
     a.feed(rpc({ id: turn, result: { stopReason: 'end_turn' } }))
     assert.deepEqual(a.statuses, ['UserPromptSubmit', 'Stop'])
+    assert.equal(acpAtRest('s_live'), false, 'the setting still awaits an answer')
+    a.answer({ result: {} })
+    assert.equal(acpAtRest('s_live'), true)
   } finally {
     acpEnded('s_live', a.terminal)
   }
