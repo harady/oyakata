@@ -490,9 +490,9 @@ export function answerAsks(asks: readonly ChatAsk[], result: string): ChatAsk[] 
 }
 
 /** What stands after an answer: the end of what Claude Code says before its words to the agent. */
-const AFTER_ANSWERS = /"\.\s+(?:Read the answers carefully|You can now continue)\b/
+const AFTER_ANSWERS = /\.\s+(?:Read the answers carefully|You can now continue)\b/
 
-/** The answer to a question in `"question"="answer", …`. The person's own words stand there as they typed them, with any quotes in them. */
+/** The answer to a question in `"question"="answer", …`. The person's own words stand there as they typed them, with any quotes in them; it goes as far as the next question, whatever else is said of it. */
 function answerIn(result: string, ask: ChatAsk, later: readonly ChatAsk[]): string | undefined {
   const key = `"${ask.question}"="`
   const at = result.indexOf(key)
@@ -500,8 +500,8 @@ function answerIn(result: string, ask: ChatAsk, later: readonly ChatAsk[]): stri
   const rest = result.slice(at + key.length)
   const plain = rest.slice(0, Math.max(0, rest.indexOf('"')))
   if (ask.options?.includes(plain)) return plain
-  const ends = [...later.map((next) => rest.indexOf(`", "${next.question}"="`)), rest.search(AFTER_ANSWERS)].filter((end) => end >= 0)
-  return rest.slice(0, ends.length ? Math.min(...ends) : Math.max(0, rest.lastIndexOf('"')))
+  const ends = [...later.map((next) => rest.indexOf(`, "${next.question}"="`)), rest.search(AFTER_ANSWERS)].filter((end) => end >= 0)
+  return ends.length ? rest.slice(0, Math.min(...ends)).replace(/"$/, '') : rest.slice(0, Math.max(0, rest.lastIndexOf('"')))
 }
 
 /** The plan a call asks to go ahead with (`plan`), or undefined. */
