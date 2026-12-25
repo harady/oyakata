@@ -1308,8 +1308,8 @@ export function parseState(raw: unknown, options: { drafts?: boolean } = {}): Ap
       if (pinned === true) out.pinned = true
       if (unread === true) {
         out.unread = true
-        if (personReply === true && unreadForAgent !== true) out.personReply = true
-        if (unreadForAgent === true) out.unreadForAgent = true
+        if (personReply === true) out.personReply = true
+        if (unreadForAgent === true && !out.personReply) out.unreadForAgent = true
         else if (typeof yourTurnAt === 'number' && Number.isFinite(yourTurnAt) && yourTurnAt > 0) out.yourTurnAt = yourTurnAt
       }
     }

@@ -44,6 +44,8 @@ const NOTIFY_AGAIN_AFTER_MS = 5000
 const sessions = new Map<string, SessionFacts>()
 let settings: AppSettings | undefined
 const unread = new Set<string>()
+/** Restored marks with no recipient must not become permission to archive a session. */
+const unknownRecipient = new Set<string>()
 /** The replies the person has not read yet. A later automatic turn cannot claim one. */
 const replies = new Set<string>()
 /** Of the unread, when the person's latest turn ended (see Session.yourTurnAt). */
@@ -117,6 +119,7 @@ export function noteState(state: unknown): void {
     // Archive clears the mark. Undo can put back the mark the session had before archiving.
     if (x.archived === true) delegated.forget(id)
     if (x.archived === true && unread.delete(id)) {
+      unknownRecipient.delete(id)
       replies.delete(id)
       yourTurnAt.delete(id)
       changed = true
@@ -124,16 +127,17 @@ export function noteState(state: unknown): void {
     if ((!known || wasArchived || arrived) && x.archived !== true && x.unread === true && !unread.has(id)) {
       unread.add(id)
       // Older builds inferred ownership from missing information, even for timestamped answers.
-      if (x.personReply === true && x.unreadForAgent !== true) {
+      if (x.personReply === true) {
         replies.add(id)
         if (typeof x.yourTurnAt === 'number' && Number.isFinite(x.yourTurnAt) && x.yourTurnAt > 0) yourTurnAt.set(id, x.yourTurnAt)
-      }
+      } else if (!known && x.unreadForAgent !== true) unknownRecipient.add(id)
       if (known) changed = true
     }
   }
   for (const id of [...sessions.keys()]) {
     if (seen.has(id)) continue
     sessions.delete(id)
+    unknownRecipient.delete(id)
     lastNotified.delete(id)
     lastActive.delete(id)
     delegated.forget(id)
@@ -154,7 +158,7 @@ export function withAttention<T>(state: T): T {
 
 export function attentionMarks(): AttentionMarks {
   return {
-    unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id)),
+    unread: [...unread], forAgent: [...unread].filter((id) => !replies.has(id) && !unknownRecipient.has(id)),
     personPending: delegated.pendingIds(), personReplies: [...replies], askedByAgent: delegated.kept(),
     lastActive: Object.fromEntries(lastActive), yourTurnAt: Object.fromEntries(yourTurnAt),
   }
@@ -229,6 +233,7 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     // Preserve an earlier unread personal reply through later requests, including approvals.
     if (!unread.has(sessionId) || personal) changed = true
     unread.add(sessionId)
+    if (reason === 'finished' && unknownRecipient.delete(sessionId)) changed = true
     if (personal) replies.add(sessionId)
     if (personal && TIMED.includes(session.vendor)) {
       yourTurnAt.set(sessionId, Date.now())
@@ -362,6 +367,7 @@ export function setUnread(sessionId: string, on: boolean, agentStart = false): v
   const session = sessions.get(sessionId)
   if (on && session?.archived) return
   if (on ? unread.has(sessionId) && (agentStart || replies.has(sessionId)) : !unread.has(sessionId)) return
+  unknownRecipient.delete(sessionId)
   replies.delete(sessionId)
   yourTurnAt.delete(sessionId)
   if (on) {
@@ -377,6 +383,7 @@ export function setUnread(sessionId: string, on: boolean, agentStart = false): v
 export function clearUnread(): void {
   if (!unread.size) return
   unread.clear()
+  unknownRecipient.clear()
   replies.clear()
   yourTurnAt.clear()
   hooks?.changed()
@@ -386,6 +393,7 @@ export function clearUnread(): void {
 export function seen(sessionIds: readonly string[]): void {
   let changed = false
   for (const id of sessionIds) {
+    unknownRecipient.delete(id)
     replies.delete(id)
     yourTurnAt.delete(id)
     if (unread.delete(id)) changed = true

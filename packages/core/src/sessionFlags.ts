@@ -195,9 +195,9 @@ export function withAttentionMarks(state: AppState, marks: AttentionMarks): AppS
   let changed = false
   const sessions = state.sessions.map((s) => {
     let next = withFlag(s, 'unread', unread.has(s.id) && !s.archived)
-    next = withFlag(next, 'unreadForAgent', next.unread === true && forAgent.has(s.id))
+    next = withFlag(next, 'unreadForAgent', next.unread === true && forAgent.has(s.id) && !replies.has(s.id))
     next = withFlag(next, 'personPending', !s.archived && pending.has(s.id))
-    next = withFlag(next, 'personReply', !!next.unread && !next.unreadForAgent && replies.has(s.id))
+    next = withFlag(next, 'personReply', !!next.unread && replies.has(s.id))
     next = withFlag(next, 'askedByAgent', askedByAgent.has(s.id))
     next = withTurnAt(next, next.unread && !next.unreadForAgent ? marks.yourTurnAt?.[s.id] : undefined)
     const at = marks.lastActive[s.id]

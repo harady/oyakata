@@ -41,7 +41,7 @@ export function sessionArchiveRefusal(callerId: string, target: Session, status:
     return `oyakata: "${target.title}" has work pending`
   }
   if (stoppedConversation) {
-    if (status === 'not-started' && stoppedConversation === target.vendorSessionId && !target.unread) return null
+    if (status === 'not-started' && stoppedConversation === target.vendorSessionId && (!target.unread || target.unreadForAgent)) return null
   } else if (status === 'waiting' || status === 'exited') return null
   return `oyakata: cannot confirm that "${target.title}" has finished`
 }

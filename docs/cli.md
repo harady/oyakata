@@ -103,8 +103,8 @@ even after a rename, restart or conversation compaction. A session cannot archiv
 The target must have finished its turn or exited. Work in progress, unanswered questions,
 pending messages, automatic continuation after a usage limit and unread replies for a person
 all prevent archiving. After a restart, an unopened session needs a saved conversation ID,
-no unread replies or interrupted work, and confirmation from the local session host that it
-has stopped.
+no interrupted work, and confirmation from the local session host that it has stopped.
+An unread reply in that session must be marked as intended for an agent alone.
 
 The session stops and leaves the workbenches. Its conversation and worktree are kept.
 The command reports uncommitted changes it finds in the worktree. Use **Undo**, restore

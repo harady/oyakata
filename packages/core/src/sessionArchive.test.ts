@@ -48,7 +48,12 @@ test('an unopened conversation needs confirmation that this exact conversation s
   assert.ok(sessionArchiveRefusal(lead.id, child, 'not-started', false, 'thread'))
   assert.ok(sessionArchiveRefusal(lead.id, saved, 'running', false, 'thread'))
   assert.ok(sessionArchiveRefusal(lead.id, saved, 'waiting', false, 'thread'))
-  assert.ok(sessionArchiveRefusal(lead.id, { ...saved, unread: true, unreadForAgent: true }, 'not-started', false, 'thread'))
+  const reported: Session = { ...saved, unread: true, unreadForAgent: true }
+  assert.equal(sessionArchiveRefusal(lead.id, reported, 'not-started', false, 'thread'), null)
+  assert.ok(sessionArchiveRefusal(lead.id, reported, 'not-started'))
+  assert.ok(sessionArchiveRefusal(lead.id, reported, 'not-started', true, 'thread'))
+  assert.ok(sessionArchiveRefusal(lead.id, { ...reported, personReply: true }, 'not-started', false, 'thread'))
+  assert.ok(sessionArchiveRefusal(lead.id, { ...saved, unread: true, personReply: true }, 'not-started', false, 'thread'))
   assert.ok(sessionArchiveRefusal(lead.id, saved, 'not-started', true, 'thread'))
   assert.equal(sessionArchiveRefusal(lead.id, saved, 'not-started', false, 'thread'), null)
 })
