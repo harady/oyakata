@@ -1,0 +1,41 @@
+name: Measure typed keys
+
+on:
+  push:
+    branches: [measure/typed-keys]
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    env:
+      BUILDS: v0.3.3 9cae40ee5 2a3730c22 b14013d2d 9c512e2a6 0fabbdc4b 6c5dc22ee 81e645a8f v0.3.5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Build each version
+        shell: bash
+        run: |
+          set -e
+          mkdir ../builds
+          for ref in $BUILDS; do
+            git worktree add -q --detach "../builds/$ref" "$ref"
+            (cd "../builds/$ref" && pnpm install --frozen-lockfile --prefer-offline >/dev/null && pnpm build >/dev/null)
+            echo "built $ref"
+          done
+      - name: Measure them in turn
+        shell: bash
+        run: |
+          folders=()
+          for ref in $BUILDS; do folders+=("../builds/$ref/apps/desktop"); done
+          node apps/desktop/e2e/perf-typing.mjs 5 "${folders[@]}" | tee -a "$GITHUB_STEP_SUMMARY"
