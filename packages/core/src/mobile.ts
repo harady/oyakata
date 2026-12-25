@@ -55,6 +55,8 @@ export interface MobileSession {
   replyWaits?: true
   /** What is to be said of its last turn beside that it is over. */
   turnEnd?: TurnEnd
+  /** For how many minutes its agent, at work, has not moved, once that is long. Missing from an older app. */
+  quiet?: number
   /** It has not started: it waits for the person to trust this folder (its whole path), which is answered on the computer. */
   trustFolder?: string
   unread: boolean

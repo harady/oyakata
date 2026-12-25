@@ -599,6 +599,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus, TurnEnd?, number?][]>
+  /** For how many minutes each agent at work has not moved, of those still for long (each told as it changes with onQuietSessions). */
+  quietSessions(): Promise<[string, number][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
   /** The sessions asked to end that have not; told again each time that changes. */
   notStopped(): Promise<NotStopped[]>
@@ -946,6 +948,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
   onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => void): () => void
+  onQuietSessions(listener: (quiet: [string, number][]) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** What a subagent that started is doing, read from its record (see core's subagents). */
   onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void

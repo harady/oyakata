@@ -16,6 +16,7 @@ import { makeFolder } from '../madeFolders'
 import { editingFile } from '../editedFiles'
 import { appState, cutOffNow, keepState, newPagesFromBefore, noteGoOnTurn, savedSettings, sessionById, stateNamingSessions, statePath, waitsToGoOn } from '../appState'
 import { lastAnswer } from '../sessionRead'
+import { quietNow } from '../quietSessions'
 import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
@@ -370,6 +371,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   registerMobileIpc(ipcMain, mobilePort)
   // Every running session's status, for a page loading: those other windows draw show in its sidebar too.
   ipcMain.handle('agent:statuses', () => [...statuses].map(([id, s]) => [id, s.status, s.end, s.resetsAt]))
+  ipcMain.handle('agent:quiet', () => [...quietNow()])
   ipcMain.handle('session:resources', async () => {
     const room = await readSystemRoom()
     // Another machine's processes are not this computer's: their numbers name others here.

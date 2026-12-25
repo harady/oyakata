@@ -115,6 +115,7 @@ const api: OyakataApi = {
   pointerOutside: () => ipcRenderer.invoke('window:pointer-outside'),
   workbenchesElsewhere: () => ipcRenderer.invoke('window:elsewhere'),
   agentStatuses: () => ipcRenderer.invoke('agent:statuses'),
+  quietSessions: () => ipcRenderer.invoke('agent:quiet'),
   sessionResources: () => ipcRenderer.invoke('session:resources'),
   notStopped: () => ipcRenderer.invoke('session:not-stopped'),
   onNotStopped: (listener) => {
@@ -402,6 +403,11 @@ const api: OyakataApi = {
     const handler = (_e: IpcRendererEvent, id: string, event: ClaudeStreamEvent) => listener(id, event)
     ipcRenderer.on('stream:event', handler)
     return () => ipcRenderer.removeListener('stream:event', handler)
+  },
+  onQuietSessions: (listener) => {
+    const handler = (_e: IpcRendererEvent, quiet: [string, number][]) => listener(quiet)
+    ipcRenderer.on('agent:quiet', handler)
+    return () => ipcRenderer.removeListener('agent:quiet', handler)
   },
   onAgentStatus: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => listener(sessionId, status, source, awaitResult, end, resetsAt)
