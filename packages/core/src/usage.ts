@@ -123,12 +123,25 @@ function zoneOffset(zone: string, at: number): number | null {
   }
 }
 
-/** The moment a wall clock time is in `zone` (read as UTC when there is no zone). */
-function zoneTime(zone: string | undefined, year: number, month: number, day: number, hour: number, minute: number): number {
+/** The next occurrence on this date, or its last one if past. Null for a time skipped by the clock. */
+function zoneTime(zone: string | undefined, now: number, year: number, month: number, day: number, hour: number, minute: number): number | null {
   const wall = Date.UTC(year, month, day, hour, minute)
   if (!zone) return wall
-  const first = wall - (zoneOffset(zone, wall) ?? 0)
-  return wall - (zoneOffset(zone, first) ?? 0)
+  // A clock set back shows the same time twice. Try the offsets on both sides of the
+  // change, checking each against the clock at that instant.
+  const dayMs = 86_400_000
+  const before = zoneOffset(zone, wall - dayMs)
+  const after = zoneOffset(zone, wall + dayMs)
+  if (before === null || after === null) return null
+  if (before === after) return wall - before
+  let last: number | null = null
+  for (const offset of [before, after]) {
+    const at = wall - offset
+    if (zoneOffset(zone, at) !== offset) continue
+    if (at > now) return at
+    last = at
+  }
+  return last
 }
 
 /**
@@ -152,12 +165,12 @@ export function parseClaudeResetTime(text: string, now: number): number | null {
     const month = MONTHS.indexOf(m[1].toLowerCase())
     if (month < 0) return null
     const day = Number(m[2])
-    const at = zoneTime(zone, today.getUTCFullYear(), month, day, hour, minute)
-    return at > now ? at : zoneTime(zone, today.getUTCFullYear() + 1, month, day, hour, minute)
+    const at = zoneTime(zone, now, today.getUTCFullYear(), month, day, hour, minute)
+    return at === null || at > now ? at : zoneTime(zone, now, today.getUTCFullYear() + 1, month, day, hour, minute)
   }
-  const at = zoneTime(zone, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), hour, minute)
+  const at = zoneTime(zone, now, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate(), hour, minute)
   // Tomorrow at the same time of day, which is not 24 hours later when the clocks change between.
-  return at > now ? at : zoneTime(zone, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1, hour, minute)
+  return at === null || at > now ? at : zoneTime(zone, now, today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() + 1, hour, minute)
 }
 
 /**

@@ -396,6 +396,23 @@ test('a reset time without a date that has passed is tomorrow at that time of da
   assert.equal(autumn, Date.parse('2026-11-01T11:00Z'))
 })
 
+test('a reset in the repeated hour uses the next occurrence before moving to another day or year', () => {
+  const output = [
+    'Current session: 100% used · resets 1:30am (America/Los_Angeles)',
+    'Current week (all models): 92% used · resets Nov 1, 1:30am (America/Los_Angeles)',
+  ].join('\n')
+  const first = Date.parse('2026-11-01T08:30Z')
+  const second = Date.parse('2026-11-01T09:30Z')
+  const resets = (now: number) => parseClaudeUsageText(output, now)?.windows.map((w) => w.resetsAt)
+  assert.deepEqual(resets(first - 60_000), [first, first])
+  assert.deepEqual(resets(first + 60_000), [second, second])
+  assert.deepEqual(resets(second - 60_000), [second, second])
+  assert.equal(parseClaudeResetTime('1:30am (America/Los_Angeles)', second + 60_000), Date.parse('2026-11-02T09:30Z'))
+  // In Berlin it is the later of the two that the UTC clock would suggest.
+  assert.equal(parseClaudeResetTime('2:30am (Europe/Berlin)', Date.parse('2026-10-25T00:15Z')), Date.parse('2026-10-25T00:30Z'))
+  assert.equal(parseClaudeResetTime('Mar 8, 2:30am (America/Los_Angeles)', Date.parse('2026-03-08T09:10Z')), null)
+})
+
 test('a claude window with no reset time is carried only so long', () => {
   const old = { vendor: 'claude' as const, state: 'ok' as const, readAt: NOW, windows: [
     { label: '5h', usedPercent: 100, resetsAt: null }, { label: 'Week', usedPercent: 40, resetsAt: null }] }
