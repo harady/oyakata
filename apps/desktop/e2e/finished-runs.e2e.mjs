@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tomorrowAt } from './scheduledTime.mjs'
@@ -114,6 +114,7 @@ try {
 
   for (const t of tasks) await page.evaluate((id) => window.oyakata.runScheduledTaskNow(id), t.id)
   check('the runs start', await until(() => tasks.every((t) => runs(t.prompt)), 40_000), JSON.stringify(heard()))
+  check('and one of them watches the session started by hand', await until(() => existsSync(log + '.watch')) && readFileSync(log + '.watch', 'utf8').startsWith('Watching'), existsSync(log + '.watch') ? readFileSync(log + '.watch', 'utf8').trim() : 'no answer')
   await row('Opened run').click()
   await page.locator('.pane .composer textarea').first().waitFor()
 
@@ -124,7 +125,7 @@ try {
   check('one that asks something runs on', runs('Ask first') && !(await sleeping('Asking run')))
   check('one that failed runs on', runs('Fail now') && !(await sleeping('Failing run')))
   check('one with work in the background runs on', runs('Build on') && !(await sleeping('Building run')))
-  check('one that watches another session runs on', runs('Watch it') && !(await sleeping('Watching run')), readFileSync(log + '.watch', 'utf8').trim())
+  check('one that watches another session runs on', runs('Watch it') && !(await sleeping('Watching run')))
   check('one open in a pane runs on', runs('Read along') && !(await sleeping('Opened run')))
   check('a session started by hand runs on', runs('Hello by hand') && !(await sleeping('By hand')))
 
