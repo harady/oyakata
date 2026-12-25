@@ -12,8 +12,8 @@ let watching: PullRequestWatches | null = null
 
 /** What a scheduled task does for a pull request it waits for. */
 export interface TaskWatching {
-  exists: (taskId: string) => boolean
-  /** The tasks in folders here that wait for a pull request. */
+  exists: (taskId: string) => boolean | 'unread'
+  /** Tasks whose pull request watches may need to be recovered. */
   waiting: () => WaitingTask[]
   /** Runs the task for the news; false when it cannot run now (it is told again at the next look, unless this is the `last` it is told). */
   wake: (taskId: string, text: string, last?: boolean) => boolean | Promise<boolean>
@@ -142,7 +142,7 @@ export function startPullRequestWatches(file: string, botExists: (botId: string)
     const task = taskOfWatcher(by)
     // A session is looked for when it is looked at (the app does not know its sessions yet).
     return sessionOfWatcher(by) ? true : task ? tasks.exists(task) : botExists(by)
-  })
+  }, tasks.waiting())
   void watching.watchTasksAgain(tasks.waiting, repositoryRoot)
 }
 

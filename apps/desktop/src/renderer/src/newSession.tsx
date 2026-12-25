@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type Key
 import {
   keysForPlatform,
   commandKey,
-  folderKey,
+  recentFolderKey,
   parentFolder,
   type SetupStep,
   folderName,
@@ -67,7 +67,8 @@ import { macSignInText, useOnMac } from './onMac'
 
 /** No lookup: a chat that starts the same program as the terminal is looked for once, as the terminal. */
 const noLookup = async (): Promise<boolean> => false
-import { keepNewSession, keptNewSession, newSessionItem, newSessionLink, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText } from './newSessionKept'
+import { hasNewSessionReference, keepNewSession, keptNewSession, newSessionItem, newSessionLink, newSessionPullRequest, newSessionScratch, newSessionText, saveNewSessionItem, saveNewSessionScratch, saveNewSessionText, setNewSessionReference } from './newSessionKept'
+import { PickerList, usePicker } from './composerPicker'
 import { useItems } from './items'
 import { withoutItemDone } from './itemFirstMessage'
 import { TOGETHER_MAX } from './togetherLayout'
@@ -198,7 +199,12 @@ export function NewSessionPage(props: {
   // As it was left, when another tab was shown in its place meanwhile.
   const [left] = useState(() => keptNewSession(session.id))
   const [text, setTextShown] = useState(() => newSessionText(session.id) ?? attempt?.message ?? '')
+  const [referenced, setReferenced] = useState(() => hasNewSessionReference(session.id))
   const setText = (value: string) => {
+    if (referenced && !value) {
+      setReferenced(false)
+      setNewSessionReference(session.id, false)
+    }
     setTextShown(value)
     saveNewSessionText(session.id, value)
   }
@@ -366,6 +372,11 @@ export function NewSessionPage(props: {
   const matchingFolders = folders.filter((folder) => asSearchText(folder).includes(folderNeedle))
   // Making the worktree takes a moment (the default branch is fetched first).
   const [starting, setStarting] = useState(false)
+  const picker = usePicker(session, text, (next) => {
+    setNewSessionReference(session.id, true)
+    setReferenced(true)
+    setText(next)
+  }, ref, false, undefined, shell || there || !folderReady || starting ? 'off' : 'references')
   const [failed, setFailed] = useState<string | null>(null)
   const failure = failed ?? attempt?.error
 
@@ -397,6 +408,7 @@ export function NewSessionPage(props: {
   })
   const modifierSends = useSendWithModifierEnter()
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (picker.onKeyDown(e)) return
     // Enter while composing Japanese (or any IME) confirms the conversion; it must not start.
     if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return
     // With Ctrl+Enter (Cmd+Enter on macOS) sending, Enter alone is a new line, and Ctrl+Alt+Enter
@@ -453,7 +465,7 @@ export function NewSessionPage(props: {
             <h3>{t('Agent')}</h3>
             <div className="pick-list" role="radiogroup" aria-label={t('Agent')}>
               {/* Those left out in the settings are not listed (unless chosen already). */}
-              {allVendors().filter((v) => !(link && v.id === 'shell') && (((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor)).map((v) => (
+              {allVendors().filter((v) => !((link || referenced) && v.id === 'shell') && (((!v.extra || foundExtras?.has(v.id)) && props.shownFor(v.id)) || v.id === session.vendor)).map((v) => (
                 <AgentOption
                   key={`${v.id} ${checkedAgain[v.id] ?? 0}`}
                   vendor={v.id}
@@ -673,6 +685,7 @@ export function NewSessionPage(props: {
         {link && <LinkNote link={link} text={text} vendor={session.vendor} folderChosen={!!session.cwd} />}
         <ApiKeyNote text={text} onChange={(value) => { setText(value); ref.current?.focus() }} />
         <div className="composer-box">
+          <PickerList picker={picker} />
           {/* Only pictures open here: a tab for a file would take this page's place, and what is typed with it. */}
           <AttachmentList attachments={files} onRemove={remove} onOpen={(a) => openFile(a.path)} canOpen={(a) => a.image || namedImage(a)} />
           <textarea
@@ -681,7 +694,8 @@ export function NewSessionPage(props: {
             value={text}
             placeholder={shell ? t('A command to run (optional)') : t('Describe a task for {agent} (optional)', { agent: label })}
             aria-label={shell ? t('Command to run') : t('First message to {agent}', { agent: label })}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => { setText(e.target.value); picker.onCaret() }}
+            onSelect={picker.onCaret}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />
@@ -1154,12 +1168,13 @@ const RECENT_FOLDERS = 8
 
 /** The app's own folders, then the agents' that are not among them, up to `limit` in all. */
 function withAgentFolders(own: readonly string[], agents: readonly string[], limit: number): string[] {
-  const seen = new Set(own.map(folderKey))
+  const seen = new Set(own.map((folder) => recentFolderKey(folder)))
   const out = [...own]
   for (const folder of agents) {
     if (out.length >= limit) break
-    if (seen.has(folderKey(folder))) continue
-    seen.add(folderKey(folder))
+    const key = recentFolderKey(folder)
+    if (seen.has(key)) continue
+    seen.add(key)
     out.push(folder)
   }
   return out
