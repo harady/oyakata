@@ -160,6 +160,8 @@ export async function openFile(path: string, cwd?: string, origin?: ChatFileOrig
   return window.oyakata.openFile(path, cwd)
 }
 
+export const NOT_FOUND_THERE = 'The file is not in the session’s folder on that machine, or the machine is not connected.'
+
 /** A file on another machine: an image in the viewer, any other in the editor, to read. No program of this computer can open it. */
 async function openFarFile(path: string, cwd?: string, origin?: ChatFileOrigin, position?: FileLinkPosition): Promise<string> {
   const asked = performance.now()
@@ -171,7 +173,7 @@ async function openFarFile(path: string, cwd?: string, origin?: ChatFileOrigin, 
     }
   }
   const editorPath = await window.oyakata.chatEditorPath(path, cwd ?? '').catch(() => null)
-  if (!editorPath) return 'The file is not in the session’s folder on that machine, or the machine is not connected.'
+  if (!editorPath) return NOT_FOUND_THERE
   window.dispatchEvent(new CustomEvent<OpenChatEditor>(OPEN_CHAT_EDITOR_EVENT, { detail: { editorPath, asked, origin, position } }))
   return ''
 }
