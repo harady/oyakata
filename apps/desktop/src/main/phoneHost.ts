@@ -44,6 +44,7 @@ import { chatsShownChanged, phoneChats } from './viewers'
 import { appState, keepState, savedSettings, sessionById } from './appState'
 import { lastAnswer } from './sessionRead'
 import { discoveredCommands } from './composerSources'
+import { farAll, isFar } from './farFiles'
 import { folderFiles } from './folderSearch'
 import { acpCommands } from './acpSessions'
 import { streamCommands, streamStillAsks } from './claudeStreamSessions'
@@ -369,7 +370,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       composerList: async (sessionId, kind) => {
         const session = sessionById(sessionId)
         if (!session) return []
-        if (kind === 'files') return folderFiles(session.cwd)
+        if (kind === 'files') return isFar(session.cwd) ? farAll(session.cwd) : folderFiles(session.cwd)
         if (kind === 'quick-commands') {
           const folder = projectFolder(session)
           if (session.draft || session.archived || !folder) return []

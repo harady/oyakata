@@ -10,11 +10,13 @@ import {
   folderName,
   worktreeLabel,
   isFolderIn,
+  isHere,
   isMac,
   jumpItems,
   jumpWorkbenches,
   keysForPlatform,
   normalizeKeyCombo,
+  parsePlace,
   pastConversationMatches,
   pressedKeys,
   projectFolder,
@@ -121,12 +123,18 @@ export function QuickOpen(props: { folder: string; initialQuery?: string; onOpen
   const [query, setQuery] = useState(props.initialQuery ?? '')
   const [index, setIndex] = useState(0)
   const [files, setFiles] = useState<readonly string[] | null>(null)
+  // Those of a folder on another machine are listed there, only while it is connected.
+  const [apart, setApart] = useState(false)
   const list = useRef<HTMLUListElement>(null)
   useEffect(() => {
     let live = true
     void window.oyakata.composerFiles(folder).then(
       (found) => live && setFiles(found),
-      () => live && setFiles([]),
+      () => {
+        if (!live) return
+        setApart(!isHere(folder))
+        setFiles([])
+      },
     )
     return () => {
       live = false
@@ -186,7 +194,7 @@ export function QuickOpen(props: { folder: string; initialQuery?: string; onOpen
           )
         })}
         {files === null && <li className="palette-empty">{t('Loading…')}</li>}
-        {files !== null && items.length === 0 && <li className="palette-empty">{t('No files found')}</li>}
+        {files !== null && items.length === 0 && <li className="palette-empty">{apart ? t('Not connected to {machine}. Open or restart a session there to connect.', { machine: parsePlace(folder)?.machine?.name ?? '' }) : t('No files found')}</li>}
       </ul>
     </Overlay>
   )

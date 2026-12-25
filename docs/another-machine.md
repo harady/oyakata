@@ -129,6 +129,8 @@ Edit a text file as you would one here: it is saved on that machine, by itself o
 
 Right-click the list to make, rename or delete a file or folder, as here. What you delete there is gone for good: it does not go to a trash, and Oyakata says so before it asks. Files cannot be dropped into the list there, nor images into a Markdown file. PDF, sound and video files, and previews of web pages, are not shown.
 
+`@` in a message, **Ctrl+P** and **Ctrl+Shift+F** look for files there too, while that machine is connected.
+
 To have a file on this computer, right-click it and choose **Download…**, or use the button its tab shows when it cannot be opened, and pick where it goes. How it goes on shows below the list, up to three files at once from one machine. It gets its name only once it is whole: if you cancel it, the connection is lost or you quit Oyakata, nothing of it is left. Files are downloaded one by one, not a folder as a whole.
 
 ## See what changed there
