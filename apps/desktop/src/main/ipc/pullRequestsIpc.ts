@@ -1,6 +1,7 @@
 import type { IpcMain } from 'electron'
 import { pullRequestsOverview } from '../pullRequestsOverview'
 import { isFar } from '../farFiles'
+import { folderBranches } from '../folderBranches'
 import { showsElsewhere } from '../farPages'
 import { openUrl } from '../outsideApp'
 import { answerAutoFixQuestion, autoFixOff, autoFixOn, pullRequestWatches, takeAutoFixQuestion } from '../pullRequestWatching'
@@ -22,6 +23,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
     if (list.some(isFar)) showsElsewhere(e.sender)
     return pullRequestsOf(list, links)
   })
+  ipcMain.handle('pr:folder-branches', (_e, folders: unknown) => folderBranches(folders))
   ipcMain.handle('pr:tie-check', (_e, root: unknown, text: unknown) => pullRequestToTie(root, text))
   // The pull requests sessions are linked to by address, whatever repositories they are in.
   ipcMain.handle('pr:linked', (_e, urls: unknown) => linkedPullRequests(urls))

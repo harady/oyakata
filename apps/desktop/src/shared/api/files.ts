@@ -57,6 +57,25 @@ export interface FolderTextSearch {
   limited: boolean
 }
 
+/** A line that holds a name, relative to `SymbolSearch.folder` (forward slashes). */
+export interface SymbolHitLine {
+  path: string
+  line: number
+  column: number
+  text: string
+}
+
+/** A name's definitions, and with them all its uses when they were asked for (see main/codeNavigation.ts). */
+export interface SymbolSearch {
+  folder: string
+  definitions: SymbolHitLine[]
+  references: SymbolHitLine[]
+  /** More were found than are given back, or the search ran out of time. */
+  limited: boolean
+  /** How long the search took. */
+  ms: number
+}
+
 /** What the window can ask for and is told of files and folders, and their previews. */
 export interface FilesApi {
   /** A small picture of an image file, as a data URL; null when it is not one. */
@@ -126,6 +145,10 @@ export interface FilesApi {
   onFarDownloads(cb: (rows: FarDownload[]) => void): () => void
   actOnFarDownload(id: string, action: BrowserDownloadAction): Promise<boolean>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
+  /** Where a name in a session's file is defined, or also used; null when it cannot be looked for there. */
+  /** `id`: a number of the caller's, to stop the search by with stopFindSymbol (its answer is then null or cut). */
+  findSymbol(path: string, word: string, kind: 'definitions' | 'references', id?: number): Promise<SymbolSearch | null>
+  stopFindSymbol(id: number): void
   /**
    * Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same).
    * A file not there is written only `anew`, and then only while nothing is there.
