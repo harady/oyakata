@@ -6,7 +6,7 @@ import { openUrl } from '../outsideApp'
 import { answerAutoFixQuestion, autoFixOff, autoFixOn, pullRequestWatches, takeAutoFixQuestion } from '../pullRequestWatching'
 import { send } from '../mainContext'
 import { pullRequestReviewView, submitPullRequestReview } from '../pullRequestReview'
-import { changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestPage, pullRequestParts, pullRequestReviewActor, projectPullRequests, pullRequestsOf, pullRequestToTie, writePullRequestReviewComment } from '../pullRequests'
+import { changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestPage, pullRequestParts, pullRequestReviewActor, projectPullRequests, pullRequestsOf, pullRequestToTie, resolvedThreads, writePullRequestReviewComment } from '../pullRequests'
 import { autoMergePullRequest, mergePullRequest, pullRequestMergeView, pullRequestReviewers, requestPullRequestReviewers } from '../pullRequestMerge'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
@@ -26,6 +26,10 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
   ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
   ipcMain.handle('pr:review-comments', (_e, root, number) => listPullRequestReviewComments(root, number))
+  ipcMain.handle('pr:resolved-threads', async (_e, root, number) => {
+    const threads = await resolvedThreads(root, number)
+    return threads ? [...threads].flatMap(([id, resolved]) => (resolved ? [id] : [])) : null
+  })
   ipcMain.handle('pr:review-actor', (_e, root, number) => pullRequestReviewActor(root, number))
   ipcMain.handle('pr:review-write', (_e, root, number, request) => writePullRequestReviewComment(root, number, request))
   ipcMain.handle('pr:review-view', (_e, root, number, url) => pullRequestReviewView(root, number, url))

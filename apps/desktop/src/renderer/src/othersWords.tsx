@@ -1,12 +1,12 @@
-// What people wrote on a pull request, drawn from its Markdown on the phone's page. Anybody may have
+// What people wrote on a pull request, drawn from its Markdown, on the computer and on the phone's page. Anybody may have
 // written it: raw HTML stays text, nothing is fetched to draw it (a picture is a link to it), and a
-// link says where it leads.
+// link says where it leads. `className`: how the screen it stands on sets it.
 
 import { memo } from 'react'
 import Markdown, { type Components } from 'react-markdown'
-import { githubMarkdown } from '../../../shared/markdownFlavor'
-import { t } from '../i18n'
-import { remarkLineBreaks } from '../remarkLineBreaks'
+import { githubMarkdown } from '../../shared/markdownFlavor'
+import { t } from './i18n'
+import { remarkLineBreaks } from './remarkLineBreaks'
 import { linkPlace } from './linkPlace'
 
 /** A node of the page to be, as far as it is read here. */
@@ -40,14 +40,14 @@ const COMPONENTS: Components = {
   a: ({ node, href, children }) => {
     const to = linkPlace(wordsOf(node as Node | undefined), href)
     if (!to) return <>{children}</>
-    return <><a href={to.href} target="_blank" rel="noreferrer">{children}</a>{to.place && <> <bdi className="phone-link-place" dir="ltr">({to.place})</bdi></>}</>
+    return <><a href={to.href} target="_blank" rel="noreferrer">{children}</a>{to.place && <> <bdi className="link-place" dir="ltr">({to.place})</bdi></>}</>
   },
   table: ({ children }) => <div className="md-table"><table>{children}</table></div>,
 }
 
-export const PhoneWords = memo(function PhoneWords({ text }: { text: string }) {
+export const OthersWords = memo(function OthersWords({ text, className }: { text: string; className: string }) {
   return (
-    <div className="md phone-pr-body" dir="auto">
+    <div className={`md ${className}`} dir="auto">
       <Markdown remarkPlugins={[githubMarkdown, remarkLineBreaks]} rehypePlugins={[picturesAsLinks]} components={COMPONENTS}>{text}</Markdown>
     </div>
   )
