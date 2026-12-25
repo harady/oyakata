@@ -5,8 +5,8 @@ import { useEffect, useState } from 'react'
 import { commentThreads, type PullRequest, type PullRequestActivityRow } from '@oyakata/core'
 import { GITHUB_REACTIONS } from '../../shared/api'
 import { dateLocale, t } from './i18n'
-import { OthersWords } from './othersWords'
 import { PullRequestDescription, type EditState } from './pullRequestDescription'
+import { OthersWords } from './othersWords'
 import { reviewStateText } from './reviewState'
 
 type Threads = Awaited<ReturnType<typeof window.oyakata.listPullRequestReviewComments>>
