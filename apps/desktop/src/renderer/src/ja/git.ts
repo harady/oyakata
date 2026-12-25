@@ -414,6 +414,7 @@ export const git: Readonly<Record<string, string>> = {
   'Uncommitted changes': '未コミットの変更',
   'Compare with a branch': '比較するブランチ',
   'Start review': 'レビューを開始',
+  'This folder is not in a Git repository, so it has no changes to show.': 'このフォルダーは Git リポジトリの中にないため、表示できる変更はありません。',
   'No Git repository found.': 'Git リポジトリが見つかりません。',
   'Wait for the current turn to finish.': '現在のターンが終わるまでお待ちください。',
   'The Codex chat is not ready yet.': 'Codex チャットの準備ができていません。',
