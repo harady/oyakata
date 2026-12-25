@@ -1,7 +1,7 @@
 // A push from a phone: only what the person was shown goes, to a folder made for the test.
 
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,10 +15,15 @@ loadAsBuilt({
   './draftAgent': 'export const askAgentOnce = 0, DRAFT_AGENTS = [], isDraftAgent = () => false',
 })
 const { setSessionFolders } = await import('./main/changes.ts')
+const { noteTrustSettings } = await import('./main/folderTrust.ts')
+const { commitStamp } = await import('./main/phoneStamp.ts')
+const { phoneCommit } = await import('./main/phoneCommit.ts')
 const { phonePush, phonePushArrived, phoneUnsent, pushFromPhone } = await import('./main/phonePush.ts')
 
-const base = mkdtempSync(join(tmpdir(), 'oyakata-phone-push-'))
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-phone-push-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }))
+const trust = (...folders: string[]) => noteTrustSettings({ commands: {}, trustedFolders: folders })
+trust(base)
 
 const run = (args: string[], cwd: string) => {
   const done = spawnSyncHidden('git', args, { cwd, encoding: 'utf8' })
@@ -51,6 +56,27 @@ function repository(name: string, origin = true) {
   const there = (branch = 'feature/next') => String(spawnSyncHidden('git', ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`], { cwd: bare, encoding: 'utf8' }).stdout).trim()
   return { root, bare, git, commit, there }
 }
+
+test('a folder not trusted yet shows what would go, and is answered for on the computer', async () => {
+  const { root, git, there } = repository('asked')
+  trust()
+  try {
+    const push = await shown(root)
+    assert.equal(push?.commits.length, 2)
+    assert.deepEqual(await pushFromPhone(root, push!.stamp), { ok: false, why: 'untrusted' })
+    assert.equal(there(), '')
+    writeFileSync(join(root, 'd.txt'), 'new\n')
+    const stamp = await commitStamp(root, [{ path: 'd.txt', status: 'untracked', added: 1, removed: 0 }] as never, false)
+    const commit = await phoneCommit(root, stamp!, 'From the phone')
+    assert.ok(!commit.ok && commit.why === 'git' && /On your computer/.test(commit.error ?? ''), JSON.stringify(commit))
+    assert.equal(git('log', '-1', '--format=%s'), 'Third')
+    trust(root)
+    assert.deepEqual(await pushFromPhone(root, push!.stamp), { ok: true })
+    assert.equal(there(), git('rev-parse', 'HEAD'))
+  } finally {
+    trust(base)
+  }
+})
 
 /** What there is to push; a test of there being nothing asks phonePush. */
 async function shown(root: string) {

@@ -3,6 +3,7 @@ import { commandKey, isHere, type BranchChanges, type PullRequest } from '@oyaka
 import { PullRequestFields } from './pullRequestFields'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
+import { trusting } from './folderTrustAsk'
 import { FollowedWrite, useFollowedWrite } from './followedWrite'
 import { inOneLine, sentences, t } from './i18n'
 import { PullRequestActivityDialog } from './checks'
@@ -29,7 +30,7 @@ export function mergeNotice(base: string, conflicts: number) {
     : t('Merged {base} locally. Nothing has been pushed yet.', { base })
 }
 
-const mergeOrigin = (folder: string, revision: string) => window.oyakata.mergeChangesBranch(folder, revision)
+const mergeOrigin = (folder: string, revision: string, working: (now: boolean) => void) => trusting(() => window.oyakata.mergeChangesBranch(folder, revision), working)
   .catch(() => ({ ok: false as const, error: 'Git could not merge the incoming commits. Check Changes before trying again.' }))
 
 /** Asks the agent to take in what origin has and this checkout does not. The push stays the person's. */
@@ -131,13 +132,14 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     setPulling(true)
     try {
       if (canMerge) {
-        const outcome = await mergeOrigin(folder, state.revision)
-        if (outcome.ok) merged('origin/' + state.branch, outcome.conflicts)
-        else setPullError({ branch: state.branch, error: outcome.error })
+        const outcome = await mergeOrigin(folder, state.revision, setPulling)
+        if (outcome?.ok) merged('origin/' + state.branch, outcome.conflicts)
+        else if (outcome) setPullError({ branch: state.branch, error: outcome.error })
         return
       }
       setPullError(undefined)
-      const result = await window.oyakata.pullChangesBranch(folder, state.revision)
+      const result = await trusting(() => window.oyakata.pullChangesBranch(folder, state.revision), setPulling)
+      if (!result) return
       if (result.ok) {
         setDone({ action: 'pull' })
         onChanged()
@@ -351,7 +353,8 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     setUndone(false)
     setBusy(true)
     try {
-      const result = await window.oyakata.undoLastCommit(folder, undo.revision)
+      const result = await trusting(() => window.oyakata.undoLastCommit(folder, undo.revision), setBusy)
+      if (!result) return
       const back = [undo.message, message].filter((text) => text.trim()).join('\n\n')
       if (result.ok) {
         setMessage(back)
@@ -373,10 +376,10 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
   const integrate = async () => {
     if (busy || !state || !canMerge) return
     setBusy(true)
-    const outcome = await mergeOrigin(folder, state.revision)
+    const outcome = await mergeOrigin(folder, state.revision, setBusy)
     setBusy(false)
-    if (outcome.ok) onMerged('origin/' + state.branch, outcome.conflicts)
-    else setError(outcome.error)
+    if (outcome?.ok) onMerged('origin/' + state.branch, outcome.conflicts)
+    else if (outcome) setError(outcome.error)
   }
   const submit = async () => {
     if (canMerge || busy || drafting || !state || (confirming ? !canRewrite : !canSubmit)) return
@@ -386,12 +389,15 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
     setBusy(true)
     write.starts()
     try {
-      const result = confirming && history ? await window.oyakata.confirmHistoryChange(folder, history, message)
-        : action === 'commit' && state.commitRevision ? await window.oyakata.commitStagedChanges(folder, state.commitRevision, message)
-        : everything ? await window.oyakata.commitAllChanges(folder, everything.revision, message)
-        : action === 'push' ? await window.oyakata.pushChangesBranch(folder, state.revision)
-        : action === 'repository' && repository ? await window.oyakata.publishChangesRepository(folder, state.revision, repository)
+      const { commitRevision } = state
+      const result = confirming && history ? await trusting(() => window.oyakata.confirmHistoryChange(folder, history, message), setBusy)
+        : action === 'commit' && commitRevision ? await trusting(() => window.oyakata.commitStagedChanges(folder, commitRevision, message), setBusy)
+        : everything ? await trusting(() => window.oyakata.commitAllChanges(folder, everything.revision, message), setBusy)
+        : action === 'push' ? await trusting(() => window.oyakata.pushChangesBranch(folder, state.revision), setBusy)
+        : action === 'repository' && repository ? await trusting(() => window.oyakata.publishChangesRepository(folder, state.revision, repository), setBusy)
         : draft ? await window.oyakata.publishChangesPullRequest(folder, state.revision, draft) : null
+      // The person was asked whether they trust the folder, and did not.
+      if (result === undefined) return
       if (result?.ok) onDone(result, confirming && action === 'commit')
       else {
         setError(result?.error ?? 'The Git operation failed.')

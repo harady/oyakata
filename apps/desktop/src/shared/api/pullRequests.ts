@@ -6,7 +6,7 @@ import type { GITHUB_REACTIONS } from '../api'
 /** The open pull requests of every repository sessions work in. `unread`: what could not be read; `error`: why the person's own, and those they are asked to review, could not; `cut`: there are more than these, only the last changed of each were read. */
 export interface PullRequestsOverview { list: ListedPullRequest[]; unread: string[]; cut?: number; error?: string }
 
-export type UpdateBranchResult = { ok: true; conflicts: number } | { ok: false; error: string }
+export type UpdateBranchResult = { ok: true; conflicts: number } | { ok: false; error: string; trust?: string }
 
 /** `why`: it has other commits than the person saw, or it is not known whether it was done. */
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest; branchIssue?: string } | { ok: false; error: string; why?: 'moved' | 'unknown' }

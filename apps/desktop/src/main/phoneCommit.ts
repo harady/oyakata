@@ -5,9 +5,11 @@
 
 import { mobileChanges, phonePathHidden, type MobileCommitWhy } from '@oyakata/core'
 import { branchChanges, repoOf } from './changes'
-import { TRUST_FIRST } from './folderTrust'
 import { commitStamp } from './phoneStamp'
 import { commitEverything, snapshot } from './changePublish'
+
+/** Said in place of a commit: the question of trust is put and answered on the computer. */
+const TRUST_ON_COMPUTER = 'This folder is not trusted yet. On your computer, press Commit or Push in its changes and answer the question there.'
 
 /** The last commit made from a phone in each repository: of which stamp, and where it left the branch. */
 const made = new Map<string, { stamp: string; oid: string }>()
@@ -23,7 +25,7 @@ export type PhoneCommitResult = { ok: true } | { ok: false; why: MobileCommitWhy
 
 export async function phoneCommit(folder: string | undefined, stamp: string, message: string): Promise<PhoneCommitResult> {
   const changes = mobileChanges(await branchChanges(folder))
-  if (changes.unread && changes.untrusted) return { ok: false, why: 'git', error: TRUST_FIRST }
+  if (changes.unread && changes.untrusted) return { ok: false, why: 'git', error: TRUST_ON_COMPUTER }
   if (changes.unread) return { ok: false, why: 'git', error: 'The changes could not be read from the computer.' }
   // What changed inside a submodule is committed there, not here.
   const taken = changes.uncommitted.filter((f) => !f.insideOnly)
@@ -36,7 +38,7 @@ export async function phoneCommit(folder: string | undefined, stamp: string, mes
   const paths = [...new Set(taken.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
   // The phone shows no way to stop a commit: its hooks have the two minutes of other writes.
   const done = await commitEverything(folder, message, paths, 120_000)
-  if (!done.ok) return { ok: false, why: 'git', error: done.error }
+  if (!done.ok) return { ok: false, why: 'git', error: done.trust ? TRUST_ON_COMPUTER : done.error }
   const oid = (await snapshot(repo))?.head.oid
   if (oid) made.set(repo.gitDir, { stamp, oid })
   return { ok: true }
