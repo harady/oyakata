@@ -1,6 +1,6 @@
 // End-to-end check of the sessions left running on another machine: closed, the app leaves them
-// running there; opened again, it takes up those it still has, and ends those removed meanwhile,
-// before or after their machine is reached. One started since the app opened runs on through a cut
+// running there; opened again, it takes up those it still has, with what they
+// printed and at the size they are shown at now, and ends those removed meanwhile, before or after their machine is reached. One started since the app opened runs on through a cut
 // connection, though the app's saved state does not name it yet. A machine whose parts are gone (made anew under the
 // same name, say) gets them again. A conversation kept of a session removed there is listed in the
 // history without the machine being reached. Hidden like layout.e2e.mjs.
@@ -124,10 +124,23 @@ startState()
 
 let app = await launch()
 try {
-  await app.firstWindow({ timeout: 40_000 })
+  const before = await app.firstWindow({ timeout: 40_000 })
   check('three shells start there', await until(() => NAMES.every(shellIn), 120_000), said())
   check('which reaches the machine', sshRuns() > 0)
   const first = Object.fromEntries(NAMES.map((name) => [name, shellIn(name)]))
+  const type = async (of, line) => {
+    await of.locator('.xterm').click()
+    await before.keyboard.type(line)
+    await before.keyboard.press('Enter')
+  }
+  /** How many columns the terminal shown first has there. */
+  const columns = () => Number(readFileSync(join(there, 'kept', 'size'), 'utf8').trim().split(' ')[1])
+  const keptPane = before.locator('.pane').filter({ has: before.locator('.tab', { hasText: 'kept' }) })
+  // A prompt of more than one line is drawn over what is above it when the width changes.
+  await type(keptPane, `PS1='$ '; stty size > size; echo "said $((40+2)) before"`)
+  const shows = (of) => until(async () => (await of.locator('.xterm-rows').innerText()).replace(/\s+/g, '').includes('said42before'))
+  check('the one shown prints there', (await shows(keptPane)) && columns() > 0, (await keptPane.innerText()).slice(-400))
+  const narrow = columns()
   check('the app closes by itself', await closeApp(app, 'first', 30_000, { leaves: true }))
   // Nothing after this means anything without them.
   if (failed) throw new Error('they did not start')
@@ -145,6 +158,12 @@ try {
 
   const pane1 = page.locator('.pane').first()
   const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
+  check('it shows what it printed before', await shows(pane1), (await text()).slice(-400))
+  check('once', (await text()).split('said 42 before').length === 2, (await text()).slice(-400))
+  await pane1.locator('.xterm').click()
+  await page.keyboard.type('stty size > size')
+  await page.keyboard.press('Enter')
+  check('and runs at the size it is shown at now, alone in the window', await until(() => columns() > narrow * 2), `${narrow} ${columns()}`)
   const lost = () => until(async () => ((await text()).match(/was lost/g) ?? []).length > 0, 30_000)
   const again = async () => {
     const button = page.getByRole('button', { name: 'Restart', exact: true }).first()
