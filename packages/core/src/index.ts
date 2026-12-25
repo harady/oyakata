@@ -345,7 +345,7 @@ export * from './tabWindow.ts'
 export * from './sessionCompact.ts'
 export * from './sessionArchive.ts'
 export * from './projectFolders.ts'
-import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
+import { cleanAccount, hasAccounts, offeredAccount, sameAccountFolder, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { workbenchGroupNames } from './workbenchGroups.ts'
 import { isScratchFolder } from './projects.ts'
@@ -859,7 +859,7 @@ export function openDraft(
   const session: Session = { id, vendor: input.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: Date.now(), draft: true }
   const launch = input.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(input.launch))
   if (launch) session.launch = launch
-  const account = lastAccount(state.settings, input.vendor)
+  const account = offeredAccount(state, input.vendor, cwd)
   if (account) session.account = account
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (l: LayoutNode): LayoutNode => {
@@ -873,7 +873,7 @@ export function openDraft(
   return { state: updateLayout(withSession, wb.id, place), session }
 }
 
-/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account last used; `account: null` is the usual account. */
+/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account offered for it; `account: null` is the usual account. Another folder brings its own account, unless one was picked on the page. */
 export function updateDraft(state: AppState, id: string, patch: { vendor?: VendorId; cwd?: string; launch?: LaunchOptions; useWorktree?: boolean; account?: VendorAccount | null }): AppState {
   return {
     ...state,
@@ -881,10 +881,11 @@ export function updateDraft(state: AppState, id: string, patch: { vendor?: Vendo
       if (s.id !== id || !s.draft) return s
       const next: Session = { ...s }
       if (patch.vendor) next.vendor = patch.vendor
-      const account = patch.account !== undefined ? patch.account : next.vendor === s.vendor ? s.account : lastAccount(state.settings, next.vendor)
+      if (patch.cwd !== undefined) next.cwd = patch.cwd
+      const asOffered = next.vendor !== s.vendor || sameAccountFolder(s.account?.folder, offeredAccount(state, s.vendor, s.cwd)?.folder)
+      const account = patch.account !== undefined ? patch.account : asOffered ? offeredAccount(state, next.vendor, next.cwd) : s.account
       if (account && hasAccounts(next.vendor)) next.account = account
       else delete next.account
-      if (patch.cwd !== undefined) next.cwd = patch.cwd
       if (patch.useWorktree === true) next.useWorktree = true
       else if (patch.useWorktree === false) delete next.useWorktree
       if (patch.vendor || patch.launch) {

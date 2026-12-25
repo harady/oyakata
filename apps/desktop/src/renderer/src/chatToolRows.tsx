@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { summarizeToolRun, type AutoModeBlock, type ChangedFile, type ChatAsk, type ChatTool, type ChatToolRun } from '@oyakata/core'
 import { dragChatImage } from './attachments'
-import { BackgroundTools, ChatLocation, ToolsStopped, useWholeWhenOpen } from './chatContexts'
+import { BackgroundTools, ChatLocation, ToolProgress, ToolsStopped, useWholeWhenOpen } from './chatContexts'
 import { DiffView } from './chatDiff'
 import { runSentence, SAFE_CHAT_IMAGE, shortPath } from './chatFormat'
 import { MessageText, showPathMenu } from './chatMarkdown'
@@ -346,6 +346,7 @@ function PlainToolRow(props: { tool: ChatTool }) {
   const file = toolFile(tool)
   const { state, icon, label } = toolState(tool, useContext(ToolsStopped))
   const inRun = useContext(InToolRun)
+  const progress = useContext(ToolProgress)?.get(tool.id)
   const remembered = useRememberedOpen(`tool:${tool.id}`)
   const stopped = tool.autoMode && autoModeWords(tool.autoMode)
   useWholeWhenOpen(remembered.open, tool.cut ? [tool.id] : null)
@@ -358,7 +359,7 @@ function PlainToolRow(props: { tool: ChatTool }) {
           </span>
           <span className="tool-name">{tool.name}</span>
           <span className="tool-summary" onContextMenu={file ? (e) => showPathMenu(e, file, folder) : undefined}>
-            {tool.summary}
+            {state === 'running' && progress ? <span className="tool-progress" title={progress}>{progress}</span> : tool.summary}
           </span>
           {tool.edits && <LineCounts added={tool.edits.reduce((n, e) => n + e.added, 0)} removed={tool.edits.reduce((n, e) => n + e.removed, 0)} />}
           <RowImages tools={[tool]} />
@@ -460,6 +461,7 @@ export function ToolRunRow(props: { run: ChatToolRun }) {
   const { tools } = props.run
   const { kinds, failed, blocked, running } = summarizeToolRun(tools)
   const agentStopped = useContext(ToolsStopped)
+  const progress = useContext(ToolProgress)?.get(running?.id ?? '')
   const stopped = !!running && (agentStopped || !!running.stopped)
   const state = stopped ? 'error' : running ? 'running' : failed ? 'error' : blocked ? 'blocked' : 'done'
   const icon = { running: '◐', error: '✕', blocked: '⊘', done: '✓' }[state]
@@ -474,7 +476,7 @@ export function ToolRunRow(props: { run: ChatToolRun }) {
           {running ? (
             <>
               <span className="tool-name">{running.name}</span>
-              <span className="tool-summary">{running.summary}</span>
+              <span className="tool-summary">{!stopped && progress ? <span className="tool-progress" title={progress}>{progress}</span> : running.summary}</span>
             </>
           ) : (
             <span className="tool-run-sentence">{runSentence(kinds)}</span>

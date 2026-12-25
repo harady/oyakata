@@ -4,7 +4,7 @@
 // trusted, and nothing written unless the checkout is still as it was shown.
 
 import { changesPublishState, checkoutBranches, commitAllChanges, commitStagedChanges, confirmHistoryChange, pullRequestFrom, pullChangesBranch, pushChangesBranch, changesPushProgress, stopChangesPush, switchBranch } from '../changePublish'
-import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, continueGitOperation, discardChangeFile, folderOk, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
+import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, continueGitOperation, discardChangeFile, discardDiffHunk, folderOk, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
 import { repositoriesInside } from '../repositoriesInside'
 import { gitHead } from '../worktrees'
 
@@ -31,6 +31,7 @@ export const changeActions = {
   'changes:stage': stageChangeFile,
   'changes:stage-hunk': stageDiffHunk,
   'changes:discard': discardChangeFile,
+  'changes:discard-hunk': discardDiffHunk,
   'changes:continue': continueGitOperation,
   'changes:abort': abortGitOperation,
   'changes:commit': commitStagedChanges,

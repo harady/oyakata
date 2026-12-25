@@ -131,7 +131,7 @@ export interface MobileHooks {
   /** The agents that can take over a chat its usage limit stopped, with how much of theirs is used; none when it cannot be handed off. */
   handOffOffers(sessionId: string): Promise<HandOffOffer[]>
   /** What a phone may choose for a new session of an agent in one of the folders it is listed; null when it is not such a one. */
-  startOptions(vendor: string, folder: string): Promise<MobileStartOptions | null>
+  startOptions(vendor: string, folder: string, account?: string): Promise<MobileStartOptions | null>
   /** Past conversations (see phoneHistory.ts): the list or a search of it, what one is about, and going on with it. */
   history(asked: MobileHistoryAsk): Promise<MobileHistory>
   pastDetails(vendor: HistoryVendor, id: string): Promise<MobilePastDetails | null>
@@ -702,7 +702,7 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   }
   if (req.method === 'GET' && url === '/api/start-options' && hooks) {
     const asked = new URL(req.url ?? '/', 'http://phone').searchParams
-    const options = await hooks.startOptions(asked.get('vendor') ?? '', asked.get('folder') ?? '')
+    const options = await hooks.startOptions(asked.get('vendor') ?? '', asked.get('folder') ?? '', asked.get('account') || undefined)
     return options ? send(res, 200, options) : send(res, 400, { error: 'That agent or folder is not available.' })
   }
   if (req.method === 'GET' && url === '/api/hand-off' && hooks) {

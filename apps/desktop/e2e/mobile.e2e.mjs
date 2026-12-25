@@ -582,6 +582,57 @@ try {
   await shortViewport.detach()
   check('a new session is asked for on the phone with an agent and a recent folder to pick', await phone.locator('.phone-new-form select').count() === 2 && (await phone.locator('.phone-new-form select').nth(1).innerText()).trim().length > 0)
   check('and cannot be started with no message', await phone.getByRole('button', { name: 'Start', exact: true }).isDisabled())
+  // Hold a retry's answer until the person has edited the form or opened another one.
+  {
+    const message = phone.locator('.phone-new-form textarea')
+    const start = phone.locator('.phone-start')
+    const requests = []
+    await phone.route('**/api/new', (route) => { requests.push(route) })
+    const take = async () => {
+      if (!await until(async () => requests.length > 0)) throw new Error('No start request')
+      return requests.shift()
+    }
+    for (const leave of [false, true]) {
+      const original = leave ? 'Before leaving' : 'Before editing'
+      await message.fill(original)
+      await start.click()
+      const first = await take()
+      await first.abort()
+      const retry = await take()
+      if (leave) {
+        await phone.locator('.phone-back').click()
+        await phone.getByRole('button', { name: 'New session' }).click()
+      }
+      await message.fill('Next draft')
+      await retry.fulfill({ json: { ok: true, sessionId: 's_build' } })
+      await phone.waitForTimeout(300)
+      check(`a late start after ${leave ? 'going back' : 'editing'} leaves the new draft alone`, await message.isVisible() && await message.inputValue() === 'Next draft' && await start.isEnabled() && !requests.length)
+      // Both replies arrived late. Try the same words again, once now and once much later.
+      await message.fill(original)
+      if (leave) await phone.evaluate(() => { window.realNow = Date.now; Date.now = () => window.realNow() + 6 * 60_000 })
+      await start.click()
+      const next = await take()
+      if (leave) await phone.evaluate(() => { Date.now = window.realNow; delete window.realNow })
+      const same = next.request().postDataJSON().once === first.request().postDataJSON().once
+      check(leave ? 'a later start gets a new ID after a late success' : 'an immediate retry reuses the ID after a late success', leave ? !same : same)
+      await next.fulfill({ json: { ok: false } })
+    }
+    // Even if the original request reached the computer, pressing Start again must not start it twice.
+    await message.fill('Unconfirmed')
+    await start.click()
+    const pending = await take()
+    await message.fill('Another draft')
+    await pending.abort()
+    await phone.waitForTimeout(600)
+    check('editing stops automatic retries without sending the new draft', !requests.length && await start.isEnabled())
+    await message.fill('Unconfirmed')
+    await start.click()
+    const repeated = await take()
+    const once = pending.request().postDataJSON().once
+    check('asking for the original start again reuses its ID', !!once && repeated.request().postDataJSON().once === once)
+    await repeated.fulfill({ json: { ok: false } })
+    await phone.unroute('**/api/new')
+  }
   await phone.locator('.phone-new-form textarea').fill('hello from a new phone session')
   // The connection goes while it starts, as when the phone's screen goes off: the computer has the request, the phone hears nothing.
   let starts = 0

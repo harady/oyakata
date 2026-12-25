@@ -310,19 +310,22 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       setIndexPending(false)
     }
   }
-  const discard = async (file: BranchFile) => {
+  const discard = async (file: BranchFile, hunk?: SelectedHunk) => {
     if (indexPending || scope !== 'unstaged') return
     const question = file.untracked
       ? 'Permanently delete this untracked file?'
+      : hunk ? 'Discard only this hunk (from line {line})? The other changes will be kept.'
       : 'Discard the unstaged changes in this file? Staged changes will be kept.'
-    if (!confirm([t(question), JSON.stringify(file.path), t('This cannot be undone.')].join('\n\n'))) return
+    if (!confirm([t(question, { line: hunk?.line ?? 1 }), JSON.stringify(file.path), t('This cannot be undone.')].join('\n\n'))) return
     setIndexPending(true)
     setIndexError(undefined)
     try {
-      const result = await window.oyakata.discardChangeFile(folder, file.path, file.untracked === true).catch(() => 'failed' as const)
+      const result = await (hunk ? window.oyakata.discardDiffHunk(folder, file.path, hunk.revision, hunk.index)
+        : window.oyakata.discardChangeFile(folder, file.path, file.untracked === true)).catch(() => 'failed' as const)
       if (result !== 'ok') {
         const message = result === 'filtered' ? t('Use the terminal to discard this file because it has a Git filter.')
           : result === 'stale' ? t('The diff changed. Review it and try again.')
+          : result === 'too-large' ? t('Hunk actions are unavailable when the index version exceeds 1 MiB.')
           : t('Could not discard changes in {file}.', { file: file.path })
         setIndexError({ folder, scope, message })
       }
@@ -667,12 +670,13 @@ function ChangesReview(props: { sessionId: string; folder: string; busy: boolean
   )
 }
 
-type SelectedHunk = { revision: string; index: number }
+/** `line`: where it starts, to name it by. */
+type SelectedHunk = { revision: string; index: number; line: number }
 type IndexAction = {
   stage: boolean
   pending: boolean
   run: (file: BranchFile, hunk?: SelectedHunk) => void
-  discard?: (file: BranchFile) => Promise<void>
+  discard?: (file: BranchFile, hunk?: SelectedHunk) => Promise<void>
 }
 
 function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction): ReadonlyMap<number, ReactNode> | undefined {
@@ -681,12 +685,16 @@ function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction):
   const controls = new Map<number, ReactNode>()
   diff.lines.forEach((line, offset) => {
     if (line.kind === 'gap' || (offset && diff.lines[offset - 1]?.kind !== 'gap')) return
-    const index = controls.size
-    const label = t(action.stage ? 'Stage hunk from line {line}' : 'Unstage hunk from line {line}', { line: line.newNo ?? line.oldNo ?? 1 })
+    const hunk = { revision, index: controls.size, line: line.newNo ?? line.oldNo ?? 1 }
+    const label = t(action.stage ? 'Stage hunk from line {line}' : 'Unstage hunk from line {line}', { line: hunk.line })
+    const discardLabel = t('Discard hunk from line {line}', { line: hunk.line })
     controls.set(offset, <span className="changes-hunk-control">
-      <button className="mini" aria-label={label} title={label} disabled={action.pending} onClick={() => action.run(file, { revision, index })}>
+      <button className="mini" aria-label={label} title={label} disabled={action.pending} onClick={() => action.run(file, hunk)}>
         {t(action.stage ? 'Stage hunk' : 'Unstage hunk')}
       </button>
+      {action.discard && <button className="mini" aria-label={discardLabel} title={discardLabel} disabled={action.pending} onClick={() => void action.discard?.(file, hunk)}>
+        {t('Discard hunk…')}
+      </button>}
     </span>)
   })
   return controls
