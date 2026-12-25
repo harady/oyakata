@@ -550,6 +550,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   setUpdateFolder(folder: string | null): void
   /** Whether a downloaded update is installed when Oyakata quits. */
   setInstallUpdatesOnQuit(on: boolean): void
+  /** Whether misspelled words are marked, in every window and in the built-in browser. */
+  setSpellCheck(on: boolean): void
   /** Which releases on GitHub to update to (the Update channel setting). */
   setUpdateChannel(channel: UpdateChannel): void
   /** Keep the computer awake: always, while agents work, or never. */

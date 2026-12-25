@@ -221,6 +221,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Drop or paste an image into a Markdown file in the editor to save it beside the file and link it.
 - Find and replace in the file you edit with Ctrl+F and Ctrl+H, by case, whole word or regular expression. Comment, move, copy and delete lines, and type in several places at once, with [the keys most code editors share](keyboard-shortcuts.md#panes-search-and-changes).
 - With **Format on save** turned on in Settings, Ctrl+S formats JSON, CSS, HTML, JavaScript and TypeScript files.
+- Turn **Spell check** off in Settings to write without underlined words, in Oyakata and in the built-in browser.
 - In a file tab's menu, turn on **Inline Git blame** to see who last changed the line you are on, when and in which commit.
 - Go to where a name is defined, or see where it is used, in TypeScript, JavaScript, Python, Go, Rust and C# files with F12 and Shift+F12. The session's folder is searched only when you ask, so nothing keeps running; see [the editor keys](keyboard-shortcuts.md#panes-search-and-changes).
 - Select text in the editor or a preview and choose **Add to chat** to quote it with its filename and line numbers. You can review it before sending.
