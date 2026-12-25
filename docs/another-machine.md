@@ -131,6 +131,8 @@ Right-click the list to make, rename or delete a file or folder, as here. What y
 
 To have a file on this computer, right-click it and choose **Download…**, or use the button its tab shows when it cannot be opened, and pick where it goes. How it goes on shows below the list, up to three files at once from one machine. It gets its name only once it is whole: if you cancel it, the connection is lost or you quit Oyakata, nothing of it is left. Files are downloaded one by one, not a folder as a whole.
 
+To work on the folder in an editor of this computer, right-click the session and choose **Open in**, then VS Code, VS Code Insiders or Cursor. The editor connects to the machine by itself, with its own extension for SSH or WSL, and asks for that when it is missing. A folder in WSL also opens in **File Explorer**.
+
 ## See what changed there
 
 The **Changes** panel shows what changed in a session's folder there, as it does for one here: the files, their diffs and images, and the comparison with a branch or a commit. A note on a line goes to the agent there. The changes are read on that machine, with the git installed there, and only while it is connected.

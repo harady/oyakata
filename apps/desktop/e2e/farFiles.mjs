@@ -21,6 +21,47 @@ const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasT
 /** Where the next download goes: no one is there to pick in the system's window. */
 export const downloadTo = (app, path) => app.evaluate((_electron, to) => { process.env.OYAKATA_SAVE_COPY_TO = to }, path)
 
+/** The session's folder there, opened by the programs of this computer that get to it. */
+async function openFolderFromHere(page, check, until, app, place) {
+  const wsl = /^wsl:\/\/([^/]+)(.*)$/.exec(place)
+  const inWindows = wsl && `\\\\wsl.localhost\\${wsl[1]}${wsl[2].replaceAll('/', '\\')}`
+  const opened = () => app.evaluate(() => globalThis.oyakataTestOpened ?? null)
+  const forget = () => app.evaluate(() => { globalThis.oyakataTestOpened = undefined })
+  const menu = page.locator('.session-menu')
+  const open = async () => {
+    await forget()
+    await page.locator('.sidebar .session').first().click({ button: 'right' })
+    await menu.waitFor()
+    await menu.getByRole('menuitem', { name: 'Open in', exact: true }).waitFor({ timeout: 10_000 })
+  }
+  await open()
+  const files = menu.locator('.mi-label').filter({ hasText: /^(File Explorer|Finder|File manager)$/ })
+  if (inWindows) {
+    await files.click()
+    check('File Explorer opens the folder there by the path Windows gives it', await until(async () => (await opened())?.path === inWindows, 30_000), JSON.stringify(await opened()))
+    await open()
+  } else check('File Explorer, which gets to no folder over SSH, is not offered', (await files.count()) === 0, (await menu.innerText()))
+  await menu.getByRole('menuitem', { name: 'Open in', exact: true }).hover()
+  await page.locator('.menu-item').filter({ hasText: /^VS Code$/ }).click()
+  const machine = place.replace(/^wsl:\/\//, 'wsl%2B').replace(/^ssh:\/\//, 'ssh-remote%2B').split('/')
+  const address = `vscode://vscode-remote/${[machine[0], ...machine.slice(1).map(encodeURIComponent)].join('/')}?windowId=_blank`
+  check('VS Code opens it by the machine it is on', await until(async () => (await opened())?.path === address, 30_000), `${JSON.stringify(await opened())} for ${address}`)
+
+  // The folder's own menu, at the foot of the pane.
+  await forget()
+  await page.locator('.pane .pane-location .loc-folder').first().click()
+  const foot = page.getByRole('menuitem', { name: /^(Reveal in|Open containing folder)/ })
+  await page.getByRole('menuitem', { name: 'Copy path', exact: true }).waitFor()
+  if (inWindows) {
+    await foot.click()
+    check('the foot of the pane shows it in File Explorer too', await until(async () => (await opened())?.path === inWindows, 30_000), JSON.stringify(await opened()))
+  } else {
+    check('nor is it at the foot of the pane', (await foot.count()) === 0)
+    await page.keyboard.press('Escape')
+  }
+  await forget()
+}
+
 /** `write`: a file in the folder there, in a folder of it made when it is not there yet. `place`: the folder, as the app names it. */
 export async function checkFilesThere(page, check, until, { app, write, place, chat = false, shot = async () => {} }) {
   // Committed by now in the check of the changes there (farChanges.mjs), so changed once more.
@@ -46,6 +87,7 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   check('the files there are listed', await until(async () => (await row('a.txt').isVisible()) && (await row('new.txt').isVisible()), 30_000), await text())
   check('with what git there says of them', await until(async () => (await row('a.txt').locator('.file-mark').innerText()) === 'M' && (await row('new.txt').locator('.file-mark').innerText()) === 'U', 30_000), await text())
   check('it says whose files they are', /These files are on .+\./.test(await text()), await text())
+  await openFolderFromHere(page, check, until, app, place)
 
   await row('a.txt').dblclick()
   check('a file opens in the editor', await until(async () => /two é/.test(await lines()), 30_000), await editor.innerText().catch(() => 'no editor'))
