@@ -45,6 +45,7 @@ import {
   parsePullRequests,
   branchOwners,
   BRANCH_OWNER_SETTINGS,
+  BRANCH_TIP_REFS,
   parsePullRequestView,
   parseProjectPullRequests,
   PROJECT_PULL_REQUEST_FIELDS,
@@ -119,12 +120,13 @@ async function pullRequestByNumber(root: string, number: number): Promise<PullRe
   return result.failed ? undefined : parsePullRequestNumbers(`[${result.out}]`)[number]
 }
 
-/** Whose each branch of a repository here is, by its git settings; not known on another machine. */
+/** Whose each branch of a repository here is, by its git settings and commits; not known on another machine. */
 async function ownersAt(root: string): Promise<ReturnType<typeof branchOwners> | undefined> {
   if (!isLocalPath(root)) return undefined
   try {
-    const read = await git(root, ['config', '-z', '--get-regexp', BRANCH_OWNER_SETTINGS], 10_000, undefined, { optional: true })
-    return read.ok ? branchOwners(read.out) : undefined
+    const [settings, refs] = await Promise.all([['config', '-z', '--get-regexp', BRANCH_OWNER_SETTINGS], ['for-each-ref', ...BRANCH_TIP_REFS]]
+      .map((args) => git(root, args, 10_000, undefined, { optional: true })))
+    return settings!.ok ? branchOwners(settings!.out, refs!.ok ? refs!.out : '') : undefined
   } catch {
     return undefined
   }

@@ -31,7 +31,10 @@ test('in a clone of a fork, only the pull request from that fork is its own', ()
 
 test('what git is told of a branch counts before the usual remote', () => {
   const two = { 'remote.origin.url': 'https://github.com/o/r', 'remote.mine.url': 'https://github.com/me/r' }
-  const of = (o: Record<string, string>) => branchOwners(settings({ ...two, ...o }))('fix')
+  const of = (o: Record<string, string>) => {
+    const { known: _known, at: _at, ...rest } = branchOwners(settings({ ...two, ...o }))('fix')
+    return rest
+  }
   assert.deepEqual(of({}), { to: 'o', maybe: ['o', 'me'] })
   assert.deepEqual(of({ 'branch.fix.remote': 'mine', 'branch.fix.merge': 'refs/heads/fix' }), { to: 'me', maybe: ['me'] })
   assert.deepEqual(of({ 'branch.fix.pushremote': 'mine' }), { to: 'me', maybe: ['me'] })
@@ -47,6 +50,28 @@ test('a branch checked out from a pull request is of that one only', () => {
   const found = shown([item(8, 'fix', 'o'), item(9, 'fix', 'stranger')], o)
   assert.equal(found.fix?.number, 9)
   assert.equal(found.fix?.own, true)
+})
+
+test('a repository renamed or moved since the clone was made keeps its pull requests', () => {
+  const old = { 'remote.origin.url': 'https://github.com/old-name/r.git' }
+  const found = shown([item(7, 'fix', 'o')], old)
+  assert.equal(found.fix?.number, 7)
+  assert.equal(found.fix?.own, undefined, 'by the names alone it is not known to be its own')
+})
+
+test('one at the commit of the branch here is its own, whatever its owner is called now', () => {
+  const [mine, other] = ['a'.repeat(40), 'b'.repeat(40)]
+  const at = (number: number, login: string, headRefOid: string) => ({ ...item(number, 'fix', login), headRefOid })
+  const read = (list: unknown[], o: Record<string, string>, refs: string) => parsePullRequests(JSON.stringify(list), branchOwners(settings(o), refs))
+  const old = { 'remote.origin.url': 'https://github.com/old-name/r.git' }
+  assert.equal(read([at(7, 'o', mine)], old, `${mine} refs/heads/fix\n`).fix?.own, true)
+  // Commits not pushed yet: known by where it was last pushed.
+  assert.equal(read([at(7, 'o', mine)], old, `${other} refs/heads/fix\n${mine} refs/remotes/origin/fix\n`).fix?.own, true)
+  // An account renamed since, in a clone of its fork.
+  const fork = { 'remote.origin.url': 'https://github.com/me-before/r', 'remote.upstream.url': 'https://github.com/o/r' }
+  assert.equal(read([at(7, 'me-now', mine)], fork, `${mine} refs/heads/fix\n`).fix?.own, true)
+  // The copy fetched from a remote it is not pushed to says nothing of the branch here.
+  assert.deepEqual(read([at(8, 'stranger', other)], { 'remote.origin.url': 'https://github.com/o/r', 'remote.theirs.url': 'https://github.com/stranger/r' }, `${mine} refs/heads/fix\n${other} refs/remotes/theirs/fix\n`).fix?.own, undefined)
 })
 
 test('what cannot be told is shown as before, and never called its own', () => {
