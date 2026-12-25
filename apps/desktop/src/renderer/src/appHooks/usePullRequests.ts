@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { activeWorkbench, CHECKS_MOST, isHere, panesOf, type AppState, type PullRequest, type PullRequestCheck, type Session } from '@oyakata/core'
 import { CHECKS_RUNNING_LOOK_MS, openPullRequests, PULL_REQUEST_LOOK_MS } from '../appHelpers'
 import { firstScreen } from '../firstScreen'
+import { PULL_REQUEST_MADE_EVENT } from '../gitHead'
 import { useFolderBranches } from './useFolderBranches'
 
 /** One repository a session works in, with the pull request of its branch there. */
@@ -33,8 +34,9 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
     const roots = pullRoots.split('\n')
     let live = true
     let last = 0
+    // The timer may come a moment early: without the second, every other look would be skipped.
     const look = (force: boolean) => {
-      if (document.hidden || (!force && Date.now() - last < PULL_REQUEST_LOOK_MS)) return
+      if (document.hidden || (!force && Date.now() - last < PULL_REQUEST_LOOK_MS - 1000)) return
       last = Date.now()
       void window.oyakata.pullRequests(roots, linksRef.current).then((found) => {
         if (!live) return
@@ -48,8 +50,10 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
       look(true)
       const timer = setInterval(() => look(false), PULL_REQUEST_LOOK_MS)
       const onBack = () => look(false)
+      const onMade = () => look(true)
       window.addEventListener('focus', onBack)
       document.addEventListener('visibilitychange', onBack)
+      window.addEventListener(PULL_REQUEST_MADE_EVENT, onMade)
       // Which repository a folder on another machine is of is known once that machine is reached.
       const stop = roots.every(isHere) ? undefined : window.oyakata.onFoldersElsewhere(() => look(true))
       return () => {
@@ -57,6 +61,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
         clearInterval(timer)
         window.removeEventListener('focus', onBack)
         document.removeEventListener('visibilitychange', onBack)
+        window.removeEventListener(PULL_REQUEST_MADE_EVENT, onMade)
       }
     })
     return () => {

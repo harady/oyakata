@@ -1,7 +1,8 @@
 // End-to-end check of a terminal on a Windows machine reached over SSH: a session whose folder is
 // there (ssh://<host>/C:/...) runs PowerShell in that folder, as the user there, with the
 // variables of that machine; closed, the app leaves it running, and opened again takes it up. An
-// agent started in a terminal there runs what npm's `.cmd` starts, as a chat does.
+// agent started in a terminal there runs what npm's `.cmd` starts, as a chat does. And the folders
+// there are listed without those Windows hides, which an administrator could open.
 // Hidden like layout.e2e.mjs.
 //
 // The machine is this one, through its own OpenSSH server, as a host of ~/.ssh/config (see the
@@ -77,12 +78,13 @@ const until = async (fn, ms = 20_000) => {
 }
 // What the terminal shows, from its start: what it says when it cannot start comes first.
 const shown = (t) => t.replace(/\s+/g, ' ').trim().slice(0, 900)
-const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' } })
+// `leaves`: the app leaves what runs there as it closes. The last one does not, so nothing is left for the checks after this.
+const launch = (leaves) => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: leaves ? '1' : '0' } })
 
 let app
 try {
   there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
-  app = await launch()
+  app = await launch(true)
   let page = await app.firstWindow({ timeout: 30_000 })
   const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
   const type = async (line) => {
@@ -106,7 +108,7 @@ try {
 
   // Closed, the app leaves it running there; opened again, it takes up the same PowerShell.
   check('the app closes by itself', await closeApp(app, 'first', 30_000, { leaves: true }))
-  app = await launch()
+  app = await launch(false)
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the terminal shows', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
   check('with what it printed before', await until(async () => (await text()).includes(`SELF=${self}=END`), 60_000), (await text()).slice(-400))
@@ -128,8 +130,30 @@ try {
   // Stopped, so nothing holds the folder.
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.press('Control+C')
+
+  await page.getByRole('button', { name: 'New session', exact: true }).click()
+  const draft = page.locator('.new-page')
+  await draft.getByRole('radio', { name: /^Claude/ }).click()
+  await draft.getByRole('button', { name: /^Folder over SSH/ }).click()
+  const panel = draft.locator('.far-folder')
+  await panel.getByRole('radio', { name: new RegExp(`^${host}`) }).click()
+  await panel.getByRole('button', { name: 'Connect', exact: true }).click()
+  const path = panel.getByLabel(`Folder on ${host}`)
+  for (const at of [dirname(folder), 'C:\\']) {
+    const slashed = at.replace(/\\/g, '/')
+    if (at === 'C:\\') {
+      await path.fill(slashed)
+      await path.press('Enter')
+    }
+    check(`the folders in ${slashed} are listed`, await until(async () => (await path.inputValue()) === slashed && (await panel.getByRole('group', { name: `Folders in ${slashed}`, exact: true }).getAttribute('aria-busy')) !== 'true', 60_000), await panel.innerText())
+    const names = await panel.locator('.pick-item .pi-label').allInnerTexts()
+    const hides = JSON.parse(there(`ConvertTo-Json -Compress @(Get-ChildItem -Force -Directory -Attributes Hidden -LiteralPath '${at.replace(/'/g, "''")}' | ForEach-Object Name)`))
+    const shown = hides.filter((name) => names.includes(name))
+    check('without those Windows hides', hides.length > 0 && shown.length === 0, `shown: ${shown.join(', ')}; hidden there: ${hides.join(', ')}`)
+    check('and with the others', names.includes(at === 'C:\\' ? 'Users' : folderName), names.join(', '))
+  }
 } finally {
-  if (app) check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
+  if (app) check('the app closes by itself', await closeApp(app, 'second'))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
   try {
     there(`Remove-Item -Recurse -Force -LiteralPath '${folder.replace(/'/g, "''")}'`)
