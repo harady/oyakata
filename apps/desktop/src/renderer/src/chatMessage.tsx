@@ -143,7 +143,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
     const now = await rewind.filesToRestore(item.id)
     return confirm([
       t(mode === 'both' ? 'Restore code and conversation?' : 'Restore code?'),
-      ...(now.length ? [[t('These files go back to how they were before this message:'), someNames(now.map((file) => shortPath(file.path, folder).replaceAll('\\', '/')), 10, '\n')].join('\n')] : []),
+      ...(now.length ? [[t('These files go back to how they were before this message:'), someNames(now.map((file) => shortPath(file.path, folder)), 10, '\n')].join('\n')] : []),
       t('Changes you or other sessions made to them since then will be lost too. Files the agent created since then will be deleted.'),
       t('This cannot be undone.'),
     ].join('\n\n'))
