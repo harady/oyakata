@@ -219,9 +219,11 @@ try {
   const before = settles
   await say('Sixth words')
   check('with an older app a message goes as it did, with no ID', await until(async () => typed('Sixth words') === 1) && sent.at(-1).act.text === 'Sixth words' && !('id' in sent.at(-1)))
+  // The box takes no Enter while a message is on its way: past the answer to the one before.
+  await phone.waitForTimeout(500)
   lose = 'message'
   await say('Seventh words')
-  check('one that did not go is given back', await until(async () => (await box.inputValue()) === 'Seventh words'))
+  check('one that did not go is given back', await until(async () => lose === '' && (await notSent.count()) === 1 && (await box.inputValue()) === 'Seventh words'))
   await reachAgain()
   await box.press('Enter')
   check('and goes when sent again, with nothing asked that it does not know', await until(async () => typed('Seventh words') === 1) && settles === before)

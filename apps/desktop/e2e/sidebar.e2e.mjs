@@ -186,6 +186,13 @@ try {
   await workbenchSection.locator('.wb-edit').fill('Code review')
   await workbenchSection.locator('.wb-edit').press('Enter')
   check('double-click renames a workbench', await waitForSave((state) => state.workbenches[1].name === 'Code review'))
+  const reviewButton = workbenchSection.locator('.workbench', { hasText: 'Code review' })
+  check('Enter returns focus to the renamed workbench', await reviewButton.evaluate((el) => document.activeElement === el))
+  await page.keyboard.press('Shift+F10')
+  await page.getByRole('menuitemradio', { name: /Rename/ }).press('Enter')
+  await workbenchSection.locator('.wb-edit').fill('Discard this name')
+  await page.keyboard.press('Escape')
+  check('Escape keeps the old name and returns focus to the same workbench', await reviewButton.evaluate((el) => document.activeElement === el))
   // As it is when a session's news arrives at the same moment: another change of the app's state waits to be drawn as the name is taken.
   await workbenchSection.locator('.workbench', { hasText: 'Code review' }).dblclick()
   await workbenchSection.locator('.wb-edit').fill('Reviews of code')

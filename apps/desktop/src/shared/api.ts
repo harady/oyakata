@@ -1,7 +1,7 @@
 // The bridge between the renderer and the main process. The preload script
 // exposes an object of this shape as `window.oyakata`.
 
-import type { CodexMcpAdd, CodexMcpServer, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
+import type { CodexMcpAdd, CodexMcpServer, CodexReviewScope, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, AgentUpdate, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
 import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
@@ -211,6 +211,9 @@ export const MACHINE_CONNECTION_LOST = 'The connection to its machine was lost'
 /** Why a chat does not start in this run of the app: its session host could not be started. Starting the chat again does not help. */
 export const HOST_NOT_STARTED = 'Oyakata could not finish getting ready, so chats cannot start. Quit Oyakata completely and open it again.'
 
+/** Why no session starts in this run of the app: whether an earlier one left some running cannot be told, and they would run twice. */
+export const HOST_NOT_KNOWN = 'Oyakata could not read session-host.json, so it cannot tell which sessions are still running and starts none. Restart the computer, then open Oyakata again.'
+
 /** Why a session's connection is not made again by itself: how ssh gets to its machine, that it is a distribution of WSL, or how the tries ended. */
 export type NotReconnected = 'jump' | 'proxy' | 'key' | 'agent' | 'wsl' | 'given-up' | 'sign-in' | 'host-key'
 
@@ -379,8 +382,10 @@ export type UpdateStatus =
   | { kind: 'checking' }
   | { kind: 'up-to-date'; checkedAt: number }
   | { kind: 'available'; version: string }
-  | { kind: 'downloading'; version: string; percent: number }
-  | { kind: 'ready'; version: string }
+  /** `again`: what was downloaded was gone or damaged when the person asked to restart. */
+  | { kind: 'downloading'; version: string; percent: number; again?: true }
+  /** `missingRoom`: how many bytes more must be free on the disk to install it, seen when the person asked to restart. `missingOn`: on which drive (as D:), told when two are written to. */
+  | { kind: 'ready'; version: string; missingRoom?: number; missingOn?: string }
   /** The only newer version is still being built: it has no files yet. */
   | { kind: 'preparing'; version: string }
   | { kind: 'failed'; message: string }
@@ -487,6 +492,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Codex's MCP servers in a folder, as Codex lists them. It starts none of them. */
   codexMcpList(folder: string): Promise<CodexMcpListResult>
   codexMcpChange(folder: string, change: CodexMcpChange): Promise<McpResult>
+  /** The files putting a running Claude chat's code back to before a message would change; null when it does not say. */
+  streamFilesToRestore(sessionId: string, messageId: string): Promise<string[] | null>
   /** Ask a running chat what fills its context without sending a message. */
   streamContext(sessionId: string): Promise<ClaudeContextBreakdown | null>
   /** Lets a running Claude chat work in one more folder. False when it did not take. */
@@ -515,8 +522,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   updateKeepsSessions(): Promise<boolean>
   /** The app is about to quit (Quit completely): the page says whether it may. */
   onQuitAsked(listener: () => void): () => void
-  /** The page is about to ask the user: the app waits, and the window (closed, maybe) is shown first. */
-  quitAsking(): Promise<void>
+  /** The page is about to ask the user: the app waits, and the window (closed, maybe) is shown first. False when it took too long to say so: the app asks itself. */
+  quitAsking(): Promise<boolean>
   /** Linux: the sessions quitting cuts off besides those whose hooks say they work (a shell running a command, an agent read by its activity that prints). None elsewhere. */
   runningOnQuit(): Promise<string[]>
   /** Whether to quit. */
@@ -545,6 +552,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Whether something Oyakata keeps is waiting for room on the disk, and each change of that. */
   diskFull(): Promise<boolean>
   onDiskFull(listener: (full: boolean) => void): () => void
+  /** Whether the computer is about to run out of memory, and each change of that. */
+  memoryIsLow(): Promise<boolean>
+  onLowMemory(listener: (low: boolean) => void): () => void
   /** The New session pages in the state that an earlier run of the app left. */
   newPagesFromBefore(): Promise<string[]>
   rememberModel(vendor: VendorId, model: string): void
@@ -588,6 +598,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * on a new one, its conversation continued (see onHostRestarted). Resolves once the new one runs.
    */
   restartSessionHost(): Promise<HostRestartReply>
+  /** The session host is about to be restarted: those of this window's sessions that end with it, to start again after. None when it could not be. */
+  onHostRestarting(listener: (sessionIds: string[]) => void): () => void
   /**
    * The session host was restarted: the sessions this window is to start again (those whose
    * terminal it looked after), and of them those cut off in the middle of a turn, to ask to go on,
@@ -780,6 +792,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * `newer`: from `at` on instead, for one that reads on towards the end. Null when it cannot be read.
    */
   readChatPart(vendor: VendorId, vendorSessionId: string, at: number, newer?: boolean): Promise<ChatPart | null>
+  /** Reads the entire conversation, then asks where to save its Markdown. */
+  exportChat(sessionId: string, vendorSessionId: string): Promise<'saved' | 'canceled' | 'busy' | 'unreadable' | 'failed'>
   /**
    * Where `query` is in the parts of a conversation the chat has not read (`ranges`: from where a line
    * starts to where one starts, null for the end). A newer search of the same chat replaces it: null.
@@ -872,6 +886,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   cancelCodexSideQuestion(sessionId: string, id: string): void
   claudeSideQuestion(req: ClaudeSideQuestion): Promise<CodexSideReply>
   acpSideQuestion(req: AcpSideQuestion): Promise<CodexSideReply>
+  enterPlan(sessionId: string): Promise<{ error?: string; command?: boolean }>
   codexPlanMode(sessionId: string, toggle?: boolean): Promise<{ enabled: boolean; error?: string }>
   codexFollowUps(sessionId: string): Promise<CodexFollowUp[]>
   editCodexFollowUp(sessionId: string, edit: CodexFollowUpEdit): Promise<boolean>
@@ -898,8 +913,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   codexSetTurnOptions(sessionId: string, overrides: Record<string, unknown>): Promise<boolean | 'refused'>
   /** A new model, effort or mode for a running ACP chat (see acpLiveChange), without starting it again. False when it cannot take it so. */
   acpSetOptions(sessionId: string, change: { config: { configId: string; value: string }[]; mode?: string }): Promise<boolean>
-  /** Starts a review in the same Codex chat. Null branch means uncommitted changes. */
-  codexReview(sessionId: string, branch: string | null): Promise<CodexReviewResult>
+  /** Reviews uncommitted changes (null), a branch comparison, one commit or custom instructions in this chat. */
+  codexReview(sessionId: string, scope: CodexReviewScope): Promise<CodexReviewResult>
   /** What a stream-mode session's output says beyond its conversation file (see claudeStreamSessions.ts). */
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */

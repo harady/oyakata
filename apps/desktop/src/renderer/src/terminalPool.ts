@@ -18,6 +18,7 @@ import { t } from './i18n'
 import type { WhileOpening } from '../../shared/api'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit } from './usageLimit'
+import { keptSessions } from './sentCards'
 
 import { entries, inputFreeAt, lastInputAt, composing, firstMessages, held, looksAfter, settingsSource } from './terminalState'
 import { sendWhenReady } from './terminalFirstMessage'
@@ -107,7 +108,7 @@ const SIGN_IN_WATCH_MS = 10 * 60_000
 
 /** Waits for a terminal to say the sign-in went through, for a session that needs it. */
 function watchSignIn(session: Session, terminalId: string): void {
-  noteSignIn(session.id, session.vendor, 'signing-in')
+  noteSignIn(session, 'signing-in')
   const shown = () => signedInShown(screenLines(terminalId))
   const before = shown()
   const until = Date.now() + SIGN_IN_WATCH_MS
@@ -115,7 +116,7 @@ function watchSignIn(session: Session, terminalId: string): void {
     if (signInStateOf(session.id) !== 'signing-in' || Date.now() > until) return clearInterval(timer)
     if (shown() <= before) return
     clearInterval(timer)
-    noteSignIn(session.id, session.vendor, 'signed-in')
+    noteSignIn(session, 'signed-in')
   }, 1000)
 }
 
@@ -175,7 +176,7 @@ export function signInBeside(session: Session, shellId: string, line: string): v
 
 /** Asks a session whose turn failed on the sign-in to go on. */
 export function continueAfterSignIn(session: Session): void {
-  noteSignIn(session.id, session.vendor, 'tried-again')
+  noteSignIn(session, 'tried-again')
   sendMessage(session.id, t('Please continue from where you left off.'), session.vendor)
 }
 
@@ -290,8 +291,11 @@ export async function agreeToRestartForUpdate(): Promise<boolean> {
  * every agent: asks once when some are working. True to go on.
  */
 export function agreeToStopWork(why: 'quit' | 'update' = 'quit', running: readonly string[] = []): boolean {
-  const n = new Set([...workingByHooks(), ...running]).size
+  const working = new Set([...workingByHooks(), ...running])
+  const n = working.size
   if (!n) return true
+  // What was handed to an agent that has not read it goes with it (see sentBefore.ts).
+  const confirm = (question: string) => window.confirm(keptSessions().some((id) => working.has(id)) ? `${question}\n\n${t('Messages not read yet are not sent again. You can put them back in the box.')}` : question)
   // Linux: a shell running a command, or an agent read by its activity, is not asked to go on.
   // Nor is any when the person has turned that off.
   const goesOn = continuesAfterRestart(settingsSource())

@@ -174,6 +174,10 @@ export function applyStatePatch<T>(state: T, patch: StatePatch): T {
     if (items.length || ALWAYS.includes(name)) next[name] = items
     else delete next[name]
   }
+  // Each of two windows took one of the last two workbenches away at once: neither would leave the state
+  // with none, which is no state a later start can read. The one that would go last stays.
+  const had = state.workbenches
+  if (Array.isArray(had) && had.length && Array.isArray(next.workbenches) && !next.workbenches.length) next.workbenches = had.slice(-1)
   return next as T
 }
 

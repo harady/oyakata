@@ -43,6 +43,9 @@ async function until(test, reason, seconds = 60) {
   throw Error(reason)
 }
 
+// The app macOS opens again gets its environment from here, not from this check.
+assert.equal(ask('/bin/launchctl', ['getenv', 'DO_NOT_TRACK']), '1', 'Usage counts are not off for the app that macOS opens again')
+
 let offered = '98.0.0'
 const server = createServer((request, response) => {
   const name = basename(new URL(request.url, 'http://127.0.0.1').pathname)
@@ -118,4 +121,6 @@ if (existsSync(installerLog)) console.log('--- the installer\n' + readFileSync(i
 if (!fault) console.log(`PASS ${from} took the update, ${way}`)
 else if (way !== 'waited' && older(from, FAULT_UP_TO)) console.log(`::warning::Known in ${from} (${way}), which is out already: ${fault.message}`)
 else console.error(fault)
-process.exit(fault && (way === 'waited' || !older(from, FAULT_UP_TO)) ? 1 : 0)
+const counted = existsSync(join(data, 'telemetry-counts.json'))
+console.log(counted ? 'FAIL the app collected usage counts' : 'PASS no usage counts were collected')
+process.exit(counted || (fault && (way === 'waited' || !older(from, FAULT_UP_TO))) ? 1 : 0)

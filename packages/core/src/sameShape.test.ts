@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activeWorkbench, parseState, type AppState, type Session } from './index.ts'
-import { panesOf, tabsOf, type LayoutNode } from './layout.ts'
+import { archiveWorkbench, restoreWorkbench } from './archivedWorkbenches.ts'
+import { activeWorkbench, draftIds, openDraft, parseState, pruneDrafts, savedState, startDraft, updateLayout, withoutDrafts, type AppState, type Session } from './index.ts'
+import { clearSession, panesOf, tabsOf, type LayoutNode } from './layout.ts'
 import { addWorkbenchLike, shapedSessions } from './sameShape.ts'
 
 const session = (id: string, more: Partial<Session> = {}): Session => ({ id, vendor: 'claude', cwd: `/work/${id}`, title: id, createdAt: 1, ...more })
@@ -72,6 +73,40 @@ test('each page keeps the account of its session, not the one chosen last', () =
   // One on the usual account stays on it; an account taken off the settings gives way to the last one chosen.
   assert.equal(accounts.get('/work/site/docs'), undefined)
   assert.equal(accounts.get('/work/bot'), 'Home')
+})
+
+test('its pages are there again after a restart with nothing typed on them, but for those closed; another New session page is not', () => {
+  /** As the app opens: the pages an earlier run left with nothing typed go. */
+  const restarted = (state: AppState): AppState => {
+    const read = parseState(withoutDrafts(JSON.parse(JSON.stringify(savedState(state))), () => true), { drafts: true })
+    assert.ok(read)
+    return read
+  }
+  const shape = (state: AppState, name = 'Workbench 3') => {
+    const byId = new Map(state.sessions.map((s) => [s.id, s]))
+    return panesOf(state.workbenches.find((w) => w.name === name)!.layout).map((p) => tabsOf(p).map((id) => byId.get(id)!.cwd))
+  }
+  const made = addWorkbenchLike(start(), 'wb_sale', 'Workbench 3', new Set(['bot']), 100)
+  const opened = openDraft({ ...made, activeWorkbenchId: 'wb_main' }, { vendor: 'claude', cwd: '/work/plain' }, 's_plain').state
+  assert.equal(draftIds(opened).length, 5)
+  const again = restarted(opened)
+  assert.deepEqual(shape(again), [['/work/app', '/work/api'], ['/work/site/docs'], ['/work/logs']])
+  assert.deepEqual(again.sessions.filter((s) => s.draft), made.sessions.filter((s) => s.draft), 'each as it was chosen')
+  assert.deepEqual(shape(again, 'Main'), [[]])
+
+  // One closed does not come back, and one started is a session as any.
+  const pages = again.sessions.filter((s) => s.draft)
+  const w = again.workbenches.find((x) => x.name === 'Workbench 3')!
+  const used = startDraft(pruneDrafts(updateLayout(again, w.id, (l) => clearSession(l, pages[3]!.id))), pages[0]!.id, { message: 'Build it' })
+  assert.equal(used.sessions.find((s) => s.id === pages[0]!.id)!.shaped, undefined)
+  const third = restarted(used)
+  assert.deepEqual(shape(third), [['/work/app', '/work/api'], ['/work/site/docs'], []])
+
+  // Put away and brought back, what was started is in its place; a page with nothing started is not kept in the archive.
+  const put = pruneDrafts(archiveWorkbench(third, w.id, undefined, 200))
+  assert.deepEqual(draftIds(put), [])
+  const back = restarted(restoreWorkbench(restarted(put), w.id, 300))
+  assert.deepEqual(shape(back), [['/work/app'], [], []])
 })
 
 test('one with no session of its own has no shape to make anew', () => {

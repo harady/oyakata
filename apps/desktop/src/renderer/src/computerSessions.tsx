@@ -8,6 +8,7 @@ import { AgentMark } from './agentMark'
 import { ArrowIcon, AttentionBadge, StatusBadge } from './badges'
 import { useComputerLists } from './computerList'
 import { t } from './i18n'
+import { rowWidth } from './rowWidth'
 
 /** Shown before Show more. */
 const FIRST_ROWS = 10
@@ -42,7 +43,7 @@ export function ComputerSessions(props: {
     return (
       <section key={computer} className="side-section computer-sessions" aria-label={name}>
         <div className="section-head">
-          <button className="section-toggle" aria-expanded={!folded} onClick={() => props.toggleFolded(key)}>
+          <button className="section-toggle" title={name} aria-expanded={!folded} onClick={() => props.toggleFolded(key)}>
             <span className="chevron" aria-hidden="true">{folded ? '›' : '⌄'}</span>
             <span className="section-name">{name}</span>
             {!live && rows.length > 0 && <span className="section-current">{t('Reconnecting…')}</span>}
@@ -59,7 +60,7 @@ export function ComputerSessions(props: {
               return (
                 <li key={s.id}>
                   <button className={`session${live && s.unread ? ' unread' : ''}`} title={title} onClick={() => props.onOpen(page.id, s.id)}>
-                    <span className="s-line">
+                    <span className="s-line" ref={rowWidth}>
                       <AgentMark vendor={s.vendor as VendorId} size={14} />
                       <span className="s-title">{title}</span>
                       {s.projectName && <span className="s-project">{s.projectName}</span>}

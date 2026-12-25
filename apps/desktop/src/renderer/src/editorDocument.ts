@@ -5,6 +5,7 @@ import { isProtectedFile, type TextFile } from '@oyakata/core'
 import type { FileContentMatch } from '../../shared/api'
 import { formatterFor, type TextChange } from './formatEdits.ts'
 import { loadItem, saveItem } from './storage.ts'
+import { nameModel } from './codeNavigation.ts'
 
 type Contents = Extract<TextFile, { text: string }>
 type Problem = 'changed' | 'missing' | 'failed' | 'unreadable' | 'apart' | null
@@ -59,14 +60,18 @@ export function pendingFileSaves(paths: readonly string[]): Promise<void[]> | un
 
 let reportedDirty = false
 let reportedSaving = false
+let reportedPaths: string[] = []
 function reportFileEdits() {
   const open = [...documents.values()]
   const dirty = open.some((doc) => doc.dirty)
   const saving = open.some((doc) => !!doc.saving)
-  if (dirty === reportedDirty && saving === reportedSaving) return
+  const paths = [...documents].filter(([, doc]) => doc.dirty || doc.saving).map(([path]) => path)
+  if (dirty === reportedDirty && saving === reportedSaving && paths.length === reportedPaths.length &&
+      paths.every((path, i) => path === reportedPaths[i])) return
   reportedDirty = dirty
   reportedSaving = saving
-  window.oyakata.setFileEdits(dirty, saving)
+  reportedPaths = paths
+  window.oyakata.setFileEdits(dirty, saving, paths)
 }
 
 export function forgetFileEdits(path: string) {
@@ -130,6 +135,7 @@ export class EditorDocument {
     this.known = read.text
     this.bom = read.bom === true
     this.model = api.editor.createModel(read.text, undefined, api.Uri.file(path))
+    nameModel(this.model, path)
     const name = path.split(/[/\\]/).at(-1)?.toLowerCase() ?? ''
     // Preserve Monaco's known extensions and leave Docker's ignore files as plain text.
     if (this.model.getLanguageId() === 'plaintext' && name.startsWith('dockerfile.') && !name.endsWith('.dockerignore')) {

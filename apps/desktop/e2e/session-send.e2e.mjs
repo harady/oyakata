@@ -46,7 +46,7 @@ const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt
 // The oyakata command's address for this session, for the test to ask it as this session.
 writeFileSync(join(process.env.OYAKATA_E2E_OUT, 'url.' + process.env.OYAKATA_SESSION_ID + '.txt'), process.env.OYAKATA_CLI_URL ?? '')
 // How it was started: the app's arguments, where.
-appendFileSync(out('argv'), JSON.stringify({ cwd: process.cwd(), args }) + '\\n')
+appendFileSync(out('argv'), JSON.stringify({ sessionId: process.env.OYAKATA_SESSION_ID, cwd: process.cwd(), args }) + '\\n')
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
 const relay = join(process.env.OYAKATA_E2E_OUT, 'session-hooks', process.env.OYAKATA_SESSION_ID ?? '', process.platform === 'win32' ? 'codex-hook.cmd' : 'codex-hook.sh')
@@ -585,7 +585,7 @@ try {
   )
   const codexRuns = started('codex')
   const laneArgs = codexRuns.find((r) => !r.cwd.includes('own-settings'))?.args ?? []
-  check('Codex is given the pointer to the guide', laneArgs.includes("developer_instructions='This session runs inside Oyakata, an app running coding agents of several vendors side by side. The oyakata command on your PATH lets you work with the other sessions: list them, send one a message, read what one answered, be told when one finishes, start one, rename this session or another, or note what you are doing now. It can also list open file tabs, scheduled tasks, work items and worktrees of the app. Run oyakata guide before you use it. A message starting with [Oyakata: was typed in by the app, from another session or the app itself, not by the person you work for.'"), JSON.stringify(laneArgs))
+  check('Codex is given the pointer to the guide', laneArgs.includes("developer_instructions='This session runs inside Oyakata, an app running coding agents of several vendors side by side. The oyakata command on your PATH lets you work with the other sessions: list them, send one a message, read what one answered, be told when one finishes, start one, archive one you started, rename this session or another, or note what you are doing now. It also lists file tabs, scheduled tasks, work items and worktrees. Run oyakata guide before you use it. A message starting with [Oyakata: was typed in by the app, from another session or the app itself, not by the person you work for.'"), JSON.stringify(laneArgs))
   const ownArgs = codexRuns.find((r) => r.cwd.includes('own-settings'))?.args
   check('a Codex whose own settings set developer instructions keeps them (none given)', !!ownArgs && !ownArgs.some((a) => a.includes('developer_instructions')), JSON.stringify(ownArgs))
   const guide = await command('guide')
@@ -636,8 +636,6 @@ try {
       read('claude', 'paste').includes('If it asks for an answer, send one with: oyakata session send --to "Codex lane" --message "..."]'),
     read('claude', 'paste').slice(-400),
   )
-  const fourth = await send('--to', 'Codex lane', 'one too many')
-  check('a session sends at most 3 messages a minute', !fourth.ok && /this session has sent 3 messages in the last minute/.test(fourth.message), JSON.stringify(fourth))
   await advancePageTime(page, MAIL_AFTER_INPUT_MS)
   check(
     'once Lead’s turn is over, Codex is told, as the one watching it',
@@ -840,12 +838,22 @@ try {
   const fromShell = await command('session', 'new', '--agent', 'claude', '--report')
   check('a shell cannot ask for reports (they would run as commands)', !fromShell.ok && /--report tells an agent; this session is a shell/.test(fromShell.message), JSON.stringify(fromShell))
 
+  const own = await asCodex('session', 'archive', 's_codex')
+  check('a session cannot archive itself', !own.ok && own.message.includes('itself'))
+  const unrelated = await command('session', 'archive', 'Worker')
+  check('only the starter can archive Worker', !unrelated.ok && unrelated.message.includes('did not start'))
+  const away = await asCodex('session', 'archive', 'Worker')
+  check('the finished worker is archived with its conversation', away.ok && await savedWorker((s) => s.archived && s.startedById === 's_codex'), JSON.stringify(away))
+  await page.locator('.archive-undo').getByRole('button', { name: 'Undo', exact: true }).click()
+  check('Undo restores the same worker', await savedWorker((s) => !s.archived && s.startedById === 's_codex'))
+
   // One that is stopped from outside (closed, or restarted: both kill it) while a message waits
   // for it: the sender is told it was not delivered, as when it ends by itself.
-  const startsBefore = started('claude').length
+  const leadStarts = () => started('claude').filter((entry) => entry.sessionId === 's_lead').length
+  const startsBefore = leadStarts()
   await page.locator('.pane-head button', { hasText: 'Restart' }).first().click()
   // Started again, it has no turn yet: one turn, as above, brings it to rest.
-  if (!(await until(() => started('claude').length > startsBefore, 30_000))) throw new Error('Lead was not started again')
+  if (!(await until(() => leadStarts() > startsBefore, 30_000))) throw new Error('Lead was not started again')
   if (!(await cueUntil('claude', 'work', async () => (await statusOf('Lead')) === 'Working'))) throw new Error('Lead did not start again')
   if (!(await cueUntil('claude', 'stop', async () => (await statusOf('Lead')) === 'Done'))) throw new Error('Lead did not come to rest')
   await menuOverLead()
@@ -913,6 +921,24 @@ try {
   check('one that could not start is listed as exited', await until(async () => (await listedStatus('No folder')) === 'exited'), String(await listedStatus('No folder')))
   const toGone = await as('s_plain', userData, 'session', 'send', '--to', 'No folder', '--message', 'hi')
   check('and a message to it is refused, saying it is not running', !toGone.ok && /"No folder" is not running; start it first/.test(toGone.message), JSON.stringify(toGone))
+  // Over 3 a minute from one session, a message is held for its turn, and goes in by itself, once.
+  await advanceMainTime(app, 61_000)
+  for (const n of [1, 2, 3]) {
+    const within = await send('--to', 'Codex lane', `number ${n}`)
+    check(`message ${n} of a minute is taken`, within.ok && !/goes in about/.test(within.message), JSON.stringify(within))
+  }
+  const fourth = await send('--to', 'Codex lane', 'number four')
+  check('a fourth is held, saying when it goes', fourth.ok && /^Held for "Codex lane": goes in about \d+ seconds, .*no need to send it again$/.test(fourth.message), JSON.stringify(fourth))
+  check('and has not gone in', !read('codex', 'paste').includes('number four'))
+  await advancePageTime(page, 61_000)
+  await advanceMainTime(app, 61_000)
+  // The clock was moved on, not the wait for it: the next one sent looks at whose turn it is.
+  await send('--to', 'Codex lane', 'number five')
+  check('it goes in when its turn comes, before the one sent after it', await until(() => {
+    const got = read('codex', 'paste')
+    return got.includes('number four') && got.includes('number five') && got.indexOf('number four') < got.indexOf('number five')
+  }, 90_000), read('codex', 'paste').slice(-400))
+  check('and once', (read('codex', 'paste').match(/number four/g) ?? []).length === 1)
   await page.locator('.sidebar .session', { hasText: 'Console' }).first().click()
   await page.locator('.pane', { hasText: 'Console' }).locator('.xterm-helper-textarea').first().focus()
   await page.keyboard.type('exit')

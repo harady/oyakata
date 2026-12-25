@@ -11,7 +11,7 @@ import { clearSession, isOtherTab, panesOf, tabsOf, type LayoutNode } from './la
 import { removeWorkbench, setActiveWorkbench, type AppState, type Session, type Workbench } from './index.ts'
 import type { PageNote } from './pageNotes.ts'
 import type { ScheduledTask } from './scheduled.ts'
-import { archiveSession, setSessionPinned, setSessionUnread, unarchiveSession } from './sessionFlags.ts'
+import { archiveSession, restoreSessionMarks, unarchiveSession } from './sessionFlags.ts'
 import type { SessionStatus } from './status.ts'
 
 /** A workbench put away, as it was, and since when. */
@@ -176,8 +176,7 @@ export function undoArchivedWorkbench(state: AppState, before: WorkbenchBefore, 
   const workbenches = (before.shown ? restored : state).workbenches.filter((x) => x.id !== w.id)
   workbenches.splice(Math.min(before.index, workbenches.length), 0, back)
   const placed: AppState = { ...restored, workbenches, activeWorkbenchId: before.shown ? w.id : state.activeWorkbenchId }
-  return before.sessions.reduce((s, { id, pinned, unread, unreadForAgent, yourTurnAt }) =>
-    setSessionUnread(setSessionPinned(s, id, !!pinned), id, !!unread, !!unreadForAgent, yourTurnAt), placed)
+  return before.sessions.reduce(restoreSessionMarks, placed)
 }
 
 /** Puts a workbench deleted from the archive back in it (its sessions are put back by putSessionBack). */
@@ -210,10 +209,12 @@ export interface ArchivedJob {
 /**
  * The archive as listed: the workbenches, the last put away first, each with its sessions in the order
  * of its tabs, and the sessions archived on their own. A session two of them held is with the last put away.
+ * One whose sessions were all removed, with nothing else in it, is not listed: there is nothing to restore,
+ * till Undo brings one back.
  */
 export function archivedJobs(state: Pick<AppState, 'sessions' | 'archivedWorkbenches'>): { jobs: ArchivedJob[]; alone: Session[] } {
   const left = new Map(state.sessions.filter((s) => s.archived && !s.draft).map((s) => [s.id, s]))
-  const jobs = [...(state.archivedWorkbenches ?? [])].sort((a, b) => b.archivedAt - a.archivedAt).map((workbench) => ({
+  const jobs = (state.archivedWorkbenches ?? []).filter((w) => archivedWorkbenchStands(w, state.sessions)).sort((a, b) => b.archivedAt - a.archivedAt).map((workbench) => ({
     workbench,
     sessions: tabsIn(workbench.layout).flatMap((id) => {
       const session = left.get(id)

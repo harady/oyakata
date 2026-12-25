@@ -50,9 +50,12 @@ writeFileSync(join(bin, 'claude.cmd'), '@ECHO off\r\nGOTO start\r\n:find_dp0\r\n
 writeFileSync(join(bin, 'claude'), '#!/bin/sh\n')
 writeFileSync(join(bin, 'claude.ps1'), "Write-Output 'not this one'\n")
 writeFileSync(join(bin, 'cli.js'), `const { appendFileSync, existsSync, mkdirSync, readFileSync } = require('node:fs')
-const { homedir } = require('node:os')
+const { execFileSync } = require('node:child_process')
+const { getPriority, homedir } = require('node:os')
 const { join } = require('node:path')
 const args = process.argv.slice(2)
+// The priority a chat's program was started at, and that of what it starts.
+if (args.includes('--settings')) appendFileSync('priority.log', getPriority() + ' ' + execFileSync(process.execPath, ['-p', 'os.getPriority()'], { encoding: 'utf8' }).trim() + '\\n')
 appendFileSync('started.log', JSON.stringify(args) + '\\n')
 const value = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined)
 if (args.includes('--no-session-persistence')) {
@@ -203,6 +206,7 @@ try {
   await box.press('Enter')
   check('it runs there, in the folder, as the user, and answers', await until(async () => (await said()).toLowerCase().includes(answer), 60_000), (await said().catch(() => '')).slice(-600))
   check('its hooks reach the host there', await until(() => /^UserPromptSubmit 20\d$/m.test(read('hooks.log')) && /^Stop 20\d$/m.test(read('hooks.log')), 30_000), read('hooks.log'))
+  check('it runs at the usual priority there, and what it starts too', read('priority.log').trim().split('\n').pop() === '0 0', read('priority.log'))
   const claudeUsage = page.locator('footer.usage-bar .usage-vendor[data-vendor="claude"]')
   await new Promise((r) => setTimeout(r, 3000))
   check('what it says of its plan stays out of the usage of this PC', !/93%/.test(await claudeUsage.innerText().catch(() => '')), await claudeUsage.innerText().catch(() => 'none'))

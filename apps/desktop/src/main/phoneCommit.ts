@@ -7,7 +7,17 @@ import { mobileChanges, phonePathHidden, type MobileCommitWhy } from '@oyakata/c
 import { branchChanges, repoOf } from './changes'
 import { TRUST_FIRST } from './folderTrust'
 import { commitStamp } from './phoneStamp'
-import { commitEverything } from './changePublish'
+import { commitEverything, snapshot } from './changePublish'
+
+/** The last commit made from a phone in each repository: of which stamp, and where it left the branch. */
+const made = new Map<string, { stamp: string; oid: string }>()
+
+/** The stamp of the commit a phone made, while it is the folder's newest: a phone that lost the answer learns that it was made. */
+export async function phoneCommitted(folder: string | undefined): Promise<string | undefined> {
+  const repo = folder && made.size ? await repoOf(folder) : null
+  const last = repo && made.get(repo.gitDir)
+  return last && (await snapshot(repo))?.head.oid === last.oid ? last.stamp : undefined
+}
 
 export type PhoneCommitResult = { ok: true } | { ok: false; why: MobileCommitWhy; error?: string }
 
@@ -24,5 +34,8 @@ export async function phoneCommit(folder: string | undefined, stamp: string, mes
   const paths = [...new Set(changes.uncommitted.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
   // The phone shows no way to stop a commit: its hooks have the two minutes of other writes.
   const done = await commitEverything(folder, message, paths, 120_000)
-  return done.ok ? { ok: true } : { ok: false, why: 'git', error: done.error }
+  if (!done.ok) return { ok: false, why: 'git', error: done.error }
+  const oid = (await snapshot(repo))?.head.oid
+  if (oid) made.set(repo.gitDir, { stamp, oid })
+  return { ok: true }
 }

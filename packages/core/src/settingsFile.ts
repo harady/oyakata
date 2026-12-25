@@ -95,6 +95,7 @@ const IN_FILE = {
   // Places on this computer.
   accounts: false,
   lastAccounts: false,
+  rememberedAccounts: false,
   trustedFolders: false,
   trustedPlaces: false,
   conversationMachines: false,

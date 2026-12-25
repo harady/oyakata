@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { Session } from '@oyakata/core'
 import * as terminals from '../terminalPool'
 import { canStopCommandPreview, type CommandPreview } from '../appHelpers'
+import { keepRunningPreviews } from '../previewRetry'
 
 /**
  * The previews of the commands sessions run in a shell of their own: gone with the shell or the session,
@@ -10,6 +11,7 @@ import { canStopCommandPreview, type CommandPreview } from '../appHelpers'
 export function useCommandPreviews(sessions: readonly Session[] | undefined, removeShell: (id: string) => void) {
   // A preview belongs to the conversation that launched the shell, in this window only.
   const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
+  useEffect(() => keepRunningPreviews(commandPreviews), [commandPreviews])
   const previewSessions = sessions
   useEffect(() => window.oyakata.onExit((id) => {
     setCommandPreviews((was) => was.some((preview) => preview.shellId === id) ? was.filter((preview) => preview.shellId !== id) : was)

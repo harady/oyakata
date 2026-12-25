@@ -35,18 +35,20 @@ import { stopLookArounds } from './lookAround'
 import { stopMemoryTidies } from './memoryTidy'
 import { saveTerminalHistoryNow } from './terminalHistory'
 import { stopTray } from './tray'
-import { stopUpdater } from './updater'
+import { lookBeforeInstallOnQuit, stopUpdater } from './updater'
 import { showWindow } from './windowManager'
 import { closeSideChats } from './sideChats'
 
 /**
  * Quitting stops every agent. When one is working (as its hooks say), the page asks once
- * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone)
- * would keep the app from quitting, so without that word in a few seconds the app quits.
+ * whether to stop it; it says it is asking, or a page that does not answer (stuck, gone, or slow)
+ * would keep the app from quitting, so without that word in a few seconds the app asks itself.
  */
 export const quitState = { agreed: false, asked: false, sessionEnds: false, farHostsStopped: false, unserved: false }
 const QUIT_ASK_WAIT_MS = 3_000
 let quitAskTimer: ReturnType<typeof setTimeout> | null = null
+/** Whether the page's answer is waited for: what it says once the app asks itself comes too late. */
+let pageAsks = false
 
 export function confirmDiscardFileEdits(w: BrowserWindow): boolean {
   if (hiddenWindow) {
@@ -150,7 +152,11 @@ export function askToQuit(): void {
   if (!w || w.webContents.isCrashed()) return askHere()
   if (quitState.asked) return
   quitState.asked = true
-  quitAskTimer = setTimeout(quitNow, QUIT_ASK_WAIT_MS)
+  pageAsks = true
+  quitAskTimer = setTimeout(() => {
+    forgetQuitQuestion()
+    askHere()
+  }, QUIT_ASK_WAIT_MS)
   // A minimized window would hide the question.
   if (w.isMinimized()) w.restore()
   w.webContents.send('app:quit-asked')
@@ -197,6 +203,7 @@ function askHere(): void {
 export function forgetQuitQuestion(): void {
   if (quitAskTimer) clearTimeout(quitAskTimer)
   quitAskTimer = null
+  pageAsks = false
   quitState.asked = false
 }
 
@@ -218,16 +225,17 @@ export function runningOnQuit(): string[] {
 ipcMain.handle('app:quit-running', () => runningOnQuit())
 
 // The page is about to ask: the app waits for the answer, and the window, which may be closed
-// to its icon, comes back to show the question.
+// to its icon, comes back to show the question. False when it comes too late, and is not to ask.
 ipcMain.handle('app:quit-asking', () => {
+  if (!pageAsks) return false
   if (quitAskTimer) clearTimeout(quitAskTimer)
   quitAskTimer = null
   showWindow()
+  return true
 })
 ipcMain.on('app:quit-answer', (_e, answer: unknown) => {
-  if (quitAskTimer) clearTimeout(quitAskTimer)
-  quitAskTimer = null
-  quitState.asked = false
+  if (!pageAsks) return
+  forgetQuitQuestion()
   if (answer === true) quitNow()
 })
 
@@ -348,6 +356,9 @@ export function registerQuitCleanup(isFirstInstance: boolean, draftAttachments: 
     if (stateWriting) return waitFor(stateWriting)
     const draftWrites = draftAttachments.flushing()
     if (draftWrites) return waitFor(draftWrites)
+    // An update that cannot be installed is not begun: it would leave the app in pieces.
+    const looking = quitState.sessionEnds ? null : lookBeforeInstallOnQuit()
+    if (looking) return waitFor(looking)
     // What Tailscale serves of the phone's page is undone as the page goes.
     // Windows shutting down is not held up for it.
     if (!quitState.unserved) {

@@ -171,4 +171,6 @@ export const files: Readonly<Record<string, string>> = {
   'Could not send the marks.': '注釈を送信できませんでした。もう一度お試しください。',
   'HTML preview': 'HTML プレビュー',
   'Open in Oyakata browser': 'Oyakata のブラウザーで開く',
+  'Go to Definition and Find All References are not available yet for files on another computer.': '別のコンピューターのファイルでは、「定義へ移動」と「すべての参照の検索」はまだ使えません。',
+  'Only the first {count} places are shown: there are more.': '最初の {count} 件だけを表示しています（ほかにもあります）。',
 }

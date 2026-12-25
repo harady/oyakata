@@ -16,6 +16,12 @@ export function addViewer(sessionId: string, pageId: number, waiting: boolean): 
   if (!had) tellOwners()
 }
 
+/** A session starting for its pages was found running: they draw it from what it printed lately, which comes next. */
+export function drawnFromBefore(sessionId: string): void {
+  const pages = viewers.get(sessionId)
+  for (const [pageId, state] of pages ?? []) if (state === 'live') pages!.set(pageId, 'replay')
+}
+
 /** A page went (reloaded, crashed, closed): it draws no terminal any more. */
 export function dropViewer(pageId: number): void {
   let changed = false

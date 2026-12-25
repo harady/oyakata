@@ -82,7 +82,8 @@ writeFileSync(
         taskId: 'sched-chat',
         dueAt: historyBase - (12 - i) * 86_400_000,
         at: historyBase - (12 - i) * 86_400_000,
-        status: 'skipped-missed',
+        // The oldest ended in a way only a later version knows, before going back to this one.
+        status: i ? 'skipped-missed' : 'skipped-another-way',
       })),
     },
     checkedAt: { 'sched-1': created, 'sched-gate': created },
@@ -216,6 +217,7 @@ try {
   await searchTasks.clear()
   await item.click()
   check('chosen, its form shows it', await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Hourly check'))
+  check('with one account an agent, its form has no list of them', (await page.locator('.scheduled-edit').getByRole('combobox', { name: 'Agent', exact: true }).count()) === 1 && (await page.locator('.scheduled-edit').getByRole('combobox', { name: 'Account', exact: true }).count()) === 0)
   check('with its run', await until(async () => (await page.locator('.scheduled-runs li.started').count()) === 1))
   await page.waitForTimeout(400)
   await shot('scheduled-page.png')
@@ -237,6 +239,7 @@ try {
   await showMore.click()
   await showMore.waitFor({ state: 'hidden' })
   check('show more displays the remaining stored runs', await historyRows.count() === 12)
+  check('one that ended in a way this version does not know is shown as skipped', (await historyRows.last().locator('.sr-what').innerText()) === 'Skipped', await historyRows.last().innerText())
   const field = (name) => page.locator('.scheduled-edit .launch-options label', { hasText: new RegExp(`^${name}`) })
   check('a task shows the model and effort it starts with', await until(async () => (await field('Model').locator('input').inputValue()) === 'opus' && (await field('Effort').locator('select').inputValue()) === 'high'))
   await page.getByRole('button', { name: 'Run now' }).click()

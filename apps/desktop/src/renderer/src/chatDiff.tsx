@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { commandKey } from '@oyakata/core'
 import type { DiffLine } from '@oyakata/core'
 import type { DiffHit } from './changesFind'
+import { lineToOpen, placeAfter } from './diffPlace'
 import { t } from './i18n'
 import { createListeners } from './listeners'
 import { diffRows } from './diffRows'
+import { changedWordsOf, type WordMarks } from './changedWords'
 import { loadJson, saveJson } from './storage'
 
 // How diffs are shown, the same for every diff and kept for this viewer: line numbers, wrapping, and
@@ -41,6 +43,22 @@ function changeRuns(lines: readonly DiffLine[]): { start: number; end: number }[
   return runs
 }
 
+/** A line's text from `from` up to `to`, the words of it that changed marked. */
+function marked(text: string, marks: WordMarks | undefined, from = 0, to = text.length): ReactNode {
+  if (!marks) return text.slice(from, to)
+  const parts: ReactNode[] = []
+  let at = from
+  for (const mark of marks) {
+    const start = Math.max(mark.start, at)
+    const end = Math.min(mark.end, to)
+    if (start >= end) continue
+    parts.push(text.slice(at, start), <span key={start} className="diff-word">{text.slice(start, end)}</span>)
+    at = end
+  }
+  parts.push(text.slice(at, to))
+  return parts
+}
+
 /** The least width a diff is shown side by side in: narrower, it is one column, and the choice is not offered. */
 export const SPLIT_MIN_WIDTH = 600
 
@@ -56,7 +74,7 @@ export interface DiffLineNotes {
 
 /**
  * Changed lines, marked as added (+), removed (−) or kept, with their numbers in the file when
- * known. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
+ * known; in a line that changed, the words that did are marked too. Its bar steps through the changes (also F7 and Shift+F7 while the diff has the focus)
  * and turns line numbers and wrapping on and off. With `notes`, a line of the file as changed
  * takes a note (its + in the margin), shown under it.
  */
@@ -68,6 +86,8 @@ export function DiffView(props: {
   trimUnavailable?: boolean
   onToggleIgnoreTrim?: () => void
   findMatch?: DiffHit
+  /** Given a function that tells the file's line for what is in sight of the diff (none for a file with no line left). */
+  lineInSight?: RefObject<(() => number | undefined) | null>
 }) {
   const prefs = useDiffPrefs()
   const ref = useRef<HTMLPreElement>(null)
@@ -84,6 +104,7 @@ export function DiffView(props: {
   }, [props.lines.length > 0])
   const split = prefs.split && roomy
   const rows = useMemo(() => (split ? diffRows(props.lines) : null), [split, props.lines])
+  const words = useMemo(() => changedWordsOf(props.lines), [props.lines])
   // The row each line is on, for stepping through the changes.
   const rowOf = useMemo(() => {
     if (!rows) return null
@@ -111,7 +132,44 @@ export function DiffView(props: {
   const at = chosen < runs.length ? chosen : -1
   const known = props.lines.some((l) => l.oldNo !== undefined || l.newNo !== undefined)
   const numbers = known && prefs.numbers
-  useLayoutEffect(() => { mark.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [props.findMatch])
+  // The first line in sight, so that it stays there as lines come and go above it.
+  const reading = useRef<{ lines: readonly DiffLine[]; line: number; above: number } | null>(null)
+  const noteReading = () => {
+    const pre = ref.current
+    if (!pre) return
+    const top = pre.scrollTop
+    let low = 0
+    let high = pre.children.length - 1
+    while (low < high) {
+      const middle = (low + high) >> 1
+      const row = pre.children[middle] as HTMLElement
+      if (row.offsetTop + row.offsetHeight > top) high = middle
+      else low = middle + 1
+    }
+    const row = pre.children[low] as HTMLElement | undefined
+    const line = rows ? (rows[low]?.right ?? rows[low]?.left ?? rows[low]?.gap) : low
+    // At its very top, what is added there is to be seen.
+    reading.current = top > 0 && row && line !== undefined ? { lines: props.lines, line, above: top - row.offsetTop } : null
+  }
+  const shownLines = useRef(props.lines)
+  useLayoutEffect(() => {
+    const before = shownLines.current
+    shownLines.current = props.lines
+    if (before === props.lines) return
+    if (chosen >= 0) {
+      const start = changeRuns(before)[chosen]?.start
+      const line = start === undefined ? -1 : placeAfter(before, props.lines, start)
+      setAt(runs.findIndex((run) => line >= run.start && line < run.end))
+    }
+    const pre = ref.current
+    const was = reading.current
+    if (!pre || was?.lines !== before) return
+    const line = placeAfter(before, props.lines, was.line)
+    const row = pre.children[rowOf ? rowOf[line]! : line] as HTMLElement | undefined
+    if (row) pre.scrollTop = row.offsetTop + was.above
+    noteReading()
+  }, [props.lines])
+  useLayoutEffect(() => { if (props.findMatch?.step) mark.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }, [props.findMatch?.step])
   if (!props.lines.length) return null
   const go = (step: 1 | -1) => {
     if (!runs.length) return
@@ -124,6 +182,20 @@ export function DiffView(props: {
     if (pre && line) pre.scrollTop = line.offsetTop - 6
   }
   const current = at >= 0 ? runs[at] : undefined
+  if (props.lineInSight) props.lineInSight.current = () => {
+    const pre = ref.current
+    if (!pre) return undefined
+    // The diff has a scrollbar of its own, and may be partly out of its panel's.
+    const box = pre.getBoundingClientRect()
+    const panel = pre.closest('.changes-view')?.getBoundingClientRect() ?? box
+    const top = Math.max(box.top, panel.top)
+    const bottom = Math.min(box.bottom, panel.bottom)
+    const inSight = (line: number) => {
+      const row = pre.children[rowOf ? rowOf[line]! : line]?.getBoundingClientRect()
+      return !!row && row.bottom > top + 1 && row.top < bottom - 1
+    }
+    return lineToOpen(props.lines, inSight, current?.start)
+  }
   const isCurrent = (i: number | undefined) => i !== undefined && !!current && i >= current.start && i < current.end
   /**
    * What a line shows: its controls (`controls`), the + that leaves a note on it, its numbers, its mark and its
@@ -155,10 +227,10 @@ export function DiffView(props: {
         </>)}
       {l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}
       {' '}{props.findMatch?.line === i ? <>
-        {l.text.slice(0, props.findMatch.start)}
-        <mark className="diff-find-hit" ref={mark}>{l.text.slice(props.findMatch.start, props.findMatch.end)}</mark>
-        {l.text.slice(props.findMatch.end)}
-      </> : l.text}
+        {marked(l.text, words.get(i), 0, props.findMatch.start)}
+        <mark className="diff-find-hit" ref={mark}>{marked(l.text, words.get(i), props.findMatch.start, props.findMatch.end)}</mark>
+        {marked(l.text, words.get(i), props.findMatch.end)}
+      </> : marked(l.text, words.get(i))}
       {'\n'}
     </>
   )
@@ -222,6 +294,7 @@ export function DiffView(props: {
         className={`diff ${prefs.wrap ? '' : 'nowrap'} ${numbers ? 'numbered' : ''} ${split ? 'side-by-side' : ''}`}
         tabIndex={0}
         aria-label={t('Changes')}
+        onScroll={noteReading}
         onKeyDown={(e) => {
           // Ctrl+Shift+A: a note on the change shown now (the first one before any is stepped to),
           // on the diff itself; the box being written in keeps its own keys.

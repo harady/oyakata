@@ -40,6 +40,7 @@ const api: OyakataApi = {
   mcpSwitch: (folder, name, enabled) => ipcRenderer.invoke('mcp:switch', folder, name, enabled),
   codexMcpList: (folder) => ipcRenderer.invoke('codex-mcp:list', folder),
   codexMcpChange: (folder, change) => ipcRenderer.invoke('codex-mcp:change', folder, change),
+  streamFilesToRestore: (sessionId, messageId) => ipcRenderer.invoke('stream:files-to-restore', sessionId, messageId),
   streamContext: (sessionId) => ipcRenderer.invoke('stream:context', sessionId),
   streamAddDirectory: (sessionId, folder) => ipcRenderer.invoke('stream:add-directory', sessionId, folder),
   streamMcp: (sessionId, op) => ipcRenderer.invoke('stream:mcp', sessionId, op),
@@ -89,6 +90,12 @@ const api: OyakataApi = {
     ipcRenderer.on('disk:full', handler)
     return () => ipcRenderer.removeListener('disk:full', handler)
   },
+  memoryIsLow: () => ipcRenderer.invoke('memory:is-low'),
+  onLowMemory: (listener) => {
+    const handler = (_e: unknown, low: boolean) => listener(low)
+    ipcRenderer.on('memory:low', handler)
+    return () => ipcRenderer.removeListener('memory:low', handler)
+  },
   newPagesFromBefore: () => ipcRenderer.invoke('state:new-pages-before'),
   rememberModel: (vendor, model) => ipcRenderer.send('settings:remember-model', vendor, model),
   firstRun: () => ipcRenderer.invoke('first-run:get'),
@@ -118,6 +125,11 @@ const api: OyakataApi = {
   stopAgain: (keys) => ipcRenderer.invoke('session:stop-again', keys),
   sessionUsage: (pids) => ipcRenderer.invoke('session:usage', pids),
   restartSessionHost: () => ipcRenderer.invoke('host:restart'),
+  onHostRestarting: (listener) => {
+    const handler = (_e: IpcRendererEvent, sessionIds: string[]) => listener(sessionIds)
+    ipcRenderer.on('host:restarting', handler)
+    return () => ipcRenderer.removeListener('host:restarting', handler)
+  },
   onHostRestarted: (listener) => {
     const handler = (_e: IpcRendererEvent, sessionIds: string[], working: string[], background: string[]) => listener(sessionIds, working, background)
     ipcRenderer.on('host:restarted', handler)
@@ -265,6 +277,7 @@ const api: OyakataApi = {
   unwatchChat: (sessionId) => ipcRenderer.send('chat:unwatch', sessionId),
   readOlderChat: (vendor, vendorSessionId, before) => ipcRenderer.invoke('chat:older', vendor, vendorSessionId, before),
   readChatPart: (vendor, vendorSessionId, at, newer) => ipcRenderer.invoke('chat:part', vendor, vendorSessionId, at, newer === true),
+  exportChat: (sessionId, vendorSessionId) => ipcRenderer.invoke('chat:export', sessionId, vendorSessionId),
   findInChat: (sessionId, vendor, vendorSessionId, query, ranges) => ipcRenderer.invoke('chat:find', sessionId, vendor, vendorSessionId, query, ranges),
   outlineChat: (vendor, vendorSessionId) => ipcRenderer.invoke('chat:outline', vendor, vendorSessionId),
   glimpseChat: (vendor, vendorSessionId, turns) => ipcRenderer.invoke('chat:glimpse', vendor, vendorSessionId, turns),
@@ -339,6 +352,7 @@ const api: OyakataApi = {
   cancelCodexSideQuestion: (sessionId, id) => ipcRenderer.send('codex:side-question:cancel', sessionId, id),
   claudeSideQuestion: (req) => ipcRenderer.invoke('claude:side-question', req),
   acpSideQuestion: (req) => ipcRenderer.invoke('acp:side-question', req),
+  enterPlan: (sessionId) => ipcRenderer.invoke('stream:enter-plan', sessionId),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
   codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),
@@ -360,7 +374,7 @@ const api: OyakataApi = {
     ipcRenderer.on('codex:goal-changed', receive)
     return () => ipcRenderer.removeListener('codex:goal-changed', receive)
   },
-  codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
+  codexReview: (sessionId, scope) => ipcRenderer.invoke('codex:review', sessionId, scope),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
   streamTasks: (sessionId) => ipcRenderer.invoke('stream:tasks', sessionId),
   streamTaskOutput: (sessionId, taskId) => ipcRenderer.invoke('stream:task-output', sessionId, taskId),

@@ -40,14 +40,18 @@ import type { AppUpdater } from 'electron-updater'
 import { createReadStream, readFileSync, statSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import { join } from 'node:path'
+import { rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { isLocalHost, type UpdateChannel, type UpdateMode } from '@oyakata/core'
 import type { UpdateStatus } from '../shared/api'
 import { keepWatching } from './folderWatch'
+import { MacUnpacked } from './macUnpacked'
 import { updateFileAsked } from './updateFolderFiles'
 import { verifyUpdateSignature } from './updateSignature'
 import { findLatest, GITHUB, githubStandIn, releaseFiles, releasesAddress, updateChannelFile, updateFileName, type LatestFound } from './updateSource'
 import { endWhenSilent } from './updateTimeout'
+import { isWhole, missingRoom, type Missing } from './updateInstallable'
 import { downloadsOnMac, MAC_UNPACK_NONE, mayCheck, onMacUnpack, type MacUnpack, type MacUnpackEvent, nextCheckAfter, onAvailable, onDownloaded, onFailed, onNothingNewer, onPreparing, onProgress, whileChecking } from './updateState'
 
 /** Long enough for the window and its sessions to be there first. */
@@ -83,6 +87,8 @@ let failures = 0
 /** On a Mac: a version other than the one ready, on its way to being unpacked (see onMacUnpack). */
 let macUnpack: MacUnpack = MAC_UNPACK_NONE
 let unpackTimer: ReturnType<typeof setTimeout> | undefined
+/** On a Mac: whether Squirrel has unpacked the one ready. */
+const unpacked = new MacUnpacked(() => squirrel.checkForUpdates())
 /** Longer than Squirrel takes to unpack the app: past it, Squirrel is taken to have said nothing. */
 const UNPACK_WAIT_MS = 2 * 60_000
 const mac = process.platform === 'darwin'
@@ -243,15 +249,22 @@ async function loadUpdater(): Promise<AppUpdater> {
   autoUpdater.on('update-downloaded', (info) => {
     failures = 0
     // Squirrel is handed it now, and unpacks it only if it installs on quit (else when Restart asks).
-    if (mac) macUnpackOn(autoUpdater.autoInstallOnAppQuit ? 'downloaded' : 'downloaded-unstaged')
+    if (mac) {
+      macUnpackOn(autoUpdater.autoInstallOnAppQuit ? 'downloaded' : 'downloaded-unstaged')
+      unpacked.handed(autoUpdater.autoInstallOnAppQuit)
+    }
     set(onDownloaded(status, info.version))
   })
   if (mac) {
     // Said by Squirrel once it has unpacked what electron-updater handed it (after update-downloaded).
     squirrel.on('update-downloaded', () => {
+      unpacked.unpacked()
       if (macUnpackOn('unpacked')) restartToUpdate()
     })
-    squirrel.on('error', () => void macUnpackOn('ended'))
+    squirrel.on('error', () => {
+      unpacked.failed()
+      macUnpackOn('ended')
+    })
   }
   autoUpdater.on('error', (err) => {
     console.error('Update failed:', err.message)
@@ -356,8 +369,12 @@ export async function checkForUpdates(automatic = false): Promise<void> {
 export async function downloadUpdate(): Promise<void> {
   if (!loaded || status.kind !== 'available' || checking) return
   set(onAvailable(status, status.version))
+  await downloadNow()
+}
+
+async function downloadNow(): Promise<void> {
   try {
-    await loaded.downloadUpdate()
+    await loaded?.downloadUpdate()
   } catch (err) {
     // The updater normally emits an error too. Handle a rejection without that event.
     if (current().kind === 'downloading') {
@@ -453,11 +470,72 @@ export function updateReady(): boolean {
   return status.kind === 'ready' && !isTestRun
 }
 
+/** The installer was begun by restartToUpdate. */
+let installing = false
+let lookedOnQuit = false
+
+/** What electron-updater keeps of the file it downloaded; not in its types. */
+interface DownloadedFile { file: string | null; downloadedFileInfo: { sha512: string } | null }
+
+/**
+ * Whether the installer of the update that is ready can do its work: once the app has closed for it,
+ * nobody is left to say that it could not (see updateInstallable.ts). On a Mac, Squirrel has to have
+ * unpacked it (see macUnpacked.ts), which is waited for.
+ */
+async function lookAtInstaller(): Promise<{ whole: boolean; missing: Missing; file: string | null }> {
+  const kept = (loaded as unknown as { downloadedUpdateHelper?: DownloadedFile | null } | undefined)?.downloadedUpdateHelper
+  const file = kept?.file ?? null
+  if (mac) return { whole: await unpacked.whole(UNPACK_WAIT_MS), missing: { bytes: 0 }, file }
+  const sha512 = kept?.downloadedFileInfo?.sha512
+  if (!file || !sha512 || !(await isWhole(file, sha512))) return { whole: false, missing: { bytes: 0 }, file }
+  const system = { platform: process.platform, app: dirname(app.getPath('exe')), temp: tmpdir(), appImage: process.env.APPIMAGE }
+  return { whole: true, missing: await missingRoom(file, system), file }
+}
+
+/**
+ * Before the app closes to install the update, which the person asked for: whether it can be installed.
+ * When not, the app stays and its status says why; a file gone or damaged is downloaded again.
+ */
+export async function readyToInstall(): Promise<boolean> {
+  const { whole, missing, file } = await lookAtInstaller()
+  const ready = current()
+  if (ready.kind !== 'ready') return false
+  if (!whole) {
+    console.error('The downloaded update is gone or damaged: downloading it again')
+    set({ kind: 'downloading', version: ready.version, percent: 0, again: true })
+    // Left there, a damaged one would be taken for downloaded.
+    if (file) await rm(file, { force: true }).catch(() => {})
+    await downloadNow()
+    return false
+  }
+  if (missing.bytes > 0) {
+    console.error(`Not enough room on the disk ${missing.drive ?? ''} to install the update: ${missing.bytes} bytes more are needed`)
+    set({ kind: 'ready', version: ready.version, missingRoom: missing.bytes, ...(missing.drive && { missingOn: missing.drive }) })
+    return false
+  }
+  return true
+}
+
+/**
+ * As the app quits: an update that cannot be installed is not begun, so the app is left as it is and
+ * opens again. Null when nothing is installed on quitting.
+ */
+export function lookBeforeInstallOnQuit(): Promise<void> | null {
+  if (mac || installing || lookedOnQuit || status.kind !== 'ready' || !loaded?.autoInstallOnAppQuit) return null
+  lookedOnQuit = true
+  return lookAtInstaller().then(({ whole, missing }) => {
+    if (whole && missing.bytes <= 0) return
+    console.error(whole ? 'The update is not installed on quitting: not enough room on the disk' : 'The update is not installed on quitting: its file is gone or damaged')
+    if (loaded) loaded.autoInstallOnAppQuit = false
+  })
+}
+
 /** Quits, installs the downloaded update and starts the new version. */
 export function restartToUpdate(): void {
   if (status.kind !== 'ready' || isTestRun) return
   // Squirrel still unpacking a newer one (a Mac): the restart waits for it.
   if (mac && !macUnpackOn('restart')) return
+  installing = true
   // Ready only once loaded: what is ready was downloaded by it.
   loaded?.quitAndInstall(true, true)
 }

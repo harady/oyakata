@@ -2,6 +2,7 @@
 // may send, how it is shown there, and how one whose answer was lost is found again before it is
 // ever sent twice.
 
+import type { SuggestionRange } from './reviewSuggestion.ts'
 import { phonePathHidden } from './mobileFiles.ts'
 
 /** Longest words of one comment. */
@@ -56,7 +57,7 @@ export interface MobileThread {
   under?: string[]
   /** Marked as resolved on GitHub. */
   resolved?: true
-  rows: { author: string; body: string; at?: string }[]
+  rows: { author: string; body: string; suggestion?: SuggestionRange; at?: string }[]
 }
 
 const LINES_UNDER = 4
@@ -70,7 +71,7 @@ export function linesUnder(hunk: string): string[] | undefined {
 
 /** Asks for whether each thread on lines is resolved, which GitHub tells only here: a thread is known by its first comment. */
 export const RESOLVED_THREADS_QUERY = 'query($owner:String!,$repo:String!,$number:Int!) { repository(owner:$owner,name:$repo) { pullRequest(number:$number) {' +
-  ' reviewThreads(last:100) { nodes { isResolved comments(first:1) { nodes { databaseId } } } } } } }'
+  ' reviewThreads(last:100) { nodes { id isResolved comments(first:1) { nodes { databaseId } } } } } } }'
 
 /** The answer to it (its nodes), by first comment; null when it is not one. */
 export function parseResolvedThreads(raw: unknown): Map<number, boolean> | null {
@@ -82,16 +83,35 @@ export function parseResolvedThreads(raw: unknown): Map<number, boolean> | null 
   }))
 }
 
-/** The comments on lines (newest first, as GitHub lists them) by thread, the one last written in first. */
-export function mobileThreads(comments: readonly { id: number; replyTo?: number; path: string; line?: number; author: string; body: string; at?: string; under?: string[] }[], cut: (text: string) => string, resolved?: ReadonlyMap<number, boolean>): MobileThread[] {
-  const threads = new Map<number, MobileThread>()
+/** Comments on lines (newest first, as GitHub lists them) by thread: the one last written in first, and in each the oldest first. `id` is the first one's, which a reply names, also where only answers to it were read. */
+export function commentThreads<T extends { id: number; replyTo?: number }>(comments: readonly T[]): { id: number; comments: T[] }[] {
+  const threads = new Map<number, T[]>()
   for (const c of comments) {
     const id = c.replyTo ?? c.id
-    let thread = threads.get(id)
-    if (!thread) threads.set(id, thread = { id, path: c.path, ...(c.line ? { line: c.line } : {}), ...(resolved?.get(id) ? { resolved: true } : {}), rows: [] })
-    // The oldest read says it best, as the thread was begun there. Not of a file a phone does not get (see phonePathHidden).
-    if (c.under && !phonePathHidden(c.path)) thread.under = c.under
-    thread.rows.unshift({ author: c.author, body: cut(c.body), ...(c.at ? { at: c.at } : {}) })
+    const had = threads.get(id)
+    if (had) had.unshift(c)
+    else threads.set(id, [c])
   }
-  return [...threads.values()]
+  return [...threads].map(([id, comments]) => ({ id, comments }))
+}
+
+/** GitHub's own name for the thread begun with this comment, and whether it is resolved, from the same answer; null when it is not there. */
+export function threadOf(raw: unknown, comment: number): { id: string; resolved: boolean } | null {
+  for (const node of Array.isArray(raw) ? raw : []) {
+    const thread = node as { id?: unknown } | null
+    const resolved = parseResolvedThreads([node])?.get(comment)
+    if (resolved !== undefined && typeof thread?.id === 'string' && /^[A-Za-z0-9_=-]{1,200}$/.test(thread.id)) return { id: thread.id, resolved }
+  }
+  return null
+}
+
+/** The comments on lines (newest first, as GitHub lists them) by thread, the one last written in first. */
+export function mobileThreads(comments: readonly { id: number; replyTo?: number; path: string; line?: number; author: string; body: string; suggestion?: SuggestionRange; at?: string; under?: string[] }[], cut: (text: string) => string, resolved?: ReadonlyMap<number, boolean>): MobileThread[] {
+  return commentThreads(comments).map(({ id, comments: [first, ...rest] }) => ({
+    id, path: first!.path, ...(first!.line ? { line: first!.line } : {}), ...(resolved?.get(id) ? { resolved: true } : {}),
+    // The oldest read says it best, as the thread was begun there. Not of a file a phone does not get (see phonePathHidden).
+    ...(first!.under && !phonePathHidden(first!.path) ? { under: first!.under } : {}),
+    rows: [first!, ...rest].map((c) => ({ author: c.author, body: cut(c.body),
+      ...(c.suggestion && !phonePathHidden(c.path) && cut(c.body) === c.body ? { suggestion: c.suggestion } : {}), ...(c.at ? { at: c.at } : {}) })),
+  }))
 }

@@ -3,7 +3,8 @@
 // ran on: it goes once the question is answered, as it would have. The agent was closed too: it is
 // put in the agent's box for the person to send, and never sent by itself, also when its workbench
 // sleeps before that, or is archived and restored. One kept for a chat no pane had shown is put in the
-// chat's box likewise.
+// chat's box likewise. The session host restarted from the app meanwhile: it goes to the agent started
+// again, once that is ready.
 //
 //   pnpm build && node e2e/first-message-kept.e2e.mjs
 //
@@ -266,6 +267,35 @@ const quit = async ({ proc, browser, page }) => {
     await sleep(2500)
     check('and the message is kept through it', keys(data) === '' && kept(data).includes(MESSAGE), `${JSON.stringify(keys(data))} ${kept(data)}`)
     await inBoxToSend(page, data)
+  } finally {
+    await closeApp(app)
+  }
+}
+
+// ---- The session host is restarted while it waits ----------------------------------------------
+{
+  const data = makeData()
+  const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: envOf(data, { OYAKATA_KEEP_SESSIONS: '0' }) })
+  const hostNow = () => JSON.parse(read(data, 'session-host.json') || '{}').pid ?? 0
+  try {
+    const page = await app.firstWindow({ timeout: 20_000 })
+    await startFirst(page, data)
+    const before = hostNow()
+    await page.getByRole('button', { name: 'Menu', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'View', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Resource manager…' }).click()
+    const manager = page.getByRole('dialog', { name: 'Resource manager' })
+    await manager.getByRole('button', { name: 'Restart session host' }).click()
+    check('a new session host runs', await until(() => hostNow() > 0 && hostNow() !== before, 40_000), `${before} → ${hostNow()}`)
+    await page.keyboard.press('Escape')
+    await sleep(3000)
+    check('its agent, started again, asks once more', await asks(page), await screen(page))
+    check('and the message waits still', keys(data) === '' && kept(data).includes(MESSAGE), `${JSON.stringify(keys(data))} ${kept(data)}`)
+    await trust(page)
+    check('answered, the message goes, once', await until(() => keys(data).includes(MESSAGE) && keys(data).endsWith('\r')) && keys(data).split(MESSAGE).length === 2, JSON.stringify(keys(data)))
+    check('and is kept no more', !kept(data).includes(MESSAGE), kept(data))
+  } catch (err) {
+    check('the restart of the session host was gone through', false, String(err).slice(0, 300))
   } finally {
     await closeApp(app)
   }

@@ -8,7 +8,9 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { addedFile, insidePath, isHere, isNetworkPath, parseNumstat, parseUnifiedDiff, type BranchChanges, type BranchFile, type ChangeGroup } from '@oyakata/core'
-import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch } from './indexedHunk'
+import { replaceFile } from './fileInPlace'
+import { HUNK_TEXT_MAX, indexedDiff, indexedHunkPatch, withoutHunk } from './indexedHunk'
+import { selectedCommit } from './selectedCommit'
 import { LeadsElsewhere, realInside, realPlace } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import { TRUST_FIRST } from './folderTrust'
@@ -69,7 +71,7 @@ const NEW_FILES_MAX = 500
 const NONE: BranchChanges = { uncommitted: [], committed: [], base: null }
 
 const toSlash = (p: string) => p.replace(/\\/g, '/')
-const sameFolder = (a: string, b: string) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b))
+export const sameFolder = (a: string, b: string) => (process.platform === 'win32' ? resolve(a).toLowerCase() === resolve(b).toLowerCase() : resolve(a) === resolve(b))
 
 /** The folders of the app's own sessions, the only ones looked at (set from the app's state). */
 let sessionFolders: string[] = []
@@ -123,7 +125,7 @@ export function folderOk(folder: unknown): folder is string {
     sessionFolders.some((f) => sameFolder(f, folder) || insideFolders.get(f)?.some((inside) => sameFolder(inside, folder)))
 }
 
-function indexPath(path: unknown): path is string {
+export function indexPath(path: unknown): path is string {
   return typeof path === 'string' && insidePath(path) && (process.platform !== 'win32' || !/[\\:]/.test(path)) &&
     path.split('/').every((part) => part && part !== '.' && part.toLowerCase() !== '.git')
 }
@@ -132,7 +134,7 @@ function indexPath(path: unknown): path is string {
 // descendants after a file becomes a directory, whereas this matches only the file itself.
 const exactIndexPathspec = (file: string, ignoreCase = false) =>
   `:(top,glob${ignoreCase ? ',icase' : ''})${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`
-const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
+export const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
 
 async function indexFilterOptions(repo: Repo, paths: string[], checkout = false): Promise<string[] | 'filtered' | 'failed'> {
   const attrs = await gitIn(repo, ['check-attr', '-z', '--stdin', 'filter'], undefined, paths.join('\0') + '\0')
@@ -142,7 +144,7 @@ async function indexFilterOptions(repo: Repo, paths: string[], checkout = false)
 }
 
 // A newly selected driver fails conversion instead of executing a configured program.
-async function disabledFilters(repo: Repo, checkout: boolean): Promise<string[] | 'failed'> {
+export async function disabledFilters(repo: Repo, checkout: boolean): Promise<string[] | 'failed'> {
   const config = await gitIn(repo, ['config', '--null', '--list', '--name-only'])
   if (!config.ok) return 'failed'
   const drivers = new Set(config.out.split('\0').flatMap((key) => {
@@ -170,9 +172,25 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   return outcome.ok ? 'ok' : 'failed'
 }
 
-/** Restores just this unstaged file from the index, or removes the confirmed untracked file. */
-export async function discardChangeFile(folder: unknown, path: unknown, untracked: unknown): Promise<OperationResult> {
-  if (!folderOk(folder) || !indexPath(path) || typeof untracked !== 'boolean') return 'failed'
+/** Which writing of a file this is: another one after it is saved again. */
+export async function stampOf(file: string): Promise<string> {
+  const now = await lstat(file, { bigint: true }).catch(() => null)
+  return now ? `${now.mtimeNs}:${now.size}` : 'none'
+}
+
+/** That of each file the person is about to be asked about, to be given back with a yes. */
+export async function changeStamps(folder: unknown, paths: unknown): Promise<string[]> {
+  if (!folderOk(folder) || !Array.isArray(paths)) return []
+  const repo = await repoOf(folder)
+  if (!repo) return []
+  const stamps: string[] = []
+  for (const path of paths as unknown[]) stamps.push(indexPath(path) ? await stampOf(join(repo.top, path)) : 'none')
+  return stamps
+}
+
+/** Restores just this unstaged file from the index, or removes the confirmed untracked file: to the trash where `trash` moves it there, or else for good. Only while it is the writing asked about (`stamp`). */
+export async function discardChangeFile(folder: unknown, path: unknown, untracked: unknown, stamp: unknown, trash?: (path: string) => Promise<void>): Promise<OperationResult> {
+  if (!folderOk(folder) || !indexPath(path) || typeof untracked !== 'boolean' || typeof stamp !== 'string') return 'failed'
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
   try {
@@ -195,8 +213,8 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
       const [root, parent] = await realInside(repo.top, dirname(file))
       if (!sameFolder(parent, resolve(root, dirname(path)))) return 'stale'
       const current = await newFiles(repo, selector)
-      if (!current?.includes(path)) return 'stale'
-      await unlink(file)
+      if (!current?.includes(path) || await stampOf(file) !== stamp) return 'stale'
+      await (trash ?? unlink)(file)
       return 'ok'
     }
     const filters = await indexFilterOptions(repo, [path], true)
@@ -205,7 +223,7 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
     if (!diff.ok || !diff.out.split('\0').includes(path)) return 'stale'
     const index = await gitIn(repo, ['ls-files', '--stage', '-z', '--', selector])
     if (!index.ok || !/^(100(?:644|755)|120000) [0-9a-f]{40,64} 0\t/.test(index.out) ||
-      index.out.slice(index.out.indexOf('\t') + 1) !== path + '\0') return 'stale'
+      index.out.slice(index.out.indexOf('\t') + 1) !== path + '\0' || await stampOf(file) !== stamp) return 'stale'
     return (await gitIn(repo, [...NO_INDEX_HOOKS, ...filters, 'restore', '--worktree', '--', selector])).ok ? 'ok' : 'failed'
   } catch {
     return 'failed'
@@ -326,6 +344,43 @@ export async function stageDiffHunk(folder: unknown, scope: unknown, path: unkno
   return applied.ok ? 'ok' : 'stale'
 }
 
+/**
+ * Takes one unstaged hunk of the displayed revision out of the file, leaving its other lines, byte for
+ * byte, and the index as they are. The file is written only while it is the one the hunk was found in.
+ */
+export async function discardDiffHunk(folder: unknown, path: unknown, revision: unknown, hunk: unknown): Promise<StageHunkResult> {
+  if (!folderOk(folder) || !indexPath(path) || typeof revision !== 'string' || !/^[a-f0-9]{64}$/.test(revision) ||
+    typeof hunk !== 'number' || !Number.isSafeInteger(hunk) || hunk < 0) return 'failed'
+  const repo = await repoOf(folder)
+  if (!repo) return 'failed'
+  try {
+    const filters = await indexFilterOptions(repo, [path])
+    if (typeof filters === 'string') return filters
+    const file = join(repo.top, path)
+    // Not through a link on the way: that file is another one than Git's.
+    const [root, parent] = await realInside(repo.top, dirname(file))
+    if (!sameFolder(parent, resolve(root, dirname(path))) || !(await lstat(file)).isFile()) return 'stale'
+    const text = await readBoundedFile(file, HUNK_TEXT_MAX)
+    if (!text) return 'too-large'
+    // Read after the file: a file written in between is not the one compared.
+    const raw = await gitIn(repo, [...filters, ...indexDiffArgs('unstaged', path)])
+    const diff = raw.ok ? indexedDiff(raw.out) : null
+    if (!diff || diff.revision !== revision || !diff.hunks[hunk]) return 'stale'
+    // How its lines end where the file as it is does not say: as Git would write what is staged.
+    const smudge = await disabledFilters(repo, true)
+    if (typeof smudge === 'string') return 'failed'
+    // Unlike other commands, this one finds the attributes only from the top of the folder.
+    const staged = await git(tmpdir(), ['-C', repo.top, `--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...smudge, 'cat-file', '--filters', `--path=${path}`, diff.before], undefined, undefined,
+      { about: repo.top, optional: true, localObjectsOnly: true, base64Limit: HUNK_TEXT_MAX * 4 })
+    if (!staged.ok) return 'failed'
+    const kept = withoutHunk(text, diff.hunks[hunk], Buffer.from(staged.out, 'base64'))
+    if (!kept) return 'failed'
+    return (await replaceFile(file, kept, text)) === 'written' ? 'ok' : 'stale'
+  } catch (error) {
+    return error instanceof LeadsElsewhere || (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'stale' : 'failed'
+  }
+}
+
 /** Only local references can be chosen as an alternate base. List them independently of remotes. */
 export async function comparisonBranches(folder: unknown): Promise<string[]> {
   if (!folderOk(folder)) return []
@@ -375,7 +430,7 @@ async function mergeBaseOf(repo: Repo, base: string): Promise<string | null> {
   return found.ok && OBJECT_ID.test(sha) ? sha : null
 }
 
-interface CommittedRange { label: string; before: string | null; after: string }
+interface CommittedRange { label: string; before: string | null; after: string; selectedCommit?: BranchChanges['selectedCommit'] }
 
 /** A named comparison uses an exact local branch, resolved to an object ID before comparing. */
 async function comparisonBase(repo: Repo, branch?: unknown): Promise<CommittedRange | null> {
@@ -403,7 +458,7 @@ async function committedRange(repo: Repo, comparison: unknown): Promise<Committe
   if (!object.ok || !header?.startsWith(`${commit} commit `)) return null
   if ('since' in comparison && comparison.since === true) return { label: commit, before: commit, after: 'HEAD' }
   const firstParent = /^parent ([0-9a-f]{40}|[0-9a-f]{64})$/m.exec(header)?.[1] ?? null
-  return { label: commit, before: firstParent, after: commit }
+  return { label: commit, before: firstParent, after: commit, selectedCommit: selectedCommit(object.out) }
 }
 
 function committedDiff(range: CommittedRange, options: string[], paths: string[] = []): string[] {
@@ -412,11 +467,12 @@ function committedDiff(range: CommittedRange, options: string[], paths: string[]
   return [...diff, ...options, '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...refs, '--', ...paths]
 }
 
-async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base' | 'unread'>> {
+async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<BranchChanges, 'committed' | 'base' | 'unread' | 'selectedCommit'>> {
   const range = await committedRange(repo, comparison)
   if (!range) return { committed: [], base: null }
   const out = await gitIn(repo, committedDiff(range, ['--raw', '--numstat', '-z']))
-  return out.ok ? { committed: parseNumstat(out.out), base: range.label } : { committed: [], base: null, unread: true }
+  if (!out.ok) return { committed: [], base: null, unread: true }
+  return { committed: parseNumstat(out.out), base: range.label, ...(range.selectedCommit && { selectedCommit: range.selectedCommit }) }
 }
 
 /**
@@ -452,7 +508,7 @@ async function newFiles(repo: Repo, selector?: string): Promise<string[] | null>
  * repository of 100,000 files it took a half to a third of the time `ls-files --others` took
  * (measured on two computers), and the Changes list asks for it on every refresh.
  */
-async function allNewFiles(repo: Repo): Promise<string[] | null> {
+export async function allNewFiles(repo: Repo): Promise<string[] | null> {
   const out = await gitIn(repo, ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=all'])
   if (!out.ok) return null
   return out.out.split('\0').filter((entry) => entry.startsWith('?? ')).map((entry) => entry.slice(3))

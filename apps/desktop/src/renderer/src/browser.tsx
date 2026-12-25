@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react'
 import { BROWSER_ZOOM_STEPS, browserAddressOrSearch, computerMayComeBack, computerRetryDelay, DEFAULT_BROWSER_IDLE_HOURS, isLocalPdfAddress, isPdfFile, matchLocalBrowserPages, pdfViewAddress, readOtherComputerTitle, type AttentionSummary, type BrowserPage, type BrowserProfile, type PdfView } from '@oyakata/core'
+import { followPreviewStart } from './previewRetry'
 import { browserOrigin } from '../../shared/browserOrigin'
 import { browserIdleDelay, type BrowserPosition } from '../../shared/browserMemory'
 import { ChipMenu, MenuItem, MenuList, menuKeys } from './agents'
@@ -21,8 +22,10 @@ import { leavingPageName } from '../../shared/leavingPage'
 import { t } from './i18n'
 import { CANCEL_PICK_SCRIPT, PICK_SCRIPT, type PickResult } from './pagePick'
 import { createListeners } from './listeners'
+import { useForAWhile } from './forAWhile'
 import { loadJson, saveJson } from './storage'
 import { moveFocusArea } from './focusAreas'
+import { isPaneMove } from '../../shared/api/browser'
 import { computerListStale, followComputerList, forgetComputerList } from './computerList'
 
 /** What the app needs of a <webview> element. */
@@ -669,6 +672,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     /** How many documents this page has begun to load, and which of them came from that computer itself. */
     let loads = 0
     let answered = -1
+    const preview = followPreviewStart(id, (url) => void view.loadURL(url).catch(() => {}))
     const update = () => {
       if (!ready.has(id)) return
       navs.set(id, { guestId: view.getWebContentsId(), url: view.getURL(), title: view.getTitle(), loading: view.isLoading(), canBack: view.canGoBack(), canForward: view.canGoForward() })
@@ -721,7 +725,10 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
         setFailed((f) => (f?.away ? null : f))
       }).catch(() => {})
     })
-    view.addEventListener('did-navigate', went)
+    view.addEventListener('did-navigate', (event) => {
+      if ((event as Event & { httpResponseCode: number }).httpResponseCode > 0) preview?.end()
+      went(event)
+    })
     view.addEventListener('did-navigate-in-page', went)
     view.addEventListener('page-title-updated', (e) => {
       update()
@@ -734,6 +741,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
       const { isMainFrame, isInPlace } = e as Event & { isMainFrame?: boolean; isInPlace?: boolean }
       if (isMainFrame && !isInPlace) {
         loads++
+        preview?.navigating()
         // What it told is not known to be so any more, till its page tells it again.
         if (page.computer) computerListStale(id)
         barActions.delete(id)
@@ -744,6 +752,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     })
     view.addEventListener('did-fail-load', (e) => {
       const { errorCode, errorDescription, validatedURL, isMainFrame } = e as Event & { errorCode: number; errorDescription: string; validatedURL: string; isMainFrame: boolean }
+      if (isMainFrame) preview?.failed(validatedURL, errorCode)
       // -3 is a load given up on (Stop, or another address asked for): the page there stays.
       // An address of another kind (mailto:) leaves it there too.
       if (isMainFrame && errorCode !== -3 && /^(https?|file):/i.test(validatedURL)) {
@@ -773,6 +782,7 @@ function LivePageFrame(props: FrameProps & { restore: BrowserPosition | null }) 
     views.set(id, view)
     changed()
     return () => {
+      preview?.end()
       attached.delete(id)
       views.delete(id)
       navs.delete(id)
@@ -1109,6 +1119,12 @@ export function BrowserBar(props: {
   tools?: ReactNode
 }) {
   const nav = useNav(props.pageId)
+  const [copyStatus, sayCopy] = useForAWhile<string>(2500)
+  const copyImage = async () => {
+    const view = shownPageView(props.pageId)
+    const copied = view && await window.oyakata.copyPageImage(view.webContentsId).catch(() => false)
+    sayCopy(copied ? t('Copied') : t('Could not copy the image.'))
+  }
   const origin = browserOrigin(nav.url)
   const viewport = useViewportSize(props.pageId)
   const shrinks = useShrinks(origin)
@@ -1148,6 +1164,7 @@ export function BrowserBar(props: {
       else if (action === 'zoom-in') stepPageZoom(props.pageId, 1)
       else if (action === 'zoom-out') stepPageZoom(props.pageId, -1)
       else if (action === 'zoom-reset') stepPageZoom(props.pageId, null)
+      else if (isPaneMove(action)) return // The window does it (App.tsx).
       else if (action === 'area-next' || action === 'area-previous') moveFocusArea(action === 'area-next' ? 1 : -1)
       else {
         input.current?.focus()
@@ -1296,6 +1313,7 @@ export function BrowserBar(props: {
               {t('{percent}%', { percent: Math.round(pageZoom * 100) })}
             </button>
           )}
+          {copyStatus && <span role="status" className="web-copy-status">{copyStatus}</span>}
           {expanded && (
             <div
               ref={results}
@@ -1348,6 +1366,9 @@ export function BrowserBar(props: {
             <MenuList>
               <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); openFind() }}>
                 {t('Find in page')}
+              </button>
+              <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); void copyImage() }}>
+                {t('Copy visible area as image')}
               </button>
               {props.onDraw && (
                 <button type="button" className="menu-item" role="menuitem" disabled={!nav.guestId} onClick={() => { close(); props.onDraw?.() }}>

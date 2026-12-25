@@ -1,10 +1,14 @@
 import type { IpcMain } from 'electron'
+import { botMemoryHistory, hasBotMemoryHistory, restoreBotMemory } from '../botMemoryHistory'
 import { createBot, listBots, newBotConversation, removeBot, updateBot } from '../bots'
 import { allowMoreWakesToday, botFailurePauseIs, botFailureSeen, botUnpaused, botWakeInfo, botWorkInUse, lookAroundTurnedOn, lookFailureSeen } from '../botWakes'
 
 /** The bots' records and folders (see bots.ts). Their workbenches and conversations are the page's, in the app's state. */
 export function registerBotsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('bots:list', () => listBots())
+  ipcMain.handle('bots:has-memory-history', (_e, id: unknown) => hasBotMemoryHistory(id))
+  ipcMain.handle('bots:memory-history', (_e, id: unknown) => botMemoryHistory(id))
+  ipcMain.handle('bots:restore-memory', (_e, id: unknown, at: unknown, preview: unknown, current: unknown) => restoreBotMemory(id, at, preview, current))
   ipcMain.handle('bots:create', (_e, draft: unknown) => createBot(draft))
   ipcMain.handle('bots:update', (_e, id: unknown, change: unknown) => {
     const result = updateBot(id, change)
