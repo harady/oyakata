@@ -6,8 +6,9 @@ import { openUrl } from '../outsideApp'
 import { answerAutoFixQuestion, autoFixOff, autoFixOn, pullRequestWatches, takeAutoFixQuestion } from '../pullRequestWatching'
 import { sessionById } from '../appState'
 import { send } from '../mainContext'
+import { desktopReviewComments, reviewSuggestion } from '../reviewSuggestion'
 import { pullRequestReviewView, submitPullRequestReview } from '../pullRequestReview'
-import { changePullRequestState, fixChecksText, githubBudget, githubIssueBody, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, projectPullRequests, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestsOf, pullRequestToTie, resolvedThreads, resolvePullRequestThread, writePullRequestReviewComment } from '../pullRequests'
+import { changePullRequestState, fixChecksText, githubBudget, githubIssueBody, githubIssues, githubReferences, linkedPullRequests, projectPullRequests, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestsOf, pullRequestToTie, resolvedThreads, resolvePullRequestThread, writePullRequestReviewComment } from '../pullRequests'
 import { updatePullRequestBranch, autoMergePullRequest, mergePullRequest, pullRequestMergeView, pullRequestReviewers, readyPullRequest, requestPullRequestReviewers } from '../pullRequestMerge'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
@@ -26,7 +27,8 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:linked', (_e, urls: unknown) => linkedPullRequests(urls))
   // The checks (CI) of sessions' pull requests, and the message asking an agent to fix the failing ones.
   ipcMain.handle('pr:checks', (_e, items: unknown) => pullRequestChecks(items))
-  ipcMain.handle('pr:review-comments', (_e, root, number) => listPullRequestReviewComments(root, number))
+  ipcMain.handle('pr:review-comments', (_e, root, number) => desktopReviewComments(root, number))
+  ipcMain.handle('pr:suggestion', (_e, ...args: Parameters<typeof reviewSuggestion>) => reviewSuggestion(...args))
   ipcMain.handle('pr:resolved-threads', async (_e, root, number) => {
     const threads = await resolvedThreads(root, number)
     return threads ? Object.fromEntries(threads) : null

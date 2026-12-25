@@ -97,6 +97,7 @@ import { isMenuKey } from './popup'
 import { archivableSessions } from './appHooks/workbenchArchive'
 import { t } from './i18n'
 import { itemsOf, useItems } from './items'
+import { ShowSuggestionChange } from './reviewSuggestion'
 import { ChecksMark, PullRequestActivityDialog } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
@@ -173,6 +174,7 @@ function SidebarLists(props: {
   state: AppState
   worktreeAttempts: ReadonlyMap<string, DraftWorktreeAttempt>
   onShowDraft: (id: string) => void
+  onSuggestionChange: (folder: string, file?: import('@oyakata/core').BranchFile) => void
   statuses: Record<string, SessionStatus>
   /** Whether a session's worktree was taken away outside the app. */
   folderGone: (session: Session) => boolean
@@ -1821,7 +1823,12 @@ function SidebarLists(props: {
           onClose={closeRowMenu}
         />
       )}
-      {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
+      {prActivity && <ShowSuggestionChange.Provider value={(folder, file) => {
+        closePrActivity()
+        props.onSuggestionChange(folder, file)
+      }}>
+        <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />
+      </ShowSuggestionChange.Provider>}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
         checkout={props.pullCheckout(prLand.root, prLand.branch)}
         deleteMergedIn={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.deleteMergedIn}

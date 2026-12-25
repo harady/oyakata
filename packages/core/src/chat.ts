@@ -45,6 +45,8 @@ export interface ChatText {
   kind: 'text'
   id: string
   text: string
+  /** A saved Codex plan. The live reply carries only the body. */
+  codexPlan?: true
   /** The vendor's ID for the reply it is part of, when the file says (Claude Code's `msg_…`). */
   messageId?: string
 }
@@ -915,6 +917,8 @@ export interface SentMessage {
   unsure?: number
   /** The agent it was sent to, or the connection it was sent over, has ended. */
   gone?: boolean
+  /** Kept from before the page was opened: its agent may have ended since. */
+  kept?: boolean
   /** One sent after it shows, and it does not. */
   passed?: boolean
   /** The agent has begun on it (a compaction asked for): no longer waiting to be taken. */
