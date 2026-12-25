@@ -111,6 +111,10 @@ To go on on another computer, see [Move a chat to another machine](another-machi
 
 A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
 
+## A mistake in Claude Code's settings
+
+While a `settings.json` or `settings.local.json` has a mistake in it, none of its settings have effect, hooks and permissions included. A Claude chat with no terminal then shows a line above the message box that names the file and says what is wrong, in Claude Code's own words. Fix the file and the line goes within a few seconds. **×** hides it until the file is right and has a mistake again.
+
 ## Have Codex review your changes
 
 In a Codex chat on this computer, open the **Changes** panel and choose **Review with Codex**. Under **Review scope**, choose what it looks at: the changes not committed yet, the difference from a branch, one of the latest 50 commits, or **Write instructions** to say it in your own words. **Start review** gives the result in the same chat.

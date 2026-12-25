@@ -326,6 +326,7 @@ export const chat: Readonly<Record<string, string>> = {
   'Edit CLAUDE.md files and memory settings': 'CLAUDE.md とメモリの設定を編集',
   'Manage MCP servers': 'MCP サーバーを管理',
   'View hook configurations for tool events': 'フックの設定を表示',
+  'The settings in {file} (hooks, permissions and the rest) have no effect because of a mistake in it: {why}': '{file} に誤りがあるため、このファイルの設定（フックや権限など）は効いていません：{why}',
   'Manage Claude Code plugins': 'Claude Code のプラグインを管理',
   'List available skills': '使えるスキルの一覧',
   "View and manage this session's background work": 'このセッションのバックグラウンド処理を表示・管理',

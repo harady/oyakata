@@ -14,6 +14,7 @@
 // What the user sends is written to it as lines: a message (with its images), an interrupt.
 
 import { randomBytes } from 'node:crypto'
+import { homedir } from 'node:os'
 import {
   JsonLineSplitter,
   chatInput,
@@ -50,6 +51,7 @@ import {
   type CommandItem,
 } from '@oyakata/core'
 import type { StreamMcpOp, StreamMcpResult } from '../shared/api'
+import { fromHome } from '../shared/homePath.ts'
 import { dropApproval, holdStreamApproval, releaseApproval, releaseSession } from './approvals.ts'
 import { pictureData } from './attachedPicture.ts'
 import { ClaudeInput } from './claudeInput.ts'
@@ -90,6 +92,8 @@ interface StreamSession {
   tellRefused: (refused: OptionRefused) => void
   /** The model its settings last refused, said once. */
   refusedModel?: string
+  /** Set while a settings file is left out: when that is asked about again. */
+  settingsAgain?: ReturnType<typeof setTimeout>
   /** The mode last told so. */
   permission?: string
   /** A change of its mode not answered yet, and the mode it goes back to when refused. */
@@ -118,9 +122,10 @@ const sessions = new Map<string, StreamSession>()
 
 /** How long a chat's first count waits for the size it is of. It mostly comes within a second. */
 const SIZE_WAIT_MS = 2000
+const SETTINGS_AGAIN_MS = 5000
 
 /** Events the page follows: the reply being written, the end of a turn, what the agent runs with, limits. */
-const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands'])
+const PAGE_EVENTS = new Set<ClaudeStreamEvent['kind']>(['init', 'message-start', 'text-delta', 'turn-end', 'rate-limit', 'retrying', 'sign-in-failed', 'prompt-suggestion', 'commands', 'settings-problems'])
 
 /** The permission mode a running stream-mode session is in now; undefined until it says. */
 export function streamPermission(sessionId: string): string | undefined {
@@ -199,11 +204,20 @@ export function streamStarted(
             break
           case 'commands':
             s.commands = event.commands
+            void askStream(s, 'settings', claudeGetSettingsLine, 10_000)
+            break
+          // While a file is left out, asked again, so that it is seen to be mended without a message.
+          case 'settings-problems':
+            clearTimeout(s.settingsAgain)
+            if (event.problems.length) s.settingsAgain = setTimeout(() => {
+              if (sessions.get(sessionId) === s) void askStream(s, 'settings', claudeGetSettingsLine, 10_000)
+            }, SETTINGS_AGAIN_MS)
             break
         }
         if (tasksOnly) continue
         s.input.saw(event)
-        if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event)
+        if (PAGE_EVENTS.has(event.kind)) page('stream:event', sessionId, event.kind !== 'settings-problems' ? event
+          : { ...event, problems: event.problems.map((problem) => ({ ...problem, file: fromHome(problem.file, homedir(), '.claude') })) })
         if (event.kind === 'init') {
           const mode = claudePermissionFromHook(event.permissionMode)
           if (mode) heardPermission(mode)
@@ -233,6 +247,8 @@ export function streamStarted(
           for (const { approvalId, agentId } of [...s.asked.values()]) if (!agentId) releaseApproval(approvalId)
           for (const [requestId, { agentId }] of [...s.browserAsked]) if (!agentId) dropBrowserAsk(s, requestId, true)
           streamStillAsks(sessionId)
+          // Settings changed meanwhile hold for the chat at once.
+          void askStream(s, 'settings', claudeGetSettingsLine, 10_000)
         }
         // Ask for the full window and compaction threshold once per model, even if the ring stays closed;
         // again after the next turn while it has not answered, or the ring would keep the wrong size.

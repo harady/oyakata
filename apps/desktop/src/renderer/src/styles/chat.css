@@ -244,6 +244,7 @@
 .composer-reply { flex-basis: 100%; min-width: 0; }
 .composer-reply-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer-reply button { border: none; background: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 14px; }
+.composer-note.claude-settings-note span { min-width: 0; overflow-wrap: anywhere; }
 .composer-note.link-note { flex-direction: column; align-items: flex-start; gap: 2px; }
 .link-note code { overflow-wrap: anywhere; font-weight: 700; margin-left: 6px; }
 .code-restored-dock { flex-shrink: 0; padding: 0 calc(16px + var(--chat-scrollbar, 0px)) 4px 16px; }
