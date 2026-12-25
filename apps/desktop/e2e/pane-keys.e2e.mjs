@@ -126,6 +126,20 @@ try {
     await page.keyboard.press('Escape')
   }
 
+  // Other keys chosen for the way up go there from the file editor too.
+  await box.click()
+  await page.keyboard.press(command('Control+/'))
+  await page.getByRole('button', { name: 'Change keys for Go to the pane above' }).click()
+  await page.getByLabel('Press the new keys').press(command('Control+ArrowUp'))
+  await until(async () => (await page.getByLabel('Press the new keys').count()) === 0)
+  await page.keyboard.press('Escape')
+  await until(async () => (await page.locator('.modal, .palette-overlay').count()) === 0)
+  await box.click()
+  await go('Right', 'p_shell', 'terminal')
+  says('down still goes to the file', await go('Down', 'p_file', 'file'))
+  await page.keyboard.press(command('Control+ArrowUp'))
+  check('keys chosen for the way up leave the file editor', await until(async () => (await at()) === 'p_shell terminal p_shell', 4000), await at())
+
   // No key of these was typed into the terminal.
   check('the terminal was sent none of the keys', !existsSync(received), existsSync(received) ? readFileSync(received, 'utf8') : '')
 

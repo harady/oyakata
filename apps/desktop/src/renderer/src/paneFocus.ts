@@ -1,5 +1,16 @@
 // Moving the keyboard from one pane to the one beside it, by the direction it lies in on screen.
 
+import { matchShortcut, type KeyPress, type ShortcutId } from '@oyakata/core'
+
+/**
+ * Whether these are the keys the file editor adds a cursor above or below with, as other editors do
+ * there: the first keys of the way to the pane above or below, but on Linux. Keys chosen for that way
+ * instead go to the pane from the editor too.
+ */
+export function addsCursor(e: KeyPress, id: ShortcutId, platform: string): boolean {
+  return platform !== 'linux' && (id === 'paneUp' || id === 'paneDown') && matchShortcut(e, platform === 'darwin') === id
+}
+
 export type PaneSide = 'left' | 'right' | 'up' | 'down'
 
 /** Where a pane is on screen; `collapsed` when only its header shows, which leaves nowhere to write. */

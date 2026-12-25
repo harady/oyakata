@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { paneToward, type PaneBox } from './renderer/src/paneFocus.ts'
+import { addsCursor, paneToward, type PaneBox } from './renderer/src/paneFocus.ts'
 
 const box = (id: string, left: number, top: number, right: number, bottom: number): PaneBox => ({ id, left, top, right, bottom })
 
@@ -27,6 +27,19 @@ test('a collapsed pane is passed over, and can be left', () => {
   assert.equal(paneToward(column, 'top', 'down'), 'low')
   assert.equal(paneToward(column, 'side', 'left'), 'top')
   assert.equal(paneToward(column, 'folded', 'right'), 'side')
+})
+
+test('the editor keeps the first keys to add a cursor, and lets chosen ones go to the pane', () => {
+  const keys = (key: string, held: object) => ({ key, code: key, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...held })
+  const windows = keys('ArrowUp', { ctrlKey: true, altKey: true })
+  const mac = keys('ArrowDown', { metaKey: true, altKey: true })
+  assert.equal(addsCursor(windows, 'paneUp', 'win32'), true)
+  assert.equal(addsCursor(mac, 'paneDown', 'darwin'), true)
+  assert.equal(addsCursor(windows, 'paneUp', 'linux'), false)
+  assert.equal(addsCursor(keys('ArrowLeft', { ctrlKey: true, altKey: true }), 'paneLeft', 'win32'), false)
+  // Ctrl+Up, or Command+Down on a Mac, chosen for the way to the pane.
+  assert.equal(addsCursor(keys('ArrowUp', { ctrlKey: true }), 'paneUp', 'win32'), false)
+  assert.equal(addsCursor(keys('ArrowDown', { metaKey: true }), 'paneDown', 'darwin'), false)
 })
 
 test('one that only touches a corner, or a pane that is not there, leads nowhere', () => {
