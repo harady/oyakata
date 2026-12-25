@@ -4,12 +4,12 @@
 // also when the view is closed.
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import { parseUnifiedDiff, REVIEW_COMMENTS_MAX, REVIEW_TEXT_MAX, REVIEW_VERDICTS, reviewHasContent, type DiffLine, type PullRequest } from '@oyakata/core'
+import { parseUnifiedDiff, REVIEW_COMMENTS_MAX, REVIEW_TEXT_MAX, REVIEW_VERDICTS, reviewHasContent, suggestionFor, type DiffLine, type PullRequest } from '@oyakata/core'
 import type { PullRequestPartsReply, PullRequestReviewView } from '../../shared/api'
 import type { DiffLineNotes } from './chatDiff'
 import { NoteEditor } from './diffNotes'
 import { t } from './i18n'
-import { afterReviewSent, hasWords, type Draft, type DraftComment, type Unsaved } from './reviewDraft'
+import { afterReviewSent, hasWords, movedTo, onLines, placeOf, sameLines, type Draft, type DraftComment, type Unsaved } from './reviewDraft'
 import { VERDICT_LABEL } from './reviewState'
 import { loadJson, saveJson } from './storage'
 
@@ -23,7 +23,7 @@ const drafts = (): Record<string, Draft> => {
 function readDraft(url: string): Draft {
   const d = drafts()[url] as Partial<Draft> | undefined
   const read = <T extends DraftComment>(list: T[] | undefined): T[] =>
-    Array.isArray(list) ? list.filter((c) => typeof c?.id === 'string' && typeof c.path === 'string' && typeof c.line === 'number' && typeof c.text === 'string' && typeof c.body === 'string') : []
+    Array.isArray(list) ? list.filter((c) => typeof c?.id === 'string' && typeof c.path === 'string' && typeof c.line === 'number' && (c.start === undefined || typeof c.start === 'number') && typeof c.text === 'string' && typeof c.body === 'string') : []
   const comments = read(d?.comments)
   return {
     verdict: REVIEW_VERDICTS.find((v) => v === d?.verdict) ?? 'comment',
@@ -125,29 +125,50 @@ export function useReviewDraft(url: string): ReviewDraft {
       hold(url, { sending: false })
     }
   }
+  /** A comment begun on these lines; with `more`, the one being written in the file is on them now. */
+  const begin = (path: string, lines: readonly DiffLine[], more = false) => {
+    if (lines[0]?.newNo === undefined) return
+    const to = onLines(path, lines)
+    const { unsaved } = heldFor(url).draft
+    if (unsaved.some((u) => !u.of && placeOf(u) === placeOf(to))) return
+    const writing = more && unsaved.findLast((u) => !u.of && u.path === path)
+    // An empty box moves to the lines; one with words in it stays where it is.
+    changeDraft(url, () => ({ unsaved: writing ? unsaved.map((u) => u === writing ? movedTo(u, to) : u)
+      : [...unsaved.filter((u) => u.of || u.body.trim()), { id: crypto.randomUUID(), ...to, body: '' }] }))
+  }
   const notesOn = (path: string): DiffLineNotes => ({
     addLabel: (n) => t('Comment on line {n}', { n }),
-    onAdd: ({ newNo: line, text }) => {
-      if (line === undefined || heldFor(url).draft.unsaved.some((u) => !u.of && u.path === path && u.line === line)) return
-      // An empty box moves to the line; one with words in it stays where it is.
-      changeDraft(url, ({ unsaved }) => ({ unsaved: [...unsaved.filter((u) => u.of || u.body.trim()), { id: crypto.randomUUID(), path, line, text, body: '' }] }))
+    onAdd: (line) => begin(path, [line]),
+    several: {
+      title: (n) => t('Comment on line {n} (drag for several lines)', { n }),
+      onAdd: (lines, more) => begin(path, lines, more),
+      writing: () => {
+        const u = heldFor(url).draft.unsaved.findLast((u) => !u.of && u.path === path)
+        return u && { start: u.start ?? u.line, line: u.line }
+      },
+      chosen: ({ newNo: n }) => n !== undefined && draft.unsaved.some((u) => !u.of && u.path === path && u.start !== undefined && u.start <= n && n <= u.line),
     },
     under: (line: DiffLine) => {
       const here = draft.comments.filter((c) => c.path === path && c.line === line.newNo)
-      const open = draft.unsaved.find((u) => !u.of && u.path === path && u.line === line.newNo)
-      if (line.newNo === undefined || (!here.length && !open)) return null
+      const open = draft.unsaved.filter((u) => !u.of && u.path === path && u.line === line.newNo)
+      if (line.newNo === undefined || (!here.length && !open.length)) return null
       return <span className="diff-notes">
         {here.map((c) => <CommentCard key={c.id} url={url} comment={c} draft={draft} sending={sending} />)}
-        {open && <CommentBox key={open.id} url={url} unsaved={open} />}
+        {open.map((u) => <CommentBox key={`${u.id}:${placeOf(u)}`} url={url} unsaved={u} />)}
       </span>
     },
   })
   return { ...draft, sending, sent, writing: draft.unsaved.filter((u) => hasWords(draft, u)), change, send, notesOn }
 }
 
+/** The lines a comment is on, when they are several. */
+const severalLines = ({ start, line }: DraftComment) => start === undefined ? undefined : t('Lines {from} to {to}', { from: start, to: line })
+/** Their words, as they show in the form: a block keeps the shape it has. */
+const quoted = ({ start, text }: DraftComment) => start === undefined ? text.trim() : text.trimEnd()
+
 /** The box a comment is written in. */
 function CommentBox({ url, unsaved, onDone }: { url: string; unsaved: Unsaved; onDone?: () => void }) {
-  return <NoteEditor initial={unsaved.body} label={t('Comment')} placeholder={t('A comment for your review')} saveLabel={t(unsaved.of ? 'Save' : 'Add to the review')}
+  return <NoteEditor where={severalLines(unsaved)} insert={{ label: t('Add a suggestion'), text: suggestionFor(unsaved.text) }} initial={unsaved.body} label={t('Comment')} placeholder={t('A comment for your review')} saveLabel={t(unsaved.of ? 'Save' : 'Add to the review')}
     onChange={(body) => keepUnsaved(url, { ...unsaved, body })}
     onSave={(body) => {
       saveUnsaved(url, { ...unsaved, body })
@@ -171,10 +192,10 @@ function UnsavedButtons({ url, unsaved, sending }: { url: string; unsaved: Unsav
 function UnsavedCard({ url, unsaved, sending }: { url: string; unsaved: Unsaved; sending: boolean }) {
   return <span className="diff-note">
     <span className="diff-note-head">
-      <span className="diff-note-line">{unsaved.path}:{unsaved.line} · {t('Still being written')}</span>
+      <span className="diff-note-line">{placeOf(unsaved)} · {t('Still being written')}</span>
       <span className="diff-note-tools"><UnsavedButtons url={url} unsaved={unsaved} sending={sending} /></span>
     </span>
-    {unsaved.text.trim() && <span className="diff-note-quote">{unsaved.text.trim()}</span>}
+    {quoted(unsaved) && <span className="diff-note-quote">{quoted(unsaved)}</span>}
     <span className="diff-note-body">{unsaved.body}</span>
   </span>
 }
@@ -193,14 +214,14 @@ function CommentCard({ url, comment, draft, sending, where, moved }: { url: stri
   if (editing && !sending) return <CommentBox url={url} unsaved={kept ?? { ...comment, id: `edit-${comment.id}`, of: comment.id }} onDone={() => setEditing(false)} />
   return <span className="diff-note">
     <span className="diff-note-head">
-      <span className="diff-note-line">{where ? `${comment.path}:${comment.line}` : !unsaved && t('Not sent yet')}{where && unsaved && ' · '}{unsaved && t('Still being written')}</span>
+      <span className="diff-note-line">{[where ? placeOf(comment) : severalLines(comment), unsaved ? t('Still being written') : !where && t('Not sent yet')].filter(Boolean).join(' · ')}</span>
       <span className="diff-note-tools">
         <button type="button" className="mini" disabled={sending} onClick={() => setEditing(true)}>{t('Edit')}</button>
         {unsaved ? <UnsavedButtons url={url} unsaved={unsaved} sending={sending} />
           : <button type="button" className="mini" disabled={sending} onClick={() => changeDraft(url, ({ comments, unsaved }) => ({ comments: comments.filter((c) => c.id !== comment.id), unsaved: unsaved.filter((u) => u.of !== comment.id) }))}>{t('Remove')}</button>}
       </span>
     </span>
-    {where && comment.text.trim() && <span className="diff-note-quote">{comment.text.trim()}</span>}
+    {where && quoted(comment) && <span className="diff-note-quote">{quoted(comment)}</span>}
     <span className="diff-note-body">{(unsaved ?? comment).body}</span>
     {moved && <span className="pr-review-moved">{t('This line has changed since. Remove the comment, or write it again on the new line.')}</span>}
   </span>
@@ -241,7 +262,7 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
   const newer = view?.ok && seen !== undefined && seen !== view.head
   const lines = useMemo(() => read && new Map(read.files.map((f) => [f.path,
     new Map(f.patch ? (parseUnifiedDiff(f.patch)?.lines ?? []).flatMap((l) => l.newNo === undefined ? [] : [[l.newNo, l.text] as const]) : [])])), [read])
-  const movedIds = new Set(lines ? draft.comments.filter((c) => lines.get(c.path)?.get(c.line) !== c.text).map((c) => c.id) : [])
+  const movedIds = new Set(lines ? draft.comments.filter((c) => !sameLines(c, lines.get(c.path))).map((c) => c.id) : [])
   const added = draft.writing.filter((u) => !u.of)
   const own = view?.ok && view.own
   const verdict = own ? 'comment' : draft.verdict
@@ -250,7 +271,7 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
     if (!ready || sending) return
     setError('')
     const reply = await draft.send(({ body, comments }) => window.oyakata.submitPullRequestReview(root, pr.number, pr.url, view.login,
-      { verdict, body, comments: comments.map(({ path, line, body }) => ({ path, line, body })), head: seen })
+      { verdict, body, comments: comments.map(({ path, start, line, body }) => ({ path, start, line, body })), head: seen })
       .catch(() => ({ ok: false as const, error: 'The GitHub request failed.', said: undefined, moved: undefined })))
     if (reply.ok) return
     setError(t(reply.error, { said: reply.said ?? '' }))
@@ -265,7 +286,7 @@ export function ReviewForm({ root, pr, draft, files, onClose, onReadAgain }: {
         {draft.comments.map((c) => <CommentCard key={c.id} url={pr.url} comment={c} draft={draft} sending={sending} where moved={movedIds.has(c.id)} />)}
         {added.map((u) => <UnsavedCard key={u.id} url={pr.url} unsaved={u} sending={sending} />)}
       </div>
-      : <p className="hint">{t('To comment on a line, open a file under Files changed and press the + beside the line.')}</p>}
+      : <p className="hint">{t('To comment on a line, open a file under Files changed and press the + beside the line, or drag it over several lines.')}</p>}
     <fieldset className="pr-review-verdict" disabled={sending} aria-label={t('What the review says')}>
       {REVIEW_VERDICTS.map((v) => <label key={v}>
         <input type="radio" name="review-verdict" value={v} checked={verdict === v} disabled={own && v !== 'comment'} onChange={() => draft.change({ verdict: v })} />
