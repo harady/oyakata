@@ -116,8 +116,8 @@ export interface CheckoutBranches { current: string | undefined; local: string[]
 export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string }
 
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
-/** `pullRequest`: the one made, to show in the app. */
-export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
+/** `pullRequest`: the one made, to show in the app. `why`: what stopped a push or a pull, where it is known: origin has commits that are not here, or it was cut off part way. */
+export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown'; why?: 'diverged' | 'stopped' }
 
 /** Why a pull request was not made, where more is known than the sentence says. `open`: the branch has this one already, as GitHub gave it. `unknown`: it may have been made. */
 export interface PullRequestNotMade { why?: 'account' | 'base' | 'open' | 'unknown'; open?: { title?: unknown; html_url?: unknown; draft?: unknown } }

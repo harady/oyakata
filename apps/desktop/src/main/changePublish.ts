@@ -441,11 +441,8 @@ export async function originHas(repo: Repo, branch: string, oid: string): Promis
   return (await gitIn(repo, ['merge-base', '--is-ancestor', oid, tip])).ok ? 'there' : 'missing'
 }
 
-/** `why`: what kept it from being pushed, where it is known: origin has commits that are not here, or it was cut off part way. */
-type PushResult = PublishResult & { why?: 'diverged' | 'stopped' }
-
 /** Push the confirmed commit to one explicit ref, without mirror pushes or extra tags. */
-export async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = LONG_WRITE_MS): Promise<PushResult> {
+export async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = LONG_WRITE_MS): Promise<PublishResult> {
   const ref = `refs/heads/${head.branch}`
   const mode = expected ? `--force-with-lease=${ref}:${expected}` : '--no-force'
   // Never waits for an answer: with no time limit to end it, a question would hold it for good. A
@@ -500,7 +497,7 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     if (merged.ok) return { ok: true }
     if (merged.err === TRUST_FIRST) return failed(TRUST_FIRST)
     const text = `${merged.out}\n${merged.err}`
-    if (/not possible to fast-forward|diverging/i.test(text)) return failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
+    if (/not possible to fast-forward|diverging/i.test(text)) return { ...failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.'), why: 'diverged' }
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
     const detail = gitFailureLines(text)
     return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }
