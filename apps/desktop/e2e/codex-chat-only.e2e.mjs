@@ -55,6 +55,7 @@ const finishIndex = join(userData, 'finish-index')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
+const hooksKnown = join(userData, 'hooks-known.json')
 const finishHelper = join(userData, 'finish-helper')
 const finishRest = join(userData, 'finish-rest')
 const recordSlow = join(userData, 'record-slow')
@@ -168,6 +169,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
       const active = turn || existsSync(${JSON.stringify(activeOnRead)})
       const status = m.params.threadId !== threadId ? 'notLoaded' : active ? 'active' : existsSync(${JSON.stringify(errorOnRead)}) ? 'systemError' : 'idle'
       out({ id: m.id, result: { thread: { id: m.params.threadId, cwd: process.cwd(), modelProvider: 'stand-in', status: { type: status } } } })
+    } else if (m.method === 'hooks/list') {
+      out({ id: m.id, result: { data: [{ cwd: m.params.cwds[0], hooks: existsSync(${JSON.stringify(hooksKnown)}) ? JSON.parse(readFileSync(${JSON.stringify(hooksKnown)}, 'utf8')) : [], warnings: [], errors: [] }] } })
+    } else if (m.method === 'config/batchWrite') {
+      writeFileSync(${JSON.stringify(hooksKnown)}, readFileSync(${JSON.stringify(hooksKnown)}, 'utf8').replace('modified', 'trusted'))
+      out({ id: m.id, result: {} })
     } else if (m.method === 'config/read') {
       out({ id: m.id, result: { config: { mcp_servers: { sample: { enabled: true } } } } })
     } else if (m.method === 'thread/fork') {
@@ -316,6 +322,16 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         previousDiffTurn = turn
         await waitForSignal(${JSON.stringify(finishRecordedChanges)})
         await reply('Here are the changes I recorded for this turn.')
+      } else if (text === 'Edit two files') {
+        // The whole diff, from the top of the repository, as codex-cli 0.177.3 reports it.
+        const top = (name) => 'project/' + name
+        writeFileSync('undo one.txt', 'first\\nagent\\nlast\\n')
+        writeFileSync('undo new.txt', 'made\\n')
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: [
+          'diff --git a/' + top('undo one.txt') + ' b/' + top('undo one.txt'), '--- a/' + top('undo one.txt'), '+++ b/' + top('undo one.txt'), '@@ -1,3 +1,3 @@', ' first', '-middle', '+agent', ' last',
+          'diff --git a/' + top('undo new.txt') + ' b/' + top('undo new.txt'), 'new file mode 100644', 'index 0000000000000000000000000000000000000000..c5f1b8eaf85917b894fea0c18c228e380290308a', '--- /dev/null', '+++ b/' + top('undo new.txt'), '@@ -0,0 +1 @@', '+made', '',
+        ].join('\\n') } })
+        await reply('Two files edited.')
       } else if (text === 'Report an oversized diff') {
         out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'Earlier readable snapshot.' } })
         out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'x'.repeat(4_200_000) } })
@@ -1625,6 +1641,61 @@ try {
   await box.press('Enter')
   check('the next turn without a diff clears the old recorded files', await until(async () =>
     (await right.getByText('No recorded diff for this turn.').isVisible()) && (await recorded.count()) === 0))
+  const undoOne = join(work, 'undo one.txt')
+  const undoNew = join(work, 'undo new.txt')
+  writeFileSync(undoOne, 'first\nmiddle\nlast\n')
+  await box.fill('Edit two files')
+  await box.press('Enter')
+  const undoTurn = right.getByRole('button', { name: "Undo this turn's changes…" })
+  await undoTurn.waitFor()
+  writeFileSync(undoOne, 'first\nmine\nlast\n')
+  await undoTurn.click()
+  check('a turn whose lines were changed since is not undone, and the file is named', await until(async () =>
+    (await right.getByRole('alert').innerText()).includes('undo one.txt')) && readFileSync(undoOne, 'utf8') === 'first\nmine\nlast\n' && existsSync(undoNew))
+  writeFileSync(undoOne, 'first\nagent\nlast\nmine\n')
+  await undoTurn.click()
+  const undone = right.getByText("The turn's changes were undone in 2 files.")
+  await undone.waitFor()
+  check('undoing the turn takes back what it edited and made, and leaves the line written since', readFileSync(undoOne, 'utf8') === 'first\nmiddle\nlast\nmine\n' && !existsSync(undoNew))
+  check('an undone turn is not offered to be undone again', await undoTurn.count() === 0)
+  check('it asked first, with the files and what it does not undo', await page.evaluate(() => {
+    const asked = globalThis.oyakataTestDialogs.at(-1)
+    return asked.includes('undo one.txt') && asked.includes('undo new.txt') && asked.includes('shell commands')
+  }))
+  await right.getByRole('button', { name: 'Redo', exact: true }).click()
+  await undone.waitFor({ state: 'detached' })
+  check('and that can be undone', readFileSync(undoOne, 'utf8') === 'first\nagent\nlast\nmine\n' && readFileSync(undoNew, 'utf8') === 'made\n')
+  check('and undone again after that', await until(() => undoTurn.isVisible()))
+  // The folder as it was, for the move that follows.
+  rmSync(undoOne)
+  rmSync(undoNew)
+  const hook = (currentHash, trustStatus) => writeFileSync(hooksKnown, JSON.stringify([{ key: 'hooks.json:pre_tool_use:0:0', currentHash, trustStatus, enabled: true, isManaged: false, source: 'project', eventName: 'preToolUse', matcher: 'Bash', command: 'node check.mjs' }]))
+  const hooksNote = page.locator('.codex-hooks-note')
+  const answered = async (text) => { await box.fill(text); await box.press('Enter'); await until(async () => (await history.innerText()).includes('Got it: ' + text)) }
+  check('nothing is said of hooks where there is none', (await hooksNote.count()) === 0)
+  hook('sha256:1', 'untrusted')
+  await answered('One hook now')
+  check('a hook Codex leaves out until it is reviewed is said, with the way to its review', await until(async () =>
+    (await hooksNote.innerText()).includes('1 Codex hook does not run until you review it.') && await hooksNote.getByRole('button', { name: 'Review hooks' }).isVisible()))
+  await capture('codex-chat-hooks.png')
+  await hooksNote.getByRole('button', { name: 'Close' }).click()
+  await answered('The same hook')
+  await page.waitForTimeout(500)
+  check('closed, the same hook is not said again', (await hooksNote.count()) === 0)
+  hook('sha256:2', 'modified')
+  await answered('The hook changed')
+  check('a changed hook is said again', await until(() => hooksNote.getByText('1 Codex hook does not run until you review it.').isVisible()))
+  await hooksNote.getByRole('button', { name: 'Review hooks' }).click()
+  const review = page.getByRole('dialog', { name: 'Review hooks' })
+  const shown = await review.innerText()
+  check('the review shows when it runs and what, and that it changed', ['PreToolUse · Bash', 'node check.mjs', 'Changed since you trusted it'].every((words) => shown.includes(words)), shown)
+  await capture('codex-chat-hooks-review.png')
+  check('nothing is trusted before the person presses for it', !sent().some((m) => m.method === 'config/batchWrite'))
+  await review.getByRole('button', { name: 'Trust', exact: true }).click()
+  check('Codex is asked to trust the hook as it was shown', await until(() => sent().some((m) => m.method === 'config/batchWrite' &&
+    JSON.stringify(m.params.edits) === JSON.stringify([{ keyPath: 'hooks.state', value: { 'hooks.json:pre_tool_use:0:0': { trusted_hash: 'sha256:2' } }, mergeStrategy: 'upsert' }]))))
+  check('the review closes, and one changed meanwhile is said to run in new chats', await until(async () =>
+    (await review.count()) === 0 && await hooksNote.getByText('The hooks you trusted run in new chats, not in this one.').isVisible()))
   // Codex's server knows no commands: what its own terminal does for these, the app does.
   const said = () => sent().flatMap((m) => (m.params?.input ?? []).map((x) => x.text ?? ''))
   await box.fill('/init')

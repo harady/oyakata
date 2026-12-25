@@ -76,6 +76,12 @@ For Codex, **Workspace** and **Read only** ask you, even if your own Codex setti
 
 A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
 
+## Hooks in a Codex chat
+
+Codex does not run a hook until you have trusted it, and again after each change to it. While one waits, a line above the message box says so: a hook meant to refuse a command does not refuse it yet. **Review hooks** shows what each one runs and where it is set, and **Trust** has Codex save your answer in its own settings, as `/hooks` in its terminal does.
+
+A hook added or changed while the chat was open runs in chats started after you trust it; the line then says so. **×** hides the line until a hook is added or changed.
+
 ## Move between chat and terminal
 
 For a Claude Code or Codex session started in a terminal, right-click its tab and pick **Chat** or **Terminal** under **Show as**, or press **Ctrl+Shift+F11**. Where its chat asks you to approve something, **Show terminal** opens the same prompt in the terminal.

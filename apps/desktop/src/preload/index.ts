@@ -332,6 +332,7 @@ const api: OyakataApi = {
   stopProcess: (sessionId, again) => ipcRenderer.invoke('pty:stop', sessionId, again),
   endProcess: (sessionId) => ipcRenderer.invoke('pty:end', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
+  otherChanges: (conversation, messageId, paths) => ipcRenderer.invoke('claude:other-changes', conversation, messageId, paths),
   filesBefore: (sessionId) => ipcRenderer.invoke('files-before:of', sessionId),
   bringFilesBack: (id, over) => ipcRenderer.invoke('files-before:bring-back', id, over),
   dropFilesBefore: (sessionId) => ipcRenderer.invoke('files-before:drop', sessionId),
@@ -363,6 +364,7 @@ const api: OyakataApi = {
   enterPlan: (sessionId) => ipcRenderer.invoke('stream:enter-plan', sessionId),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
+  undoCodexTurn: (sessionId, turnId, unkeptToo) => ipcRenderer.invoke('codex:undo-turn', sessionId, turnId, unkeptToo),
   codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),
   onCodexTurnDiff: (listener) => {
     const receive = (_e: IpcRendererEvent, sessionId: string) => listener(sessionId)
@@ -376,6 +378,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
   },
   codexGoal: (sessionId) => ipcRenderer.invoke('codex:goal', sessionId),
+  trustCodexHooks: (sessionId, ids) => ipcRenderer.invoke('codex:trust-hooks', sessionId, ids),
   changeCodexGoal: (sessionId, change) => ipcRenderer.invoke('codex:goal-change', sessionId, change),
   onCodexGoal: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, id: string, goal: Parameters<typeof listener>[1]) => listener(id, goal)

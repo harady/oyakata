@@ -93,7 +93,8 @@
 .chat-rewind-menu button:hover, .chat-rewind-menu button:focus-visible { background: var(--off-soft); }
 .chat-rewind-menu button:disabled { opacity: .5; cursor: default; }
 .chat-rewind-files ul { list-style: none; margin: 0 6px 4px; padding: 0; max-height: 140px; overflow: auto; font-size: 12px; }
-.chat-rewind-files li { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.chat-rewind-file { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.chat-rewind-others { display: block; margin-left: 12px; color: var(--ask); }
 .chat-rewind-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; min-width: 0; }
 .chat-rewind-failed { margin: 4px 6px 2px; font-size: 12px; color: var(--ask); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Text pasted beside typed words: a card with its first lines, opened in full on a click. */
@@ -243,9 +244,19 @@
 .composer-reply { flex-basis: 100%; min-width: 0; }
 .composer-reply-words { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .composer-reply button { border: none; background: none; color: inherit; cursor: pointer; padding: 0 2px; font-size: 14px; }
+.codex-hooks-review { margin: auto; color: var(--ink); -webkit-app-region: no-drag; }
+.codex-hooks-review::backdrop { background: var(--backdrop); }
+.codex-hooks-review ul { display: grid; gap: 12px; margin: 12px 0 0; padding: 0; list-style: none; }
+.codex-hook-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 13px; }
+.codex-hook-head span { color: var(--ask); font-size: 12px; }
+.codex-hook-head button { margin-left: auto; }
+.codex-hooks-review small { display: block; margin-top: 4px; color: var(--muted); overflow-wrap: anywhere; }
+.composer-note .codex-hooks-acts { display: flex; flex: none; gap: 6px; }
 .composer-note.link-note { flex-direction: column; align-items: flex-start; gap: 2px; }
 .link-note code { overflow-wrap: anywhere; font-weight: 700; margin-left: 6px; }
 .code-restored-dock { flex-shrink: 0; padding: 0 calc(16px + var(--chat-scrollbar, 0px)) 4px 16px; }
+.changes-kept { padding: 4px 8px; }
+.turn-undo { padding: 4px 8px; text-align: right; }
 .code-restored { max-width: var(--chat-width, 760px); margin: 0 auto; }
 .code-restored > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .composer-note.ask { background: var(--ask-soft); color: var(--ask); font-weight: 700; }
