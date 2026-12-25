@@ -104,7 +104,7 @@ function rsDefinitions(word: string): RegExp[] {
 /** A Rust struct's field: name: Type, (pub name: Type,), which it is only in a struct (see definesSymbolAt). */
 function rsBlockDefinitions(word: string): RegExp[] {
   const visible = '(?:pub(?:\\s*\\([^)]*\\))?\\s+)?'
-  return [new RegExp(`^\\s+${visible}${escape(word)}\\s*:(?!:)\\s*[^,]+,?\\s*$`)]
+  return [new RegExp(`^\\s+${visible}${escape(word)}\\s*:(?!:)\\s*[^\\s,]`)]
 }
 
 /**
@@ -135,9 +135,13 @@ function blockDefinitions(word: string, language: SymbolLanguage): RegExp[] {
 /** A line's code without its strings and its comment at the end, for counting braces. */
 const codeOnly = (line: string) => line.replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""').replace(/\/\/.*$/, '')
 
+/** How many lines above a { that stands alone are its head at most (see blockHead). */
+const HEAD_LINES = 12
+
 /**
  * The head of the block a line is in (or a place in it, before `column`), by its braces: the code before
- * the { not closed above it (with the line above it when the { stands alone). Null at the top of the file.
+ * the { not closed above it. A { that stands alone has the lines above it as its head, up to the one it is
+ * indented as, past a where clause (struct S<T>\n where T: Clone,\n {). Null at the top of the file.
  */
 function blockHead(lines: readonly string[], index: number, column = Infinity): { head: string; line: number; column: number } | null {
   let depth = 0
@@ -148,7 +152,16 @@ function blockHead(lines: readonly string[], index: number, column = Infinity): 
       if (code[c] === '}') depth++
       else if (code[c] === '{' && depth-- === 0) {
         let head = code.slice(0, c)
-        for (let k = l - 1; k >= 0 && k >= l - 3 && head.trim() === ''; k--) head = codeOnly(lines[k] ?? '')
+        if (head.trim() === '') {
+          const above: string[] = []
+          for (let k = l - 1; k >= 0 && k >= l - HEAD_LINES; k--) {
+            const text = codeOnly(lines[k] ?? '')
+            if (text.trim() === '') continue
+            above.unshift(text)
+            if (indentOf(text) <= indentOf(code) && !/^\s*where\b/.test(text)) break
+          }
+          head = above.join(' ')
+        }
         return { head, line: l, column: c }
       }
     }

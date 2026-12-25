@@ -227,6 +227,26 @@ test('the lines that define a name in Rust', () => {
   assert.deepEqual(at('name'), [2])
   assert.deepEqual(at('count'), [3])
   assert.deepEqual(at('label'), [13])
+  // A type with a comma in it, a comment after the field, and a struct with a where clause, its { alone.
+  const more = [
+    'pub struct Index<T>',
+    'where',
+    '    T: Clone,',
+    '{',
+    '    map: HashMap<String, u32>,',
+    '    pair: (u32, u32),',
+    '    plain: String, // note',
+    '    item: T,',
+    '}',
+    'fn make() {',
+    '    let index = Index {',
+    '        map: HashMap::new(),',
+    '    };',
+    '}',
+  ]
+  const atMore = (word: string) => more.flatMap((line, i) => definesSymbolAt(more, i, word, 'rs') ? [i + 1] : [])
+  for (const [word, line] of [['map', 5], ['pair', 6], ['plain', 7], ['item', 8]] as const) assert.deepEqual(atMore(word), [line], word)
+  assert.deepEqual(atMore('T'), [], 'a bound in the where clause')
 })
 
 test("a function's own names, seen from where a name is used", () => {
