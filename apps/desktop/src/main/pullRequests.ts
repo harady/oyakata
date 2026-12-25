@@ -70,7 +70,7 @@ import {
 import { askWithChecks } from './checksRefused'
 import { isFar } from './farFiles'
 import { githubAccounts, repositoryNotSeen } from './githubAccounts'
-import { githubNameAt } from './githubName'
+import { githubNameAt, noneOnGitHub } from './githubName'
 import { editablePullRequest } from './pullRequestEdit'
 import { LOOK_AGAIN_MS, pullRequestReviewActor, REVIEW_COMMENTS_LIMIT, reviewFixture, reviewResource, reviewRow } from './pullRequestComments'
 // What other parts of the app take from here, as before the comments on pull requests had a file of their own.
@@ -427,6 +427,9 @@ export async function gh(root: string | undefined, args: string[], maxBuffer = 4
   if (root === undefined || credential?.token) return ghOnce(root, args, maxBuffer, budgetProbe, credential)
   const as = (token?: string) => ghOnce(root, args, maxBuffer, budgetProbe, token ? { ...credential, token } : credential)
   const result = await as(await accounts.tokenFor(root))
+  // gh asks for a sign-in before it looks at the remotes: of no use where none is on GitHub.
+  if (result.failed && (result.kind === 'authentication' || result.kind === 'missing-cli') && BY_FOLDER.includes(args[0]!) && !args.includes('--repo') &&
+    !isFar(root) && await noneOnGitHub(root)) return { out: '', err: 'none of the git remotes point to GitHub', kind: 'failed', failed: true }
   if (!result.failed || !repositoryNotSeen(args, result.err)) return result
   return await accounts.another(root, async (token) => !(await as(token)).failed) ? as(await accounts.tokenFor(root)) : result
 }
