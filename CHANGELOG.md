@@ -35,7 +35,10 @@ When you update from 0.3.3 or earlier, let the messages queued in your chats be 
 - Two windows that change the same list, or remove the last two workbenches, at the same moment lose nothing.
 - A scheduled run that waited is not started beside another of its task, and news of a pull request is not told twice after a restart.
 - A terminal on another machine shows its earlier output, at the right width, after Oyakata was closed and opened.
-- The model and permission mode shown in a Claude Code chat are the ones it runs with after a change.
+- The model and permission mode shown in a Claude Code chat are the ones it runs with after a change, also when it refuses two in a row.
+- A plain terminal started from an item is linked to it and does not take it over.
+- A chat of a project opened through a link keeps the project's other folders when it moves to a worktree that is there already.
+- The Scheduled tasks page also lists a run of a kind only a later version knows.
 - After a search in **History**, the memory it took is given back.
 - Names, menus and the message box stay usable in narrow panes and sidebars, and by keyboard.
 
