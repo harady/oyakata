@@ -72,6 +72,7 @@ function makeWorld() {
   const work = join(userData, 'work')
   const pids = join(userData, 'pids')
   const received = join(userData, 'received.jsonl')
+  const input = join(userData, 'input.jsonl')
   mkdirSync(work)
   mkdirSync(pids)
   const standIn = join(userData, 'walk-agent.mjs')
@@ -91,15 +92,10 @@ const id = value('--session-id') ?? value('--resume') ?? randomUUID()
 const dir = join(process.env.CLAUDE_CONFIG_DIR, 'projects', 'walk-project')
 mkdirSync(dir, { recursive: true })
 const file = join(dir, id + '.jsonl')
-const note = (what) => {
-  if (process.env.OYAKATA_SESSION_ID === 's_walk_4') appendFileSync(join(${JSON.stringify(userData)}, 'events'), JSON.stringify([process.pid,Date.now(),what]) + '\\n')
-}
-note('begin')
-process.on('exit',()=>note('end'))
 // A forced exit leaves this file behind. A new stand-in with the same process
 // number must replace its old owner's marker, even when the session changed.
 const alive = join(${JSON.stringify(pids)}, String(process.pid))
-if (process.env.OYAKATA_CLI_URL) writeFileSync(join(${JSON.stringify(userData)}, process.env.OYAKATA_SESSION_ID + '.address'), process.env.OYAKATA_CLI_URL)
+if (process.env.OYAKATA_CLI_URL) writeFileSync(join(${JSON.stringify(userData)}, process.env.OYAKATA_SESSION_ID + '.address'), process.env.OYAKATA_CLI_URL, { mode: 0o600 })
 // What started it, said where two run at once for one session.
 writeFileSync(alive, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now() }))
 process.on('exit', () => rmSync(alive, { force: true }))
@@ -117,13 +113,23 @@ let model = value('--model') ?? 'stand-in'
 let mode = value('--permission-mode') ?? 'default'
 send({ type: 'system', subtype: 'init', model, permissionMode: mode, slash_commands: [] })
 process.stdin.setEncoding('utf8')
-process.stdin.on('end', () => { note('eof'); process.exit(0) })
+let wire = ''
+process.stdin.on('data', (d) => {
+  wire += d
+  const lines = wire.split('\\n')
+  wire = lines.pop()
+  for (const line of lines) {
+    const m = JSON.parse(line)
+    if (m.type !== 'user') continue
+    const text = (m.message.content ?? []).map((c) => c.text ?? '').join('')
+    appendFileSync(${JSON.stringify(input)}, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, text, at: Date.now() }) + '\\n')
+  }
+})
+process.stdin.on('end', () => process.exit(0))
 let rest = ''
 let n = 0
 let stopped = false
 process.stdin.on('data', async (d) => {
-  if (process.env.OYAKATA_SESSION_ID === 's_walk_4') appendFileSync(join(${JSON.stringify(userData)}, 'input'), d)
-  note('read-' + d.includes('walk message 9') + '-' + d.includes('walk message 10'))
   rest += d
   let i
   while ((i = rest.indexOf('\\n')) >= 0) {
@@ -141,7 +147,6 @@ process.stdin.on('data', async (d) => {
     const text = (m.message.content ?? []).map((c) => c.text ?? '').join('')
     appendFileSync(${JSON.stringify(received)}, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, text, at: Date.now() }) + '\\n')
     record('user', m.message.content)
-    note('record-' + text.includes('walk message 9') + '-' + text.includes('walk message 10'))
     n++
     stopped = false
     const answer = 'Answer ' + n + ': done.'
@@ -174,7 +179,7 @@ process.stdin.on('data', async (d) => {
     version: 2, chosenPermissions: true, sessions, workbenches, activeWorkbenchId: 'wb_0',
     settings: { commands: { claude: process.platform === 'win32' ? `node "${standIn}"` : `node '${standIn}'` } },
   }))
-  return { userData, work, pids, received, sessions }
+  return { userData, work, pids, input, received, sessions }
 }
 
 const ACTIONS = ['send', 'send', 'send', 'stop', 'closeTab', 'reopenTab', 'split', 'closePane', 'nextTab', 'recentTab',
@@ -216,7 +221,8 @@ async function walk({ steps: given, seed, until }) {
     app = null
   }
 
-  const received = () => (existsSync(world.received) ? readFileSync(world.received, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+  const received = (file = world.received) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+  const warned = new Set()
   const discarded = new Map()
   const running = () => readdirSync(world.pids).map((name) => {
     const pid = Number(name)
@@ -432,6 +438,14 @@ async function walk({ steps: given, seed, until }) {
     const to = active[(step.at + 1) % active.length]
     const address = new URL(readFileSync(join(world.userData, from.id + '.address'), 'utf8'))
     if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1') throw Error('expected a local stand-in')
+    // A stand-in can outlive the listener it started with. Use the current port from
+    // this test's data directory before sending, so no request needs to be repeated.
+    const file = join(world.userData, 'cli-port')
+    const port = existsSync(file) && readFileSync(file, 'utf8').trim()
+    if (port && /^\d{1,5}$/.test(port) && port !== address.port) {
+      address.port = port
+      console.log('Using the new port after a restart at step', step.n)
+    }
     const letter = (i) => 'walk-letter-' + step.n + '-' + i
     const ask = (i) => fetch(address, {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
@@ -457,7 +471,7 @@ async function walk({ steps: given, seed, until }) {
   // A file in the temporary checkout with two separate edits and one staged change.
   const discardHunk = async (step) => {
     const { work } = world
-    const available = await page.evaluate(() => typeof window.oyakata.discardDiffHunk === 'function')
+    if (!(await page.evaluate(() => typeof window.oyakata.discardDiffHunk === 'function'))) return 'no hunk action'
     const file = 'walk-changes.txt'
     const path = join(work, file)
     const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.fsmonitor=false', ...args],
@@ -476,10 +490,6 @@ async function walk({ steps: given, seed, until }) {
     const a = 'changed first ' + step.n
     const b = 'changed last ' + step.n
     writeFileSync(path, content(a, b, 'staged ' + step.n))
-    if (!available) {
-      writeFileSync(path, content('first', b, 'staged ' + step.n))
-      return 'prepared'
-    }
     const revision = await page.evaluate(async ([cwd, name]) =>
       (await window.oyakata.changeDiff(cwd, 'uncommitted', name, undefined, 'unstaged'))?.hunkRevision, [work, file])
     if (!revision) return 'could not: no hunk revision'
@@ -599,10 +609,41 @@ async function walk({ steps: given, seed, until }) {
     return 'unknown step'
   }
 
+  const checkCard = async (message) => {
+    const session = world.sessions.find((s) => s.id === message.session)
+    const processed = () => received().some((m) => m.session === message.session && m.text === message.text)
+    if (processed()) return
+    const card = page.locator('.pane .chat-sent-card.lost').filter({hasText: message.text})
+    const shows = async () => {
+      if (await card.count() !== 1 || !await card.isVisible()) return false
+      const pane = card.locator('xpath=ancestor::section[contains(@class, "pane")][1]')
+      if (await titleOf(pane) !== session.title) return false
+      return (await card.locator('.chat-sent-state').textContent({ timeout: 500 }))?.trim() === 'Not delivered?' &&
+        await card.getByRole('button', { name: 'Put back in the box' }).isEnabled({ timeout: 500 })
+    }
+    if (!(await chatPanes()).some((p) => p.session.id === session.id)) {
+      await page.locator('.sidebar .session', { hasText: session.title }).first().click({ timeout: 3000 })
+    }
+    const settled = await waitFor(async () => processed() || await shows(), 36_000)
+    if (processed()) return
+    if (settled && await shows()) {
+      warned.add(message.text)
+      console.log('Restorable', message.text)
+    } else problems.push('no recovery action for "' + message.text + '"')
+  }
+
   /** What should always hold. Messages are given time to arrive: a turn under way takes a moment. */
   const look = async (settle) => {
     const got = received()
     checkBatches(got)
+    const onWire = received(world.input)
+    const intended = new Map(sent.map((m) => [m.text, m.session]))
+    const arrivals = new Set()
+    for (const m of onWire) {
+      if (!intended.has(m.text)) continue
+      if (intended.get(m.text) !== m.session || arrivals.has(m.text)) problems.push('unexpected input for "' + m.text + '"')
+      arrivals.add(m.text)
+    }
     for (const message of got) {
       const meant = sent.find((s) => s.text === message.text)
       if (meant && meant.session !== message.session) problems.push(`"${message.text}" reached ${message.session}, not ${meant.session}`)
@@ -612,7 +653,11 @@ async function walk({ steps: given, seed, until }) {
     for (const [text, n] of counts) if (n > 1 && text.startsWith('walk message')) problems.push(`"${text}" reached its agent ${n} times`)
     const late = Date.now() - settle
     for (const message of sent) {
-      if (message.at < late && !got.some((m) => m.text === message.text)) problems.push(`"${message.text}" was taken by the box and never reached its agent`)
+      if (message.at >= late) continue
+      if (!arrivals.has(message.text)) problems.push(`"${message.text}" was taken by the box and never reached its agent`)
+      else if (counts.has(message.text)) {
+        if (warned.has(message.text)) problems.push('already offered for recovery: "' + message.text + '"')
+      } else if (!warned.has(message.text)) await checkCard(message)
     }
     const alive = new Map()
     for (const agent of running()) alive.set(agent.session, [...(alive.get(agent.session) ?? []), agent])
@@ -648,74 +693,6 @@ async function walk({ steps: given, seed, until }) {
   }
 
   const results = { steps, problems, seed, userData: world.userData }
-  if (SEED >= 819316 && SEED <= 819319) {
-    const trace = async (where) => {
-      const messages = received().map((m) => m.text).filter((t) => t.startsWith('walk message'))
-      const file = join(world.userData, 'queued-messages.json')
-      const queue = existsSync(file) ? JSON.parse(readFileSync(file,'utf8')) : {}
-      const waiting = Object.entries(queue).map(([id,q])=>[id, q.messages.map((m)=>m.text)])
-      const shown = await page.locator('.queued-message-row .chat-sent-text').allInnerTexts()
-      const resume = page.getByRole('button', {name:'Resume',exact:true})
-      const draft = await page.locator('.composer textarea').evaluateAll((boxes) => boxes.map((b) => b.value))
-      const body = await page.locator('body').innerText()
-      const checkpoint = sent.map((m) => ({
-        n: Number(m.text.split(' ')[2]), count:messages.filter((t) => t === m.text).length,
-        disk:waiting.some(([id,list])=>id === m.session && list.includes(m.text)),
-        row:shown.includes(m.text), draft:draft.includes(m.text), visible:body.includes(m.text)
-      }))
-      const text = 'walk message 10 for Walk 5'
-      const read = (file) => existsSync(file) ? readFileSync(file,'utf8') : ''
-      const raw = read(join(world.userData,'input'))
-      const base = join(world.userData,'claude-config','projects','walk-project')
-      const inLog = existsSync(base) && readdirSync(base).some((f)=>f.endsWith('.jsonl') && read(join(base,f)).includes(text))
-      const place = await page.getByText(text,{exact:true}).evaluateAll((els)=>els.map(el=>[el.className,el.parentElement?.className,el.parentElement?.parentElement?.className]))
-      const events = read(join(world.userData,'events')).split('\n').filter(Boolean).map(l=>JSON.parse(l))
-      const live = running().filter(a=>a.session==='s_walk_4').map(a=>a.pid)
-      console.log('Sample', seed, where, JSON.stringify({checkpoint:checkpoint.filter(m=>m.n===10),resume:await resume.count(),input:raw.includes(text),received:received().some(m=>m.text.includes(text)),inLog,place,live,events}))
-    }
-    try {
-      await launch()
-      const list = [['discardHunk',554,2],['chooseSend',451,3],['reload',832,5],['closePane',93,6],['wait',231,7],['sidebar',520,8],['send',498,9],['sendClose',487,10],['restart',187,23]]
-      const full = Array.from({length:23},(_,i) => {
-        const action = pick(ACTIONS), at = Math.floor(random()*1000)
-        return [i === 0 || at < 32 ? 'movePane' : i === 1 || at < 48 ? 'discardHunk' : i === 10 || at < 53 ? 'sendBatch' : action, at, i+1]
-      })
-      const selected = given.close ? list : list.map(([a,b,c])=>[a==='sendClose'?'send':a,b,c])
-      console.log('Variant', given.close, given.ms)
-      for (const [action,at,n] of selected) {
-        steps.push({action,at,n})
-        if (n === 23) {
-          if (given.ms) await page.waitForTimeout(given.ms)
-          console.log('Boundary', Date.now(), running().filter(a=>a.session==='s_walk_4').map(a=>a.pid))
-        }
-        try { await act({action,at,n}) } catch { console.log('Skipped', n) }
-        await look(8000)
-      }
-      const target = sent.find(m => m.text === 'walk message 10 for Walk 5')
-      const first = sent.find(m => m.text === 'walk message 9 for Walk 5')
-      const have = () => received().filter((m) => m.text === target?.text && m.session === target?.session)
-      console.log('Run',selected.length, !!first, !!target, sent.length, have().length)
-      if (!target) return
-      await page.waitForTimeout(Math.max(0,target.at + 8100 - Date.now()))
-      const delay = have()[0]?.at - target.at
-      console.log('AtLimit', selected.length, have().length, delay)
-      await trace('initial')
-      if (have().length === 1 && delay <= 8000) return
-      await page.waitForTimeout(given.wait)
-      await trace('later')
-      await page.locator('.sidebar .session',{hasText:'Walk 5'}).first().click({timeout:3000})
-      await page.waitForTimeout(2000)
-      await trace('opened')
-      const resume = page.getByRole('button', {name:'Resume',exact:true})
-      if (await resume.count() === 1) {
-        await resume.click({timeout:3000})
-        console.log('Resumed',seed)
-      }
-      await page.waitForTimeout(6500)
-      await trace('last')
-      return
-    } finally { await quit() }
-  }
   try {
     await launch()
     for (let i = 0; given ? i < given.length : Date.now() < until; i++) {
@@ -755,6 +732,8 @@ async function walk({ steps: given, seed, until }) {
     await quit()
   }
   results.sent = sent.length
+  results.input = received(world.input).filter((m) => sent.some((s) => s.text === m.text)).length
+  results.warned = warned.size
   results.reached = received().filter((m) => sent.some((s) => s.text === m.text)).length
   results.couldNot = steps.filter((s) => String(s.said ?? '').startsWith('could not')).length
   return results
@@ -791,7 +770,7 @@ async function shrink(found) {
 }
 
 /** How much a walk did: a walk that sent nothing found nothing either. */
-const did = (r) => `Sent ${r.sent} messages, ${r.reached} reached their agent; ${r.couldNot} of ${r.steps.length} steps could not be done.`
+const did = (r) => `Sent ${r.sent} messages, ${r.input} received, ${r.reached} processed, ${r.warned} marked for recovery; ${r.couldNot} of ${r.steps.length} steps could not be done.`
 
 const seconds = (ms) => (ms === undefined ? '' : `${(ms / 1000).toFixed(1)}s`)
 const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${seconds(s.took).padStart(6)} ${seconds(s.looked).padStart(6)} ${s.said ?? ''}`).join('\n')
@@ -805,27 +784,19 @@ if (replayFile) {
   process.exit(result.problems.length ? 1 : 0)
 }
 
-if (SEED >= 819316 && SEED <= 819319) {
-  const cases = [
-    [[true,0]],
-    Array(5).fill([false,0]),
-    [0,100,250,500,1000,2000,3000].map(ms=>[true,ms]),
-    [0,0,0,0,0,100,250,500,1000,2000,3000].map(ms=>[false,ms]),
-  ]
-  for (const [close,ms] of cases[SEED-819316]) await walk({seed:819315,steps:{close,ms,wait:SEED===819317?60000:800}})
-  process.exit(0)
-}
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
 let seed = SEED
 let found = null
-const total = { sent: 0, reached: 0, couldNot: 0, steps: [] }
+const total = { sent: 0, input: 0, reached: 0, warned: 0, couldNot: 0, steps: [] }
 while (Date.now() < ends && !found) {
   tries++
   const result = await walk({ seed, until: ends })
   log(`Try ${tries} (seed ${seed}): ${result.steps.length} steps, ${result.problems.length ? 'broke' : 'nothing broke'}`)
   writeFileSync(join(out, `steps-${seed}.txt`), say(result))
   total.sent += result.sent
+  total.input += result.input
+  total.warned += result.warned
   total.reached += result.reached
   total.couldNot += result.couldNot
   total.steps.push(...result.steps)
