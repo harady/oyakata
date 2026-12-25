@@ -97,6 +97,7 @@ import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessio
 import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
+import { hostRestarting } from './hostRestart'
 import { quitState, registerQuitCleanup } from './quit'
 import { folderForLink, LINK_PROBLEMS, openedLink } from './sessionLinks'
 import {
@@ -567,7 +568,7 @@ app.whenReady().then(async () => {
   setHostHookHandlers(hookHandlers)
   // A session the host left running runs on before any window takes it up (a tab behind another,
   // a workbench not shown): its status is known as it is, and marks it as a running one's does.
-  onFoundStatus((id, status) => {
+  onFoundStatus((id, status, stopped) => {
     // Of another machine, cut off: it has not ended while it is reconnected, and is taken up when it is back.
     if (ptys.has(id) || takenUpSoon(id) || (status.status === 'exited' && reconnecting(id))) return
     const before = statuses.get(id)?.status ?? 'not-started'
@@ -578,7 +579,7 @@ app.whenReady().then(async () => {
     if (before === status.status && status.end) return mobileChanged()
     noteWorking(id, status.status)
     noteRanOn(id)
-    noteStatus(id, before, status.status, undefined, status.end)
+    noteStatus(id, before, status.status, undefined, status.end, stopped)
     mailStatusChanged(id, status.status, status.turnFailed)
   })
   hookSetup.grokHook = hookHandlers.event
@@ -724,7 +725,7 @@ app.whenReady().then(async () => {
     },
     changed: attentionChanged,
     language: () => ui.language,
-    leaving: () => quitState.agreed,
+    leaving: () => quitState.agreed || hostRestarting(),
   })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
