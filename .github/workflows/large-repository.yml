@@ -16,9 +16,11 @@ jobs:
       matrix:
         repository: [microsoft/vscode, microsoft/TypeScript]
     env:
-      # What is compared: before is this commit, after the same with these branches merged.
-      BEFORE: 1f92b9bed
-      AFTER: origin/fix/stop-the-earlier-search origin/fix/branch-menu-many-branches
+      # What is compared: before is this commit with the first branches merged, after has the second ones too.
+      # `workers` is after, in a clone where git checks files out on every core.
+      START: 1f92b9bed
+      BEFORE: origin/fix/stop-the-earlier-search origin/fix/branch-menu-many-branches
+      AFTER: origin/fix/one-reading-after-a-switch
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -35,8 +37,10 @@ jobs:
           set -e
           git config user.name Test && git config user.email test@example.com
           for build in before after; do
-            git worktree add -q --detach "../builds/$build" "$BEFORE"
-            if [ $build = after ]; then for branch in $AFTER; do git -C ../builds/after merge -q --no-edit "$branch"; done; fi
+            git worktree add -q --detach "../builds/$build" "$START"
+            branches="$BEFORE"
+            if [ $build = after ]; then branches="$BEFORE $AFTER"; fi
+            for branch in $branches; do git -C "../builds/$build" merge -q --no-edit "$branch"; done
             (cd "../builds/$build" && pnpm install --frozen-lockfile --prefer-offline >/dev/null && pnpm build >/dev/null)
           done
       - name: Clone the large repository
@@ -53,13 +57,16 @@ jobs:
           large="$RUNNER_TEMP/large"
           main=$(git -C "$large" symbolic-ref --short HEAD)
           for round in 0 1 2 3; do
-            order="before after"
-            [ $((round % 2)) = 0 ] && order="after before"
+            order="before after workers"
+            [ $((round % 2)) = 0 ] && order="workers after before"
             # Round 0 only warms the disk up.
             [ $round = 0 ] && order="before"
             for build in $order; do
               echo "=== round $round, $build"
-              OYAKATA_PERF_APP_DIR="$PWD/../builds/$build/apps/desktop" node apps/desktop/e2e/perf-real-repo.mjs "$large" "$RUNNER_TEMP/out/$build-$round.json" || true
+              app=$build
+              git -C "$large" config --unset checkout.workers || true
+              if [ $build = workers ]; then app=after; git -C "$large" config checkout.workers 0; fi
+              OYAKATA_PERF_APP_DIR="$PWD/../builds/$app/apps/desktop" node apps/desktop/e2e/perf-real-repo.mjs "$large" "$RUNNER_TEMP/out/$build-$round.json" || true
               # As it was cloned again, but for the ignored packages.
               rm -rf "$RUNNER_TEMP/large/.claude"
               git -C "$large" worktree prune
@@ -68,7 +75,7 @@ jobs:
             done
           done
           rm -f "$RUNNER_TEMP/out/before-0.json"
-          node apps/desktop/e2e/perf-real-repo-report.mjs "$RUNNER_TEMP/out" before after | tee -a "$GITHUB_STEP_SUMMARY"
+          node apps/desktop/e2e/perf-real-repo-report.mjs "$RUNNER_TEMP/out" before after workers | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
