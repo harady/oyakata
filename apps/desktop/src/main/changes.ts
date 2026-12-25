@@ -15,6 +15,7 @@ import { LeadsElsewhere, realInside, realPlace } from './drivePath'
 import { readBoundedFile } from './readBoundedFile'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
+import { trustFirst } from './trustFirst'
 import { git } from './worktrees'
 import { clashed, marksToCommit, rememberMeant, withMarks } from './conflictMarks'
 import type { ChangeConflict, ChangeContextRequest, ChangePatch, ComparisonCommit, ConflictVersion, ContinueResult, GitOperation, ImageChange, OperationResult, StageChangeResult, StageHunkResult } from '../shared/api'
@@ -293,7 +294,8 @@ export async function continueGitOperation(folder: unknown, kind: unknown, token
   if (!folderOk(folder) || (kind !== 'merge' && kind !== 'rebase') || typeof token !== 'string') return 'failed'
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
-  if (await ownFiltersBeforeTrust(repo.top)) return 'filtered'
+  const asked = await trustFirst(repo.top)
+  if (asked) return { trust: asked.trust }
   const filters = await disabledFilters(repo, true)
   if (filters === 'failed') return filters
   const found = await gitOperation(folder)

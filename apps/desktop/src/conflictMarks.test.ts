@@ -19,9 +19,11 @@ loadAsBuilt({
 const { continueGitOperation, gitOperation, setSessionFolders, stageChangeFile } = await import('./main/changes.ts')
 const { clashIn } = await import('./main/conflictMarks.ts')
 const { commitEverything } = await import('./main/changePublish.ts')
+const { noteTrustSettings } = await import('./main/folderTrust.ts')
 
 const base = mkdtempSync(join(tmpdir(), 'oyakata-conflict-marks-'))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }))
+noteTrustSettings({ commands: {}, trustedFolders: [base] })
 
 /** A repository whose `main` and `side` changed the same line of each file. */
 function repository(name: string, files: string[], end = '\n') {

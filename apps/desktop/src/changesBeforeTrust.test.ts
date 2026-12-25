@@ -145,7 +145,7 @@ test('a merge is not carried on or given up through them either', async () => {
   const root = repository()
   setSessionFolders([root])
   clear()
-  assert.equal(await continueGitOperation(root, 'merge', 'any'), 'filtered')
+  assert.deepEqual(await continueGitOperation(root, 'merge', 'any'), { trust: root })
   assert.equal(await abortGitOperation(root, 'merge', 'any'), 'filtered')
   assert.deepEqual(ran(), [])
   trust(root)

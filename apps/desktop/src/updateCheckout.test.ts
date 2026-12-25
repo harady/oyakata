@@ -34,7 +34,7 @@ test('the local base merge needs trust, matching refs and a clean checkout', asy
   git('remote', 'add', 'origin', root)
   setSessionFolders([root])
   const update = (branch = 'topic', commit = head) => updateCheckout(root, 'example/app', branch, commit, 'main', root)
-  assert.deepEqual(await update(), { ok: false, error: TRUST_FIRST })
+  assert.deepEqual(await update(), { ok: false, error: TRUST_FIRST, trust: root })
   noteTrustSettings({ commands: {}, trustedFolders: [root] })
   assert.equal((await update('other')).ok, false)
   assert.equal((await update('topic', tip)).ok, false)

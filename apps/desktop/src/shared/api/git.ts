@@ -131,13 +131,16 @@ export interface BlockedSwitch {
   partial?: boolean
 }
 
+/** Nothing was done yet: the person is asked first whether they trust the folder `trust`. */
+export type NeedsTrust = { ok: false; error: string; trust: string }
+
 export interface SwitchCommit { revision: string; message: string }
 /** `detail` is what git said. The error `agents-at-work` asks for a confirmation. `committed`: the work was committed, whatever came next. */
-export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string; blocked?: BlockedSwitch; committed?: true }
+export type SwitchBranchResult = { ok: true } | { ok: false; error: string; detail?: string; blocked?: BlockedSwitch; committed?: true; trust?: string }
 
 /** `detail` is Git's own lines about a failure, shown under the app's sentence. */
 /** `pullRequest`: the one made, to show in the app. */
-export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown' }
+export type PublishResult = { ok: true; url?: string; pullRequest?: PullRequest } | { ok: false; error: string; detail?: string; repositoryCreated?: true | 'unknown'; trust?: string }
 /** Of a push or a pull. `why`: what stopped it, where it is known: origin has commits that are not here, or it was cut off part way. */
 export type PushResult = PublishResult & { why?: 'diverged' | 'stopped'; canMerge?: true }
 
@@ -153,8 +156,8 @@ export interface AtOnceResult {
 }
 
 export type OperationResult = 'ok' | 'failed' | 'filtered' | 'stale'
-/** `marks`: these files are staged with conflict markers left in them, so it was not carried on. */
-export type ContinueResult = OperationResult | { marks: string[] }
+/** `marks`: these files are staged with conflict markers left in them, so it was not carried on. `trust`: as in NeedsTrust. */
+export type ContinueResult = OperationResult | { marks: string[] } | { trust: string }
 
 export interface GitOperation { kind: 'merge' | 'rebase'; token: string; conflicts: string[] }
 
