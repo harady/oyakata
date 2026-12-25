@@ -92,7 +92,7 @@ try {
   await until(async () => (await questions.asked()).length > 0)
   const [asked = ''] = await questions.asked()
   check('it asks first, with how many are discarded and the names of the new ones', asked.includes('The changes in 2 files') && asked.includes('1 new file, not in Git yet, will be moved to the trash:\n"new.txt"') &&
-    asked.includes('is kept on this computer for 7 days'), asked)
+    /is kept on this (computer|Mac) for 7 days/.test(asked), asked)
   check('told no, it leaves them', await until(() => button('Discard all…').isEnabled()) && text('two.txt') === 'edited\n' && text('new.txt') === 'new\n')
   await questions.sayNoTo(null)
   await button('Discard all…').click()
