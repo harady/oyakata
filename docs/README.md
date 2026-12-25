@@ -33,7 +33,7 @@ Oyakata runs the coding agents you already use side by side in one window. New h
 ## The data it collects
 
 - [Privacy](privacy.md): everything the app sends over the network, and what stays on your computer.
-- [Usage counts](telemetry.md): what is sent, what is not, and how to turn it off.
+- [Usage data](telemetry.md): what is sent, what is not, and how to turn it off.
 
 ## About the project
 

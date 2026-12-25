@@ -5,7 +5,8 @@ import { gitFailureLines } from '@oyakata/core'
 import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { commitStamp } from './phoneStamp'
-import { git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
+import { heldWhile } from './folderHold'
+import { checkoutWorkersFlags, git, repositoryRoot, sameFolder, type GitResult, type GitRun } from './worktrees'
 import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { pullRequestTemplate } from './pullRequestTemplate'
@@ -28,10 +29,10 @@ const detailOf = (output: string): { detail?: string } => {
 /** Commands that take files from disk through their filters, or put them there. */
 const FILTERS_FILES = new Set(['add', 'commit', 'merge', 'switch'])
 
-async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000, stoppable?: Pick<GitRun, 'started' | 'output' | 'env'>): Promise<GitResult> {
+async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000, stoppable?: Pick<GitRun, 'started' | 'output' | 'env'>, settings: readonly string[] = []): Promise<GitResult> {
   // Left out, a filter would have the wrong text committed: nothing is written until the folder is trusted.
   if (FILTERS_FILES.has(args[0]!) && await ownFiltersBeforeTrust(repo.top)) return { ok: false, out: '', err: TRUST_FIRST }
-  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...args], timeout, input, { optional: true, ...stoppable })
+  return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...settings, ...args], timeout, input, { optional: true, ...stoppable })
 }
 
 /**
@@ -177,8 +178,9 @@ async function rewroteTip(repo: Repo, head: Snapshot['head'], expected: string):
   return false
 }
 
-/** Only an explicitly opened dialog asks for a rewrite. Never run this on panel refresh. */
-async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push'): Promise<HistoryChange | undefined> {
+/** Only an explicitly opened dialog asks for a rewrite. Never run this on panel refresh.
+ * 'default-unknown': nothing else is against amending, but this may be origin's default branch. */
+async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push'): Promise<HistoryChange | 'default-unknown' | undefined> {
   const { head, origin, index, revision } = state
   if (!head.oid || state.occupied || !index || /^(main|master|HEAD)$/i.test(head.branch)) return
   const base = await gitIn(repo, ['symbolic-ref', '--quiet', 'refs/remotes/origin/HEAD'])
@@ -203,8 +205,16 @@ async function historyOf(repo: Repo, state: Snapshot, action: 'commit' | 'push')
       // A single-branch clone can push a new branch without recording it. Accept only a
       // known mapping for this branch, without exclusions or ambiguous destinations.
       const mapping = fetch.out.trimEnd().replace(/^\+/, '')
-      if (!origin || origin.fetchRaw !== origin.raw || !base.ok || !fetch.ok ||
+      if (!origin || origin.fetchRaw !== origin.raw || !fetch.ok ||
           (mapping !== 'refs/heads/*:refs/remotes/origin/*' && mapping !== `refs/heads/${head.branch}:${tracking}`)) return
+      if (!base.ok) {
+        // Status 1: not recorded, as in a repository made here and pushed. Origin's main or master is then
+        // taken for the default, and this branch, which is neither, for another one.
+        if (base.code !== 1) return
+        const usual = await gitIn(repo, ['for-each-ref', '--count=1', '--format=%(refname)', 'refs/remotes/origin/main', 'refs/remotes/origin/master'])
+        if (!usual.ok) return
+        if (!usual.out.trim()) return 'default-unknown'
+      }
     }
     return { kind: 'amend', head: head.oid, revision: hash('amend', revision, index.fingerprint),
       author: author?.slice(0, 80) ?? '', subject: subject?.slice(0, 160) ?? '' }
@@ -252,6 +262,8 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
   if (!where) return null
   // A file that clashes (a stash put back does that with no merge going on) is among the staged ones to Git, which then refuses every commit.
   const clashes = dialog === 'commit' && !occupied && !!index && / U\0/.test(index.fingerprint)
+  const history = (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind)
+    ? await historyOf(repo, state, dialog) : undefined
   const everything = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length && where.dirty ? await everythingIn(repo, folder, revision) : undefined
   return {
     branch: head.branch,
@@ -260,8 +272,7 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
     noRemotes: !origin && await noRemotes(repo),
     commitRevision: !occupied && !clashes && index?.files.length ? hash(revision, index.fingerprint) : undefined,
     ...(typeof everything === 'string' ? { notEverything: everything } : everything ? { everything } : {}),
-    history: (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind)
-      ? await historyOf(repo, state, dialog) : undefined,
+    ...(history === 'default-unknown' ? { defaultUnknown: true as const } : { history }),
     origin: head.oid ? origin?.display : undefined,
     github: head.oid ? origin?.github : undefined,
     ...where,
@@ -399,7 +410,7 @@ export function confirmHistoryChange(folder: unknown, change: unknown, message: 
     const state = await snapshot(repo)
     if (!state || state.head.oid !== reviewed.head || (reviewed.kind !== 'amend' && reviewed.kind !== 'lease')) return stale()
     const checked = await historyOf(repo, state, reviewed.kind === 'amend' ? 'commit' : 'push')
-    if (!checked || checked.revision !== reviewed.revision) return stale()
+    if (!checked || checked === 'default-unknown' || checked.revision !== reviewed.revision) return stale()
     // Recheck the checkout after any slow Git reads. The lease below stays pinned to the original tip.
     const now = await snapshot(repo)
     if (!now || now.occupied || now.revision !== state.revision) return stale()
@@ -412,11 +423,23 @@ export function confirmHistoryChange(folder: unknown, change: unknown, message: 
   })
 }
 
+const REWRITTEN = 'This branch was rewritten locally. Review the differences with origin before continuing.'
+
+/** Refusing a fast-forward does not mean the old commits should be brought back. */
+async function afterDivergence(repo: Repo, state: Snapshot, error: string): Promise<PushResult> {
+  const { head, origin } = state
+  if (!origin || origin.fetchRaw !== origin.raw) return { ...failed(error), why: 'diverged' }
+  const tip = await gitIn(repo, ['show-ref', '--verify', '--hash', `refs/remotes/origin/${head.branch}`])
+  if (tip.ok && await rewroteTip(repo, head, tip.out.trim())) return { ...failed(REWRITTEN), why: 'diverged' }
+  return { ...failed('Origin has different commits. Merge them into this branch to continue.'), why: 'diverged', canMerge: true }
+}
+
 export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
   return inCheckout(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
-    return pushTip(repo, state.head)
+    const result = await pushTip(repo, state.head)
+    return !result.ok && result.why === 'diverged' ? afterDivergence(repo, state, result.error) : result
   })
 }
 
@@ -489,27 +512,43 @@ export function updateCheckout(folder: string, repository: string, branch: strin
     const origin = state.origin
     if (fixture !== undefined ? !fixture || origin.raw !== fixture || origin.fetchRaw !== fixture :
       origin.github?.toLowerCase() !== repository || safeEndpoint(origin.fetchRaw!)?.github?.toLowerCase() !== repository) return stale()
-    const clean = async () => {
-      const status = await gitIn(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'])
-      return status.ok && !status.out
-    }
-    const dirty = () => failed('Commit or set aside your changes before updating the branch.')
-    if (!await clean()) return dirty()
-    const fetched = await fetchOrigin(repo, base)
-    if (!fetched.ok) return fetched
-    const latest = await gitIn(repo, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])
-    // The pull request's base SHA can predate newer commits. Pin the tip just fetched from origin.
-    const tip = latest.out.trim()
-    if (!latest.ok || !OID.test(tip)) return stale()
-    if (!await clean()) return dirty()
-    const after = await snapshot(repo)
-    if (!after || after.occupied || after.revision !== state.revision || !await previewTrusted(repo.top)) return stale()
-    const result = await writeGit(repo, ['merge', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore', '--ff', '--commit', tip, '--'])
-    if (result.ok) return { ok: true, conflicts: 0 }
-    const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
-    if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
-    return failed('Git could not merge the base branch. Check Changes before trying again.')
+    return mergeFromOrigin(repo, state.revision, base)
   })
+}
+
+/** Only on an explicit request after a refusal. Never merge a different upstream into the push branch. */
+export function mergeChangesBranch(folder: unknown, revision: unknown): Promise<UpdateBranchResult> {
+  return inCheckout(folder, async (repo): Promise<UpdateBranchResult> => {
+    const state = await snapshot(repo)
+    if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision || state.origin.raw !== state.origin.fetchRaw) return stale()
+    return mergeFromOrigin(repo, state.revision, state.head.branch, true)
+  })
+}
+
+async function mergeFromOrigin(repo: Repo, revision: string, base: string, sameBranch = false): Promise<UpdateBranchResult> {
+  const { previewTrusted } = await import('./folderTrust')
+  if (!await previewTrusted(repo.top)) return failed(TRUST_FIRST)
+  const clean = async () => {
+    const status = await gitIn(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'])
+    return status.ok && !status.out
+  }
+  const dirty = () => failed('Commit or set aside your changes before updating the branch.')
+  if (!await clean()) return dirty()
+  const fetched = await fetchOrigin(repo, base)
+  if (!fetched.ok) return fetched
+  const latest = await gitIn(repo, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])
+  // The pull request's base SHA can predate newer commits. Pin the tip just fetched from origin.
+  const tip = latest.out.trim()
+  if (!latest.ok || !OID.test(tip)) return stale()
+  if (!await clean()) return dirty()
+  const after = await snapshot(repo)
+  if (!after || after.occupied || after.revision !== revision || !await previewTrusted(repo.top)) return stale()
+  if (sameBranch && await rewroteTip(repo, after.head, tip)) return failed(REWRITTEN)
+  const result = await writeGit(repo, ['merge', '--no-edit', '--no-stat', '--no-autostash', '--no-overwrite-ignore', '--ff', '--commit', tip, '--'])
+  if (result.ok) return { ok: true, conflicts: 0 }
+  const conflicts = await gitIn(repo, ['diff', '--no-ext-diff', '--no-textconv', '--name-only', '--diff-filter=U', '-z', '--'])
+  if (conflicts.ok && conflicts.out) return { ok: true, conflicts: conflicts.out.split('\0').filter(Boolean).length }
+  return failed(!sameBranch ? 'Git could not merge the base branch. Check Changes before trying again.' : 'Git could not merge the incoming commits. Check Changes before trying again.')
 }
 
 export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
@@ -531,7 +570,7 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     if (merged.ok) return { ok: true }
     if (merged.err === TRUST_FIRST) return failed(TRUST_FIRST)
     const text = `${merged.out}\n${merged.err}`
-    if (/not possible to fast-forward|diverging/i.test(text)) return { ...failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.'), why: 'diverged' }
+    if (/not possible to fast-forward|diverging/i.test(text)) return afterDivergence(repo, state, 'Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
     const detail = gitFailureLines(text)
     return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }
@@ -580,7 +619,8 @@ export async function switchBranch(folder: unknown, name: unknown, create: unkno
       const theirs = await Promise.all(folders.map(repoOf))
       if (theirs.some((other) => other && sameFolder(other.gitDir, repo.gitDir))) return { ok: false, error: 'agents-at-work' }
     }
-    const done = await writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])])
+    const everyCore = await checkoutWorkersFlags(repo.top)
+    const done = await heldWhile(repo.top, () => writeGit(repo, ['switch', '--no-overwrite-ignore', ...(create ? ['--create', name] : [name])], undefined, undefined, undefined, everyCore))
     if (done.ok) return { ok: true }
     if (done.err === TRUST_FIRST) return failed(TRUST_FIRST)
     return { ...failed('Git could not switch the branch.'), detail: done.err.trim() }

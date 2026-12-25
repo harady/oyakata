@@ -60,6 +60,8 @@ export async function folderFiles(cwd: string): Promise<string[]> {
 export interface WordsLookedFor extends WordsLook {
   /** So many files are enough: git is stopped once it has found them. */
   enough?: number
+  /** Ends the search, git with it: what it has found by then is not said. */
+  until?: AbortSignal
 }
 
 /**
@@ -84,7 +86,7 @@ const LEFT_OUT_MOST = 50
  * The folders of a repository that a link has taken the place of and that lead to another computer:
  * git would read through them, and only looking there connects to it (see checkLinks).
  */
-export async function foldersElsewhere(root: string, disk: Disk): Promise<string[] | null> {
+export async function foldersElsewhere(root: string, disk: Disk, until?: AbortSignal): Promise<string[] | null> {
   if (process.platform !== 'win32') return []
   const listed = await git(root, ['ls-files', '-z', '--cached'], 15_000, undefined, { optional: true })
   if (!listed.ok) return null
@@ -94,7 +96,7 @@ export async function foldersElsewhere(root: string, disk: Disk): Promise<string
   const left = [...folders]
   // A few at a time: thousands at once keep the app from answering meanwhile, and are no sooner done.
   await Promise.all(Array.from({ length: 16 }, async () => {
-    for (let folder = left.pop(); folder !== undefined; folder = left.pop()) {
+    for (let folder = left.pop(); folder !== undefined && !until?.aborted; folder = left.pop()) {
       await checkLinks(join(root, folder), { given: root, real: root }, disk).catch((err: unknown) => err instanceof LeadsElsewhere && away.push(folder!))
     }
   }))
@@ -107,21 +109,30 @@ export async function foldersElsewhere(root: string, disk: Disk): Promise<string
  * `more`: it was stopped with enough. Who asks checks where a file leads before reading it.
  */
 export async function grepFolder(root: string, answer: readonly string[], words: string, look: WordsLookedFor = {}, disk: Disk = diskOnce()): Promise<{ out: string; more?: true } | null> {
-  const away = await foldersElsewhere(root, disk)
-  if (!away || away.length > LEFT_OUT_MOST) return null
+  const { until } = look
+  const away = await foldersElsewhere(root, disk, until)
+  if (until?.aborted || !away || away.length > LEFT_OUT_MOST) return null
   let stop = () => {}
   let named = 0
-  const untilEnough = look.enough && {
-    started: (stopGit: () => void) => (stop = stopGit),
+  const enough = look.enough ?? Infinity
+  const ends = () => stop()
+  const stoppable = (look.enough || until) && {
+    started: (stopGit: () => void) => {
+      stop = stopGit
+      if (until?.aborted) stop()
+      else until?.addEventListener('abort', ends)
+    },
     output: (text: string) => {
       named += text.split('\0').length - 1
-      if (named >= look.enough!) stop()
+      if (named >= enough) stop()
     },
   }
   // Said outright, so that the person's own configuration of grep does not change what it answers.
   const found = await git(root, ['grep', ...answer, '-z', '-I', '--untracked', '--no-recurse-submodules', '--no-textconv', '--no-full-name', '--no-color',
-    ...grepWords(words, look), '--', '.', ...away.map((folder) => `:(exclude,literal)${folder}`)], 30_000, undefined, { optional: true, ...untilEnough })
-  if (found.stopped && named >= (look.enough ?? Infinity)) return { out: found.out, more: true }
+    ...grepWords(words, look), '--', '.', ...away.map((folder) => `:(exclude,literal)${folder}`)], 30_000, undefined, { optional: true, ...stoppable })
+  until?.removeEventListener('abort', ends)
+  if (until?.aborted) return null
+  if (found.stopped && named >= enough) return { out: found.out, more: true }
   // Git ends with 1 when nothing has them.
   return found.ok || found.code === 1 ? { out: found.out } : null
 }
@@ -133,6 +144,7 @@ export async function grepFolder(root: string, answer: readonly string[], words:
  */
 export async function filesWithText(root: string, words: string, look: WordsLookedFor = {}, disk: Disk = diskOnce()): Promise<{ files: string[]; looked: boolean; more?: true }> {
   const found = await grepFolder(root, ['-l'], words, look, disk)
+  if (look.until?.aborted) return { files: [], looked: true }
   if (!found) return { files: [...new Set(await folderFiles(root))], looked: false }
   // Each name ends with a zero: one cut short by the stop is left out.
   return { files: [...new Set(found.out.split('\0').slice(0, -1))], looked: true, ...(found.more ? { more: true } : {}) }
@@ -204,7 +216,7 @@ function lineMatcher(pattern: RegExp): { lines: (text: string, most: number) => 
 }
 
 /** Find words in ordinary files of one session's folder. Keep the work and the reply bounded. */
-export async function findFileContents(folder: unknown, query: unknown, how?: unknown): Promise<FileContentSearch> {
+export async function findFileContents(folder: unknown, query: unknown, how?: unknown, until?: AbortSignal): Promise<FileContentSearch> {
   const matches: FileContentMatch[] = []
   if (!folderOk(folder) || typeof query !== 'string' || !query.trim() || query.length > 200 || /[\0\r\n]/.test(query)) {
     return { matches, partial: false }
@@ -216,15 +228,17 @@ export async function findFileContents(folder: unknown, query: unknown, how?: un
   const root = await realpath(folder)
   if (isNetworkPath(await onItsDrive(folder, root))) return { matches, partial: false }
   const disk = diskOnce()
-  const { files, looked, more } = await filesWithText(root, query, { ...look, enough: MATCHES_MOST * 2 }, disk)
+  const { files, looked, more } = await filesWithText(root, query, { ...look, enough: MATCHES_MOST * 2, until }, disk)
   // Those git found end with the lines shown; without git, so many files are read and no more.
   const limit = looked ? files.length : 2_000
   const maxFileBytes = 512 * 1024
   let bytesLeft = 32 * 1024 * 1024
   let partial = !!more || files.length > limit
+  if (until?.aborted) return { matches, partial: true }
   const matcher = lineMatcher(pattern)
   try {
     for (const path of files.slice(0, limit)) {
+      if (until?.aborted) return { matches, partial: true }
       if (!insidePath(path)) continue
       let data: Buffer | null
       try {
@@ -256,3 +270,20 @@ export async function findFileContents(folder: unknown, query: unknown, how?: un
   return { matches, partial }
 }
 
+/** The search under way in each window. */
+const searching = new Map<number, AbortController>()
+
+/**
+ * Finds words for a window, which shows one search at a time: the one it asked for before ends
+ * with it, so that the two do not read a large folder side by side.
+ */
+export async function findFileContentsIn(window: number, folder: unknown, query: unknown, how?: unknown): Promise<FileContentSearch> {
+  searching.get(window)?.abort()
+  const mine = new AbortController()
+  searching.set(window, mine)
+  try {
+    return await findFileContents(folder, query, how, mine.signal)
+  } finally {
+    if (searching.get(window) === mine) searching.delete(window)
+  }
+}

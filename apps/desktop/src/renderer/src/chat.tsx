@@ -58,9 +58,10 @@ import { NO_SENDER, SenderOpener } from './chatMessage'
 import { ShownBlock } from './chatBlocks'
 import { useTranscriptView } from './chatViewState'
 import { ChatPeek } from './chatPeek'
+import { CodeRestored } from './codeRestored'
 import { blockKey, useChatWindow } from './chatWindow'
 import { chatOnPage, settleKept, useEndedBefore } from './sentBefore'
-import { keepSentCards, restoredSentCards } from './sentCards'
+import { keepSentCards, onPhoneSent, restoredSentCards, sentCards } from './sentCards'
 import { useCutReplies } from './cutReplies'
 import { connectionEnded, markPassed, nextDue, settleDue } from './sentSettling'
 
@@ -71,8 +72,6 @@ export type { RewindRequest }
 const SENT_SETTLE_MS = 8000
 /** The same for the first message of a conversation: the agent may need this long just to start (a slow computer, a first run). */
 const FIRST_SENT_SETTLE_MS = 30_000
-/** Each session's messages not shown yet, kept while its chat is not on the page. */
-const sentCards = new Map<string, SentMessage[]>()
 
 /** A block of the reply still being written, its new words coming in from faint to full ink. */
 function StreamingText({ text }: { text: string }) {
@@ -204,6 +203,10 @@ export function ChatView(props: {
     if (first && sent.some((m) => m.text === first.text)) keepFirstMessage(session.id, null)
   }, [session.id, sent])
   const nextSent = useRef(Math.max(0, ...sent.map((m) => m.id)) + 1)
+  useEffect(() => onPhoneSent(session.id, (message) => {
+    const id = nextSent.current++
+    setSent((list) => [...list, { ...message, id }])
+  }), [session.id])
   // One taken just as the chat is left (its tab closed) is kept as the others are.
   const onScreen = useRef(false)
   useEffect(() => {
@@ -559,6 +562,7 @@ export function ChatView(props: {
       )}
       {(session.vendor === 'claude' || usesCodexAppServer(session)) && chatOnly && !chatTerminal().remote && <ChatTasks key={session.id} sessionId={session.id} />}
       {props.commandPreviews}
+      {session.vendor === 'claude' && chatOnly && !chatTerminal().remote && <CodeRestored key={`restored-${session.id}`} sessionId={session.id} folder={session.cwd} busy={rewindBusy} />}
       <Composer
         agentMissing={props.agentMissing}
         conversationGone={props.conversationGone}
