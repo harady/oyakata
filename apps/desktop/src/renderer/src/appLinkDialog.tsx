@@ -1,6 +1,7 @@
 // The question before a link in a chat opens another app: which app, and the whole address. See shared/appLinks.ts.
 
 import { useEffect, useId, useRef, useSyncExternalStore } from 'react'
+import { shownAppLink } from '../../shared/appLinks'
 import { t } from './i18n'
 
 interface Asked {
@@ -45,7 +46,7 @@ function Question({ link }: { link: Asked }) {
   return (
     <dialog ref={dialog} className="modal archive-command" aria-labelledby={heading} onCancel={(e) => { e.preventDefault(); close() }}>
       <h1 id={heading}>{app ? t('Open this link in {app}?', { app }) : t('No app on this computer opens this link')}</h1>
-      <pre className="setup-ask-command">{url}</pre>
+      <pre className="setup-ask-command">{shownAppLink(url)}</pre>
       {failed ? <p role="alert">{t('The link could not be opened.')}</p> : app && <p>{t('Open it only if you trust it.')}</p>}
       <footer className="worktree-cleanup-actions">
         <button type="button" className="mini" autoFocus onClick={close}>{app ? t('Cancel') : t('Close')}</button>

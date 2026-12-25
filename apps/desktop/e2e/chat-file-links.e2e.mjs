@@ -62,7 +62,7 @@ const messages = [
   { role: 'user', text: 'Show a section' },
   { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' + (onWindows ? `\n\nIt is at ${dotted} or [Draft link](${dotted})\n\n${programs.map((path) => `[Run ${basename(path)}](${path})`).join(' and ')}` : '') },
   { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs Windows writes it: ![Written clip](${join(cwd, '.notes', '_clip.webm')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
-  { role: 'assistant', text: 'In other apps: [The note](obsidian://open?vault=Notes&file=Plan) and [No app](oyakata-check-none://open) and [Privacy page](ms-settings://privacy)' },
+  { role: 'assistant', text: 'In other apps: [The note](obsidian://open?vault=Notes&file=Plan) and [No app](check-none://open) and [Privacy page](ms-settings://privacy)' },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
   type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },
@@ -378,7 +378,7 @@ try {
   assert.equal(await opened(), note)
   await page.locator('.md a', { hasText: 'No app' }).click()
   const none = page.locator('dialog', { hasText: 'No app on this computer opens this link' })
-  await none.getByText('oyakata-check-none://open', { exact: true }).waitFor({ timeout: 5_000 })
+  await none.getByText('check-none://open', { exact: true }).waitFor({ timeout: 5_000 })
   assert.equal(await none.getByRole('button', { name: 'Open', exact: true }).count(), 0)
   await captureWindow(app, join(shots, 'app-link-none.png'))
   await none.getByRole('button', { name: 'Close' }).click()

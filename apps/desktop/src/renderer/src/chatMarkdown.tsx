@@ -8,7 +8,7 @@ import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
 import { remarkWebAddresses } from './remarkWebAddresses'
 import { mayNameWindowsPath, remarkWindowsPaths } from './remarkWindowsPaths'
-import { appLinkScheme } from '../../shared/appLinks'
+import { appLinkScheme, shownAppLink } from '../../shared/appLinks'
 import { askAppLink } from './appLinkDialog'
 import { shownLinkAddress } from './linkAddress'
 import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition, type TextPiece } from '@oyakata/core'
@@ -331,7 +331,7 @@ function WebLink({ href, children }: { href: string | undefined; children?: Reac
   // An address that leads nowhere from here is not drawn as a link that does nothing.
   if (!href || (appLink && remote && appLink !== 'mailto')) return <>{children}</>
   if (appLink && !remote) {
-    return <a href={href} title={shownLinkAddress(href)} onClick={(e) => { e.preventDefault(); void askAppLink(href) }} onAuxClick={(e) => e.preventDefault()}>{children}</a>
+    return <a href={href} title={shownLinkAddress(shownAppLink(href))} onClick={(e) => { e.preventDefault(); void askAppLink(href) }} onAuxClick={(e) => e.preventDefault()}>{children}</a>
   }
   return (
     <a
