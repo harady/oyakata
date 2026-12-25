@@ -28,7 +28,7 @@ loadAsBuilt({
   './pathChecks': 'export const isFullPath = () => true, isLocalPath = () => true',
   './worktrees': 'export const git = 0, skippedChanges = 0, repositoryRoot = (root) => root, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
 })
-const { projectPullRequests, forgetProjectPullRequests } = await import('./main/pullRequests.ts')
+const { knownPullRequest, projectPullRequests, forgetProjectPullRequests } = await import('./main/pullRequests.ts')
 
 const asked = async (n: number) => {
   for (const end = Date.now() + 5000; waiting.length < n;) {
@@ -67,6 +67,11 @@ test('nor when nothing newer was read yet', async () => {
   await asked(4)
   waiting[3]!(false)
   assert.equal(await requested(next), false)
+})
+
+test('one open while its review is sent is still known until the list is read again', () => {
+  forgetProjectPullRequests()
+  assert.equal(knownPullRequest('/site', 8)?.title, 'Faster start')
 })
 
 test('of two reads, the one asked last is kept, whichever is answered last', async () => {

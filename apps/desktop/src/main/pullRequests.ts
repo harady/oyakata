@@ -911,10 +911,13 @@ const projectPullsRead = new Map<string, { at: number; asked: number; reply: Pro
 /** The reads are numbered as they are asked; one up to `projectPullsOutdated` is not kept. */
 let projectPullsAsked = 0
 let projectPullsOutdated = 0
-/** A review was sent: a list opened next is read anew, as the review may no longer be asked for. */
+/**
+ * A review was sent: a list opened next is read anew, as the review may no longer be asked for. Until
+ * then the pull requests of the one kept are still known (see knownPullRequest): one may be open.
+ */
 export function forgetProjectPullRequests(): void {
   projectPullsOutdated = projectPullsAsked
-  projectPullsRead.clear()
+  for (const read of projectPullsRead.values()) read.at = 0
 }
 
 async function readProjectPullRequests(root: string): Promise<ProjectPullRequestsReply> {
