@@ -10,8 +10,10 @@
 // or the computer slept), it runs once, for the latest one, if that was within a week, and records
 // the older ones as skipped. A run still going when the next is due makes that one skipped too.
 
+import { cleanAccount, hasAccounts, type VendorAccount } from './accounts.ts'
 import { cleanLaunchOptions, type LaunchOptions } from './launch.ts'
 import type { VendorId } from './index.ts'
+import { isHere } from './place.ts'
 import { PULL_REQUEST_SIGNALS, type PullRequestSignal } from './pullRequestWatch.ts'
 import { withoutApiKeys } from './apiKeysInText.ts'
 import { unknownKeys } from './unknownKeys.ts'
@@ -41,6 +43,8 @@ export interface ScheduledTask {
   prompt: string
   /** The model, effort and permission mode each run starts with, as a new session's are chosen. */
   launch?: LaunchOptions
+  /** The agent's account each run uses (see accounts.ts); none: its usual one. */
+  account?: VendorAccount
   /** Each run in a new git worktree of the folder's repository. */
   worktree?: boolean
   /** Set for a start a phone asks for, never saved: the branch that worktree starts from. */
@@ -398,7 +402,7 @@ export function cleanPullRequestTrigger(value: unknown): ScheduledTask['pullRequ
 
 // The keys of a task this version reads: the others are kept as they were (see unknownKeys). Held to
 // the type: one missing fails to compile.
-const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'prompt', 'launch', 'worktree', 'worktreeFrom', 'background', 'botId', 'reuseSession', 'continueSessionId', 'precheck', 'catchUpMinutes', 'pullRequest', 'chat', 'createdAt'] as const satisfies readonly (keyof ScheduledTask)[]
+const TASK_KEY_LIST = ['id', 'name', 'enabled', 'schedule', 'vendor', 'cwd', 'prompt', 'launch', 'account', 'worktree', 'worktreeFrom', 'background', 'botId', 'reuseSession', 'continueSessionId', 'precheck', 'catchUpMinutes', 'pullRequest', 'chat', 'createdAt'] as const satisfies readonly (keyof ScheduledTask)[]
 const everyTaskKey: Exclude<keyof ScheduledTask, (typeof TASK_KEY_LIST)[number]> extends never ? true : never = true
 void everyTaskKey
 const TASK_KEYS: ReadonlySet<string> = new Set(TASK_KEY_LIST)
@@ -444,6 +448,7 @@ export function parseTask(value: unknown): ScheduledTask | null {
   if (typeof t.vendor !== 'string' || !cwd || typeof t.prompt !== 'string' || !t.prompt.trim()) return null
   const botId = !ofChat && typeof t.botId === 'string' && /^[\w-]{1,64}$/.test(t.botId) && t.vendor !== 'shell' ? t.botId : undefined
   const launch = t.vendor === 'shell' || botId || ofChat ? undefined : cleanLaunchOptions(t.launch)
+  const account = botId || ofChat || !isHere(cwd) || !hasAccounts(t.vendor as VendorId) ? undefined : cleanAccount(t.account)
   const catchUpMinutes = cleanCatchUpMinutes(t.catchUpMinutes)
   const pullRequest = cleanPullRequestTrigger(t.pullRequest)
   return {
@@ -457,6 +462,7 @@ export function parseTask(value: unknown): ScheduledTask | null {
     cwd,
     prompt: t.prompt.slice(0, 20_000),
     ...(launch ? { launch } : {}),
+    ...(account ? { account } : {}),
     ...(botId ? { botId } : {}),
     ...(t.worktree === true && t.background !== true && !botId && !ofChat ? { worktree: true } : {}),
     ...(t.background === true && t.vendor === 'shell' ? { background: true } : {}),

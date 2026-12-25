@@ -184,6 +184,7 @@ import {
   canSplit,
   updateLayout,
   offeredAccount,
+  projectAccount,
   openDraft,
   addFolderPage,
   permissionFolderKey,
@@ -1466,6 +1467,7 @@ export function App() {
     scheduledFolders: recentFoldersHere(state.sessions),
     scheduledFoldersThere: mainFoldersThere(state.sessions),
     toldThere: (vendor: VendorId, folder: string) => toldPermission(vendor, launchToStart(state.settings, vendor, unattendedDefaults(state.settings, vendor, folder), undefined))?.permission,
+    scheduledAccounts: (vendor: VendorId, folder: string) => ({ accounts: vendorAccounts(state.settings, vendor), chosen: projectAccount(state, vendor, folder) ?? undefined }),
     // The same as onDraftTerminal, beside a page that is no session's.
     onPageTerminal: async (paneId: string, title: string, line: string) => {
       const id = newId('s')
