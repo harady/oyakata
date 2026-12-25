@@ -69,8 +69,8 @@ body.resizing-row, body.resizing-row * { cursor: row-resize !important; user-sel
 .pane-main { flex: 1; min-height: 0; display: flex; }
 .pane-main > .pane-body, .pane-main > .chat { flex: 1; min-width: 0; }
 /* The changes of a session's branch (changes.tsx). */
-.changes-total .add, .changes-file .add { color: var(--diff-add); }
-.changes-total .del, .changes-file .del { color: var(--diff-del); }
+.changes-total .add, .changes-file-heading .add { color: var(--diff-add); }
+.changes-total .del, .changes-file-heading .del { color: var(--diff-del); }
 .changes-branch { display: flex; margin: 0 0 6px; min-width: 0; }
 .changes-branch button { display: flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; padding: 1px 4px; margin: 0 -4px; border-radius: 5px; cursor: pointer; }
 .changes-branch button:hover, .changes-branch button[aria-expanded='true'] { background: var(--off-soft); color: var(--ink); }

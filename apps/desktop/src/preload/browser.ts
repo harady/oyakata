@@ -5,6 +5,7 @@ import type { BrowserAccessRequest } from '@oyakata/core'
 import type { BrowserApi, BrowserDownload, BrowserShortcut } from '../shared/api'
 
 export const browserApi: BrowserApi = {
+  copyPageImage: (webContentsId) => ipcRenderer.invoke('browser:copy-page-image', webContentsId),
   picturePagePart: (webContentsId, rect) => ipcRenderer.invoke('browser:picture-part', webContentsId, rect),
   picturePage: (webContentsId, size) => ipcRenderer.invoke('browser:picture-page', webContentsId, size),
   onBrowserOpen: (cb) => {
