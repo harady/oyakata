@@ -7,10 +7,10 @@ import { compare, launch, sleep, until, use } from './zz-lists.mjs'
 
 await compare('computers', { '1 of 5': [1, 5], '5 of 5': [5, 5], '5 of 60': [5, 60] }, 1, async ([computers, count]) => {
   const at = Date.now() - 3_600_000
-  const folder = (sessions, more = {}) => {
+  const folder = (sessions, more = {}, shown = null) => {
     const userData = tempFolder('lists-')
     const work = join(userData, 'work'); mkdirSync(work)
-    writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions: Array.from({ length: sessions }, (_, i) => ({ id: `s${i}`, vendor: 'shell', cwd: work, title: `Session s${i}`, createdAt: at + i, lastActiveAt: at + i })), workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', ...more }))
+    writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions: Array.from({ length: sessions }, (_, i) => ({ id: `s${i}`, vendor: 'shell', cwd: work, title: `Session s${i}`, createdAt: at + i, lastActiveAt: at + i })), workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: shown } }], activeWorkbenchId: 'wb', ...more }))
     return userData
   }
   const homes = []
@@ -22,7 +22,7 @@ await compare('computers', { '1 of 5': [1, 5], '5 of 5': [5, 5], '5 of 60': [5, 
       homes.push({ ...home, origin: `http://127.0.0.1:${port}` })
       await until(async () => (await fetch(`http://127.0.0.1:${port}`)).status === 200)
     }
-    book = await launch(folder(10))
+    book = await launch(folder(10, {}, 's0'))
     const { app, page } = book
     await until(async () => (await page.locator('.sidebar .session').count()) >= 10)
     await sleep(5000)

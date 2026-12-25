@@ -58,16 +58,16 @@ export const watchMain = (app) => app.evaluate(() => {
 export const mainStall = (app) => app.evaluate(() => globalThis.__stall())
 
 /** ms from pressing what `press` finds till `done` holds and is painted. Both are source text, run in the page. */
-export const pressed = (page, press, done = 'true') => page.evaluate(async ([press, done]) => {
+export const pressed = (page, press, done = 'true') => page.evaluate(`(async () => {
   const frame = () => new Promise((r) => requestAnimationFrame(r))
   await frame()
   const at = performance.now()
-  new Function(press)()
-  const ok = new Function(`return ${done}`)
-  for (const end = at + 60_000; !ok(); await new Promise((r) => setTimeout(r, 2))) if (performance.now() > end) throw new Error(`never: ${done}`)
+  ;(() => { ${press} })()
+  const ok = () => ${done}
+  for (const end = at + 60_000; !ok(); await new Promise((r) => setTimeout(r, 2))) if (performance.now() > end) throw new Error("never: " + ${JSON.stringify(done)})
   await frame(); await new Promise((r) => setTimeout(r, 0))
   return performance.now() - at
-}, [press, done])
+})()`)
 
 /** Changes a session's title in the window once a second, as another window would, till stopped. */
 export const changeTitles = (app, id) => app.evaluate(({ BrowserWindow }, id) => {

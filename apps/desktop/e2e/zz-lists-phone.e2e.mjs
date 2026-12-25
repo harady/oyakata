@@ -22,7 +22,7 @@ await compare('phone history', { '100': 100, '1800': 1800 }, 1, async (count) =>
     const file = join(dir, `${id}.jsonl`)
     writeFileSync(file, lines.join('\n') + '\n'); utimesSync(file, when, when)
   }
-  writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions: [], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', settings: { mobile: true, trustedFolders: [work] } }))
+  writeFileSync(join(userData, 'state.json'), JSON.stringify({ version: 2, chosenPermissions: true, sessions: [{ id: 's0', vendor: 'claude', cwd: work, title: 'Here', createdAt: 1, lastActiveAt: Date.now() }], workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: null } }], activeWorkbenchId: 'wb', settings: { mobile: true, trustedFolders: [work] } }))
   const { app, page, startMs } = await launch(userData, { CLAUDE_CONFIG_DIR: claude, OYAKATA_MOBILE_PORT: String(port) })
   try {
     const base = `http://127.0.0.1:${port}`
