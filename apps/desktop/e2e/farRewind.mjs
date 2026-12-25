@@ -48,7 +48,7 @@ export async function checkCodePutBackThere(page, check, until, { read, write, r
   }
   await restore()
   check('Restore code puts it back there', await until(() => read('changed.txt').trim() === 'before', 60_000), `${read('changed.txt')} ${await menu.innerText().catch(() => '')}`)
-  check('the file was named first', (await questions.asked()).some((q) => q.startsWith('Restore code?') && q.includes('changed.txt')), JSON.stringify(await questions.asked()))
+  check('the file was named first, and that there is no way back', (await questions.asked()).some((q) => q.startsWith('Restore code?') && q.includes('changed.txt') && q.includes('This cannot be undone.')), JSON.stringify(await questions.asked()))
   check('and its menu closes', await until(async () => (await menu.count()) === 0, 30_000), await menu.innerText().catch(() => ''))
   check('the chat can go on', await until(() => box.isEnabled(), 60_000))
   // What it says of a file it left is told, though it ended well.
