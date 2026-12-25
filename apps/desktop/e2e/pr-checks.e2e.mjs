@@ -418,6 +418,7 @@ try {
   await activity.getByRole('table').waitFor()
   check('the description comes first, drawn from its Markdown', await activity.getByRole('heading', { name: 'Why' }).isVisible() &&
     await activity.locator('.pr-description strong').innerText() === 'past')
+  check('its headings are set as it wrote them', await activity.getByRole('heading', { name: 'Why' }).evaluate((h) => getComputedStyle(h).textTransform) === 'none')
   check('a picture in it is a link, and HTML stays text', await activity.locator('.pr-words img').count() === 0 &&
     await activity.getByRole('link', { name: 'Image: A chart' }).isVisible() && await activity.getByText('<b>Not bold</b>').isVisible())
   check('a review without words of its own is left out', await activity.getByText('No reviews yet.').isVisible())

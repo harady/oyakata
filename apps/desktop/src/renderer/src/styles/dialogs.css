@@ -135,7 +135,9 @@
 .pr-activity-section .pr-words p { margin: 0 0 8px; white-space: normal; }
 .pr-activity-section .pr-words ul { list-style: disc; margin: 0 0 8px; padding-inline-start: 22px; }
 .pr-activity-section .pr-words li { padding: 0; border: 0; }
-.pr-activity-section .pr-words h2 { margin: 12px 0 6px; }
+.modal .pr-words :is(h1, h2, h3, h4) { margin: 12px 0 6px; font-size: 15px; font-weight: 700; color: var(--ink); text-transform: none; letter-spacing: normal; }
+.modal .pr-words :is(h3, h4) { font-size: 13px; }
+.modal .pr-words > :first-child { margin-top: 0; }
 .pr-words ul.contains-task-list, .pr-activity-section .pr-words ul.contains-task-list { list-style: none; padding-inline-start: 4px; }
 .pr-words pre { padding: 8px 10px; border-radius: 6px; background: var(--off-soft); overflow-x: auto; }
 .pr-words .md-table { overflow-x: auto; }
