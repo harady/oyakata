@@ -236,6 +236,7 @@ import { doneSetups, noteSetup, sessionsInSight, settleSetup } from './setupTerm
 import { hasOverlay, useAppShortcuts } from './appMenu'
 import { setShortcutChoices } from './shortcutChoices'
 import { SessionResources } from './sessionResources'
+import { LowMemoryBar } from './lowMemoryBar'
 import { NotificationsOffBar } from './notificationsOffBar'
 import { NotStoppedBar } from './notStopped'
 import { FileContentPalette, JumpPalette, QuickOpen, ShortcutSheet } from './palettes'
@@ -2271,6 +2272,7 @@ export function App() {
         onSessionResources={() => setOverlay('resources')}
       />
       <SavedFilesBar />
+      <LowMemoryBar onOpen={() => setOverlay('resources')} />
       <NotificationsOffBar />
       <NotStoppedBar onOpen={() => setOverlay('resources')} />
       <div className="body" style={{ gridTemplateColumns: side.open ? `${sidebarWidth}px 1fr ${rightWidth}px` : `${sidebarWidth}px 1fr` }}>

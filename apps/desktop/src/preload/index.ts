@@ -89,6 +89,12 @@ const api: OyakataApi = {
     ipcRenderer.on('disk:full', handler)
     return () => ipcRenderer.removeListener('disk:full', handler)
   },
+  memoryIsLow: () => ipcRenderer.invoke('memory:is-low'),
+  onLowMemory: (listener) => {
+    const handler = (_e: unknown, low: boolean) => listener(low)
+    ipcRenderer.on('memory:low', handler)
+    return () => ipcRenderer.removeListener('memory:low', handler)
+  },
   newPagesFromBefore: () => ipcRenderer.invoke('state:new-pages-before'),
   rememberModel: (vendor, model) => ipcRenderer.send('settings:remember-model', vendor, model),
   firstRun: () => ipcRenderer.invoke('first-run:get'),
