@@ -55,6 +55,7 @@ import { hostReplaceAsk } from './hostReplaceAsk'
 import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, sayingReconnecting, setAwaited, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
+import { noteConnecting } from './heldUntilConnected'
 import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
 import { addToChatDraft } from './chatDraft'
 import { restoredSentCards } from './sentCards'
@@ -442,6 +443,7 @@ function unsayReconnecting(d: Drawing): void {
 function spawnSaying(session: Session, e: Entry, d: Drawing | null, req: Parameters<typeof window.oyakata.spawn>[0]): ReturnType<typeof window.oyakata.spawn> {
   const started = window.oyakata.spawn(req)
   if (!machineOf(session.id) || session.createdAt >= openedAt) return started
+  if (!messageComes(session.id)) noteConnecting(session.id, started)
   return sayingReconnecting(started, () => window.oyakata.machineConnected(session.cwd), () => {
     if (entries.get(session.id) !== e) return () => {}
     setAwaited(session.id, true)
