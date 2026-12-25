@@ -3,7 +3,7 @@
 // is there and at rest (see releaseHeld). Not there in time, or not started, it is put back in the box.
 
 import { useSyncExternalStore } from 'react'
-import { addToChatDraft } from './chatDraft.ts'
+import { addBeforeChatDraft } from './chatDraft.ts'
 import { chatTerminal } from './chatTerminal.ts'
 import { dropHeld, heldOf, holdMessage, keepWhileMoving, queuePause, releaseHeld } from './heldMessages.ts'
 import { createListeners } from './listeners.ts'
@@ -33,22 +33,33 @@ export function noteConnecting(sessionId: string, started: Promise<{ ok: boolean
 
 export const useConnecting = (sessionId: string): boolean => useSyncExternalStore(listeners.subscribe, () => starts.has(sessionId))
 
+/** The messages each such session waits with: given back together, so that a later one never goes without those before it. */
+const waits = new Map<string, Set<number>>()
+
 /** Keeps a message until its session's agent is there; false when it is by now, or when others wait for the person before it. */
 export function holdUntilConnected(sessionId: string, text: string, vendor: string, within = THERE_WITHIN_MS): boolean {
   const there = starts.get(sessionId)
   if (!there || queuePause(sessionId)) return false
   holdMessage(sessionId, text, vendor)
   const id = heldOf(sessionId).at(-1)?.id
-  let over = false
+  if (!id) return false
+  const waiting = waits.get(sessionId)
+  if (waiting) {
+    waiting.add(id)
+    return true
+  }
+  const ids = new Set([id])
+  waits.set(sessionId, ids)
   const settle = (ok: boolean): void => {
-    if (over) return
-    over = true
+    if (waits.get(sessionId) !== ids) return
+    waits.delete(sessionId)
     clearTimeout(timer)
-    // Its words as they are now, had they been changed; none, had it been cancelled.
-    const message = ok ? undefined : heldOf(sessionId).find((m) => m.id === id)
-    if (!message) return
-    dropHeld(sessionId, message.id)
-    addToChatDraft(sessionId, message.text)
+    if (ok) return
+    // Their words as they are now, had they been changed; none of one that was cancelled.
+    const back = heldOf(sessionId).filter((m) => ids.has(m.id))
+    for (const m of back) dropHeld(sessionId, m.id)
+    // Before what is being written, and without the keyboard: the person may be typing, here or elsewhere.
+    if (back.length) addBeforeChatDraft(sessionId, back.map((m) => m.text))
   }
   const timer = setTimeout(() => settle(false), within)
   void there.then(settle)

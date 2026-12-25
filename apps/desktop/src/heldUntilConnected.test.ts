@@ -8,7 +8,7 @@ const kept = new Map<string, string>()
 const localStorage = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) }
 Object.assign(globalThis, { localStorage, window: Object.assign(new EventTarget(), { localStorage }) })
 const { setChatTerminal } = await import('./renderer/src/chatTerminal.ts')
-const { draftText } = await import('./renderer/src/chatDraft.ts')
+const { draftText, saveDraftText } = await import('./renderer/src/chatDraft.ts')
 const { changeHeld, dropHeld, heldOf, holdMessage, noteQueueState, queuePause, releaseHeld } = await import('./renderer/src/heldMessages.ts')
 const { holdUntilConnected, noteConnecting } = await import('./renderer/src/heldUntilConnected.ts')
 
@@ -59,14 +59,27 @@ test('not there in time, or not started, it is back in the box as it is by then,
   holdUntilConnected('c', 'three', 'claude', 20)
   changeHeld('c', { kind: 'edit', id: heldOf('c')[0]!.id, text: 'one, changed' })
   dropHeld('c', heldOf('c')[1]!.id)
+  saveDraftText('c', 'being written')
   await wait(50)
-  assert.deepEqual([texts('c'), draftText('c')], [[], 'one, changed\n\nthree'])
+  assert.deepEqual([texts('c'), draftText('c')], [[], 'one, changed\n\nthree\n\nbeing written'])
   await late.tell(true)
   assert.deepEqual(late.given, [])
   const failed = connecting('d')
   holdUntilConnected('d', 'one', 'claude')
   await failed.tell(false)
   assert.deepEqual([texts('d'), draftText('d'), failed.given], [[], 'one', []])
+})
+
+test('a later one is given back with those before it, never sent without them', async () => {
+  const s = connecting('f')
+  holdUntilConnected('f', 'one', 'claude', 60)
+  await wait(40)
+  holdUntilConnected('f', 'two', 'claude', 60)
+  await wait(40)
+  assert.deepEqual([texts('f'), draftText('f')], [[], 'one\n\ntwo'])
+  holdUntilConnected('f', 'three', 'claude', 60)
+  await s.tell(true)
+  assert.deepEqual([s.given, draftText('f')], [['three'], 'one\n\ntwo'])
 })
 
 test('behind messages that wait for the person it is not kept', () => {

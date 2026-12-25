@@ -26,12 +26,13 @@ const shots = join(appDir, '../../.scratch/e2e')
 mkdirSync(shots, { recursive: true })
 const folder = there.run('mktemp', '-d', `${there.home}/oyakata-early-chat-XXXXXX`)
 const held = join(data, 'held')
+const cut = join(data, 'cut')
 const holds = process.platform !== 'win32'
 if (holds) {
-  // `ssh` waits while the file is there: a connection that takes its time.
+  // `ssh` waits while the first file is there: a connection that takes its time. With the second, the machine is not reached.
   const ssh = join(there.env.PATH.split(delimiter)[0], 'ssh')
   renameSync(ssh, `${ssh}-now`)
-  writeFileSync(ssh, `#!/bin/sh\nwhile [ -e '${held}' ]; do sleep 0.2; done\nexec '${ssh}-now' "$@"\n`, { mode: 0o755 })
+  writeFileSync(ssh, `#!/bin/sh\nwhile [ -e '${held}' ]; do sleep 0.2; done\nif [ -e '${cut}' ]; then echo 'ssh: connect to host dev-box port 22: Connection timed out' >&2; exit 255; fi\nexec '${ssh}-now' "$@"\n`, { mode: 0o755 })
 }
 
 there.write(`${there.home}/.local/bin/claude`, `#!/bin/sh
@@ -209,19 +210,44 @@ try {
     await until(async () => (await cards(page)).length === 2)
     await page.locator('.chat-sent-card', { hasText: 'taken back' }).getByRole('button', { name: 'Cancel queued message' }).click()
     check('one can be cancelled as any in the queue', await until(async () => (await cards(page)).length === 1), JSON.stringify(await cards(page)))
-    await page.locator('.composer textarea').fill('')
-    check('not connected in time, it is back in the box', await until(async () => (await boxed(page)) === 'too early' && !(await cards(page)).length, 45_000), JSON.stringify([await cards(page), await boxed(page)]))
+    await page.locator('.composer textarea').fill('half written')
+    await page.locator('.composer textarea').blur()
+    check('not connected in time, it is back in the box, before what was being written', await until(async () => (await boxed(page)) === 'too early\n\nhalf written' && !(await cards(page)).length, 45_000), JSON.stringify([await cards(page), await boxed(page)]))
+    check('without taking the keyboard', !(await page.locator('.composer textarea').evaluate((e) => e === document.activeElement)))
+    await page.locator('.composer textarea').fill('too early')
     rmSync(held)
     await until(async () => !(await page.locator('.sidebar .status', { hasText: 'Reconnecting…' }).count()), 60_000)
     await sleep(5000)
     check('and it does not go by itself', got('too early', 'taken back') === '', got('too early', 'taken back'))
     await page.locator('.composer textarea').press('Enter')
     check('sent again by the person, it goes once', await until(async () => (await chat(page)).includes('Answer to too early'), 60_000) && got('too early') === 'too early', JSON.stringify([received(), await cards(page), await boxed(page)]))
+    await quit()
+
+    // The machine is down: as before, the chat says that its agent is not running, and offers to connect again.
+    writeFileSync(held, '')
+    writeFileSync(cut, '')
+    page = await open()
+    await send(page, 'while down')
+    await until(async () => (await cards(page)).length === 1)
+    await page.locator('.composer textarea').fill('half written')
+    rmSync(held)
+    const box = page.locator('.composer textarea')
+    const restart = page.locator('.pane').getByRole('button', { name: 'Restart', exact: true }).locator('visible=true').first()
+    check('not reached, the box is closed and Restart is offered', await until(async () => await box.isDisabled() && await restart.isVisible(), 60_000), JSON.stringify([await box.isDisabled(), await restart.count()]))
+    check('with both the message and what was being written in the box', (await boxed(page)) === 'while down\n\nhalf written' && !(await cards(page)).length, JSON.stringify([await boxed(page), await cards(page)]))
+    await page.screenshot({ path: join(shots, 'chat-before-connected-down.png'), timeout: 10_000 }).catch(() => {})
+    rmSync(cut)
+    await restart.click()
+    await until(() => box.isEnabled(), 60_000)
+    await box.fill('while down')
+    await box.press('Enter')
+    check('and once connected again it goes, once', await until(async () => (await chat(page)).includes('Answer to while down'), 60_000) && got('while down') === 'while down', JSON.stringify([received(), await cards(page), await boxed(page)]))
   }
 } catch (err) {
   check('the check ran to its end', false, String(err))
 } finally {
   rmSync(held, { force: true })
+  rmSync(cut, { force: true })
   if (failed) await now?.page?.screenshot({ path: join(appDir, '../../.scratch/e2e/chat-before-connected.png'), timeout: 10_000 }).catch(() => {})
   if (now) await now.page?.evaluate(() => window.oyakata.menuAction('quit')).catch(() => {})
   await sleep(2000)
