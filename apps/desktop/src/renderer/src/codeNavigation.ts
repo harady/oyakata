@@ -3,7 +3,7 @@
 // main/codeNavigation.ts). A file it points to opens as a tab at that line.
 
 import type * as Monaco from 'monaco-editor/editor/editor.api'
-import { definesSymbol, parsePlace, symbolLanguage, type FileLinkPosition } from '@oyakata/core'
+import { definesSymbol, parsePlace, symbolLanguage, type FileLinkPosition, type SymbolLanguage } from '@oyakata/core'
 import type { SymbolHitLine, SymbolSearch } from '../../shared/api'
 
 /** What the lookups say, in the app's language (given by the editor, which has its words). */
@@ -184,12 +184,12 @@ const PER_FILE = 200
  * The places in the file asked from, read from the editor's text: it may have changes not saved yet,
  * which the search of the folder (it reads the disk) does not see. Columns as the editor counts them.
  */
-function placesHere(model: Monaco.editor.ITextModel, word: string, kind: 'definitions' | 'references'): SymbolHitLine[] {
+function placesHere(model: Monaco.editor.ITextModel, word: string, kind: 'definitions' | 'references', language: SymbolLanguage): SymbolHitLine[] {
   const out: SymbolHitLine[] = []
   const name = new RegExp(`(?<![\\w$])${escaped(word)}(?![\\w$])`, 'g')
   for (let line = 1; line <= model.getLineCount() && out.length < PER_FILE; line++) {
     const text = model.getLineContent(line)
-    if (!text.includes(word) || (kind === 'definitions' && !definesSymbol(text, word, 'js'))) continue
+    if (!text.includes(word) || (kind === 'definitions' && !definesSymbol(text, word, language))) continue
     for (const match of text.matchAll(name)) out.push({ path: '', line, column: match.index + 1, text: '' })
   }
   return out
@@ -204,7 +204,8 @@ export function addCodeNavigation(api: MonacoApi, words: CodeNavigationWords): v
   const lookup = async (kind: 'definitions' | 'references', model: Monaco.editor.ITextModel, position: Monaco.Position, token: Monaco.CancellationToken) => {
     const from = pathOf.get(model)
     const word = model.getWordAtPosition(position)?.word
-    if (!from || !word || !symbolLanguage(from)) return []
+    const language = from ? symbolLanguage(from) : null
+    if (!from || !word || !language) return []
     if (parsePlace(from)?.machine) {
       tell(api, model, position, words.far(), 50)
       return []
@@ -212,7 +213,7 @@ export function addCodeNavigation(api: MonacoApi, words: CodeNavigationWords): v
     const found = await search(from, word, kind, token)
     if (!found || model.isDisposed() || token.isCancellationRequested) return []
     // This file's places from the editor's text, the others' from the search.
-    const hits = [...placesHere(model, word, kind), ...(kind === 'definitions' ? found.definitions : found.references).filter((hit) => fullPath(found.folder, hit.path) !== from)]
+    const hits = [...placesHere(model, word, kind, language), ...(kind === 'definitions' ? found.definitions : found.references).filter((hit) => fullPath(found.folder, hit.path) !== from)]
     try {
       const places = await locations(api, model, from, found, hits, word, token)
       // More than it gives back: the list says it is cut (the peek counts only what it was given).
@@ -223,7 +224,7 @@ export function addCodeNavigation(api: MonacoApi, words: CodeNavigationWords): v
       return []
     }
   }
-  for (const language of ['typescript', 'javascript']) {
+  for (const language of ['typescript', 'javascript', 'python']) {
     api.languages.registerDefinitionProvider(language, { provideDefinition: (model, position, token) => lookup('definitions', model, position, token) })
     api.languages.registerReferenceProvider(language, { provideReferences: (model, position, _context, token) => lookup('references', model, position, token) })
   }

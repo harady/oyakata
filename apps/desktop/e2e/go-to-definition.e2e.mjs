@@ -1,5 +1,5 @@
 // End-to-end check of Go to Definition (F12) and Find All References (Shift+F12) in the file editor,
-// in a repository of many TypeScript files: F12 on a name opens the file that defines it, at its line,
+// in a repository of many TypeScript files (and a Python one): F12 on a name opens the file that defines it, at its line,
 // a file not yet committed included, and Alt+Left goes back; Shift+F12 shows its uses in the editor's peek; a name
 // defined nowhere says so, and more uses than are shown say they are cut; lines added and not saved yet, and
 // letters of more than one byte before the name, still lead to the name; and the window goes on being drawn
@@ -40,6 +40,9 @@ mkdirSync(join(work, 'lib'))
 writeFileSync(join(work, 'lib', 'files.ts'), '// Opens a file.\nexport function openFile(path: string): string {\n  return path\n}\n')
 // A definition after Japanese letters (git counts bytes, the editor letters).
 writeFileSync(join(work, 'lib', 'jp.ts'), 'export const 日本語 = 1; export function nameAfterJapanese() {\n  return 日本語\n}\n')
+// Python: a function in one module, used in another.
+writeFileSync(join(work, 'lib', 'tool.py'), '# Helps.\ndef helper(x):\n    return x\n')
+writeFileSync(join(work, 'src', 'use.py'), 'from lib.tool import helper\n\nprint(helper(1))\n')
 // More uses of one name in a file than are read from one.
 writeFileSync(join(work, 'lib', 'many.ts'), Array.from({ length: 250 }, (_, k) => `export const m${k} = many()`).join('\n') + '\n')
 const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', ...args], { cwd: work, windowsHide: true, stdio: 'ignore' })
@@ -58,7 +61,8 @@ const state = (tabs) => writeFileSync(join(userData, 'state.json'), JSON.stringi
   workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: tab, tabs: ['s_shell', ...tabs] } }],
   activeWorkbenchId: 'wb',
 }))
-state([tab])
+const python = `file:${join(work, 'src', 'use.py')}`
+state([tab, python])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -284,6 +288,16 @@ try {
   console.log(`after 10 more uses: processes ${mb(roundsSet - usedSet)}, window's script memory ${usedHeap} → ${roundsHeap} MB (${mb(roundsHeap - usedHeap)})`)
   console.log(`with the peek and the two tabs closed: processes ${closedSet} MB (${mb(closedSet - before)} from the start), window's script memory ${closedHeap} MB (${startHeap} MB at the start)`)
   check('ten more uses do not keep adding to the window\'s script memory', roundsHeap - usedHeap < 30, mb(roundsHeap - usedHeap))
+
+  // Python: F12 on a use opens the module that defines it, at the name.
+  await page.locator('.pane .tab', { hasText: 'use.py' }).click()
+  await until(async () => (await lines.innerText()).includes('print'))
+  await at(3, 9)
+  await page.keyboard.press('F12')
+  const py = await until(async () => (await shows('tool.py').count()) > 0)
+  const pyAt = py ? await cursorIn() : ''
+  check('in Python, F12 opens the module that defines the name, at it', py && pyAt.includes('def ¦helper('), `${py ? 'tool.py opened' : 'tool.py not opened'}: ${pyAt}`)
+  if (py) await page.keyboard.press('Control+W')
 
   // Against: the same tabs opened by hand, without a search, launched again.
   await app.close()
