@@ -364,8 +364,8 @@ export const checksRead = new Map<string, { at: number; checks: PullRequestCheck
 const checksReading = new Map<string, Promise<PullRequestCheck[] | null>>()
 
 export const GITHUB_READ_MESSAGES: Record<GitHubReadError, string> = {
-  'missing-cli': 'The GitHub CLI (gh) is needed, signed in to GitHub. Install it from cli.github.com, then run gh auth login.',
-  authentication: 'Sign in to GitHub with the GitHub CLI first (gh auth login).',
+  'missing-cli': 'The GitHub CLI (gh) is needed on the computer Oyakata runs on, signed in to GitHub. Install it from cli.github.com, then run gh auth login.',
+  authentication: 'First sign in to GitHub with the GitHub CLI on the computer Oyakata runs on (gh auth login).',
   forbidden: 'GitHub did not allow access. Check with gh auth status that the signed-in account can reach this repository.',
   'not-found': 'GitHub could not find this resource. It may be gone, or the signed-in account cannot see it.',
   'rate-limited': 'GitHub is limiting requests. Try again later.',

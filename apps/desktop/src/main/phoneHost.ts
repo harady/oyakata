@@ -13,9 +13,10 @@ import { repositoryRoot, startingPoints, worktreeOf } from './worktrees'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { agentOn } from './ipc/machinesIpc'
 import { forgetLimits, limitSeen } from './sessionLimits'
+import { quietNow } from './quietSessions'
 import { readUsage } from './usage'
 import { agentEndedHere } from './sessionRuntime'
-import { notifyItemAsk, sendPhoneLine, setUnread, turnEndedAt } from './attention'
+import { notifyItemAsk, replyRead, replyShown, sendPhoneLine, setUnread, turnEndedAt } from './attention'
 import { shownLines } from './terminalRead'
 import { allItems, answerKeptItem, itemAnswerSent, itemAnswerStarting, seeKeptItem } from './items'
 import { itemActFromPhone, itemsMergedNow, ownerGone } from './ipc/itemsIpc'
@@ -43,7 +44,9 @@ import { writeFoundTerminal, type RecentOutput } from './sessionHost'
 import { chatsShownChanged, phoneChats } from './viewers'
 import { appState, keepState, savedSettings, sessionById } from './appState'
 import { lastAnswer } from './sessionRead'
+import { codexSkills } from './codexAppServerSessions'
 import { discoveredCommands } from './composerSources'
+import { farAll, isFar } from './farFiles'
 import { folderFiles } from './folderSearch'
 import { acpCommands } from './acpSessions'
 import { streamCommands, streamStillAsks } from './claudeStreamSessions'
@@ -180,6 +183,8 @@ function phoneSnapshot(): MobileSnapshot {
   const listed = new Map(state.sessions.filter((s) => !s.draft && !s.archived).map((s) => [s.id, s]))
   forgetLimits((id) => listed.has(id))
   for (const s of shown.sessions) {
+    const quiet = s.status === 'working' ? quietNow().get(s.id) : undefined
+    if (quiet !== undefined) s.quiet = quiet
     if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
     const limit = mobileLimit(listed.get(s.id)!, limitSeen(s.id), (id) => listed.has(id))
     if (limit) s.limit = limit
@@ -287,7 +292,13 @@ export function startPhone({ phoneTerminal, recentOutput }: {
           return actInWindow(sessionId, { ...act, limit }, PHONE_ACT_MS, undefined, stillPaired)
         }
         const status = statuses.get(sessionId)?.status ?? 'not-started'
-        return actInWindow(sessionId, act.kind === 'message' && (status === 'not-started' || status === 'exited') ? { ...act, start: true } : act, PHONE_ACT_MS, undefined, stillPaired)
+        if (act.kind !== 'message') return actInWindow(sessionId, act, PHONE_ACT_MS, undefined, stillPaired)
+        const { read, ...message } = act
+        // Looked at before it goes: an answer that came since the phone showed one is news.
+        const shown = read !== undefined && phoneMayMarkRead(phoneSnapshot().sessions, sessionId, read) ? replyShown(sessionId) : null
+        const sent = await actInWindow(sessionId, status === 'not-started' || status === 'exited' ? { ...message, start: true } : message, PHONE_ACT_MS, undefined, stillPaired)
+        if (shown !== null && sent === true) replyRead(sessionId, shown)
+        return sent
       },
       asksPerson: (sessionId) => statuses.get(sessionId)?.status === 'needs-approval' || waitingForTrust.has(sessionId),
       itemSeen: (n, at) => seeKeptItem(n, at),
@@ -369,13 +380,13 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       composerList: async (sessionId, kind) => {
         const session = sessionById(sessionId)
         if (!session) return []
-        if (kind === 'files') return folderFiles(session.cwd)
+        if (kind === 'files') return isFar(session.cwd) ? farAll(session.cwd) : folderFiles(session.cwd)
         if (kind === 'quick-commands') {
           const folder = projectFolder(session)
           if (session.draft || session.archived || !folder) return []
           return quickCommandsFor(savedSettings(), folder, process.platform).map(([, { name, command }]) => ({ name, command }))
         }
-        return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder)]
+        return [...streamCommands(sessionId), ...acpCommands(sessionId), ...discoveredCommands(session.vendor, session.cwd, session.account?.folder, codexSkills(sessionId))]
       },
       changes: (sessionId, file, phone, anew) => {
         const session = sessionById(sessionId)
