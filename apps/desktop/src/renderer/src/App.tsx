@@ -145,6 +145,8 @@ import {
   showBotWork,
   botConversationIds,
   botSessionTest,
+  handOffAccount,
+  handOffOffers,
   handOverBotConversation,
   type Bot,
   setPaneCollapsed,
@@ -187,6 +189,7 @@ import {
   type Workbench,
   type SessionStatus,
   type VendorId,
+  type VendorUsage,
   statusWithReply,
   yourTurnItems,
   botWorkShown,
@@ -1416,8 +1419,10 @@ export function App() {
       })
       if (paneId) setFocusedPaneId(paneId)
     },
+    handOffAccountFor: (session: Session, vendor: VendorId) => handOffAccount(state, session, vendor),
+    handOffOffersOf: (session: Session, vendors: readonly VendorId[], usage: readonly VendorUsage[]) => handOffOffers(vendors, usage, state, session, Date.now()),
     onHandOff: async (session: Session, vendor: VendorId) => {
-      if ((await handOffNow(stateRef, update, session, vendor)) === 'unreadable') window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
+      if ((await handOffNow(stateRef, update, session, vendor, handOffAccount(state, session, vendor).account ?? null)) === 'unreadable') window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
     },
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),
