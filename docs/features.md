@@ -67,6 +67,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Send a message
 
 - Type `/` for commands and skills, `@` to find a file or another session (its name goes in with the command that reads it, so the agent reads the conversation only when it needs to), or `#` to pick a pull request or issue of the repository (on the computer; its address and title go in). You can also attach files and images directly in the [message box](chat.md#attach-files-and-images).
+- On the desktop, choose `/export` to [save a conversation as Markdown](chat.md#save-a-conversation).
 - When a message holds what looks like an API key, a line above the box says so and **Remove** takes it out, on the computer and the phone; you can still send it ([which keys it knows](chat.md#send-a-message)).
 - If the agent cannot accept an image, Oyakata tells you when it will send the file path instead.
 - A video an agent writes into its reply as an image of a local file plays in place, with its controls and never by itself. Pause it and choose **Annotate** to mark a frame for the agent ([videos in a reply](chat.md#videos-in-a-reply)).

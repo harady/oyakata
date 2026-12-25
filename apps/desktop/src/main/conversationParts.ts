@@ -97,6 +97,8 @@ function uuidOf(line: string): string | undefined {
 
 /** A conversation opened to read, by places in it (bytes from its beginning). */
 export class ConversationParts {
+  /** A chat can still show the recent part when earlier records are missing. An export cannot. */
+  complete = true
   /** The files before its own, the earliest first, with where each starts and ends in the conversation. */
   private readonly before: { fd: number; start: number; end: number }[] = []
   private readonly own: number
@@ -124,12 +126,14 @@ export class ConversationParts {
       fd = openSync(carried, 'r')
     } catch {
       // Taken away since: what Claude Code wrote is all there is.
+      this.complete = false
       return
     }
     const key = `${path}\n${carried}`
     let length = carriedLengths.get(key)
     if (length === undefined) {
       const found = carriedBefore(this.own, fd)
+      if (found === undefined) this.complete = false
       length = found ?? 0
       if (found !== undefined) carriedLengths.set(key, length)
     }
@@ -150,17 +154,24 @@ export class ConversationParts {
         if (bases.size >= REMEMBERED) bases.clear()
         bases.set(path, base)
       }
-      if (!base?.path || seen.has(base.path)) return
+      if (!base) return
+      if (!base.path || seen.has(base.path)) {
+        this.complete = false
+        bases.delete(path)
+        return
+      }
       let next: number
       try {
         next = openSync(base.path, 'r')
       } catch {
         // Moved since (Codex archives a conversation so): looked for again the next time.
+        this.complete = false
         bases.delete(path)
         return
       }
       const length = wholeLinesTo(next, base.end)
       if (!length) {
+        this.complete = false
         closeSync(next)
         return
       }
@@ -169,6 +180,7 @@ export class ConversationParts {
       path = base.path
       fd = next
     }
+    this.complete = false
   }
 
   get size(): number {
