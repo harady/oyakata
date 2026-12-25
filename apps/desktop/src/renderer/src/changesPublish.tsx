@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { elapsedText } from './chatFormat'
-import { commandKey, isHere, type PullRequest } from '@oyakata/core'
+import { commandKey, isHere, type BranchChanges, type PullRequest } from '@oyakata/core'
 import { PullRequestFields } from './pullRequestFields'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
@@ -45,7 +45,7 @@ const integrateText = (branch: string): string => [
  * Where the checkout stands, read again when `refresh` (the folder's changes) or an action here changes it.
  * GitHub is not asked again for each file written, but when `turn` changes (an agent's turn started or ended).
  */
-function usePublishState(folder: string, refresh: unknown, turn: unknown, again: number) {
+function usePublishState(folder: string, refresh: BranchChanges, turn: unknown, again: number) {
   // A fetch or a push made elsewhere (a terminal) shows when the window is looked at again.
   const [looked, setLooked] = useState(0)
   useEffect(() => {
@@ -81,7 +81,7 @@ function usePublishState(folder: string, refresh: unknown, turn: unknown, again:
     }, () => {})
     return () => { live = false }
   }, [folder, asks, may, branch, turn, again, looked])
-  return { state: current, pullRequest: known ? (pullRequest.found ? 'exists' as const : 'none' as const) : 'unknown' as const, found: known ? pullRequest.found : undefined }
+  return { state: current, unanswered: state?.folder !== folder, pullRequest: known ? (pullRequest.found ? 'exists' as const : 'none' as const) : 'unknown' as const, found: known ? pullRequest.found : undefined }
 }
 
 export function ChangesPublish({ folder, disabled, inOperation, onChanged, draftSessionId, refresh, turn, onAskAgent }: {
@@ -91,8 +91,8 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   inOperation: boolean
   onChanged: () => void
   draftSessionId?: string
-  /** Anything that changes when the folder's changes do, to read the checkout's state again. */
-  refresh?: unknown
+  /** The folder's changes: the checkout's state is read again with them. */
+  refresh: BranchChanges
   /** Changes as an agent's turn in the folder starts or ends: it may have opened the pull request. */
   turn?: unknown
   /** Puts a message for the session's agent in its box; the reason when that could not be done. */
@@ -104,12 +104,16 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
   const [pullError, setPullError] = useState<{ branch: string; error: string; detail?: string; diverged?: boolean; mergeRevision?: string }>()
-  const { state, pullRequest, found } = usePublishState(folder, refresh, turn, again)
+  const { state, unanswered, pullRequest, found } = usePublishState(folder, refresh, turn, again)
   // One just made is shown at once, before GitHub's list has it. A merged or closed one leaves room for another.
   const made = done?.pullRequest && done.branch === state?.branch ? done.pullRequest : undefined
   const openPull = found?.state === 'open' || found?.state === 'draft' ? found : made?.number !== found?.number ? made : undefined
   const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
     github: !!state.github, isDefault: state.isDefault }, openPull ? 'exists' : pullRequest) : null
+  // The files below must not move as the answer adds buttons. With an origin and something to commit, the list
+  // tells which they will be, and they have their room meanwhile; otherwise the files are shown with the answer.
+  const foretold = !!refresh.base?.startsWith('origin/') && (inOperation || refresh.uncommitted.length > 0)
+  const room = unanswered && foretold ? inOperation ? ['pull' as const] : ['commit' as const, 'pull' as const] : []
   const canMerge = !!state && state.revision === pullError?.mergeRevision && !inOperation
   const branch = state?.branch
   useEffect(() => {
@@ -159,7 +163,8 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     requestAnimationFrame(() => { if (button) button.focus() })
   }
   return <>
-    <div ref={controls} className="changes-publish-actions">
+    <div ref={controls} className={'changes-publish-actions' + (unanswered && !foretold ? ' asking' : '')}>
+      {room.map((step) => <button key={'room:' + step} type="button" className={step === 'pull' ? 'mini' : 'primary mini'} style={{ visibility: 'hidden' }} aria-hidden="true" disabled>{t(NEXT_LABEL[step])}</button>)}
       {canMerge ? <button type="button" className="primary mini" data-publish-next="merge" disabled={disabled || pulling} onClick={() => void pull()}>
         {t(pulling ? 'Working…' : 'Merge from origin')}
       </button> : next && <button type="button" className="primary mini" data-publish-next={next} disabled={disabled || pulling}
