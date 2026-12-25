@@ -89,7 +89,7 @@ try {
   git(shop, 'commit', '-qam', 'Use the newer library')
   const push = page.getByRole('dialog', { name: 'Push branch to origin' })
   await side.getByRole('button', { name: 'Push…', exact: true }).click()
-  await push.getByText('libs/ui is at a commit that no remote of it is known to have.').waitFor()
+  await push.getByText('No remote is known to have the current commit of libs/ui.').waitFor()
   await page.screenshot({ path: join(shots, 'changes-submodules-push.png') })
   await push.getByRole('button', { name: 'Push anyway', exact: true }).click()
   await side.getByText('Branch pushed to origin.', { exact: true }).waitFor()

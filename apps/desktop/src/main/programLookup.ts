@@ -10,10 +10,18 @@ export interface LookedUp {
   shim: boolean
 }
 
-/** Looks for all of the names in one shell. The names are plain program names (checked by the caller). */
+/**
+ * Looks for all of the names in one shell. The names are plain program names (checked by the caller).
+ *
+ * PowerShell goes through every module installed for a name it does not find, which took 4 to 6 s of a
+ * processor for two dozen agents, each time the app opened. An agent is a program, or what the
+ * person's profile defines: modules are not looked in. So nothing here may need a module either
+ * (Select-Object does), nor ask for the first of none: with strict mode in the profile that is an
+ * error, and the name before would count again.
+ */
 export function lookupLine(names: readonly string[], platform: NodeJS.Platform = process.platform): string {
   return platform === 'win32'
-    ? `@(${names.map((n) => `'${n}'`).join(',')}) | ForEach-Object { $c = Get-Command $_ -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { "found:$_"; if ($c.Source -match '[\\\\/]copilot-shim[\\\\/]') { "shim:$_" } } }`
+    ? `$PSModuleAutoLoadingPreference = 'None'; @(${names.map((n) => `'${n}'`).join(',')}) | ForEach-Object { $c = $null; foreach ($one in @(Get-Command $_ -ErrorAction SilentlyContinue)) { $c = $one; break }; if ($c) { "found:$_"; if ($c.Source -match '[\\\\/]copilot-shim[\\\\/]') { "shim:$_" } } }`
     : `for c in ${names.join(' ')}; do p=$(command -v "$c" 2>/dev/null) || continue; echo "found:$c"; case "$p" in */copilot-shim/*) echo "shim:$c";; esac; done`
 }
 

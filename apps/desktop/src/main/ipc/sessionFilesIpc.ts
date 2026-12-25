@@ -115,7 +115,7 @@ export function registerSessionFilesIpc(ipcMain: IpcMain): void {
   // only shown in its folder: a link in a program's output must never start a program.
   // Returns why it could not, or '' when it did.
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown, at: unknown) => {
-    if (isFar(path)) return openFolderThere(path, how)
+    if (isFar(path)) return openFolderThere(path, how, at)
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
     let found: Stats

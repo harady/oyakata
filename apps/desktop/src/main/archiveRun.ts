@@ -3,7 +3,7 @@
 
 import { isUtf8 } from 'node:buffer'
 import { setupLaunch } from '../../../../packages/core/src/worktreeSetup.ts'
-import { killTree } from '../shared/childEnd.ts'
+import { endWithConsole } from './consoleEnd.ts'
 import { spawnHidden } from '../shared/hiddenChild.ts'
 
 /** A command that has not ended by then is stopped, with what it started. */
@@ -80,7 +80,7 @@ export function runArchive(command: string, options: { cwd: string; env: NodeJS.
     cwd: options.cwd,
     env: options.env,
     stdio: ['ignore', 'pipe', 'pipe'],
-    // Elsewhere than on Windows it leads a process group, ended as one (see killTree).
+    // Elsewhere than on Windows it leads a process group, ended as one (see endWithConsole).
     detached: process.platform !== 'win32',
     ...(launch.verbatim ? { windowsVerbatimArguments: true } : {}),
   })
@@ -97,7 +97,7 @@ export function runArchive(command: string, options: { cwd: string; env: NodeJS.
   const end = (as: 'timeout' | 'stopped') => {
     if (why !== 'failed') return
     why = as
-    killTree(child, { group: true })
+    endWithConsole(child, { group: true })
   }
   const ended = new Promise<ArchiveEnd>((resolve) => {
     let done = false
