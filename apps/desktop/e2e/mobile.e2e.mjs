@@ -510,10 +510,11 @@ try {
     // On its side, with many lines written meanwhile.
     await phoneBox.fill(Array.from({ length: 9 }, (_, i) => `line ${i + 1}`).join('\n'))
     await phoneSize(308)
-    check('on its side, Yes can be pressed whatever is written in the message box', await until(() => card.getByRole('button', { name: 'Yes', exact: true }).evaluate((b) => {
+    const whole = (name) => card.getByRole('button', { name, exact: true }).evaluate((b) => {
       const r = b.getBoundingClientRect()
       return [r.top + 3, r.bottom - 3].every((y) => document.elementFromPoint(r.left + r.width / 2, y) === b)
-    })))
+    })
+    check('on its side, Yes and No can both be pressed whatever is written in the message box', await until(async () => (await whole('Yes')) && (await whole('No'))))
     await phoneSize(844)
     await phoneBox.fill('')
     check('Yes comes first and No right after it', order[0] === 'Yes' && order[1].startsWith('No'), order.join(' | '))
