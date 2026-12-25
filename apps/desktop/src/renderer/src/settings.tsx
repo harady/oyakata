@@ -603,7 +603,7 @@ function UsageDataSetting({ enabled, update }: { enabled: boolean; update: Updat
       <SwitchRow {...settingTarget('usage-data')} name={t('Share usage data')}
         note={block === 'environment' ? t('An environment variable has turned off collection.')
           : block === 'build' ? t('This build or test run does not send usage data.')
-          : t('Sends how often features are used and fail, how a few settings are set, and how the app performs, never your conversations or files. It goes to PostHog in the US with a random installation ID, by the day, and in hours with activity a sign that the app is in use. PostHog works out your approximate location from the connection.')}
+          : <>{t('Sends which features and settings you use, how often something fails, and how fast the app runs. Never your conversations or files.')} <a href="https://github.com/harady/oyakata/blob/main/docs/telemetry.md" target="_blank" rel="noreferrer">{t('Everything that is sent')}</a></>}
         checked={enabled}
         onChange={(shareUsageCounts) => update((s) => ({ ...s, shareUsageCounts }))} />
     </section>

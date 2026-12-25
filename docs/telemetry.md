@@ -1,8 +1,8 @@
 # Usage data
 
-Usage data says how often Oyakata's features are used and fail, how a few settings are set, how the app performs and that it is in use; it never includes what you or your agents write, or your files. A release configured to send it does so by default.
+Oyakata sends which features and settings you use, how often something fails, and how fast the app runs. Never your conversations or files. This page lists everything that is sent.
 
-To turn collection off, open **Settings → General → Privacy** and clear **Share usage data**. This stops collection for all windows, cancels pending delivery and deletes the local counters and their random installation ID. If you enable it again, collection starts with a new ID. This setting does not delete events already received.
+A release configured to send usage data does so by default. To turn collection off, open **Settings → General → Privacy** and clear **Share usage data**. This stops collection for all windows, cancels pending delivery and deletes the local counters and their random installation ID. If you enable it again, collection starts with a new ID. This setting does not delete events already received.
 
 Set `DO_NOT_TRACK=1` or `OYAKATA_TELEMETRY_DISABLED=1` before starting Oyakata to disable collection regardless of the switch ([how](#to-send-nothing-at-all)). Development builds, CI, automated tests, runs with a separate data folder and builds without a project token do not collect or send counts.
 

@@ -4,7 +4,7 @@ Oyakata runs on your computer. It has no account and no server of its own. This 
 
 ## What Oyakata sends
 
-- **Usage data.** A release built to send usage data says by default how often features are used and fail, how a few settings are set and how the app performs, never what you or your agents write, or your files. [Usage data](telemetry.md) lists every field.
+- **Usage data.** By default, a release sends which features and settings you use, how often something fails, and how fast the app runs. Never your conversations or files. [Usage data](telemetry.md) lists every field.
   - How many times the app started, a workbench was created, an agent started (counted by agent: Claude Code, Codex, Grok Build, Antigravity or other, and whether it ran as a chat only) and a message between sessions was delivered.
   - How many times a few features were used (such as hand off, the Changes panel or the browser), and how many times something failed (an agent's start, a message's delivery, a crash).
   - Each as one of a few fixed words: how a few settings are set, how far setup has come, and how fast the app started and how much memory it used, in broad bands.
