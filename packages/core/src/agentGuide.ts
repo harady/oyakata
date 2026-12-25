@@ -115,6 +115,13 @@ permission mode. --permission is one of that agent's own modes; an agent with no
 --permission, and a first message for one, as for a shell, is only from a session that never
 asks (the app does not know the mode it would run in). \`oyakata agent installed\` names the ones found on this computer.
 
+## Archive a finished session
+
+    oyakata session archive "<name or ID>"
+
+Only for a session this one started with \`session new\`. Wait for it to finish and for any
+questions to be answered. Its conversation and worktree stay available in the app.
+
 ## Run one task on several agents
 
 To try a task with several agents and keep the best result, start each in a worktree of its

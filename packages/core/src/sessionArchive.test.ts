@@ -1,0 +1,56 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { addStartedSession, archiveSession, parseCliArgs, resumePastConversation, sessionArchiveRefusal, type AppState, type Session } from './index.ts'
+
+const lead: Session = { id: 'lead', title: 'Lead', vendor: 'codex', createdAt: 1, cwd: '/project' }
+const initial: AppState = { version: 2, sessions: [lead], workbenches: [], activeWorkbenchId: '' }
+const { state, session: child } = addStartedSession(initial, lead.id, {
+  id: 'worker', title: 'Worker', vendor: 'codex', cwd: '/project/topic', now: 2,
+  worktree: { root: '/project', path: '/project/topic', branch: 'topic' },
+})
+
+test('only the session that started it can archive it, by ID even after a rename', () => {
+  assert.equal(sessionArchiveRefusal(lead.id, child, 'waiting'), null)
+  assert.match(sessionArchiveRefusal(child.id, child, 'waiting')!, /itself/)
+  assert.match(sessionArchiveRefusal('another', child, 'exited')!, /did not start/)
+  for (const target of [lead, { ...child, startedById: undefined }, { ...child, startedById: 'other', nestedUnder: lead.id }]) {
+    assert.ok(sessionArchiveRefusal(lead.id, target, 'waiting'))
+  }
+  assert.equal(sessionArchiveRefusal(lead.id, { ...child, startedBy: 'Former name' }, 'waiting'), null)
+  assert.ok(sessionArchiveRefusal(lead.id, { ...child, archived: true }, 'waiting'))
+  assert.ok(sessionArchiveRefusal(lead.id, { ...child, draft: true }, 'waiting'))
+})
+
+test('working, background, pending and uncertain sessions stay put', () => {
+  for (const status of ['working', 'background', 'running', 'quiet', 'not-started', undefined] as const) {
+    assert.ok(sessionArchiveRefusal(lead.id, child, status), String(status))
+  }
+  assert.match(sessionArchiveRefusal(lead.id, child, 'needs-approval')!, /waiting for an answer/)
+  assert.ok(sessionArchiveRefusal(lead.id, child, 'waiting', true))
+  assert.ok(sessionArchiveRefusal(lead.id, { ...child, personPending: true }, 'waiting'))
+})
+
+test('archiving a finished session keeps its conversation and worktree for restore', () => {
+  const finished = { ...child, vendorSessionId: '12345678-1234-4321-abcd-123456789abc' }
+  assert.equal(sessionArchiveRefusal(lead.id, finished, 'exited'), null)
+  const away = archiveSession({ ...state, sessions: [lead, finished] }, child.id)
+  assert.equal(away.sessions[1]?.archived, true)
+  const resumed = resumePastConversation(away, { vendor: 'codex', id: finished.vendorSessionId, title: child.title, cwd: child.cwd })!
+  assert.equal(resumed.existing, true)
+  const back = resumed.session
+  assert.equal(back.id, child.id)
+  assert.equal(back.archived, undefined)
+  assert.equal(back.vendorSessionId, finished.vendorSessionId)
+  assert.equal(back.startedById, lead.id)
+  assert.deepEqual(back.worktree, child.worktree)
+})
+
+test('archive takes just one target and has no force or delete option', () => {
+  for (const args of [['My worker'], ['--to', 'My worker']]) {
+    assert.deepEqual(parseCliArgs(['session', 'archive', ...args]), { kind: 'session-archive', name: 'My worker' })
+  }
+  for (const args of [[], ['  '], ['--all'], ['a', 'b'], ['a', '--force'], ['--to', 'a', 'b'], ['--delete', 'a']]) {
+    const reply = parseCliArgs(['session', 'archive', ...args])
+    assert.ok('ok' in reply && !reply.ok, args.join(' '))
+  }
+})

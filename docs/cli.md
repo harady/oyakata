@@ -94,6 +94,17 @@ Tells this session once, the next time that session finishes its turn (with its 
 
 Compacts a session's conversation, as `/compact` typed there would (Claude Code and Codex; Codex takes no "what to keep"). It is done once the session is at rest: if it is working, after its turn is over. This is the only command that is sent this way, and a message you send never runs as a command of its own.
 
+### `oyakata session archive <name or ID>`
+
+Archives one session that this session started with `oyakata session new`. You can also give
+the target with `--to` or `--name`. The app checks the ID of the session that started it,
+even if either session has been renamed. A session cannot archive itself.
+
+The target must have finished its turn or exited. Work in progress, unanswered questions,
+pending messages and an uncertain status all prevent archiving. The session stops and leaves
+the workbenches. Its conversation and worktree are kept. Use **Undo**, restore it from
+**Archived**, or resume the conversation from [History](history.md).
+
 ### `oyakata session rename <name>`
 
 Renames the session the command runs in. With `--session <name or ID>` it renames another one. Neither form takes a name another session already has. If this session runs commands without asking, it cannot rename a session that may do more than it may.

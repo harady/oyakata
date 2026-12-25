@@ -21,9 +21,9 @@ import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
 import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
 import { approvalPlace } from './approvalPlace'
-import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
-import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
-import { askForUse, browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
+import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, pendingApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
+import { holdSecret, pendingSecrets, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
+import { askForUse, browserCommand, pendingBrowserAccess, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
 import { startMadeFolders } from './madeFolders'
 import { startFarRepositories } from './farRepositories'
 import { startFarWorktrees } from './farWorktrees'
@@ -62,7 +62,7 @@ import { watchClaudeNames } from './claudeNames'
 import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { chatNow, reusedLooser } from './scheduledChats'
-import { setupScheduleHere } from './scheduleHere'
+import { openScheduleAsks, setupScheduleHere } from './scheduleHere'
 import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
@@ -83,9 +83,11 @@ import { startUpdater } from './updater'
 import { reconnecting, takenUpSoon } from './machineBack'
 import { foundTerminalOutput, hostHookKeys, hostReads, prepareSessionHost, foundTerminal, onFoundStatus, setHostHookHandlers, stopSessionHostForUninstall, type HookHandlers } from './sessionHost'
 import { takeLoginShellEnv } from './loginShellEnv'
-import { isStreamSession, setBrowserAsk, streamPermission, streamSend, streamStillAsks } from './claudeStreamSessions'
+import { isStreamSession, setBrowserAsk, streamAtRest, streamPermission, streamSend, streamStillAsks } from './claudeStreamSessions'
 import { chatKind } from './sessionKind'
 import {
+  codexFollowUps,
+  codexServerAtRest,
   codexServerStartMail,
   codexServerSteer,
   codexServerTurnUnderWay,
@@ -419,6 +421,7 @@ app.whenReady().then(async () => {
   // A request of the `oyakata` command handed to the window (see handleCli).
   const askCliWindow = (id: string, sessionId: string, request: WindowCliRequest): boolean => {
     const target = request.kind === 'file-list' ? windowHoldingSession(parseState(appState()), sessionId)
+      : request.kind === 'archive-started' ? windowHoldingSession(parseState(appState()), request.target)
       : request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId)) : undefined
     const window = target?.win ?? leadWindow()
     if (!window) return false
@@ -530,6 +533,14 @@ app.whenReady().then(async () => {
       context: contextOf,
       compactsIdle: () => compactsIdleClaude(savedSettings()),
       subagentsRunning: (id) => (watchedSubagents.get(id)?.running.size ?? 0) > 0,
+      archiveBlock: (id) => {
+        // Cards can temporarily cover a finished turn without changing its recorded status.
+        if ([...pendingApprovals(), ...pendingSecrets(), ...pendingBrowserAccess(), ...openScheduleAsks()].some((ask) => ask.sessionId === id)) return 'asking'
+        if (starting.has(id) || movingSessions.has(id) || waitingForTrust.has(id) ||
+          (isStreamSession(id) && !streamAtRest(id)) ||
+          (isCodexServerSession(id) && (!codexServerAtRest(id) || codexFollowUps(id).length))) return 'pending'
+        return null
+      },
       delegated: (id) => delegated.asked(id),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its

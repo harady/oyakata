@@ -1,5 +1,5 @@
 import { useEffect, useRef, type Dispatch, type RefObject, type SetStateAction } from 'react'
-import { newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, SPLIT_PANES_MAX, isFolderIn, isHere, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted, projectFolder } from '@oyakata/core'
+import { sessionArchiveRefusal, newSessionView, newId, type OpenChangeRequest, folderName, worktreeLabel, withWorktreesMadeWith, type SessionWorktree, newSessionDefaults, allowsSkippingPermissions, addFileTab, listFileTabs, workbenchForSession, applyCliRequest, addStartedSession, SPLIT_PANES_MAX, isFolderIn, isHere, permissionChoices, sessionNewLaunch, sessionNewPermission, sessionNewRefusal, effortLabel, findModel, vendorCommand, type CliReply, type SessionNewRequest, vendorById, type AppState, type Session, projectMuted, projectFolder } from '@oyakata/core'
 import { EditorDocument } from '../editorDocument'
 import { knownPlace } from '../sameProjects'
 import { startProblem } from '../missingAgent'
@@ -9,8 +9,10 @@ import type { EmptySubmodule } from '../../../shared/api'
 import { noteEmptySubmodules, noteOlderBase, noteUntrusted } from '../worktreeSetupBar'
 import { makeWorktree, whyNotMade, worktreeMade } from './newWorktree'
 import { setUpWorktree } from './setUpWorktree'
+import { createSessionRemoval, type SessionUndo } from './sessionRemoval'
+import { heldOf } from '../heldMessages'
 
-export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>, openFolder: RefObject<(folder: string, callerId: string) => CliReply>) {
+export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn: (s: AppState) => AppState) => void, setCliChanges: Dispatch<SetStateAction<ReadonlyMap<string, OpenChangeRequest>>>, botConversations: RefObject<ReadonlySet<string>>, openFolder: RefObject<(folder: string, callerId: string) => CliReply>, setArchiveUndo: Dispatch<SetStateAction<SessionUndo | null>>) {
   // `oyakata session rename` and `oyakata workbench rename`, run inside a session.
   useEffect(
     () =>
@@ -24,6 +26,17 @@ export function useCliRequests(stateRef: RefObject<AppState | null>, update: (fn
         }
         const current = stateRef.current
         if (!current) return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the app is still loading' })
+        if (request.kind === 'archive-started') {
+          const target = current.sessions.find((s) => s.id === request.target)
+          if (!target || !current.sessions.some((s) => s.id === sessionId && !s.archived && !s.draft)) {
+            return window.oyakata.answerCli(id, { ok: false, message: 'oyakata: the session is no longer in the app' })
+          }
+          const pending = heldOf(target.id).length > 0 || terminals.messagePending(target.id) || terminals.composingIn(target.id) || terminals.mayBeWorking(target.id)
+          const refusal = sessionArchiveRefusal(sessionId, target, terminals.statusOf(target.id), pending)
+          if (refusal) return window.oyakata.answerCli(id, { ok: false, message: refusal })
+          createSessionRemoval({ stateRef, state: current, update, setArchiveUndo }).archiveSessions([target])
+          return window.oyakata.answerCli(id, { ok: true, message: `Archived "${target.title}"` })
+        }
         if (request.kind === 'file-list') {
           const reply = listFileTabs(current, sessionId, request.json, (path) => EditorDocument.find(path)?.dirty ?? false)
           return window.oyakata.answerCli(id, reply)

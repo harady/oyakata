@@ -841,7 +841,7 @@ export function App() {
     if (cliChanges.size) setSideFolders((now) => (([...cliChanges.keys()].some((id) => now.has(id))) ? new Map([...now].filter(([id]) => !cliChanges.has(id))) : now))
   }, [cliChanges])
   const openFolderRef = useRef<(folder: string, callerId: string) => CliReply>(() => ({ ok: false, message: 'oyakata: the app is still loading' }))
-  useCliRequests(stateRef, update, setCliChanges, botConversations, openFolderRef)
+  useCliRequests(stateRef, update, setCliChanges, botConversations, openFolderRef, setArchiveUndo)
   const { claudeNamesRef } = useAgentNames(state, update)
 
   // Esc in a chat stops that chat's agent while it works, whichever pane has the focus. It

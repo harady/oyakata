@@ -840,6 +840,15 @@ try {
   const fromShell = await command('session', 'new', '--agent', 'claude', '--report')
   check('a shell cannot ask for reports (they would run as commands)', !fromShell.ok && /--report tells an agent; this session is a shell/.test(fromShell.message), JSON.stringify(fromShell))
 
+  const own = await asCodex('session', 'archive', 's_codex')
+  check('a session cannot archive itself', !own.ok && own.message.includes('itself'))
+  const unrelated = await command('session', 'archive', 'Worker')
+  check('only the starter can archive Worker', !unrelated.ok && unrelated.message.includes('did not start'))
+  const away = await asCodex('session', 'archive', 'Worker')
+  check('the finished worker is archived with its conversation', away.ok && await savedWorker((s) => s.archived && s.startedById === 's_codex'), JSON.stringify(away))
+  await page.locator('.archive-undo').getByRole('button', { name: 'Undo', exact: true }).click()
+  check('Undo restores the same worker', await savedWorker((s) => !s.archived && s.startedById === 's_codex'))
+
   // One that is stopped from outside (closed, or restarted: both kill it) while a message waits
   // for it: the sender is told it was not delivered, as when it ends by itself.
   const startsBefore = started('claude').length
