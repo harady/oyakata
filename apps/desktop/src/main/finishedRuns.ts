@@ -25,14 +25,15 @@ export function runStatus(sessionId: string, status: SessionStatus): void {
   if (status === 'waiting' && resting.has(sessionId)) return
   clearTimeout(resting.get(sessionId))
   resting.delete(sessionId)
-  if (status === 'waiting' && sessionById(sessionId)?.scheduledTask) lookIn(sessionId, SLEEP_AFTER_MS)
+  // Whether a task started it is looked at then: one that ends at once may do so before its row is saved.
+  if (status === 'waiting') lookIn(sessionId, SLEEP_AFTER_MS)
 }
 
 function lookIn(sessionId: string, ms: number): void {
   const timer = setTimeout(() => {
     resting.delete(sessionId)
     // Gone, or stopped another way: it starts anew when it next comes to rest.
-    if (!runsHere(sessionId) || statuses.get(sessionId)?.status !== 'waiting') return
+    if (!runsHere(sessionId) || statuses.get(sessionId)?.status !== 'waiting' || !sessionById(sessionId)?.scheduledTask) return
     if (!mayStop(sessionId)) return lookIn(sessionId, LOOK_AGAIN_MS)
     killSession(sessionId)
     send('pty:worktree-slept', [sessionId])
