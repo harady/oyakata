@@ -11,7 +11,7 @@ import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullReque
 import { pullRequestTemplate } from './pullRequestTemplate'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
-import type { ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import type { ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -412,8 +412,8 @@ export function confirmHistoryChange(folder: unknown, change: unknown, message: 
   })
 }
 
-export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
+  return inCheckout(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
     return pushTip(repo, state.head)
@@ -442,7 +442,7 @@ export async function originHas(repo: Repo, branch: string, oid: string): Promis
 }
 
 /** Push the confirmed commit to one explicit ref, without mirror pushes or extra tags. */
-export async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = LONG_WRITE_MS): Promise<PublishResult> {
+export async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = LONG_WRITE_MS): Promise<PushResult> {
   const ref = `refs/heads/${head.branch}`
   const mode = expected ? `--force-with-lease=${ref}:${expected}` : '--no-force'
   // Never waits for an answer: with no time limit to end it, a question would hold it for good. A
@@ -478,8 +478,8 @@ async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {
   return { ...failed('Git could not fetch from origin. Check the connection and permissions.'), ...(detail ? { detail } : {}) }
 }
 
-export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
+  return inCheckout(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision) return stale()
     const branch = state.head.branch
