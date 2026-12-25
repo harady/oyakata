@@ -99,7 +99,8 @@ try {
   const go = async (address) => {
     const field = page.locator('.web-address input')
     await field.fill(address)
-    await field.press('Enter')
+    // As with Escape below: the page may leave before it says that the key was let go of.
+    await Promise.race([field.press('Enter').catch(() => {}), rest(1000)])
   }
   const panel = page.locator('.web-sign-in')
   const named = (host) => until(async () => (await panel.count()) === 1 && (await panel.locator('.web-sign-in-site').innerText()) === host)
