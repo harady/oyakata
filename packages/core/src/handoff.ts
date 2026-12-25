@@ -124,7 +124,7 @@ function briefParts(text: string, images: readonly string[]): Part[] {
 function filesBefore(items: readonly ChatItem[]): string[] {
   return items.flatMap((item) => {
     const before = item.kind === 'user' ? parseHandoff(item.text) : null
-    return before ? [...item.text.matchAll(FILE_LINE)].map(([, from, path]) => `The conversation with ${from ?? before.from} before it is in ${path} (JSON Lines, read only).`) : []
+    return before ? [...before.body.matchAll(FILE_LINE)].map(([, from, path]) => `The conversation with ${from ?? before.from} before it is in ${path} (JSON Lines, read only).`) : []
   })
 }
 
