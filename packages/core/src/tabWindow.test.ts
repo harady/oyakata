@@ -50,6 +50,33 @@ test('a pinned tab keeps its pin and position across windows, unless unpinned th
   assert.deepEqual(panesOf(moveTabBack(changed, 'wb_tab').workbenches[0]!.layout)[0]!.pinnedTabs, [ids[1]])
 })
 
+test('tabs in separate windows go back in their original order whichever window closes first', () => {
+  const { state, ids, pane } = three()
+  const main = state.activeWorkbenchId
+  for (const pinned of [false, true]) {
+    const start = pinned ? updateLayout(state, main, (l) => setTabPinned(setTabPinned(l, pane, ids[0]!, true), pane, ids[1]!, true)) : state
+    for (const [first, second] of [[0, 1], [1, 2], [1, 0], [2, 0]] as const) {
+      const both = moveTabToWindow(moveTabToWindow(start, ids[first]!, 'one'), ids[second]!, 'two')
+      for (const [a, b] of [['one', 'two'], ['two', 'one']] as const) {
+        const back = moveTabBack(moveTabBack(both, a), b)
+        assert.deepEqual(held(back, main), ids)
+        assert.deepEqual(panesOf(back.workbenches[0]!.layout)[0]!.pinnedTabs, pinned ? ids.slice(0, 2) : undefined)
+      }
+    }
+  }
+})
+
+test('a pinned tab dragged out of its window stays pinned where dropped', () => {
+  const { state, ids, pane } = three()
+  const id = ids[0]!
+  const main = state.activeWorkbenchId
+  const pinned = updateLayout(state, main, (l) => setTabPinned(l, pane, id, true))
+  const out = moveTabToWindow(pinned, id, 'wb_tab')
+  const dropped = updateLayout(out, main, (l) => setPaneSession(l, pane, id))
+  const back = leaveTabWindow(dropped, 'wb_tab', id)
+  assert.deepEqual(panesOf(back.workbenches[0]!.layout)[0]!.pinnedTabs, [id])
+})
+
 test('an older window without a saved position can still return to its pane', () => {
   const { state, ids, pane } = three()
   const out = moveTabToWindow(state, ids[1]!, 'wb_tab')
