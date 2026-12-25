@@ -63,6 +63,16 @@ test('the phone asks again while no answer comes, and not for ever', async () =>
   assert.equal(asked, ASK_AGAIN_MS.length + 1)
 })
 
+test('leaving a draft during the wait stops even the last retry', async () => {
+  for (const stopAt of [1, ASK_AGAIN_MS.length]) {
+    const draft = new AbortController()
+    let attempts = 0
+    const wait = async () => { if (attempts === stopAt) draft.abort() }
+    assert.equal(await askAgain<string>(async () => (attempts++, 'lost'), wait, draft.signal), 'lost')
+    assert.equal(attempts, stopAt)
+  }
+})
+
 test('over the connection: cut while the answer goes, the same one asked again is told it went', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-item-answers-'))
   let asked: number | undefined = 100

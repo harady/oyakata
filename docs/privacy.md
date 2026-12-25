@@ -33,7 +33,7 @@ The agents are their vendors' own CLIs, run as you installed and signed in to th
 
 ## The phone page
 
-It is off until you turn it on in **Settings → Phone**. When it is on, Oyakata serves the page from this computer only, and your phone reaches it through Tailscale, in your own tailnet; nothing passes through a server of ours. The phone's browser needs HTTPS, so Tailscale's HTTPS certificates must be on, and this computer's name then appears in public certificate logs.
+It is off until you turn it on in **Settings → Phone**. When it is on, Oyakata serves the page from this computer only, and your phone reaches it through Tailscale, in your own tailnet; nothing passes through a server of ours. The phone's browser needs HTTPS, so Tailscale's HTTPS certificates must be on, and this computer's name then appears in public certificate logs for good. If the name holds your real name or anything else private, change it under **Machines** in Tailscale's admin console before you turn them on.
 
 A photo you add to a message on the phone is made smaller on the phone (to at most 640 KiB), sent to this computer, and saved in the `attachments` folder of Oyakata's data folder, as a picture pasted into the chat is; the agent reads it from there, and saved pictures are removed after a week.
 

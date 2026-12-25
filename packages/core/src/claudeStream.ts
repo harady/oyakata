@@ -54,12 +54,15 @@ export type ClaudeStreamEvent =
   | { kind: 'retried' }
   /** The turn failed because the agent's sign-in no longer works. */
   | { kind: 'sign-in-failed' }
+  | { kind: 'codex-warning'; threadId: string; message: string; withdrawn?: true }
   /** An explicit Codex compaction requested by the user. */
   | { kind: 'compaction'; startedAt: number }
   | { kind: 'compaction-failed'; message: string }
   | { kind: 'codex-plan-mode'; enabled: boolean; error?: string }
   /** The app allowed what Codex asked in the turn under way, as full access was chosen in it; off as the next turn starts. */
   | { kind: 'codex-allowed'; on: boolean }
+  /** No message clears this call's progress. */
+  | { kind: 'codex-progress'; threadId: string; itemId: string; message?: string }
   /**
    * A model or permission mode that was chosen is not allowed: by the organization's settings, or
    * by settings that may be the person's `own`. `used`: the model that takes its place.

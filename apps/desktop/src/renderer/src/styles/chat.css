@@ -118,6 +118,7 @@
 .row-images-more { font-size: 11px; color: var(--muted); padding: 0 2px; }
 /* A one-line note in the conversation (interrupted, allowed, a task reported back): one grey line at the left, as where it was compacted. Only the top and bottom margins are its own: the sides are the column's. */
 .chat-notice { color: var(--muted); margin-top: 0; margin-bottom: 0; }
+.chat-warning { color: var(--warn); overflow-wrap: anywhere; }
 .chat-ci-link { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; }
 .chat-ci-link:hover { text-decoration: underline; }
 .chat-ci.failed .chat-ci-link { color: var(--ask); }
@@ -188,6 +189,7 @@
 .chat-tool summary:hover { background: var(--off-soft); }
 .chat-tool .tool-name { font-weight: 700; color: var(--ink); flex-shrink: 0; }
 .chat-tool .tool-summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Cascadia Mono', Consolas, monospace; }
+.chat-tool .tool-progress { color: var(--ink); font-family: var(--app-font, var(--default-app-font)); }
 .chat-tool.done > summary .tool-icon { color: var(--done); }
 .chat-tool.error > summary .tool-icon { color: var(--ask); }
 .chat-tool.running > summary .tool-icon { color: var(--work); }

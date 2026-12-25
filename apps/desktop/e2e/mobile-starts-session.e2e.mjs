@@ -31,6 +31,12 @@ for (const args of [['switch', '-q', '-c', 'next'], ['-c', 'user.name=Test', '-c
 const port = 20000 + Math.floor(Math.random() * 20000)
 const claudeHome = join(userData, 'claude-home')
 mkdirSync(join(claudeHome, 'projects', 'e2e-project'), { recursive: true })
+// A second account, used last in another project.
+const secondHome = join(userData, 'claude-second')
+mkdirSync(join(secondHome, 'projects', 'e2e-project'), { recursive: true })
+const api = join(userData, 'api')
+mkdirSync(api)
+const apiKey = process.platform === 'win32' ? api.replaceAll('\\', '/').toLowerCase() : api
 const conversation = 'd1b2b3b4-c5c6-4d7d-8e8e-f9f9f9f9f9f9'
 const at = new Date().toISOString()
 writeFileSync(
@@ -108,11 +114,11 @@ writeFileSync(
   JSON.stringify({
     version: 2,
     chosenPermissions: true,
-    sessions: [{ id: 's_build', vendor: 'claude', cwd: work, title: 'Build', createdAt: 1, lastActiveAt: Date.now() - 60_000, vendorSessionId: conversation, view: 'chat' }],
+    sessions: [{ id: 's_build', vendor: 'claude', cwd: work, title: 'Build', createdAt: 1, lastActiveAt: Date.now() - 60_000, vendorSessionId: conversation, view: 'chat' }, { id: 's_api', vendor: 'shell', cwd: api, title: 'Api', createdAt: 0, archived: true }],
     workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: null } }],
     activeWorkbenchId: 'wb_main',
     // New sessions in a terminal, as the stand-in runs.
-    settings: { mobile: true, allowSkippingPermissions: false, defaultSessionView: 'terminal', commands: { codex: 'oyakata-test-missing-codex', claude: `node '${agent}'` }, trustedFolders: [work] },
+    settings: { mobile: true, allowSkippingPermissions: false, defaultSessionView: 'terminal', commands: { codex: 'oyakata-test-missing-codex', claude: `node '${agent}'` }, trustedFolders: [work, api], accounts: { claude: [{ name: 'Second', folder: secondHome }] }, rememberedAccounts: { [apiKey]: { claude: secondHome } } },
   }),
 )
 
@@ -318,6 +324,44 @@ try {
   check('with the model, effort and mode chosen', given('--model') === 'opus' && given('--effort') === 'high' && given('--permission-mode') === 'plan', last.args.join(' '))
   const subject = execFileSync('git', ['log', '-1', '--format=%s'], { cwd: last.cwd, encoding: 'utf8' }).trim()
   check('in a worktree of the branch chosen', last.cwd !== work && subject === 'on next', subject)
+
+  // The account: said before it starts, its project's unless another is chosen there.
+  await phone.goBack()
+  await phone.locator('.phone-new').click()
+  const account = form.getByRole('combobox', { name: 'Account', exact: true })
+  await form.getByRole('combobox', { name: 'Agent', exact: true }).selectOption('codex')
+  check('an agent with one account shows none', (await account.count()) === 0)
+  await form.getByRole('combobox', { name: 'Agent', exact: true }).selectOption('claude')
+  const accountSaid = () => account.locator('option:checked').innerText()
+  check('a project where none was chosen has the default account', (await accountSaid()) === 'Default account', await accountSaid())
+  await form.getByRole('combobox', { name: 'Folder', exact: true }).selectOption(api)
+  check('another has the one last chosen there', (await accountSaid()) === 'Second', await accountSaid())
+  // Each account has models of its own: what was chosen for one is not sent for another.
+  await options.locator('summary').click()
+  await until(async () => (await field('Model').count()) === 1, 40_000)
+  await field('Model').selectOption('opus')
+  await account.selectOption({ label: 'Default account' })
+  check('another account starts from its own default model', await until(async () => (await field('Model').count()) === 1 && (await field('Model').inputValue()) === '', 40_000) && !(await options.locator('.so-said').count()))
+  // Start on the default account, then switch before the computer replies.
+  let pending
+  await phone.route('**/api/new', (route) => { pending = route }, { times: 1 })
+  await form.locator('textarea').fill('keep after switching accounts')
+  await phone.locator('.phone-start').click()
+  if (!await until(async () => !!pending)) throw new Error('No start request')
+  await account.selectOption({ label: 'Second' })
+  check('switching accounts releases Start immediately', await phone.locator('.phone-start').isEnabled())
+  const response = phone.waitForResponse('**/api/new')
+  await pending.fulfill({ json: { ok: true, sessionId: 's_late' } })
+  await (await response).finished()
+  await phone.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  check('the late reply leaves the message on the chosen account',
+    await form.isVisible() && await accountSaid() === 'Second' && await form.locator('textarea').inputValue() === 'keep after switching accounts')
+  await form.locator('textarea').fill('on the second account')
+  await shot('mobile-starts-session-6-account.png')
+  await phone.locator('.phone-start').click()
+  check('it starts and answers', await until(async () => (await chat.innerText()).includes('Echo: on the second account'), 40_000), (await phone.locator('.phone').innerText()).replace(/\s+/g, ' '))
+  const startedThere = existsSync(join(secondHome, 'started.jsonl')) ? readFileSync(join(secondHome, 'started.jsonl'), 'utf8') : ''
+  check('with that account', startedThere.includes(JSON.stringify(api).slice(1, -1)), startedThere)
 
   // A scheduled run in a terminal, Claude Code asking whether to trust the folder under a rule first:
   // its prompt waits until the question is closed, and nothing goes into it meanwhile.
