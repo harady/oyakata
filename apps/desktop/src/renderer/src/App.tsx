@@ -280,6 +280,7 @@ import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './edito
 import { formattingChanges } from './editorFormat'
 import type { DocumentNotes } from './documentNotes'
 import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
+import { setOpenFileAt } from './codeNavigation'
 import type { DraftWorktreeAttempt } from './newSession'
 import { itemFirstMessage } from './itemFirstMessage'
 import { pullRequestTask } from './itemsPullRequests'
@@ -1295,6 +1296,8 @@ export function App() {
       if (position && paneId) setEditorJump({ path, position, workbenchId: wb.id, paneId })
     }
   }
+  // Go to Definition in an editor, to another file.
+  setOpenFileAt((path, position) => openFileTab(path, true, position))
   openChatEditorRef.current = ({ editorPath: path, asked, origin, position }) => {
     // File checks can finish after the person has switched to another conversation or workbench.
     if (origin && (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId)) return
