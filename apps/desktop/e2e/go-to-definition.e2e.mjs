@@ -207,7 +207,8 @@ try {
   await page.keyboard.press('Enter')
   await at(7, 27)
   await page.keyboard.press('F12')
-  await page.waitForTimeout(1500)
+  // Until the cursor has gone off the line it was on (the search may take a while on a busy machine).
+  await until(async () => (await editor.locator('.active-line-number').innerText().catch(() => '')).trim() !== '7')
   const moved = await cursorIn()
   check('with lines added and not saved, F12 goes to the definition where it is now', moved.includes('export function ¦handler0('), moved)
   await page.keyboard.press('Control+Z')

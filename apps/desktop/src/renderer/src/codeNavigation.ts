@@ -101,6 +101,15 @@ const fullPath = (folder: string, relative: string) => {
 async function locations(api: MonacoApi, model: Monaco.editor.ITextModel, from: string, found: SymbolSearch, hits: SymbolHitLine[], word: string, token: Monaco.CancellationToken): Promise<Monaco.languages.Location[]> {
   if (token.isCancellationRequested) return []
   const uris = new Map<string, Monaco.Uri | null>()
+  try {
+    return await placesOf(api, model, from, found, hits, word, token, uris)
+  } finally {
+    // Given back, the files read are kept; let go of (cancelled), only those an editor shows.
+    letGoOfPeekFiles(token.isCancellationRequested ? new Set() : new Set(uris.keys()))
+  }
+}
+
+async function placesOf(api: MonacoApi, model: Monaco.editor.ITextModel, from: string, found: SymbolSearch, hits: SymbolHitLine[], word: string, token: Monaco.CancellationToken, uris: Map<string, Monaco.Uri | null>): Promise<Monaco.languages.Location[]> {
   const out: Monaco.languages.Location[] = []
   for (const hit of hits) {
     // No path: a place in this file, read from the editor (see placesHere).
@@ -134,14 +143,17 @@ async function locations(api: MonacoApi, model: Monaco.editor.ITextModel, from: 
     if (!uri) continue
     out.push({ uri, range: new api.Range(hit.line, hit.column, hit.line, hit.column + word.length) })
   }
-  letGoOfPeekFiles(new Set(uris.keys()))
   return out
 }
 
-/** The files read for an earlier peek beyond the most kept: those no editor shows, and not just given. */
+/**
+ * The files read for an earlier peek beyond the most kept, oldest first: those no editor shows, and not
+ * just given. With nothing given (the lookup cancelled), the files it read too, beyond those shown.
+ */
 function letGoOfPeekFiles(given: Set<string>): void {
+  const most = given.size ? PEEK_FILES_MAX : 0
   for (const [path, kept] of peekModels) {
-    if (peekModels.size <= PEEK_FILES_MAX) return
+    if (peekModels.size <= most) return
     if (given.has(path) || (!kept.isDisposed() && kept.isAttachedToEditor())) continue
     peekModels.delete(path)
     peekPaths.delete(kept.uri.toString())
