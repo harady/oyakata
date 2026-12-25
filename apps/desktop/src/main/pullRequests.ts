@@ -43,6 +43,9 @@ import {
   parsePullRequestFiles,
   parsePullRequestNumbers,
   parsePullRequests,
+  branchOwners,
+  BRANCH_OWNER_SETTINGS,
+  BRANCH_TIP_REFS,
   parsePullRequestView,
   parseProjectPullRequests,
   PROJECT_PULL_REQUEST_FIELDS,
@@ -67,6 +70,7 @@ import { askWithChecks } from './checksRefused'
 import { isFar } from './farFiles'
 import { githubAccounts, repositoryNotSeen } from './githubAccounts'
 import { githubNameAt } from './githubName'
+import { editablePullRequest } from './pullRequestEdit'
 import { LOOK_AGAIN_MS, pullRequestReviewActor, REVIEW_COMMENTS_LIMIT, reviewFixture, reviewResource, reviewRow } from './pullRequestComments'
 // What other parts of the app take from here, as before the comments on pull requests had a file of their own.
 export { listPullRequestReviewComments, LOOK_AGAIN_MS, pullRequestReviewActor, resolvedThreads, resolvePullRequestThread, reviewResource, writePullRequestReviewComment } from './pullRequestComments'
@@ -117,6 +121,18 @@ async function pullRequestByNumber(root: string, number: number): Promise<PullRe
   return result.failed ? undefined : parsePullRequestNumbers(`[${result.out}]`)[number]
 }
 
+/** Whose each branch of a repository here is, by its git settings and commits; not known on another machine. */
+async function ownersAt(root: string): Promise<ReturnType<typeof branchOwners> | undefined> {
+  if (!isLocalPath(root)) return undefined
+  try {
+    const [settings, refs] = await Promise.all([['config', '-z', '--get-regexp', BRANCH_OWNER_SETTINGS], ['for-each-ref', ...BRANCH_TIP_REFS]]
+      .map((args) => git(root, args, 10_000, undefined, { optional: true })))
+    return settings!.ok ? branchOwners(settings!.out, refs!.ok ? refs!.out : '') : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function look(root: string): Promise<void> {
   if (changing.has(root)) return Promise.resolve()
   const running = looking.get(root)
@@ -124,9 +140,9 @@ function look(root: string): Promise<void> {
   const wanted = tied.get(root)
   tiedSeen.set(root, tiedKey(root))
   lookedAt.set(root, Date.now())
-  const p = listOf(root)
-    .then(async (json) => {
-      const byBranch = parsePullRequests(json)
+  const p = Promise.all([listOf(root), ownersAt(root)])
+    .then(async ([json, ownerOf]) => {
+      const byBranch = parsePullRequests(json, ownerOf)
       // A branch whose pull request a person named gets that one, whatever branch it comes from: every
       // action on it (merge, close, review) is then done on that pull request.
       if (wanted?.size) {
@@ -440,7 +456,7 @@ export function githubBudget(): Promise<BudgetResult> {
 
 /** Review activity is fetched only when asked, for a pull request already found for the repository. */
 export async function pullRequestActivity(root: unknown, number: unknown): Promise<
-  { ok: true; activity: PullRequestActivity } | { ok: false; error: string }> {
+  { ok: true; activity: PullRequestActivity; edit?: import('../shared/api').EditablePullRequest } | { ok: false; error: string }> {
   const pr = typeof root === 'string' && typeof number === 'number'
     ? knownPullRequest(root, number) : undefined
   if (typeof root !== 'string' || !pr) return { ok: false, error: 'There is no such pull request.' }
@@ -453,7 +469,7 @@ export async function pullRequestActivity(root: unknown, number: unknown): Promi
   if (!result) return { ok: false, error: 'There is no such pull request.' }
   if (result.failed) return { ok: false, error: GITHUB_READ_MESSAGES[result.kind] }
   const activity = parsePullRequestActivity(result.out)
-  return activity ? { ok: true, activity } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  return activity ? { ok: true, activity, edit: editablePullRequest(result.out, pr) } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
 }
 
 /** At most this many commits or files are read (GitHub's largest page): the pull request's page has the rest. */
@@ -1016,7 +1032,7 @@ export async function notePullRequest(root: string, branch: string, pr: PullRequ
 export async function noteMadePullRequest(folder: string, draft: PullRequestDraft, address: string | undefined): Promise<PullRequest | undefined> {
   const number = address ? pullRequestAsked(address)?.number : undefined
   if (!address || !number) return undefined
-  const pr: PullRequest = { number, url: address, title: draft.title.trim(), state: draft.draft ? 'draft' : 'open' }
+  const pr: PullRequest = { number, url: address, title: draft.title.trim(), state: draft.draft ? 'draft' : 'open', own: true }
   await notePullRequest(folder, draft.branch, pr)
   return pr
 }

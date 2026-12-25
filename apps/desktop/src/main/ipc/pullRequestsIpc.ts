@@ -1,6 +1,8 @@
 import type { IpcMain } from 'electron'
+import { editPullRequest } from '../pullRequestEdit'
 import { pullRequestsOverview } from '../pullRequestsOverview'
 import { isFar } from '../farFiles'
+import { folderBranches } from '../folderBranches'
 import { showsElsewhere } from '../farPages'
 import { openUrl } from '../outsideApp'
 import { answerAutoFixQuestion, autoFixOff, autoFixOn, pullRequestWatches, takeAutoFixQuestion } from '../pullRequestWatching'
@@ -21,6 +23,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
     if (list.some(isFar)) showsElsewhere(e.sender)
     return pullRequestsOf(list, links)
   })
+  ipcMain.handle('pr:folder-branches', (_e, folders: unknown) => folderBranches(folders))
   ipcMain.handle('pr:tie-check', (_e, root: unknown, text: unknown) => pullRequestToTie(root, text))
   // The pull requests sessions are linked to by address, whatever repositories they are in.
   ipcMain.handle('pr:linked', (_e, urls: unknown) => linkedPullRequests(urls))
@@ -38,6 +41,7 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   ipcMain.handle('pr:review-view', (_e, root, number, url) => pullRequestReviewView(root, number, url))
   ipcMain.handle('pr:review-submit', (_e, root, number, url, login, review) => submitPullRequestReview(root, number, url, login, review))
   ipcMain.handle('pr:activity', (_e, root: unknown, number: unknown) => pullRequestActivity(root, number))
+  ipcMain.handle('pr:edit', (_e, ...args: Parameters<typeof editPullRequest>) => editPullRequest(...args))
   ipcMain.handle('pr:parts', (_e, root: unknown, number: unknown, part: unknown) => pullRequestParts(root, number, part))
   ipcMain.handle('pr:state', (_e, root, branch, confirmedUrl, state, login) => changePullRequestState(root, branch, confirmedUrl, state, login))
   ipcMain.handle('pr:merge-view', (_e, root, branch, confirmedUrl, settled) => pullRequestMergeView(root, branch, confirmedUrl, settled === true))

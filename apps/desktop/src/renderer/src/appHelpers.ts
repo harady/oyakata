@@ -151,13 +151,14 @@ export const PULL_REQUEST_LOOK_MS = 2 * 60_000
 export const CHECKS_RUNNING_LOOK_MS = 60_000
 
 /** The open pull requests of the sessions' branches (each its repository and number), of the sessions given when `only`. */
-export function openPullRequests(sessions: readonly Session[], pulls: Record<string, Record<string, PullRequest>>, only?: ReadonlySet<string>): { root: string; number: number }[] {
+export function openPullRequests(sessions: readonly Session[], pulls: Record<string, Record<string, PullRequest>>, branchOf: (s: Session) => { root: string; branch: string } | undefined, only?: ReadonlySet<string>): { root: string; number: number }[] {
   const found = new Map<string, { root: string; number: number }>()
   for (const s of sessions) {
-    if (s.draft || s.archived || !s.worktree?.branch || (only && !only.has(s.id))) continue
-    for (const { root, branch } of [s.worktree, ...(s.worktree.others ?? [])]) {
+    const own = s.draft || s.archived || (only && !only.has(s.id)) ? undefined : branchOf(s)
+    if (!own) continue
+    for (const { root, branch } of [own, ...(s.worktree?.others ?? [])]) {
       const pr = pulls[root]?.[branch]
-      if (pr && (pr.state === 'open' || pr.state === 'draft')) found.set(`${root}\n${pr.number}`, { root, number: pr.number })
+      if (pr && (s.worktree || pr.own) && (pr.state === 'open' || pr.state === 'draft')) found.set(`${root}\n${pr.number}`, { root, number: pr.number })
     }
   }
   return [...found.values()]

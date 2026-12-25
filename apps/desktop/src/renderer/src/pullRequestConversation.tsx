@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react'
 import { commentThreads, type PullRequest, type PullRequestActivityRow } from '@oyakata/core'
 import { GITHUB_REACTIONS } from '../../shared/api'
 import { dateLocale, t } from './i18n'
+import { PullRequestDescription, type EditState } from './pullRequestDescription'
 import { OthersWords } from './othersWords'
 import { ReviewSuggestion } from './reviewSuggestion'
 import { reviewStateText } from './reviewState'
@@ -177,7 +178,9 @@ const REACTION_LABEL: Record<ReviewCommentReaction, string> = {
 }
 
 /** The reviews and comments of a pull request, and its comments on lines: its Conversation tab. */
-export function PullRequestConversation({ root, pr }: { root: string; pr: PullRequest }) {
+export function PullRequestConversation({ root, pr, onTitle, onState, editing }: {
+  root: string; pr: PullRequest; onTitle: (title: string) => void; onState: (state: EditState) => void; editing: boolean
+}) {
   const [result, setResult] = useState<Awaited<ReturnType<typeof window.oyakata.pullRequestActivity>>>()
   useEffect(() => {
     let live = true
@@ -189,10 +192,10 @@ export function PullRequestConversation({ root, pr }: { root: string; pr: PullRe
   }, [root, pr.number])
   return <>
     {result?.ok ? <>
-      {result.activity.description && <OthersWords className="pr-words pr-description" text={result.activity.description} />}
+      <PullRequestDescription root={root} number={pr.number} initial={result.edit} description={result.activity.description} onTitle={onTitle} onState={onState} />
       <ActivityRows title={t('Reviews')} empty={t('No reviews yet.')} rows={result.activity.reviews} />
       <ActivityRows title={t('Comments')} empty={t('No comments yet.')} rows={result.activity.comments} />
     </> : <p className="hint" role="status">{t(result?.error ?? 'Loading…')}</p>}
-    <InlineReviewComments key={pr.url} root={root} number={pr.number} url={pr.url} />
+    <div inert={editing}><InlineReviewComments key={pr.url} root={root} number={pr.number} url={pr.url} /></div>
   </>
 }

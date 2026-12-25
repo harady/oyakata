@@ -180,6 +180,8 @@ function SidebarLists(props: {
   folderGone: (session: Session) => boolean
   /** The pull request of a session's branch, when one was found. */
   pullRequestOf: (session: Session) => PullRequest | undefined
+  /** The repository and branch its pull request is looked for in. */
+  branchOf: (session: Session) => { root: string; branch: string } | undefined
   /** Its checks (CI), when read. */
   checksOf: (session: Session) => readonly PullRequestCheck[] | undefined
   /** Puts a message asking its agent to fix the failing checks in its box: why it could not be, or null. */
@@ -1516,7 +1518,7 @@ function SidebarLists(props: {
                                   <RowPullRequests of={[
                                     ...(s.worktree?.others?.length
                                       ? props.pullRequestsOf(s).flatMap((o) => (o.pr ? [{ root: o.root, pr: o.pr, checks: props.checksAt(o.root, o.pr.number), onFix: () => props.onFixChecks(s, o) }] : []))
-                                      : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: s.worktree?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
+                                      : [props.pullRequestOf(s)].flatMap((pr) => (pr ? [{ root: props.branchOf(s)?.root, pr, checks: props.checksOf(s), autoFix: props.autoFixOn(s), onFix: () => props.onFixChecks(s) }] : []))),
                                     ...props.linkedPullRequestsOf(s).map((o) => ({ pr: o.pullRequest, checks: o.checks })),
                                   ]} />
                                 ) : s.worktree?.others?.length ? (
@@ -1527,7 +1529,7 @@ function SidebarLists(props: {
                                 ) : (
                                   <>
                                     <PullRequestBadge pr={props.pullRequestOf(s)} autoFix={props.autoFixOn(s)} />
-                                    {props.pullRequestOf(s) && <ChecksMark root={s.worktree?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
+                                    {props.pullRequestOf(s) && <ChecksMark root={props.branchOf(s)?.root} pr={props.pullRequestOf(s)!} checks={props.checksOf(s)} onFix={() => props.onFixChecks(s)} />}
                                   </>
                                 )}
                                 {s.pinned && <PinIcon />}
@@ -1785,6 +1787,7 @@ function SidebarLists(props: {
           session={menuSession}
           onSplit={() => props.onShow(menuSession.id, true)}
           pullRequest={props.pullRequestOf(menuSession)}
+          pullRequestAt={props.branchOf(menuSession)}
           otherPullRequests={props.pullRequestsOf(menuSession).slice(1)}
           linkedPullRequests={props.linkedPullRequestsOf(menuSession).map((o) => o.pullRequest)}
           unreadLinks={props.unreadLinksOf(menuSession)}
@@ -1792,7 +1795,8 @@ function SidebarLists(props: {
           onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
-          autoFix={showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
+          // Not in an ordinary folder: whoever switches the branch there would have it fix the wrong one.
+          autoFix={menuSession.worktree && showsChat(menuSession) ? { on: props.autoFixOn(menuSession), toggle: () => props.onToggleAutoFix(menuSession) } : undefined}
           onGitHubIssues={() => setIssues({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onProjectPullRequests={() => setProjectPulls({ folder: menuSession.cwd, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           workItem={menuSession.worktree?.githubLink}
