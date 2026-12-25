@@ -48,13 +48,40 @@ const KEPT_TEXT_MAX = SESSION_SEND_MESSAGE_MAX + 1000
 /** The most messages kept, oldest dropped first (far more than are ever held: one session has a few waiting at most). */
 export const KEPT_MAIL_MAX = 200
 
+/** Accepted during a turn. Never in the queue again, even for a reader that predates these checks. */
+export interface MailCheck {
+  id: string
+  from: { id: string; title: string }
+  to: string
+  at: number
+  text: string
+  conversation: string
+  offset: number
+}
+
+export function readMailChecks(files: readonly unknown[]): MailCheck[] {
+  const checks = new Map<string, MailCheck>()
+  for (const file of files) {
+    const list = (file as { checking?: unknown } | null)?.checking
+    if (!Array.isArray(list)) continue
+    for (const raw of list) {
+      const m = keptMailOf(raw)
+      if (!m?.id || !m.from || m.task || m.unsure || m.to === m.from.id) continue
+      const { conversation, offset } = raw
+      if (typeof conversation !== 'string' || !conversation || !Number.isSafeInteger(offset) || offset < 0) continue
+      checks.set(m.id, { id: m.id, from: m.from, to: m.to, at: m.at, text: m.text, conversation, offset })
+    }
+  }
+  return [...checks.values()].slice(-KEPT_MAIL_MAX)
+}
+
 /**
  * What the file holds: of the messages held (each session's in its own order, one session's after
  * another's), the newest KEPT_MAIL_MAX by when they were sent, in that order. Each session's stay
  * in their own order: a clock put back never turns one ahead of another it came after. `savedAt`:
  * when it is written; written as the app goes, when the app went.
  */
-export function keptMailFile(messages: readonly KeptMail[], savedAt?: number): string {
+export function keptMailFile(messages: readonly KeptMail[], savedAt?: number, checking: readonly MailCheck[] = []): string {
   const latest = new Map<string, number>()
   const timed = messages.map((m, i) => {
     const at = Math.max(m.at, latest.get(m.to) ?? -Infinity)
@@ -62,7 +89,11 @@ export function keptMailFile(messages: readonly KeptMail[], savedAt?: number): s
     return { m, at, i }
   })
   timed.sort((a, b) => a.at - b.at || a.i - b.i)
-  return JSON.stringify({ messages: timed.slice(-KEPT_MAIL_MAX).map((t) => t.m), ...(savedAt === undefined ? {} : { savedAt }) })
+  return JSON.stringify({
+    messages: timed.slice(-KEPT_MAIL_MAX).map((t) => t.m),
+    ...(savedAt === undefined ? {} : { savedAt }),
+    ...(checking.length ? { checking: checking.slice(-KEPT_MAIL_MAX) } : {}),
+  })
 }
 
 /** The messages read back from their file, in the order they were held (see readKeptFiles). */
@@ -83,7 +114,8 @@ export function readKeptFiles(files: readonly unknown[], now: number, startedAt 
   const kept: KeptMail[] = []
   const tooOld: KeptMail[] = []
   // Each one once, by its name (read twice, from the file and a file beside it); one with no name stays.
-  const names = new Set<string>()
+  // A side file can confirm a handoff that the earlier file still listed as waiting.
+  const names = new Set(readMailChecks(files).map((m) => m.id))
   const read: { one: KeptMail; gone: number | null }[] = []
   for (const data of files) {
     const fields = data && typeof data === 'object' ? (data as { messages?: unknown; savedAt?: unknown }) : {}

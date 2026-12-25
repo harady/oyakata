@@ -200,6 +200,322 @@ export function definesSymbol(line: string, word: string, language: SymbolLangua
   return code !== '' && shapes.some((shape) => shape.test(code))
 }
 
+const indentOf = (line: string) => /^\s*/.exec(line)?.[0].length ?? 0
+/** A line's code without its strings and its comment at the end (for braces and heads). */
+const bare = (line: string, language: SymbolLanguage = 'js') => line
+  .replace(/(["'`])(?:\\.|(?!\1).)*\1/g, (s) => '"' + ' '.repeat(Math.max(0, s.length - 2)) + '"')
+  .replace(language === 'py' ? /#.*$/ : /\/\/.*$/, '')
+/** The lines without their strings and comments, worked out once for the lines of a lookup. */
+const bareLines = new WeakMap<readonly string[], { js: (string | undefined)[]; py: (string | undefined)[] }>()
+function bareAt(lines: readonly string[], line: number, language: SymbolLanguage = 'js'): string {
+  let kept = bareLines.get(lines)
+  if (!kept) bareLines.set(lines, kept = { js: [], py: [] })
+  const of = language === 'py' ? kept.py : kept.js
+  return of[line] ??= bare(lines[line] ?? '', language)
+}
+/** Whether the code before a { opens a function: function …(…), (…) =>, or a method's head. */
+const opensFunction = (head: string) => /\bfunction\b|=>\s*$/.test(head)
+  || (/^\s*(?:(?:public|private|protected|static|async|override|get|set)\s+)*\*?\s*[\w$]+\s*(?:<[^>]*>)?\([^]*\)\s*(?::[^{]*)?$/.test(head)
+    && !/^\s*(?:}\s*)?(?:if|for|while|switch|catch|else|do|try|return|with)\b/.test(head))
+
+/** A function in a file's lines (from 0): from its head to its end, and where its body opens. */
+export interface FunctionLines {
+  start: number
+  end: number
+  /** The { that opens its body, or the : that ends a Python head. */
+  body: { line: number; column: number }
+}
+
+/**
+ * The functions a place is in (line from 0, column from 1), the innermost first, a place on a head
+ * being in that function. Empty when it is in none, or that cannot be told. By indentation in Python,
+ * by braces in the others (strings and comments at a line's end left out, which is near enough for a
+ * head and its end; an arrow function with no braces is not one).
+ */
+export function functionsAround(lines: readonly string[], line: number, column: number, language: SymbolLanguage): FunctionLines[] {
+  const out: FunctionLines[] = []
+  if (language === 'py') {
+    const at = lines[line] ?? ''
+    let under = at.trim() === '' ? Infinity : indentOf(at) + 1
+    for (let l = line; l >= 0; l--) {
+      const text = lines[l] ?? ''
+      // A line that closes brackets (the ): of a head over lines) goes on from above.
+      if (text.trim() === '' || /^\s*[)\]}]/.test(text) || indentOf(text) >= under) continue
+      under = indentOf(text)
+      if (/^\s*(?:async\s+)?def\s/.test(text)) {
+        // Its head may go on over lines, to the : out of its brackets.
+        let body = { line: l, column: text.length }
+        for (let k = l, open = 0; k < Math.min(lines.length, l + 30); k++) {
+          const code = bareAt(lines, k, 'py')
+          let found = -1
+          for (let i = 0; i < code.length; i++) {
+            if ('([{'.includes(code[i]!)) open++
+            else if (')]}'.includes(code[i]!)) open--
+            else if (code[i] === ':' && open === 0) found = i
+          }
+          if (found >= 0 && open === 0) { body = { line: k, column: found + 1 }; break }
+        }
+        let end = lines.length - 1
+        for (let k = body.line + 1; k < lines.length; k++) {
+          const next = lines[k] ?? ''
+          if (next.trim() !== '' && indentOf(next) <= under) { end = k - 1; break }
+        }
+        while (end > body.line && (lines[end] ?? '').trim() === '') end--
+        out.push({ start: l, end, body })
+      }
+      if (under === 0) break
+    }
+    return out
+  }
+  // Back from the place to each { not closed before it, keeping those that open a function.
+  let depth = 0
+  for (let l = line; l >= 0; l--) {
+    const code = l === line ? bareAt(lines, l).slice(0, Math.max(0, column - 1)) : bareAt(lines, l)
+    for (let c = code.length - 1; c >= 0; c--) {
+      if (code[c] === '}') depth++
+      else if (code[c] === '{') {
+        if (depth > 0) { depth--; continue }
+        // Its head: this line before it, and the lines above it for a head written over several.
+        let head = code.slice(0, c)
+        let start = l
+        while (start > 0 && start > l - 12 && (head.split('(').length !== head.split(')').length || head.trim() === '' || /^\s*[)}\]]/.test(head))) head = `${bareAt(lines, --start)}\n${head}`
+        if (opensFunction(head.replace(/\n/g, ' '))) out.push({ start, end: closing(lines, l, c), body: { line: l, column: c + 1 } })
+      }
+    }
+  }
+  return out
+}
+
+/** The line of the } that closes the { at this line and column (from 0; the last line when none does). */
+const closings = new WeakMap<readonly string[], Map<string, number>>()
+function closing(lines: readonly string[], line: number, column: number): number {
+  let kept = closings.get(lines)
+  if (!kept) closings.set(lines, kept = new Map())
+  const key = `${line}:${column}`
+  const known = kept.get(key)
+  if (known !== undefined) return known
+  const end = closingOf(lines, line, column)
+  kept.set(key, end)
+  return end
+}
+function closingOf(lines: readonly string[], line: number, column: number): number {
+  let open = 0
+  for (let k = line; k < lines.length; k++) {
+    const rest = bareAt(lines, k)
+    for (let i = k === line ? column : 0; i < rest.length; i++) {
+      if (rest[i] === '{') open++
+      else if (rest[i] === '}' && --open === 0) return k
+    }
+  }
+  return lines.length - 1
+}
+
+/** Splits a list at its commas out of brackets. */
+function topLevel(list: string, at: string): string[] {
+  const out: string[] = []
+  let depth = 0
+  let from = 0
+  for (let i = 0; i < list.length; i++) {
+    const c = list[i]!
+    if ('([{<'.includes(c)) depth++
+    else if (')]}>'.includes(c) && !(c === '>' && list[i - 1] === '=')) depth--
+    else if (c === at && depth === 0) { out.push(list.slice(from, i)); from = i + 1 }
+  }
+  out.push(list.slice(from))
+  return out
+}
+/** The part of a parameter before its type or its default value, out of brackets. */
+const beforeOf = (part: string, marks: string) => {
+  let depth = 0
+  for (let i = 0; i < part.length; i++) {
+    const c = part[i]!
+    if ('([{'.includes(c)) depth++
+    else if (')]}'.includes(c)) depth--
+    else if (marks.includes(c) && depth === 0 && !(c === '=' && part[i + 1] === '>')) return part.slice(0, i)
+  }
+  return part
+}
+
+/** The names a pattern gives: a name, { a, b: c, ...d }, [a, , b], each with a default or not. */
+function patternNames(part: string): string[] {
+  const p = beforeOf(part, '=').trim().replace(/^\.\.\./, '').trim()
+  if (p.startsWith('{') && p.endsWith('}')) {
+    return topLevel(p.slice(1, -1), ',').flatMap((element) => {
+      const e = beforeOf(element, '=').trim()
+      if (!e) return []
+      if (e.startsWith('...')) return patternNames(e)
+      const key = topLevel(e, ':')
+      return key.length > 1 ? patternNames(key.slice(1).join(':')) : patternNames(e)
+    })
+  }
+  if (p.startsWith('[') && p.endsWith(']')) return topLevel(p.slice(1, -1), ',').flatMap(patternNames)
+  const name = /^(?:(?:public|private|protected|readonly|override)\s+)*([\w$]+)\??$/.exec(p)?.[1]
+  return name && name !== 'this' ? [name] : []
+}
+
+/** A function's parameters, from its head (lines from its start to its body). */
+export function parametersOf(lines: readonly string[], fn: FunctionLines, language: SymbolLanguage): string[] {
+  const head = lines.slice(fn.start, fn.body.line + 1).map((text, i) => {
+    const code = bare(text, language)
+    return i === fn.body.line - fn.start ? code.slice(0, fn.body.column - 1) : code
+  }).join('\n')
+  // The brackets of the parameters: the first ( after the name, or for an arrow function the last before =>.
+  let open: number
+  if (language !== 'py' && /=>\s*$/.test(head)) {
+    // The first ( whose ) is followed only by a return type and the =>: (a): Promise<(b) => void> =>.
+    for (let i = head.indexOf('('); i >= 0; i = head.indexOf('(', i + 1)) {
+      for (let depth = 0, k = i; k < head.length; k++) {
+        if (head[k] === '(') depth++
+        else if (head[k] === ')' && --depth === 0) {
+          if (/^\s*(?::[^]*)?=>\s*$/.test(head.slice(k + 1))) return list(head.slice(i + 1, k))
+          break
+        }
+      }
+    }
+    // A single parameter with no brackets: x =>
+    const lone = /([\w$]+)\s*=>\s*$/.exec(head)
+    return lone ? [lone[1]!] : []
+  }
+  open = head.indexOf('(')
+  if (open < 0) return []
+  for (let depth = 0, i = open; i < head.length; i++) {
+    if (head[i] === '(') depth++
+    else if (head[i] === ')' && --depth === 0) return list(head.slice(open + 1, i))
+  }
+  return []
+
+  function list(inside: string): string[] {
+    if (language === 'py') {
+      return topLevel(inside, ',').map((part) => /^\s*\**\s*(\w+)/.exec(beforeOf(part, ':='))?.[1]).filter((name): name is string => !!name)
+    }
+    return topLevel(inside, ',').flatMap((part) => patternNames(beforeOf(part.replace(/\?(?=\s*:)/, ''), ':').trim() ? beforeTypeOf(part) : ''))
+  }
+  /** A parameter without its type: name: T, { a }: T — a : out of brackets after a pattern or a name. */
+  function beforeTypeOf(part: string): string {
+    return beforeOf(part, ':').replace(/\?\s*$/, '')
+  }
+}
+
+/** A place in a file's lines: line from 0, column from 1. */
+export interface LinePlace {
+  line: number
+  column: number
+}
+
+/** The columns (from 1) of a name in a line's code, not after a dot (a member). */
+function namesAt(text: string, word: string, language: SymbolLanguage, from = 0): number[] {
+  const code = bare(text, language)
+  const out: number[] = []
+  for (const match of code.slice(from).matchAll(new RegExp(`(?<![\\w$.])${escape(word)}(?![\\w$])`, 'g'))) out.push(from + match.index + 1)
+  return out
+}
+
+/** Whether a Python line is inside brackets opened on the lines above it, from a line on. */
+function insideBrackets(lines: readonly string[], from: number, line: number): boolean {
+  let open = 0
+  for (let l = from; l < line; l++) for (const c of bareAt(lines, l, 'py')) {
+    if ('([{'.includes(c)) open++
+    else if (')]}'.includes(c)) open = Math.max(0, open - 1)
+  }
+  return open > 0
+}
+
+/** Whether a place is in the innermost block ({ … }) a name is given in. */
+function inBlockOf(lines: readonly string[], given: LinePlace, place: LinePlace): boolean {
+  let depth = 0
+  for (let l = given.line; l >= 0; l--) {
+    const code = l === given.line ? bareAt(lines, l).slice(0, Math.max(0, given.column - 1)) : bareAt(lines, l)
+    for (let c = code.length - 1; c >= 0; c--) {
+      if (code[c] === '}') depth++
+      else if (code[c] === '{' && depth-- === 0) return (place.line > l || (place.line === l && place.column > c)) && place.line <= closing(lines, l, c)
+    }
+  }
+  return true
+}
+
+/** The innermost function a place is in, but for one whose head it is on (a definition's own). */
+function holder(lines: readonly string[], place: LinePlace, language: SymbolLanguage): FunctionLines | null {
+  return functionsAround(lines, place.line, place.column, language)
+    .find((fn) => !(fn.start <= place.line && (place.line < fn.body.line || (place.line === fn.body.line && place.column <= fn.body.column)))) ?? null
+}
+
+/**
+ * Whether a line gives a name as a function gives its own: a variable (const, let, var; in Python an
+ * indented assignment, for, with … as), a function or class made inside one, a catch clause.
+ */
+export function givesName(text: string, word: string, language: SymbolLanguage): boolean {
+  const w = escape(word)
+  const variable: RegExp[] = language === 'py'
+    ? [
+        new RegExp(`^\\s+(?:[\\w.]+\\s*,\\s*)*\\(?${w}(?:\\s*,\\s*[\\w.]+)*\\)?\\s*(?::[^=]+)?=(?!=)`),
+        new RegExp(`\\bfor\\s+\\(?(?:\\w+\\s*,\\s*)*${w}(?:\\s*,\\s*\\w+)*\\)?\\s+in\\b`),
+        new RegExp(`\\b(?:with|except|import)\\b.*\\bas\\s+${w}(?!\\w)`),
+        new RegExp(`^\\s+(?:async\\s+)?def\\s+${w}\\s*[(\\[]`),
+        new RegExp(`^\\s+class\\s+${w}(?!\\w)`),
+      ]
+    : [
+        new RegExp(`(?:^|[^\\w$.])(?:const|let|var)\\s+${w}(?![\\w$])`),
+        new RegExp(`(?:^|[^\\w$.])(?:const|let|var)\\s*[{[][^=]*(?<![\\w$.:])${w}\\s*[,}\\]=]`),
+        new RegExp(`(?<![\\w$.])catch\\s*\\(\\s*${w}\\s*[):]`),
+        new RegExp(`(?:^|[^\\w$.])(?:async\\s+)?function\\s*\\*?\\s*${w}\\s*[(<]`),
+      ]
+  return variable.some((shape) => shape.test(bare(text, language)))
+}
+
+/**
+ * A name a function gives of its own, seen from a place in the file asked from (not after a dot):
+ * `own`, the parameter or variable of the innermost function around the place that gives it, which is
+ * that name and no other; else `elsewhere`, the lines of this file whose definition of it is made in a
+ * function the place is not in, which cannot be it. Python's global and nonlocal are followed.
+ */
+export function ownNames(lines: readonly string[], place: LinePlace, word: string, language: SymbolLanguage): { own: LinePlace[]; elsewhere: number[] } {
+  const scopes = functionsAround(lines, place.line, place.column, language)
+  const w = escape(word)
+  const gives = (text: string) => givesName(text, word, language)
+  for (const fn of scopes) {
+    const own: LinePlace[] = []
+    if (parametersOf(lines, fn, language).includes(word)) {
+      // At the parameter: in its head, after the ( (or, for x =>, where it is).
+      for (let l = fn.start; l <= fn.body.line && !own.length; l++) {
+        const text = lines[l] ?? ''
+        const open = l === fn.start ? Math.max(0, bare(text, language).indexOf('(')) : 0
+        const at = namesAt(text, word, language, open)[0] ?? namesAt(text, word, language)[0]
+        if (at !== undefined) own.push({ line: l, column: at })
+      }
+    }
+    let global = false
+    let nonlocal = false
+    for (let l = fn.body.line; l <= fn.end && !own.length; l++) {
+      const text = lines[l] ?? ''
+      if (!text.includes(word)) continue
+      for (const column of namesAt(text, word, language, l === fn.body.line ? fn.body.column : 0)) {
+        const of = holder(lines, { line: l, column }, language)
+        if (of?.start !== fn.start) continue
+        if (language === 'py' && new RegExp(`^\\s*global\\s+(?:\\w+\\s*,\\s*)*${w}\\b`).test(text)) global = true
+        if (language === 'py' && new RegExp(`^\\s*nonlocal\\s+(?:\\w+\\s*,\\s*)*${w}\\b`).test(text)) nonlocal = true
+        // In JavaScript a const or let holds in its block only: one the place is in.
+        // In Python not a line that goes on a call or a list from above (name=value there is an argument).
+        if (gives(text) && (language === 'py' ? !insideBrackets(lines, fn.body.line + 1, l) : inBlockOf(lines, { line: l, column }, place))) { own.push({ line: l, column }); break }
+      }
+    }
+    if (global) break
+    if (nonlocal) continue
+    if (own.length) return { own: language === 'py' ? own.slice(0, 1) : own, elsewhere: [] }
+  }
+  // No function around it gives it: a definition made in another function is not this name.
+  const elsewhere: number[] = []
+  const inScope = new Set(scopes.map((fn) => fn.start))
+  for (let l = 0; l < lines.length; l++) {
+    const text = lines[l] ?? ''
+    if (!text.includes(word) || !gives(text)) continue
+    const column = namesAt(text, word, language)[0]
+    if (column === undefined) continue
+    const of = holder(lines, { line: l, column }, language)
+    if (of && !inScope.has(of.start)) elsewhere.push(l)
+  }
+  return { own: [], elsewhere }
+}
+
 /** A line that holds the name. `path` is relative to the folder searched, with forward slashes. */
 export interface SymbolHit {
   path: string

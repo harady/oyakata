@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { definesSymbol, definesSymbolAt, isSymbolWord, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage } from './codeNavigation.ts'
+import { definesSymbol, definesSymbolAt, isSymbolWord, ownNames, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage } from './codeNavigation.ts'
 
 test('the files whose names can be followed', () => {
   for (const name of ['a.ts', 'b.TSX', 'c.mjs', 'd.cjs', 'e.jsx', 'f.mts']) assert.equal(symbolLanguage(name), 'js', name)
@@ -227,4 +227,45 @@ test('the lines that define a name in Rust', () => {
   assert.deepEqual(at('name'), [2])
   assert.deepEqual(at('count'), [3])
   assert.deepEqual(at('label'), [13])
+})
+
+test("a function's own names, seen from where a name is used", () => {
+  /** ownNames at the n-th use of the name (from 0) in the text, its places as line:column from 1. */
+  const own = (text: string, word: string, language: 'js' | 'py', n = 0) => {
+    const lines = text.split('\n')
+    const uses = lines.flatMap((line, i) => [...line.matchAll(new RegExp(`(?<![\\w$.])${word}(?![\\w$])`, 'g'))].map((m) => ({ line: i, column: m.index + 1 })))
+    const got = ownNames(lines, uses[n]!, word, language)
+    return { own: got.own.map((p) => `${p.line + 1}:${p.column}`), elsewhere: got.elsewhere.map((l) => l + 1) }
+  }
+  // A parameter of the function the name is used in, and not one of another function.
+  const load = "import { load } from './load'\nfunction run(load: () => void) { load() }\nexport const x = load('a')"
+  assert.deepEqual(own(load, 'load', 'js', 3), { own: ['2:14'], elsewhere: [] })
+  assert.deepEqual(own(load, 'load', 'js', 4), { own: [], elsewhere: [] })
+  const path = 'function a({ path }: P) {\n  return path\n}\nfunction b(path: string) {\n  return path\n}'
+  assert.deepEqual(own(path, 'path', 'js', 1), { own: ['1:14'], elsewhere: [] }, 'a destructured parameter')
+  assert.deepEqual(own(path, 'path', 'js', 3), { own: ['4:12'], elsewhere: [] })
+  // An arrow function's return type, brackets and an arrow in it.
+  const arrow = 'const f = (store: Store): Promise<(x: number) => void> => {\n  return store.open()\n}\nfunction g(store) {}'
+  assert.deepEqual(own(arrow, 'store', 'js', 1), { own: ['1:12'], elsewhere: [] })
+  // Parameters written over several lines, and one given its value.
+  const lines = 'function f(\n  first,\n  second = 2,\n) {\n  return second\n}\nconst second = 3'
+  assert.deepEqual(own(lines, 'second', 'js', 1), { own: ['3:3'], elsewhere: [] })
+  // A parameter of the function around the one the name is used in.
+  assert.deepEqual(own('function outer(cb) {\n  return items.map((x) => {\n    return cb(x)\n  })\n}', 'cb', 'js', 1), { own: ['1:16'], elsewhere: [] })
+  // A const holds in its block: one in another block is not it; one in another function is not either.
+  const blocks = 'function f(text) {\n  if (a) {\n    return command\n  }\n  if (b) {\n    const command = 1\n  }\n}'
+  assert.deepEqual(own(blocks, 'command', 'js'), { own: [], elsewhere: [] })
+  assert.deepEqual(own('const x = 1\nfunction f() {\n  const x = 2\n}\nconsole.log(x)', 'x', 'js', 2), { own: [], elsewhere: [3] })
+  // .catch(name) is a call, not a catch clause.
+  assert.deepEqual(own("import { failed } from './f'\nfunction f() {\n  return start().catch(failed)\n}", 'failed', 'js', 1), { own: [], elsewhere: [] })
+  // Python: a variable made in another function is not this name, nor a parameter of another function.
+  const helper = 'from tools import helper\ndef a():\n    helper = 1\n    return helper\ndef b():\n    return helper(2)'
+  assert.deepEqual(own(helper, 'helper', 'py', 2), { own: ['3:5'], elsewhere: [] })
+  assert.deepEqual(own(helper, 'helper', 'py', 3), { own: [], elsewhere: [3] })
+  const name = 'def a(\n    name,\n):\n    return name\ndef b(name):\n    return name'
+  assert.deepEqual(own(name, 'name', 'py', 1), { own: ['2:5'], elsewhere: [] })
+  assert.deepEqual(own(name, 'name', 'py', 3), { own: ['5:7'], elsewhere: [] })
+  // An argument given by name on a line of a call is not a variable; global is followed out.
+  assert.deepEqual(own("from m import Error\ndef f():\n    raise make(\n        Error=Error,\n    )", 'Error', 'py', 2), { own: [], elsewhere: [] })
+  assert.deepEqual(own('def f():\n    global count\n    count = 1\n    return count', 'count', 'py', 2), { own: [], elsewhere: [] })
 })
