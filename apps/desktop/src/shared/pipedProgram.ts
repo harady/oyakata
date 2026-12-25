@@ -13,6 +13,8 @@ export interface PipedProgram {
 }
 
 export interface PipedProgramEvents {
+  /** What it prints on its error output comes as output too; unset, that is passed over. */
+  errorsToo?: boolean
   output(text: string): void
   /** Once, with all it printed told before: its exit code, or null when it was stopped or never started. */
   ended(code: number | null): void
@@ -35,7 +37,8 @@ export function pipedProgram(child: ChildProcess, on: PipedProgramEvents, group 
   child.once('error', () => ended(null))
   child.once('close', ended)
   child.once('exit', (code) => setTimeout(ended, OUTPUT_MS, code))
-  child.stderr?.resume()
+  if (on.errorsToo) child.stderr?.setEncoding('utf8').on('data', on.output)
+  else child.stderr?.resume()
   child.stdout?.setEncoding('utf8').on('data', on.output)
   child.stdin?.on('error', () => {})
   return {

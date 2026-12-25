@@ -5,7 +5,7 @@ import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
 import { basename, join } from 'node:path'
-import { AGENT_REMOVED, continuesAfterRestart, notePlaceOfTrusted, isRemovedAgent, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
+import { AGENT_REMOVED, continuesAfterRestart, notePlaceOfTrusted, isRemovedAgent, isValidVendorSessionId, acpForksChat, ACCOUNTS_MAX, allVendors, applyStatePatch, type ApprovalAnswer, type AppSettings, type AppState, CLAUDE_FILE_CHECKPOINTS_ENV, claudeRewindFilesArgs, cleanCommand, FOLDER_NOT_TRUSTED, isMailNotNow, SCRATCH_FOLDER, SCRATCH_PARENT, isStatePatch, keepAwakeMode, type McpAddRequest, type McpScope, parseSettings, parseSessionLimit, parsePlace, parseState, vendorCommand, vendorEnv, rememberModel, type StatePatch, type VendorId, validShortcutKeyChoices } from '@oyakata/core'
 import type { AgentEvent, AppInfo, CodexMcpChange, SpawnReply, SpawnRequest } from '../../shared/api'
 import { execFileHidden } from '../../shared/hiddenChild'
 import { answerApproval, pendingApprovals, releaseSession } from '../approvals'
@@ -23,12 +23,13 @@ import { codexInfoOf, conversationFile } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
 import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
+import { rewindFilesThere } from '../claudeRewind'
 import { cliAnswered } from '../cli'
 import { registerWorkLocationIpc } from '../workLocation'
 import { currentCodexNames } from '../codexNames'
 import { discoveredCommands } from '../composerSources'
 import { findFileContentsIn, folderFiles } from '../folderSearch'
-import { farImage, farNamed, isFar } from '../farFiles'
+import { farAll, farFindContents, farImage, farNamed, isFar } from '../farFiles'
 import { showsElsewhere } from '../farPages'
 import { missingFarFolders } from '../farWorktrees'
 import { imagePreview } from '../imagePreview'
@@ -53,6 +54,7 @@ import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
 import { agentInfoSaid, type AppWindow, appWindows, closesToTray, ending, exitedSessions, hiddenWindow, isDevBuild, mobilePort, movingSessions, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, starting, statuses, statusSources, stops, terminalWindows, ui, unconfirmedCodex, windowOf, waitingForTrust } from '../mainContext'
 import { mobileChanged } from '../mobile'
+import { otherChangesIn } from '../otherChanges'
 import { limitSaid } from '../sessionLimits'
 import { keepQueued, parseQueuedMessages, takeQueuedWithFiles } from '../queuedMessages'
 import { openLocalPath, openUrl, revealPath } from '../outsideApp'
@@ -658,8 +660,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       : [],
   )
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))
-  ipcMain.handle('composer:files', (_e, cwd: unknown) => (typeof cwd === 'string' ? folderFiles(cwd) : []))
-  ipcMain.handle('files:find-contents', (e, folder: unknown, query: unknown, look: unknown) => findFileContentsIn(e.sender.id, folder, query, look))
+  ipcMain.handle('composer:files', (_e, cwd: unknown) => (isFar(cwd) ? farAll(cwd) : typeof cwd === 'string' ? folderFiles(cwd) : []))
+  ipcMain.handle('files:find-contents', (e, folder: unknown, query: unknown, look: unknown) => (isFar(folder) ? farFindContents(e.sender.id, folder, query, look) : findFileContentsIn(e.sender.id, folder, query, look)))
   ipcMain.handle('agent:messageName', (_e, vendorSessionId: unknown) =>
     typeof vendorSessionId === 'string' ? claudeMessageName(vendorSessionId) : null,
   )
@@ -833,6 +835,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // is kept first; when some of it cannot be, nothing is put back until the person has said yes.
   ipcMain.handle('claude:rewind-files', async (_e, req: { sessionId: string; command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string; unkeptToo?: boolean }): Promise<{ ok: boolean; output: string; unkept?: string[] }> => {
     const rewind = claudeRewindFilesArgs(req.conversation, req.messageId)
+    const there = parsePlace(req.cwd)
+    if (rewind && there?.machine) return rewindFilesThere(there.machine, req.cwd, there.path, rewind)
     if (!rewind || !req.cwd || !existsSync(req.cwd)) return { ok: false, output: 'Nothing to put back.' }
     const env = { ...process.env, ...userEnv(req.env), ...CLAUDE_FILE_CHECKPOINTS_ENV }
     if (!(await folderTrusted(savedSettings(), 'claude', req.cwd, env))) return { ok: false, output: TRUST_FIRST }
@@ -855,6 +859,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     send('files-before:changed')
     return done
   })
+  ipcMain.handle('claude:other-changes', (_e, conversation: unknown, messageId: unknown, paths: unknown) =>
+    typeof conversation === 'string' && isValidVendorSessionId(messageId) && Array.isArray(paths) && paths.every((p) => typeof p === 'string')
+      ? otherChangesIn(conversationFile('claude', conversation), messageId, paths) : {})
   ipcMain.handle('files-before:of', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? filesBeforeOf(sessionId) : null))
   ipcMain.handle('files-before:bring-back', async (_e, id: unknown, over: unknown) => {
     const result = await bringFilesBack(String(id), over === true, (path) => shell.trashItem(path))

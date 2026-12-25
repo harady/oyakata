@@ -13,8 +13,8 @@ import type { BranchChanges } from '@oyakata/core'
 import { loadAsBuilt } from './mainImports.ts'
 import type { FarFolderMessage, FarFolderRequest } from './shared/farFolderJobs.ts'
 
-// The draft an agent writes needs the running app.
-loadAsBuilt({ '../changesDraft': 'export const draftChangesText = () => null' })
+// The draft an agent writes, and telling the window, need the running app.
+loadAsBuilt({ '../changesDraft': 'export const draftChangesText = () => null', '../mainContext': 'export const send = () => {}' })
 const { askFar, askMachine, farFoldersReached, farRepositoriesInside, onFarFolderChanged, onLookAgainFar, setFarFolders, setFarWatched, setStartFarFolder, startFarFolder } = await import('./main/farFolder.ts')
 const { serveFolders } = await import('./main/folderServe.ts')
 const { changeActions, changeCalls } = await import('./main/farCalls/changes.ts')

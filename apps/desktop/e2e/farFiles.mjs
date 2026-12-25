@@ -15,8 +15,32 @@ export async function nameFileInChat(page, check, until) {
   await box.press('Enter')
   check('a file there that a reply names is a link', await until(async () => (await fileLinks(page).count()) > 0, 60_000), (await page.locator('.pane .chat').first().innerText().catch(() => '')).slice(-600))
   check('one that is not there is none', (await page.locator('.pane .chat .file-link').filter({ hasText: 'none.txt' }).count()) === 0)
+  await until(() => box.isEnabled(), 60_000)
+  await box.fill('see @new')
+  const offered = page.locator('.picker').getByRole('option')
+  check('@ finds a file there by its name', await until(async () => (await offered.allInnerTexts()).some((row) => row.includes('new.txt')), 30_000), (await page.locator('.pane').first().innerText().catch(() => '')).slice(-600))
+  await page.keyboard.press('Escape')
+  await box.fill('')
 }
 const fileLinks = (page) => page.locator('.pane .chat .file-link').filter({ hasText: 'a.txt' })
+
+/** Opens a file there by its name (Ctrl+P), and by words in it (Ctrl+Shift+F). */
+async function findFilesThere(page, check, until, lines) {
+  const key = (keys) => page.keyboard.press(process.platform === 'darwin' ? keys.replace('Control', 'Meta') : keys)
+  const palette = page.locator('.quick-open')
+  await key('Control+p')
+  await palette.getByRole('textbox').fill('guide')
+  const named = palette.getByRole('option').filter({ hasText: 'guide.md' })
+  check('a file there is found by its name', await until(async () => (await named.count()) === 1, 30_000), await palette.innerText().catch(() => 'no palette'))
+  await page.keyboard.press('Escape')
+  await key('Control+Shift+F')
+  await palette.getByRole('textbox').fill('made after the')
+  await page.keyboard.press('Enter')
+  const hit = palette.getByRole('option').filter({ hasText: 'later.txt:1' })
+  check('and by words in it', await until(async () => (await hit.count()) === 1, 30_000), await palette.innerText().catch(() => 'no palette'))
+  await hit.first().click()
+  check('which opens it', await until(async () => /made after the list was read/.test(await lines()), 30_000), await lines().catch(() => ''))
+}
 
 /** Where the next download goes: no one is there to pick in the system's window. */
 export const downloadTo = (app, path) => app.evaluate((_electron, to) => { process.env.OYAKATA_SAVE_COPY_TO = to }, path)
@@ -67,6 +91,10 @@ export async function checkFilesThere(page, check, until, { app, write, place, c
   write('later.txt', 'made after the list was read\n')
   check('a file made there meanwhile shows', await until(() => row('later.txt').isVisible(), 30_000), await text())
   check('and the open one shows what was written', await until(async () => /three/.test(await lines()), 30_000), await lines().catch(() => ''))
+
+  await findFilesThere(page, check, until, lines)
+  await row('a.txt').dblclick()
+  await until(async () => /three/.test(await lines()), 30_000)
 
   await row('a.txt').click({ button: 'right' })
   const menu = page.locator('.link-menu')

@@ -316,6 +316,16 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         previousDiffTurn = turn
         await waitForSignal(${JSON.stringify(finishRecordedChanges)})
         await reply('Here are the changes I recorded for this turn.')
+      } else if (text === 'Edit two files') {
+        // The whole diff, from the top of the repository, as codex-cli 0.177.3 reports it.
+        const top = (name) => 'project/' + name
+        writeFileSync('undo one.txt', 'first\\nagent\\nlast\\n')
+        writeFileSync('undo new.txt', 'made\\n')
+        out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: [
+          'diff --git a/' + top('undo one.txt') + ' b/' + top('undo one.txt'), '--- a/' + top('undo one.txt'), '+++ b/' + top('undo one.txt'), '@@ -1,3 +1,3 @@', ' first', '-middle', '+agent', ' last',
+          'diff --git a/' + top('undo new.txt') + ' b/' + top('undo new.txt'), 'new file mode 100644', 'index 0000000000000000000000000000000000000000..c5f1b8eaf85917b894fea0c18c228e380290308a', '--- /dev/null', '+++ b/' + top('undo new.txt'), '@@ -0,0 +1 @@', '+made', '',
+        ].join('\\n') } })
+        await reply('Two files edited.')
       } else if (text === 'Report an oversized diff') {
         out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'Earlier readable snapshot.' } })
         out({ method: 'turn/diff/updated', params: { threadId, turnId: turn, diff: 'x'.repeat(4_200_000) } })
@@ -1625,6 +1635,34 @@ try {
   await box.press('Enter')
   check('the next turn without a diff clears the old recorded files', await until(async () =>
     (await right.getByText('No recorded diff for this turn.').isVisible()) && (await recorded.count()) === 0))
+  const undoOne = join(work, 'undo one.txt')
+  const undoNew = join(work, 'undo new.txt')
+  writeFileSync(undoOne, 'first\nmiddle\nlast\n')
+  await box.fill('Edit two files')
+  await box.press('Enter')
+  const undoTurn = right.getByRole('button', { name: "Undo this turn's changes…" })
+  await undoTurn.waitFor()
+  writeFileSync(undoOne, 'first\nmine\nlast\n')
+  await undoTurn.click()
+  check('a turn whose lines were changed since is not undone, and the file is named', await until(async () =>
+    (await right.getByRole('alert').innerText()).includes('undo one.txt')) && readFileSync(undoOne, 'utf8') === 'first\nmine\nlast\n' && existsSync(undoNew))
+  writeFileSync(undoOne, 'first\nagent\nlast\nmine\n')
+  await undoTurn.click()
+  const undone = right.getByText("The turn's changes were undone in 2 files.")
+  await undone.waitFor()
+  check('undoing the turn takes back what it edited and made, and leaves the line written since', readFileSync(undoOne, 'utf8') === 'first\nmiddle\nlast\nmine\n' && !existsSync(undoNew))
+  check('an undone turn is not offered to be undone again', await undoTurn.count() === 0)
+  check('it asked first, with the files and what it does not undo', await page.evaluate(() => {
+    const asked = globalThis.oyakataTestDialogs.at(-1)
+    return asked.includes('undo one.txt') && asked.includes('undo new.txt') && asked.includes('shell commands')
+  }))
+  await right.getByRole('button', { name: 'Redo', exact: true }).click()
+  await undone.waitFor({ state: 'detached' })
+  check('and that can be undone', readFileSync(undoOne, 'utf8') === 'first\nagent\nlast\nmine\n' && readFileSync(undoNew, 'utf8') === 'made\n')
+  check('and undone again after that', await until(() => undoTurn.isVisible()))
+  // The folder as it was, for the move that follows.
+  rmSync(undoOne)
+  rmSync(undoNew)
   await app.close()
   await checkAdoptedHandoff()
 } finally {
