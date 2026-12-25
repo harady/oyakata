@@ -39,6 +39,7 @@ import {
   type Workbench,
   sessionsInLayout,
   withFarConversations,
+  withSessionNames,
 } from '@oyakata/core'
 import type { FileContentMatch, FileContentSearch, WordsLook, WorktreeList } from '../../shared/api'
 import { AgentMark, STATUS_ICON } from './agentMark'
@@ -510,6 +511,8 @@ export function JumpPalette(props: {
   onOpenWorktree: (folder: string) => void
   /** The conversations sessions of the app hold (see conversationKey): those are found as sessions. */
   inApp: ReadonlySet<string>
+  /** The names given to sessions, those archived among them, by the conversation each holds. */
+  names: ReadonlyMap<string, string>
   onResume: (c: PastConversation) => void
   onClose: () => void
 }) {
@@ -590,7 +593,7 @@ export function JumpPalette(props: {
       live = false
     }
   }, [searchWorktrees, conversations])
-  const past = searchWorktrees ? withFarConversations(conversations?.conversations ?? [], props.state.farConversations).filter((c) => {
+  const past = searchWorktrees ? withSessionNames(withFarConversations(conversations?.conversations ?? [], props.state.farConversations), props.names).filter((c) => {
     const cwd = projectKey(c.cwd, platform)
     return matchesProject(projectByCwd.get(cwd) ?? cwd) && !props.inApp.has(conversationKey(c.vendor, c.id)) && pastConversationMatches(c, query)
   }).slice(0, PAST_IN_PALETTE) : []

@@ -46,6 +46,7 @@ import {
   copyPastConversation,
   goOnInCopy,
   resumePastConversation,
+  sessionNames,
   sessionOfConversation,
   type PastConversation,
   type OpenChangeRequest,
@@ -1956,6 +1957,7 @@ export function App() {
     workbenchFolders: shownProjects,
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
+    names: sessionNames(state.sessions),
     far: state.farConversations,
     onForgetFar: (c: PastConversation) => update((s) => forgetFarConversation(s, c.file)),
     onResume: (c: PastConversation, view?: 'terminal') => void resumeConversation(c, view),
@@ -2610,6 +2612,7 @@ export function App() {
           onCreateWorktree={(cwd, worktreeName) => openNew({ cwd, worktreeName })}
           onOpenWorktree={(cwd) => openNew({ cwd, existingWorktree: true })}
           inApp={historyProps.inApp}
+          names={historyProps.names}
           onResume={historyProps.onResume}
           onClose={closePalette}
         />

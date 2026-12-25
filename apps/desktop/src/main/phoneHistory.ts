@@ -3,7 +3,7 @@
 
 import {
   folderName, HISTORY_VENDORS, isFarConversation, nestPastConversations, parsePlace, pastConversationMatches, pastHasRecord, resumePastConversation,
-  sessionOfConversation, takeOutOfArchive, vendorCommand, vendorEnv, accountOfFolder, withFarConversations, isHere, HISTORY_TEXT_FROM,
+  sessionOfConversation, takeOutOfArchive, vendorCommand, vendorEnv, accountOfFolder, withFarConversations, withSessionNames, sessionNames, isHere, HISTORY_TEXT_FROM,
   type AppState, type HistoryVendor, type MobileHistory, type MobileHistoryAsk, type MobilePastConversation, type MobilePastDetails, type MobileResume, type PastConversation, type VendorId,
 } from '@oyakata/core'
 import { HISTORY_MAX } from '../shared/api'
@@ -51,7 +51,7 @@ export async function phoneHistory(asked: MobileHistoryAsk, stateNow: () => AppS
   const snippets = new Map(text?.matches.map((m) => [m.file, m.snippet]))
   const state = stateNow()
   if (!state) return { rows: [], more: false }
-  const all = withFarConversations(list.conversations, state.farConversations).filter((c) => pastConversationMatches(c, word) || snippets.has(c.file))
+  const all = withSessionNames(withFarConversations(list.conversations, state.farConversations), sessionNames(state.sessions)).filter((c) => pastConversationMatches(c, word) || snippets.has(c.file))
   const shown = word ? all.slice(0, limit) : all
   const row = (c: PastConversation, depth = 0) => rowOf(state, c, depth, pastConversationMatches(c, word) ? undefined : snippets.get(c.file))
   // Runs of scheduled tasks are a group of their own, unless a word is looking for them.
@@ -67,7 +67,8 @@ export async function phoneHistory(asked: MobileHistoryAsk, stateNow: () => AppS
 async function find(state: AppState, vendor: HistoryVendor, id: string): Promise<PastConversation | null> {
   const same = (c: PastConversation) => c.vendor === vendor && c.id === id
   const { conversations } = await listPastConversations(HISTORY_MAX, false, HISTORY_VENDORS)
-  return withFarConversations(conversations, state.farConversations).find(same) ?? null
+  const found = withFarConversations(conversations, state.farConversations).find(same)
+  return found ? withSessionNames([found], sessionNames(state.sessions))[0]! : null
 }
 
 /** What a phone shows of a conversation opened in the list; null when it is in the list no more. */

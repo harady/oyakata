@@ -59,6 +59,8 @@ export interface PastConversation {
   /** The branch it was on last. */
   branch?: string
   title: string
+  /** The title it has itself, when it is listed under the name of its session (see withSessionNames). */
+  ownTitle?: string
   /** The first thing asked and the latest (cut short): what a search looks in, beside the title. */
   firstPrompt: string
   lastPrompt?: string
@@ -559,13 +561,39 @@ export function pastConversationMetadata(vendor: HistoryVendor, tail: string, wh
 export function pastConversationMatches(c: PastConversation, query: string): boolean {
   const words = query.normalize('NFC').toLowerCase().split(/\s+/).filter(Boolean)
   if (!words.length) return true
-  const text = [c.title, c.cwd, c.branch ?? '', c.firstPrompt, c.lastPrompt ?? '', c.vendor].join('\n').normalize('NFC').toLowerCase()
+  const text = [c.title, c.ownTitle ?? '', c.cwd, c.branch ?? '', c.firstPrompt, c.lastPrompt ?? '', c.vendor].join('\n').normalize('NFC').toLowerCase()
   return words.every((w) => text.includes(w))
 }
 
 /** Whether a conversation was had in one of the folders (or in a folder in one); null is everywhere. */
 export function pastConversationIn(c: PastConversation, folders: readonly string[] | null): boolean {
   return folders === null || folders.some((f) => isFolderIn(c.cwd, f))
+}
+
+/**
+ * The names people gave the sessions of the app, by the conversation each holds (`<vendor>:<id>`), an
+ * archived one's too. A name the app made up, or took from the conversation, is not one of them.
+ */
+export function sessionNames(sessions: readonly Session[]): Map<string, string> {
+  const names = new Map<string, string>()
+  for (const s of sessions) {
+    if (s.draft || !s.vendorSessionId || s.title === defaultTitle(s.vendor, s.cwd)) continue
+    if (!s.titleSince && (s.titleTracksClaude || s.titleTracksCodex || s.titleTracksAgent)) continue
+    const key = `${s.vendor}:${s.vendorSessionId}`
+    if (!s.archived || !names.has(key)) names.set(key, s.title)
+  }
+  return names
+}
+
+/**
+ * Past conversations, each under the name its session was given: a chat with no terminal has no way to
+ * be told its name, nor have most agents, so their records keep the title they began with.
+ */
+export function withSessionNames(list: readonly PastConversation[], names: ReadonlyMap<string, string>): PastConversation[] {
+  return list.map((c) => {
+    const name = names.get(`${c.vendor}:${c.id}`)
+    return name === undefined || name === c.title ? c : { ...c, title: name, ownTitle: c.title }
+  })
 }
 
 /** The session in the app that holds a conversation already, if any. */

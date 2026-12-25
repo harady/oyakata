@@ -177,7 +177,7 @@ export function RightSidebar(props: {
   onPreviewHtml: (path: string) => void
   /** For the History tab (see HistoryView). */
   history: {
-    workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>
+    workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>; names: ReadonlyMap<string, string>
     far?: readonly FarConversation[]; onForgetFar: (c: PastConversation) => void
     onResume: (c: PastConversation, view?: 'terminal') => void; commandFor: (vendor: VendorId) => string
   }
