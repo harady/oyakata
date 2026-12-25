@@ -21,6 +21,7 @@ import { codexServerEnded, type CodexServerStart, codexServerStarted } from './c
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
 import { closeSideChat } from './sideChats'
 import { mayBringCodexSettings, personTrusted, previewTrusted, terminalTrusted, TRUST_FIRST, trustedFoldersAround } from './folderTrust'
+import { runStatus } from './finishedRuns'
 import { startsInMadeFolder } from './madeFolders'
 import { foldersRefused, giveFolders } from './givenFolders'
 import { stopWatchingGrok } from './grokWatch'
@@ -516,6 +517,7 @@ export function createSessionRuntime() {
         const end = endAsKept(req.sessionId, status.status, endWithLimit(req.sessionId, status.end))
         if (end !== status.end) status = { ...status, end }
         statuses.set(req.sessionId, status)
+        runStatus(req.sessionId, status.status)
         if (before !== status.status) noteMoved(req.sessionId)
         // The host reports idle before forwarding the stream result. Its flag covers both
         // failure and interruption: wait for the result to distinguish them.

@@ -711,9 +711,15 @@ test('a question put to the user keeps its questions, answered by its result', (
   const tool = items[0]
   assert.ok(tool && tool.kind === 'tool')
   assert.deepEqual(tool.asks, [
-    { question: 'Tabs or one page?', answer: 'Tabs' },
+    { question: 'Tabs or one page?', options: ['Tabs', 'One page'], answer: 'Tabs' },
     { question: 'Keep the old names?', answer: 'No, rename them' },
   ])
+  // What the person types stands there as it is, quotes too.
+  const typed = read(
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Keep the "old" names?', options: [{ label: 'Yes' }] }, { question: 'Layout?', options: [{ label: 'Tabs' }] }, { question: 'More?' }] } }] } },
+    { type: 'user', uuid: 'r1', message: { content: [{ type: 'tool_result', tool_use_id: 'q1', content: 'The user answered: "Keep the "old" names?"="No: "old" goes", "Layout?"="Tabs", "More?"="Say "hi". Then stop". Read the answers carefully — they may request clarification, changes, or that you not proceed — and follow what they actually say.' }] } },
+  )[0]
+  assert.deepEqual(typed?.kind === 'tool' && typed.asks?.map((a) => a.answer), ['No: "old" goes', 'Tabs', 'Say "hi". Then stop'])
   // Declined: no answers.
   const declined = read(
     { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'q1', name: 'AskUserQuestion', input: { questions: [{ question: 'Tabs?' }] } }] } },
@@ -721,6 +727,12 @@ test('a question put to the user keeps its questions, answered by its result', (
   )[0]
   assert.ok(declined && declined.kind === 'tool')
   assert.deepEqual(declined.asks, [{ question: 'Tabs?' }])
+  // Who kept a call from going on is recorded beside its result.
+  const no = read(
+    { type: 'assistant', uuid: 'a1', message: { content: [{ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'git push' } }] } },
+    { type: 'user', uuid: 'r1', toolDenialKind: 'user-rejected', toolDenialBeforeRun: true, message: { content: [{ type: 'tool_result', tool_use_id: 'b1', is_error: true, content: 'No.' }] } },
+  )[0]
+  assert.deepEqual(no?.kind === 'tool' && no.denial, { kind: 'user-rejected', beforeRun: true })
 })
 
 test('a plan the agent asks to go ahead with is kept with its call', () => {

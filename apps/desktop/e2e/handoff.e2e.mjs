@@ -10,7 +10,7 @@
 
 import { _electron as electron } from 'playwright-core'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
@@ -33,6 +33,10 @@ const lines = [
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: { file_path: 'src/settings.tsx' } }] } },
   { type: 'user', uuid: 'h3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'export function Settings() {}' }] } },
   { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'I added the switch. The test for it still fails.' }] } },
+  { type: 'assistant', uuid: 'h6', message: { content: [{ type: 'tool_use', id: 'toolu_2', name: 'AskUserQuestion', input: { questions: [{ question: 'A switch or a list?', header: 'Look', options: [{ label: 'Switch' }, { label: 'List' }] }] } }] } },
+  { type: 'user', uuid: 'h7', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_2', content: 'Your questions have been answered: "A switch or a list?"="Switch". You can now continue with these answers in mind.' }] } },
+  { type: 'assistant', uuid: 'h8', message: { content: [{ type: 'tool_use', id: 'toolu_3', name: 'Bash', input: { command: 'git push' } }] } },
+  { type: 'user', uuid: 'h9', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_3', is_error: true, content: 'The user declined this in Oyakata and said: Not before the test passes' }] } },
   { type: 'user', uuid: 'h5', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PICTURE } }, { type: 'text', text: 'Please fix that test next' }] } },
 ]
 writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
@@ -50,6 +54,11 @@ writeFileSync(grokFile, [
   { type: 'user', content: [{ type: 'text', text: '<user_query>\nNow cache the results\n</user_query>' }], prompt_index: 1 },
 ].map((l) => JSON.stringify(l)).join('\n') + '\n')
 
+// Where Codex keeps the conversation it was handed first: written below, once it has the brief.
+const CODEX_ID = '12345678-1111-4222-8333-0123456789ab'
+const codexDir = join(userData, 'codex-home', 'sessions', '2026', '12', '26')
+const codexFile = join(codexDir, `rollout-2026-12-26T09-00-00-${CODEX_ID}.jsonl`)
+
 // The source draws a prompt. The destination writes down the prompt it receives over app-server.
 const fake = join(userData, 'fake-agent.mjs')
 writeFileSync(
@@ -62,7 +71,7 @@ const out = join(process.env.OYAKATA_E2E_OUT, who + '.txt')
 // OpenCode's chat has ended: its conversation went with it.
 if (who === 'opencode') process.exit(0)
 if (process.argv.includes('app-server')) {
-  const thread = '12345678-1111-4222-8333-0123456789ab'
+  const thread = '${CODEX_ID}'
   const reply = (value) => console.log(JSON.stringify(value))
   createInterface({ input: process.stdin }).on('line', (line) => {
     const request = JSON.parse(line)
@@ -74,6 +83,18 @@ if (process.argv.includes('app-server')) {
       reply({ id: request.id, result: { turn: { id: 'turn', status: 'inProgress' } } })
       reply({ method: 'turn/completed', params: { threadId: thread, turn: { id: 'turn', status: 'completed' } } })
     }
+  })
+} else if (process.argv.includes('stdio')) {
+  // Grok Build's chat, over the Agent Client Protocol.
+  const reply = (id, result) => console.log(JSON.stringify({ jsonrpc: '2.0', id, result }))
+  createInterface({ input: process.stdin }).on('line', (line) => {
+    const { id, method, params } = JSON.parse(line)
+    if (method === 'initialize') reply(id, { protocolVersion: 1, agentCapabilities: { promptCapabilities: {} } })
+    else if (method === 'session/new') reply(id, { sessionId: '7a2b3c4d-9999-4a1b-8c2d-0123456789ab' })
+    else if (method === 'session/prompt') {
+      appendFileSync(out, params.prompt.map((block) => block.text ?? '').join(''))
+      reply(id, { stopReason: 'end_turn' })
+    } else if (id !== undefined && method) reply(id, {})
   })
 } else {
 process.stdout.write('\\x1b[?2004h' + who + ' stand-in ready\\r\\n> ')
@@ -135,7 +156,64 @@ const shot = async (name) => {
 
 try {
   await page.waitForFunction(() => document.querySelector('.pane .xterm-rows')?.textContent.includes('claude stand-in ready'), null, { timeout: 30_000 })
-  await page.locator('.pane .tab[data-vendor="claude"]').click({ button: 'right' })
+
+  // Asked for while the agent is at work: a line says it waits for the turn to end, and it can be called off.
+  // What Claude Code tells the app through its hooks is posted from here.
+  const hookUrl = (name) => JSON.parse(readFileSync(join(userData, 'session-hooks', 's_claude', 'claude-settings.json'), 'utf8')).hooks[name][0].hooks[0].url
+  const hook = (name, more = {}) => fetch(hookUrl(name), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ hook_event_name: name, session_id: ID, ...more }) }).catch(() => {})
+  await page.evaluate(() => { window.alert = (m) => { window.__said = String(m) } })
+  const claudeTab = page.locator('.pane .tab[data-vendor="claude"]')
+  const handTo = async (name) => {
+    await claudeTab.click({ button: 'right' })
+    await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Hand off to', exact: true }).hover()
+    const agent = page.getByRole('menu', { name: 'Hand off to', exact: true }).getByRole('menuitemradio', { name, exact: true })
+    await agent.hover()
+    await agent.click()
+  }
+  const toCodexNow = () => handTo('Codex')
+  const line = page.locator('.pane .hand-off-waiting')
+  const lineSays = (text) => line.filter({ hasText: text }).waitFor({ timeout: 10_000 }).then(() => true, () => false)
+  const tabCount = () => page.locator('.pane .tab').count()
+  await hook('UserPromptSubmit', { prompt: 'Please fix that test next' })
+  await page.waitForTimeout(1_000)
+  await toCodexNow()
+  check('asked for during a turn, a line says it waits for the turn to end', await lineSays('Hands off to Codex once this turn ends.'))
+  await shot('handoff-0-working.png')
+  await toCodexNow()
+  await page.waitForTimeout(500)
+  check('asked for again, it waits once', (await line.count()) === 1)
+  await handTo('Grok Build')
+  check('another agent picked meanwhile takes the place of the first', (await lineSays('Hands off to Grok Build once this turn ends.')) && (await line.count()) === 1)
+  await line.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await line.waitFor({ state: 'detached', timeout: 5_000 })
+  await hook('Stop')
+  await page.waitForTimeout(3_000)
+  check('called off, nothing is handed off when the turn ends', (await tabCount()) === 3 && !existsSync(join(userData, 'codex.txt')))
+  check('and nothing is said to be wrong', (await page.evaluate(() => window.__said)) === undefined)
+
+  // While it asks for an approval, from the menu of a tab that is not the one shown.
+  await hook('UserPromptSubmit', { prompt: 'Please fix that test next' })
+  const asked = hook('PermissionRequest', { tool_name: 'Write', tool_input: { file_path: 'a.txt', content: 'hello' } })
+  await page.locator('.pane .tab[data-vendor="grok"]').click()
+  await page.waitForTimeout(1_000)
+  await toCodexNow()
+  check('while it asks, the line says an answer comes first', await lineSays('Hands off to Codex once you have answered and this turn ends.'))
+  check('and the tab it is about is shown', await claudeTab.evaluate((el) => el.classList.contains('on')))
+  await shot('handoff-0-asks.png')
+  await page.waitForTimeout(1_500)
+  check('nothing is handed off before that', (await tabCount()) === 3)
+  await hook('PostToolUse', { tool_name: 'Write', tool_input: { file_path: 'a.txt', content: 'hello' } })
+  check('answered, it still waits for the turn to end', await lineSays('Hands off to Codex once this turn ends.'))
+  await line.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await hook('Stop')
+  await Promise.race([asked, page.waitForTimeout(3_000)])
+
+  // Not called off: it goes through once the turn ends.
+  await hook('UserPromptSubmit', { prompt: 'Please fix that test next' })
+  await page.waitForTimeout(1_000)
+  await handTo('Grok Build')
+  await lineSays('Hands off to Grok Build once this turn ends.')
+  await claudeTab.click({ button: 'right' })
   const menu = page.getByRole('menu', { name: 'Tab', exact: true })
   const handOff = menu.getByRole('menuitem', { name: 'Hand off to', exact: true })
   check('the tab’s menu groups hand-off into a single row', (await handOff.count()) === 1 &&
@@ -148,6 +226,8 @@ try {
   check('the hand-off submenu lists the other agents that are here', choices.join(',') === 'Codex,Grok Build', choices.join(','))
   await shot('handoff-1-menu.png')
   await sub.getByRole('menuitemradio', { name: 'Codex', exact: true }).click()
+  check('picked during a turn, in place of another agent, it waits', (await lineSays('Hands off to Codex once this turn ends.')) && (await line.count()) === 1 && (await tabCount()) === 3)
+  await hook('Stop')
 
   await page.waitForFunction(() => document.querySelectorAll('.pane .tab').length === 4, null, { timeout: 10_000 })
   const tabs = await page.locator('.pane .tab').evaluateAll((els) => els.map((e) => e.dataset.vendor + (e.classList.contains('on') ? ' on' : '')))
@@ -164,6 +244,7 @@ try {
   const pictures = existsSync(join(userData, 'codex-pictures.txt')) ? readFileSync(join(userData, 'codex-pictures.txt'), 'utf8').trim().split('\n') : []
   check('the picture of the latest request goes with it', pictures.length === 1 && existsSync(pictures[0]) && readFileSync(pictures[0]).toString('base64') === PICTURE, pictures.join())
   check('with the answer and the tool call in order', /User: Add a dark mode[\s\S]*\(Read: src\/settings\.tsx — done\)[\s\S]*Claude: I added the switch[\s\S]*Please fix that test next/.test(got))
+  check('what the person answered and refused goes as their words', got.includes('User: [answering "A switch or a list?"] Switch\n') && got.includes('(Bash: git push — not run)\nUser: [said no to Bash: git push] Not before the test passes\n'))
   check('and where the full conversation is', got.includes(transcript))
   check('the brief is sent only once', got.split('started with Claude in').length === 2)
   check('Claude Code was not sent anything', !existsSync(join(userData, 'claude.txt')))
@@ -171,6 +252,7 @@ try {
   const sessions = saved().sessions
   check('the new session is saved as a chat in the same folder', sessions.length === 4 && sessions[3].vendor === 'codex' && sessions[3].cwd === repo && sessions[3].chatOnly === true)
   check('the source conversation file is untouched', readFileSync(transcript, 'utf8') === lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  check('the line is gone once it is handed off', (await line.count()) === 0)
   await shot('handoff-2-tab.png')
 
   // From Grok Build, whose conversation the chat view does not read: the brief comes from its own file.
@@ -214,6 +296,30 @@ try {
   await page.waitForTimeout(1_000)
   check('no session is opened for it', (await page.locator('.pane .tab').count()) === 5)
   check('and no brief is sent', briefs() === sent)
+
+  // Codex did its part, and its conversation is handed on to a third agent.
+  mkdirSync(codexDir, { recursive: true })
+  const item = (role, content) => ({ timestamp: '2026-12-26T09:00:01.000Z', type: 'response_item', payload: { type: 'message', role, content } })
+  for (const line of [
+    { timestamp: '2026-12-26T09:00:00.000Z', type: 'session_meta', payload: { id: CODEX_ID, cwd: repo, timestamp: '2026-12-26T09:00:00.000Z' } },
+    item('user', [{ type: 'input_image', image_url: `data:image/png;base64,${PICTURE}` }, { type: 'input_text', text: got }]),
+    item('assistant', [{ type: 'output_text', text: 'The test passes now.' }]),
+    item('user', [{ type: 'input_text', text: 'Write the docs for it' }]),
+  ]) appendFileSync(codexFile, JSON.stringify(line) + '\n')
+  await page.locator('.pane .tab[data-vendor="codex"]').first().click()
+  await page.locator('.pane .tab[data-vendor="codex"]').first().click({ button: 'right' })
+  const again = page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Hand off to', exact: true })
+  await again.hover()
+  const againSub = page.getByRole('menu', { name: 'Hand off to', exact: true })
+  await againSub.waitFor()
+  await againSub.getByRole('menuitemradio', { name: 'Grok Build', exact: true }).click()
+  const third = join(userData, 'grok.txt')
+  for (const until = Date.now() + 30_000; !existsSync(third) && Date.now() < until; ) await page.waitForTimeout(300)
+  const passed = existsSync(third) ? readFileSync(third, 'utf8').replaceAll('\r', '\n') : ''
+  check('a third agent reads the words and work of both before it, in their order',
+    /User: Add a dark mode[\s\S]*Claude: I added the switch[\s\S]*User: \[image 1 attached to this message\] Please fix that test next\nCodex: The test passes now\.\nUser: Write the docs for it\n/.test(passed) && passed.split('--- Conversation ---').length === 2, passed.slice(0, 1500))
+  check('with the picture given to the first', /^[^\n]+\.png\n/.test(passed), passed.slice(0, 200))
+  check('and where the conversation of each is', passed.includes(transcript) && passed.includes(codexFile))
 } finally {
   await app.close().catch(() => {})
 }

@@ -1223,6 +1223,12 @@ function tellOrKeep(to: string, about: Session, text: string): void {
   else if (!botTakes(to, entry)) tell(to, text)
 }
 
+/** Whether a session waits for word of another, or another for word of it: stopped now, that word would be lost. */
+export function wordToCome(sessionId: string): boolean {
+  const runs = (id: string) => !['not-started', 'exited'].includes(parts?.status(id) ?? 'not-started')
+  return watches.wordToCome(sessionId, runs, (id) => runs(id) && (!atRest(parts?.status(id)) || parts?.status(id) === 'background'))
+}
+
 /**
  * Whether a session's agent waits now: at rest, with nothing held for it, being typed in, or typed in and not
  * yet begun. The app's own words (Auto-fix) go only to one that does, never over its work.
