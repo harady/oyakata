@@ -6,7 +6,7 @@ Run `oyakata help` for the short list, and `oyakata guide` for the guide the age
 
 Every agent is told, in a short note, that it runs inside Oyakata and can use this command. Claude Code and Codex get it when they start; the other agents get it with the first message of a new conversation, without it showing in the chat.
 
-Sessions and scheduled tasks are given by name or by ID. `session read`, `watch` and `compact` also take the session as `--to <name>` or `--name <name>` (`send` takes `--to`), and `session compact` takes what to keep as `--keep <text>`. Use the ID when a name is long or two share it. Session and workbench names are one line, up to 200 characters (task names, 120). Commands that list things take `--json` to print JSON for a script.
+Sessions and scheduled tasks are given by name or by ID. `session read`, `watch`, `compact` and `archive` also take the session as `--to <name>` or `--name <name>` (`send` takes `--to`), and `session compact` takes what to keep as `--keep <text>`. Use the ID when a name is long or two share it. Session and workbench names are one line, up to 200 characters (task names, 120). Commands that list things take `--json` to print JSON for a script.
 
 Starting sessions and sending messages are limited so that a loop cannot flood the app: one session may start at most 3 others a minute (5 for all sessions together), and send at most 3 messages a minute (5 together). Compacting counts as a message, and `oyakata ask` has a limit of the same size of its own.
 
@@ -101,8 +101,12 @@ the target with `--to` or `--name`. The app checks the ID of the session that st
 even after a rename, restart or conversation compaction. A session cannot archive itself.
 
 The target must have finished its turn or exited. Work in progress, unanswered questions,
-pending messages and an uncertain status all prevent archiving. The session stops and leaves
-the workbenches. Its conversation and worktree are kept. Use **Undo**, restore it from
+pending messages, automatic continuation after a usage limit and unread replies for a person
+all prevent archiving. The app also refuses if it cannot confirm the session has finished,
+for example before you reopen it after restarting the app.
+
+The session stops and leaves the workbenches. Its conversation and worktree are kept.
+Use **Undo**, restore it from
 **Archived**, or resume the conversation from [History](history.md).
 
 ### `oyakata session rename <name>`

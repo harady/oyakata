@@ -34,7 +34,10 @@ export function sessionArchiveRefusal(callerId: string, target: Session, status:
   if (target.draft || target.archived) return `oyakata: "${target.title}" is not an active session`
   if (status === 'needs-approval') return `oyakata: "${target.title}" is waiting for an answer`
   if (status === 'working' || status === 'background') return `oyakata: "${target.title}" is still working`
-  if (pending || target.personPending) return `oyakata: "${target.title}" has work pending`
+  // Archiving clears the automatic continuation and the person's unread marker.
+  if (pending || target.personPending || target.limitWait || (target.unread && target.personReply)) {
+    return `oyakata: "${target.title}" has work pending`
+  }
   if (status !== 'waiting' && status !== 'exited') return `oyakata: cannot confirm that "${target.title}" has finished`
   return null
 }

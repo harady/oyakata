@@ -46,7 +46,7 @@ const out = (what) => join(process.env.OYAKATA_E2E_OUT, who + '.' + what + '.txt
 // The oyakata command's address for this session, for the test to ask it as this session.
 writeFileSync(join(process.env.OYAKATA_E2E_OUT, 'url.' + process.env.OYAKATA_SESSION_ID + '.txt'), process.env.OYAKATA_CLI_URL ?? '')
 // How it was started: the app's arguments, where.
-appendFileSync(out('argv'), JSON.stringify({ cwd: process.cwd(), args }) + '\\n')
+appendFileSync(out('argv'), JSON.stringify({ sessionId: process.env.OYAKATA_SESSION_ID, cwd: process.cwd(), args }) + '\\n')
 const settingsAt = args.indexOf('--settings')
 const hooks = settingsAt >= 0 ? JSON.parse(readFileSync(args[settingsAt + 1], 'utf8')).hooks ?? {} : {}
 const relay = join(process.env.OYAKATA_E2E_OUT, 'session-hooks', process.env.OYAKATA_SESSION_ID ?? '', process.platform === 'win32' ? 'codex-hook.cmd' : 'codex-hook.sh')
@@ -851,10 +851,11 @@ try {
 
   // One that is stopped from outside (closed, or restarted: both kill it) while a message waits
   // for it: the sender is told it was not delivered, as when it ends by itself.
-  const startsBefore = started('claude').length
+  const leadStarts = () => started('claude').filter((entry) => entry.sessionId === 's_lead').length
+  const startsBefore = leadStarts()
   await page.locator('.pane-head button', { hasText: 'Restart' }).first().click()
   // Started again, it has no turn yet: one turn, as above, brings it to rest.
-  if (!(await until(() => started('claude').length > startsBefore, 30_000))) throw new Error('Lead was not started again')
+  if (!(await until(() => leadStarts() > startsBefore, 30_000))) throw new Error('Lead was not started again')
   if (!(await cueUntil('claude', 'work', async () => (await statusOf('Lead')) === 'Working'))) throw new Error('Lead did not start again')
   if (!(await cueUntil('claude', 'stop', async () => (await statusOf('Lead')) === 'Done'))) throw new Error('Lead did not come to rest')
   await menuOverLead()

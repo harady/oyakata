@@ -39,6 +39,16 @@ test('working, background, pending and uncertain sessions stay put', () => {
   assert.ok(sessionArchiveRefusal(lead.id, { ...child, personPending: true }, 'waiting'))
 })
 
+test('archive keeps a scheduled continuation after a usage limit', () => {
+  const limitWait = { stoppedAt: 100, resetsAt: 500 }
+  assert.match(sessionArchiveRefusal(lead.id, { ...child, limitWait }, 'waiting')!, /has work pending/)
+})
+
+test('an unread reply for a person keeps the session visible, but a reply for an agent does not', () => {
+  assert.match(sessionArchiveRefusal(lead.id, { ...child, unread: true, personReply: true }, 'waiting')!, /has work pending/)
+  assert.equal(sessionArchiveRefusal(lead.id, { ...child, unread: true, unreadForAgent: true }, 'waiting'), null)
+})
+
 test('archiving a finished session keeps its conversation and worktree for restore', () => {
   const finished = { ...child, vendorSessionId: '12345678-1234-4321-abcd-123456789abc' }
   assert.equal(sessionArchiveRefusal(lead.id, finished, 'exited'), null)
