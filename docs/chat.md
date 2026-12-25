@@ -75,6 +75,8 @@ These sit at the bottom right of the pane, under the box. Select one to open its
 
 For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To use your own Codex settings, open the permissions menu and choose **Default**. If a mode appears in parentheses after **Default**, that mode is set in Oyakata.
 
+In a project that Claude Code itself trusts, a command on the project's list of allowed ones (`permissions.allow` in `.claude/settings.json`) runs without asking in every permission mode, as it does in Claude Code's terminal.
+
 A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
 
 ## Hooks in a Codex chat
