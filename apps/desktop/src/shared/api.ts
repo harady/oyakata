@@ -92,6 +92,18 @@ export interface ChatPart {
   size: number
 }
 
+/** A single matching line in the transcript History searched, before any inherited part. */
+export interface HistoryLine {
+  file: string
+  at: number
+  length: number
+  size: number
+  digest: string
+}
+
+export interface HistoryMatch extends HistoryLine { snippet: string }
+export interface HistoryFind { query: string; itemId?: string }
+
 /** What the chat's find found in parts of a conversation the chat has not read, in the file's order. */
 export interface ChatFound {
   hits: ChatFindHit[]
@@ -622,7 +634,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onTerminalSize(listener: (sessionId: string, size: TerminalSize) => void): () => void
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
-  showSessionInWindow(workbenchId: string, sessionId: string, highlight?: boolean): void
+  showSessionInWindow(workbenchId: string, sessionId: string, highlight?: boolean, find?: HistoryFind): void
   onConversationHistoryMove(listener: (step: -1 | 1) => void): () => void
   /**
    * The sessions whose terminal this window looks after, of those it draws: what is done to a
@@ -669,7 +681,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * The listed conversations whose text has a word (what was said, not only the title), newest first, each with
    * a snippet. Reads the files in the background; a newer search stops the one before. `complete` is false when it stopped early.
    */
-  searchPastConversations(word: string, vendors?: readonly HistoryVendor[]): Promise<{ matches: { file: string; snippet: string }[]; complete: boolean; stopped?: 'matches' | 'time' }>
+  searchPastConversations(word: string, vendors?: readonly HistoryVendor[]): Promise<{ matches: HistoryMatch[]; complete: boolean; stopped?: 'matches' | 'time' }>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
   /** Deletes a listed conversation's file for good (Claude Code and Codex only); false when it was not deleted. */
@@ -796,7 +808,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * Where `query` is in the parts of a conversation the chat has not read (`ranges`: from where a line
    * starts to where one starts, null for the end). A newer search of the same chat replaces it: null.
    */
-  findInChat(sessionId: string, vendor: VendorId, vendorSessionId: string, query: string, ranges: [number, number | null][]): Promise<ChatFound | null>
+  findInChat(sessionId: string, vendor: VendorId, vendorSessionId: string, query: string, ranges: [number, number | null][] | HistoryLine): Promise<ChatFound | null>
   /** An outline of a conversation, turn by turn, to tell how long the parts a chat has not read would be. */
   outlineChat(vendor: VendorId, vendorSessionId: string): Promise<ChatOutline | null>
   /**
@@ -946,7 +958,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   foldedView(): Promise<unknown>
   /** A notification clicked while the window was folded: its session, once. */
   pendingNotificationClick(): Promise<string | null>
-  onNotificationClick(listener: (sessionId: string, highlight?: boolean) => void): () => void
+  onNotificationClick(listener: (sessionId: string, highlight?: boolean, find?: HistoryFind) => void): () => void
   /** What a Claude Code session says about itself (its status line): model, effort, fast mode, context. */
   onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
   /** The same, read from the end of a Codex conversation file. */

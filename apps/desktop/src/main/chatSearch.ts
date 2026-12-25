@@ -5,7 +5,8 @@
 // as they are written are parsed.
 
 import type { ChatEntry, ChatText, ChatUser } from '@oyakata/core'
-import type { ChatFound } from '../shared/api'
+import { createHash } from 'node:crypto'
+import type { ChatFound, HistoryLine } from '../shared/api'
 import { countMatches, findPattern, findText, rawWordOf, type ChatFindHit } from '../shared/chatFindText.ts'
 import { conversationFile, entriesOfLine, openConversation, type ChatVendor } from './chatRead.ts'
 import type { ConversationParts } from './conversationParts.ts'
@@ -15,6 +16,8 @@ const PIECE = 16 * 1024 * 1024
 
 /** Part of a conversation's file, from where a line starts to where one starts (null: its end). */
 export type ChatRange = [start: number, end: number | null]
+
+export type ChatSearchArea = readonly ChatRange[] | HistoryLine
 
 const nextTurn = () => new Promise<void>((resolve) => setImmediate(resolve))
 
@@ -71,7 +74,7 @@ export async function findInConversation(
   vendor: ChatVendor,
   vendorSessionId: string,
   query: string,
-  ranges: readonly ChatRange[],
+  ranges: ChatSearchArea,
   wanted: () => boolean,
 ): Promise<ChatFound | null> {
   if (!query.trim()) return { hits: [] }
@@ -101,6 +104,17 @@ export async function findInConversation(
           else if (count) hits.set(item.id, { at, id: item.id, count })
         }
       }
+    }
+    // Resolve a History excerpt against the current conversation, never a path supplied by the page.
+    // Appending is fine. A moved, shorter or rewritten record cannot identify the old message.
+    if ('digest' in ranges) {
+      const { at, length, size, digest } = ranges
+      if (path !== ranges.file || file.size - file.ownStart < size) return null
+      const bytes = Buffer.alloc(length)
+      const start = file.ownStart + at
+      if (file.readInto(bytes, length, start) !== length || createHash('sha256').update(bytes).digest('hex') !== digest) return null
+      lookIn(bytes, start)
+      return { hits: [...hits.values()].filter((h) => h.count > 0) }
     }
     for (const [start, end] of ranges) {
       const stop = Math.min(end ?? Infinity, file.size)
