@@ -71,7 +71,7 @@ const messages = [
   { role: 'user', text: 'Show a section' },
   { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' + (onWindows ? `\n\nIt is at ${dotted} or [Draft link](${dotted})\n\n${programs.map((path) => `[Run ${basename(path)}](${path})`).join(' and ')}` : '') },
   { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs Windows writes it: ![Written clip](${join(cwd, '.notes', '_clip.webm')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
-  { role: 'assistant', text: `A picture the agent made: ![White picture](white.png)\n\nBy its full path, with a space in it: ![Spaced picture](<${join(cwd, 'my shots', 'bars.png').replaceAll('\\', '/')}>)\n\nAs a file address: ![Addressed picture](file:///${encodeURI(join(cwd, 'my shots', 'bars.png').replaceAll('\\', '/').replace(/^\//, ''))})\n\nTall: ![Tall picture](<my shots/tall.png>)\n\nSmall: ![Small picture](<my shots/small.png>)\n\nIn links: [![Paged picture](white.png)](https://example.com/) [![Filed picture](white.png)](target.md) [![Lost picture](lost.png)](https://example.com/)\n\nNot in the folder: ![Away picture](../away.png)\n\nNot there: ![Gone picture](gone.png)\n\nOn another computer: ![Far picture](//server/share/far.png)` },
+  { role: 'assistant', text: `A picture the agent made: ![White picture](white.png)\n\nBy its full path, with a space in it: ![Spaced picture](<${join(cwd, 'my shots', 'bars.png').replaceAll('\\', '/')}>)\n\nAs a file address: ![Addressed picture](file:///${encodeURI(join(cwd, 'my shots', 'bars.png').replaceAll('\\', '/').replace(/^\//, ''))})\n\nTall: ![Tall picture](<my shots/tall.png>)\n\nSmall: ![Small picture](<my shots/small.png>)\n\nNot in the folder: ![Away picture](../away.png)\n\nNot there: ![Gone picture](gone.png)\n\nOn another computer: ![Far picture](//server/share/far.png)\n\nIn links: [![Paged picture](white.png)](https://example.com/) [![Filed picture](white.png)](target.md) [![Lost picture](lost.png)](https://example.com/)` },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
   type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },
@@ -189,12 +189,16 @@ try {
   }
   // An address of another computer is no file here: its description alone.
   assert.equal((await pictures.locator('p', { hasText: 'On another computer' }).innerText()).trim(), 'On another computer: Far picture')
-  assert.equal(await pictures.locator('.chat-picture').count(), 7, 'only the pictures in the folder are shown')
   // In a link, a press is the link's alone: the picture has no button of its own.
   const inLinks = pictures.locator('p', { hasText: 'In links' })
-  for (const [label, link] of [['Paged picture', 'a[href="https://example.com/"]'], ['Filed picture', 'button.file-link']]) await inLinks.locator(link).getByRole('img', { name: label, exact: true }).waitFor({ timeout: 10_000 })
+  for (const [label, link] of [['Paged picture', 'a[href="https://example.com/"]'], ['Filed picture', 'button.file-link']]) {
+    await inLinks.locator(link).first().scrollIntoViewIfNeeded()
+    await inLinks.locator(link).getByRole('img', { name: label, exact: true }).waitFor({ timeout: 10_000 })
+  }
+  await inLinks.locator('a').last().scrollIntoViewIfNeeded()
   await inLinks.locator('a', { hasText: 'Lost picture · lost.png' }).waitFor({ timeout: 10_000 })
   assert.equal(await inLinks.locator('.chat-picture button, a button').count(), 0, 'no button inside a link')
+  assert.equal(await pictures.locator('.chat-picture').count(), 7, 'only the pictures in the folder are shown')
   assert.deepEqual(await page.evaluate(async ([cwd, away]) => [
     await window.oyakata.replyImage('../away.png', cwd), await window.oyakata.replyImage(away, cwd), await window.oyakata.replyImage('target.md', cwd),
   ], [cwd, join(cwd, '..', 'away.png')]), [null, null, null], 'nothing outside the folder is read, nor what is no picture')
