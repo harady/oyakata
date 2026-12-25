@@ -23,17 +23,22 @@ import { closeApp, giveCue, rootArgs, tempFolder } from './testData.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const older = process.env.OLDER && resolve(process.env.OLDER)
+if (!older || !existsSync(join(older, 'out', 'main', 'index.js'))) {
+  console.error('It needs OLDER: apps/desktop of an earlier version, built')
+  process.exit(1)
+}
+const versionOf = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version
+const [major, minor, patch] = versionOf(older).split('.').map((part) => parseInt(part, 10))
+if (major === 0 && (minor < 3 || (minor === 3 && patch < 4))) {
+  console.error(`The earlier version must be 0.3.4 or later, not ${versionOf(older)}`)
+  process.exit(1)
+}
 const signedInTo = join(userInfo().homedir, '.local', 'bin', 'claude')
 if (process.platform !== 'linux' || process.env.OYAKATA_E2E_OWN_HOME !== '1' || existsSync(signedInTo)) {
   console.error('It needs a Linux thrown away after it (OYAKATA_E2E_OWN_HOME=1), with no claude')
   process.exit(1)
 }
-if (!older || !existsSync(join(older, 'out', 'main', 'index.js'))) {
-  console.error('It needs OLDER: apps/desktop of an earlier version, built')
-  process.exit(1)
-}
 const newer = appDir
-const versionOf = (dir) => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).version
 
 const userData = tempFolder()
 const root = realpathSync(tempFolder('far-upgrade-'))

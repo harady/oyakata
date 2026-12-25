@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import type { SessionStatus } from '@oyakata/core'
+import { StatusTracker } from './shared/statusTracker.ts'
 import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskUntrusted, notifyTaskWaits, seen, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
@@ -160,6 +162,61 @@ test('completion and approval requests use their chosen delivery and keep unread
   assert.equal(sounds, 2)
   assert.deepEqual(systemNotifications, ['default-request'])
   assert.deepEqual(attentionMarks().unread, ['finished', 'request', 'next-request', 'default-request'])
+})
+
+test('a personal turn ending directly from the background is reported once, including a failure', () => {
+  const notes: string[] = []
+  startAttention({ looking: () => false, notify: (note) => notes.push(note.title), sound: () => {}, changed: () => {}, language: () => 'en' })
+  const ids = ['done', 'failed', 'automatic']
+  noteState({ sessions: ids.map((id) => ({ id, title: id, vendor: 'claude', cwd: '/fixture' })) })
+  for (const sessionId of ids) {
+    let before: SessionStatus = 'not-started'
+    const tracker = new StatusTracker('hooks', ({ status, end }) => {
+      noteStatus(sessionId, before, status, undefined, end)
+      before = status
+    })
+    try {
+      tracker.started()
+      if (sessionId !== 'automatic') notePrompt(sessionId, 'composer')
+      tracker.hook({ sessionId, name: 'UserPromptSubmit' })
+      tracker.hook({ sessionId, name: 'Stop', background: [{ id: 'job' }] })
+      assert.equal(tracker.current().status, 'background')
+      assert.ok(!attentionMarks().unread.includes(sessionId))
+      tracker.hook({ sessionId, name: sessionId === 'failed' ? 'StopFailure' : 'Stop', background: [] })
+      tracker.hook({ sessionId, name: 'Stop' })
+      assert.equal(tracker.current().status, 'waiting')
+    } finally {
+      tracker.dispose()
+    }
+  }
+  assert.deepEqual(notes, ['done - Claude finished', 'failed - Claude failed'])
+  assert.deepEqual(attentionMarks().personReplies, ['done', 'failed'])
+})
+
+test('background milestones stay silent and later reports of the same turn do not sound again', ({ mock }) => {
+  mock.timers.enable({ apis: ['Date'], now: 10_000 })
+  let sounds = 0
+  const id = 'background-sound'
+  startAttention({ looking: () => false, notify: () => assert.fail('sound only'), sound: () => sounds++, changed: () => {}, language: () => 'en' })
+  noteState({ sessions: [{ id, title: 'Job', vendor: 'claude', cwd: '/fixture' }], settings: { notifyFinished: 'sound' } })
+  notePrompt(id, 'composer')
+  noteStatus(id, 'working', 'background')
+  noteStatus(id, 'background', 'working')
+  noteStatus(id, 'working', 'background')
+  assert.equal(sounds, 0)
+  assert.ok(attentionMarks().personPending?.includes(id))
+  noteStatus(id, 'background', 'waiting')
+  assert.equal(sounds, 1)
+  // Past the notification cooldown: the turn itself has already been reported.
+  mock.timers.tick(10_000)
+  noteStatus(id, 'background', 'waiting')
+  noteStatus(id, 'waiting', 'working')
+  noteStatus(id, 'working', 'waiting')
+  assert.equal(sounds, 1)
+  notePrompt(id, 'composer')
+  noteStatus(id, 'waiting', 'working')
+  noteStatus(id, 'working', 'waiting')
+  assert.equal(sounds, 2)
 })
 
 test('a background command that ends tells the person only of what a person asked for', () => {

@@ -20,7 +20,8 @@ const all = new Map<string, readonly HeldMessage[]>()
 const listeners = createListeners()
 // A status change and the result that explains it can arrive separately. Remember the
 // outcome outside the chat as well: an inactive tab releases from a status listener.
-const paused = new Map<string, 'pending' | 'files' | QueuePause>()
+type Pause = 'files' | 'refused' | QueuePause
+const paused = new Map<string, 'pending' | Pause>()
 /** The files attached to a session's messages that are there no more ('files' above). */
 const missing = new Map<string, readonly string[]>()
 const NO_FILES: readonly string[] = []
@@ -58,7 +59,7 @@ export function pauseStopped(sessionId: string): void {
 }
 
 /** Why the messages kept for a session are not handed over by themselves; null when they are. */
-export function queuePause(sessionId: string): QueuePause | 'files' | null {
+export function queuePause(sessionId: string): Pause | null {
   const why = paused.get(sessionId)
   return why && why !== 'pending' ? why : null
 }
@@ -68,7 +69,7 @@ export function queueMissing(sessionId: string): readonly string[] {
   return missing.get(sessionId) ?? NO_FILES
 }
 
-export function useQueuePaused(sessionId: string): QueuePause | 'files' | null {
+export function useQueuePaused(sessionId: string): Pause | null {
   return useSyncExternalStore(listeners.subscribe, () => queuePause(sessionId))
 }
 
@@ -81,6 +82,7 @@ export function heldOf(sessionId: string): readonly HeldMessage[] {
 function setHeld(sessionId: string, list: readonly HeldMessage[]): void {
   if (list.length) all.set(sessionId, list)
   else all.delete(sessionId)
+  if (!list.length && paused.get(sessionId) === 'refused') paused.delete(sessionId)
   if (paused.get(sessionId) === 'files' && !list.some((m) => lacksFile(sessionId, m))) {
     missing.delete(sessionId)
     if (list.length) paused.set(sessionId, 'closed')
@@ -122,7 +124,7 @@ function keepBeside(sessionId: string): void {
   const pause = queuePause(sessionId)
   const first = firsts.get(sessionId)
   // A first message laid aside waits for the person too: a page after this one is told so.
-  const why = pause === 'files' ? 'closed' : pause ?? (first && aside.has(sessionId) ? 'stopped' : undefined)
+  const why = pause === 'files' ? 'closed' : pause === 'refused' ? 'failed' : pause ?? (first && aside.has(sessionId) ? 'stopped' : undefined)
   keeper.keep(sessionId, [...(first ? [first] : []), ...[...(handing.get(sessionId) ?? NONE), ...heldOf(sessionId)].map(({ id: _id, ...message }) => message)], why)
 }
 
@@ -263,11 +265,11 @@ export function useHeld(sessionId: string): readonly HeldMessage[] {
   return useSyncExternalStore(listeners.subscribe, () => heldOf(sessionId))
 }
 
-/** What hands a batch over while the session's chat is on the page (it shows the messages as sent). `goes` is told each just before it goes. */
-type Releaser = (batch: readonly HeldMessage[], goes: (m: HeldMessage) => void) => Promise<void>
+/** The chat on the page shows only the messages the terminal accepted. */
+type Releaser = (message: HeldMessage) => void
 const releasers = new Map<string, Releaser>()
 
-/** Sets how a session's chat takes over the messages it hands over; the returned function undoes it. */
+/** Watches a session's messages as they go. The returned function stops watching. */
 export function setReleaser(sessionId: string, releaser: Releaser): () => void {
   releasers.set(sessionId, releaser)
   return () => {
@@ -384,9 +386,6 @@ async function handOver(sessionId: string, kept: readonly HeldMessage[], batch: 
   const goes = (m: HeldMessage) => handed(sessionId, (one) => one === m)
   setHeld(sessionId, kept.slice(batch.length))
   if (firstOnly && kept.length > batch.length) afterFirst.set(sessionId, { until: Date.now() + AFTER_FIRST_MS, sawWorking: false, ended: false })
-  const releaser = releasers.get(sessionId)
-  if (releaser) return releaser(batch, goes)
-  // No chat on the page to show them: the conversation shows them once they are in.
   for (const [i, m] of batch.entries()) {
     let taken = false
     goes(m)
@@ -395,9 +394,14 @@ async function handOver(sessionId: string, kept: readonly HeldMessage[], batch: 
     } catch {
       // The session ended before the message arrived.
     }
-    if (taken) continue
+    if (taken) {
+      releasers.get(sessionId)?.(m)
+      continue
+    }
     // Not taken (it moves, or has ended): kept, with those after it, for the next time it can be.
     afterFirst.delete(sessionId)
+    // A visible chat checks the queue on every render. Restoring the batch would retry it in a loop.
+    if (releasers.has(sessionId) && !queuePause(sessionId)) paused.set(sessionId, 'refused')
     handing.set(sessionId, (handing.get(sessionId) ?? NONE).filter((one) => !batch.includes(one)))
     return setHeld(sessionId, [...batch.slice(i), ...heldOf(sessionId)])
   }

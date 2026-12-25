@@ -5,12 +5,12 @@
 // Those of a Codex chat are handed over by the app itself (codexAppServerSessions.ts): they are kept
 // here in the same file, and no page takes them.
 
-import { existsSync, mkdirSync, renameSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import { access } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { isHere, type ChatAttachment } from '@oyakata/core'
 import type { LeftQueue, QueuedMessage, QueuePause } from '../shared/api'
-import { isUnread, readJsonKeepingUnreadable, writeWholeSync } from './fileInPlace.ts'
+import { isDiskFull, isUnread, readJsonKeepingUnreadable, writeDone, writeFileInPlaceSync, writeWaits } from './fileInPlace.ts'
 
 interface Queue {
   /** The page that has `messages`, by its ID. */
@@ -78,13 +78,18 @@ function asSaved(): string {
 function save(): void {
   for (const [id, q] of queues) if (!q.messages.length && !q.left.length) queues.delete(id)
   const now = asSaved()
-  if (!file || now === saved || isUnread(file)) return
+  if (!file || isUnread(file)) return
+  // An edit made while the disk was full may have been undone before the retry.
+  if (now === saved) return writeDone(file)
   try {
     mkdirSync(dirname(file), { recursive: true })
-    writeWholeSync(`${file}.tmp`, now, 0o600)
-    renameSync(`${file}.tmp`, file)
+    // A backup could bring back messages already sent.
+    writeFileInPlaceSync(file, now, { backup: false, mode: 0o600 })
     saved = now
   } catch (err) {
+    // Retry the current queue and update the saved copy, even if the folder or rename failed.
+    if (isDiskFull(err)) writeWaits(file, save)
+    else writeDone(file)
     console.warn('Oyakata could not save the queued messages:', err)
   }
 }
