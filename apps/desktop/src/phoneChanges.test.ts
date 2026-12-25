@@ -21,6 +21,14 @@ const git = (...args: string[]) => {
   assert.equal(run.status, 0, String(run.stderr))
 }
 
+test('a folder in no repository is said to be in none', async () => {
+  const plain = mkdtempSync(join(tmpdir(), 'oyakata-phone-plain-'))
+  after(() => rm(plain, { recursive: true, force: true, maxRetries: 5 }))
+  setSessionFolders([plain])
+  const answer = await phoneChanges(plain)
+  assert.ok('changes' in answer && answer.changes.outside && !answer.changes.unread)
+})
+
 test('a changed file is sent line by line, but not one that Files keeps from the phone', async () => {
   setSessionFolders([root])
   git('init', '-q')

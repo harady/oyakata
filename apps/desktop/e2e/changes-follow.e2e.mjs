@@ -56,6 +56,15 @@ try {
   }
   await page.waitForSelector('.pane .xterm')
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
+  // The shell has no branch chip of its own. Fail just the Changes panel's first branch read.
+  await app.evaluate(({ ipcMain }) => {
+    const read = ipcMain._invokeHandlers.get('folder:head')
+    ipcMain._invokeHandlers.set('folder:head', () => {
+      ipcMain._invokeHandlers.set('folder:head', read)
+      globalThis.missedHead = true
+      return null
+    })
+  })
   await page.keyboard.press(command('Control+Shift+D'))
   const side = page.locator('.right-side')
   const row = (name) => side.locator('.changes-file', { hasText: name })
@@ -68,6 +77,16 @@ try {
   await short.getByText('two, changed').waitFor()
   put('a-short.txt', 'one\ntwo, changed again\n')
   check('a diff left open follows the file, its counts the same', await until(async () => (await short.textContent()).includes('two, changed again')))
+  check('the branch read failed once', await app.evaluate(() => globalThis.missedHead === true))
+  const branch = side.locator('.changes-branch-name', { hasText: 'main' })
+  const recovered = await until(() => branch.isVisible(), 5000)
+  check('the branch switch returns after reading the changes again without refocusing', recovered)
+  if (recovered) {
+    await branch.click()
+    const menu = page.getByRole('menu', { name: 'Switch branch' })
+    check('the recovered button offers the current branch', await until(async () => (await menu.getByRole('menuitemradio', { name: 'main' }).count()) > 0))
+    await page.keyboard.press('Escape')
+  }
   // Read many times over, as when hunks are staged one after another: the next change is not held up for it.
   await page.evaluate(async () => {
     for (let i = 0; i < 60; i++) {

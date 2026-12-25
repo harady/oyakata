@@ -110,6 +110,23 @@ const until = async (fn, ms = 20_000) => {
   return false
 }
 
+/** The agent there is not asked for its models, so its menu has the names every Claude Code takes. */
+async function checkModelsThere(draft) {
+  const chip = draft.locator('.model-chip')
+  await chip.click()
+  const menu = draft.page().locator('.options-menu').first()
+  const names = ['Fable (latest)', 'Opus (latest)', 'Sonnet (latest)', 'Haiku (latest)']
+  const listed = async () => (await menu.locator('.menu-item .mi-label').allInnerTexts()).filter((name) => /latest/.test(name))
+  check('its newest models can be picked by name', await until(async () => (await listed()).join() === names.join()), await menu.innerText())
+  await draft.page().waitForTimeout(300)
+  await captureWindow(app, join(shotsDir, 'far-folder-models.png')).catch(() => {})
+  await menu.locator('.menu-item', { hasText: 'Opus (latest)' }).click()
+  check('one picked is the one it starts with', await until(async () => /Opus/.test(await chip.innerText())), await chip.innerText())
+  await chip.click()
+  await menu.locator('.menu-item', { hasText: /^Default/ }).first().click()
+  check('and the default again once that is picked', await until(async () => /Default model/.test(await chip.innerText())), await chip.innerText())
+}
+
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !k.startsWith('CLAUDE_CODE_'))), OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' }
 if (linux) Object.assign(env, { HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}` })
 const app = await electron.launch({ executablePath: electronPath, args: [appDir, ...rootArgs], env })
@@ -171,6 +188,7 @@ try {
     const chosen = draft.getByRole('radio', { name: /^my app/ })
     check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && /dev-box/.test(await chosen.innerText()), await draft.innerText())
     check('what the agent needs there is said', await until(async () => /Claude is not signed in on dev-box/.test(await draft.innerText()), 40_000), await draft.innerText())
+    await checkModelsThere(draft)
     if (process.platform === 'darwin') check('and, of a Mac, that a sign-in on its own screen may not count', await until(async () => /may not work over SSH/.test(await draft.innerText())), await draft.innerText())
     await shot('chosen')
 
@@ -249,7 +267,8 @@ try {
     const editor = page.locator('.pane .file-editor')
     await until(async () => /thing/.test(await editor.locator('.view-lines').innerText()), 30_000)
     await editor.locator('.view-lines').click()
-    await page.keyboard.press('Control+Home')
+    // To the start of the text: Control+Home does nothing on a Mac.
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home')
     for (let i = 0; i < 19; i++) await page.keyboard.press('ArrowRight')
     await page.keyboard.press('F12')
     const note = editor.locator('.monaco-editor-overlaymessage')
@@ -257,7 +276,7 @@ try {
     check('and does not open the developer tools', !(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isDevToolsOpened())))
     await page.keyboard.press('Escape')
     // Its tab closed, for the one editor below.
-    await page.keyboard.press('Control+W')
+    await page.keyboard.press('ControlOrMeta+W')
     await until(async () => (await page.locator('.pane .tab', { hasText: 'far.ts' }).count()) === 0)
 
     // The connection is cut with the files shown: they stay in view, and are followed again after it.
@@ -409,6 +428,7 @@ try {
     const chosen = draft.getByRole('radio', { name: /^it's an app/ })
     check('the folder is chosen, with its machine named', (await until(async () => (await chosen.getAttribute('aria-checked')) === 'true')) && (await chosen.innerText()).includes(windowsHost), await draft.innerText())
     check('what the agent needs there is said', await until(async () => new RegExp(`Claude is not signed in on ${windowsHost}`).test(await draft.innerText()), 60_000), await draft.innerText())
+    await checkModelsThere(draft)
     // Claude Code runs there as a chat too: this check goes on in its terminal.
     check('a chat is offered, and the terminal', (await draft.getByText(/^Start chat/).count()) > 0 && (await draft.getByText(/^Start in the terminal/).count()) > 0, await draft.innerText())
     await shot('windows-chosen')

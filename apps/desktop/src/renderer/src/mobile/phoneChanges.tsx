@@ -199,7 +199,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
               history.pushState({ changes: id, act }, '')
               setActing({ act, pull })
             }} />}
-            {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t('No changes')}</p>}
+            {changes && !changes.total.files && !changes.unread && !changes.untrusted && <p className="phone-note">{t(changes.outside ? 'This folder is not in a Git repository, so it has no changes to show.' : 'No changes')}</p>}
             {changes && (['uncommitted', 'committed'] as const).map((group) => (
               <FileGroup key={group} group={group} changes={changes} onOpen={(chosen) => {
                 history.pushState({ changes: id, file: chosen.path }, '')
