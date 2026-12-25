@@ -878,12 +878,12 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   rewindClaudeFiles(req: { sessionId: string; command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string; unkeptToo?: boolean }): Promise<{ ok: boolean; output: string; unkept?: string[] }>
   /** What others than Claude changed, from a message on, in files its code would be put back in; those it cannot tell of are left out. */
   otherChanges(conversation: string, messageId: string, paths: string[]): Promise<Record<string, OtherChanges>>
-  /** The files last put back in a session that can still be brought back to how they were. */
-  filesBefore(sessionId: string): Promise<FilesBefore | null>
+  /** The files last put back for an owner (a session's ID, or changesOwner) that can still be brought back to how they were. */
+  filesBefore(owner: string): Promise<FilesBefore | null>
   /** Brings them back. Those changed again since are only named, unless `over`. */
   bringFilesBack(id: string, over: boolean): Promise<FilesBroughtBack>
-  /** Forgets what was kept for a session. */
-  dropFilesBefore(sessionId: string): Promise<void>
+  /** Forgets what was kept for an owner. */
+  dropFilesBefore(owner: string): Promise<void>
   onFilesBefore(listener: () => void): () => void
   onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */

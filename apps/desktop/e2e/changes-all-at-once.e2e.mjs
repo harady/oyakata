@@ -92,13 +92,21 @@ try {
   await until(async () => (await questions.asked()).length > 0)
   const [asked = ''] = await questions.asked()
   check('it asks first, with how many are discarded and the names of the new ones', asked.includes('The changes in 2 files') && asked.includes('1 new file, not in Git yet, will be moved to the trash:\n"new.txt"') &&
-    asked.includes('Only what is in the trash can be put back.'), asked)
+    asked.includes('is kept on this computer for 7 days'), asked)
   check('told no, it leaves them', await until(() => button('Discard all…').isEnabled()) && text('two.txt') === 'edited\n' && text('new.txt') === 'new\n')
   await questions.sayNoTo(null)
   await button('Discard all…').click()
   check('told yes, files go back to what is staged and new ones are taken away', await until(() => text('one.txt') === 'edited\n' && text('two.txt') === 'start\n' && text('new.txt') === null) &&
     git('show', ':one.txt') === 'edited\n')
   check('the list is empty then, and nothing is said', await until(async () => await side.locator('.changes-name').count() === 0) && await side.locator('[role="alert"]').count() === 0)
+  // What the edited files held was kept: it can be brought back.
+  const keptNote = side.locator('.code-restored')
+  check('a note says so, with the way to undo it', await until(async () => (await keptNote.innerText()).includes('Changes in 2 files discarded.')))
+  await captureWindow(app, join(shots, 'changes-discarded.png'))
+  await keptNote.getByRole('button', { name: 'Undo', exact: true }).click()
+  check('undone, the files hold what they did, and what is staged is as it was', await until(() => text('one.txt') === 'edited since\n' && text('two.txt') === 'edited\n') && git('show', ':one.txt') === 'edited\n')
+  check('they are in the list again and the note goes', await until(async () => await names() === 'one.txt,two.txt' && await keptNote.count() === 0), await names())
+  git('checkout', '--', '.')
 
   // Many new files, and one that another program lets nobody write (elsewhere than on Windows, in a folder that takes no change).
   git('commit', '-q', '-m', 'second')

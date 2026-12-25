@@ -13,6 +13,9 @@ import { dateLocale, t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
 import type { OpenChangeRequest } from '@oyakata/core'
 import { someNames } from './someNames'
+import { shortPath } from './chatFormat'
+import { FilesBeforeNote } from './filesBeforeNote'
+import { changesOwner, FILES_KEPT_DAYS, type Unkept } from '../../shared/filesBefore'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { changesRestMs, readingChanges } from './changesPace'
 import { ChangesPublish } from './changesPublish'
@@ -313,6 +316,17 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       setIndexPending(false)
     }
   }
+  /** Whether a discard of edited files can be undone: nothing of another machine's files is copied here. */
+  const keptWords = () => (here ? t('What the files hold now is kept on this computer for {n} days, so you can undo this.', { n: FILES_KEPT_DAYS }) : t('This cannot be undone.'))
+  /** Discards; when what files hold could not be kept first, only after another yes. Null after a no. */
+  const keptFirst = async <T,>(run: (unkeptToo?: boolean) => Promise<T | Unkept>): Promise<T | null> => {
+    const unkept = (result: T | Unkept): result is Unkept => typeof result === 'object' && !!result && 'unkept' in result
+    const first = await run()
+    if (!unkept(first)) return first
+    if (!confirm([t('What these files hold now could not be kept, so it cannot be brought back:'), someNames(first.unkept.map((path) => shortPath(path, folder)), 10, '\n'), t('Discard the changes anyway?')].join('\n\n'))) return null
+    const second = await run(true)
+    return unkept(second) ? null : second
+  }
   const discard = async (file: BranchFile, hunk?: SelectedHunk): Promise<boolean> => {
     if (indexPending || scope !== 'unstaged') return false
     const question = file.untracked
@@ -324,9 +338,10 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
     try {
       // The file as it is while the question is open: saved meanwhile, it is not what was asked about.
       const [stamp] = hunk ? [] : await window.oyakata.changeStamps(folder, [file.path]).catch(() => [])
-      if (!confirm([t(question, { line: hunk?.line ?? 1 }), JSON.stringify(file.path), ...(file.untracked && here ? [] : [t('This cannot be undone.')])].join('\n\n'))) return false
-      const result = await (hunk ? window.oyakata.discardDiffHunk(folder, file.path, hunk.revision, hunk.index)
-        : window.oyakata.discardChangeFile(folder, file.path, file.untracked === true, stamp ?? '')).catch(() => 'failed' as const)
+      if (!confirm([t(question, { line: hunk?.line ?? 1 }), JSON.stringify(file.path), ...(file.untracked && here ? [] : [...(hunk || file.untracked ? [] : [t('Changes made before the agent began go too.')]), keptWords()])].join('\n\n'))) return false
+      const result = await keptFirst((unkeptToo) => (hunk ? window.oyakata.discardDiffHunk(folder, file.path, hunk.revision, hunk.index, unkeptToo)
+        : window.oyakata.discardChangeFile(folder, file.path, file.untracked === true, stamp ?? '', unkeptToo)).catch(() => 'failed' as const))
+      if (result === null) return false
       if (result !== 'ok') {
         const message = result === 'filtered' ? t('Use the terminal to discard this file because it has a Git filter.')
           : result === 'stale' ? t('The diff changed. Review it and try again.')
@@ -375,9 +390,11 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           ? fresh.length === 1 ? '1 new file, not in Git yet, will be moved to the trash:' : '{n} new files, not in Git yet, will be moved to the trash:'
           : fresh.length === 1 ? '1 new file, not in Git yet, will be deleted permanently:' : '{n} new files, not in Git yet, will be deleted permanently:', { n: fresh.length }),
         someNames(fresh.map((file) => file.path), 10, '\n')].join('\n')] : []),
-        ...(!fresh.length || !here ? [t('This cannot be undone.')] : edited ? [t('Only what is in the trash can be put back.')] : []),
+        ...(edited ? [t('Changes made before the agent began go too.'), keptWords()] : here ? [] : [t('This cannot be undone.')]),
       ].join('\n\n'))) return
-      settleAll(await window.oyakata.discardChangeFiles(folder, files.map(({ path, untracked }, i) => ({ path, stamp: stamps[i] ?? '', ...(untracked ? { untracked } : {}) }))).catch(() => 'failed' as const), false)
+      const asked = files.map(({ path, untracked }, i) => ({ path, stamp: stamps[i] ?? '', ...(untracked ? { untracked } : {}) }))
+      const result = await keptFirst((unkeptToo) => window.oyakata.discardChangeFiles(folder, asked, unkeptToo).catch(() => 'failed' as const))
+      if (result !== null) settleAll(result, false)
     } finally {
       setIndexPending(false)
     }
@@ -533,6 +550,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
         {!gitHint && <WhyUnread changes={changes} folder={folder} />}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
+        {here && <FilesBeforeNote key={`kept-${folder}`} owner={changesOwner(folder)} folder={folder} busy={indexPending} discarded onDone={() => refreshChanges(folder)} />}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
           notes={scope === 'all' ? props.notes : undefined}
           conflicts={operation?.conflicts}

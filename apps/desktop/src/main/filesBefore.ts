@@ -1,5 +1,6 @@
-// What files held just before the app had them put back to an earlier state, so that the person can
-// bring it back: their own unsaved-in-Git lines may be gone with the agent's. One folder for each time,
+// What files held just before the app had them put back to an earlier state (a chat's code, discarded
+// changes), so that the person can bring it back: their own lines, not in Git yet, may go with the
+// agent's. One folder for each time,
 // with a copy of each file and an index, on this computer alone and for FILES_KEPT_MS at most. The
 // index is written last: a folder without one was not finished, and nothing was put back after it.
 //
@@ -35,7 +36,8 @@ interface KeptFile {
 
 interface Kept {
   id: string
-  sessionId: string
+  /** What put them back: a session's chat, or the changes of a folder (see changesOwner). */
+  owner: string
   at: number
   files: KeptFile[]
 }
@@ -111,7 +113,7 @@ async function writeIndex(kept: Kept): Promise<void> {
  * Copies files as they are now, each copy read again before it counts. Nothing of them is changed.
  * `unkept`: those that could not be copied. With any, nothing is kept unless `anyway`.
  */
-export async function keepFilesBefore(sessionId: string, paths: readonly string[], anyway = false, now = Date.now()): Promise<{ id: string | null; unkept: string[] }> {
+export async function keepFilesBefore(owner: string, paths: readonly string[], anyway = false, now = Date.now()): Promise<{ id: string | null; unkept: string[] }> {
   const id = `${now}-${randomUUID()}`
   const files: KeptFile[] = []
   const unkept: string[] = []
@@ -146,7 +148,7 @@ export async function keepFilesBefore(sessionId: string, paths: readonly string[
       return { id: null, unkept }
     }
     underWay.add(id)
-    await writeIndex({ id, sessionId, at: now, files })
+    await writeIndex({ id, owner, at: now, files })
     return { id, unkept }
   } catch {
     underWay.delete(id)
@@ -159,7 +161,7 @@ async function readKept(id: string): Promise<Kept | null> {
   if (!ID.test(id)) return null
   try {
     const kept = JSON.parse(await readFile(join(folderOf(id), 'index.json'), 'utf8')) as Kept
-    return kept.id === id && typeof kept.sessionId === 'string' && Array.isArray(kept.files) ? kept : null
+    return kept.id === id && typeof kept.owner === 'string' && Array.isArray(kept.files) ? kept : null
   } catch {
     return null
   }
@@ -205,19 +207,19 @@ export async function tidyFilesBefore(spare?: string, now = Date.now()): Promise
   }
 }
 
-/** The last files put back in a session that can still be brought back to how they were; null when none. */
-export async function filesBeforeOf(sessionId: string, now = Date.now()): Promise<FilesBefore | null> {
+/** The last files put back for an owner that can still be brought back to how they were; null when none. */
+export async function filesBeforeOf(owner: string, now = Date.now()): Promise<FilesBefore | null> {
   for (const id of await ids()) {
     if (underWay.has(id) || now - Number(id.slice(0, 13)) > FILES_KEPT_MS) continue
     const kept = await readKept(id)
-    if (kept?.sessionId === sessionId) return { id, files: kept.files.map((file) => file.path) }
+    if (kept?.owner === owner) return { id, files: kept.files.map((file) => file.path) }
   }
   return null
 }
 
-/** Forgets what was kept for a session, as its person closed the note. */
-export async function dropFilesBefore(sessionId: string): Promise<void> {
-  for (const id of await ids()) if (!underWay.has(id) && (await readKept(id))?.sessionId === sessionId) await remove(id)
+/** Forgets what was kept for an owner, as its person closed the note. */
+export async function dropFilesBefore(owner: string): Promise<void> {
+  for (const id of await ids()) if (!underWay.has(id) && (await readKept(id))?.owner === owner) await remove(id)
 }
 
 /**
