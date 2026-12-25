@@ -1,6 +1,6 @@
 // End-to-end check of a connection to another machine that goes and is made again by itself
 // (src/main/machineBack.ts): what runs there is taken up where it is, ten times over. A message sent
-// before a cut arrives once, a session that ended meanwhile is not started, and the programs that
+// before a cut arrives once, what is typed in a terminal meanwhile reaches it, a session that ended meanwhile is not started, and the programs that
 // connect do not add up. While it is away, a session reads as reconnecting and not as ended. A
 // machine that turns the app away is not tried again till the person does it. Hidden like layout.e2e.mjs.
 //
@@ -240,6 +240,8 @@ try {
       check(`cut ${n}: the sessions read as reconnecting`, await until(async () => (await reconnecting()) === (n > 4 ? 2 : 3), 10_000), await said())
       check(`cut ${n}: the chat says so`, (await chat.innerText()).includes(`The connection to ${host} was lost. Reconnecting…`), await said())
       check(`cut ${n}: and nothing reads as exited`, (await page.locator('.sidebar .status', { hasText: 'Exited' }).count()) === (n > 4 ? 1 : 0), await said())
+      // Typed while it is away, it waits for the shell that runs on there.
+      await type(shell, `echo "early${n}=$$="`)
       await wait(2500)
     }
     if (n === 4) process.kill(endsPid, 'SIGKILL')
@@ -256,6 +258,7 @@ try {
     check(`cut ${n}: the message arrived once`, received(`hello ${n}`) === 1, read(join(folder('chat'), 'received.log')))
     check(`cut ${n}: the same agent runs`, starts() === 1, read(join(folder('chat'), 'started.log')))
     check(`cut ${n}: and the same shell`, (await pidOf(shell, `again${n}`)) === shellPid, await said())
+    if (away) check(`cut ${n}: what was typed there meanwhile reached it`, (await screen(shell)).replace(/\s/g, '').includes(`early${n}=${shellPid}=`), await said())
     if (n < 4) check(`cut ${n}: and the other`, (await pidOf(ends, `other${n}`)) === endsPid, await said())
     if (n === 4) check('one that ended meanwhile is not started, and offers Restart', (await until(async () => (await restarts(ends)) === 1)) && (await screen(ends)).replace(/\s+/g, '').includes('Restartconnectsagain.'), await said())
   }

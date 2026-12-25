@@ -636,6 +636,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onTakenUp(listener: (sessionIds: string[]) => void): () => void
   detachedTerminalIds(): Promise<string[]>
   onDetachedTerminalIds(listener: (sessionIds: string[]) => void): () => void
+  /** What was typed in a terminal before it connected was not given to it. */
+  onKeysNotSent(listener: (sessionId: string) => void): () => void
   /** Another window set the size of a terminal this one draws too. */
   onTerminalSize(listener: (sessionId: string, size: TerminalSize) => void): () => void
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void

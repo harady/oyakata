@@ -1,6 +1,8 @@
 import type { IpcMain } from 'electron'
 import { chatKind } from '../sessionKind'
-import { appWindows, ptys, terminalSizes, terminalWindows, viewers, windowOf } from '../mainContext'
+import { earlyKeys } from '../earlyKeysHeld'
+import { reconnecting } from '../machineBack'
+import { appWindows, exitedSessions, ptys, starting, terminalSizes, terminalWindows, viewers, windowOf } from '../mainContext'
 import { notePersonKeys } from '../personStopped'
 
 /** What the terminals' ipc needs of index.ts: stopping a session, and letting a hidden worktree's terminals sleep. */
@@ -33,7 +35,11 @@ export function registerPtyIpc(ipcMain: IpcMain, { hiddenWindow, killSession, st
     // A stream-mode session takes lines only from the app itself, never keys from the page.
     if (chatKind(sessionId) !== null) return
     if (typeof data === 'string') notePersonKeys(sessionId, data)
-    ptys.get(sessionId)?.write(data)
+    if (typeof data !== 'string' || earlyKeys.follows(sessionId, data)) return
+    const p = ptys.get(sessionId)
+    if (p) p.write(data)
+    // Not connected to it yet: kept until it is. One that has ended has nothing to wait for.
+    else if (!exitedSessions.has(sessionId) || starting.has(sessionId) || reconnecting(sessionId)) earlyKeys.keep(sessionId, data)
   })
   // Windows drawing a terminal at different sizes: the last to say (the one in front) sets it,
   // and the size it has already is not set again (a terminal set to its size redraws).

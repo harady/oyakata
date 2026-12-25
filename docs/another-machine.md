@@ -232,7 +232,7 @@ The page shows what `ssh` answered. **Try it in a terminal** opens a terminal wi
 
 ## When the connection is lost
 
-Over SSH, Oyakata connects again by itself. Meanwhile the session says **Reconnecting…**, on your phone too, and does not count as ended. Once the machine is back, what still runs there goes on where it is: a terminal, or a chat with Claude Code or Codex in the middle of its turn.
+Over SSH, Oyakata connects again by itself. Meanwhile the session says **Reconnecting…**, on your phone too, and does not count as ended. Once the machine is back, what still runs there goes on where it is: a terminal, or a chat with Claude Code or Codex in the middle of its turn. What you type in a terminal meanwhile reaches it once it is back; when that takes more than 30 seconds, it is not sent, and a line over the terminal says so.
 
 - It tries after 1, 2, 5, 10 and 30 seconds, then every minute, and stops after 10 minutes. **Restart** tries at once.
 - It also tries at once when the computer wakes or has a network again, even after it stopped at 10 minutes. After a sleep it can take a minute until ssh notices that a connection is gone.

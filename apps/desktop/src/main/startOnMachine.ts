@@ -8,6 +8,7 @@ import { noteGoOnTurn, savedSettings, sessionById } from './appState'
 import { claudeWroteOn } from './chatWatch'
 import { terminalTrusted } from './folderTrust'
 import { codexSessions, unconfirmedCodex } from './mainContext'
+import { giveEarlyKeys } from './earlyKeysHeld'
 import { adoptOnMachine, machineHookKeys, runsOnMachine, spawnOnMachine, type Terminal } from './sessionHost'
 import { madeFarWorktree, missingFarFolders, pathsThere } from './farWorktrees'
 import { farClaudeSettings, farCliEnv, farCliFiles, machineTerminal, machineWindowsTerminal, withFarCliCommand, withFarCliPath } from './machineSessions'
@@ -185,6 +186,7 @@ export function createStartsOnMachine(runTerminal: RunTerminal) {
       if (stop.ends(p)) return STOPPED_FIRST
       if (found) drawnFromBefore(req.sessionId)
       runTerminal(found ? { ...req, adopt: true } : req, p, spawn.statusSource ?? 'none')
+      if (found) giveEarlyKeys(req.sessionId)
       return { ok: true, statusSource: spawn.statusSource ?? 'none' }
     } catch (err) {
       codexSessions.delete(req.sessionId)

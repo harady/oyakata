@@ -250,6 +250,7 @@
   "terminal-trust": 25,
   "test-owner": 14,
   "tray": 25,
+  "typed-before-connected": 60,
   "uncaught": 3,
   "unsent-enter": 32,
   "usage": 35,
