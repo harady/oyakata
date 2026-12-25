@@ -10,9 +10,10 @@ const LANGUAGES: Record<string, SymbolLanguage> = {
   '.py': 'py', '.pyi': 'py',
   '.go': 'go',
   '.rs': 'rs',
+  '.cs': 'cs',
 }
 
-export type SymbolLanguage = 'js' | 'py' | 'go' | 'rs'
+export type SymbolLanguage = 'js' | 'py' | 'go' | 'rs' | 'cs'
 
 /** The language of a file, when its names can be followed; null for any other. */
 export function symbolLanguage(path: string): SymbolLanguage | null {
@@ -101,6 +102,38 @@ function rsDefinitions(word: string): RegExp[] {
   ]
 }
 
+/** C#'s keywords that may stand where a name does (x switch { … }): never a name that is defined. */
+const CS_KEYWORDS = new Set('switch when with and or not is as in out ref return new await throw yield case default var'.split(' '))
+
+/** The modifiers (after attributes on the same line: [Fact] public), a type and the words that start a statement, for C#'s shapes. */
+const CS_MODIFIERS = '(?:\\[[^\\]]*\\]\\s*)*(?:(?:public|private|protected|internal|static|readonly|const|volatile|virtual|override|abstract|sealed|async|extern|unsafe|new|partial|required|file|event|fixed)\\s+)*'
+/** A type, as a result or a field's: int, List<T>, string[], int?, (int, string), List<(string Name, int N)>, Outer.Inner. */
+const CS_TYPE = '(?:\\([^)]*\\)|[\\w.]+(?:<(?:[^;=()]|\\([^()]*\\))*>)?)(?:\\[[,\\s]*\\])*\\??'
+/** Words that start a statement or a clause, not a type: return x; await F(…); new F(…); select F(x); or Point(1). */
+const CS_STATEMENT = '(?!(?:return|await|new|throw|else|yield|case|goto|using|in|is|as|out|ref|await|typeof|nameof|default|from|select|where|orderby|group|by|join|on|equals|let|into|ascending|descending|when|and|or|not|var\\s+\\w+\\s*\\()\\b)'
+
+/** The shapes of a line that defines `word` in C#. */
+function csDefinitions(word: string): RegExp[] {
+  const w = escape(word)
+  const [modifiers, type, statement] = [CS_MODIFIERS, CS_TYPE, CS_STATEMENT]
+  return [
+    // class C, struct S, interface I, enum E, record R, record struct R, namespace N (and A.B.N).
+    new RegExp(`^\\s*${modifiers}(?:class|struct|interface|enum|record(?:\\s+(?:class|struct))?)\\s+${w}(?![\\w])`),
+    new RegExp(`^\\s*namespace\\s+(?:[\\w.]+\\.)?${w}(?![\\w.])`),
+    // delegate T D(…)
+    new RegExp(`^\\s*${modifiers}delegate\\s+${type}\\s+${w}\\s*[<(]`),
+    // A method: T M(…), T M<U>(…), after any modifiers.
+    new RegExp(`^\\s*${modifiers}${statement}${type}\\s+${w}\\s*(?:<[^>]*>)?\\s*\\(`),
+    // A constructor: a modifier, then its name and (.
+    new RegExp(`^\\s*(?:(?:public|private|protected|internal|static)\\s+)+${w}\\s*\\(`),
+  ]
+}
+
+/** A C# field or property: T name; T name = …; T Name { get; } T Name => …, which it is only in a type (see definesSymbolAt). */
+function csBlockDefinitions(word: string): RegExp[] {
+  return [new RegExp(`^\\s*${CS_MODIFIERS}${CS_STATEMENT}${CS_TYPE}\\s+${escape(word)}\\s*(?:[;={]|=>|$)`)]
+}
+
 /** A Rust struct's field: name: Type, (pub name: Type,), which it is only in a struct (see definesSymbolAt). */
 function rsBlockDefinitions(word: string): RegExp[] {
   const visible = '(?:pub(?:\\s*\\([^)]*\\))?\\s+)?'
@@ -129,7 +162,7 @@ const opensGoBlock = (line: string) => /^(?:var|const|type)\s*\(/.test(line) || 
 
 /** The shapes that define a name only in a block of the right kind (see definesSymbolAt). */
 function blockDefinitions(word: string, language: SymbolLanguage): RegExp[] {
-  return language === 'go' ? goIndentedDefinitions(word) : language === 'rs' ? rsBlockDefinitions(word) : []
+  return language === 'go' ? goIndentedDefinitions(word) : language === 'rs' ? rsBlockDefinitions(word) : language === 'cs' ? csBlockDefinitions(word) : []
 }
 
 /** A line's code without its strings and its comment at the end, for counting braces. */
@@ -170,11 +203,12 @@ function blockHead(lines: readonly string[], index: number, column = Infinity): 
 }
 
 /** Whether the head of a block opens a type whose lines may define names (a struct, a class). */
-const opensTypeBlock = (head: string, language: SymbolLanguage) => language === 'rs' ? /\b(?:struct|union)\s+\w+/.test(head) : false
+const opensTypeBlock = (head: string, language: SymbolLanguage) => language === 'rs' ? /\b(?:struct|union)\s+\w+/.test(head)
+  : language === 'cs' ? /\b(?:class|struct|record|interface)\s+\w+/.test(head) : false
 
 /** Whether a line might define `word` once the block it is in is known: a field, in Go a group's name. */
 export function mayDefineInBlock(line: string, word: string, language: SymbolLanguage): boolean {
-  return !(language === 'go' && GO_KEYWORDS.has(word)) && !/^\s*\/[/*]/.test(line) && blockDefinitions(word, language).some((shape) => shape.test(line))
+  return !(language === 'go' && GO_KEYWORDS.has(word)) && !(language === 'cs' && CS_KEYWORDS.has(word)) && !/^\s*\/[/*]/.test(line) && blockDefinitions(word, language).some((shape) => shape.test(line))
 }
 
 /**
@@ -208,8 +242,8 @@ export function definesSymbolAt(lines: readonly string[], index: number, word: s
 export function definesSymbol(line: string, word: string, language: SymbolLanguage): boolean {
   // A comment is not a definition.
   const code = language === 'py' ? line.replace(/^\s*#.*$/, '') : line.replace(/^\s*(?:\/\/|\*|\/\*).*$/, '')
-  const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : language === 'rs' ? rsDefinitions(word) : jsDefinitions(word)
-  if (language === 'go' && GO_KEYWORDS.has(word)) return false
+  const shapes = language === 'py' ? pyDefinitions(word) : language === 'go' ? goDefinitions(word) : language === 'rs' ? rsDefinitions(word) : language === 'cs' ? csDefinitions(word) : jsDefinitions(word)
+  if ((language === 'go' && GO_KEYWORDS.has(word)) || (language === 'cs' && CS_KEYWORDS.has(word))) return false
   return code !== '' && shapes.some((shape) => shape.test(code))
 }
 

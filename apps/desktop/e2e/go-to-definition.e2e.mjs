@@ -1,5 +1,5 @@
 // End-to-end check of Go to Definition (F12) and Find All References (Shift+F12) in the file editor,
-// in a repository of many TypeScript files (and Python, Go and Rust ones): F12 on a name opens the file that defines it, at its line,
+// in a repository of many TypeScript files (and Python, Go, Rust and C# ones): F12 on a name opens the file that defines it, at its line,
 // a file not yet committed included, and Alt+Left goes back; Shift+F12 shows its uses in the editor's peek; a name
 // defined nowhere says so, and more uses than are shown say they are cut; lines added and not saved yet, and
 // letters of more than one byte before the name, still lead to the name; and the window goes on being drawn
@@ -52,6 +52,9 @@ writeFileSync(join(work, 'src', 'use.go'), 'package main\n\nfunc run(s *lib.Stor
 // Rust: a method in an impl block, called from another file.
 writeFileSync(join(work, 'lib', 'store.rs'), 'pub struct Store {\n    pub name: String,\n}\n\nimpl Store {\n    pub fn open(&self, path: &str) -> bool {\n        true\n    }\n}\n')
 writeFileSync(join(work, 'src', 'use.rs'), 'fn run(s: &Store) {\n    s.open("x");\n}\n')
+// C#: a method of a class, called from another file.
+writeFileSync(join(work, 'lib', 'Store.cs'), 'namespace App;\n\npublic class Store\n{\n    public bool Open(string path)\n    {\n        return true;\n    }\n}\n')
+writeFileSync(join(work, 'src', 'Use.cs'), 'namespace App;\n\nclass Use\n{\n    bool Run(Store s) => s.Open("x");\n}\n')
 // A function's own names: a parameter with the name of an import, written over lines; the import used
 // out of that function; and a member of the same name as a variable of the file's.
 writeFileSync(join(work, 'src', 'own.ts'), "import { openFile } from '../lib/files'\nexport function run(\n  openFile: Opener,\n) {\n  return openFile('a')\n}\nexport const later = openFile('b')\nexport function use(store: Store) {\n  const open = 2\n  return store.open() + open\n}\n")
@@ -79,8 +82,9 @@ const stub = `file:${join(work, 'src', 'stub.pyi')}`
 const box = `file:${join(work, 'src', 'box.py')}`
 const goFile = `file:${join(work, 'src', 'use.go')}`
 const rustFile = `file:${join(work, 'src', 'use.rs')}`
+const csFile = `file:${join(work, 'src', 'Use.cs')}`
 const ownFile = `file:${join(work, 'src', 'own.ts')}`
-state([tab, python, stub, box, goFile, rustFile, ownFile])
+state([tab, python, stub, box, goFile, rustFile, csFile, ownFile])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -391,6 +395,16 @@ try {
   const rustAt = rust ? await cursorIn() : ''
   check('in Rust, F12 opens where a method is defined, at its name', rust && rustAt.includes('pub fn ¦open('), `${rust ? 'store.rs opened' : 'store.rs not opened'}: ${rustAt}`)
   if (rust) await page.keyboard.press('ControlOrMeta+W')
+
+  // C#: F12 on a method called opens where its class defines it.
+  await page.locator('.pane .tab', { hasText: 'Use.cs' }).click()
+  await until(async () => (await shown()).some((l) => l.includes('s.Open(')))
+  await at(5, 29)
+  await page.keyboard.press('F12')
+  const cs = await until(async () => (await shows('Store.cs').count()) > 0 && (await shown()).some((l) => l.includes('public bool Open(')))
+  const csAt = cs ? await cursorIn() : ''
+  check('in C#, F12 opens where a method is defined, at its name', cs && csAt.includes('public bool ¦Open('), `${cs ? 'Store.cs opened' : 'Store.cs not opened'}: ${csAt}`)
+  if (cs) await page.keyboard.press('ControlOrMeta+W')
 
   // Against: the same tabs opened by hand, without a search, launched again.
   await app.close()
