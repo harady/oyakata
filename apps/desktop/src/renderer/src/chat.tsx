@@ -29,6 +29,8 @@ import {
   MOBILE_MAX_PHOTOS,
   mobileFileProblem,
   unansweredSinceHandOver,
+  isHere,
+  type OtherChanges,
 } from '@oyakata/core'
 import { useOwnNotices, withOwnNotices } from './ownNotices'
 import { useStreamMessagesQueued, useStreamingReply, useToolProgress } from './streamingReplies'
@@ -146,10 +148,12 @@ export function ChatView(props: {
         ? { vendor: codexRewind ? 'codex' as const : 'claude' as const, edits, busy: rewindBusy, go: onRewind, filesToRestore: async (messageId: string) => {
             if (codexRewind) return { files: [], all: true }
             const told = await window.oyakata.streamFilesToRestore(session.id, messageId).catch(() => null)
-            return { files: filesToRestore(itemsNow.current, messageId, told), all: !!told }
+            const files = filesToRestore(itemsNow.current, messageId, told)
+            const others = files.length && isHere(session.cwd) ? await window.oyakata.otherChanges(session.vendorSessionId!, messageId, files.map((file) => file.path)).catch(() => ({})) as Record<string, OtherChanges> : {}
+            return { files: files.map((file) => (others[file.path] ? { ...file, others: others[file.path] } : file)), all: !!told }
           } }
         : null,
-    [onRewind, session.id, session.vendor, session.chatOnly, session.vendorSessionId, codexRewind, rewindBusy, edits],
+    [onRewind, session.id, session.vendor, session.chatOnly, session.vendorSessionId, session.cwd, codexRewind, rewindBusy, edits],
   )
   const readWholeHere = useCallback((toolIds: readonly string[]) => void readWhole(conversationFor(session), toolIds), [session])
   // A session in Claude Code's stream mode has no terminal to show, and writes its reply here as it goes.

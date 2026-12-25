@@ -79,9 +79,11 @@ function edit(path: string, lines: DiffLine[], whole?: boolean): FileEdit {
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
 
-/** The edits a Claude Code call makes (Edit, MultiEdit, Write); empty for any other call. */
+/** The edits a Claude Code call makes (Edit, MultiEdit, Write, NotebookEdit); empty for any other call. */
 export function claudeEdits(name: string, input: unknown): FileEdit[] {
   if (!isRecord(input)) return []
+  // A cell's new text; what it replaced comes with the record of the edit (see recordedCell).
+  if (name === 'NotebookEdit') return str(input.notebook_path) ? [edit(str(input.notebook_path), input.edit_mode === 'delete' ? [] : lineDiff('', str(input.new_source)))] : []
   const path = str(input.file_path)
   if (!path) return []
   if (name === 'Edit') return [edit(path, lineDiff(str(input.old_string), str(input.new_string)))]
@@ -167,6 +169,15 @@ export function recordedPatch(patch: unknown): RecordedPatch | null {
     }
   }
   return lines.length ? { lines, added, removed } : null
+}
+
+/** A notebook's edit from Claude Code's record of it: the cell's lines, with no numbers, as a notebook is not read by line. */
+export function recordedCell(result: unknown): RecordedPatch | null {
+  if (!isRecord(result) || typeof result.notebook_path !== 'string' || typeof result.new_source !== 'string' || result.error) return null
+  const old = result.edit_mode === 'insert' ? '' : str(result.old_source)
+  const lines = lineDiff(old, result.edit_mode === 'delete' ? '' : result.new_source)
+  const { added, removed, lines: shown } = edit('', lines)
+  return shown.length ? { lines: shown, added, removed } : null
 }
 
 /** The files a turn changed, each with its lines added and removed and its edits in order. */

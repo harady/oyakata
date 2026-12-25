@@ -319,7 +319,7 @@ if (args.includes('--no-session-persistence')) {
           const call = 'toolu_w' + ++n
           record({ type: 'file-history-delta', trackingPath: 'note.txt', backup: { backupFileName: null, version: 1, realParentDir: process.cwd() } })
           record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
-          record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] } })
+          record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] }, toolUseResult: { type: 'create', filePath: join(process.cwd(), 'note.txt'), content: 'hi', structuredPatch: [], originalFile: null } })
         }
         if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it: ' + r.message) + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
         if (was === 'background') await reply(r.behavior === 'allow' ? 'The background agent wrote it.' : 'The background agent was told: ' + r.message)
@@ -1601,13 +1601,16 @@ await page.evaluate(() => {
   await until(async () => (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
   await writeMessage.hover()
   await until(() => writeMessage.getByRole('button', { name: 'Rewind to here' }).isEnabled())
-  await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
-  await rewindMenu.waitFor()
-  await restoring.sayNoTo(null)
   // The person has written in that file since: that goes too, and can be brought back.
   const note = join(work, 'note.txt')
   writeFileSync(note, 'by the agent\nand by me\n')
+  await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
+  check('the list marks a file others changed too, with how many lines', (await rewindMenu.locator('li', { hasText: 'note.txt' }).innerText()).replace(/\s+/g, ' ').includes('Other changes +2 −1'), await rewindMenu.innerText())
+  await page.locator('.chat').first().screenshot({ path: join(shotsDir, 'chat-only-rewind-others.png') })
+  await restoring.sayNoTo(null)
   await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
+  check("the question names what others wrote in it, by the line", (await restoring.asked()).some((q) => q.includes('"note.txt" +2 −1')), JSON.stringify(await restoring.asked()))
   check('the files are put back by Claude Code itself, to before that message', await until(() => !!rewound()), JSON.stringify(launches().slice(launchesBefore)))
   check('in this conversation, at that message', JSON.stringify(rewound()) === JSON.stringify(['-p', '--resume', copyId, '--rewind-files', writeRecord?.uuid]), JSON.stringify(rewound()))
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))

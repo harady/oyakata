@@ -332,6 +332,7 @@ const api: OyakataApi = {
   stopProcess: (sessionId, again) => ipcRenderer.invoke('pty:stop', sessionId, again),
   endProcess: (sessionId) => ipcRenderer.invoke('pty:end', sessionId),
   rewindClaudeFiles: (req) => ipcRenderer.invoke('claude:rewind-files', req),
+  otherChanges: (conversation, messageId, paths) => ipcRenderer.invoke('claude:other-changes', conversation, messageId, paths),
   filesBefore: (sessionId) => ipcRenderer.invoke('files-before:of', sessionId),
   bringFilesBack: (id, over) => ipcRenderer.invoke('files-before:bring-back', id, over),
   dropFilesBefore: (sessionId) => ipcRenderer.invoke('files-before:drop', sessionId),

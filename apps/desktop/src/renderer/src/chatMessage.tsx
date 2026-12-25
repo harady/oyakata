@@ -142,10 +142,12 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
   /** Putting the code back takes the person's own later changes with it: they are asked first, with the files as they are now. */
   const sure = async (mode: 'both' | 'code') => {
     const { files: now, all } = await rewind.filesToRestore(item.id)
+    const theirs = now.flatMap(({ path, others }) => (others ? [JSON.stringify(shortPath(path, folder)) + (others === 'some' ? '' : ` +${others.added} −${others.removed}`)] : []))
     return confirm([
       t(mode === 'both' ? 'Restore code and conversation?' : 'Restore code?'),
       ...(now.length ? [[t('These files go back to how they were before this message:'), someNames(now.map((file) => shortPath(file.path, folder)), 10, '\n')].join('\n')] : []),
       ...(all ? [] : [t('Other files may go back too.')]),
+      ...(theirs.length ? [[t("Changes not made by Claude's edits, which will be lost:"), ...theirs.slice(0, 10), ...(theirs.length > 10 ? [t('and {count} more', { count: theirs.length - 10 })] : [])].join('\n')] : []),
       t('Changes you or other sessions made to them since then will be lost too. Files the agent created since then will be deleted.'),
       // Nothing of another machine's files is copied here (see main/filesBefore.ts).
       isHere(folder) ? t('What the files hold now is kept on this computer for {n} days, so you can undo this.', { n: FILES_KEPT_DAYS }) : t('This cannot be undone.'),
@@ -232,7 +234,10 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
               <ul>
                 {files.map((f) => (
                   <li key={f.path} title={f.path}>
-                    <span className="chat-rewind-path">{f.path}</span> {f.added !== undefined && <LineCounts added={f.added} removed={f.removed ?? 0} />}
+                    <span className="chat-rewind-file"><span className="chat-rewind-path">{f.path}</span> {f.added !== undefined && <LineCounts added={f.added} removed={f.removed ?? 0} />}</span>
+                    {f.others && <span className="chat-rewind-others" title={t('Changed by you, another session or a command. These changes go too.')}>
+                      {t('Other changes')}{f.others !== 'some' && <> <LineCounts {...f.others} /></>}
+                    </span>}
                   </li>
                 ))}
               </ul>
