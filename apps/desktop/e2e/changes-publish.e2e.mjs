@@ -385,6 +385,28 @@ try {
   check('the one just made opens in the app', await madeView.getByText('Publish selected changes').isVisible())
   await madeView.getByRole('button', { name: 'Close', exact: true }).click()
   await until('closing it goes back to its button', () => sidebar.getByRole('button', { name: 'Open the pull request' }).evaluate((b) => b === document.activeElement))
+  check('it takes the place of making one, before GitHub lists it', await createPull.count() === 0 && await sidebar.locator('[data-publish-next="pr"]').count() === 0)
+  // As GitHub lists it: one that ended leaves room for another, an open one does not, whoever made it.
+  // A lookup still under way answers with the list of before, so the window comes back until it shows.
+  const listed = async (state) => {
+    writeFileSync(pulls, JSON.stringify(state ? [{ number: 41, title: 'Made elsewhere', url: 'https://github.com/example/test-app/pull/41', state, isDraft: false,
+      headRefName: branch, updatedAt: '2026-12-01T00:00:00Z' }] : []))
+    await until('the panel to follow a list with ' + (state ?? 'none'), async () => {
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await new Promise((done) => setTimeout(done, 500))
+      return (await createPull.count()) === (state === 'OPEN' ? 0 : 1)
+    })
+  }
+  await sidebar.getByRole('button', { name: 'Push…', exact: true }).click()
+  await push.getByRole('button', { name: 'Cancel' }).click()
+  await listed('OPEN')
+  await capture('pull-request-open')
+  await sidebar.getByRole('button', { name: 'Open the pull request' }).click()
+  await page.getByRole('dialog', { name: 'Pull request #41' }).getByText('Made elsewhere').waitFor()
+  check('an open one made elsewhere is opened, not made again', true)
+  await page.getByRole('dialog', { name: 'Pull request #41' }).getByRole('button', { name: 'Close', exact: true }).click()
+  await listed('MERGED')
+  await listed()
 
   // Pull needs a branch that origin has moved on: it only fast-forwards, and refuses anything else.
   git(repo, ['remote', 'set-url', 'origin', origin])

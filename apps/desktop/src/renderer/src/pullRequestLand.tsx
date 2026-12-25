@@ -257,7 +257,7 @@ export function PullRequestReviewersDialog({ root, branch, pr, onClose }: Target
         <label className="pr-reviewer-typed">{t('Someone else')}
           <input type="text" value={typed} disabled={sending} spellCheck={false} placeholder={t('GitHub user name')}
             onChange={(event) => setTyped(event.currentTarget.value)}
-            onKeyDown={(event) => { if (event.key === 'Enter') void send() }} />
+            onKeyDown={(event) => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) void send() }} />
         </label>
         <p className="hint">{t('This will ask on GitHub as @{login} using gh.', { login: view.login })}</p>
         {error && <p role="alert">{t(error)}</p>}
