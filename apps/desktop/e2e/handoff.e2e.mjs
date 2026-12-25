@@ -27,12 +27,13 @@ const ID = '6f1e2d3c-4b5a-4987-8765-0123456789ab'
 const projectDir = join(claudeConfig, 'projects', 'e2e-project')
 mkdirSync(projectDir, { recursive: true })
 const transcript = join(projectDir, `${ID}.jsonl`)
+const PICTURE = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
 const lines = [
   { type: 'user', uuid: 'h1', message: { role: 'user', content: 'Add a dark mode switch to the settings page' } },
   { type: 'assistant', uuid: 'h2', message: { content: [{ type: 'tool_use', id: 'toolu_1', name: 'Read', input: { file_path: 'src/settings.tsx' } }] } },
   { type: 'user', uuid: 'h3', message: { content: [{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'export function Settings() {}' }] } },
   { type: 'assistant', uuid: 'h4', message: { content: [{ type: 'text', text: 'I added the switch. The test for it still fails.' }] } },
-  { type: 'user', uuid: 'h5', message: { role: 'user', content: 'Please fix that test next' } },
+  { type: 'user', uuid: 'h5', message: { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: PICTURE } }, { type: 'text', text: 'Please fix that test next' }] } },
 ]
 writeFileSync(transcript, lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
 
@@ -69,6 +70,7 @@ if (process.argv.includes('app-server')) {
     else if (request.method === 'thread/start') reply({ id: request.id, result: { thread: { id: thread, cwd: request.params.cwd } } })
     else if (request.method === 'turn/start') {
       appendFileSync(out, request.params.input.map((input) => input.text ?? '').join(''))
+      appendFileSync(join(process.env.OYAKATA_E2E_OUT, who + '-pictures.txt'), request.params.input.filter((input) => input.type === 'localImage').map((input) => input.path + '\\n').join(''))
       reply({ id: request.id, result: { turn: { id: 'turn', status: 'inProgress' } } })
       reply({ method: 'turn/completed', params: { threadId: thread, turn: { id: 'turn', status: 'completed' } } })
     }
@@ -158,7 +160,9 @@ try {
   while (!existsSync(out) && Date.now() < deadline) await page.waitForTimeout(300)
   const got = existsSync(out) ? readFileSync(out, 'utf8') : ''
   check('Codex gets the brief as its first message, once ready', got.includes('started with Claude in this folder'), got.slice(0, 120))
-  check('the brief has the first request and the latest one', got.includes('User: Add a dark mode switch to the settings page') && got.includes('User: Please fix that test next'))
+  check('the brief has the first request and the latest one', got.includes('User: Add a dark mode switch to the settings page') && got.includes('User: [image 1 attached to this message] Please fix that test next'))
+  const pictures = existsSync(join(userData, 'codex-pictures.txt')) ? readFileSync(join(userData, 'codex-pictures.txt'), 'utf8').trim().split('\n') : []
+  check('the picture of the latest request goes with it', pictures.length === 1 && existsSync(pictures[0]) && readFileSync(pictures[0]).toString('base64') === PICTURE, pictures.join())
   check('with the answer and the tool call in order', /User: Add a dark mode[\s\S]*\(Read: src\/settings\.tsx — done\)[\s\S]*Claude: I added the switch[\s\S]*Please fix that test next/.test(got))
   check('and where the full conversation is', got.includes(transcript))
   check('the brief is sent only once', got.split('started with Claude in').length === 2)

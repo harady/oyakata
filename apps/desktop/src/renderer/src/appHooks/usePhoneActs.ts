@@ -101,10 +101,11 @@ export function usePhoneActs(stateRef: RefObject<AppState | null>, put: { archiv
     if (act.kind === 'command') return terminals.typeAgentCommand(sessionId, act.text, session.vendor)
     const track = !act.untilSent && terminals.statusOf(sessionId) === 'working' && (session.vendor === 'claude' || session.vendor === 'codex')
     const before = track ? conversationFor(session).view.items.filter((i) => i.kind === 'user').map((i) => i.id) : []
+    const conversation = stateRef.current?.sessions.find((s) => s.id === sessionId)?.vendorSessionId
     const sentAt = Date.now()
     const sent = await terminals.sendMessage(sessionId, act.text, session.vendor, act.attachments ?? [], 'phone', act.untilSent ? ANSWER_WAIT_MS : undefined)
     // Only compare timestamps on the same clock.
-    if (sent && track) phoneSent(sessionId, { text: act.text, before, ...(!isOverSsh(session.cwd) ? { sentAt } : {}), files: act.attachments?.length ?? 0 })
+    if (sent && track) phoneSent(sessionId, { text: act.text, before, ...(conversation ? { conversation } : {}), ...(!isOverSsh(session.cwd) ? { sentAt } : {}), files: act.attachments?.length ?? 0 })
     return sent
   }
 }
