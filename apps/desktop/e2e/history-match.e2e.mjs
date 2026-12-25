@@ -86,6 +86,15 @@ for (const vendor of ['claude', 'codex']) {
     await side.locator('.history-details .primary').click()
     await end.waitFor()
     assert.equal(await find.count(), 0)
+    const matched = await page.evaluate(async ([word, agent, session]) => {
+      const { matches } = await window.oyakata.searchPastConversations(word, [agent])
+      const line = matches[0]
+      const selected = await window.oyakata.findInChat('history', agent, session, word, line)
+      const all = await window.oyakata.findInChat('history', agent, session, word, [[0, null]])
+      return { line: Object.keys(line), at: line.at, length: line.length, size: line.size, selected, all }
+    }, [query, vendor, id])
+    console.log('History line and chat matches', JSON.stringify(matched))
+    assert.equal(matched.selected?.hits[0]?.id, matched.all.hits[0].id)
     if (claude) await excerpt.click()
     else await excerpt.press('Enter')
     await current.filter({ hasText: first }).waitFor()
