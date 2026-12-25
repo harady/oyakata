@@ -78,12 +78,13 @@ const until = async (fn, ms = 20_000) => {
 }
 // What the terminal shows, from its start: what it says when it cannot start comes first.
 const shown = (t) => t.replace(/\s+/g, ' ').trim().slice(0, 900)
-const launch = () => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: '1' } })
+// `leaves`: the app leaves what runs there as it closes. The last one does not, so nothing is left for the checks after this.
+const launch = (leaves) => electron.launch({ executablePath: electronPath, args: [appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_KEEP_SESSIONS: leaves ? '1' : '0' } })
 
 let app
 try {
   there(`[Environment]::SetEnvironmentVariable('Path', ${psText(`${bin};${pathBefore}`)}, 'User')`)
-  app = await launch()
+  app = await launch(true)
   let page = await app.firstWindow({ timeout: 30_000 })
   const text = () => page.evaluate(() => document.querySelector('.pane .xterm-rows')?.textContent ?? '')
   const type = async (line) => {
@@ -107,7 +108,7 @@ try {
 
   // Closed, the app leaves it running there; opened again, it takes up the same PowerShell.
   check('the app closes by itself', await closeApp(app, 'first', 30_000, { leaves: true }))
-  app = await launch()
+  app = await launch(false)
   page = await app.firstWindow({ timeout: 30_000 })
   check('opened again, the terminal shows', await until(() => page.locator('.pane .xterm').count().then((n) => n > 0), 60_000))
   check('with what it printed before', await until(async () => (await text()).includes(`SELF=${self}=END`), 60_000), (await text()).slice(-400))
@@ -152,7 +153,7 @@ try {
     check('and with the others', names.includes(at === 'C:\\' ? 'Users' : folderName), names.join(', '))
   }
 } finally {
-  if (app) check('the app closes by itself', await closeApp(app, 'second', 30_000, { leaves: true }))
+  if (app) check('the app closes by itself', await closeApp(app, 'second'))
   there(`[Environment]::SetEnvironmentVariable('Path', ${pathBefore ? psText(pathBefore) : '$null'}, 'User')`)
   try {
     there(`Remove-Item -Recurse -Force -LiteralPath '${folder.replace(/'/g, "''")}'`)
