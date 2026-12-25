@@ -287,7 +287,10 @@ import { keepOnlyCutReplies } from './cutReplies'
 import { hasNewSessionReference, keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
-import { anyFirstMessageWaiting } from './firstMessages'
+import { anyFirstMessageWaiting, waitingFirstMessage } from './firstMessages'
+import { readConversationEnd } from './chatConversation'
+import { hostSlow } from './hostSlow'
+import { lookAtKept } from './sentBefore'
 import { anyQueueGoing } from './heldMessages'
 import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
@@ -736,11 +739,23 @@ export function App() {
   // order) those of the workbenches no window shows, so no two windows start the same one.
   useEffect(() => {
     if (!loaded) return
-    void window.oyakata.workbenchesElsewhere().then((elsewhere) => {
+    const elsewhere = window.oyakata.workbenchesElsewhere()
+    const isFirst = (s: AppState, shown: ReadonlySet<string>) => s.workbenches.find((w) => shown.has(w.id))?.id === s.activeWorkbenchId
+    // What was sent and not read as the app went (see sentBefore.ts).
+    void lookAtKept({
+      sessions: () => stateRef.current?.sessions ?? [],
+      running: async (id) => (await window.oyakata.adoptable(id)) || hostSlow(),
+      read: (session) => readConversationEnd(session, 20_000),
+      waits: (id) => waitingFirstMessage(id) !== null,
+      statusOf: terminals.statusOf,
+      onStatus: terminals.onStatus,
+      markUnread: (id) => window.oyakata.setUnread(id, true, true),
+    }, elsewhere.then((others) => !!stateRef.current && isFirst(stateRef.current, new Set([stateRef.current.activeWorkbenchId, ...others]))))
+    void elsewhere.then((others) => {
       const s = stateRef.current
       if (!s) return
-      const shown = new Set([s.activeWorkbenchId, ...elsewhere])
-      const first = s.workbenches.find((w) => shown.has(w.id))?.id === s.activeWorkbenchId
+      const shown = new Set([s.activeWorkbenchId, ...others])
+      const first = isFirst(s, shown)
       const mine = s.workbenches.filter((w) => w.id === s.activeWorkbenchId || (first && !shown.has(w.id)))
       const byId = new Map(s.sessions.map((x) => [x.id, x]))
       const ids = [...new Set(mine.filter(wakesOnOpen).flatMap((w) => sessionsInLayout(w.layout)))]

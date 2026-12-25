@@ -915,6 +915,8 @@ export interface SentMessage {
   unsure?: number
   /** The agent it was sent to, or the connection it was sent over, has ended. */
   gone?: boolean
+  /** Kept from before the page was opened: its agent may have ended since. */
+  kept?: boolean
   /** One sent after it shows, and it does not. */
   passed?: boolean
   /** The agent has begun on it (a compaction asked for): no longer waiting to be taken. */
