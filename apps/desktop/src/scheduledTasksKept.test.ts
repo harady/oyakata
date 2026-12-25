@@ -4,10 +4,10 @@
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import fs, { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { register } from 'node:module'
+import { register, syncBuiltinESMExports } from 'node:module'
 
 // The app's files import each other without an extension (its bundler adds it): this test lets Node do the same.
 register(
@@ -20,6 +20,7 @@ register(
 }`),
 )
 const { botRunFailed, cancelWaitingPrompt, lookNow, taskPromptNotSent, removeScheduledTask, runScheduledTaskNow, saveScheduledTask, scheduledTasks, startScheduledTasks, stopScheduledTasks } = await import('./main/scheduledTasks.ts')
+const { tryWaiting, writeDone } = await import('./main/fileInPlace.ts')
 
 test('a prompt said not to be sent before the runs are read is recorded once they are', () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
@@ -177,5 +178,57 @@ test('a prompt that waits for its session: canceled, paused or never sent, its r
     assert.equal(held.size, 0)
   } finally {
     stopScheduledTasks()
+  }
+})
+
+test('failed edits leave the schedule and pending prompts alone, even after disk space returns', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-stk-'))
+  const file = join(dir, 'scheduled-tasks.json')
+  const task = { id: 't1', name: 'Look', enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: dir, prompt: 'Look', createdAt: 1 }
+  let changes = 0
+  const dropped: string[] = []
+  const start = async () => {
+    startScheduledTasks(dir, async () => ({ ok: false, error: 'not here' }), () => false, () => { changes++ }, undefined, undefined, undefined, undefined, (id) => { dropped.push(id); return [] })
+    await new Promise<void>((resolve) => setImmediate(resolve))
+  }
+  let code = ''
+  const open = fs.openSync
+  const mock = t.mock.method(fs, 'openSync', (path: string, flags: string, mode?: number) => {
+    if (code && path === file + '.tmp') throw Object.assign(new Error(code), { code })
+    return open(path, flags, mode)
+  })
+  syncBuiltinESMExports()
+  try {
+    await start()
+    assert.ok(saveScheduledTask(task))
+    const before = changes
+    code = 'EACCES'
+    assert.equal(saveScheduledTask({ ...task, id: 't2' }), null)
+    assert.equal(saveScheduledTask({ ...task, name: 'Changed' }, true), null)
+    assert.equal(saveScheduledTask({ ...task, enabled: false }), null)
+    assert.equal(removeScheduledTask(task.id), false)
+    code = 'ENOSPC'
+    assert.equal(removeScheduledTask(task.id), false)
+    assert.deepEqual(scheduledTasks().tasks.map((t) => [t.name, t.enabled]), [['Look', true]])
+    assert.equal(changes, before)
+    assert.deepEqual(dropped, [])
+    code = ''
+    tryWaiting()
+    stopScheduledTasks()
+    await start()
+    assert.deepEqual(scheduledTasks().tasks.map((t) => [t.name, t.enabled]), [['Look', true]])
+    assert.ok(saveScheduledTask({ ...task, enabled: false }))
+    assert.deepEqual(dropped, ['t1'])
+    stopScheduledTasks()
+    await start()
+    assert.equal(scheduledTasks().tasks[0]?.enabled, false)
+    assert.equal(removeScheduledTask(task.id), true)
+    assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).tasks, [])
+  } finally {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+    stopScheduledTasks()
+    writeDone(file)
+    rmSync(dir, { recursive: true, force: true })
   }
 })
