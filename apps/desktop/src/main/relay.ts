@@ -158,7 +158,7 @@ function changed(next: RelayStatus['state'], error = ''): void {
 /** What may keep the relay from answering, by what the last try was told, and what to do: one line that fits a proxy and no proxy alike. */
 export function relayNotReachedWhy(failure: string): string {
   if (/\b407\b/.test(failure)) return 'The proxy asks for a user name and password that Oyakata does not have. Put them in the proxy address (HTTPS_PROXY), or ask whoever runs the network.'
-  if (/CERT|certificate|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/i.test(failure)) return "The relay's certificate is not trusted on this computer. If the network opens secure connections with its own certificate, that certificate needs to be installed in Windows."
+  if (/CERT|certificate|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/i.test(failure)) return "The relay's certificate is not trusted on this computer. If the network opens secure connections with its own certificate, that certificate needs to be installed on this computer."
   return 'The relay has not answered for a while. Check that this computer can reach the internet, and the proxy settings if the network goes through one.'
 }
 
