@@ -90,9 +90,15 @@ export async function foldersElsewhere(root: string, disk: Disk): Promise<string
   if (!listed.ok) return null
   const folders = new Set<string>()
   for (const file of listed.out.split('\0')) if (file.includes('/')) folders.add(file.slice(0, file.lastIndexOf('/')))
-  const away = await Promise.all([...folders].map((folder) =>
-    checkLinks(join(root, folder), { given: root, real: root }, disk).then(() => null, (err: unknown) => (err instanceof LeadsElsewhere ? folder : null))))
-  return away.filter((folder) => folder !== null)
+  const away: string[] = []
+  const left = [...folders]
+  // A few at a time: thousands at once keep the app from answering meanwhile, and are no sooner done.
+  await Promise.all(Array.from({ length: 16 }, async () => {
+    for (let folder = left.pop(); folder !== undefined; folder = left.pop()) {
+      await checkLinks(join(root, folder), { given: root, real: root }, disk).catch((err: unknown) => err instanceof LeadsElsewhere && away.push(folder!))
+    }
+  }))
+  return away
 }
 
 /**
