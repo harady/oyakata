@@ -18,6 +18,7 @@ import { openUrl } from './outsideApp'
 import { observeBrowserDownloads, registerBrowserDownloadPage } from './browserDownloads'
 import { watchBrowserPage } from './browserMemory'
 import { watchPageLeaving } from './pageLeaving'
+import { watchPageSignIn } from './pageSignIn'
 
 /** The session the pages of the app's browser share unless a profile is chosen (kept on disk: signing in to a site lasts). */
 export { BROWSER_PARTITION }
@@ -142,8 +143,11 @@ export function guardWebviews(page: WebContents, onOpen: (url: string) => void, 
     watchPageLeaving(guest, (byPerson) => {
       if (!page.isDestroyed()) page.send('browser:leaving', guest.id, byPerson)
     })
-    // Only the main process hears this; the page's tab shows it.
     const guestId = guest.id
+    watchPageSignIn(guest, (ask) => {
+      if (!page.isDestroyed()) page.send('browser:sign-in', guestId, ask)
+    })
+    // Only the main process hears this; the page's tab shows it.
     const tellAudible = (audible: boolean) => {
       if (!page.isDestroyed()) page.send('browser:audible', guestId, audible)
     }
@@ -209,7 +213,11 @@ export async function clearBrowserSiteData(owner: WebContents, guestId: unknown,
   const profile = page.session
   try {
     await profile.clearStorageData({ origin, storages: siteStorage })
-    if (cookies) await clearSiteCookies(profile.cookies, origin)
+    if (cookies) {
+      await clearSiteCookies(profile.cookies, origin)
+      // The names and passwords given to sites go for the whole profile: they cannot be told apart by site.
+      await profile.clearAuthCache()
+    }
     return 'cleared'
   } catch {
     return 'failed'
@@ -227,6 +235,7 @@ export async function clearBrowserStorage(range: unknown, types: unknown, ids: s
       const profile = session.fromPartition(partition)
       if (storages.length) await profile.clearStorageData({ storages })
       if (types.includes('cache')) await profile.clearCache()
+      if (types.includes('cookies')) await profile.clearAuthCache()
     }
     return 'cleared'
   } catch {
@@ -243,6 +252,7 @@ export async function forgetBrowserProfile(profile: unknown): Promise<boolean> {
     const kept = session.fromPartition(partition)
     await kept.clearStorageData()
     await kept.clearCache()
+    await kept.clearAuthCache()
     return true
   } catch {
     return false

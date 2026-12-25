@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MobilePush, MobilePushWhy } from '@oyakata/core'
-import { t } from '../i18n'
+import { inOneLine, t } from '../i18n'
 import { phonePushArrived, phonePushOf, pushPhoneCommits } from './bridge'
 import { Over } from './phoneOver'
 
@@ -94,6 +94,7 @@ export function PhonePush(props: { sessionId: string; title: string; uncommitted
         {missing && step === 'look' && <p className="phone-note" role="status">{t('The commits did not reach origin. You can push them again.')}</p>}
         {looking && props.uncommitted > 0 && <p className="phone-note">{t(props.uncommitted === 1 ? '1 file that is not committed is not sent.' : '{n} files that are not committed are not sent.', { n: props.uncommitted })}</p>}
         {push?.isDefault && looking && <p className="phone-push-stop">{t('{branch} is the default branch. This goes straight in, without a pull request.', { branch: push.branch })}</p>}
+        {push?.submodules && looking && <p className="phone-push-stop">{t('No remote is known to have the current commit of {names}. Others cannot get {names} until you push it in the submodule\'s own folder.', { names: inOneLine(push.submodules) })}</p>}
         {step === 'reading' && <p className="phone-note" role="status">{t('Loading…')}</p>}
         {step === 'unread' && <p className="phone-note" role="status">{t('The changes could not be read from the computer.')}</p>}
         {step === 'none' && <p role="status">{t('There is nothing to push.')}</p>}

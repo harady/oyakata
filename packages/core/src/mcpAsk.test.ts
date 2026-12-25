@@ -9,10 +9,17 @@ const form = (properties: object, required: string[] = []) => mcpAsk({ server: '
 
 test('what an MCP server asks is read from the stream, also from the hello’s answer', () => {
   const ask = { server: 'deploy', message: 'Go on?', fields: [] }
-  assert.deepEqual(parseClaudeStreamLine(line({ mode: 'form', requested_schema: { type: 'object', properties: {} } })), [{ kind: 'mcp-ask', requestId: 'r1', ask }])
-  assert.deepEqual(parseClaudeStreamLine(line({})), [{ kind: 'mcp-ask', requestId: 'r1', ask }])
+  assert.deepEqual(parseClaudeStreamLine(line({ mode: 'form', requested_schema: { type: 'object', properties: {} } })), [{ kind: 'mcp-ask', requestId: 'r1', server: 'deploy', ask }])
+  assert.deepEqual(parseClaudeStreamLine(line({})), [{ kind: 'mcp-ask', requestId: 'r1', server: 'deploy', ask }])
   const hello = JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: 'h', response: {}, pending_elicitation_requests: [JSON.parse(line({}))] } })
-  assert.deepEqual(parseClaudeStreamLine(hello).at(-1), { kind: 'mcp-ask', requestId: 'r1', ask })
+  assert.deepEqual(parseClaudeStreamLine(hello).at(-1), { kind: 'mcp-ask', requestId: 'r1', server: 'deploy', ask })
+})
+
+test('the server is named as the person set it up, and all it says the question is about is shown', () => {
+  const [event] = parseClaudeStreamLine(line({ display_name: 'Payments', title: 'Allow a transfer', description: 'To the shop', message: 'Go on?' }))
+  assert.deepEqual(event, { kind: 'mcp-ask', requestId: 'r1', server: 'deploy', ask: { server: 'deploy', message: 'Payments\nAllow a transfer\nTo the shop\nGo on?', fields: [] } })
+  const [again] = parseClaudeStreamLine(line({ title: 'Go on?', message: 'Go on?' }))
+  assert.equal(again?.kind === 'mcp-ask' && again.ask?.message, 'Go on?')
 })
 
 test('each kind of value is read, with what it starts as', () => {
@@ -46,7 +53,7 @@ test('what the card cannot show is set aside, so that its tool ends', () => {
     { mode: 'url', url: 'javascript:alert(1)' },
     { mode: 'url', url: 'https://bank.example@evil.example/' },
   ]) {
-    assert.deepEqual(parseClaudeStreamLine(line(request)), [{ kind: 'mcp-ask', requestId: 'r1', ask: null }], JSON.stringify(request))
+    assert.deepEqual(parseClaudeStreamLine(line(request)), [{ kind: 'mcp-ask', requestId: 'r1', server: 'deploy', ask: null }], JSON.stringify(request))
   }
   assert.deepEqual(JSON.parse(claudeMcpAnswerLine('r1', null, null)).response, { subtype: 'success', request_id: 'r1', response: { action: 'cancel' } })
 })

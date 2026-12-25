@@ -4,6 +4,12 @@
 export const browser: Readonly<Record<string, string>> = {
   '{name} cannot be reached. This tab loads again once it can be.': '{name} に接続できません。接続できるようになると、このタブを自動で読み込み直します。',
   'This page could not be loaded.': 'このページを読み込めませんでした。アドレスと接続を確認して、もう一度読み込んでください。',
+  'Sign in to {site}': '{site} にサインイン',
+  'This site asks for a user name and password:': '次のサイトがユーザー名とパスワードを要求しています。',
+  'The connection to this site is not encrypted.': 'このサイトへの接続は暗号化されていません。',
+  'The user name or password was not accepted.': 'ユーザー名またはパスワードが正しくありません。',
+  'User name': 'ユーザー名',
+  Password: 'パスワード',
   'This page stopped working.': 'このページは動かなくなりました。再読み込みしてください。',
   'Open another computer…': '別のコンピューターを開く…',
   'Open another computer': '別のコンピューターを開く',

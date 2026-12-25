@@ -23,6 +23,43 @@ export const reconnectingIds = (): string[] => Object.keys(cut).filter((id) => !
 /** Why a session's connection is not made again by itself, where that is known. */
 export const notReconnectedWhy = (sessionId: string): NotReconnected | undefined => cut[sessionId]?.left
 
+/** Sessions of an earlier run of the app whose machine is being connected to for a while already. Nothing of theirs was cut: only said. */
+const awaited = new Set<string>()
+
+export function setAwaited(sessionId: string, on: boolean): void {
+  if (awaited.has(sessionId) === on) return
+  if (on) awaited.add(sessionId)
+  else awaited.delete(sessionId)
+  tell()
+}
+
+/** A machine reached sooner than this is not said to be connected to. */
+const SAY_AFTER_MS = 2_000
+
+/**
+ * Waits for a start on another machine, and says that it is being connected to for as long as that is what is
+ * waited for: not when it is `connected` already. What `say` gives back takes it away again, before the start is answered.
+ */
+export async function sayingReconnecting<T>(started: Promise<T>, connected: () => Promise<boolean>, say: () => () => void, after = SAY_AFTER_MS): Promise<T> {
+  let over = false
+  let unsay: (() => void) | undefined
+  const timer = setTimeout(async () => {
+    if (!(await connected().catch(() => true)) && !over) unsay = say()
+  }, after)
+  try {
+    return await started
+  } finally {
+    over = true
+    clearTimeout(timer)
+    unsay?.()
+  }
+}
+
+/** Whether a session reads as reconnecting: its connection went, or is made again after the app was closed. */
+export const readsReconnecting = (sessionId: string): boolean => awaited.has(sessionId) || reconnectingTo(sessionId) !== undefined
+
+export const useReadsReconnecting = (sessionId: string): boolean => useSyncExternalStore(subscribe, () => readsReconnecting(sessionId))
+
 export function useReconnecting(sessionId: string): string | undefined {
   return useSyncExternalStore(subscribe, () => reconnectingTo(sessionId))
 }

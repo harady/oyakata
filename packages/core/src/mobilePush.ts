@@ -18,6 +18,8 @@ export interface MobilePush {
   isDefault: boolean
   /** The folder, its branch, its last commit and origin, in a short word: sent back with the push. */
   stamp: string
+  /** Submodules at a commit that, as far as the computer knows, is on no remote of theirs. */
+  submodules?: string[]
   /** It cannot be pushed from a phone as it is. */
   why?: Extract<MobilePushWhy, 'diverged' | 'secret' | 'many'>
 }

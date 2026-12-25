@@ -83,3 +83,12 @@ test('an agent that ran on is looked at once it has been at rest for a while', a
   await new Promise((r) => setImmediate(r))
   assert.deepEqual(w.unread, ['c_on'])
 })
+
+test('an agent on another machine, not reached as the page opens, is not taken for one that ended', async () => {
+  for (const cwd of ['wsl://Ubuntu/home/me/work', 'ssh://dev-box/home/me/work']) {
+    const w = world([session('d_far', { cwd })], { d_far: [card('has it')] }, { d_far: [] })
+    await lookAtKept(w.parts, Promise.resolve(true))
+    assert.equal(w.read.length, 0, cwd)
+    assert.equal(w.cards.d_far?.[0]?.lost, undefined, cwd)
+  }
+})

@@ -119,6 +119,8 @@ export type ScheduledRunStatus =
   | 'skipped-limit'
   /** Not sent: the person took it back while its session was not free for it. */
   | 'skipped-canceled'
+  /** Given to a bot whose agent's usage limit stopped its turn: it is given again once the limit is lifted. */
+  | 'limited'
   /** A background run ended with no error (`detail` is the last line it wrote). */
   | 'completed'
   /** Starting its session failed, a background run ended with an error, or the turn of the bot given it did (`detail` says why). */
@@ -143,7 +145,18 @@ export interface ScheduledRun {
  * which started a session or a command.
  */
 export function lastRunGivenToBot(runs: readonly ScheduledRun[]): ScheduledRun | undefined {
-  return runs.find((r) => (r.status === 'completed' || r.status === 'failed') && !r.sessionId && !!r.detail?.startsWith('Given to the bot'))
+  return runs.find((r) => (r.status === 'completed' || r.status === 'failed' || r.status === 'limited') && !r.sessionId && !!r.detail?.startsWith('Given to the bot'))
+}
+
+/**
+ * How many runs of a task were skipped since `since` as the session of its last one was still going,
+ * of `runs`, oldest first: undefined when `sessionId` is not that session. `more`: older ones may no longer be kept.
+ */
+export function runsSkippedFor(runs: readonly ScheduledRun[], sessionId: string, since: number): { count: number; more: boolean } | undefined {
+  const last = runs.findLastIndex((r) => r.status === 'started')
+  if (last < 0 || runs[last]!.sessionId !== sessionId) return undefined
+  const after = runs.slice(last + 1)
+  return { count: after.filter((r) => r.status === 'skipped-running' && r.at >= since).length, more: last === 0 && runs.length >= SCHEDULED_RUNS_KEPT && !!after[0] && after[0].at >= since }
 }
 
 /** Missed times older than this are not run, only recorded as skipped. */
@@ -386,10 +399,13 @@ export function cleanPrecheck(value: unknown): string | undefined {
   return line || undefined
 }
 
-/** A task's runs with these added, newest last, keeping only the latest SCHEDULED_RUNS_KEPT. */
+/** A task's runs with these added, newest last, keeping only the latest SCHEDULED_RUNS_KEPT. The last one that started is always among them: its session may still be going, which the later ones were skipped for. */
 export function addRuns(runs: readonly ScheduledRun[], added: readonly ScheduledRun[]): ScheduledRun[] {
   const all = [...runs, ...added]
-  return all.length > SCHEDULED_RUNS_KEPT ? all.slice(-SCHEDULED_RUNS_KEPT) : all
+  if (all.length <= SCHEDULED_RUNS_KEPT) return all
+  const kept = all.slice(-SCHEDULED_RUNS_KEPT)
+  const started = kept.some((r) => r.status === 'started') ? undefined : all.findLast((r) => r.status === 'started')
+  return started ? [started, ...kept.slice(1)] : kept
 }
 
 /** A task's pull request trigger as kept, or undefined when it is not one. */

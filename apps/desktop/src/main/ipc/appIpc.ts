@@ -33,6 +33,7 @@ import { restartHostFromApp } from '../hostRestart'
 import { registerHtmlPreview } from '../htmlPreview'
 import { registerMediaPreview } from '../mediaPreview'
 import { keepAwakeStatus, setKeepAwakeMode } from '../keepAwake'
+import { setSpellCheck } from '../spellCheck'
 import { openAtLogin, setOpenAtLogin } from '../openAtLogin'
 import { agentInfoSaid, type AppWindow, appWindows, closesToTray, hiddenWindow, isDevBuild, mobilePort, openWindows, phoneActs, phoneUnsentAt, ptys, send, sendStatePatch, statuses, windowOf } from '../mainContext'
 import { mobileChanged } from '../mobile'
@@ -45,7 +46,8 @@ import { finishFileSaves, HOST_END_WAIT_MS, hostState, quitAfterFileSaves, quitS
 import { lookNow as lookAtScheduledTasks } from '../scheduledTasks'
 import { readProcessUsage } from '../processUsage'
 import { networkIsBack, reconnectingNow, reconnectNow, stopReconnecting } from '../machineBack'
-import { foundTerminalPids, hostIsSlow, leaveMachineHosts, onHostSlow } from '../sessionHost'
+import { machinePlace } from '../machineSessions'
+import { foundTerminalPids, hostIsSlow, leaveMachineHosts, machineConnection, onHostSlow } from '../sessionHost'
 import { endThemAgain, notStopped, onNotStopped } from '../notStopped'
 import { createSessionRuntime, endSession, killSession, sleepHiddenWorktree, stopSession } from '../sessionRuntime'
 import { findGitBash, hasWindowsWslShell } from '../shellLaunch'
@@ -169,6 +171,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     if (!entry.hasFileEdits && !entry.win.isVisible() && closesToTray) foldLater()
   })
   ipcMain.on('awake:mode', (_e, mode: unknown) => setKeepAwakeMode(keepAwakeMode(parseSettings({ keepAwake: mode }))))
+  ipcMain.on('spelling:check', (_e, on: unknown) => setSpellCheck(on !== false))
   ipcMain.handle('awake:status', () => keepAwakeStatus())
   ipcMain.handle('login:open', () => openAtLogin())
   ipcMain.handle('login:set-open', (_e, on: unknown) => setOpenAtLogin(on === true))
@@ -306,6 +309,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('host:is-slow', () => hostIsSlow())
   onHostSlow((slow) => send('host:slow', slow))
   ipcMain.handle('machine:reconnecting', () => reconnectingNow())
+  ipcMain.handle('machine:connected', (_e, place: unknown) => {
+    const there = typeof place === 'string' ? machinePlace(place) : null
+    return !there || machineConnection(there.machine) !== null
+  })
   ipcMain.handle('machine:reconnect-now', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? reconnectNow(sessionId) : 'ended'))
   // Only a page is told that there is a network again; the system says when the computer wakes.
   ipcMain.on('machine:network-back', networkIsBack)

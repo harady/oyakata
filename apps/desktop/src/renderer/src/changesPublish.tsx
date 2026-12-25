@@ -4,7 +4,7 @@ import { PullRequestFields } from './pullRequestFields'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
 import { FollowedWrite, useFollowedWrite } from './followedWrite'
-import { sentences, t } from './i18n'
+import { inOneLine, sentences, t } from './i18n'
 import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
 import { PULL_REQUEST_MADE_EVENT } from './gitHead'
@@ -212,6 +212,7 @@ const undoneMessages = new Map<string, { revision: string; message: string }>()
 const whyNotCommit = (state: ChangesPublishState, inOperation: boolean): string =>
   inOperation ? 'Finish the current Git operation before committing.'
     : state.notEverything === 'conflict' ? 'A conflict is not resolved yet. Resolve it, then stage the files to commit.'
+    : state.notEverything === 'submodules' ? 'The only changes are inside submodules. Commit them in the submodule\'s own folder.'
     : state.staged.length ? 'Finish the current Git operation before committing.'
       : 'Choose Unstaged changes in the Changes panel, and stage the files to commit.'
 
@@ -444,6 +445,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
             <ul className="changes-publish-files">{everything.files.map(({ path, oldPath, isNew }) => (
               <li key={path}>{oldPath ? `${oldPath} → ${path}` : path}{isNew && <> <span className="changes-tag">{t('New')}</span></>}</li>
             ))}</ul>
+            {everything.submodules && <p>{t('Changes not committed inside {names} stay out of this commit. Commit them in the submodule\'s own folder.', { names: inOneLine(everything.submodules) })}</p>}
           </> : <>
             {state.notEverything && <p>{t(whyNotCommit(state, inOperation))}</p>}
             {history && <p>{t('Enter a new message to amend the last commit.')}</p>}
@@ -460,6 +462,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
         </label>
       </>}
       {state && action === 'push' && state.origin && !confirming && <p>{t('Push {branch} to origin at {origin}?', { branch: state.branch, origin: state.origin })}</p>}
+      {state?.submodulesToPush && action === 'push' && <p role="note">{t('No remote is known to have the current commit of {names}. Others cannot get {names} until you push it in the submodule\'s own folder.', { names: inOneLine(state.submodulesToPush) })}</p>}
       {state?.undo && action === 'commit' && !(state.commitRevision || everything || history || undone) && <p>{t(whyNotCommit(state, inOperation))}</p>}
       {undone && !error && <p role="status">{t('The last commit was undone. Its changes are staged.')}</p>}
       {/* The commit before is offered in the same place next: a double-click takes back only one. */}
@@ -515,7 +518,7 @@ export function PublishDialog({ onMerged, currentBranch, folder, expectedBranch,
           {t(write.stopping ? 'Stopping…' : pushing ? 'Stop push' : 'Stop commit')}
         </button> : confirming ? <button key="rewrite" type="button" className="mini" disabled={!canRewrite || busy} onClick={() => void submit()}>
           {t(busy ? 'Working…' : action === 'commit' ? 'Amend last commit' : 'Force push with lease')}
-        </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : draft?.draft ? 'Create draft pull request' : TEXT[action].submit)}</button>}
+        </button> : <button key="normal" type="submit" className="primary" disabled={!canSubmit || busy || drafting}>{t(busy ? 'Working…' : everything ? STAGE_ALL : draft?.draft ? 'Create draft pull request' : action === 'push' && state?.submodulesToPush ? 'Push anyway' : TEXT[action].submit)}</button>}
       </footer>
     </form>
   </dialog>

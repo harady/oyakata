@@ -8,6 +8,7 @@
 // and the invitation it takes), and only once turned on in the settings; otherwise nothing is shown
 // and nothing connects.
 
+import { subscribe } from 'node:diagnostics_channel'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type ClientRequest } from 'node:http'
 import { dirname, join } from 'node:path'
@@ -73,6 +74,8 @@ const PONG_LATE_MS = 25_000
 /** The longest wait before trying the relay again, and while it says it is too busy. */
 const RETRY_MOST_MS = 15_000
 const BUSY_RETRY_MOST_MS = 60_000
+/** Not connected for this long: the line says what may be in the way and what to do, not only that it is trying. */
+const SAY_WHY_AFTER_MS = 30_000
 /** A phone that has met this computer shows within this long that it is paired, or is let go: it holds one of the relay's few places. */
 const SHOW_PAIRED_MS = 15_000
 /** Most requests a phone has open at once (its streams among them). */
@@ -89,11 +92,31 @@ let mobilePort: () => number = () => 0
 let onChange: () => void = () => {}
 let isPaired: (authorization: string | undefined) => boolean = () => false
 let showPairedMs = SHOW_PAIRED_MS
+let sayWhyAfterMs = SAY_WHY_AFTER_MS
 let wanted = false
 let socket: WebSocket | null = null
 let state: RelayStatus['state'] = 'off'
 let lastError = ''
 let retries = 0
+/** When the tries that have not connected began, or 0 while connected. */
+let failingSince = 0
+/** What the last try that failed was told, kept only to tell its kind: never shown or written down (it may hold the proxy's address). */
+let lastFailure = ''
+
+// A WebSocket's error event carries nothing of why it failed. undici tells it on this channel: a
+// proxy's 407, a certificate not trusted, a refused connection. Only a failure to reach the relay's
+// own host, while trying, is kept.
+subscribe('undici:client:connectError', (message) => {
+  const { connectParams, error } = message as { connectParams?: { hostname?: string }; error?: unknown }
+  const config = wanted && state === 'connecting' ? relayConfig() : null
+  if (!config || !connectParams?.hostname) return
+  try {
+    if (new URL(config.url).hostname.replace(/^\[|\]$/g, '') !== connectParams.hostname.replace(/^\[|\]$/g, '')) return
+  } catch {
+    return
+  }
+  lastFailure = failureText(error)
+})
 let retry: { timer: ReturnType<typeof setTimeout>; busy: boolean } | null = null
 let nextOnlineTry = 0
 let pingTimer: ReturnType<typeof setInterval> | null = null
@@ -150,6 +173,24 @@ function changed(next: RelayStatus['state'], error = ''): void {
   onChange()
 }
 
+/** What may keep the relay from answering, by what the last try was told, and what to do: one line that fits a proxy and no proxy alike. */
+export function relayNotReachedWhy(failure: string): string {
+  if (/\b407\b/.test(failure)) return 'The proxy asks for a user name and password that Oyakata does not have. Put them in the proxy address (HTTPS_PROXY), or ask whoever runs the network.'
+  if (/CERT|certificate|SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/i.test(failure)) return "The relay's certificate is not trusted on this computer. If the network opens secure connections with its own certificate, that certificate needs to be installed on this computer."
+  return 'The relay has not answered for a while. Check that this computer can reach the internet, and the proxy settings if the network goes through one.'
+}
+
+/** The messages and codes of an error and what caused it, to tell its kind. */
+function failureText(err: unknown): string {
+  const parts: string[] = []
+  for (let e = err, depth = 0; e && typeof e === 'object' && depth < 4; e = (e as { cause?: unknown }).cause, depth++) {
+    const { message, code } = e as { message?: unknown; code?: unknown }
+    if (typeof message === 'string') parts.push(message)
+    if (typeof code === 'string') parts.push(code)
+  }
+  return parts.join(' ')
+}
+
 /** Why the relay let this computer go, by the code it closed with; '' when it is worth trying again. */
 function closedWhy(code: number): string {
   if (code === RELAY_CLOSE.invitation) return 'The relay did not take the invitation.'
@@ -204,6 +245,7 @@ function connect(): void {
   const config = relayConfig()
   if (!wanted || socket || !config) return
   changed('connecting', lastError)
+  lastFailure = ''
   // The way the rest of the app goes to the relay: through the proxy of the system's settings, if any.
   void Promise.all([loadIdentity(), undiciFor(config.url)]).then(
     ([id, { undici, dispatcher }]) => {
@@ -218,6 +260,8 @@ function connect(): void {
       ws.onopen = () => {
         if (socket !== ws) return
         retries = 0
+        failingSince = 0
+        lastFailure = ''
         lastPong = Date.now()
         pingTimer = setInterval(() => {
           if (Date.now() - lastPong > PONG_LATE_MS) return lose(ws)
@@ -233,7 +277,11 @@ function connect(): void {
         }
         onEnvelope(event.data)
       }
-      ws.onerror = () => {}
+      ws.onerror = (event) => {
+        // Most often empty (see the channel above), so only taken when it says something.
+        const said = failureText((event as unknown as { error?: unknown }).error)
+        if (socket === ws && said) lastFailure = said
+      }
       ws.onclose = (event) => {
         if (socket !== ws) return
         socket = null
@@ -244,7 +292,9 @@ function connect(): void {
         // Refused for good: not tried again until turned off and on.
         if (why) return changed('error', why)
         const busy = event.code === RELAY_CLOSE.tooMuch
-        changed('connecting', busy ? 'The relay is too busy for this computer now.' : '')
+        if (!failingSince) failingSince = Date.now()
+        const long = Date.now() - failingSince >= sayWhyAfterMs
+        changed('connecting', busy ? 'The relay is too busy for this computer now.' : long ? relayNotReachedWhy(lastFailure) : '')
         const most = busy ? BUSY_RETRY_MOST_MS : RETRY_MOST_MS
         const wait = Math.min(most, 1000 * 2 ** Math.min(retries++, 6))
         const timer = setTimeout(() => {
@@ -420,12 +470,13 @@ function endPhone(phone: Phone, tellRelay: boolean): void {
 }
 
 /** Where relay.json and this computer's keys are, the phone page's port (0 while it is closed), whether a request's Authorization is a paired phone's, and whom to tell of a change. */
-export function initRelay(options: { userData: string; mobilePort: () => number; isPaired: (authorization: string | undefined) => boolean; onChange: () => void; /** For a test: see SHOW_PAIRED_MS. */ showPairedMs?: number }): void {
+export function initRelay(options: { userData: string; mobilePort: () => number; isPaired: (authorization: string | undefined) => boolean; onChange: () => void; /** For a test: see SHOW_PAIRED_MS. */ showPairedMs?: number; /** For a test: see SAY_WHY_AFTER_MS. */ sayWhyAfterMs?: number }): void {
   userData = options.userData
   mobilePort = options.mobilePort
   isPaired = options.isPaired
   onChange = options.onChange
   showPairedMs = options.showPairedMs ?? SHOW_PAIRED_MS
+  sayWhyAfterMs = options.sayWhyAfterMs ?? SAY_WHY_AFTER_MS
 }
 
 /** Connects to the relay, or lets go of it: connected while the phone page is open and the relay is turned on. */
@@ -436,6 +487,8 @@ export function setRelay(on: boolean): RelayStatus {
     // Turned on again after an error: tried again from the start.
     if (!was) {
       retries = 0
+      failingSince = 0
+      lastFailure = ''
       lastError = ''
     }
     connect()
