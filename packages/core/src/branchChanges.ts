@@ -21,6 +21,8 @@ export interface BranchFile {
   created?: true
   /** A submodule at the commit it was at, with changes inside it: nothing here can be staged or committed of it. */
   insideOnly?: true
+  /** A submodule: what changed is in its own repository. */
+  submodule?: true
 }
 
 /** The changes of a session's folder, in two groups. */
@@ -59,12 +61,14 @@ export function parseNumstat(out: string): BranchFile[] {
   const files: BranchFile[] = []
   const created = new Set<string>()
   const insideOnly = new Set<string>()
+  const submodules = new Set<string>()
   for (let i = 0; i < parts.length; i++) {
     const raw = /^:([0-7]{6}) ([0-7]{6}) (\S+) (\S+) ([A-Z])\d*$/.exec(parts[i]!)
     if (raw) {
       // Its path follows, or two for a renamed or copied file.
       const [, before, after, from, to, kind] = raw
       if (kind === 'A') created.add(parts[i + 1] ?? '')
+      if (after === '160000') submodules.add(parts[i + (kind === 'R' || kind === 'C' ? 2 : 1)] ?? '')
       if (before === '160000' && after === before && from === to) insideOnly.add(parts[i + 1] ?? '')
       i += kind === 'R' || kind === 'C' ? 2 : 1
       continue
@@ -82,7 +86,7 @@ export function parseNumstat(out: string): BranchFile[] {
     }
     // A file that clashes in a merge is named twice, one after the other: as unmerged, then with its lines.
     if (!oldPath && files.at(-1)?.path === path) files.pop()
-    files.push({ path, ...(oldPath ? { oldPath } : {}), added: binary ? 0 : Number(m[1]), removed: binary ? 0 : Number(m[2]), ...(binary ? { binary: true as const } : {}), ...(created.has(path) ? { created: true as const } : {}), ...(insideOnly.has(path) ? { insideOnly: true as const } : {}) })
+    files.push({ path, ...(oldPath ? { oldPath } : {}), added: binary ? 0 : Number(m[1]), removed: binary ? 0 : Number(m[2]), ...(binary ? { binary: true as const } : {}), ...(created.has(path) ? { created: true as const } : {}), ...(insideOnly.has(path) ? { insideOnly: true as const } : {}), ...(submodules.has(path) ? { submodule: true as const } : {}) })
   }
   return files
 }

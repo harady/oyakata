@@ -182,6 +182,19 @@ try {
   check('above the chat, how many files changed, with the lines added and removed', await until(async () => /^4 changed files\s+\+1004 −1/.test((await bar.innerText()).replace(/\s+/g, ' '))), await bar.innerText().catch(() => 'none'))
   await shot('mobile-changes-1-chat.png')
   check('the buttons of the chat take a finger: a press lands within 44px', (await tooSmall()).length === 0, (await tooSmall()).join(', '))
+  // The changes and the files share a line where their words fit, and stand one below the other where they do not.
+  const lines = () => phone.evaluate(() => {
+    const [c, f] = ['.phone-changes', '.phone-files-line'].map((x) => document.querySelector(x).getBoundingClientRect())
+    const cut = [...document.querySelectorAll('.phone-lines > button')].some((b) => b.scrollWidth > b.clientWidth + 1)
+    return { same: c.top === f.top, below: f.top >= c.bottom - 1, wide: Math.round(f.width) >= innerWidth, filled: Math.round(f.right) === innerWidth, cut, across: document.documentElement.scrollWidth > innerWidth }
+  })
+  const short = await lines()
+  check('the changes and the files share one line', short.same && short.filled && !short.cut && !short.across, JSON.stringify(short))
+  const large = await phone.addStyleTag({ content: '.phone-lines > button, .phone-lines .phone-counts { font-size: 26px !important; }' })
+  const big = await lines()
+  check('with large text they stand one below the other, each the whole width', big.below && big.wide && big.filled && !big.cut && !big.across, JSON.stringify(big))
+  await shot('mobile-changes-1-large-text.png')
+  await large.evaluate((e) => e.remove())
   // The line stays one line when the phone loses its connection and gets it back.
   const link = await phone.context().newCDPSession(phone)
   await link.send('Network.enable')

@@ -61,14 +61,14 @@ export function gitIn(repo: Repo, args: string[], timeout?: number, input?: stri
 }
 
 /** A path as git takes it from outside the folder: from its top, and as it is (no patterns). */
-const pathspec = (p: string) => `:(top,literal)${p}`
+export const pathspec = (p: string) => `:(top,literal)${p}`
 
 /** A new file larger than this is counted and shown as one that cannot be read line by line. */
 const NEW_FILE_MAX = 1024 * 1024
 /** New files read to count their lines, in all, at one look; the rest show no count. */
-const NEW_FILES_READ_MAX = 8 * 1024 * 1024
+export const NEW_FILES_READ_MAX = 8 * 1024 * 1024
 /** New files listed at most. */
-const NEW_FILES_MAX = 500
+export const NEW_FILES_MAX = 500
 const NONE: BranchChanges = { uncommitted: [], committed: [], base: null }
 
 const toSlash = (p: string) => p.replace(/\\/g, '/')
@@ -455,7 +455,7 @@ async function comparisonBase(repo: Repo, branch?: unknown): Promise<CommittedRa
   return ancestor ? { label: branch, before: ancestor, after: 'HEAD' } : null
 }
 
-async function committedRange(repo: Repo, comparison: unknown): Promise<CommittedRange | null> {
+export async function committedRange(repo: Repo, comparison: unknown): Promise<CommittedRange | null> {
   if (!comparison || typeof comparison !== 'object' || !('commit' in comparison)) return comparisonBase(repo, comparison)
   const { commit } = comparison
   if (typeof commit !== 'string' || !OBJECT_ID.test(commit)) return null
@@ -469,7 +469,7 @@ async function committedRange(repo: Repo, comparison: unknown): Promise<Committe
   return { label: commit, before: firstParent, after: commit, selectedCommit: selectedCommit(object.out) }
 }
 
-function committedDiff(range: CommittedRange, options: string[], paths: string[] = []): string[] {
+export function committedDiff(range: CommittedRange, options: string[], paths: string[] = []): string[] {
   const diff = range.before === null ? ['diff-tree', '--root', '-r', '--no-commit-id'] : ['diff']
   const refs = range.before === null ? [range.after] : [range.before, range.after]
   return [...diff, ...options, '-M', '--no-color', '--no-ext-diff', '--no-textconv', ...refs, '--', ...paths]
@@ -487,7 +487,7 @@ async function committedChanges(repo: Repo, comparison?: unknown): Promise<Pick<
  * A new file's text, when it is a plain file in the folder that can be read line by line;
  * 'binary' for one that is not text, and null for one not read (too large, a link, gone).
  */
-async function newFileText(root: string, path: string): Promise<string | 'binary' | null> {
+export async function newFileText(root: string, path: string): Promise<string | 'binary' | null> {
   if (!insidePath(path)) return null
   const file = join(root, path)
   try {
@@ -522,7 +522,7 @@ export async function allNewFiles(repo: Repo): Promise<string[] | null> {
   return out.out.split('\0').filter((entry) => entry.startsWith('?? ')).map((entry) => entry.slice(3))
 }
 
-function uncommittedArgs(scope: unknown): string[] {
+export function uncommittedArgs(scope: unknown): string[] {
   // With no HEAD yet, Git compares the index with the empty tree.
   if (scope === 'staged') return ['--cached']
   return scope === 'unstaged' ? [] : ['HEAD']
@@ -544,7 +544,7 @@ export async function uncommittedFile(repo: Repo, path: string, scope: IndexDiff
   return found ? describeNewFile(found, await newFileText(repo.top, found)) : null
 }
 
-function describeNewFile(path: string, text: string | null): BranchFile {
+export function describeNewFile(path: string, text: string | null): BranchFile {
   const file: BranchFile = { path, added: 0, removed: 0, untracked: true }
   if (text === 'binary') file.binary = true
   else if (text === null) file.uncounted = true
@@ -639,7 +639,7 @@ async function withUnchangedLines(repo: Repo, patch: ChangePatch | null, diff: R
 }
 
 /** The empty tree is known to Git in both SHA-1 and SHA-256 repositories. */
-async function emptyComparison(repo: Repo): Promise<string[]> {
+export async function emptyComparison(repo: Repo): Promise<string[]> {
   const tree = await gitIn(repo, ['hash-object', '-t', 'tree', '--stdin'], 10_000, '')
   return tree.ok && OBJECT_ID.test(tree.out.trim()) ? [tree.out.trim()] : ['--cached']
 }

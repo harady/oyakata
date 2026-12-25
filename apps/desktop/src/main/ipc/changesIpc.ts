@@ -55,6 +55,8 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   ipcMain.handle('changes:commits', read('changes:commits', []))
   ipcMain.handle('changes:operation', read('changes:operation', null))
   ipcMain.handle('changes:diff', read('changes:diff', null))
+  ipcMain.handle('changes:submodule', read('changes:submodule', null))
+  ipcMain.handle('changes:submodule-diff', read('changes:submodule-diff', null))
   ipcMain.handle('changes:images', read('changes:images', null))
   ipcMain.handle('changes:conflict', read('changes:conflict', null))
   ipcMain.handle('changes:stamps', read('changes:stamps', []))
@@ -80,7 +82,14 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
   ipcMain.handle('changes:commit-all', act('changes:commit-all', CUT_OFF))
   ipcMain.handle('changes:push', act('changes:push', CUT_OFF))
   ipcMain.handle('changes:stop-push', act('changes:stop-push', false))
-  ipcMain.handle('changes:push-progress', read('changes:push-progress', null))
+  const progress = read('changes:push-progress', null)
+  // A window gpg opens on another machine is not behind this one: not said of a folder there.
+  ipcMain.handle('changes:push-progress', async (e, folder: unknown) => {
+    const now = await progress(e, folder)
+    if (!elsewhere(folder) || !now || typeof now !== 'object') return now
+    const { keyWindow: _there, ...rest } = now as { keyWindow?: unknown }
+    return rest
+  })
   ipcMain.handle('changes:pull', act('changes:pull', CUT_OFF))
   ipcMain.handle('changes:merge-origin', act('changes:merge-origin', CUT_OFF))
   ipcMain.handle('changes:preview-pr', (_e, folder: unknown, revision) => (elsewhere(folder) ? previewFarPullRequest(folder, revision) : previewChangesPullRequest(folder, revision)))

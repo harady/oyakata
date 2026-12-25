@@ -56,6 +56,8 @@ export const gitApi: GitApi = {
   openChangePreviews: (folder, group, path, oldPath, scope, comparison, known) =>
     ipcRenderer.invoke('html-preview:open-change', folder, group, path, oldPath, scope, comparison, known),
   changeFilePath: (folder, path) => ipcRenderer.invoke('files:change-path', folder, path),
+  submoduleChanges: (folder, group, path, scope, comparison, oldPath) => ipcRenderer.invoke('changes:submodule', folder, group, path, scope, comparison, oldPath),
+  submoduleDiff: (folder, group, path, file, oldFile, scope, comparison, oldPath) => ipcRenderer.invoke('changes:submodule-diff', folder, group, path, file, oldFile, scope, comparison, oldPath),
   changeImages: (folder, group, path, oldPath, scope, comparison) => ipcRenderer.invoke('changes:images', folder, group, path, oldPath, scope, comparison),
   changeConflict: (folder, path) => ipcRenderer.invoke('changes:conflict', folder, path),
   conflictPlaces: (folder, path) => ipcRenderer.invoke('changes:conflict-places', folder, path),

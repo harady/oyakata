@@ -629,6 +629,15 @@ export function Pane(props: {
   const stopped = !gone && !isDraft && props.status === 'exited' ? session : null
   // One on another machine is looked for there, as it starts: this computer's programs say nothing of it.
   const agent = useMissingAgent(stopped && isHere(stopped.cwd) ? stopped.vendor : undefined, stopped ? props.commandFor(stopped.vendor) : '')
+  // Pressed twice while its program is looked for, it is started again once.
+  const restarting = useRef<string | null>(null)
+  const restart = async (one: Session) => {
+    if (restarting.current === one.id) return
+    restarting.current = one.id
+    const absent = await agent.check()
+    restarting.current = null
+    if (!absent) terminals.restart(one)
+  }
   const conversationGone = useConversationGone(stopped, stopped ? props.commandFor(stopped.vendor) : '')
   const branchFolder = session && !isDraft && !gone ? session.cwd : null
 
@@ -1150,7 +1159,7 @@ export function Pane(props: {
               <button
                 className="mini"
                 title={session.vendorSessionId && !session.clearedAt ? t('Start again and resume the conversation') : t('Start again')}
-                onClick={async () => { if (!(await agent.check())) terminals.restart(session) }}
+                onClick={() => void restart(session)}
               >
                 {t('Restart')}
               </button>
