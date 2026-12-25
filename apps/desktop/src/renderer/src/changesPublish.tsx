@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { elapsedText } from './chatFormat'
 import { commandKey, isHere, type PullRequest } from '@oyakata/core'
+import { PullRequestFields } from './pullRequestFields'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { readingChanges } from './changesPace'
 import { t } from './i18n'
@@ -387,14 +388,7 @@ function PublishDialog({ folder, action, inOperation, draftSessionId, onAskAgent
         <p>{t('This will be posted to GitHub as @{login} using gh.', { login: draft.login })}</p>
         <p>{t('From {branch} into {base} in {repository}', { branch: draft.branch, base: draft.base, repository: draft.repository })}</p>
         {draftButton}
-        <label>{t('Pull request title')}
-          <input autoFocus value={draft.title} disabled={busy || drafting} maxLength={256}
-            onChange={(event) => setDraft({ ...draft, title: event.currentTarget.value })} />
-        </label>
-        <label>{t('Pull request description')}
-          <textarea rows={6} value={draft.body} disabled={busy || drafting} maxLength={65000}
-            onChange={(event) => setDraft({ ...draft, body: event.currentTarget.value })} />
-        </label>
+        <PullRequestFields value={draft} disabled={busy || drafting} onChange={setDraft} />
         <label className="changes-publish-draft">
           <input type="checkbox" checked={!!draft.draft} disabled={busy} onChange={(event) => setDraft({ ...draft, draft: event.currentTarget.checked })} />
           {t('Create as draft')}
