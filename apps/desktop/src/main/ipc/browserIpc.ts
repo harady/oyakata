@@ -44,8 +44,12 @@ export function registerBrowserIpc(ipcMain: IpcMain): void {
       if (image.isEmpty() || page.isDestroyed() || page.hostWebContents !== event.sender || page.getURL() !== url) return false
       const png = new Blob([new Uint8Array(image.toPNG())], { type: 'image/png' })
       const item = new ClipboardItem({ 'image/png': png })
-      if (hiddenWindow) (globalThis as { oyakataTestClipboardImage?: ClipboardItem }).oyakataTestClipboardImage = item
-      else await clipboard.write([item])
+      if (hiddenWindow) {
+        (globalThis as { oyakataTestClipboardImage?: ClipboardItem }).oyakataTestClipboardImage = item
+        // Only the round-trip check on a disposable hosted runner may replace the real clipboard.
+        if (process.env.GITHUB_ACTIONS !== 'true' || process.env.RUNNER_ENVIRONMENT !== 'github-hosted' || process.env.OYAKATA_E2E_COPY_IMAGE !== '1') return true
+      }
+      await clipboard.write([item])
       return true
     } catch {
       return false

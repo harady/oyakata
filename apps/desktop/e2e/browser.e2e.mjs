@@ -541,6 +541,9 @@ try {
   check('the custom size is shown for its own tab and does not reload it', await resetSize.isVisible() &&
     (await inPage(cached, 'window.viewportMark')) === true &&
     (await inPage(home, 'window.innerWidth')) === otherWidth && (await inPage(home, 'window.innerHeight')) === otherHeight)
+  // The hidden app normally leaves the clipboard alone. Exercise the real write only on a disposable runner.
+  const hosted = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'
+  if (hosted) await app.evaluate(() => { process.env.OYAKATA_E2E_COPY_IMAGE = '1' })
   // The last column of this tall page should be green too, without a scrollbar or the pane behind it.
   await inPage(cached, "document.documentElement.style.cssText = 'background:#008000;min-height:1800px'; true")
   await widthButton.click()
@@ -549,6 +552,16 @@ try {
     const size = await copiedSize()
     return size?.width === 360 && size.height === 240 && await cachedPane.getByRole('status').filter({ hasText: 'Copied' }).isVisible()
   }))
+  if (hosted) {
+    const size = await app.evaluate(async ({ clipboard, nativeImage }) => {
+      delete process.env.OYAKATA_E2E_COPY_IMAGE
+      const item = (await clipboard.read()).find((entry) => entry.types.includes('image/png'))
+      if (!item) return null
+      const png = await item.getType('image/png')
+      return nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer())).getSize()
+    })
+    check('the system clipboard returns the copied page at 360 by 240', size?.width === 360 && size.height === 240, JSON.stringify(size))
+  }
   check('only the page reaches both edges of the picture', await app.evaluate(async ({ nativeImage }) => {
     const png = await globalThis.oyakataTestClipboardImage.getType('image/png')
     const pixels = nativeImage.createFromBuffer(Buffer.from(await png.arrayBuffer())).toBitmap()
