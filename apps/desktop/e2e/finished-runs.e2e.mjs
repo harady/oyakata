@@ -1,7 +1,7 @@
 // End-to-end check of scheduled runs that are finished: the agent of one that nobody has open is
 // stopped after a while (an hour; seconds here), its row says "Sleeping", and once opened it goes on
-// with the same conversation. One that asks something, failed, still has work in the background or is
-// open in a pane is left running, and so is a session nobody scheduled. Drives a build of the app
+// with the same conversation. One that asks something, failed, still has work in the background,
+// watches another session or is open in a pane is left running, and so is a session nobody scheduled. Drives a build of the app
 // with Playwright.
 //
 //   pnpm build && node e2e/finished-runs.e2e.mjs
@@ -37,6 +37,7 @@ const until = async (fn, ms = 20_000) => {
 const log = join(userData, 'agents.jsonl')
 const fakeClaude = join(userData, 'fake-claude.mjs')
 writeFileSync(fakeClaude, `import { appendFileSync } from 'node:fs'
+import { exec } from 'node:child_process'
 import { createInterface } from 'node:readline'
 const args = process.argv.slice(2)
 if (args[0] === 'auth' || args.includes('--version')) {
@@ -48,13 +49,14 @@ const resumed = after('--resume')
 const session_id = resumed ?? after('--session-id')
 const out = (o) => process.stdout.write(JSON.stringify({ session_id, ...o }) + '\\n')
 out({ type: 'system', subtype: 'init', model: 'stand-in', permissionMode: 'default', slash_commands: [] })
-createInterface({ input: process.stdin }).on('line', (line) => {
+createInterface({ input: process.stdin }).on('line', async (line) => {
   const m = JSON.parse(line)
   if (m.type === 'control_request') out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: m.request.subtype === 'initialize' ? { commands: [], models: [] } : {} } })
   if (m.type !== 'user') return
   const said = typeof m.message.content === 'string' ? m.message.content : m.message.content.map((c) => c.text ?? '').join('')
   appendFileSync(${JSON.stringify(log)}, JSON.stringify({ pid: process.pid, session: session_id, resumed: !!resumed, said }) + '\\n')
   if (said.includes('Ask first')) return out({ type: 'control_request', request_id: 'ask-1', request: { subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: 'a.txt', content: 'a' }, tool_use_id: 'toolu_a' } })
+  if (said.includes('Watch it')) await new Promise((done) => exec('oyakata session watch "By hand"', (err, stdout, stderr) => { appendFileSync(${JSON.stringify(log + '.watch')}, String(err ?? '') + stdout + stderr); done() }))
   if (said.includes('Build on')) out({ type: 'system', subtype: 'task_started', task_id: 'build', task_type: 'local_bash', description: 'Long build', is_backgrounded: true })
   out({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text: 'Heard: ' + said }] } })
   out({ type: 'result', subtype: said.includes('Fail') ? 'error_during_execution' : 'success', is_error: said.includes('Fail'), result: 'done' })
@@ -75,7 +77,7 @@ const runs = (said) => {
 
 const created = tomorrowAt(9, 30)
 const task = (id, name, prompt) => ({ id, name, enabled: true, schedule: { kind: 'manual' }, vendor: 'claude', cwd: work, prompt, createdAt: created })
-const tasks = [{ ...task('t-done', 'Morning notes', 'Write notes'), reuseSession: true }, task('t-ask', 'Asking run', 'Ask first'), task('t-fail', 'Failing run', 'Fail now'), task('t-build', 'Building run', 'Build on'), task('t-open', 'Opened run', 'Read along')]
+const tasks = [{ ...task('t-done', 'Morning notes', 'Write notes'), reuseSession: true }, task('t-ask', 'Asking run', 'Ask first'), task('t-fail', 'Failing run', 'Fail now'), task('t-build', 'Building run', 'Build on'), task('t-watch', 'Watching run', 'Watch it'), task('t-open', 'Opened run', 'Read along')]
 writeFileSync(join(userData, 'scheduled-tasks.json'), JSON.stringify({ tasks, runs: {}, checkedAt: {} }))
 writeFileSync(
   join(userData, 'state.json'),
@@ -111,7 +113,7 @@ try {
   await page.getByRole('button', { name: 'Close tab By hand' }).click()
 
   for (const t of tasks) await page.evaluate((id) => window.oyakata.runScheduledTaskNow(id), t.id)
-  check('the five runs start', await until(() => tasks.every((t) => runs(t.prompt)), 40_000), JSON.stringify(heard()))
+  check('the runs start', await until(() => tasks.every((t) => runs(t.prompt)), 40_000), JSON.stringify(heard()))
   await row('Opened run').click()
   await page.locator('.pane .composer textarea').first().waitFor()
 
@@ -122,6 +124,7 @@ try {
   check('one that asks something runs on', runs('Ask first') && !(await sleeping('Asking run')))
   check('one that failed runs on', runs('Fail now') && !(await sleeping('Failing run')))
   check('one with work in the background runs on', runs('Build on') && !(await sleeping('Building run')))
+  check('one that watches another session runs on', runs('Watch it') && !(await sleeping('Watching run')), readFileSync(log + '.watch', 'utf8').trim())
   check('one open in a pane runs on', runs('Read along') && !(await sleeping('Opened run')))
   check('a session started by hand runs on', runs('Hello by hand') && !(await sleeping('By hand')))
 

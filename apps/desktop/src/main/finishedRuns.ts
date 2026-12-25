@@ -6,8 +6,10 @@
 import { continuesConversation, isHere, parseState, sessionsInLayout, type SessionStatus } from '@oyakata/core'
 import { appState, sessionById } from './appState'
 import { openWindows, send, statuses, terminalWindows } from './mainContext'
+import { pullRequestWatches } from './pullRequestWatching'
 import { archiveBlock } from './sessionArchive'
 import { killSession, runsHere } from './sessionRuntime'
+import { wordToCome } from './sessionMail'
 import { watchedSubagents } from './subagentsSeen'
 import { phoneChats } from './viewers'
 
@@ -45,6 +47,8 @@ function mayStop(id: string): boolean {
   if (!state || !session || session.archived || !isHere(session.cwd)) return false
   // Its conversation would be lost with it, or it goes on by itself.
   if (!continuesConversation(session, state.sessions) || session.limitWait) return false
+  // Word of another session, or of its pull request (Auto-fix), goes only to an agent that runs.
+  if (wordToCome(id) || pullRequestWatches()?.sessionIds().includes(id)) return false
   // Its row says that it failed, or is at its limit: nothing else does.
   if (statuses.get(id)?.end) return false
   // Open: in a workbench that is not asleep, a window of its own, or on a phone.
