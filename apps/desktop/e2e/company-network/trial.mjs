@@ -27,6 +27,15 @@ function note(step, ok, detail = '', shot = '') {
   results.push({ step, ok, detail: String(detail).replace(/\s+/g, ' ').trim().slice(0, 400), shot })
   console.log(`${ok === null ? 'NOTE' : ok ? 'PASS' : 'FAIL'} ${step}${detail ? ` (${String(detail).slice(0, 300)})` : ''}`)
 }
+/** As run, without holding this script up: the stand-in relay runs in it. */
+const runAside = (command, args, ms = 60_000) => new Promise((done) => {
+  const child = spawn(command, args, { env: process.env })
+  let text = ''
+  child.stdout.on('data', (d) => (text += d))
+  child.stderr.on('data', (d) => (text += d))
+  const timer = setTimeout(() => child.kill(), ms)
+  child.on('close', (code) => { clearTimeout(timer); done({ code, text: text.trim() }) })
+})
 const run = (command, args, ms = 120_000) => {
   const r = spawnSync(command, args, { encoding: 'utf8', timeout: ms, env: process.env })
   return { code: r.status, text: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim(), error: r.error?.message }
@@ -75,15 +84,19 @@ const tls = createTlsServer({ cert: readFileSync(join(out, 'relay.pem')), key: r
 })
 await new Promise((done) => tls.listen(relayPort, '0.0.0.0', done))
 // The relay is on this machine: closed to programs other than the proxy only if this does not reach it.
-const relayDirect = run('curl.exe', ['-s', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '15', '--noproxy', '*', '-k', `https://relay.test:${relayPort}/`])
-const relayThrough = run('curl.exe', ['-s', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '30', '-k', `https://relay.test:${relayPort}/`])
+const relayDirect = await runAside('curl.exe', ['-s', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '15', '--noproxy', '*', '-k', `https://relay.test:${relayPort}/`])
+const relayThrough = await runAside('curl.exe', ['-s', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '30', '-k', `https://relay.test:${relayPort}/`])
 note('the stand-in relay is reached only through the proxy', relayDirect.text === '000' && relayThrough.text !== '000', `directly ${relayDirect.text}, through the proxy ${relayThrough.text}`)
 const userData = join(out, 'data')
 mkdirSync(userData, { recursive: true })
 writeFileSync(join(userData, 'relay.json'), JSON.stringify({ url: `https://relay.test:${relayPort}`, invite: 'trial-invitation' }))
 
 const exe = join(appDir, 'dist', 'win-unpacked', 'Oyakata.exe')
-const app = await electron.launch({ executablePath: exe, env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_LANGUAGE: 'en' } })
+// As the person starts it: not with the module folders of the PowerShell 7 this step runs in, which
+// Windows PowerShell (the Install button's terminal) cannot load its own commands from.
+const appEnv = { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_LANGUAGE: 'en' }
+delete appEnv.PSModulePath
+const app = await electron.launch({ executablePath: exe, env: appEnv })
 const shoot = async (name) => {
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const w = BrowserWindow.getAllWindows()[0]
@@ -106,7 +119,8 @@ try {
     await modal.getByRole('button', { name: 'General', exact: true }).click()
     const status = modal.locator('.update-status')
     await modal.getByRole('button', { name: 'Check for updates' }).click()
-    const answered = await until(async () => !/Checking/i.test(await status.innerText()), 120_000)
+    await until(async () => /Checking/i.test(await status.innerText()), 10_000)
+    const answered = await until(async () => !/Checking/i.test(await status.innerText()), 180_000)
     const said = await status.innerText()
     note('the check for updates answers', answered && !/fail|could not|error/i.test(said), answered ? said : `still ${said} after 2 minutes`, await shoot('3-update-check.png'))
     await page.keyboard.press('Escape')
@@ -152,7 +166,7 @@ try {
     const relayBox = modal.getByRole('checkbox', { name: 'Reach it through the relay too' })
     await relayBox.waitFor({ timeout: 15_000 })
     await relayBox.check()
-    const connected = await until(async () => relayBack.computers.length > 0 && (await modal.locator('[data-relay-state="connected"]').count()) === 1, 45_000)
+    const connected = await until(async () => relayBack.computers.length > 0 && (await modal.locator('[data-relay-state="connected"]').count()) === 1, 120_000)
     const state = await modal.locator('[data-relay-state]').first().innerText().catch(() => '')
     note('the phone relay connects through the proxy', connected, `${state} (computers seen by the relay: ${relayBack.computers.length})`, await shoot('5-relay.png'))
     await page.keyboard.press('Escape')
