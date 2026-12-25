@@ -85,6 +85,8 @@ const follow = (listener: () => void) => {
   followers.add(listener)
   return () => { followers.delete(listener) }
 }
+/** How many reviews went from this window since it opened, of whichever pull request: a list of those waiting for one is read again. */
+export const useReviewsSent = (): number => useSyncExternalStore(follow, () => [...held.values()].reduce((n, h) => n + h.sent, 0))
 /** What was sent goes from the draft; a comment added or changed meanwhile stays, for the next review. */
 function dropSent(url: string, was: Draft, stored: string | undefined): void {
   const { draft, sent } = heldFor(url)
