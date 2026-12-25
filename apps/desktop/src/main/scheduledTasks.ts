@@ -59,7 +59,7 @@ let saved: Saved = { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
  * schedule it does not know), and other keys of the file. Written back as they were, with their
  * runs, for going back to that version.
  */
-let notRead: { tasks: unknown[]; keys: Record<string, unknown> } = { tasks: [], keys: {} }
+let notRead: { tasks: unknown[]; keys: Record<string, unknown>; pending?: Pick<Saved, 'waiting' | 'news' | 'apart'> } = { tasks: [], keys: {} }
 let startRun: (task: ScheduledTask, replacedSeen?: number) => Promise<ScheduledStart> = async () => ({ ok: false, error: 'Not ready' })
 let isWorking: (sessionId: string) => boolean = () => false
 /** Whether a session waits for the person to trust its folder: its run is not over, but nothing of it runs. */
@@ -101,7 +101,7 @@ const starting = new Set<string>()
 const reaching = new Set<string>()
 const reachedAt = new Map<string, number>()
 /** The news a task waits to run for, as last given (to tell newer news from the same given again), and why a task's machine refuses its run now. */
-const newsText = new Map<string, string>()
+const newsText = new Map<string, { text: string; restored?: boolean; expired?: boolean }>()
 const refusedNews = new Map<string, string>()
 /** What the tasks in folders on other machines need of the app. */
 export interface FarTaskParts {
@@ -142,15 +142,18 @@ function load(dataDir: string): Saved {
     // One of an ID a task read has is not kept: it would be written back beside it.
     const read = new Set(tasks.map((t) => t.id))
     const others = all.filter((t) => !parseTask(t) && typeof (t as { id?: unknown } | null)?.id === 'string' && !read.has((t as { id: string }).id))
+    const unread = new Set(others.map((t) => (t as { id: string }).id))
+    const ids = new Set([...read, ...unread])
+    const keep = <T>(map: Record<string, T> | undefined, wanted: Set<string>): Record<string, T> =>
+      map && typeof map === 'object' ? Object.fromEntries(Object.entries(map).filter(([id]) => wanted.has(id))) : {}
+    // Do not let the scheduler consume a pending run whose task only a newer version can read.
     notRead = { tasks: others, keys: unknownKeys(raw, SAVED_KEYS) }
-    const ids = new Set([...tasks.map((t) => t.id), ...others.map((t) => (t as { id: string }).id)])
-    const keep = <T>(map: unknown): Record<string, T> =>
-      Object.fromEntries(Object.entries(map && typeof map === 'object' ? (map as Record<string, T>) : {}).filter(([id]) => ids.has(id)))
-    const waiting = keep<number>(raw.waiting)
+    if (unread.size) notRead.pending = { waiting: keep(raw.waiting, unread), news: keep(raw.news, unread), apart: keep(raw.apart, unread) }
+    const waiting = keep(raw.waiting, read)
     // Only of a run that waits: an earlier version, which keeps `apart` unread, may have started or dropped it since.
-    const news = Object.fromEntries(Object.entries(keep<number>(raw.news)).filter(([id]) => tasks.some((t) => t.id === id && t.enabled && t.pullRequest)))
-    const apart = Object.fromEntries(Object.entries(keep<NonNullable<Saved['apart']>[string]>(raw.apart)).filter(([id]) => waiting[id] !== undefined || news[id] !== undefined))
-    return { tasks, runs: keep<ScheduledRun[]>(raw.runs), checkedAt: keep<number>(raw.checkedAt), waiting, apart, news, orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
+    const news = Object.fromEntries(Object.entries(keep(raw.news, read)).filter(([id]) => tasks.some((t) => t.id === id && t.enabled && t.pullRequest)))
+    const apart = Object.fromEntries(Object.entries(keep(raw.apart, read)).filter(([id]) => waiting[id] !== undefined || news[id] !== undefined))
+    return { tasks, runs: keep(raw.runs, ids), checkedAt: keep(raw.checkedAt, ids), waiting, apart, news, orphans: raw.orphans && typeof raw.orphans === 'object' ? (raw.orphans as Record<string, number>) : {} }
   } catch {
     return { tasks: [], runs: {}, checkedAt: {}, waiting: {} }
   }
@@ -158,7 +161,15 @@ function load(dataDir: string): Saved {
 
 function save(): void {
   try {
-    writeFileInPlaceSync(file, JSON.stringify({ ...notRead.keys, ...saved, tasks: [...saved.tasks.map(taskToSave), ...notRead.tasks] }))
+    const { pending } = notRead
+    writeFileInPlaceSync(file, JSON.stringify({
+      ...notRead.keys, ...saved, tasks: [...saved.tasks.map(taskToSave), ...notRead.tasks],
+      ...(pending && {
+        waiting: { ...pending.waiting, ...saved.waiting },
+        news: { ...pending.news, ...saved.news },
+        apart: { ...pending.apart, ...saved.apart },
+      }),
+    }))
   } catch (err) {
     console.warn('Oyakata could not save the scheduled tasks:', err)
   }
@@ -367,6 +378,8 @@ function reachFor(task: ScheduledTask): void {
     if (stopping || (dueAt ?? news) === undefined || !saved.tasks.includes(task)) return void setTimer()
     if (no?.apart) {
       const now = Date.now()
+      const held = newsText.get(id)
+      if (held) held.restored = false
       // Told once, however long it waits, and though a later run takes its place meanwhile.
       if (!saved.apart?.[id]) far.waits(task, (dueAt ?? news)!)
       saved.apart = { ...saved.apart, [id]: { since: saved.apart?.[id]?.since ?? now, triedAt: now } }
@@ -381,7 +394,17 @@ function reachFor(task: ScheduledTask): void {
           saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: Date.now(), status: 'failed', detail: no.why }])
         }
       } else {
-        reachedAt.set(id, Date.now())
+        const now = Date.now()
+        // Only time waiting for a machine counts here. A connected task may have waited for a free slot.
+        if (before && dueAt !== undefined && pastCatchUp(task, dueAt, now)) {
+          notWaiting(id)
+          saved.runs[id] = addRuns(saved.runs[id] ?? [], [{ taskId: id, dueAt, at: now, status: 'skipped-apart', detail: parsePlace(task.cwd)?.machine?.name }])
+        }
+        // The watch gives the news again after this, possibly with newer news.
+        const held = newsText.get(id)
+        if (before && held && !held.restored && news !== undefined && pastCatchUp(task, news, now)) held.expired = true
+        refusedNews.delete(id)
+        reachedAt.set(id, now)
         // The others on that machine need not wait for their next try.
         tryApartNow(machineKey(task.cwd)!)
       }
@@ -757,12 +780,14 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
   if (!task || !task.enabled) return true
   if (stopping || goingOn(task) || (!last && justStarted(task))) return false
   const now = Date.now()
-  if (!last && !isHere(task.cwd) && !reachedLately(id)) {
+  if (!last && !isHere(task.cwd)) {
     const refused = refusedNews.get(id)
-    const newer = newsText.has(id) && newsText.get(id) !== news
+    const held = newsText.get(id)
+    const newer = held && held.text !== news
     const cameAt = newer ? now : (saved.news?.[id] ?? now)
     // The first time after a start its machine is tried before anything is let go: what came while the app was closed may be new.
-    const late = refused === undefined && newsText.has(id) && !!saved.apart?.[id] && pastCatchUp(task, cameAt, now)
+    // Check again after the machine answers, even though it is no longer marked apart.
+    const late = refused === undefined && held && !held.restored && !newer && (held.expired || (saved.apart?.[id] && pastCatchUp(task, cameAt, now)))
     if (refused !== undefined || late) {
       if (refused !== undefined) tellStopped(task, refused)
       saved.runs[id] = addRuns(saved.runs[id] ?? [], [refused !== undefined
@@ -772,13 +797,16 @@ export async function wakeTaskForPullRequest(id: string, news: string, last = fa
       save()
       return true
     }
-    newsText.set(id, news)
-    if (saved.news?.[id] !== cameAt) {
-      saved.news = { ...saved.news, [id]: cameAt }
-      save()
+    if (!reachedLately(id)) {
+      // Only the time survived a restart. Until a connection fails, it may belong to older news.
+      if (!held || newer) newsText.set(id, { text: news, restored: !held && saved.news?.[id] !== undefined })
+      if (saved.news?.[id] !== cameAt) {
+        saved.news = { ...saved.news, [id]: cameAt }
+        save()
+      }
+      reachFor(task)
+      return false
     }
-    reachFor(task)
-    return false
   }
   noNews(id)
   // A run that could not start is in the task's history as failed; the news is not held for it again and again.
