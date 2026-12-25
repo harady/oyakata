@@ -324,7 +324,7 @@ try {
     (await branchMenu.locator('[aria-checked="true"]').textContent()).includes('feature/changes'), `${await branchRows.count()}`)
   const unseen = []
   for (const i of [0, 199, 399]) {
-    await search.fill(`topic-${i}-end`)
+    await search.fill(`many/topic-${i}-end`)
     if (!(await until(page, async () => (await branchRows.count()) === 1 && (await branchRows.textContent()).includes(`topic-${i}-end`)))) unseen.push(i)
   }
   check('typing finds any of them', !unseen.length && !(await branchMenu.innerText()).includes('more not shown'), unseen.join(','))
