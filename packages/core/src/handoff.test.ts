@@ -81,6 +81,9 @@ test('a conversation handed on again keeps the words and work of each agent befo
   assert.deepEqual((third as { images: string[] }).images, ['a', 'b'])
   // And once more: each file is still named by whose it is.
   assert.match(lines(fourth)!, /^User: \[image 1 attached to this message\] Build it\n[\s\S]*\nGrok Build: Docs done\n--- End of conversation ---\nThe conversation with Codex before it is in \/x\/2\.jsonl \(JSON Lines, read only\)\.\nThe conversation with Claude before it is in \/c\/1\.jsonl \(JSON Lines, read only\)\.$/)
+  // One given by its path is named by it, as the message that brought it said it on top.
+  const [pasted] = chatPastes('codex', (second as { text: string }).text, [{ path: '/app/chat-images/a1.png', image: true }])
+  assert.match(lines(hand('Codex', [user(pasted!), said('Seen')]))!, /^User: \[image: \/app\/chat-images\/a1\.png\] Build it\n/)
   // An image that did not come with it is still said to be missing.
   assert.match(lines(hand('Codex', [user((second as { text: string }).text)]))!, /^User: \[1 image not passed on\] Build it/)
   // What was left out before is counted with what is left out now.
@@ -90,7 +93,7 @@ test('a conversation handed on again keeps the words and work of each agent befo
   const twice = hand('Codex', [once, said('Mine')], '/x/2.jsonl', 5000)
   assert.equal(left(twice).length, 1)
   assert.equal(left(twice)[0]! + lines(twice)!.split('\nClaude: step').length - 1, 300)
-  assert.match(lines(twice)!, /^User: The task\n {2}\(… .+\nCodex: Mine\n---/)
+  assert.match(lines(twice)!, /^User: The task\n {2}\(… .+\nClaude: step [\s\S]+\nCodex: Mine\n---/)
   assert.ok((twice as { text: string }).text.length <= 5000)
 })
 

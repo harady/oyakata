@@ -95,6 +95,7 @@ function partsOf(items: readonly ChatItem[], from: string): Part[] {
 /** The parts of a brief as it was sent. `images`: those that were attached to it. */
 function briefParts(text: string, images: readonly string[]): Part[] {
   const end = text.lastIndexOf(`\n${CLOSE}`)
+  const paths = text.slice(0, text.indexOf('I am handing you')).split('\n').slice(0, -1)
   const lines = text.slice(text.indexOf(`\n${OPEN}\n`) + OPEN.length + 2, end < 0 ? undefined : end).split('\n')
   const parts: string[] = []
   for (const line of lines) {
@@ -109,10 +110,13 @@ function briefParts(text: string, images: readonly string[]): Part[] {
       if (left) return { text: () => part, pictures: [], fromUser: false, leftOut: Number(left[1]) }
       const note = PICTURE_NOTE.exec(part)
       if (!note) return { text: () => part, pictures: [], fromUser: part.startsWith('User:') }
-      const attached = note[1]?.split(', ') ?? []
-      const pictures = attached.flatMap((n) => images[Number(n) - 1] ?? [])
-      const gone = Array<number>(attached.length - pictures.length + Number(note[2] ?? 0)).fill(0)
-      return { text: (numbers) => `User:${pictureNote([...numbers, ...gone])}${part.slice(note[0].length)}`, pictures, fromUser: true }
+      const attached = note[1]?.split(', ').map((n) => Number(n) - 1) ?? []
+      const pictures = attached.flatMap((n) => images[n] ?? [])
+      // One given by its path is named by it.
+      const named = images.length ? [] : attached.flatMap((n) => paths[n] ?? [])
+      const gone = Array<number>(attached.length - pictures.length - named.length + Number(note[2] ?? 0)).fill(0)
+      const rest = named.map((path) => ` [image: ${path}]`).join('') + part.slice(note[0].length)
+      return { text: (numbers) => `User:${pictureNote([...numbers, ...gone])}${rest}`, pictures, fromUser: true }
     })
 }
 
