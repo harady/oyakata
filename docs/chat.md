@@ -120,7 +120,7 @@ A bot's conversations, a chat you began on another machine and a session shown i
 
 ## A mistake in Claude Code's settings
 
-While a `settings.json` or `settings.local.json` has a mistake in it, none of its settings have effect, hooks and permissions included. A Claude chat with no terminal then shows a line above the message box that names the file and says what is wrong, in Claude Code's own words. Fix the file and the line goes within a few seconds. **×** hides it until the file is right and has a mistake again.
+While a `settings.json` or `settings.local.json` has a mistake in it, none of its settings have effect, hooks and permissions included. A Claude chat with no terminal then shows a line above the message box that names the file and says what is wrong, in Claude Code's own words. Fix the file and the line goes within a few seconds, or for a chat on another machine after its next turn. **×** hides it until the file is right and has a mistake again.
 
 ## Have Codex review your changes
 
