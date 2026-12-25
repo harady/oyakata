@@ -8,7 +8,7 @@
 // the system's certificates as well as Node's own.
 
 import { getCACertificates, setDefaultCACertificates } from 'node:tls'
-import { Agent, ProxyAgent, type Dispatcher } from 'undici'
+import type { Agent, Dispatcher, ProxyAgent } from 'undici'
 import { proxyFromEnv } from './proxyFromEnv.ts'
 
 /** What Electron says of an address (session.resolveProxy): "DIRECT", or "PROXY host:port; DIRECT" and the like. */
@@ -20,10 +20,19 @@ export function setResolveProxy(resolve: ResolveProxy): void {
   resolveProxy = resolve
 }
 
+/** undici, loaded the first time it is needed: most starts of the app use no phone (it takes a few hundred ms to load). */
+type Undici = typeof import('undici')
+let undici: Promise<Undici> | null = null
+function loadUndici(): Promise<Undici> {
+  undici ??= import('undici')
+  return undici
+}
+
 /**
  * The proxy of the first way that Node can take, from what Electron says of an address: a URL for
  * an HTTP or HTTPS proxy, or null to go directly. A SOCKS proxy, which these connections cannot use,
- * is passed over for the next way; with none left, they go directly.
+ * is passed over for the next way; with none left, they go directly. Only that way is taken: where
+ * Electron goes on to the next way when a proxy does not answer, these fail and try again later.
  */
 export function proxyOfRule(rule: string): string | null {
   for (const part of rule.split(';')) {
@@ -46,11 +55,16 @@ function trustSystemCertificates(): void {
   }
 }
 
-const direct = new Agent()
+let direct: Agent | null = null
 const proxies = new Map<string, ProxyAgent>()
 
-/** The dispatcher for undici's fetch or WebSocket to reach `url` the way the rest of the app would. */
-export async function dispatcherFor(url: string): Promise<Dispatcher> {
+/** undici, and the dispatcher for its fetch or WebSocket to reach `url` the way the rest of the app would. */
+export async function undiciFor(url: string): Promise<{ undici: Undici; dispatcher: Dispatcher }> {
+  const u = await loadUndici()
+  return { undici: u, dispatcher: await dispatcherFor(url, u) }
+}
+
+async function dispatcherFor(url: string, { Agent, ProxyAgent }: Undici): Promise<Dispatcher> {
   trustSystemCertificates()
   let rule = 'DIRECT'
   try {
@@ -59,7 +73,7 @@ export async function dispatcherFor(url: string): Promise<Dispatcher> {
     // Electron could not say: directly, as before.
   }
   const proxy = proxyOfRule(rule)
-  if (!proxy) return direct
+  if (!proxy) return (direct ??= new Agent())
   let agent = proxies.get(proxy)
   if (!agent) {
     // A sign-in in the address the environment names goes to that proxy (Chromium is given it at its prompt).

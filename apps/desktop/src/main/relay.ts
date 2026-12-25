@@ -11,7 +11,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { request as httpRequest, type ClientRequest } from 'node:http'
 import { dirname, join } from 'node:path'
-import { WebSocket } from 'undici'
+import type { WebSocket } from 'undici'
 import {
   fromBase64Url,
   newRelayKeyPair,
@@ -32,7 +32,7 @@ import {
 } from '@oyakata/core'
 import type { RelayStatus } from '../shared/api.ts'
 import { isUnread, readJsonKeepingUnreadable, renameSyncInTime, writeWholeSync } from './fileInPlace.ts'
-import { dispatcherFor } from './netRoute.ts'
+import { undiciFor } from './netRoute.ts'
 
 /** The relay this computer uses, as set up in relay.json: `{ "url": "https://…", "invite": "…" }`. */
 interface RelayConfig {
@@ -205,13 +205,15 @@ function connect(): void {
   if (!wanted || socket || !config) return
   changed('connecting', lastError)
   // The way the rest of the app goes to the relay: through the proxy of the system's settings, if any.
-  void Promise.all([loadIdentity(), dispatcherFor(config.url)]).then(
-    ([id, dispatcher]) => {
+  void Promise.all([loadIdentity(), undiciFor(config.url)]).then(
+    ([id, { undici, dispatcher }]) => {
       if (!wanted || socket) return
+      // Set up anew while the way was asked (a PAC script can take a while): asked again for the new one.
+      if (relayConfig()?.url !== config.url) return connect()
       const address = `${config.url.replace(/^http/, 'ws')}${relayPcPath(id.pcId)}`
       // undici's WebSocket takes headers (a browser's does not): the invitation and this computer's secret.
       const headers = { authorization: `Bearer ${config.invite}`, [RELAY_PC_SECRET_HEADER]: id.pcSecret, [RELAY_PC_KNOWS_HEADER]: '1' }
-      const ws = new WebSocket(address, { headers, dispatcher })
+      const ws = new undici.WebSocket(address, { headers, dispatcher })
       socket = ws
       ws.onopen = () => {
         if (socket !== ws) return
@@ -257,7 +259,7 @@ function connect(): void {
 }
 
 function send(text: string): void {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(text)
+  if (socket?.readyState === 1 /* OPEN */) socket.send(text)
 }
 
 function onEnvelope(text: string): void {
