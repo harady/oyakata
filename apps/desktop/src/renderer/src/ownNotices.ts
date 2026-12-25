@@ -1,4 +1,4 @@
-import { builtInModels, modelNameFromId, permissionChoices, type ChatNotice, type ClaudeStreamEvent } from '@oyakata/core'
+import { builtInModels, modelNameFromId, permissionChoices, seenText, type ChatNotice, type ClaudeStreamEvent } from '@oyakata/core'
 import { useSyncExternalStore } from 'react'
 import { t } from './i18n'
 
@@ -59,6 +59,23 @@ export function noteMcpUnanswered(sessionId: string, { server, asked }: Extract<
     : asked === 'link'
       ? t('The MCP server {server} asked you to open a link. This chat cannot show it yet, so it was not answered. To answer it, switch to the terminal and ask again.', { server })
       : t('The MCP server {server} asked you to fill in a form. This chat cannot show it yet, so it was not answered. To answer it, switch to the terminal and ask again.', { server }))
+}
+
+/** How many settings a line names, and how much of each name: the folder chose them. */
+const SETTINGS_NAMED = 5
+const SETTING_NAME = 80
+
+/** What of its folder's own settings a Codex chat does not use. */
+export function noteFolderSettings(sessionId: string, { unused, none }: Extract<ClaudeStreamEvent, { kind: 'codex-folder-settings' }>): void {
+  note(sessionId, 'folder-settings', () => {
+    if (none === 'untrusted') return t('This chat does not use the Codex settings in this folder: the folder is not trusted.')
+    if (none === 'unread') return t('Codex did not say in time what settings this folder has, so this chat uses none of them.')
+    const named = unused.slice(0, SETTINGS_NAMED).map((name) => seenText(name.length > SETTING_NAME ? `${name.slice(0, SETTING_NAME)}…` : name)).join(', ')
+    const settings = unused.length > SETTINGS_NAMED ? t('{settings} and {n} more', { settings: named, n: unused.length - SETTINGS_NAMED }) : named
+    return none
+      ? t('This chat does not use the Codex settings in this folder, as some would widen its permissions: {settings}', { settings })
+      : t('This chat does not use the Codex settings in this folder that would widen its permissions: {settings}', { settings })
+  })
 }
 
 function refusedText({ vendor, option, asked, used, own }: Refused): string {

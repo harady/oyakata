@@ -21,6 +21,7 @@ import type { CommandItem } from './composerPicker.ts'
 import type { LaunchOptions } from './launch.ts'
 import type { CodexTurnOptions } from './agentInfo.ts'
 import { codexToolSummary } from './codexChat.ts'
+import { codexOwnConfig, type CodexChosenPermission } from './codexFolderSettings.ts'
 import { DETAIL_LIMIT, type CodexEditPreviews } from './codexEditPreview.ts'
 export { CodexEditPreviews } from './codexEditPreview.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
@@ -745,19 +746,25 @@ const PRESETS: Record<string, { sandbox: string; approvalPolicy: string; approva
 /**
  * What a thread starts with, from the session's options; unset parts are Codex's own defaults.
  * `writableRoots`: folders it may write in besides its own, as it may in its own folder (a bot's
- * folders, given to the thread alone, never to Codex's own settings).
+ * folders, given to the thread alone, never to Codex's own settings). `settings`: what goes before
+ * Codex's settings for this thread (see codexFolderSettings.ts).
  */
-export function codexThreadOptions(cwd: string, options: LaunchOptions | undefined, writableRoots: readonly string[] = []): Record<string, unknown> {
+export function codexThreadOptions(cwd: string, options: LaunchOptions | undefined, writableRoots: readonly string[] = [], settings: Record<string, unknown> = {}): Record<string, unknown> {
   const params: Record<string, unknown> = { cwd }
   if (options?.model) params.model = options.model
-  const config: Record<string, unknown> = {}
+  const config: Record<string, unknown> = { ...settings }
   if (options?.effort) config.model_reasoning_effort = options.effort
   if (options?.speed) config.service_tier = options.speed
-  if (writableRoots.length) config['sandbox_workspace_write.writable_roots'] = [...writableRoots]
+  if (writableRoots.length) config.sandbox_workspace_write = { ...(isRecord(settings.sandbox_workspace_write) ? settings.sandbox_workspace_write : {}), writable_roots: [...writableRoots] }
   if (Object.keys(config).length) params.config = config
   const preset = options?.permission ? PRESETS[options.permission] : undefined
   if (preset) Object.assign(params, preset)
   return params
+}
+
+/** The permission a chat's options choose, as its thread is given it; undefined when they leave it to Codex's settings. */
+export function codexChosenPermission(options: LaunchOptions | undefined): CodexChosenPermission | undefined {
+  return options?.permission ? PRESETS[options.permission] : undefined
 }
 
 /** The sandbox of each preset as a turn takes it (`turn/start`'s `sandboxPolicy`). */
@@ -809,9 +816,10 @@ export interface CodexOwnSandbox {
   on: { networkAccess?: true; excludeTmpdirEnvVar?: true; excludeSlashTmp?: true }
 }
 
-/** The user's own sandbox settings, of Codex's answer to `config/read`. */
+/** The user's own sandbox settings, of Codex's answer to `config/read` with its layers: a folder's are not theirs. */
 export function codexOwnSandbox(answer: unknown): CodexOwnSandbox {
-  const own = (answer as { config?: { sandbox_workspace_write?: Record<string, unknown> | null } } | null | undefined)?.config?.sandbox_workspace_write
+  const table = codexOwnConfig(answer)?.sandbox_workspace_write
+  const own = isRecord(table) ? table : undefined
   const roots = own?.writable_roots
   return {
     writableRoots: Array.isArray(roots) ? roots.filter((root) => typeof root === 'string' && root !== '') : [],

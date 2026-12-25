@@ -69,7 +69,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.172.0 (fixtures)' } })
     else if (m.method === 'account/read') out({ id: m.id, result: { account: { type: 'chatgpt' } } })
     else if (m.method === 'account/rateLimits/read') out({ id: m.id, result: { rateLimits: { limitId: 'codex', primary: null, secondary: null } } })
-    else if (m.method === 'config/read') out({ id: m.id, result: { config: { sandbox_workspace_write: { writable_roots: [], network_access: true } } } })
+    else if (m.method === 'config/read') out({ id: m.id, result: { config: {}, layers: [{ name: { type: 'user' }, config: { sandbox_workspace_write: { writable_roots: [], network_access: true } } }] } })
     else if (m.method === 'thread/start' || m.method === 'thread/resume') {
       record('session_meta', { id: '${THREAD}', cwd: m.params.cwd })
       out({ id: m.id, result: { thread: { id: '${THREAD}', cwd: m.params.cwd }, model: m.params.model ?? 'plain-model', sandbox: { type: 'workspaceWrite' }, approvalPolicy: 'on-request' } })

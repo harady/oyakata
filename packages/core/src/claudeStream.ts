@@ -32,6 +32,7 @@ import { vendorSupports } from './vendorAbilities.ts'
 import { claudeTaskAgentText, claudeTaskShellFile, claudeTaskSystemEvents, type ClaudeTaskEvent } from './claudeTasks.ts'
 import { commandWords } from './pipeCommand.ts'
 import { claudePermissionFromHook } from './agentInfo.ts'
+import type { CodexFolderSettings } from './codexFolderSettings.ts'
 import { opensOwnScreen, type CommandItem } from './composerPicker.ts'
 import { mcpAnswerResult, mcpAsk, type McpAnswer, type McpAsk } from './mcpAsk.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
@@ -76,6 +77,8 @@ export type ClaudeStreamEvent =
   | { kind: 'codex-allowed'; on: boolean }
   /** An MCP server asked for something the chat has no card for, and nobody answered it. */
   | { kind: 'mcp-unanswered'; server: string; asked: McpAsked }
+  /** A Codex chat: what of its folder's own settings it does not use (see codexFolderSettings.ts). */
+  | ({ kind: 'codex-folder-settings' } & Pick<CodexFolderSettings, 'unused' | 'none'>)
   /** No message clears this call's progress. */
   | { kind: 'codex-progress'; threadId: string; itemId: string; message?: string }
   /**

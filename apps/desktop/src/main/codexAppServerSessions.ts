@@ -36,6 +36,10 @@ import {
   codexOwnSandbox,
   codexThreadOptions,
   codexThreadPreset,
+  codexNetwork,
+  codexChosenPermission,
+  codexFolderSettings,
+  type CodexFolderSettings,
   withCodexSandbox,
   codexUserInput,
   codexGoal,
@@ -87,7 +91,7 @@ interface StartingTurn {
   endedTurnId?: string
 }
 
-type ServerPermissions = Pick<AgentInfo, 'codexActivePermission' | 'codexNextPermission' | 'codexTurnOptions'>
+type ServerPermissions = Pick<AgentInfo, 'codexActivePermission' | 'codexNextPermission' | 'codexNetwork' | 'codexTurnOptions'>
 
 interface CodexSession {
   p: Terminal
@@ -229,6 +233,11 @@ export interface CodexServerStart {
   writableRoots?: string[]
   /** It runs on another machine, in `cwd` there. */
   far?: true
+  /**
+   * Set when the folder may bring settings of its own for Codex: the folders the person trusts that it
+   * is, or is in. They are used then, within the chat's permission (see codexFolderSettings.ts).
+   */
+  folderTrust?: readonly string[]
 }
 
 /**
@@ -339,19 +348,19 @@ export function codexServerStarted(
     if (sessions.get(sessionId) === s) keepFollowUps(sessionId, s)
     page('codex:follow-ups-changed', sessionId, shownFollowUps(s))
   }
-  /** Reads the user's own sandbox settings; a Codex that does not answer in time is taken to have none. */
-  function readOwnSandbox(cwd: string, then: () => void): void {
+  /** Reads Codex's settings for a folder, and the user's own sandbox among them; a Codex that does not answer in time is taken to have none. */
+  function readSettings(cwd: string, then: (settings: unknown) => void): void {
     let waiting = true
-    const go = () => {
+    const go = (settings?: unknown) => {
       if (!waiting) return
       waiting = false
       clearTimeout(timer)
-      then()
+      then(settings)
     }
     const timer = setTimeout(go, OWN_SANDBOX_WAIT_MS)
-    quietRequest('config/read', { cwd, includeLayers: false }, (result) => {
+    quietRequest('config/read', { cwd, includeLayers: true }, (result) => {
       s.ownSandbox = codexOwnSandbox(result)
-      go()
+      go(result)
     })
   }
   const compactFailed = (message: string) => report({ kind: 'compaction-failed', message })
@@ -434,7 +443,8 @@ export function codexServerStarted(
   if (start) {
     const initializeId = s.nextId++
     const [hello, ready] = codexInitializeLines(initializeId, start.version, true)
-    const threadOptions = () => ({ ...codexThreadOptions(start.cwd, start.options, start.writableRoots?.length ? [...new Set([...s.ownSandbox.writableRoots, ...start.writableRoots])] : []), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) })
+    let folderSettings: CodexFolderSettings = { config: {}, unused: [] }
+    const threadOptions = () => ({ ...codexThreadOptions(start.cwd, start.options, start.writableRoots?.length ? [...new Set([...s.ownSandbox.writableRoots, ...start.writableRoots])] : [], folderSettings.config), ...(start.developerInstructions ? { developerInstructions: start.developerInstructions } : {}) })
     const then = (result: unknown, error?: string) => {
       const openedThread = result as { thread?: { id?: unknown; cwd?: unknown }; model?: unknown; reasoningEffort?: unknown; serviceTier?: unknown; approvalPolicy?: unknown; approvalsReviewer?: unknown; sandbox?: { type?: unknown } } | undefined
       const resumedThread = openedThread?.thread
@@ -445,19 +455,26 @@ export function codexServerStarted(
       if (typeof openedThread?.serviceTier === 'string') s.speed = openedThread.serviceTier
       if (typeof id === 'string' && id !== start.fork && verified) {
         if (openedThread?.sandbox && openedThread.approvalPolicy) {
-          s.reportPermissions({ codexActivePermission: codexThreadPreset(openedThread.approvalPolicy, openedThread.sandbox.type, openedThread.approvalsReviewer) ?? 'custom' })
+          s.reportPermissions({ codexActivePermission: codexThreadPreset(openedThread.approvalPolicy, openedThread.sandbox.type, openedThread.approvalsReviewer) ?? 'custom', codexNetwork: codexNetwork(openedThread.sandbox) })
         }
         reportTurnOptions(s)
-        // For a later change of permission. Read once the thread is open, as opening one can make Codex trust its folder, whose settings then count.
-        if (!start.writableRoots?.length) readOwnSandbox(start.cwd, () => {})
+        // For a later change of permission.
+        if (!settingsFirst) readSettings(start.cwd, () => {})
         opened(id)
+        const { unused, none } = folderSettings
+        if (unused.length || none) report({ kind: 'codex-folder-settings', unused, ...(none ? { none } : {}) })
       } else onFailed(error ?? 'Codex did not open the conversation')
     }
+    // The folders it is given replace those of the user's own settings, which are read first and given
+    // with them. What the folder itself sets is read first too.
+    const settingsFirst = !!start.writableRoots?.length || !!start.folderTrust
     const openThread = () => {
       write(ready!)
-      // The folders it is given replace those of the user's own settings, which are read first and given with them.
-      if (start.writableRoots?.length) readOwnSandbox(start.cwd, askForThread)
-      else askForThread()
+      if (!settingsFirst) return askForThread()
+      readSettings(start.cwd, (settings) => {
+        if (start.folderTrust) folderSettings = codexFolderSettings(settings, start.cwd, start.folderTrust, codexChosenPermission(start.options))
+        askForThread()
+      })
     }
     const askForThread = () => {
       const thread = threadOptions()
@@ -496,7 +513,7 @@ export function codexServerStarted(
       const permission = overridePermission(turn)
       if (permission) s.reportPermissions({ codexNextPermission: permission })
     }
-    readOwnSandbox(retained.cwd, () => {})
+    readSettings(retained.cwd, () => {})
     let recovering: Recovering | undefined
     const recovered = (now: 'idle' | 'active' | null) => {
       const turnEnded = recovering?.turnEnded
@@ -1218,7 +1235,7 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
       if (typeof overrides.serviceTier === 'string') s.speed = overrides.serviceTier
       else if (overrides.serviceTier === null) s.speed = undefined
       const applied = overridePermission(overrides)
-      if (applied) s.reportPermissions({ codexActivePermission: applied, codexNextPermission: overridePermission(s.nextTurn) ?? null })
+      if (applied) s.reportPermissions({ codexActivePermission: applied, codexNextPermission: overridePermission(s.nextTurn) ?? null, codexNetwork: codexNetwork(overrides.sandboxPolicy) })
       reportTurnOptions(s)
       onStarted?.()
     } else {
