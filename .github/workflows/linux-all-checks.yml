@@ -65,9 +65,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # A download that is cut off is asked for once more.
       - name: Fetch Electron
         working-directory: apps/desktop
-        run: node -e "require('electron')"
+        run: node -e "require('electron')" || node -e "require('electron')"
       # Electron's sandbox needs user namespaces, which Ubuntu's AppArmor allows only to programs it knows.
       - name: Install the virtual screen
         run: |
