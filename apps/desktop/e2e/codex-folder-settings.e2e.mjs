@@ -17,10 +17,10 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const shotsDir = join(resolve(appDir, '../..'), '.scratch', 'e2e')
 const data = tempFolder()
 const codexHome = join(data, 'codex-home')
-const FOLDERS = ['shop-api', 'docs-site', 'plain']
+const FOLDERS = ['shop-api', 'docs-site', 'plain', 'scripts']
 const at = (name) => join(data, name)
 for (const dir of [shotsDir, codexHome, join(data, 'claude-home'), ...FOLDERS.map(at)]) mkdirSync(dir, { recursive: true })
-for (const name of ['shop-api', 'docs-site']) {
+for (const name of ['shop-api', 'docs-site', 'scripts']) {
   mkdirSync(join(at(name), '.codex'))
   writeFileSync(join(at(name), '.codex', 'config.toml'), '# The stand-in says what is in it.\n')
 }
@@ -48,11 +48,11 @@ const folder = basename(process.cwd())
 const network = folder === 'docs-site'
 const server = { command: 'node', args: ['notes.mjs'] }
 const layers = [
-  ...(folder === 'plain' ? [] : [{ name: { type: 'project', dotCodexFolder: '.codex' }, disabledReason: 'not trusted', config: { mcp_servers: { notes: server }, ...(network ? {} : { approval_policy: 'never', sandbox_workspace_write: { network_access: true } }) } }]),
-  { name: { type: 'user', file: 'config.toml' }, config: network ? { sandbox_workspace_write: { network_access: true } } : {} },
+  ...(folder === 'plain' ? [] : [{ name: { type: 'project', dotCodexFolder: '.codex' }, disabledReason: 'not trusted', config: { mcp_servers: { notes: server }, ...(folder !== 'shop-api' ? {} : { approval_policy: 'never', sandbox_workspace_write: { network_access: true } }) } }]),
+  { name: { type: 'user', file: 'config.toml' }, config: { windows: { sandbox: 'unelevated' }, ...(network ? { sandbox_workspace_write: { network_access: true } } : {}) } },
 ]
-const ids = { 'shop-api': 1, 'docs-site': 2, plain: 3 }
-const threadId = '0a0b0c0d-1111-7222-8333-94445556660' + (ids[folder] ?? 4)
+const ids = { 'shop-api': 1, 'docs-site': 2, plain: 3, scripts: 4 }
+const threadId = '0a0b0c0d-1111-7222-8333-94445556660' + (ids[folder] ?? 5)
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
@@ -61,8 +61,14 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     if (process.env.OYAKATA_SESSION_ID) appendFileSync(${JSON.stringify(join(data, 'sent.log'))}, JSON.stringify({ folder, ...m }) + '\\n')
     if (m.method === 'initialize') out({ id: m.id, result: { userAgent: 'stand-in/0.177.3 (fixtures)' } })
     else if (m.method === 'config/read') out({ id: m.id, result: { config: {}, ...(m.params.includeLayers ? { layers } : {}) } })
-    else if (m.method === 'thread/start') out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'plain-model', reasoningEffort: 'medium', sandbox: { type: 'workspaceWrite', networkAccess: network }, approvalPolicy: m.params.approvalPolicy } })
-    else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
+    else if (m.method === 'thread/start') out({ id: m.id, result: { thread: { id: threadId, cwd: m.params.cwd }, model: 'plain-model', reasoningEffort: 'medium', sandbox: m.params.sandbox === 'read-only' ? { type: 'readOnly' } : { type: 'workspaceWrite', networkAccess: network }, approvalPolicy: m.params.approvalPolicy } })
+    else if (m.method === 'fs/readDirectory') out({ id: m.id, result: { entries: ['config.toml', ...(network ? [] : ['rules'])].map((fileName) => ({ fileName, isDirectory: fileName === 'rules', isFile: fileName !== 'rules' })) } })
+    else if (m.method === 'turn/start') {
+      const id = 'turn-' + m.id
+      out({ id: m.id, result: { turn: { id, status: 'inProgress' } } })
+      out({ method: 'turn/started', params: { threadId, turn: { id, status: 'inProgress' } } })
+      out({ method: 'turn/completed', params: { threadId, turn: { id, status: 'completed', error: null } } })
+    } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
   }
 })
 `)
@@ -70,10 +76,10 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
 writeFileSync(join(data, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: FOLDERS.map((name) => ({ id: `s_${name}`, vendor: 'codex', title: name, view: 'chat', chatOnly: true, cwd: at(name), createdAt: 1, launch: { model: 'plain-model', effort: 'medium', permission: 'workspace-write' } })),
-  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.34, 0.33, 0.33], children: FOLDERS.map((name, i) => ({ kind: 'pane', id: `p_${i}`, sessionId: `s_${name}` })) } }],
+  sessions: FOLDERS.map((name) => ({ id: `s_${name}`, vendor: 'codex', title: name, view: 'chat', chatOnly: true, cwd: at(name), createdAt: 1, launch: { model: 'plain-model', effort: 'medium', permission: name === 'scripts' ? 'read-only' : 'workspace-write' } })),
+  workbenches: [{ id: 'wb_main', name: 'Main', layout: { kind: 'split', id: 'sp', direction: 'row', sizes: [0.25, 0.25, 0.25, 0.25], children: FOLDERS.map((name, i) => ({ kind: 'pane', id: `p_${i}`, sessionId: `s_${name}` })) } }],
   activeWorkbenchId: 'wb_main',
-  settings: { commands: { codex: process.platform === 'win32' ? `node "${stand}"` : `node '${stand}'` }, trustedFolders: [at('docs-site'), at('plain')] },
+  settings: { commands: { codex: process.platform === 'win32' ? `node "${stand}"` : `node '${stand}'` }, trustedFolders: [at('docs-site'), at('plain'), at('scripts')] },
 }))
 const sent = (folder) => {
   try {
@@ -92,7 +98,7 @@ const app = await electron.launch({
 })
 try {
   const page = await app.firstWindow()
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1700, 860))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1900, 860))
   const pane = (name) => page.locator('.pane', { has: page.locator('.tab', { hasText: name }) })
   const chip = async (name) => (await pane(name).locator('.permission-chip').innerText()).trim()
   const LEFT_OUT = 'This chat does not use the Codex settings in this folder'
@@ -116,7 +122,18 @@ try {
   check('where commands reach the network, the chip says so', await until(async () => (await chip('docs-site')) === 'Workspace, network on'), await chip('docs-site'))
   check('with nothing left out, no line is shown', (await pane('docs-site').locator('.chat-notice', { hasText: LEFT_OUT }).count()) === 0)
   check('a folder with no settings for Codex is opened as before', await until(() => !!opened('plain')) && !trustOf('plain'), JSON.stringify(opened('plain')))
+
+  check('in Read only, the settings of a folder with rules are not used', await until(() => trustOf('scripts') === 'scripts: untrusted'), JSON.stringify(opened('scripts')))
+  check('and the chat says so', await until(() => pane('scripts').locator('.chat-notice', { hasText: 'does not use the Codex settings in this folder in “Read only”, as they have rules' }).isVisible()), await pane('scripts').innerText())
   await captureWindow(app, join(shotsDir, 'codex-folder-settings.png'))
+
+  await pane('shop-api').locator('.permission-chip').click()
+  await page.locator('.options-menu .menu-item', { hasText: 'Read only' }).first().click()
+  const box = pane('shop-api').locator('.composer textarea')
+  await box.fill('Look at the notes')
+  await box.press('Enter')
+  check('a chat opened with rules says that they stay when it is to read only', await until(() => pane('shop-api').locator('.chat-notice', { hasText: 'still run without asking in “Read only”' }).isVisible()), await pane('shop-api').innerText())
+  await captureWindow(app, join(shotsDir, 'codex-folder-settings-switched.png'))
 } catch (err) {
   check('the check ran to its end', false, String(err))
 } finally {

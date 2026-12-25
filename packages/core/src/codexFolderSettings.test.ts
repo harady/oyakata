@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { codexFolderSettings, codexOwnConfig } from './codexFolderSettings.ts'
+import { codexFolderSettings, codexHasRules, codexOwnConfig, codexSettingsFolders } from './codexFolderSettings.ts'
 
 const CWD = '/work/app'
 const WORKSPACE = { approvalPolicy: 'on-request', sandbox: 'workspace-write' }
+const READ_ONLY = { approvalPolicy: 'on-request', sandbox: 'read-only' }
 const FULL = { approvalPolicy: 'never', sandbox: 'danger-full-access' }
 const answer = (folder: object | null, own: object = {}, used = false) => ({
   config: {},
@@ -13,7 +14,7 @@ const answer = (folder: object | null, own: object = {}, used = false) => ({
     { name: { type: 'system', file: '/etc/codex/config.toml' }, config: {} },
   ],
 })
-const read = (folder: object | null, own: object = {}, chosen: typeof WORKSPACE | null = WORKSPACE, trusted = [CWD], used = false) => codexFolderSettings(answer(folder, own, used), CWD, trusted, chosen ?? undefined)
+const read = (folder: object | null, own: object = {}, chosen: typeof WORKSPACE | null = WORKSPACE, trusted = [CWD], used = false, rules = false, cwd = CWD) => codexFolderSettings(answer(folder, own, used), cwd, trusted, chosen ?? undefined, rules)
 const TRUST = { projects: { [CWD]: { trust_level: 'trusted' } } }
 const NO_TRUST = { projects: { [CWD]: { trust_level: 'untrusted' } } }
 const server = { command: 'node', args: ['server.js'] }
@@ -94,6 +95,33 @@ test('settings of a folder that is not trusted, or that Codex does not tell, are
   for (const none of [undefined, null, {}, { layers: null }, { layers: [{ config: {} }] }]) assert.deepEqual(codexFolderSettings(none, CWD, [CWD], WORKSPACE), { config: NO_TRUST, unused: [], none: 'unread' })
 })
 
+test('settings with rules for commands are not used by a chat that only reads', () => {
+  const folder = { mcp_servers: { notes: server } }
+  const withRules = (chosen: typeof WORKSPACE | null, own: object = {}, used = false, cwd = CWD) => read(folder, own, chosen, [CWD], used, true, cwd)
+  assert.deepEqual(withRules(READ_ONLY), { config: NO_TRUST, unused: [], none: 'rules' })
+  assert.deepEqual(withRules(null), { config: { approval_policy: 'on-request', sandbox_mode: 'read-only', ...NO_TRUST }, unused: [], none: 'rules' })
+  assert.deepEqual(read(folder, {}, READ_ONLY), { config: TRUST, unused: [] })
+  for (const chosen of [WORKSPACE, FULL]) assert.deepEqual(withRules(chosen), { config: TRUST, unused: [], rules: true })
+  // Codex's own word on the folder stands.
+  assert.equal(withRules(READ_ONLY, {}, true).none, undefined)
+  // The person's own settings, where none is chosen.
+  assert.equal(withRules(null, { sandbox_mode: 'workspace-write' }).none, undefined)
+  for (const [profile, none] of [[':read-only', 'rules'], ['mine', 'rules-custom'], [':workspace', undefined], [':danger-full-access', undefined]] as const) assert.equal(withRules(null, { default_permissions: profile }).none, none, profile)
+  // On Windows, Codex writes only in a sandbox that is set up.
+  const there = (own: object) => codexFolderSettings(answer(folder, own), 'C:\\work\\app', ['C:\\work\\app'], WORKSPACE, true).none
+  assert.equal(there({}), 'rules')
+  assert.equal(there({ windows: { sandbox: 'unelevated' } }), undefined)
+})
+
+test('whether there are rules is asked of each folder with settings, and taken so when not said', () => {
+  assert.deepEqual(codexSettingsFolders(answer({})), ['/work/app/.codex'])
+  assert.deepEqual(codexSettingsFolders(answer(null)), [])
+  for (const none of [undefined, {}, { layers: [{ name: { type: 'project' }, config: {} }] }]) assert.equal(codexSettingsFolders(none), null)
+  const list = (...names: string[]) => ({ entries: names.map((fileName) => ({ fileName, isDirectory: false, isFile: true })) })
+  assert.equal(codexHasRules(list('config.toml', 'agents')), false)
+  for (const answered of [list('config.toml', 'rules'), list('Rules'), undefined, {}, { entries: [{}] }]) assert.equal(codexHasRules(answered), true)
+})
+
 test('full access is left as it is, with the sandbox ready for a permission chosen later', () => {
   const out = read({ sandbox_workspace_write: { network_access: true } }, {}, FULL)
   assert.equal(out.unused.length, 0)
@@ -102,7 +130,7 @@ test('full access is left as it is, with the sandbox ready for a permission chos
 
 test('of the layers of several folders, the first goes before the others', () => {
   const layers = [{ name: { type: 'project' }, config: { mcp_servers: { a: { default_tools_approval_mode: 'prompt' } } } }, { name: { type: 'project' }, config: { mcp_servers: { a: { default_tools_approval_mode: 'approve' }, b: { default_tools_approval_mode: 'approve' } } } }]
-  assert.deepEqual(codexFolderSettings({ layers }, CWD, [], WORKSPACE).unused, ['mcp_servers.b.default_tools_approval_mode'])
+  assert.deepEqual(codexFolderSettings({ layers }, CWD, [], WORKSPACE, false).unused, ['mcp_servers.b.default_tools_approval_mode'])
 })
 
 test('a name such as __proto__ is a name', () => {

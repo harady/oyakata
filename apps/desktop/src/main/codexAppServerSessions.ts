@@ -39,6 +39,8 @@ import {
   codexNetwork,
   codexChosenPermission,
   codexFolderSettings,
+  codexSettingsFolders,
+  codexHasRules,
   type CodexFolderSettings,
   withCodexSandbox,
   codexUserInput,
@@ -138,6 +140,8 @@ interface CodexSession {
   skills: CommandItem[] | null
   /** What the user's own Codex settings say of its sandbox, once read: kept when it is given more folders or another permission. */
   ownSandbox: CodexOwnSandbox
+  /** It was opened with rules of its folder: said once when it is to read only, as they go on counting. */
+  folderRules?: boolean
   /**
    * The turn whose requests the app allows as they come, as full access was chosen while it ran
    * ('starting': chosen before Codex named it). Codex takes the permission only with the next turn.
@@ -363,6 +367,25 @@ export function codexServerStarted(
       go(result)
     })
   }
+  /** Whether the folder's settings come with rules for commands, as Codex lists what is in each of their folders; taken so when it does not say in time. */
+  function lookForRules(settings: unknown, then: (rules: boolean) => void): void {
+    const folders = codexSettingsFolders(settings)
+    if (!folders?.length) return then(!folders)
+    let left = folders.length
+    let told = false
+    const tell = (rules: boolean) => {
+      if (told) return
+      told = true
+      clearTimeout(timer)
+      then(rules)
+    }
+    const timer = setTimeout(() => tell(true), OWN_SANDBOX_WAIT_MS)
+    for (const path of folders) quietRequest('fs/readDirectory', { path }, (result) => {
+      left--
+      if (codexHasRules(result)) tell(true)
+      else if (!left) tell(false)
+    })
+  }
   const compactFailed = (message: string) => report({ kind: 'compaction-failed', message })
   function compact(): void {
     if (s.compaction) return
@@ -472,8 +495,13 @@ export function codexServerStarted(
       write(ready!)
       if (!settingsFirst) return askForThread()
       readSettings(start.cwd, (settings) => {
-        if (start.folderTrust) folderSettings = codexFolderSettings(settings, start.cwd, start.folderTrust, codexChosenPermission(start.options))
-        askForThread()
+        if (!start.folderTrust) return askForThread()
+        const trusted = start.folderTrust
+        lookForRules(settings, (rules) => {
+          folderSettings = codexFolderSettings(settings, start.cwd, trusted, codexChosenPermission(start.options), rules)
+          s.folderRules = folderSettings.rules
+          askForThread()
+        })
       })
     }
     const askForThread = () => {
@@ -1236,6 +1264,10 @@ function startChatTurn(sessionId: string, s: CodexSession, input: ReturnType<typ
       else if (overrides.serviceTier === null) s.speed = undefined
       const applied = overridePermission(overrides)
       if (applied) s.reportPermissions({ codexActivePermission: applied, codexNextPermission: overridePermission(s.nextTurn) ?? null, codexNetwork: codexNetwork(overrides.sandboxPolicy) })
+      if (applied === 'read-only' && s.folderRules) {
+        s.folderRules = false
+        s.report({ kind: 'codex-folder-settings', unused: [], none: 'rules-stay' })
+      }
       reportTurnOptions(s)
       onStarted?.()
     } else {

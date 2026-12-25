@@ -77,8 +77,11 @@ export type ClaudeStreamEvent =
   | { kind: 'codex-allowed'; on: boolean }
   /** An MCP server asked for something the chat has no card for, and nobody answered it. */
   | { kind: 'mcp-unanswered'; server: string; asked: McpAsked }
-  /** A Codex chat: what of its folder's own settings it does not use (see codexFolderSettings.ts). */
-  | ({ kind: 'codex-folder-settings' } & Pick<CodexFolderSettings, 'unused' | 'none'>)
+  /**
+   * A Codex chat: what of its folder's own settings it does not use (see codexFolderSettings.ts).
+   * `rules-stay`: it was opened with them, and only reads from now on; its rules go on counting.
+   */
+  | { kind: 'codex-folder-settings'; unused: CodexFolderSettings['unused']; none?: CodexFolderSettings['none'] | 'rules-stay' }
   /** No message clears this call's progress. */
   | { kind: 'codex-progress'; threadId: string; itemId: string; message?: string }
   /**

@@ -12,8 +12,14 @@ export interface CodexFolderSettings {
   config: Table
   /** The folder's settings that are not used, as Codex writes their names. */
   unused: string[]
-  /** None of the folder's settings is used: one of them could not be put back by itself, the folder is not trusted, or Codex did not say what they are. */
-  none?: 'widens' | 'untrusted' | 'unread'
+  /**
+   * None of the folder's settings is used: one of them could not be put back by itself, the folder is
+   * not trusted, Codex did not say what they are, or they come with rules for commands and the chat
+   * only reads (`rules-custom`: it has a profile of the person's own, which may do no more).
+   */
+  none?: 'widens' | 'untrusted' | 'unread' | 'rules' | 'rules-custom'
+  /** The rules of the folder count in this conversation because of what it is opened with. */
+  rules?: true
 }
 
 /** The permission chosen for a chat, as a conversation is opened with it. */
@@ -89,6 +95,31 @@ function ownOf(own: Table, path: readonly string[], name: string): unknown {
   return undefined
 }
 
+/** The folders with settings that Codex names for a folder (each `.codex`), of its answer to `config/read`; null when it does not say them all. */
+export function codexSettingsFolders(answer: unknown): string[] | null {
+  if (!layersOf(answer)) return null
+  const names = (answer as { layers: { name: Table }[] }).layers.filter((layer) => layer.name.type === 'project').map((layer) => layer.name.dotCodexFolder)
+  return names.every((name): name is string => typeof name === 'string' && !!name) ? names : null
+}
+
+/** Whether such a folder has rules for commands (`rules` in it), of Codex's answer to `fs/readDirectory`; true too when it did not say. */
+export function codexHasRules(answer: unknown): boolean {
+  const entries = isRecord(answer) ? answer.entries : undefined
+  return !Array.isArray(entries) || entries.some((entry) => !isRecord(entry) || typeof entry.fileName !== 'string' || entry.fileName.toLowerCase() === 'rules')
+}
+
+const WINDOWS_FOLDER = /^(?:[a-z]:|[\\/]{2})/i
+
+/** Whether a chat only reads: chosen so, or on Windows where Codex has no sandbox set up to write in. */
+function onlyReads(own: Table, sandbox: unknown, profile: boolean, cwd: string): 'rules' | 'rules-custom' | null {
+  const named = own.default_permissions
+  if (profile && named !== ':read-only' && named !== ':workspace' && named !== ':danger-full-access') return 'rules-custom'
+  if (profile ? named === ':read-only' : sandbox === 'read-only') return 'rules'
+  const writes = profile ? named === ':workspace' : sandbox === 'workspace-write'
+  const windows = at(own, ['windows', 'sandbox'])
+  return writes && WINDOWS_FOLDER.test(cwd) && windows !== 'elevated' && windows !== 'unelevated' ? 'rules' : null
+}
+
 /** What Codex answers `config/read` with (`includeLayers`), as the folder's settings and the person's own. */
 function layersOf(answer: unknown): { folder: Table[]; own: Table[]; used: boolean } | null {
   const layers = isRecord(answer) ? answer.layers : undefined
@@ -118,9 +149,10 @@ export function codexOwnConfig(answer: unknown): Record<string, unknown> | undef
  * What a chat in a folder is opened with so that the folder's settings are used, and none of them
  * widens its permission. `answer`: Codex's to `config/read` with its layers, for that folder.
  * `trusted`: the folders the person trusts here that it is, or is in; none, when they did not say so
- * here. `chosen`: the permission chosen for the chat, which goes with it by itself.
+ * here. `chosen`: the permission chosen for the chat, which goes with it by itself. `rules`: the
+ * folder has rules for commands, or Codex did not say.
  */
-export function codexFolderSettings(answer: unknown, cwd: string, trusted: readonly string[], chosen?: CodexChosenPermission): CodexFolderSettings {
+export function codexFolderSettings(answer: unknown, cwd: string, trusted: readonly string[], chosen?: CodexChosenPermission, rules = true): CodexFolderSettings {
   const trust = (level: 'trusted' | 'untrusted', folders: readonly string[]): Table => {
     const projects: Table = {}
     for (const folder of folders) define(projects, folder, { trust_level: level })
@@ -150,6 +182,8 @@ export function codexFolderSettings(answer: unknown, cwd: string, trusted: reado
     ...(!chosen && !profile && own.sandbox_mode === undefined ? { sandbox_mode: sandbox } : {}),
   }
   if (!layers.used && !trusted.length) return { config: { ...asBefore, ...trust('untrusted', [cwd]) }, unused, none: 'untrusted' }
+  const reads = !layers.used && rules ? onlyReads(own, sandbox, profile, cwd) : null
+  if (reads) return { config: { ...asBefore, ...trust('untrusted', [cwd, ...trusted]) }, unused, none: reads }
   if (!layers.used) {
     if (folder.approval_policy === undefined && asBefore.approval_policy) config.approval_policy = approval
     if (folder.sandbox_mode === undefined && asBefore.sandbox_mode) config.sandbox_mode = sandbox
@@ -215,5 +249,5 @@ export function codexFolderSettings(answer: unknown, cwd: string, trusted: reado
 
   if (stuck.length) return { config: { ...asBefore, ...trust('untrusted', [cwd, ...trusted]) }, unused: stuck, none: 'widens' }
   // Full access asks nothing and keeps nothing in: none of them would widen it. They are still put back, for a permission chosen later.
-  return { config: { ...config, ...(trusted.length ? trust('trusted', [cwd, ...trusted]) : {}) }, unused: sandbox === 'danger-full-access' ? [] : unused }
+  return { config: { ...config, ...(trusted.length ? trust('trusted', [cwd, ...trusted]) : {}) }, unused: sandbox === 'danger-full-access' ? [] : unused, ...(rules && !layers.used ? { rules: true } : {}) }
 }
