@@ -30,7 +30,7 @@ loadAsBuilt({
 // Its classes take their fields as parameters, which is more than leaving the types out.
 registerHooks({
   load(url, context, next) {
-    if (!url.endsWith('/main/sessionHost.ts')) return next(url, context)
+    if (!/\/main\/sessionHost\.ts(\?|$)/.test(url)) return next(url, context)
     const { outputText } = ts.transpileModule(readFileSync(new URL(url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext } })
     return { format: 'module', source: outputText, shortCircuit: true }
   },
@@ -103,7 +103,9 @@ test('the host left running is found, however long its note is held, with the ap
 })
 
 test('a note that cannot be read starts nothing and says why, while some host listens', async () => {
-  const { initSessionHost, prepareSessionHost, spawnPipe } = await import('./main/sessionHost.ts')
+  // A fresh app: the previous test used this process itself as its host.
+  const fresh = './main/sessionHost.ts?unreadable'
+  const { initSessionHost, prepareSessionHost, restartSessionHost, spawnPipe } = await import(fresh) as typeof import('./main/sessionHost.ts')
   const { hostMayListen, hostPipePath } = await import('./main/hostFiles.ts')
   const { HOST_NOT_KNOWN } = await import('./shared/api.ts')
   const data = join(dir, 'no-right')
@@ -114,9 +116,14 @@ test('a note that cannot be read starts nothing and says why, while some host li
   await new Promise<void>((done) => server.listen(hostPipePath(`oyakata-host-${'0'.repeat(16)}`, data), done))
   assert.equal(await hostMayListen(data), true)
   initSessionHost({ dataDir: data, script: join(dir, 'none.js'), runtime: null, home: '', ptyDir: dir, linkRuntime: false, installed: false })
-  await assert.rejects(prepareSessionHost(), { message: HOST_NOT_KNOWN })
-  await assert.rejects(spawnPipe('s_1', {} as Parameters<typeof spawnPipe>[1]), { message: HOST_NOT_KNOWN })
-  await new Promise((done) => server.close(done))
+  try {
+    await assert.rejects(prepareSessionHost(), { message: HOST_NOT_KNOWN })
+    await assert.rejects(spawnPipe('s_1', {} as Parameters<typeof spawnPipe>[1]), { message: HOST_NOT_KNOWN })
+    // Even with no session waiting for the new host, a failed restart must be answered.
+    await assert.rejects(restartSessionHost(100, () => {}), { message: HOST_NOT_KNOWN })
+  } finally {
+    await new Promise((done) => server.close(done))
+  }
 })
 
 test('whether a host listens is told by what is open, whatever a host of before left behind', async () => {
