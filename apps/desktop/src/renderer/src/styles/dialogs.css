@@ -168,7 +168,8 @@ textarea.pr-text-field { resize: vertical; }
 .review-comment-form { margin-top: 8px; }
 .review-comment-form textarea { width: 100%; box-sizing: border-box; }
 .pr-activity-section time, .github-budget-rows small { color: var(--muted); }
-.github-issue-filters { display: flex; gap: 8px; margin-bottom: 10px; }
+.github-issue-filters { display: flex; gap: 8px; margin: 10px 0; }
+.github-issue-filters :is(input, select) { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); }
 .github-issue-filters input { flex: 1; min-width: 0; }
 .github-issue[open] { display: flex; flex-direction: column; height: fit-content; margin: auto; }
 .github-issue .modal-head { flex-wrap: wrap; }
