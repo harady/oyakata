@@ -28,7 +28,7 @@ export function takeJapanesePictures(): void {
           const words = await contents.executeJavaScript('window.inJapanese(true)')
           contents.invalidate()
           await wait(200)
-          const image = await Promise.race([plain(), wait(5000)])
+          const image = await Promise.race([plain(), wait(5000).then(() => undefined)])
           await contents.executeJavaScript('window.inJapanese(false)')
           if (image) writeFileSync(join(folder, `${name}-${win.getSize()[0]}.png`), image.toPNG())
           if (!width) writeFileSync(join(folder, `${name}.json`), JSON.stringify(words, null, 1))
