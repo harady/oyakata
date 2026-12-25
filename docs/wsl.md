@@ -8,6 +8,8 @@ The Windows app can run a session in a folder inside a WSL distribution. There a
 
 On the **New session** page, choose **Folder over SSH or in WSL…** in the folder list, then your distribution and a folder in it. Or choose the folder with **Choose a folder…**, under **Linux** in File Explorer's list (`\\wsl.localhost\...`): Oyakata opens it in the distribution. The agent installed in the distribution runs there, with its own sign-in. The agents that run as a chat on Windows run there as a chat too, or in a terminal; the others run in a terminal. Its sessions can go on while Oyakata restarts to update.
 
+This is in beta: in WSL it was checked with programs that stand in for the agents and once with a real OpenCode, not yet with a real Claude Code or Codex signed in there.
+
 It needs a WSL 2 distribution whose first setup is done. [Working on another machine](another-machine.md) says how to choose the folder, what Oyakata puts there and what does not work yet.
 
 ### A WSL shell in a terminal session
