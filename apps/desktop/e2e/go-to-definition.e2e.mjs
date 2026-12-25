@@ -45,8 +45,6 @@ writeFileSync(join(work, 'lib', 'tool.py'), '# Helps.\ndef helper(x):\n    retur
 writeFileSync(join(work, 'src', 'use.py'), 'from lib.tool import helper\n\nprint(helper(1))\n')
 // A stub file, which the editor does not know as Python by itself; and a class whose attribute is used in it.
 writeFileSync(join(work, 'src', 'stub.pyi'), 'from lib.tool import helper\n\ndef wrap(x: int) -> int: ...\nvalue = helper\n')
-// A function's own variable named as a function of another module.
-writeFileSync(join(work, 'src', 'local.py'), 'def work():\n    helper = 2\n    return helper\n')
 writeFileSync(join(work, 'src', 'box.py'), 'class Box:\n    def __init__(self, name):\n        self.name = name\n\n    def show(self):\n        return self.name\n')
 // More uses of one name in a file than are read from one.
 writeFileSync(join(work, 'lib', 'many.ts'), Array.from({ length: 250 }, (_, k) => `export const m${k} = many()`).join('\n') + '\n')
@@ -69,8 +67,7 @@ const state = (tabs) => writeFileSync(join(userData, 'state.json'), JSON.stringi
 const python = `file:${join(work, 'src', 'use.py')}`
 const stub = `file:${join(work, 'src', 'stub.pyi')}`
 const box = `file:${join(work, 'src', 'box.py')}`
-const local = `file:${join(work, 'src', 'local.py')}`
-state([tab, python, stub, box, local])
+state([tab, python, stub, box])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -329,16 +326,6 @@ try {
   const uses = await until(async () => /References \(4\)|\b4 references/.test(((await peek.innerText().catch(() => '')).replace(/\u00a0/g, ' '))))
   check('and its uses are each listed, both on that line among them', uses, (await peek.innerText().catch(() => '')).split('\n')[0])
   await page.keyboard.press('Escape')
-
-  // A function's own variable: F12 stays in its function, not off to the function of that name elsewhere.
-  await page.locator('.pane .tab', { hasText: 'local.py' }).click()
-  await until(async () => (await shown()).some((l) => l.includes('return helper')))
-  await at(3, 13)
-  await page.keyboard.press('F12')
-  await until(async () => (await editor.locator('.active-line-number').innerText().catch(() => '')).trim() !== '3', 5000)
-  const stayed = (await shows('local.py').count()) > 0
-  const localAt = await cursorIn()
-  check('a function\'s own variable is gone to in its function, not to the same name elsewhere', stayed && localAt.includes('    ¦helper = 2'), `${stayed ? 'stayed in local.py' : 'left local.py'}: ${localAt}`)
 
   // Against: the same tabs opened by hand, without a search, launched again.
   await app.close()

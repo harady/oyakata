@@ -3,7 +3,7 @@
 // main/codeNavigation.ts). A file it points to opens as a tab at that line.
 
 import type * as Monaco from 'monaco-editor/editor/editor.api'
-import { definesLocally, definesSymbol, parsePlace, symbolLanguage, type FileLinkPosition, type SymbolLanguage } from '@oyakata/core'
+import { definesSymbol, parsePlace, symbolLanguage, type FileLinkPosition, type SymbolLanguage } from '@oyakata/core'
 import type { SymbolHitLine, SymbolSearch } from '../../shared/api'
 
 /** What the lookups say, in the app's language (given by the editor, which has its words). */
@@ -184,12 +184,12 @@ const PER_FILE = 200
  * The places in the file asked from, read from the editor's text: it may have changes not saved yet,
  * which the search of the folder (it reads the disk) does not see. Columns as the editor counts them.
  */
-function placesHere(model: Monaco.editor.ITextModel, word: string, kind: 'definitions' | 'references', language: SymbolLanguage, member: boolean): SymbolHitLine[] {
+function placesHere(model: Monaco.editor.ITextModel, word: string, kind: 'definitions' | 'references', language: SymbolLanguage): SymbolHitLine[] {
   const out: SymbolHitLine[] = []
   const name = new RegExp(`(?<![\\w$])${escaped(word)}(?![\\w$])`, 'g')
   for (let line = 1; line <= model.getLineCount() && out.length < PER_FILE; line++) {
     const text = model.getLineContent(line)
-    if (!text.includes(word) || (kind === 'definitions' && !definesSymbol(text, word, language) && (member || !definesLocally(text, word, language)))) continue
+    if (!text.includes(word) || (kind === 'definitions' && !definesSymbol(text, word, language))) continue
     // In Python, a definition once, at the name it gives (the first: self.name = name). Not in JavaScript,
     // where a line may use a name before it defines it (function a() { return b() } function b() {}).
     for (const match of text.matchAll(name)) {
@@ -217,14 +217,8 @@ export function addCodeNavigation(api: MonacoApi, words: CodeNavigationWords): v
     }
     const found = await search(from, word, kind, token)
     if (!found || model.isDisposed() || token.isCancellationRequested) return []
-    // This file's places from the editor's text, the others' from the search. A name defined in this
-    // file (a parameter or a variable of a function's own among them) is that one: not one of the same
-    // name in another file.
-    // After a dot (self.name, store.open) it is a member: no parameter or variable of a function's own.
-    const start = model.getWordAtPosition(position)?.startColumn ?? 1
-    const member = start > 1 && model.getLineContent(position.lineNumber)[start - 2] === '.'
-    const here = placesHere(model, word, kind, language, member)
-    const hits = kind === 'definitions' && here.length ? here : [...here, ...(kind === 'definitions' ? found.definitions : found.references).filter((hit) => fullPath(found.folder, hit.path) !== from)]
+    // This file's places from the editor's text, the others' from the search.
+    const hits = [...placesHere(model, word, kind, language), ...(kind === 'definitions' ? found.definitions : found.references).filter((hit) => fullPath(found.folder, hit.path) !== from)]
     try {
       const places = await locations(api, model, from, found, hits, word, token)
       // More than it gives back: the list says it is cut (the peek counts only what it was given).

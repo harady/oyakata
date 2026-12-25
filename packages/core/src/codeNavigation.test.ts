@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { definesLocally, definesSymbol, isSymbolWord, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage } from './codeNavigation.ts'
+import { definesSymbol, isSymbolWord, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage } from './codeNavigation.ts'
 
 test('the files whose names can be followed', () => {
   for (const name of ['a.ts', 'b.TSX', 'c.mjs', 'd.cjs', 'e.jsx', 'f.mts']) assert.equal(symbolLanguage(name), 'js', name)
@@ -114,29 +114,4 @@ test('the lines that define a name in Python', () => {
     ['    other.name = 1', 'name'],
     ['    key: value,', 'key'],
   ])) assert.ok(!defines(line, word), line)
-})
-
-test('the names of a function of its own: parameters and its variables', () => {
-  const local = (line: string, word: string, language: 'js' | 'py') => definesLocally(line, word, language)
-  const lines = (list: [string, string, 'js' | 'py'][]) => list
-  for (const [line, word, language] of lines([
-    ['    result = helper(2)', 'result', 'py'],
-    ['    a, result = f()', 'result', 'py'],
-    ['    for item in items:', 'item', 'py'],
-    ['    with open(p) as fh:', 'fh', 'py'],
-    ['def show(self, name):', 'name', 'py'],
-    ['function go(path: string) {', 'path', 'js'],
-    ['const f = (a, path = "") => 1', 'path', 'js'],
-    ['const f = async (...rest) => 1', 'rest', 'js'],
-    ['xs.map(x => x * 2)', 'x', 'js'],
-    ['  open(path: string): void {', 'path', 'js'],
-  ])) assert.ok(local(line, word, language), line)
-  for (const [line, word, language] of lines([
-    ['    return result', 'result', 'py'],
-    ['    if result == 1:', 'result', 'py'],
-    ['    obj.result = 1', 'result', 'py'],
-    ['  go(path)', 'path', 'js'],
-    ['  if (path) {', 'path', 'js'],
-    ['  foo(path, () => 1)', 'path', 'js'],
-  ])) assert.ok(!local(line, word, language), line)
 })
