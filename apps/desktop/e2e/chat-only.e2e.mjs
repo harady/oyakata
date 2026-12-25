@@ -20,6 +20,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync,
 import { basename, delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { tempFolder } from './testData.mjs'
+import { questionsOf } from './dialogs.mjs'
 import { captureWindow } from './captureWindow.mjs'
 import { command } from './commandKey.mjs'
 
@@ -233,6 +234,14 @@ if (args.includes('--no-session-persistence')) {
           { name: 'stand-in:helper', description: '(stand-in) Helps with the stand-in work', argumentHint: '<what>' },
         ]
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands, models: [] } } })
+        continue
+      }
+      // Which files putting the code back would change: one it edited earlier too, changed by hand since.
+      if (m.type === 'control_request' && m.request.subtype === 'rewind_files' && m.request.dry_run) {
+        // An older one gives no answer.
+        if (existsSync(${JSON.stringify(join(userData, 'no-files-answer'))})) continue
+        const filesChanged = [join(process.cwd(), 'note.txt'), join(process.cwd(), 'earlier.txt')]
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { canRewind: true, filesChanged, insertions: 1, deletions: 1 } } })
         continue
       }
       // Its settings, asked before a folder is added, and the change that adds it.
@@ -1548,14 +1557,52 @@ await page.evaluate(() => {
   }
   await writeMessage.hover()
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
   check('a message whose turn wrote a file offers to restore the code too', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|') === 'Restore code and conversation|Restore conversation|Restore code|Fork from here|Never mind', (await rewindMenu.getByRole('menuitem').allInnerTexts()).join('|'))
   check('and says which files change, and what is not put back', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('not put back'), await rewindMenu.innerText())
+  check('a file it only edited earlier is named too, as Claude Code says it changes', (await rewindMenu.innerText()).includes('earlier.txt') && !(await rewindMenu.innerText()).includes('Other files may'), await rewindMenu.innerText())
   await page.locator('.chat-list').screenshot({ path: join(shotsDir, 'chat-only-rewind-code.png') })
   const copyRecords = await copiedRecords(copyId, before)
   const writeRecord = copyRecords.filter((r) => r.type === 'user' && JSON.stringify(r.message?.content ?? '') === JSON.stringify([{ type: 'text', text: 'write' }])).at(-1)
   const launchesBefore = launches().length
-  await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
   const rewound = () => launches().slice(launchesBefore).find((a) => a.includes('--rewind-files'))
+  const restoring = questionsOf(page)
+  await restoring.clear()
+  await restoring.sayNoTo('Restore code')
+  for (const name of ['Restore code and conversation', 'Restore code']) {
+    // The second time Claude Code does not say which files change.
+    if (name === 'Restore code') writeFileSync(join(userData, 'no-files-answer'), '')
+    await rewindMenu.getByRole('menuitem', { name, exact: true }).click()
+    await until(async () => (await restoring.asked()).some((q) => q.startsWith(name + '?')) && (await rewindMenu.getByRole('menuitem', { name, exact: true }).isEnabled()))
+  }
+  const said = await restoring.asked()
+  check('either way of putting the code back asks once, naming the files and what is lost', said.length === 2 && said.every((q) => q.includes('note.txt') && q.includes('you or other sessions')) && said[0].includes('earlier.txt'), JSON.stringify(said))
+  check('only when Claude Code did not name them does it say that other files may go back too', !said[0]?.includes('Other files may') && !!said[1]?.includes('Other files may'), JSON.stringify(said))
+  rmSync(join(userData, 'no-files-answer'))
+  check('and nothing is put back after a no', !rewound() && (await rewindMenu.count()) === 1, JSON.stringify(rewound()))
+  // A chat that is not running cannot say either: the list and the question both tell that it may miss some.
+  await rewindMenu.getByRole('menuitem', { name: 'Never mind' }).click()
+  check('the chat is ended', await page.evaluate(() => window.oyakata.endProcess('s_chat')))
+  await page.getByRole('button', { name: 'Restart', exact: true }).first().waitFor()
+  await restoring.clear()
+  await writeMessage.hover()
+  await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
+  check('with the chat not running, the list says that other files may go back too', (await rewindMenu.innerText()).includes('note.txt') && (await rewindMenu.innerText()).includes('Other files may go back too.'), await rewindMenu.innerText())
+  await rewindMenu.getByRole('menuitem', { name: 'Restore code', exact: true }).click()
+  check('and so does the question', await until(async () => (await restoring.asked()).some((q) => q.startsWith('Restore code?') && q.includes('note.txt') && q.includes('Other files may go back too.'))), JSON.stringify(await restoring.asked()))
+  await until(() => rewindMenu.getByRole('menuitem', { name: 'Never mind' }).isEnabled())
+  await rewindMenu.getByRole('menuitem', { name: 'Never mind' }).click()
+  const beforeRestart = launches().length
+  await page.getByRole('button', { name: 'Restart', exact: true }).first().click()
+  check('it is started again', await until(() => launches().length > beforeRestart))
+  await until(async () => (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
+  await writeMessage.hover()
+  await until(() => writeMessage.getByRole('button', { name: 'Rewind to here' }).isEnabled())
+  await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
+  await rewindMenu.waitFor()
+  await restoring.sayNoTo(null)
+  await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()
   check('the files are put back by Claude Code itself, to before that message', await until(() => !!rewound()), JSON.stringify(launches().slice(launchesBefore)))
   check('in this conversation, at that message', JSON.stringify(rewound()) === JSON.stringify(['-p', '--resume', copyId, '--rewind-files', writeRecord?.uuid]), JSON.stringify(rewound()))
   const refork = () => launches().slice(launchesBefore).find((a) => a.includes('--fork-session'))

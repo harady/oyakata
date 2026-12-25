@@ -12,7 +12,7 @@ import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullReque
 import { pullRequestTemplate } from './pullRequestTemplate'
 import { TRUST_FIRST } from './folderTrust'
 import { ownFiltersBeforeTrust } from './repoFilters'
-import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, SwitchBranchResult, HistoryChange, PublishResult, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -413,8 +413,8 @@ export function confirmHistoryChange(folder: unknown, change: unknown, message: 
   })
 }
 
-export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
+  return inCheckout(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
     return pushTip(repo, state.head)
@@ -441,9 +441,6 @@ export async function originHas(repo: Repo, branch: string, oid: string): Promis
   if (!(await gitIn(repo, ['cat-file', '-e', `${tip}^{commit}`])).ok) return 'unknown'
   return (await gitIn(repo, ['merge-base', '--is-ancestor', oid, tip])).ok ? 'there' : 'missing'
 }
-
-/** `why`: what kept it from being pushed, where it is known: origin has commits that are not here, or it was cut off part way. */
-type PushResult = PublishResult & { why?: 'diverged' | 'stopped' }
 
 /** Push the confirmed commit to one explicit ref, without mirror pushes or extra tags. */
 export async function pushTip(repo: Repo, head: Snapshot['head'], expected?: string, timeout = LONG_WRITE_MS): Promise<PushResult> {
@@ -516,8 +513,8 @@ export function updateCheckout(folder: string, repository: string, branch: strin
   })
 }
 
-export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PublishResult> {
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
+  return inCheckout(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision) return stale()
     const branch = state.head.branch
@@ -535,7 +532,7 @@ export function pullChangesBranch(folder: unknown, revision: unknown): Promise<P
     if (merged.ok) return { ok: true }
     if (merged.err === TRUST_FIRST) return failed(TRUST_FIRST)
     const text = `${merged.out}\n${merged.err}`
-    if (/not possible to fast-forward|diverging/i.test(text)) return failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.')
+    if (/not possible to fast-forward|diverging/i.test(text)) return { ...failed('Origin has different commits. Pull only brings in new commits on top of yours: integrate them another way.'), why: 'diverged' }
     if (/would be overwritten|local changes|untracked working tree/i.test(text)) return failed('Your uncommitted changes clash with the new commits. Nothing was changed: commit or set them aside first.')
     const detail = gitFailureLines(text)
     return { ...failed('Git could not bring in the new commits.'), ...(detail ? { detail } : {}) }
