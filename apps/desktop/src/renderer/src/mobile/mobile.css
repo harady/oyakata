@@ -91,6 +91,11 @@ body { -webkit-text-size-adjust: 100%; }
 .phone-turns .turn-row .mini { min-height: 36px; padding: 0 10px; }
 .phone-turns .turn-list > li > .warn { margin: 0; padding: 0 10px 8px; font-size: 13px; color: var(--ask); }
 .phone-turns .turn-write textarea { font-size: 16px; }
+/* What comes next, and whether a merged one is done (phoneItems.tsx): the words over their buttons. */
+.phone-turns .turn-next { gap: 10px; }
+.phone-turns .turn-next li { flex-wrap: wrap; justify-content: flex-end; }
+.phone-turns .turn-next-title { flex: 1 1 100%; white-space: normal; overflow-wrap: anywhere; }
+.phone-turns .turn-next button, .phone-turns .turn-merged-acts button { min-height: 40px; padding: 0 14px; font-size: 14px; }
 
 /* An offer above the list (install the page): one tap, or put away. */
 .phone-offer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 12px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); font-size: 13px; line-height: 1.5; }
@@ -153,7 +158,13 @@ body { -webkit-text-size-adjust: 100%; }
 .phone .approval-no .mini + .mini { flex: none; min-width: 44px; }
 .phone .approval-actions > .mini { order: 2; }
 .phone .approval-actions > .approval-terminal { order: 3; min-height: 44px; }
-.phone .approval-detail { max-height: min(160px, 25vh); }
+.phone .approval-detail { max-height: min(160px, 25vh); max-height: min(160px, 25vh, max(44px, 100dvh - 270px)); }
+/* A phone on its side has no room for them one below the other: Yes and No share a row, the others stay full-width below. */
+@media (max-height: 400px) {
+  .phone .approval-actions:has(> .approval-no) { flex-flow: row wrap; }
+  .phone .approval-actions:has(> .approval-no) > * { flex: 1 0 100%; }
+  .phone .approval-actions:has(> .approval-no) > :is(.primary, .approval-no) { flex: 1 1 40%; margin-bottom: 8px; }
+}
 .phone .question-step, .phone .question-dismiss { width: 44px; height: 44px; }
 .phone .question-other { min-height: 44px; }
 
@@ -186,3 +197,18 @@ body { -webkit-text-size-adjust: 100%; }
 .phone .history-actions .primary { min-height: 44px; padding: 0 20px; font-size: 15px; }
 .phone-past-why { margin: 8px 0 0; color: var(--ask); font-size: 13px; line-height: 1.5; }
 .phone-past-more { display: block; width: 100%; min-height: 44px; border: 0; background: transparent; color: var(--ink); font: inherit; font-size: 14px; }
+
+/* On its side a phone's page is some 310px high, and with its keyboard up a strip of 70px. The box never grows out of it, so the line being written stays in sight, nor over the answers to a question; in the strip the lines above make way. (dvh: a browser counts the address bar it could hide into vh.) */
+.phone-chat .composer-box textarea { max-height: min(200px, 100dvh - 180px); }
+.phone-chat .composer:has(.approval, .question-card) .composer-box textarea { max-height: clamp(24px, 100dvh - 290px, 200px); }
+@media (max-height: 180px) {
+  .phone-chat > :is(.phone-head, .phone-changes, .phone-files-line) { display: none; }
+  /* Scroll the header away with the form. A focus change during a tap must not move the button. */
+  .phone-over { overflow-y: auto; }
+  .phone-over > .phone-head { position: static; flex: none; }
+  .phone-over > :is(.phone-files, .phone-pull) { flex: none; overflow: visible; }
+  .phone-over > .phone-diff { flex: none; height: 100dvh; }
+  .phone-over .phone-commit textarea { max-height: 100dvh; }
+  .phone-chat .chat-list { padding-block: 0; }
+  .phone-chat .composer-box textarea { max-height: max(24px, 100dvh - 48px); }
+}

@@ -50,11 +50,14 @@ const finishFailedCompaction = join(userData, 'finish-failed-compaction')
 const finishLimit = join(userData, 'finish-limit')
 const networkBack = join(userData, 'network-back')
 const commandGo = join(userData, 'command-go')
+const finishLookup = join(userData, 'finish-lookup')
+const finishIndex = join(userData, 'finish-index')
 const finishHello = join(userData, 'finish-hello')
 const finishOrdinaryCompactPrompt = join(userData, 'finish-ordinary-compact-prompt')
 const finishRecordedChanges = join(userData, 'finish-recorded-changes')
 const finishHelper = join(userData, 'finish-helper')
 const finishRest = join(userData, 'finish-rest')
+const recordSlow = join(userData, 'record-slow')
 const sendThirdApproval = join(userData, 'send-third-approval')
 const sendFourthApproval = join(userData, 'send-fourth-approval')
 const sendHeldApproval = join(userData, 'send-held-approval')
@@ -104,7 +107,7 @@ mkdirSync(dir, { recursive: true })
 const rollout = (id) => join(dir, 'rollout-2026-11-30T09-00-00-' + id + '.jsonl')
 let threadId = process.cwd() === ${JSON.stringify(helperFolder)} ? randomUUID() : '${THREAD}'
 let file = rollout(threadId)
-const record = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'response_item', payload }) + '\\n')
+const record = (payload, at = Date.now()) => appendFileSync(file, JSON.stringify({ timestamp: new Date(at).toISOString(), type: 'response_item', payload }) + '\\n')
 const recordEvent = (payload) => appendFileSync(file, JSON.stringify({ timestamp: new Date().toISOString(), type: 'event_msg', payload }) + '\\n')
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\\n')
 const rateLimits = (usedPercent) => ({ limitId: 'codex', primary: { usedPercent, windowDurationMins: 10080, resetsAt: ${usageReset} }, secondary: null })
@@ -118,15 +121,17 @@ const asked = new Map()
 const waitForSignal = async (file) => {
   while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
 }
-const reply = async (text, waitAfterOpening) => {
+const reply = async (text, waitAfterOpening, plan = false) => {
   const item = 'msg_' + process.pid + '_' + ++n
   for (const [index, w] of text.split(/(?<= )/).entries()) {
-    out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
+    out({ method: plan ? 'item/plan/delta' : 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
     // Keep the opening words on screen until the streaming check has seen them.
     if (waitAfterOpening && index === 1) await waitForSignal(waitAfterOpening)
     else await new Promise((r) => setImmediate(r))
   }
-  record({ type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
+  record({ type: 'message', role: 'assistant', id: plan ? null : item, content: [
+    { type: 'output_text', text: plan ? '<proposed_plan>\\n' + text + '\\n</proposed_plan>' : text },
+  ] })
   recordEvent({ type: 'token_count', info: { last_token_usage: { total_tokens: 24000 }, model_context_window: 100000 } })
   out({ method: 'account/rateLimits/updated', params: { rateLimits: rateLimits(35) } })
   const done = turn
@@ -250,14 +255,50 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         out({ method: 'turn/completed', params: { threadId, turn: { id: turn, status: 'completed' } } })
         continue
       }
+      if (text === 'hello') {
+        out({ method: 'configWarning', params: { summary: 'Machine settings' } })
+        out({ method: 'warning', params: { threadId, message: 'Machine settings' } })
+        out({ method: 'warning', params: { threadId: 'other', message: 'Another chat' } })
+        out({ method: 'warning', params: { message: 'Machine warning' } })
+        for (let i = 0; i < 2; i++) out({ method: 'warning', params: { threadId, message: 'The catalog is using cached data.' } })
+        out({ method: 'configWarning', params: { summary: 'The project configuration includes an unknown catalog option. Check the spelling of the option in the project settings before refreshing the index.', path: join(process.cwd(), '.codex', 'config.toml') } })
+      }
       if (text === 'hello') appendFileSync(file, JSON.stringify({ type: 'turn_context', payload: { model: 'stand-in' } }) + '\\n')
       recordEvent({ type: 'task_started', turn_id: turn })
       const images = m.params.input.filter((x) => x.type === 'localImage').length
+      // The preceding turn was minutes ago. Let the next turn start before the file has its prompt.
+      if (text === 'slow') await waitForSignal(${JSON.stringify(recordSlow)})
       // The turn ID stays unique when a new stand-in resumes the conversation.
-      record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] })
-      if (lateStart) {
+      record({ type: 'message', role: 'user', id: 'u-' + turn, content: [{ type: 'input_text', text }] }, text === 'rest' ? Date.now() - 120_000 : undefined)
+      if (text === 'Change the accent color') {
+        const itemId = 'edit-color'
+        const patch = '*** Begin Patch\\n*** Update File: colors.js\\n@@\\n-const accent = "gray"\\n+const accent = "teal"\\n*** End Patch'
+        record({ type: 'custom_tool_call', name: 'exec', call_id: itemId, input: 'text(await tools.apply_patch(' + JSON.stringify(patch) + '))' })
+        const changes = [{ path: 'colors.js', kind: { type: 'update', move_path: null }, diff: '@@ -1 +1 @@\\n-const accent = "gray"\\n+const accent = "teal"\\n' }]
+        out({ method: 'item/started', params: { threadId, turnId: turn, item: { id: itemId, type: 'fileChange', changes } } })
+        asked.set(itemId, 'edit-color')
+        out({ method: 'item/fileChange/requestApproval', id: itemId, params: { threadId, turnId: turn, itemId } })
+      } else if (lateStart) {
         await reply('Got it: ' + text)
         out(started)
+      } else if (text === 'Check both catalogs') {
+        const tools = [['lookup', 'search'], ['index', 'sync']]
+        for (const [id, tool] of tools) {
+          record({ type: 'function_call', call_id: id, name: 'mcp__catalog__' + tool, arguments: '{}' })
+          out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'mcpToolCall', id, server: 'catalog', tool } } })
+        }
+        const report = (itemId, message) => out({ method: 'item/mcpToolCall/progress', params: { threadId, turnId: turn, itemId, message } })
+        report('lookup', 'Reading page 1')
+        report('index', 'Indexing 6 of 12')
+        report('lookup', 'Reading page 2')
+        await waitForSignal(${JSON.stringify(finishLookup)})
+        const end = (id) => out({ method: 'item/completed', params: { threadId, turnId: turn, item: { type: 'mcpToolCall', id } } })
+        end('lookup')
+        report('lookup', 'Already finished')
+        await waitForSignal(${JSON.stringify(finishIndex)})
+        end('index')
+        for (const [call_id] of tools) record({ type: 'function_call_output', call_id, output: 'Done' })
+        await reply('Both catalogs are ready.')
       } else if (text === 'Show recorded changes') {
         const note = (diff, thread = threadId) => out({ method: 'turn/diff/updated', params: { threadId: thread, turnId: turn, diff } })
         const added = (path, value) => [
@@ -382,6 +423,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await waitForSignal(${JSON.stringify(finishRest)})
         out({ method: 'item/completed', params: { threadId, turnId: turn, item: rest } })
         await reply('Rested and went on.')
+      } else if (text === 'Map the steps for a new search filter') {
+        await reply('Index the filters and test the results.', undefined, true)
       } else if (text === 'write at length') {
         // Told by a clock a little behind the one its message was recorded by: it still stands below that message.
         out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'agentMessage', id: 'msg_cut', text: '', startedAtMs: Date.now() - 20 } } })
@@ -407,6 +450,11 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
           startedAtMs: 2, approvalId: randomUUID(), reason: 'command failed; retry without sandbox?' } })
         out({ method: 'serverRequest/resolved', params: { threadId, requestId: m.id } })
         continue
+      }
+      if (was === 'edit-color') {
+        record({ type: 'custom_tool_call_output', call_id: m.id, output: 'Script failed: declined' })
+        out({ method: 'item/completed', params: { threadId, turnId: turn, item: { id: m.id, type: 'fileChange', status: 'declined' } } })
+        await reply('Edit decision: ' + m.result?.decision + '.')
       }
       if (was === 'retry') await reply('Retry decision: ' + m.result?.decision + '.')
       if (was === 'run') await reply('Command decision: ' + m.result?.decision + '.')
@@ -684,6 +732,12 @@ try {
   await page.waitForTimeout(500)
   const text = await page.locator('.chat-list').innerText()
   check('the reply is not shown twice', text.split('This reply came in pieces.').length === 2, text.slice(-300))
+  const warnings = page.locator('.chat-warning')
+  check('only this chat and project appear, each warning once', await until(async () =>
+    await warnings.count() === 2 && await warnings.filter({ hasText: 'using cached data' }).count() === 1 && await warnings.filter({ hasText: 'project configuration' }).count() === 1))
+  check('the full warning fits without horizontal scrolling', await warnings.last().evaluate((el) => el.scrollWidth <= el.clientWidth && el.innerText.includes('refreshing the index.')))
+  const warningArea = await page.locator('.chat-list').boundingBox()
+  if (warningArea) await captureWindow(app, join(shotsDir, 'codex-chat-warnings.png'), Object.fromEntries(Object.entries(warningArea).map(([key, n]) => [key, Math.round(n)])))
   const turnsBeforeRecall = sent().filter((m) => m.method === 'turn/start' || m.method === 'turn/steer').length
   await box.press('ArrowUp')
   check('Up recalls the previous prompt into an empty composer', await box.inputValue() === 'hello')
@@ -702,6 +756,24 @@ try {
   check('status shows the current rate limit from the usage bar', await until(() => contextMenu.getByText('Week · 35% used').isVisible()))
   await page.screenshot({ path: join(shotsDir, 'codex-status.png') })
   await page.keyboard.press('Escape')
+
+  await box.fill('Check both catalogs')
+  await box.press('Enter')
+  const run = page.locator('.chat-tool-run.running').last()
+  await run.locator(':scope > summary').click()
+  const calls = run.locator('.tool-run-calls .chat-tool')
+  const progressOf = (name) => calls.filter({ hasText: name }).locator('.tool-progress')
+  check('each running tool shows its own latest update', await until(async () =>
+    await progressOf('catalog search').innerText() === 'Reading page 2' && await progressOf('catalog sync').innerText() === 'Indexing 6 of 12'))
+  const area = await page.locator('.chat-list').boundingBox()
+  if (area) await captureWindow(app, join(shotsDir, 'codex-mcp-progress.png'), Object.fromEntries(Object.entries(area).map(([key, n]) => [key, Math.round(n)])))
+  writeFileSync(finishLookup, '')
+  check('ending one call clears only its update before the log catches up', await until(async () =>
+    await progressOf('catalog search').count() === 0 && await progressOf('catalog sync').isVisible()))
+  writeFileSync(finishIndex, '')
+  check('progress disappears when both calls finish', await until(async () =>
+    await page.getByText('Both catalogs are ready.', { exact: true }).isVisible() && await page.locator('.tool-progress').count() === 0))
+  await settled(page)
 
   const originalRollout = join(codexHome, 'sessions', '2026', '11', '30', 'rollout-2026-11-30T09-00-00-' + THREAD + '.jsonl')
   const originalBytes = readFileSync(originalRollout)
@@ -831,8 +903,36 @@ try {
     void w.loadURL(url)
   }, address)
   const phone = await opening
+  const captureCards = async (name) => {
+    for (const [target, file] of [[page, name + '.png'], [phone, name + '-phone.png']]) {
+      const window = await app.browserWindow(target)
+      try {
+        const png = await window.evaluate(async (w) => {
+          w.webContents.invalidate()
+          await new Promise((done) => setTimeout(done, 300))
+          return (await w.webContents.capturePage()).toPNG().toString('base64')
+        })
+        writeFileSync(join(shotsDir, file), Buffer.from(png, 'base64'))
+      } finally {
+        await window.dispose()
+      }
+    }
+  }
   try {
     await phone.locator('.phone-session', { hasText: 'Codex chat only' }).click()
+    await box.fill('Change the accent color')
+    await page.locator('.composer button.send:not(.stop)').click()
+    for (const target of [page, phone]) {
+      const card = target.locator('.composer .approval')
+      await card.locator('.approval-summary').filter({ hasText: 'colors.js' }).waitFor()
+      const detail = await card.locator('.approval-detail').innerText()
+      check('the edit shows both changed lines', detail.includes('- const accent = "gray"') && detail.includes('+ const accent = "teal"'))
+      await target.locator('.chat-tool .tool-summary').filter({ hasText: /^colors\.js$/ }).first().waitFor()
+    }
+    await captureCards('codex-edit')
+    await phone.locator('.approval').getByRole('button', { name: 'No', exact: true }).click()
+    check('declining the edit answers its request', await until(async () => (await page.locator('.chat-list').innerText()).includes('Edit decision: decline.')))
+    await settled(page)
     await box.fill('save rule')
     await box.press('Enter')
     const label = /don't ask again for commands that start with “git status” \(saved in Codex settings across chats and folders\)/
@@ -841,16 +941,7 @@ try {
     check('both cards name the exact prefix and say where it will be saved',
       await allow.getByRole('button', { name: label }).isVisible() &&
       await save.evaluate((b) => b.scrollWidth <= b.clientWidth && b.getBoundingClientRect().right <= innerWidth))
-    for (const [target, name] of [[page, 'codex-command-prefix.png'], [phone, 'codex-command-prefix-phone.png']]) {
-      const window = await app.browserWindow(target)
-      const png = await window.evaluate(async (w) => {
-        w.webContents.invalidate()
-        await new Promise((done) => setTimeout(done, 300))
-        return (await w.webContents.capturePage()).toPNG().toString('base64')
-      })
-      await window.dispose()
-      writeFileSync(join(shotsDir, name), Buffer.from(png, 'base64'))
-    }
+    await captureCards('codex-command-prefix')
     await save.click()
     check('the phone returns the offered rule to the waiting command', await until(() =>
       JSON.stringify(sent().find((m) => m.id === 'save-rule')?.result?.decision) ===
@@ -1018,6 +1109,11 @@ try {
 
   await box.fill('slow')
   await box.press('Enter')
+  const elapsed = page.locator('.chat-working-time')
+  const time = await elapsed.innerText({ timeout: 10000 }).catch(() => '')
+  check('before the new prompt is recorded, its timer excludes the preceding turn', /^\d+s$/.test(time), time)
+  await captureWindow(app, join(shotsDir, 'codex-turn-start.png'))
+  writeFileSync(recordSlow, '')
   check('a long reply shows as it comes', await until(async () => (await page.locator('.chat-streaming').innerText()).includes('Thinking for a long while')))
   const rewindButton = (prompt) => page.locator('.chat-user').filter({ has: page.getByText(prompt, { exact: true }) }).getByRole('button', { name: 'Rewind to here' })
   check('rewind is unavailable while Codex is working', await until(() => rewindButton('slow').isDisabled({ timeout: 1500 })))
@@ -1190,16 +1286,57 @@ try {
   check('a late start response does not steer the next message into the ended turn', await until(() => sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === 'after the late answer'))))
   await settled(page)
 
+  const planMode = page.getByText('Plan mode', { exact: true })
+  // Keep the mode reply back long enough to cancel or edit the request.
+  for (const action of ['stop', 'escape', 'edit']) {
+    await app.evaluate(({ ipcMain }) => {
+      const channel = 'stream:enter-plan'
+      const prepare = ipcMain._invokeHandlers.get(channel)
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, () => new Promise((resolve) => {
+        ipcMain.removeHandler(channel)
+        ipcMain.handle(channel, prepare)
+        globalThis.finishPlanning = () => { delete globalThis.finishPlanning; resolve({}) }
+      }))
+    })
+    const draft = '/plan Keep this request ' + action
+    await box.fill(draft)
+    await box.press('Enter')
+    const stop = page.locator('.composer .stop')
+    await stop.waitFor()
+    if (action === 'stop') {
+      await page.locator('.chat[data-session-id="s_codex"]').screenshot({ path: join(shotsDir, 'codex-plan-pending.png') })
+      await stop.click()
+    } else if (action === 'escape') await box.press('Escape')
+    else await box.fill('A changed request')
+    await app.evaluate(() => globalThis.finishPlanning())
+    await page.locator('.composer .send:not(.stop):enabled').waitFor()
+    check('a planning request stays in the box after ' + action, await box.inputValue() === (action === 'edit' ? 'A changed request' : draft))
+  }
+  await box.fill('/plan Map the steps for a new search filter')
+  await box.press('Enter')
+  check('a planning request starts a plan turn with the request alone', await until(() => sent().some((m) =>
+    m.method === 'turn/start' && m.params.collaborationMode?.mode === 'plan' &&
+    m.params.input.some((x) => x.text === 'Map the steps for a new search filter'))))
+  await settled(page)
+  await planMode.waitFor()
+  const planText = await page.locator('.chat[data-session-id="s_codex"]').innerText()
+  check('the saved plan appears once without its markers', planText.split('Index the filters and test the results.').length === 2 && !planText.includes('proposed_plan'))
+  check('no cancelled or edited planning request went through', !sent().some((m) =>
+    m.method === 'turn/start' && m.params.input.some((x) => x.text?.includes('Keep this request'))))
+  await page.locator('.chat[data-session-id="s_codex"]').screenshot({ path: join(shotsDir, 'codex-plan-request.png') })
   await box.fill('/plan')
   await box.press('Enter')
-  const planMode = page.getByText('Plan mode', { exact: true })
+  await planMode.waitFor({ state: 'hidden' })
+  await box.fill('/plan')
+  await box.press('Enter')
   check('the plan command shows the selected mode without starting a turn', await until(() => planMode.isVisible()) && !sent().some((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === '/plan')))
   const pickOptions = await page.evaluate(() => window.oyakata.codexSetTurnOptions('s_codex', {
     model: 'chosen-model', effort: 'high', approvalPolicy: 'on-request', sandboxPolicy: { type: 'readOnly' },
   }))
   check('a new model, effort and permission can be supplied before the next turn', pickOptions)
   const turnFor = (prompt) => sent().find((m) => m.method === 'turn/start' && m.params.input.some((x) => x.text === prompt))?.params
-  await box.fill('plan the task')
+  await box.fill('/plan plan the task')
   await box.press('Enter')
   check('the next turn uses plan mode and keeps the chosen model, effort and permission', await until(() => {
     const p = turnFor('plan the task')
@@ -1221,6 +1358,13 @@ try {
   await box.fill('hold for follow-ups')
   await box.press('Enter')
   check('the current turn is active before queuing', await until(() => !!turnFor('hold for follow-ups')))
+  const deferredPlan = '/plan Outline the tests'
+  await box.fill(deferredPlan)
+  await box.press('Enter')
+  await page.getByText('Wait for the current turn to finish, then try again.', { exact: true }).waitFor()
+  check('a refused mode change leaves the entire planning request in the box',
+    await box.inputValue() === deferredPlan && !sent().some((m) => m.params?.input?.some?.((x) => x.text?.includes('Outline the tests'))))
+  await page.locator('.chat[data-session-id="s_codex"]').screenshot({ path: join(shotsDir, 'codex-plan-wait.png') })
   const pending = page.getByRole('list', { name: 'Queued follow-ups' })
   const interrupts = () => sent().filter((m) => m.method === 'turn/interrupt').length
   const beforeShortcut = interrupts()

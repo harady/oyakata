@@ -211,6 +211,8 @@ try {
   check('a session whose branch has a pull request shows it on its row', await badge.waitFor({ timeout: 10000 }).then(() => true, () => false))
   check('by its number, as open', (await badge.textContent()) === '#12✓' && (await badge.getAttribute('class')).includes('pr-open'), await badge.getAttribute('class'))
   check('saying so to the pointer and to a screen reader', (await badge.getAttribute('aria-label')) === 'Pull request #12: Open for review, Approved', await badge.getAttribute('aria-label'))
+  const markBox = await badge.locator('.pr-review').boundingBox()
+  check('and the mark of its review is no larger than the row’s text', markBox.height <= 20 && markBox.width <= 20, `${markBox.width} x ${markBox.height}`)
   check('a session with no branch of its own shows none', (await page.locator('.sidebar .session', { hasText: 'In the repository' }).locator('.s-pr').count()) === 0)
   check('the sidebar lists the sessions with and without a pull request together', await page.locator('.sidebar .session', { hasText: 'In the repository' }).count() === 1)
   await shot('worktree-0-pull-request.png')

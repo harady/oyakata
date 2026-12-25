@@ -20,6 +20,7 @@ import type { AgentEvent } from '../shared/api'
 import { cleanAttachments } from './attachments'
 import { DraftAttachments } from './draftAttachments'
 import { actInWindow, INTO_TURN_ACT_MS, phoneAct, startBotWork, startScheduledRun } from './pageActs'
+import { approvalPlace } from './approvalPlace'
 import { forgetApprovalAgent, holdApproval, noteApprovalAgent, onApprovals, releaseSession, SETTLING_EVENTS } from './approvals'
 import { holdSecret, secretFolderName, setupSecrets, sweepSecrets } from './secrets'
 import { askForUse, browserCommand, requestTab, setupAgentBrowser, browserFolderName, sweepBrowserPictures } from './agentBrowser'
@@ -62,6 +63,7 @@ import { watchCodexNames } from './codexNames'
 import { codexTurnEnded, startUsage, usageOf } from './usage'
 import { chatNow, reusedLooser } from './scheduledChats'
 import { setupScheduleHere } from './scheduleHere'
+import { archiveBlock } from './sessionArchive'
 import { botRunFailed, endPullRequestWait, scheduledMachineReached, scheduledTaskExists, startScheduledTasks, taskPromptNotSent, tasksWaitingForPullRequest, wakeTaskForPullRequest } from './scheduledTasks'
 import { allItems, cancelBotItems, itemsSessionStartedWork, keptItemsGiven, onItemsChanged, startItems } from './items'
 import { listBots, onBotRemoved, pauseBot, setBotWorkSession, startBots, stopBotLooking } from './bots'
@@ -418,6 +420,7 @@ app.whenReady().then(async () => {
   // A request of the `oyakata` command handed to the window (see handleCli).
   const askCliWindow = (id: string, sessionId: string, request: WindowCliRequest): boolean => {
     const target = request.kind === 'file-list' ? windowHoldingSession(parseState(appState()), sessionId)
+      : request.kind === 'archive-started' ? windowHoldingSession(parseState(appState()), request.target)
       : request.kind === 'open-change' ? openWindows().find((w) => w.shown.has(sessionId)) : undefined
     const window = target?.win ?? leadWindow()
     if (!window) return false
@@ -529,6 +532,7 @@ app.whenReady().then(async () => {
       context: contextOf,
       compactsIdle: () => compactsIdleClaude(savedSettings()),
       subagentsRunning: (id) => (watchedSubagents.get(id)?.running.size ?? 0) > 0,
+      archiveBlock,
       delegated: (id) => delegated.asked(id),
       // A Codex chat takes a message into the turn under way, as its chat's send does: no window
       // needed. So does Claude Code, as it does one a person sends while it works: written to its
@@ -649,6 +653,10 @@ app.whenReady().then(async () => {
       send('approval:cleared', id, sessionId)
       mobileApproval({ kind: 'approval-cleared', id, sessionId })
     },
+    place: async (sessionId, file) => {
+      const folder = sessionById(sessionId)?.cwd
+      return folder ? approvalPlace(folder, file) : null
+    },
   })
   setUpSessionHost()
   const hostFound = prepareSessionHost()
@@ -687,7 +695,8 @@ app.whenReady().then(async () => {
       // Sessions still run; they just report no status beyond running and exited.
       console.error('Could not start the status hook server:', err)
     }
-  })
+    // What runs still is not known: nothing is cleared, and no session starts (see findHost).
+  }, () => {})
   startAttention({
     looking: sessionLookedAt,
     notify: showNotification,
@@ -780,7 +789,7 @@ app.whenReady().then(async () => {
   startScheduledTasks(app.getPath('userData'), async (task, replacedSeen) => {
     // Going on in a session that runs: what is typed there and not sent is the person's, so the prompt waits for it.
     const running = task.continueSessionId
-    if (!running || (isHere(task.cwd) && !existsSync(task.cwd)) || !holdTaskPrompt(task, running)) return startScheduledRun(task, replacedSeen)
+    if (!running || (isHere(task.cwd) && !existsSync(task.cwd)) || !holdTaskPrompt(task, running)) return startScheduledRun(task, { replacedSeen })
     setUnread(running, true, true)
     return { ok: true, sessionId: running }
   }, (sessionId) => workingNow.has(sessionId), () => {

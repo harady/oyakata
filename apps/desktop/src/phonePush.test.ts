@@ -52,11 +52,18 @@ function repository(name: string, origin = true) {
   return { root, bare, git, commit, there }
 }
 
+/** What there is to push; a test of there being nothing asks phonePush. */
+async function shown(root: string) {
+  const push = await phonePush(root)
+  assert.ok(push !== 'none')
+  return push
+}
+
 test('what would go is listed first, and pressing sends just that', async () => {
   const { root, git, there } = repository('sent')
   git('tag', 'v1')
   assert.deepEqual(await phoneUnsent(root), { unsent: 2 })
-  const push = await phonePush(root)
+  const push = await shown(root)
   assert.deepEqual(push?.commits.map((c) => c.subject), ['Third', 'Second'])
   assert.equal(push?.branch, 'feature/next')
   assert.equal(push?.to, 'sent-origin', 'a folder is named, not where it is')
@@ -67,16 +74,16 @@ test('what would go is listed first, and pressing sends just that', async () => 
   assert.equal(there(), git('rev-parse', 'HEAD'))
   assert.equal(git('ls-remote', '--tags', 'origin'), '')
   assert.deepEqual(await phoneUnsent(root), { unsent: 0 })
-  assert.equal(await phonePush(root), null)
+  assert.equal(await phonePush(root), 'none')
   assert.deepEqual(await pushFromPhone(root, push!.stamp), { ok: true }, 'pressed again after its answer was lost: it is there')
 })
 
 test('a commit made, or a branch switched, after it was shown sends nothing', async () => {
   const { root, git, commit, there } = repository('moved')
-  const push = await phonePush(root)
+  const push = await shown(root)
   commit('d.txt', 'Fourth')
   assert.deepEqual(await pushFromPhone(root, push!.stamp), { ok: false, why: 'changed' })
-  const again = await phonePush(root)
+  const again = await shown(root)
   assert.notEqual(again!.stamp, push!.stamp)
   git('switch', '-q', '-c', 'other')
   assert.deepEqual(await pushFromPhone(root, again!.stamp), { ok: false, why: 'changed' })
@@ -88,13 +95,13 @@ test('an origin with other commits is never overwritten, known of or not', async
   const { root, git, there } = repository('apart')
   git('push', '-q', 'origin', 'feature/next')
   git('commit', '-q', '--amend', '-m', 'Third, again')
-  const known = await phonePush(root)
+  const known = await shown(root)
   assert.equal(known?.why, 'diverged')
   assert.deepEqual(await pushFromPhone(root, known!.stamp), { ok: false, why: 'diverged' })
   // Not known here yet: Git refuses it, and it is said the same way.
   const tip = there()
   git('update-ref', '-d', 'refs/remotes/origin/feature/next')
-  const unknown = await phonePush(root)
+  const unknown = await shown(root)
   assert.equal(unknown?.why, undefined)
   assert.deepEqual(await pushFromPhone(root, unknown!.stamp), { ok: false, why: 'diverged' })
   assert.equal(there(), tip)
@@ -105,7 +112,7 @@ test('a file that looks like a secret in any of the commits keeps them here, one
   commit('.env', 'Settings')
   git('rm', '-q', '.env')
   git('commit', '-q', '-m', 'Take it out')
-  const push = await phonePush(root)
+  const push = await shown(root)
   assert.equal(push?.why, 'secret')
   assert.deepEqual(await pushFromPhone(root, push!.stamp), { ok: false, why: 'secret' })
   assert.equal(there(), '')
@@ -118,14 +125,14 @@ test('a merge of what origin has already is not held for the files that came wit
   git('push', '-q', 'origin', 'main')
   git('switch', '-q', 'feature/next')
   git('merge', '-q', '--no-edit', 'main')
-  assert.equal((await phonePush(root))?.why, undefined)
+  assert.equal((await shown(root))?.why, undefined)
 })
 
 test('the default branch says it is, and goes', async () => {
   const { root, git, commit, there } = repository('default')
   git('switch', '-q', 'main')
   commit('d.txt', 'Straight in')
-  const push = await phonePush(root)
+  const push = await shown(root)
   assert.equal(push?.isDefault, true)
   assert.deepEqual(await pushFromPhone(root, push!.stamp), { ok: true })
   assert.equal(there('main'), git('rev-parse', 'HEAD'))
@@ -133,7 +140,7 @@ test('the default branch says it is, and goes', async () => {
 
 test('after a lost answer, origin says whether it arrived, though the branch has moved on', async () => {
   const { root, bare, commit } = repository('lost')
-  const push = await phonePush(root)
+  const push = await shown(root)
   assert.equal(await phonePushArrived(root, push!.stamp), 'missing')
   assert.deepEqual(await pushFromPhone(root, push!.stamp), { ok: true })
   assert.equal(await phonePushArrived(root, push!.stamp), 'there')
@@ -142,12 +149,12 @@ test('after a lost answer, origin says whether it arrived, though the branch has
   assert.equal(await phonePushArrived(root, '0'.repeat(20)), 'unknown')
   renameSync(bare, `${bare}-away`)
   assert.equal(await phonePushArrived(root, push!.stamp), 'unknown', 'origin does not answer')
-  assert.deepEqual(await pushFromPhone(root, (await phonePush(root))!.stamp), { ok: false, why: 'git' })
+  assert.deepEqual(await pushFromPhone(root, (await shown(root))!.stamp), { ok: false, why: 'git' })
 })
 
 test('two presses at once send once', async () => {
   const { root } = repository('twice')
-  const { stamp } = (await phonePush(root))!
+  const { stamp } = (await shown(root))!
   const answers = await Promise.all([pushFromPhone(root, stamp), pushFromPhone(root, stamp)])
   assert.equal(answers.filter((a) => a.ok).length, 1)
   assert.deepEqual(answers.find((a) => !a.ok), { ok: false, why: 'busy' })

@@ -62,10 +62,14 @@ async function pushOf(repo: Repo, state: Snapshot): Promise<MobilePush | null> {
 }
 
 /** What a push would send, to be looked at first; null when there is nothing to push or nowhere to. */
-export async function phonePush(folder: string | undefined): Promise<MobilePush | null> {
+export async function phonePush(folder: string | undefined): Promise<MobilePush | null | 'none'> {
   const repo = await trustedRepo(folder)
   const state = repo && (await snapshot(repo))
-  return state ? pushOf(repo, state) : null
+  const push = state ? await pushOf(repo, state) : null
+  if (push || !state?.head.oid || !state.origin) return push
+  // Nothing to push, once Git says so: it may only not have been read.
+  const left = await gitIn(repo!, ['rev-list', '--count', state.head.oid, '--not', '--remotes=origin', '--'])
+  return left.ok && left.out.trim() === '0' ? 'none' : null
 }
 
 /** Pushes what the person was shown, if it is still that. */

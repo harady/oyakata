@@ -156,5 +156,7 @@ try {
   await second.browser.close().catch(() => {})
   if (second.app.exitCode === null) second.app.kill()
 }
+// The app that started by itself after the update too.
+assert(!existsSync(join(data, 'telemetry-counts.json')), 'The app collected usage counts')
 console.log(`All good: ${form}, ${from} to ${to}`)
 process.exit(0)

@@ -3,6 +3,7 @@
 // core (pullRequestWatch.ts); this keeps the list, reads each repository once per round, and wakes.
 // Nothing runs while no watch is kept: no timer, no read.
 
+import { existsSync, readFileSync } from 'node:fs'
 import {
   autoFixSent,
   foldFlush,
@@ -95,7 +96,14 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is
 const FILE_VERSION = 2
 
 /** A task that waits for a pull request, as far as its watch goes. */
-export interface WaitingTask { id: string; cwd: string; number: number; signals?: readonly PullRequestSignal[] }
+export interface WaitingTask {
+  id: string
+  cwd: string
+  number: number
+  signals?: readonly PullRequestSignal[]
+  /** A task on another machine with undelivered news. Its folder cannot tell us the repository. */
+  pending?: { createdAt: number; newsAt: number }
+}
 
 /** One piece of held news as kept, checked. */
 function parseEvent(value: unknown): PullRequestEvent[] {
@@ -143,6 +151,7 @@ export function parseWatch(value: unknown): StoredWatch | null {
 
 export class PullRequestWatches {
   private list: StoredWatch[] = []
+  private unread: unknown[] = []
   private readonly folds = new Map<string, WakeFold>()
   private timer: ReturnType<typeof setInterval> | null = null
   private looking = false
@@ -156,7 +165,7 @@ export class PullRequestWatches {
   }
 
   /** Takes up again what was kept in `file`; the watches that ran out meanwhile are looked at once more and end. */
-  restore(file: string, exists: (by: string) => boolean): void {
+  restore(file: string, exists: (by: string) => boolean | 'unread', waiting: WaitingTask[] = []): void {
     this.file = file
     let raw: unknown
     try {
@@ -165,19 +174,52 @@ export class PullRequestWatches {
       return
     }
     const kept = isRecord(raw) && Array.isArray(raw.watches) ? raw.watches : []
+    this.unread = []
     this.list = kept.flatMap((w) => {
       const watch = parseWatch(w)
-      if (!watch || !exists(watch.by)) return []
+      if (!watch) return []
+      const owner = exists(watch.by)
+      if (!owner) return []
+      let active = watch
       // One not looked at for who knows how long begins anew: what came meanwhile starts nothing now.
       if (taskOfWatcher(watch.by) && !(isRecord(raw) && Number(raw.version) >= FILE_VERSION)) {
         const { held: _old, ...rest } = watch
         const now = this.deps.now()
-        return [{ ...rest, memory: newWatchMemory(), until: watch.until > now ? watch.until : watchUntil(now, WATCH_LONGEST_MS) }]
+        active = { ...rest, memory: newWatchMemory(), until: watch.until > now ? watch.until : watchUntil(now, WATCH_LONGEST_MS) }
       }
-      return [watch]
+      if (owner === 'unread') {
+        this.unread.push(active === watch ? w : active)
+        return []
+      }
+      return [active]
     })
+    if ((isRecord(raw) && Array.isArray(raw.watches)) || !existsSync(file)) this.recoverHeld(file, waiting)
     for (const w of this.list) if (w.held) this.folds.set(w.id, { lastWakeAt: 0, held: [...w.held] })
     this.arm()
+  }
+
+  /** The task runs elsewhere, but its pull request belonged to a checkout here.
+   * Only the watch knows which one and what is owed. Never guess from the task's folder. */
+  private recoverHeld(file: string, waiting: WaitingTask[]): void {
+    const missing = waiting.filter((t) => t.pending && !this.list.some((w) => w.by === taskWatcher(t.id)))
+    if (!missing.length) return
+    try {
+      const backup: unknown = JSON.parse(readFileSync(file + '.bak', 'utf8'))
+      if (!isRecord(backup) || backup.version !== FILE_VERSION || !Array.isArray(backup.watches)) return
+      const watches = backup.watches.map(parseWatch).filter((w): w is StoredWatch => w !== null)
+      for (const task of missing) {
+        const { createdAt, newsAt } = task.pending!
+        const matches = watches.filter((w) => w.by === taskWatcher(task.id))
+        const watch = matches[0]
+        if (matches.length !== 1 || !watch?.held?.length || watch.number !== task.number ||
+            watch.createdAt < createdAt || watch.createdAt > newsAt || this.list.some((w) => w.id === watch.id)) continue
+        const signals = task.signals ?? PULL_REQUEST_SIGNALS
+        if (signals.length !== watch.signals.length || !signals.every((s) => watch.signals.includes(s))) continue
+        this.list.push(watch)
+      }
+    } catch {
+      // No usable backup. A time and a pull request number alone cannot identify the repository.
+    }
   }
 
   /**
@@ -185,7 +227,7 @@ export class PullRequestWatches {
    * lost them. Each begins with its pull request as it is at the next look, so nothing past starts a run.
    */
   async watchTasksAgain(waiting: () => WaitingTask[], rootOf: (folder: string) => Promise<string | null>): Promise<void> {
-    const without = () => waiting().filter((t) => !this.list.some((w) => w.by === taskWatcher(t.id)))
+    const without = () => waiting().filter((t) => !t.pending && !this.list.some((w) => w.by === taskWatcher(t.id)))
     for (const task of without()) {
       const root = await rootOf(task.cwd).catch(() => null)
       // Changed, removed or watched meanwhile: left as it is.
@@ -310,7 +352,10 @@ export class PullRequestWatches {
       if (look.end) ended = true
       else if (look.ask) {
         const sent = await Promise.resolve(auto.say(sessionId, look.ask, { root: w.root, number: w.number, url: read.url, ...(read.title ? { title: read.title } : {}) })).catch(() => false)
-        if (sent) autoFixSent(w.memory, look.ask)
+        if (sent) {
+          autoFixSent(w.memory, look.ask)
+          this.keep()
+        }
       }
     }
     // Not read: tried again at the next look, however often it fails, as Auto-fix always did.
@@ -358,6 +403,8 @@ export class PullRequestWatches {
     // Kept with the watch: what was held is not lost with the app.
     if (fold.held.length) w.held = [...fold.held]
     else delete w.held
+    // Now, not once the round is over: other repositories may take long to answer, and the app gone meanwhile would tell it again.
+    if (say.length) this.keep()
     if (end) {
       if (end !== 'ended') await Promise.resolve(this.deps.wake(w.by, watchEndMessage(pr, end), true)).catch(() => false)
       this.list = this.list.filter((x) => x !== w)
@@ -388,7 +435,7 @@ export class PullRequestWatches {
   private keep(): void {
     if (!this.file) return
     try {
-      writeFileInPlaceSync(this.file, JSON.stringify({ version: FILE_VERSION, watches: this.list }))
+      writeFileInPlaceSync(this.file, JSON.stringify({ version: FILE_VERSION, watches: [...this.list, ...this.unread] }))
     } catch (err) {
       console.warn('Oyakata could not keep the pull requests watched:', err)
     }

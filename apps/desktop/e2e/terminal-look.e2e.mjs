@@ -83,9 +83,38 @@ try {
   await page.locator('.pane .xterm').first().click()
   await page.keyboard.type(`node -e "process.stdout.write('\\x1b[1;31mBOLD'+'PROBE\\x1b[0m\\n')"`)
   await page.keyboard.press('Enter')
-  /** The classes the printed bold text is drawn with: xterm-fg-1 is red, xterm-fg-9 bright red. */
-  const boldClasses = () => page.evaluate(() => [...document.querySelectorAll('.pane .xterm-rows span')].find((s) => s.textContent.startsWith('BOLDPROBE'))?.className ?? '')
-  check('bold red text is drawn in bright red', await until(async () => /\bxterm-fg-9\b/.test(await boldClasses())), await boldClasses())
+  /** The color the printed bold text is drawn in: red has nothing of green in it, bright red has. */
+  const boldColor = () => page.evaluate(() => { const s = [...document.querySelectorAll('.pane .xterm-rows span')].find((s) => s.textContent.startsWith('BOLDPROBE')); return s ? getComputedStyle(s).color : '' })
+  check('bold red text is drawn in bright red', await until(async () => /^rgb\(2\d\d, [2-6]\d, [2-6]\d\)$/.test(await boldColor())), await boldColor())
+
+  // PowerShell types a command in pale yellow and light gray, whatever is behind them. The mark at the start
+  // has it read the file as UTF-8.
+  writeFileSync(join(work, 'colors.txt'), '\ufeff\x1b[93mPALE\x1b[0m \x1b[37mGRAY\x1b[0m \x1b[90mDARK\x1b[0m \x1b[7mREVERSED\x1b[0m\n\x1b[93m  \u2588\u2588\u2588 \u2502BOXED\x1b[0m\n')
+  await page.keyboard.type('cat colors.txt')
+  await page.keyboard.press('Enter')
+  const contrasts = () => page.evaluate(() => {
+    const light = (color) => color.match(/[\d.]+/g).slice(0, 3).map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0)
+    const found = {}
+    for (const span of document.querySelectorAll('.pane .xterm-rows span')) {
+      const word = /^(PALE|GRAY|DARK|REVERSED|BOXED|\u2588+)$/.exec(span.textContent.trim())?.[0]
+      if (!word) continue
+      const style = getComputedStyle(span)
+      const behind = word === 'REVERSED' ? style.backgroundColor : getComputedStyle(span.closest('.term-host')).backgroundColor
+      const [a, b] = [light(style.color), light(behind)].sort((x, y) => y - x)
+      found[word] = Math.round(((a + 0.05) / (b + 0.05)) * 10) / 10
+    }
+    return found
+  })
+  const readable = async () => { const c = await contrasts(); return ['PALE', 'GRAY', 'DARK', 'BOXED'].every((word) => c[word] >= 4.4) && c.REVERSED > 12 && c['\u2588\u2588\u2588'] > 0 }
+  const inTheme = async (theme) => {
+    await page.emulateMedia({ colorScheme: theme })
+    await sleep(500)
+    check(`colors too close to the background are drawn apart from it, and reversed text stays as it is (${theme})`, await until(readable), JSON.stringify(await contrasts()))
+  }
+  await inTheme('dark')
+  await inTheme('light')
+  // A picture keeps its color, also where a space of the same color comes before it.
+  check('blocks keep the color they were given', (await contrasts())['\u2588\u2588\u2588'] < 2, JSON.stringify(await contrasts()))
 
   const dialog = page.locator('.settings')
   const openTerminalSettings = async () => {
@@ -128,7 +157,7 @@ try {
   await page.keyboard.press('Escape')
   await sleep(500)
   const after = await drawn()
-  check('bold text turned off from bright colors is drawn in its own, at once', await until(async () => /\bxterm-fg-1\b/.test(await boldClasses())), await boldClasses())
+  check('bold text turned off from bright colors is drawn in its own, at once', await until(async () => await boldColor() === 'rgb(171, 17, 17)'), await boldColor())
   check('the terminal takes the font at once', /Consolas/.test(after.font), after.font)
   check('and the cursor', after.cursor === 'xterm-cursor-bar', after.cursor)
   check('a theme without a cursor color uses the foreground for the bar', after.cursorShadow?.includes('rgb(23, 23, 23)'), after.cursorShadow)

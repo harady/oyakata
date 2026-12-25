@@ -156,6 +156,15 @@ try {
   check('the title is there to change, and nothing is made by looking', (await title.inputValue()) === 'feature/next-run' && writes().length === 0)
   check('it is no draft at first', (await buttons()) === 'Generate with AI|Create pull request|Cancel' && !(await sheet.getByRole('checkbox').isChecked()), await buttons())
   await shot('mobile-new-pull-2-look.png')
+  // A short screen, or one the keyboard leaves little of: the fields keep their height, and the rest scrolls.
+  const tall = (height) => app.evaluate(({ BrowserWindow }, height) => BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500).setSize(390, height), height)
+  await tall(520)
+  await phone.waitForFunction(() => innerHeight <= 520)
+  const fields = await sheet.locator('.phone-pull-field').evaluateAll((all) => all.map((f) => [f.clientHeight, f.scrollHeight, f.lastElementChild.clientHeight]))
+  check('on a short screen no field is squeezed over the next', fields.length === 2 && fields.every(([has, needs]) => has >= needs) && fields[1][2] >= 80, JSON.stringify(fields))
+  await shot('mobile-new-pull-2-short.png')
+  await tall(844)
+  await phone.waitForFunction(() => innerHeight > 520)
   await sheet.getByRole('button', { name: 'Cancel' }).click()
   check('one step back are the changes, which offer it too', await until(async () => (await sheet.count()) === 0 && (await pushing.count()) === 0 && (await offer.count()) === 1), (await list.innerText()).slice(0, 300))
   await shot('mobile-new-pull-3-list.png')
@@ -170,6 +179,26 @@ try {
   check('chosen, the button says it is a draft', (await buttons()).includes('|Create draft pull request|'), await buttons())
   await shot('mobile-new-pull-4-draft.png')
   await sheet.getByRole('checkbox', { name: 'Create as draft' }).uncheck()
+
+  // The phone's back button can leave a pending creation. Its reply must spare a newer title.
+  let pendingCreation
+  await phone.route('**/api/new-pull', (route) => {
+    if (route.request().method() !== 'POST') return route.continue()
+    pendingCreation = route
+  })
+  await sheet.getByRole('button', { name: 'Create pull request' }).click()
+  await until(async () => !!pendingCreation)
+  await phone.evaluate(() => history.back())
+  await sheet.waitFor({ state: 'hidden' })
+  await open()
+  await title.fill('Another title')
+  await pendingCreation.fulfill({ json: { ok: true } })
+  await phone.unroute('**/api/new-pull')
+  await phone.evaluate(() => history.back())
+  await sheet.waitFor({ state: 'hidden' })
+  await open()
+  check('the earlier creation left the newer title in place', await title.inputValue() === 'Another title')
+  await title.fill('Show the next run')
 
   // An agent commits, and the account changes, while the person looks.
   commit('docs.txt', 'Say it in the docs')

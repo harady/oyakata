@@ -318,6 +318,11 @@ export interface AppSettings {
   accounts?: Partial<Record<AccountVendor, VendorAccount[]>>
   /** The folder of the account last started with, by agent. Unset: the usual one. */
   lastAccounts?: Partial<Record<AccountVendor, string>>
+  /**
+   * The same for each project (its folder as `permissionFolderKey` writes it, newest last), so the
+   * New session page offers it again there. '' is the usual account.
+   */
+  rememberedAccounts?: Record<string, Partial<Record<AccountVendor, string>>>
   /** Agents left out of the new session list (found here, not used). Never a shell. */
   hiddenAgents?: VendorId[]
   /** Programs added by the person, started in a terminal like the other extra agents. */
@@ -820,7 +825,8 @@ export function permissionAfterFolderPick(settings: AppSettings | undefined, ven
   return { permission: remembered }
 }
 
-const REMEMBERED_FOLDERS_MAX = 50
+/** The folders something is remembered for, at most. */
+export const REMEMBERED_FOLDERS_MAX = 50
 
 /** Remembered for a folder where Default was picked: the agent's own default, not a mode the settings name. */
 const AGENT_OWN_PERMISSION = 'agent-own'
@@ -1556,6 +1562,7 @@ const SETTINGS_KEYS = [
   'otherComputers',
   'quickCommands',
   'recentModels',
+  'rememberedAccounts',
   'rememberedPermissions',
   'rememberedWorktrees',
   'repositoryPreferences',
@@ -1775,6 +1782,19 @@ export function parseSettings(raw: unknown): AppSettings {
       if (hasAccounts(vendor as VendorId) && folder) last[vendor as AccountVendor] = folder
     }
     if (Object.keys(last).length) settings.lastAccounts = last
+  }
+  if (r.rememberedAccounts && typeof r.rememberedAccounts === 'object') {
+    const byFolder: NonNullable<AppSettings['rememberedAccounts']> = {}
+    for (const [key, value] of Object.entries(r.rememberedAccounts as Record<string, unknown>).slice(-REMEMBERED_FOLDERS_MAX)) {
+      if (!value || typeof value !== 'object') continue
+      const entry: Partial<Record<AccountVendor, string>> = {}
+      for (const [vendor, account] of Object.entries(value as Record<string, unknown>)) {
+        const folder = account === '' ? '' : cleanFolder(account)
+        if (hasAccounts(vendor as VendorId) && folder !== undefined) entry[vendor as AccountVendor] = folder
+      }
+      if (Object.keys(entry).length) byFolder[key] = entry
+    }
+    if (Object.keys(byFolder).length) settings.rememberedAccounts = byFolder
   }
 
   if (r.commands && typeof r.commands === 'object') {

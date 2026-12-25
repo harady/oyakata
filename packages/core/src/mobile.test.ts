@@ -13,6 +13,8 @@ import {
   mobileFileName,
   mobileFileProblem,
   MOBILE_FILE_BYTES,
+  accountMark,
+  mobileStartAccount,
   mobileStartFolder,
   PHONE_FEATURES,
   PHONE_SAYS,
@@ -21,10 +23,12 @@ import {
   phoneProjectGroups,
   parseMobileStart,
   parseSettings,
+  rememberAccount,
   setSessionUnread,
   tailscaleCallerAllowed,
   updateSettings,
   type AppState,
+  type Item,
 } from './index.ts'
 
 test('the phone lists the sessions not put away, last active first, with what it can show', () => {
@@ -265,6 +269,72 @@ test('a phone is sent the items done for the person with the start of how each e
   const many = mobileItemsDone(Array.from({ length: MOBILE_DONE_LISTED + 3 }, (_, i) => item(i + 1)))
   assert.equal(many.done.length, MOBILE_DONE_LISTED)
   assert.deepEqual(many.rest, [1, 2, 3].map((i) => ({ n: MOBILE_DONE_LISTED + i, at: MOBILE_DONE_LISTED + i })))
+})
+
+test('a phone is asked what comes after an item that ended, and whether a merged one is done, while that stands', async () => {
+  const { itemOffered, joinItemsMerged, mobileItemsEnded, mobileItemsMerged, mobileItemsOnlyEnded } = await import('./mobileItems.ts')
+  const item = (n: number, state: 'planned' | 'active' | 'done', more: Partial<Item> = {}): Item => ({ n, title: 'Item ' + n, state, owner: 'person', links: { sessions: [], urls: [] }, log: [], createdAt: n, updatedAt: n, fromPerson: true, ...more })
+  const items = [
+    item(1, 'done', { closedAt: 9, result: 'Out' }),
+    item(2, 'planned', { after: 1, goal: 'Pictures' }),
+    item(3, 'planned', { after: 1, owner: { session: 's-lead' } }),
+    item(4, 'planned', { after: 1, later: true }),
+    item(5, 'active'),
+  ]
+  const ended = mobileItemsEnded(items, () => false, (i) => (i.n === 2 ? '/work/app' : undefined))
+  assert.deepEqual(ended, [{ n: 1, title: 'Item 1', result: 'Out', at: 9, next: [{ n: 2, title: 'Item 2', goal: 'Pictures', takes: true, folder: '/work/app' }, { n: 3, title: 'Item 3' }] }])
+  assert.equal(itemOffered(items, 2)?.item.n, 2)
+  assert.equal(itemOffered(items, 4), null, 'left for later')
+  assert.equal(itemOffered(items, 5), null)
+  assert.deepEqual(mobileItemsOnlyEnded({ ended }).map((e) => e.n), [1])
+  assert.deepEqual(mobileItemsOnlyEnded({ ended, done: [{ n: 1 }] }), [], 'in the row of the one done for them')
+  const found = [{ n: 5, pullRequests: [{ number: 7, title: 'Search', url: 'https://github.com/example/web/pull/7' }] }]
+  assert.deepEqual(mobileItemsMerged(items, found), [{ n: 5, title: 'Item 5', at: 5, pullRequests: found[0]!.pullRequests }])
+  assert.deepEqual(mobileItemsMerged([item(5, 'active', { notDoneBy: [found[0]!.pullRequests[0]!.url] })], found), [])
+  assert.deepEqual(mobileItemsMerged([item(5, 'done')], found), [])
+  // Of two windows, one that has not read a pull request takes nothing away from what the other found.
+  const other = { ...found[0]!.pullRequests[0]!, number: 9, url: `${found[0]!.pullRequests[0]!.url}9` }
+  assert.deepEqual(joinItemsMerged([found, []]), found)
+  assert.deepEqual(joinItemsMerged([[{ n: 5, pullRequests: [other] }], found, found]), [{ n: 5, pullRequests: [other, ...found[0]!.pullRequests] }])
+})
+
+test('a phone answers about an item only in the ways there are', async () => {
+  const { parseMobileItemAct } = await import('./mobileItems.ts')
+  const urls = ['https://github.com/example/web/pull/7']
+  assert.deepEqual(parseMobileItemAct({ n: 2, act: 'later', extra: 1 }), { n: 2, act: 'later' })
+  assert.deepEqual(parseMobileItemAct({ n: 2, act: 'done', urls }), { n: 2, act: 'done', urls })
+  assert.deepEqual(parseMobileItemAct({ n: 2, act: 'done', urls, anyway: true }), { n: 2, act: 'done', urls, anyway: true })
+  assert.deepEqual(parseMobileItemAct({ n: 2, act: 'not-yet', urls, anyway: true }), { n: 2, act: 'not-yet', urls })
+  for (const bad of [null, {}, { n: 1.5, act: 'later' }, { n: 2, act: 'cancel' }, { n: 2, act: 'done' }, { n: 2, act: 'done', urls: [] }, { n: 2, act: 'done', urls: [1] }]) assert.equal(parseMobileItemAct(bad), null)
+  assert.deepEqual(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', item: 2 }), { vendor: 'claude', folder: '/work/app', prompt: 'hi', item: 2 })
+  assert.equal(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', item: '2' }), null)
+  assert.equal(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', account: 'Second' })?.account, 'Second')
+  for (const account of ['', 5, null, 'x'.repeat(101)]) assert.equal(parseMobileStart({ vendor: 'claude', folder: '/work/app', prompt: 'hi', account }), null)
+})
+
+test('a phone is told the names of the accounts and which each project had last, never their folders', () => {
+  const second = { name: 'Second', folder: '/home/me/.claude-second' }
+  const base = { ...createInitialState(), sessions: [{ id: 's1', vendor: 'claude' as const, cwd: '/work/app', title: 'A', createdAt: 1 }, { id: 's2', vendor: 'claude' as const, cwd: '/work/other', title: 'B', createdAt: 2 }] }
+  const plain = mobileSnapshot(base, () => 'waiting', 'en')
+  assert.ok(plain.start.agents.every((a) => !('accounts' in a)) && plain.start.folders.every((f) => !('accounts' in f)))
+  const state = rememberAccount({ ...base, settings: { accounts: { claude: [second] } } }, 'claude', second, '/work/app')
+  const { start } = mobileSnapshot(state, () => 'waiting', 'en')
+  const mark = accountMark(second)
+  assert.deepEqual(start.agents.find((a) => a.id === 'claude')?.accounts, [{ mark, name: 'Second' }])
+  assert.deepEqual(start.folders.map((f) => [f.path, f.accounts]).sort(), [['/work/app', { claude: { mark, name: 'Second' } }], ['/work/other', undefined]])
+  assert.ok(!JSON.stringify(start).includes('claude-second'))
+  assert.deepEqual([mobileStartAccount(state, 'claude', undefined), mobileStartAccount(state, 'claude', mark), mobileStartAccount(state, 'claude', 'Second')], [undefined, second, null])
+})
+
+test('the account chosen on a phone stays the one it was shown while the list changes', () => {
+  const second = { name: 'Second', folder: 'C:\\Users\\me\\.claude-second' }
+  const mark = accountMark(second)
+  assert.match(mark, /^[0-9a-f]{16}$/)
+  const found = (...claude: { name: string; folder: string }[]) => mobileStartAccount({ ...createInitialState(), settings: { accounts: { claude } } }, 'claude', mark)
+  const renamed = { name: 'Work', folder: 'c:/users/me/.claude-second/' }
+  assert.equal(found({ name: 'Third', folder: 'C:\\Users\\me\\.claude-third' }, renamed), renamed)
+  assert.equal(found({ name: 'Second', folder: 'C:\\Users\\me\\.claude-third' }), null)
+  assert.equal(found(), null)
 })
 
 test('a file from a phone gets a safe name, and is refused when it is too big or runs when opened', () => {

@@ -21,6 +21,8 @@ export function useMissingGitHint(check: boolean): string | undefined {
 
 /** Said when the app itself changed what is checked out, so every place naming it reads again. */
 export const HEAD_CHANGED_EVENT = 'oyakata:git-head-changed'
+/** Said when a pull request was made in the app, so that its session's row shows it at once. */
+export const PULL_REQUEST_MADE_EVENT = 'oyakata:pull-request-made'
 
 export function useGitHead(folder: string | undefined, busy: boolean) {
   const [current, setCurrent] = useState<{ folder: string; head: GitHead | null }>()

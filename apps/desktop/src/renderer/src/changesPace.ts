@@ -1,0 +1,44 @@
+// How often a folder's changes are read again as its files change. Each reading runs Git several
+// times, and once or twice more for each diff left open: in a large repository, on a busy computer or
+// with many diffs open, Git must not be kept at it while an agent or a build writes.
+
+/** The folder is left alone for this many times what reading it took, all of its diffs with it. */
+const REST = 4
+/** But no longer than this: the person is waiting to see what they wrote. */
+const MOST_MS = 10_000
+/** What is read this soon after the list belongs with it: its open diffs. A diff opened later counts by itself. */
+const TOGETHER_MS = 100
+/** While it is being read, it is looked at this much later whether that is over. */
+const LOOK_MS = 250
+
+interface Reading {
+  open: number
+  /** When its list was last asked for, or a diff by itself. Each time counts alone: many in a row (hunks staged one after another) do not add up. */
+  start: number
+  end: number
+}
+const readings = new Map<string, Reading>()
+
+/** Counts the time `reading` takes as time spent on the folder: of its list, or of what is read after it. */
+export function readingChanges<T>(folder: string, reading: Promise<T>, list = false): Promise<T> {
+  const spent = readings.get(folder) ?? { open: 0, start: Date.now(), end: 0 }
+  readings.set(folder, spent)
+  if (list || (!spent.open && Date.now() - spent.end > TOGETHER_MS)) spent.start = Date.now()
+  spent.open++
+  const over = () => {
+    spent.open--
+    spent.end = Date.now()
+  }
+  reading.then(over, over)
+  return reading
+}
+
+/** How long to wait before the folder is read again because its files changed; 0 when it may be now. */
+export function changesRestMs(folder: string): number {
+  const spent = readings.get(folder)
+  if (!spent) return 0
+  const now = Date.now()
+  // One that does not end holds nothing up.
+  if (spent.open) return now - spent.start < MOST_MS ? LOOK_MS : 0
+  return Math.max(0, spent.end + Math.min(MOST_MS, REST * (spent.end - spent.start)) - now)
+}

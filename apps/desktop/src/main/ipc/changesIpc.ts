@@ -1,5 +1,7 @@
 import { isHere, machineKey, parsePlace, type BranchChanges } from '@oyakata/core'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
+import { discardChangeFile } from '../changes'
+import { discardChangeFiles } from '../changesAtOnce'
 import { repositoriesInside } from '../repositoriesInside'
 import { changeActions, changeCalls } from '../farCalls/changes'
 import { askFar, farRepositoriesInside } from '../farFolder'
@@ -8,14 +10,17 @@ import { previewFarPullRequest, publishFarPullRequest } from '../farPullRequest'
 import { githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository } from '../changePublish'
 import { draftChangesText } from '../changesDraft'
 import { isLocalPath } from '../pathChecks'
+import { noteMadePullRequest } from '../pullRequests'
 import { gitHead } from '../worktrees'
+import type { PullRequestDraft } from '../../shared/api'
 
 const elsewhere = (folder: unknown): folder is string => typeof folder === 'string' && !isHere(folder)
 const APART: BranchChanges = { uncommitted: [], committed: [], base: null, unread: true, apart: true }
 /** Cut off, something asked for may have been done all the same. */
 const CUT_OFF = { ok: false, error: 'That machine is not connected, or was cut off before it answered. Look at the changes again before you repeat this.' }
 
-export function registerChangesIpc(ipcMain: IpcMain): void {
+/** `trash`: moves a file to the trash of this computer. */
+export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Promise<void>): void {
   /** What a session's folder has changed, read where the folder is. `apart`: said while its machine is not connected. */
   const read = (call: Exclude<keyof typeof changeCalls, 'changes:repositories'>, apart: unknown) => async (e: IpcMainInvokeEvent, folder: unknown, ...args: unknown[]): Promise<unknown> => {
     if (!elsewhere(folder)) return (changeCalls[call] as (...given: unknown[]) => Promise<unknown>)(folder, ...args.map((arg) => arg ?? undefined))
@@ -43,6 +48,7 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   ipcMain.handle('changes:diff', read('changes:diff', null))
   ipcMain.handle('changes:images', read('changes:images', null))
   ipcMain.handle('changes:conflict', read('changes:conflict', null))
+  ipcMain.handle('changes:stamps', read('changes:stamps', []))
   ipcMain.handle('changes:repositories', async (e, folders: unknown) => {
     const asked = Array.isArray(folders) ? folders.slice(0, 50) : []
     const far = asked.filter(elsewhere)
@@ -67,9 +73,20 @@ export function registerChangesIpc(ipcMain: IpcMain): void {
   ipcMain.handle('changes:push-progress', read('changes:push-progress', null))
   ipcMain.handle('changes:pull', act('changes:pull', CUT_OFF))
   ipcMain.handle('changes:preview-pr', (_e, folder: unknown, revision) => (elsewhere(folder) ? previewFarPullRequest(folder, revision) : previewChangesPullRequest(folder, revision)))
-  ipcMain.handle('changes:create-pr', (_e, folder: unknown, revision, draft) => (elsewhere(folder) ? publishFarPullRequest(folder, revision, draft) : publishChangesPullRequest(folder, revision, draft)))
+  ipcMain.handle('changes:create-pr', async (_e, folder: unknown, revision, draft) => {
+    const made = await (elsewhere(folder) ? publishFarPullRequest(folder, revision, draft) : publishChangesPullRequest(folder, revision, draft))
+    // Made only of a folder and a draft that were checked.
+    const pullRequest = made.ok ? await noteMadePullRequest(folder as string, draft as PullRequestDraft, made.url) : undefined
+    return pullRequest ? { ...made, pullRequest } : made
+  })
   ipcMain.handle('changes:draft-text', (_e, folder, revision, kind, sessionId, base) => draftChangesText(folder, revision, kind, sessionId, base))
-  ipcMain.handle('changes:discard', act('changes:discard', 'failed'))
+  // Here a new file goes to the trash; another machine has none, and it is deleted there for good.
+  const discardElsewhere = act('changes:discard', 'failed')
+  ipcMain.handle('changes:discard', (e, folder: unknown, path, untracked, stamp) => (elsewhere(folder) ? discardElsewhere(e, folder, path, untracked, stamp) : discardChangeFile(folder, path, untracked, stamp, trash)))
+  const discardAllElsewhere = act('changes:discard-all', 'failed')
+  ipcMain.handle('changes:discard-all', (e, folder: unknown, files) => (elsewhere(folder) ? discardAllElsewhere(e, folder, files) : discardChangeFiles(folder, files, trash)))
+  ipcMain.handle('changes:stage-all', act('changes:stage-all', 'failed'))
+  ipcMain.handle('changes:discard-hunk', act('changes:discard-hunk', 'failed'))
   ipcMain.handle('changes:continue', act('changes:continue', 'failed'))
   ipcMain.handle('changes:abort', act('changes:abort', 'failed'))
   ipcMain.handle('changes:stage', act('changes:stage', 'failed'))

@@ -9,7 +9,7 @@ import { app, screen, type BrowserWindow } from 'electron'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { reachablePlace, restoreWindows, type KeptWindow, type ScreenArea, type WindowPlace } from '@oyakata/core'
-import { readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace'
+import { isUnread, readJsonKeepingUnreadable, renameSyncInTime } from './fileInPlace'
 
 const file = (): string => join(app.getPath('userData'), 'window.json')
 
@@ -54,6 +54,7 @@ function write(): void {
     }
     return { ...k.place, ...(k.lastWorkbench ? { workbenchId: k.lastWorkbench } : {}) }
   })
+  if (isUnread(file())) return
   try {
     writeFileSync(`${file()}.tmp`, JSON.stringify({ windows }))
     renameSyncInTime(`${file()}.tmp`, file())

@@ -20,7 +20,31 @@ import type { AgentHookEvent } from './status.ts'
 import type { LaunchOptions } from './launch.ts'
 import type { CodexTurnOptions } from './agentInfo.ts'
 import { codexToolSummary } from './codexChat.ts'
+import { DETAIL_LIMIT, type CodexEditPreviews } from './codexEditPreview.ts'
+export { CodexEditPreviews } from './codexEditPreview.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
+import { cleanStartingPoint } from './worktrees.ts'
+
+export type CodexReviewScope = null | string | { type: 'commit'; sha: string } | { type: 'custom'; instructions: string }
+export const REVIEW_INSTRUCTIONS_MAX = 16_000
+
+/** A review takes exactly one target. A commit is the full object ID from the history picker. */
+export function codexReviewTarget(scope: unknown) {
+  if (scope === null) return { type: 'uncommittedChanges' } as const
+  if (typeof scope === 'string') {
+    const branch = cleanStartingPoint(scope)
+    return branch ? { type: 'baseBranch', branch } as const : null
+  }
+  if (!isRecord(scope) || Object.keys(scope).length !== 2) return null
+  if (scope.type === 'commit' && typeof scope.sha === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(scope.sha)) {
+    return { type: 'commit', sha: scope.sha } as const
+  }
+  if (scope.type === 'custom' && typeof scope.instructions === 'string') {
+    const instructions = scope.instructions.trim()
+    if (instructions && instructions.length <= REVIEW_INSTRUCTIONS_MAX && !instructions.includes('\0')) return { type: 'custom', instructions } as const
+  }
+  return null
+}
 
 type RpcId = number | string
 
@@ -29,9 +53,15 @@ export function isCodexCompactCommand(text: string, attachmentCount: number): bo
   return attachmentCount === 0 && text.trim() === '/compact'
 }
 
-/** With an attachment or additional text, this is a normal message. */
+/** Bare /plan toggles the mode. A request after it only turns planning on. */
 export function isCodexPlanCommand(text: string, attachmentCount: number): boolean {
   return attachmentCount === 0 && text.trim() === '/plan'
+}
+
+export function planRequest(text: string): string | undefined {
+  const command = text.trim()
+  if (!/^\/plan\s/.test(command)) return undefined
+  return command.slice(5).trimStart()
 }
 
 /** What one line from `codex app-server` says, as far as the app needs. */
@@ -63,7 +93,7 @@ export type CodexServerEvent =
   /** A whole message an agent wrote, in any conversation. */
   | { kind: 'agent-message'; threadId: string; text: string }
   /** A command or a file change to allow. */
-  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; choices?: CommandChoice[] }
+  | { kind: 'approval'; rpcId: RpcId; threadId?: string; method: string; itemId: string; toolName: 'Shell' | 'Edit'; summary: string; detail: string; file?: string; diffUnavailable?: true; moreFiles?: number; grantRoot?: string; choices?: CommandChoice[] }
   | { kind: 'permissions'; rpcId: RpcId; threadId: string; turnId: string; reason: string; permissions: CodexPermissionGrant; preview: TurnPermissions }
   /** Questions to answer (request_user_input). */
   | { kind: 'question'; rpcId: RpcId; threadId?: string; itemId: string; questions: CodexQuestion[] }
@@ -76,8 +106,11 @@ export type CodexServerEvent =
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
+  | { kind: 'warning'; threadId?: string; message: string; configPath?: string }
   /** An administrator's requirements do not allow the permission it was told to run in: it runs in one they do. */
   | { kind: 'permission-refused' }
+  | { kind: 'mcp-call'; threadId: string; turnId: string; itemId: string; ended: boolean }
+  | { kind: 'mcp-progress'; threadId: string; turnId: string; itemId: string; message: string }
   /** A request failed (the network, the service) and Codex tries again: which try, and how many at most when it says. */
   | { kind: 'retrying'; threadId?: string; attempt: number; max?: number }
   /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
@@ -92,12 +125,17 @@ export interface CodexQuestion {
   isOther: boolean
 }
 
+/** A single plain line for a notice or a tool row, even for a verbose server. */
+function shortLine(value: unknown): string {
+  const text = str(value)?.replace(/\s+/g, ' ').trim() ?? ''
+  return text.length > 512 ? text.slice(0, 511).replace(/[\uD800-\uDBFF]$/, '') + '…' : text
+}
+
 const MAX_LINE = 4_000_000
 /** A marker from the bounded JSON-line reader, never a line from the JSON-RPC stream. */
 export const CODEX_OVERLONG_LINE = '\u0000codex-overlong-line'
 // Keep at most one small snapshot of the turn, even when a large rewrite is reported.
 const MAX_TURN_DIFF = 512 * 1024
-const DETAIL_LIMIT = 4000
 const rpcId = (v: unknown): RpcId | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : typeof v === 'string' && v.length <= 200 ? v : undefined)
 
 const APPROVALS = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval', 'execCommandApproval', 'applyPatchApproval'])
@@ -116,9 +154,12 @@ function needsSignIn(error: Record<string, unknown>): boolean {
 }
 
 /** Reads one line from `codex app-server`. Lines the app has no use for give nothing. */
-export function parseCodexServerLine(line: string): CodexServerEvent[] {
+export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): CodexServerEvent[] {
   if (!line) return []
-  if (line === CODEX_OVERLONG_LINE || line.length > MAX_LINE) return [{ kind: 'line-too-large' }]
+  if (line === CODEX_OVERLONG_LINE || line.length > MAX_LINE) {
+    edits?.clear()
+    return [{ kind: 'line-too-large' }]
+  }
   const o = recordOfLine(line)
   if (!o) return []
   const method = str(o.method)
@@ -131,7 +172,7 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
   const p = isRecord(o.params) ? o.params : {}
   // A request from the server: it waits for the app's answer.
   if (id !== undefined) {
-    if (APPROVALS.has(method)) return approval(id, method, p)
+    if (APPROVALS.has(method)) return approval(id, method, p, edits)
     if (method === PERMISSIONS_APPROVAL) {
       const request = permissionsApproval(id, p)
       if (request) return [request]
@@ -167,6 +208,7 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       return [{ kind: 'turn-diff', threadId, turnId, diff: diff.length <= MAX_TURN_DIFF ? diff : null }]
     }
     case 'turn/completed': {
+      edits?.read(method, p)
       const turn = isRecord(p.turn) ? p.turn : null
       const turnId = turn ? str(turn.id) : undefined
       const threadId = str(p.threadId)
@@ -185,12 +227,23 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
     }
     case 'item/started':
     case 'item/completed':
+      edits?.read(method, p)
       return itemEvents(method === 'item/completed', p)
+    case 'item/fileChange/patchUpdated':
+      edits?.read(method, p)
+      return []
     case 'item/commandExecution/outputDelta': {
       const threadId = str(p.threadId)
       const itemId = str(p.itemId)
       const text = str(p.delta)
       return threadId && itemId && text ? [{ kind: 'command-output', threadId, itemId, text: text.slice(-TASK_TEXT) }] : []
+    }
+    case 'item/mcpToolCall/progress': {
+      const threadId = str(p.threadId)
+      const turnId = str(p.turnId)
+      const itemId = str(p.itemId)
+      const message = shortLine(p.message)
+      return threadId && turnId && itemId && message ? [{ kind: 'mcp-progress', threadId, turnId, itemId, message }] : []
     }
     case 'item/plan/delta':
     case 'item/agentMessage/delta': {
@@ -216,9 +269,15 @@ export function parseCodexServerLine(line: string): CodexServerEvent[] {
       return threadId && goal !== undefined ? [{ kind: 'goal', threadId, goal }] : []
     }
     case 'configWarning':
-    case 'warning':
+    case 'warning': {
       // As codex-cli 0.180.0 says it, once for each of the settings a permission is made of.
-      return /^Configured value for `(?:approval_policy|permission_profile|sandbox_mode)` is disallowed by requirements/.test(str(p.summary) ?? str(p.message) ?? '') ? [{ kind: 'permission-refused' }] : []
+      if (/^Configured value for `(?:approval_policy|permission_profile|sandbox_mode)` is disallowed by requirements/.test(str(p.summary) ?? str(p.message) ?? '')) return [{ kind: 'permission-refused' }]
+      const message = (str(method === 'configWarning' ? p.summary : p.message) ?? '').replace(/\s+/g, ' ').trim()
+      const threadId = str(p.threadId)
+      const configPath = method === 'configWarning' && p.threadId == null ? str(p.path) : undefined
+      if (!message || (!threadId && method !== 'configWarning')) return []
+      return [{ kind: 'warning', message, ...(threadId ? { threadId } : configPath ? { configPath } : {}) }]
+    }
     case 'error': {
       const message = isRecord(p.error) ? str(p.error.message) : undefined
       if (p.willRetry === true) {
@@ -330,6 +389,9 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
   } else if (type === 'userMessage' && !ended) {
     const turnId = str(p.turnId)
     events.push({ kind: 'message-taken', threadId, ...(turnId ? { turnId } : {}) })
+  } else if (type === 'mcpToolCall') {
+    const turnId = str(p.turnId)
+    if (turnId) events.push({ kind: 'mcp-call', threadId, turnId, itemId, ended })
   } else if (type === 'sleep') {
     const durationMs = num(item.durationMs)
     events.push({ kind: 'resting', threadId, on: !ended, ...(durationMs !== undefined && durationMs >= 0 ? { durationMs } : {}) })
@@ -337,15 +399,20 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
   return events
 }
 
-function approval(id: RpcId, method: string, p: Record<string, unknown>): CodexServerEvent[] {
+function approval(id: RpcId, method: string, p: Record<string, unknown>, edits?: CodexEditPreviews): CodexServerEvent[] {
   const threadId = str(p.threadId)
   const itemId = str(p.itemId) ?? str(p.callId) ?? ''
   const edit = method === 'item/fileChange/requestApproval' || method === 'applyPatchApproval'
   if (edit) {
     const reason = str(p.reason)
     const root = str(p.grantRoot)
-    const detail = [reason, root ? `Write access to ${root}` : undefined].filter(Boolean).join('\n') || 'Apply the changes it made'
-    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: root ?? 'File changes', detail: clip(detail) }]
+    const preview = method === 'item/fileChange/requestApproval' ? edits?.read(method, p) : undefined
+    const detail = [root ? `Write access to ${root}` : undefined, reason, preview?.detail].filter(Boolean).join('\n') || 'Apply the changes it made'
+    return [{ kind: 'approval', rpcId: id, threadId, method, itemId, toolName: 'Edit', summary: preview?.summary || root || 'File changes', detail: clip(detail, preview?.omitted),
+      ...(root && preview ? { grantRoot: root } : {}),
+      ...(preview?.moreFiles ? { moreFiles: preview.moreFiles } : {}),
+      ...(!preview ? { diffUnavailable: true as const } : {}),
+      ...(preview?.file ? { file: preview.file } : {}) }]
   }
   const raw = p.command
   const command = typeof raw === 'string' ? raw : Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string').join(' ') : ''
@@ -379,7 +446,14 @@ function commandChoices(decisions: unknown[], proposed: unknown): CommandChoice[
   return choices
 }
 
-const clip = (text: string) => (text.length > DETAIL_LIMIT ? `${text.slice(0, DETAIL_LIMIT)}\n… (${text.length - DETAIL_LIMIT} more characters)` : text)
+const clip = (text: string, omitted?: number) => {
+  const more = text.length + (omitted ?? 0) - DETAIL_LIMIT
+  if (more <= 0) return text
+  const prefix = text.slice(0, DETAIL_LIMIT)
+  const notice = '… (' + more + ' more characters)'
+  // On an edit card the end of the diff is below the scroll area.
+  return omitted === undefined ? prefix + '\n' + notice : notice + '\n' + prefix
+}
 
 type PermissionPath = { access: 'read' | 'write'; path: { type: 'path'; path: string } }
 type CodexPermissionGrant = {
@@ -495,7 +569,10 @@ export function codexServerApproval(id: string, sessionId: string, ask: CodexSer
     return { id, sessionId, toolName: 'request_user_input', summary: questions[0]?.question ?? '', detail: '', suggestions: [], answerInTerminal: false, viaStream: true, questions }
   }
   const suggestions = choicesFor(ask).map(commandSuggestion)
-  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, suggestions, answerInTerminal: false, viaStream: true }
+  return { id, sessionId, toolName: ask.toolName, summary: ask.summary, detail: ask.detail, ...(ask.file ? { file: ask.file } : {}),
+    ...(ask.grantRoot ? { grantRoot: ask.grantRoot } : {}),
+    ...(ask.moreFiles ? { moreFiles: ask.moreFiles } : {}),
+    ...(ask.diffUnavailable ? { diffUnavailable: ask.diffUnavailable } : {}), suggestions, answerInTerminal: false, viaStream: true }
 }
 
 /** The line that answers what Codex asked. No answer declines it, so Codex never waits on the app. */

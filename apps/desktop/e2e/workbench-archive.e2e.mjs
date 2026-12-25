@@ -107,6 +107,14 @@ try {
     const { app, page } = await launch()
     const questions = questionsOf(page)
     try {
+      await row(page, 'Autumn sale').focus()
+      await page.keyboard.press('Shift+F10')
+      const picked = () => page.evaluate(() => document.activeElement.querySelector('.mi-label')?.textContent ?? document.activeElement.className)
+      check('its menu opens with the keyboard, and takes it', await until(async () => (await picked()) === 'Open in new window', 3_000), await picked())
+      await page.keyboard.press('ArrowDown')
+      check('the arrows go through it', (await picked()) === 'Rename…', await picked())
+      await page.keyboard.press('Escape')
+      check('Esc gives the keyboard back to the row', (await picked()) === 'workbench', await picked())
       await row(page, 'Autumn sale').click({ button: 'right' })
       check('the menu says how many sessions stop, without the one another workbench shows', (await item(page).textContent()).includes('Stops its sessions (3)'), await item(page).textContent())
       await shot(app, 'workbench-archive-1-menu.png')
@@ -202,8 +210,58 @@ try {
       check('it and its sessions are gone', await until(() => !saved().archivedWorkbenches && !['s_page', 's_sums', 's_mail'].some(sessionNow)))
       await page.locator('.archive-undo').getByRole('button', { name: 'Undo' }).click()
       check('Undo puts both back in the archive', await until(() => archivedNow()[0]?.name === sale.name && ['s_page', 's_sums', 's_mail'].every((id) => sessionNow(id)?.archived)), JSON.stringify(archivedNow()))
-      await choose(page, archivedRow(page, 'Autumn sale'), 'Restore workbench')
+      // With the keyboard only: each row's menu takes the keyboard, and gives it back.
+      const keysAt = () => page.evaluate(() => {
+        const e = document.activeElement
+        return `${e.closest('.archived-workbenches') ? 'archived ' : ''}${e.classList[0] ?? e.tagName}: ${(e.querySelector('.wb-name, .mi-label, .s-title') ?? e).textContent}`
+      })
+      await archivedRow(page, 'Autumn sale').focus()
+      await page.keyboard.press('Shift+F10')
+      check('its menu opens with the keyboard, and takes it', await until(async () => (await keysAt()) === 'menu-item: Restore workbench', 3_000), await keysAt())
+      await page.keyboard.press('Escape')
+      check('Esc gives the keyboard back to the row', (await keysAt()) === 'archived workbench: Autumn sale', await keysAt())
+      if ((await archivedRow(page, 'Autumn sale').getAttribute('aria-expanded')) !== 'true') await page.keyboard.press('Enter')
+      await inside.filter({ hasText: 'Mail' }).focus()
+      await page.keyboard.press('Shift+F10')
+      check('so does the menu of a session in it', await until(async () => (await keysAt()) === 'menu-item: Unarchive', 3_000), await keysAt())
+      await page.keyboard.press('Escape')
+      check('and Esc gives it back too', (await keysAt()) === 'archived session: Mail', await keysAt())
+      await archivedRow(page, 'Autumn sale').focus()
+      await page.keyboard.press('Shift+F10')
+      await until(async () => (await keysAt()) === 'menu-item: Restore workbench', 3_000)
+      await page.keyboard.press('Enter')
+      check('restored with it, the keyboard is on its row in the list', await until(async () => (await keysAt()) === 'workbench: Autumn sale', 5_000), await keysAt())
       check('from where it can be restored still', await until(() => saved().workbenches.find((w) => w.id === 'wb_sale')?.layout.children.map((p) => (p.tabs ?? [p.sessionId]).length).join() === '2,3'), JSON.stringify(saved().workbenches))
+    } finally {
+      await app.close()
+    }
+  }
+  // What came back with its workbench is not among the closed tabs any more: the one closed before is.
+  {
+    const data = tempFolder()
+    writeFileSync(join(data, 'state.json'), JSON.stringify({
+      version: 2,
+      chosenPermissions: true,
+      sessions: [session('s_main', 'Main work'), session('s_side', 'Side work'), session('s_job', 'Job work')],
+      workbenches: [
+        { id: 'wb_main', name: 'Main', layout: { kind: 'pane', id: 'p_1', sessionId: 's_side', tabs: ['s_main', 's_side'] } },
+        { id: 'wb_job', name: 'Job', layout: { kind: 'pane', id: 'p_2', sessionId: 's_job', tabs: ['s_job', 'web:w_job'] } },
+      ],
+      browserPages: [{ id: 'w_job', url: 'http://127.0.0.1:9/job', title: 'Job page' }],
+      activeWorkbenchId: 'wb_main',
+    }))
+    const { app, page } = await launch(data, { OYAKATA_KEEP_SESSIONS: '0' })
+    questionsOf(page)
+    try {
+      const tabs = () => page.locator('.pane .tab-title').allInnerTexts()
+      await page.locator('.pane .tab', { hasText: 'Side work' }).getByRole('button', { name: /^Close tab/ }).click()
+      await until(async () => (await tabs()).join() === 'Main work')
+      await archive(page, 'Job')
+      await until(async () => (await row(page, 'Job').count()) === 0)
+      await page.locator('.archive-undo').getByRole('button', { name: 'Undo' }).click()
+      await until(async () => (await row(page, 'Job').count()) === 1)
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+T' : 'Control+Shift+T')
+      check('after Undo, the tab opened again is the one closed before, not a page that is open', await until(async () => (await tabs()).join() === 'Main work,Side work'), (await tabs()).join())
     } finally {
       await app.close()
     }

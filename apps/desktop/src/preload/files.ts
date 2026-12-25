@@ -4,7 +4,7 @@ import { ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { FarDownload, FilesApi } from '../shared/api'
 
 export const filesApi: FilesApi = {
-  setFileEdits: (dirty, saving) => ipcRenderer.send('editor:dirty', dirty, saving),
+  setFileEdits: (dirty, saving, paths) => ipcRenderer.send('editor:dirty', dirty, saving, paths),
   imagePreview: (path) => ipcRenderer.invoke('attachment:preview', path),
   openFile: (path, cwd, how, at) => ipcRenderer.invoke('file:open', path, cwd, how, at),
   sessionPdfUrl: (path, cwd) => ipcRenderer.invoke('file:pdf', path, cwd),
@@ -49,6 +49,8 @@ export const filesApi: FilesApi = {
   actOnFarDownload: (id, action) => ipcRenderer.invoke('files:download-action', id, action),
   trashFolderEntry: (folder, path) => ipcRenderer.invoke('files:trash-entry', folder, path),
   searchFolderText: (folder, sub, query) => ipcRenderer.invoke('files:find-text', folder, sub, query),
+  findSymbol: (path, word, kind, id) => ipcRenderer.invoke('files:find-symbol', path, word, kind, id),
+  stopFindSymbol: (id) => ipcRenderer.send('files:find-symbol-stop', id),
   writeTextFile: (path, text, expected, bom, anew) => ipcRenderer.invoke('files:write', path, text, expected, bom, anew === true),
   watchFolder: (folder) => ipcRenderer.invoke('files:watch', folder),
   unwatchFolder: (folder) => ipcRenderer.send('files:unwatch', folder),
@@ -59,5 +61,5 @@ export const filesApi: FilesApi = {
   },
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
   isFolder: (path) => ipcRenderer.invoke('file:is-folder', path),
-  findFileContents: (folder, query) => ipcRenderer.invoke('files:find-contents', folder, query),
+  findFileContents: (folder, query, look) => ipcRenderer.invoke('files:find-contents', folder, query, look),
 }

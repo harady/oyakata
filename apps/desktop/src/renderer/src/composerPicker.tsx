@@ -35,7 +35,7 @@ export interface Picker {
   opensInTerminal: (text: string) => boolean
 }
 
-export function usePicker(session: Session, text: string, setText: (value: string) => void, box: RefObject<HTMLTextAreaElement | null>, localCodex: boolean): Picker {
+export function usePicker(session: Session, text: string, setText: (value: string) => void, box: RefObject<HTMLTextAreaElement | null>, localCodex: boolean, onExport?: () => void, mode: 'chat' | 'references' | 'off' = 'chat'): Picker {
   const [caret, setCaret] = useState(text.length)
   // Null until one is moved to: the list's preferred one is highlighted.
   const [index, setIndex] = useState<number | null>(null)
@@ -52,7 +52,8 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   const filesAt = useRef(0)
 
   // Esc closes the picker until the text changes.
-  const trigger = dismissed === text ? null : pickerTrigger(text.slice(0, caret))
+  const found = mode === 'off' || dismissed === text ? null : pickerTrigger(text.slice(0, caret))
+  const trigger = mode === 'chat' || found?.kind === 'reference' ? found : null
 
   // Look up saved lines once per opening, so edits on the computer reach an open phone chat.
   const offerQuick = trigger?.kind === 'command' && trigger.start === 0 && chatTerminal().can?.('quick-commands')
@@ -93,10 +94,10 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   // A chat with no terminal says which skills and commands it takes once it has started: the list
   // is read again, at once if it is open.
   useEffect(
-    () => window.oyakata.onStreamEvent((id, event) => {
+    () => mode === 'chat' ? window.oyakata.onStreamEvent((id, event) => {
       if (id === session.id && event.kind === 'commands') setCommands(null)
-    }),
-    [session.id],
+    }) : undefined,
+    [session.id, mode],
   )
 
   let items: Item[] = []
@@ -116,7 +117,10 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     const side: CommandItem[] = session.vendor === 'codex' && !chatTerminal().remote
       ? [{ name: 'side', description: t('Ask a side question in a fork beside this chat'), kind: 'command' }]
       : []
-    const all = [...side, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
+    const save: CommandItem[] = onExport
+      ? [{ name: 'export', description: t('Save messages and commands as Markdown, without tool output'), kind: 'command' }]
+      : []
+    const all = [...side, ...save, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
     // After a space, `/` is for a skill; a command only works at the start of a message.
     const allowed = trigger.start === 0 ? all : all.filter((c) => c.kind === 'skill')
     const grouped = groupCommands(allowed, trigger.query)
@@ -181,7 +185,12 @@ export function usePicker(session: Session, text: string, setText: (value: strin
 
   const pick = (item: Item) => {
     if (!trigger) return
-    const next = applyPick(text, caret, trigger, item.token)
+    const next = applyPick(text, caret, trigger, item.token, paths ?? [])
+    if (onExport && item.key === 'command:export' && next.text.trim() === '/export') {
+      setDismissed(text)
+      onExport()
+      return
+    }
     setText(next.text)
     setCaret(next.caret)
     // The caret goes after the pick as the box shows it, not on a later frame: a frame can be

@@ -121,6 +121,9 @@ test('activity keeps recent plain-text comments and reviews with no body', () =>
   assert.equal(parsePullRequestActivity(JSON.stringify({ description: '  Adds a page.  ', comments: [], reviews: [] }))?.description, 'Adds a page.')
   assert.equal('description' in (parsePullRequestActivity(JSON.stringify({ description: '', comments: [], reviews: [] })) ?? {}), false)
   assert.equal(parsePullRequestActivity('{}'), null)
+  // A review of nothing but comments on lines has no words of its own to show; an approval says something without any.
+  const bare = ['COMMENTED', 'APPROVED'].map((state) => ({ author, body: '', submittedAt: at, state }))
+  assert.deepEqual(parsePullRequestActivity(JSON.stringify({ comments: [], reviews: bare }))?.reviews.map((r) => r.state), ['APPROVED'])
 })
 
 test('activity asks GitHub for one recent page of each collection on the pull request host', () => {
@@ -128,10 +131,12 @@ test('activity asks GitHub for one recent page of each collection on the pull re
   const args = pullRequestActivityArgs(pr)
   assert.ok(args)
   assert.deepEqual(args.slice(0, 4), ['api', 'graphql', '--hostname', 'github.example.com'])
+  assert.match(args[5]!, /viewer \{ login \}.*title viewerCanUpdate body/)
+  assert.match(args.at(-1)!, /viewerCanUpdate, login: \$login/)
   assert.match(args[5]!, /comments\(last:\$limit\).*reviews\(last:\$limit\)/)
   assert.deepEqual(args.slice(6, 14), ['-f', 'owner=Owner', '-f', 'repo=repo', '-F', 'number=42', '-F', 'limit=30'])
   assert.ok(!args.includes('--paginate'))
-  assert.match(args.at(-1)!, /comments\.nodes.*\[:4096\].*reviews\.nodes.*\[:4096\]/)
+  assert.match(args.at(-1)!, /description.*\[:65536\].*comments\.nodes.*\[:10000\].*reviews\.nodes.*\[:10000\]/)
   assert.equal(pullRequestActivityArgs({ ...pr, number: 43 }), null)
 })
 

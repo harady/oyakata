@@ -348,26 +348,49 @@ function trimConversations(): void {
   for (const c of hidden.slice(KEEP_HIDDEN)) conversations.delete(c.sessionId)
 }
 
+function show(c: Conversation): () => void {
+  c.shown++
+  // Kept while it is shown. Made (or kept) as this chat was drawn, it was not shown yet when
+  // another chat hidden meanwhile let go of the conversations hidden longest (trimConversations),
+  // and may have been let go of with them: the next draw would make it again, read from its
+  // start, and let go of it again, over and over.
+  if (!conversations.has(c.sessionId)) conversations.set(c.sessionId, c)
+  follow(c)
+  return () => {
+    c.shown--
+    if (c.shown > 0) return
+    // Hidden: its file is no longer read, until it is shown again.
+    c.stop?.()
+    c.glimpses.clear()
+    c.hiddenSince = Date.now()
+    trimConversations()
+  }
+}
+
 /** Follows the session's conversation file while the chat is shown; kept a while after (see Conversation). */
 export function useConversation(session: Session): ConversationView {
   const c = conversationFor(session)
-  useEffect(() => {
-    c.shown++
-    // Kept while it is shown. Made (or kept) as this chat was drawn, it was not shown yet when
-    // another chat hidden meanwhile let go of the conversations hidden longest (trimConversations),
-    // and may have been let go of with them: the next draw would make it again, read from its
-    // start, and let go of it again, over and over.
-    if (!conversations.has(c.sessionId)) conversations.set(c.sessionId, c)
-    follow(c)
-    return () => {
-      c.shown--
-      if (c.shown > 0) return
-      // Hidden: its file is no longer read, until it is shown again.
-      c.stop?.()
-      c.glimpses.clear()
-      c.hiddenSince = Date.now()
-      trimConversations()
-    }
-  }, [c])
+  useEffect(() => show(c), [c])
   return useSyncExternalStore(c.listeners.subscribe, () => c.view)
+}
+
+/** What the end of a session's conversation has now, with no chat open on it; null when it could not be read within `ms`. */
+export async function readConversationEnd(session: Session, ms: number): Promise<readonly ChatItem[] | null> {
+  const c = conversationFor(session)
+  const hide = show(c)
+  try {
+    if (!c.view.loaded)
+      await new Promise<void>((done) => {
+        const timer = setTimeout(over, ms)
+        const off = c.listeners.subscribe(() => c.view.loaded && over())
+        function over() {
+          clearTimeout(timer)
+          off()
+          done()
+        }
+      })
+    return c.view.loaded ? c.view.items : null
+  } finally {
+    hide()
+  }
 }

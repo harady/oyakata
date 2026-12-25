@@ -5,6 +5,7 @@ export const phone: Readonly<Record<string, string>> = {
   Options: 'オプション',
   'That agent or folder is not available.': 'そのエージェントまたはフォルダーは使えません。',
   'That permission mode is not available.': 'その権限モードは使えません。',
+  'That account is not available any more. Choose another. Nothing was started.': 'そのアカウントはもう使えません。別のアカウントを選んでください。何も開始していません。',
   'Connect to {machine} from the New session page of Oyakata on your computer first. Nothing was started.':
     '先にコンピューターの Oyakata の「新しいセッション」から、{machine} に接続してください。何も開始していません。',
   'Could not connect to {machine}. Nothing was started.': '{machine} に接続できませんでした。何も開始していません。',
@@ -192,6 +193,7 @@ export const phone: Readonly<Record<string, string>> = {
   'Which of these are resolved could not be read from GitHub.': 'どれが解決済みかを GitHub から読み込めませんでした。',
   'Not everything is shown here. See the rest on GitHub.': 'ここに表示しているのは一部です。続きは GitHub で確認できます。',
   'There is nothing to commit.': 'コミットする変更がありません。',
+  'There is nothing to push.': 'プッシュするコミットはありません。',
   'The changes changed after this list was read. Refresh and look again.': '一覧を読み込んだあとに、変更の内容が変わりました。更新して、もう一度ご確認ください。',
   'There are more changed files than a phone lists. Commit them on the computer.': '変更したファイルが、スマートフォンに表示できる数を超えています。コンピューターでコミットしてください。',
   'A changed file looks like a secret or a key. Commit on the computer.': '変更の中に、シークレットやキーのようなファイルがあります。コンピューターでコミットしてください。',
