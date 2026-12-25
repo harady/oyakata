@@ -91,6 +91,40 @@ try {
   writeFileSync(parts, JSON.stringify({ commits: [], files: [picture('2'), source(1, 11), source(2, 20), source(3, 30), source(4, 40)] }))
   ;({ app, page, dialog, open } = await launch())
   check('after a restart, only what changed since has lost its mark', (await viewed()) === 'src/part2.ts', await viewed())
+
+  // A comment being written stays when its file is folded by the mark.
+  await dialog.locator('.pr-file-row', { hasText: 'part3.ts' }).click()
+  await dialog.getByRole('button', { name: 'Comment on line 2' }).click()
+  await dialog.getByRole('textbox', { name: 'Comment', exact: true }).fill('Half a thou')
+  await mark('src/part3.ts').click()
+  check('its file folds, with the comment out of sight', (await opened()) === 'src/part4.ts' && (await dialog.getByRole('textbox', { name: 'Comment', exact: true }).count()) === 0, await opened())
+  await dialog.locator('.pr-file-row', { hasText: 'part3.ts' }).click()
+  check('a comment being written is still there when it is opened again', (await dialog.getByRole('textbox', { name: 'Comment', exact: true }).inputValue()) === 'Half a thou')
+  await closeApp(app)
+
+  // Many long files, read to the end of each: the next one is in sight, from its name on.
+  const long = (n) => ({ ...source(n, 0), additions: 60, deletions: 0, patch: `@@ -1,1 +1,61 @@\n const a = 1\n${Array.from({ length: 60 }, (_, i) => `+line ${n} ${i}`).join('\n')}` })
+  writeFileSync(parts, JSON.stringify({ commits: [], files: Array.from({ length: 40 }, (_, i) => long(i + 101)) }))
+  ;({ app, page, dialog, open } = await launch())
+  await dialog.locator('.pr-file-row').first().click()
+  const inSight = []
+  for (let i = 0; i < 39; i++) {
+    const row = dialog.locator('.pr-files li').nth(i)
+    await row.getByRole('checkbox').click()
+    inSight.push(await dialog.locator('.pr-files li').nth(i + 1).evaluate((li) => {
+      const view = li.closest('dialog').getBoundingClientRect(), head = li.querySelector('.pr-file-row').getBoundingClientRect(), all = li.getBoundingClientRect()
+      return li.querySelector('.pr-file-row').getAttribute('aria-expanded') === 'true' && head.top >= view.top && all.bottom <= view.bottom + 1
+    }))
+  }
+  check('of 40 long files, each next one opens in sight, from its name to its end', inSight.length === 39 && inSight.every(Boolean), JSON.stringify(inSight.flatMap((ok, i) => (ok ? [] : [i + 1]))))
+  // From far down, with several open above.
+  for (const n of [2, 5, 9]) await dialog.locator('.pr-file-row').nth(n).click()
+  await dialog.locator('.pr-files li').nth(9).getByRole('checkbox').click()
+  await dialog.locator('.pr-files li').nth(10).getByRole('checkbox').click()
+  await dialog.locator('.pr-files li').nth(5).getByRole('checkbox').click()
+  await dialog.locator('.pr-files li').nth(5).getByRole('checkbox').click()
+  const at = await dialog.locator('.pr-files li').nth(9).evaluate((li) => [li.querySelector('.pr-file-row').getBoundingClientRect().top, li.closest('dialog').getBoundingClientRect().top])
+  check('and so does one above, unmarked before', (await dialog.locator('.pr-file-row').nth(9).getAttribute('aria-expanded')) === 'true' && at[0] >= at[1], JSON.stringify(at))
 } finally {
   await closeApp(app).catch(() => {})
 }

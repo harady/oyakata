@@ -72,7 +72,10 @@ export function PullRequestFiles({ reply, pr, notes }: { reply: PullRequestParts
   const goTo = useRef<string | null>(null)
   useEffect(() => {
     if (goTo.current === null || !files) return
-    list.current?.children[files.findIndex((f) => f.path === goTo.current)]?.scrollIntoView({ block: 'nearest' })
+    const row = list.current?.children[files.findIndex((f) => f.path === goTo.current)]
+    // All of it when there is room, its name in any case.
+    row?.scrollIntoView({ block: 'nearest' })
+    row?.firstElementChild?.scrollIntoView({ block: 'nearest' })
     goTo.current = null
   })
   if (!reply) return <p className="hint" role="status">{t('Loading…')}</p>
