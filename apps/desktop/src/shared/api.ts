@@ -775,6 +775,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Marks a session unread or read; the main process keeps the mark. */
   notePrompt(sessionId: string, source: TurnSource): void
   setUnread(sessionId: string, on: boolean, agentStart?: boolean): void
+  /** Which reply "Your turn" shows of a session as the person answers it, and that it was answered: read, unless another came meanwhile. */
+  replyShown(sessionId: string): Promise<number>
+  replyRead(sessionId: string, shown: number): void
   clearUnread(): void
   /** Whether this window shows Your turn, where an item's question is: the computer does not tell of one the person can see. */
   turnShown(on: boolean): void
@@ -920,7 +923,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onCodexFollowUps(listener: (sessionId: string, entries: CodexFollowUp[]) => void): () => void
   /** A chat-only Codex session's goal (/goal); null with none, or while it does not run. */
   codexGoal(sessionId: string): Promise<AgentGoal | null>
-  /** Changes it: resolves to why it could not, or undefined once Codex took it. */
+  /** Has Codex trust hooks that wait for a review (by their IDs): resolves to why it could not, or undefined. */
+  trustCodexHooks(sessionId: string, ids: string[]): Promise<string | undefined>
+  /** Changes the goal: resolves to why it could not, or undefined once Codex took it. */
   changeCodexGoal(sessionId: string, change: CodexGoalChange): Promise<string | undefined>
   onCodexGoal(listener: (sessionId: string, goal: AgentGoal | null) => void): () => void
   codexTurnDiff(sessionId: string): Promise<CodexTurnDiff | null>

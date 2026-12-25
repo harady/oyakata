@@ -34,6 +34,12 @@ Files and pictures you attach to a message, or drop on the terminal, are sent to
 
 If the agent is not installed or not signed in there, the page says so and offers a terminal on that machine with the command typed. You press Enter.
 
+### Clone a repository there
+
+Open the folder the repository should go in, as above, then choose **Clone from URL…** beside **Use this folder**, and enter its https or ssh address. For WSL, you can also choose **Clone from URL…** in the folder list and give the folder by its path as Windows writes it.
+
+The Git installed on that machine makes the clone, with its own sign-in to the repository; nothing of a sign-in on this computer is used. Git never asks a question there: when it cannot sign in, its own message is shown, and you sign in on that machine first. **Cancel** takes away what was cloned so far, and so does a lost connection.
+
 ### Environment variables there
 
 What a session there needs, such as the address of a proxy or the folder of an SDK, is set on that machine:
@@ -132,6 +138,8 @@ Right-click the list to make, rename or delete a file or folder, as here. What y
 `@` in a message, **Ctrl+P** and **Ctrl+Shift+F** look for files there too, while that machine is connected.
 
 To have a file on this computer, right-click it and choose **Download…**, or use the button its tab shows when it cannot be opened, and pick where it goes. How it goes on shows below the list, up to three files at once from one machine. It gets its name only once it is whole: if you cancel it, the connection is lost or you quit Oyakata, nothing of it is left. Files are downloaded one by one, not a folder as a whole.
+
+To work on the folder in an editor of this computer, right-click the session and choose **Open in**, then VS Code, VS Code Insiders or Cursor. The editor connects to the machine by itself, with its own extension for SSH or WSL, and asks for that when it is missing. A folder in WSL also opens in **File Explorer**.
 
 ## See what changed there
 

@@ -53,6 +53,8 @@ export const Rewind = createContext<{
   go: (req: RewindRequest) => Promise<string | null>
   /** The files putting the code back to before this message changes, asked anew each time. `all`: the agent itself named them. */
   filesToRestore: (messageId: string) => Promise<{ files: FileToRestore[]; all: boolean }>
+  /** Calls back when more of the conversation has been read; gives how to stop it. */
+  onNews: (heard: () => void) => () => void
 } | null>(null)
 
 /**

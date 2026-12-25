@@ -221,6 +221,8 @@ const api: OyakataApi = {
   pageStorageChanged: () => ipcRenderer.send('page-storage:changed'),
   setShownSessions: (ids) => ipcRenderer.send('attention:shown', ids),
   notePrompt: (id, source) => ipcRenderer.send('attention:prompt', id, source),
+  replyShown: (sessionId) => ipcRenderer.invoke('attention:reply-shown', sessionId),
+  replyRead: (sessionId, shown) => ipcRenderer.send('attention:reply-read', sessionId, shown),
   setUnread: (sessionId, on, agentStart) => ipcRenderer.send('attention:set-unread', sessionId, on, agentStart),
   clearUnread: () => ipcRenderer.send('attention:clear-unread'),
   turnShown: (on) => ipcRenderer.send('attention:turn-shown', on),
@@ -379,6 +381,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('codex:follow-ups-changed', receive)
   },
   codexGoal: (sessionId) => ipcRenderer.invoke('codex:goal', sessionId),
+  trustCodexHooks: (sessionId, ids) => ipcRenderer.invoke('codex:trust-hooks', sessionId, ids),
   changeCodexGoal: (sessionId, change) => ipcRenderer.invoke('codex:goal-change', sessionId, change),
   onCodexGoal: (listener) => {
     const receive = (_event: Electron.IpcRendererEvent, id: string, goal: Parameters<typeof listener>[1]) => listener(id, goal)

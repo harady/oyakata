@@ -18,10 +18,10 @@ import { appState, cutOffNow, keepState, newPagesFromBefore, noteGoOnTurn, saved
 import { lastAnswer } from '../sessionRead'
 import { quietNow } from '../quietSessions'
 import { saveAttachment } from '../attachments'
-import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
+import { clearUnread, notePrompt, noteStatus, replyRead, replyShown, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
 import { codexInfoOf, conversationFile } from '../chatWatch'
-import { codexServerPermissions } from '../codexAppServerSessions'
+import { codexServerPermissions, codexSkills } from '../codexAppServerSessions'
 import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
 import { rewindFilesThere } from '../claudeRewind'
@@ -39,6 +39,7 @@ import { acpCommandNames, acpCommands } from '../acpSessions'
 import { streamCommands, streamStillAsks } from '../claudeStreamSessions'
 import type { DraftAttachments } from '../draftAttachments'
 import { editorById, editorPosition, editorUrl, installedEditors } from '../editors'
+import { openFolderThere } from '../openFolderThere'
 import { copyFileToClipboard } from '../fileClipboard'
 import { chatEditorPath, localFileRunsWhenOpened, registerFileIpc, sessionPdfUrl } from '../files'
 import { bringFilesBack, claudeTrackedFiles, dropFilesBefore, filesBeforeOf, keepFilesBefore, settleFilesBefore } from '../filesBefore'
@@ -58,7 +59,7 @@ import { mobileChanged } from '../mobile'
 import { otherChangesIn } from '../otherChanges'
 import { limitSaid } from '../sessionLimits'
 import { keepQueued, parseQueuedMessages, takeQueuedWithFiles } from '../queuedMessages'
-import { openLocalPath, openUrl, revealPath } from '../outsideApp'
+import { appOfLink, openAppLink, openLocalPath, openUrl, revealPath } from '../outsideApp'
 import { scheduledDone, scheduledQueue } from '../pageActs'
 import { registerPageStorage } from '../pageStorage'
 import { isTestRun } from '../hiddenRun'
@@ -460,6 +461,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown, agentStart: unknown) => {
     if (typeof sessionId === 'string') setUnread(sessionId, on === true, agentStart === true)
   })
+  ipcMain.handle('attention:reply-shown', (_e, sessionId: unknown) => replyShown(String(sessionId)))
+  ipcMain.on('attention:reply-read', (_e, sessionId: unknown, shown: unknown) => {
+    if (typeof sessionId === 'string' && typeof shown === 'number') replyRead(sessionId, shown)
+  })
   ipcMain.on('attention:turn-shown', (e, on: unknown) => {
     const w = windowOf(e.sender)
     if (w) setTurnShown(w.win, on === true)
@@ -546,6 +551,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   const picked = new Set<string>()
   ipcMain.handle('attachment:preview', (_e, path: unknown) => (typeof path === 'string' && picked.has(path) ? imagePreview(path) : localImage(path)))
   // Whether a file a terminal names is there, so only real files get a link. Folders do not count.
+  // A link in a chat that another app opens: the page names the app and asks before the second call.
+  ipcMain.handle('app-link:app', (_e, url: unknown) => appOfLink(url))
+  ipcMain.handle('app-link:open', (_e, url: unknown) => openAppLink(url))
   ipcMain.handle('file:exists', async (_e, path: unknown, cwd: unknown) => {
     if (isFar(cwd)) return (await farNamed(path, cwd)) !== null
     const full = sessionPath(path, cwd)
@@ -617,6 +625,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   ipcMain.handle('file:pdf', (_e, path: unknown, cwd: unknown) => sessionPdfUrl(sessionPath(path, cwd)))
   ipcMain.handle('file:chat-editor-path', (_e, path: unknown, cwd: unknown) => (isFar(path) || isFar(cwd) ? farNamed(path, cwd) : chatEditorPath(sessionPath(path, cwd), cwd)))
   ipcMain.handle('file:open', async (_e, path: unknown, cwd: unknown, how: unknown, at: unknown) => {
+    if (isFar(path)) return openFolderThere(path, how)
     const full = sessionPath(path, cwd)
     if (!full) return 'No file'
     let found: Stats
@@ -658,7 +667,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // takes, then those on disk), and a folder's files.
   ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown, sessionId: unknown) =>
     typeof vendor === 'string' && typeof cwd === 'string'
-      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId), ...(sessionById(sessionId) && acpForksChat(sessionById(sessionId)!.vendor) ? [FORK_COMMAND, BTW_COMMAND] : [])] : []), ...discoveredCommands(vendor, cwd, typeof sessionId === 'string' ? sessionById(sessionId)?.account?.folder : undefined)]
+      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId), ...(sessionById(sessionId) && acpForksChat(sessionById(sessionId)!.vendor) ? [FORK_COMMAND, BTW_COMMAND] : [])] : []), ...discoveredCommands(vendor, cwd, typeof sessionId === 'string' ? sessionById(sessionId)?.account?.folder : undefined, typeof sessionId === 'string' ? codexSkills(sessionId) : null)]
       : [],
   )
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))
