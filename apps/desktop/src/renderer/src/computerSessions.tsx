@@ -43,7 +43,7 @@ export function ComputerSessions(props: {
     return (
       <section key={computer} className="side-section computer-sessions" aria-label={name}>
         <div className="section-head">
-          <button className="section-toggle" aria-expanded={!folded} onClick={() => props.toggleFolded(key)}>
+          <button className="section-toggle" title={name} aria-expanded={!folded} onClick={() => props.toggleFolded(key)}>
             <span className="chevron" aria-hidden="true">{folded ? '›' : '⌄'}</span>
             <span className="section-name">{name}</span>
             {!live && rows.length > 0 && <span className="section-current">{t('Reconnecting…')}</span>}

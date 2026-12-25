@@ -107,6 +107,14 @@ try {
     const { app, page } = await launch()
     const questions = questionsOf(page)
     try {
+      await row(page, 'Autumn sale').focus()
+      await page.keyboard.press('Shift+F10')
+      const picked = () => page.evaluate(() => document.activeElement.querySelector('.mi-label')?.textContent ?? document.activeElement.className)
+      check('its menu opens with the keyboard, and takes it', await until(async () => (await picked()) === 'Open in new window', 3_000), await picked())
+      await page.keyboard.press('ArrowDown')
+      check('the arrows go through it', (await picked()) === 'Rename…', await picked())
+      await page.keyboard.press('Escape')
+      check('Esc gives the keyboard back to the row', (await picked()) === 'workbench', await picked())
       await row(page, 'Autumn sale').click({ button: 'right' })
       check('the menu says how many sessions stop, without the one another workbench shows', (await item(page).textContent()).includes('Stops its sessions (3)'), await item(page).textContent())
       await shot(app, 'workbench-archive-1-menu.png')
@@ -202,7 +210,27 @@ try {
       check('it and its sessions are gone', await until(() => !saved().archivedWorkbenches && !['s_page', 's_sums', 's_mail'].some(sessionNow)))
       await page.locator('.archive-undo').getByRole('button', { name: 'Undo' }).click()
       check('Undo puts both back in the archive', await until(() => archivedNow()[0]?.name === sale.name && ['s_page', 's_sums', 's_mail'].every((id) => sessionNow(id)?.archived)), JSON.stringify(archivedNow()))
-      await choose(page, archivedRow(page, 'Autumn sale'), 'Restore workbench')
+      // With the keyboard only: each row's menu takes the keyboard, and gives it back.
+      const keysAt = () => page.evaluate(() => {
+        const e = document.activeElement
+        return `${e.closest('.archived-workbenches') ? 'archived ' : ''}${e.classList[0] ?? e.tagName}: ${(e.querySelector('.wb-name, .mi-label, .s-title') ?? e).textContent}`
+      })
+      await archivedRow(page, 'Autumn sale').focus()
+      await page.keyboard.press('Shift+F10')
+      check('its menu opens with the keyboard, and takes it', await until(async () => (await keysAt()) === 'menu-item: Restore workbench', 3_000), await keysAt())
+      await page.keyboard.press('Escape')
+      check('Esc gives the keyboard back to the row', (await keysAt()) === 'archived workbench: Autumn sale', await keysAt())
+      if ((await archivedRow(page, 'Autumn sale').getAttribute('aria-expanded')) !== 'true') await page.keyboard.press('Enter')
+      await inside.filter({ hasText: 'Mail' }).focus()
+      await page.keyboard.press('Shift+F10')
+      check('so does the menu of a session in it', await until(async () => (await keysAt()) === 'menu-item: Unarchive', 3_000), await keysAt())
+      await page.keyboard.press('Escape')
+      check('and Esc gives it back too', (await keysAt()) === 'archived session: Mail', await keysAt())
+      await archivedRow(page, 'Autumn sale').focus()
+      await page.keyboard.press('Shift+F10')
+      await until(async () => (await keysAt()) === 'menu-item: Restore workbench', 3_000)
+      await page.keyboard.press('Enter')
+      check('restored with it, the keyboard is on its row in the list', await until(async () => (await keysAt()) === 'workbench: Autumn sale', 5_000), await keysAt())
       check('from where it can be restored still', await until(() => saved().workbenches.find((w) => w.id === 'wb_sale')?.layout.children.map((p) => (p.tabs ?? [p.sessionId]).length).join() === '2,3'), JSON.stringify(saved().workbenches))
     } finally {
       await app.close()

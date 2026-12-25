@@ -1,6 +1,6 @@
 // The right-click and ⋯ menus of the app's window: a pane's actions, a workbench's and a session's
 // row in the sidebar, how the sidebar lists sessions, and a tab's.
-import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import {
   keysForPlatform,
   WINDOWS_SHELL_PRESETS,
@@ -135,9 +135,25 @@ export function PaneActionsMenu(props: {
   )
 }
 
+/** A menu opened with the keyboard, from `from`: it takes the keyboard, and gives it back however it closes. */
+function useMenuFromKeys(ref: RefObject<HTMLElement | null>, onClose: () => void, from: HTMLElement | undefined) {
+  useMenuDismiss(ref, onClose, from)
+  useLayoutEffect(() => {
+    if (from) ref.current?.querySelector<HTMLElement>('.menu-item')?.focus()
+  }, [ref, from])
+  return (fn: () => void) => () => {
+    onClose()
+    // Before what was picked: that may take the keyboard further (a name to type).
+    from?.focus()
+    fn()
+  }
+}
+
 /** A workbench's menu in the sidebar (right-click on its row). */
 export function WorkbenchRowMenu(props: {
   at: { x: number; y: number }
+  /** The row it was opened from with the keyboard. */
+  keyboardFrom?: HTMLElement
   /** The one this window shows. */
   here: boolean
   /** Shown in another window. */
@@ -162,12 +178,8 @@ export function WorkbenchRowMenu(props: {
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  useMenuDismiss(ref, props.onClose)
+  const pick = useMenuFromKeys(ref, props.onClose, props.keyboardFrom)
   const place = useInWindow(ref, props.at.x, props.at.y)
-  const pick = (fn: () => void) => () => {
-    props.onClose()
-    fn()
-  }
   return (
     <div
       ref={ref}
@@ -176,6 +188,7 @@ export function WorkbenchRowMenu(props: {
       aria-label={t('Workbench')}
       style={place}
       onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => menuKeys(e.nativeEvent)}
     >
       <MenuList>
         {props.elsewhere ? (
@@ -205,10 +218,7 @@ export function WorkbenchRowMenu(props: {
               title={t(c)}
               className="wb-dot wb-swatch"
               data-color={c}
-              onClick={() => {
-                props.onColor(c)
-                props.onClose()
-              }}
+              onClick={pick(() => props.onColor(c))}
             />
           ))}
         </div>
@@ -238,6 +248,7 @@ export function WorkbenchRowMenu(props: {
 /** A group heading's menu in the list of workbenches (right-click on it). */
 export function WorkbenchGroupMenu(props: {
   at: { x: number; y: number }
+  keyboardFrom?: HTMLElement
   canMoveUp: boolean
   canMoveDown: boolean
   onRename: () => void
@@ -246,14 +257,10 @@ export function WorkbenchGroupMenu(props: {
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement>(null)
-  useMenuDismiss(ref, props.onClose)
+  const pick = useMenuFromKeys(ref, props.onClose, props.keyboardFrom)
   const place = useInWindow(ref, props.at.x, props.at.y)
-  const pick = (fn: () => void) => () => {
-    props.onClose()
-    fn()
-  }
   return (
-    <div ref={ref} className="options-menu tab-menu workbench-menu" role="menu" aria-label={t('Group')} style={place} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={ref} className="options-menu tab-menu workbench-menu" role="menu" aria-label={t('Group')} style={place} onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => menuKeys(e.nativeEvent)}>
       <MenuList>
         <MenuItem label={t('Rename…')} onPick={pick(props.onRename)} />
         <MenuItem label={t('Move up')} unavailable={!props.canMoveUp} onPick={pick(() => props.onMove(false))} />
