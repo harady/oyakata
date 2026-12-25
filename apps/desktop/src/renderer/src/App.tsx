@@ -226,6 +226,8 @@ import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, watchLimitWaits } from './usageLimit'
 import { OtherComputerDialog } from './otherComputer'
 import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
+import { paneOfKeyboard, panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
+import { isPaneMove } from '../../shared/api/browser'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
 import { OpenElsewhereDialog } from './openElsewhere'
 import { machinesToMoveTo, projectsToMoveTo, WorkLocationDialog } from './workLocation'
@@ -809,6 +811,10 @@ export function App() {
       }, 100)
     })
     const offReopen = window.oyakata.onBrowserReopen(() => shortcutActions.reopenClosedPage?.())
+    // Pressed in a web page, which keeps its keys from the window.
+    const offPaneKeys = window.oyakata.onBrowserShortcut((_guest, action) => {
+      if (isPaneMove(action) && !document.querySelector('dialog:modal, .modal-backdrop, .palette-overlay')) shortcutActions[action]?.()
+    })
     return () => {
       offAgentTab()
       window.removeEventListener(OPEN_IN_BROWSER_EVENT, asked)
@@ -817,6 +823,7 @@ export function App() {
       window.removeEventListener(terminals.PREVIEW_HTML_LINK_EVENT, htmlLink)
       off()
       offReopen()
+      offPaneKeys()
     }
   }, [])
   /** Forgets another computer; whether all it kept here is gone. It leaves the list only then. */
@@ -989,6 +996,13 @@ export function App() {
    * Closing the tab the keyboard was on takes the keyboard with it. It goes to the message box of
    * the chat the pane shows then, unless it was put somewhere else meanwhile.
    */
+  /** The keyboard goes to the pane on that side, to where one writes in it. At the edge it stays. */
+  const goToPane = (side: PaneSide) => () => {
+    const to = paneToward(panesOnScreen(), paneOfKeyboard() ?? focusedId, side)
+    if (!to) return
+    setFocusedPaneId(to)
+    writtenIn(to)?.focus()
+  }
   const keyboardToFocusedPane = () =>
     setTimeout(() => {
       const now = document.activeElement
@@ -2194,6 +2208,8 @@ export function App() {
     removeHoveredWorkbench: (id?: string) => {
       if (id) removeWorkbenchWithConfirmation(id)
     },
+    // With one pane the keys are left to what has the keyboard.
+    ...(paneProps.canClosePane ? { paneLeft: goToPane('left'), paneRight: goToPane('right'), paneUp: goToPane('up'), paneDown: goToPane('down') } : {}),
     nextArea: () => void moveFocusArea(1),
     previousArea: () => void moveFocusArea(-1),
     shortcuts: () => setOverlay('shortcuts'),
