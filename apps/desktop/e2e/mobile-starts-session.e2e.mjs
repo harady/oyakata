@@ -146,10 +146,10 @@ const app = await electron.launch({
     OYAKATA_TEST_TAILSCALE: JSON.stringify({ installed: true, running: true, host: 'desk.example.ts.net', ownerLogin: 'owner@example.com', httpsReady: true }),
   },
 })
-const said = []
-const say = (what) => said.push(`${new Date().toISOString().slice(11, 23)} ${String(what).trimEnd()}`)
-app.process().stderr?.on('data', (d) => say(`ERR ${d}`))
-app.process().stdout?.on('data', (d) => say(`OUT ${d}`))
+const mainSaid = []
+const mainSay = (what) => mainSaid.push(`${new Date().toISOString().slice(11, 23)} ${String(what).trimEnd()}`)
+app.process().stderr?.on('data', (d) => mainSay(`ERR ${d}`))
+app.process().stdout?.on('data', (d) => mainSay(`OUT ${d}`))
 const shot = async (name) => {
   const png = await app.evaluate(async ({ BrowserWindow }) => {
     const w = BrowserWindow.getAllWindows().find((x) => x.getSize()[0] < 500)
@@ -212,21 +212,21 @@ try {
     window.oyakata.onData?.((id, data) => window.__said.push(`${at()} data ${JSON.stringify(data).slice(0, 160)}`))
   })
   for (let i = 0; i < 40; i++) {
-    said.length = 0
+    mainSaid.length = 0
     await page.evaluate(() => void (window.__said.length = 0))
     await box.fill('quit')
     await box.press('Enter')
     await until(async () => (await phone.locator('.composer-note').innerText()).includes('Your message starts it again'), 20_000)
-    say('phone sees it ended')
+    mainSay('phone sees it ended')
     await box.fill(`again ${i}.`)
     await box.press('Enter')
-    say('sent')
+    mainSay('sent')
     const back = await until(async () => (await chat.innerText()).includes(`Echo: again ${i}.`), 25_000)
     check(`round ${i}`, back)
     if (!back) {
-      say(`box: ${await box.inputValue()}`)
-      say(`chat: ${(await phone.locator('.phone-chat').innerText()).replace(/\s+/g, ' ').slice(-300)}`)
-      console.log(said.join('\n'))
+      mainSay(`box: ${await box.inputValue()}`)
+      mainSay(`chat: ${(await phone.locator('.phone-chat').innerText()).replace(/\s+/g, ' ').slice(-300)}`)
+      console.log(mainSaid.join('\n'))
       console.log((await page.evaluate(() => window.__said)).join('\n'))
       console.log(readFileSync(join(claudeHome, 'started.jsonl'), 'utf8').split('\n').length)
       break
