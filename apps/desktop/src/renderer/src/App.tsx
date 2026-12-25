@@ -146,9 +146,6 @@ import {
   rememberPickedPermission,
   setSessionView,
   type SessionView,
-  terminalLook,
-  cleanFontFamily,
-  editorWordWrap,
   updateSettings,
   vendorCommand,
   findModel,
@@ -198,8 +195,6 @@ import {
   launchToStart,
   unattendedDefaults,
   updateDraft,
-  followUpsOf,
-  sendsWithModifierEnter,
   vendorById,
   sessionsInLayout,
   isScratchFolder,
@@ -253,7 +248,7 @@ import { SessionAnnouncements } from './sessionAnnouncements'
 import { itemsMerged, tellMergedFound, itemsOf, useItemAsks, useItems, useItemsEnded } from './items'
 import { ConversationVisits } from './conversationVisits'
 import { BrowserLayer, guestIdOf, pairComputerPage, runInPage } from './browser'
-import { keepRunningPreviews, noteStartingPreview } from './previewRetry'
+import { noteStartingPreview } from './previewRetry'
 import { OPEN_IN_BROWSER_EVENT } from './browserOpen'
 import { togglePagePick, type PageNotesActions } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
@@ -276,10 +271,9 @@ import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
 import { ALL_FOLDERS, RightSidebar, toggleSide, toggleSideTab, useSide, useSideWidth, type SideFolder } from './rightSidebar'
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
-import { hasFileEdits, setEditorFinalNewline, setEditorFormatter } from './editorDocument'
-import { formattingChanges } from './editorFormat'
+import { hasFileEdits } from './editorDocument'
 import type { DocumentNotes } from './documentNotes'
-import { EditorJumpContext, setEditorLook, type EditorJump } from './fileEditor'
+import { EditorJumpContext, type EditorJump } from './fileEditor'
 import { setOpenFileAt } from './codeNavigation'
 import type { DraftWorktreeAttempt } from './newSession'
 import { itemFirstMessage } from './itemFirstMessage'
@@ -289,15 +283,15 @@ import { linkLaunch, openSessionLink } from './appHooks/openSessionLink'
 import { keepOnlyCutReplies } from './cutReplies'
 import { hasNewSessionReference, keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
-import { setFollowUps } from './followUpsChoice'
 import { anyFirstMessageWaiting, waitingFirstMessage } from './firstMessages'
 import { readConversationEnd } from './chatConversation'
 import { hostSlow } from './hostSlow'
 import { lookAtKept } from './sentBefore'
 import { anyQueueGoing } from './heldMessages'
-import { setSendWithModifierEnter } from './sendKeyChoice'
 import { useArchiveFinishedPullRequests } from './archiveFinished'
-import { askToRemove, canStopCommandPreview, closeTabsAsking, countBadge, sessionFolder, showsChat, wakesOnOpen, type CommandPreview } from './appHelpers'
+import { askToRemove, canStopCommandPreview, closeTabsAsking, countBadge, sessionFolder, showsChat, wakesOnOpen } from './appHelpers'
+import { useCommandPreviews } from './appHooks/useCommandPreviews'
+import { useSettingsInPlace } from './appHooks/useSettingsInPlace'
 import { loadSidebarWidth, SidebarResizer, TopBar } from './chrome'
 import type { ContinueIn, DragSource, NewTabSearch } from './appTypes'
 import { statusWithCard, useScheduleHereAsks } from './scheduleHereCard'
@@ -457,34 +451,7 @@ export function App() {
   const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean; fileActions?: readonly { label: string; run: () => void }[]; isFolder?: boolean } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
-  // A preview belongs to the conversation that launched the shell, in this window only.
-  const [commandPreviews, setCommandPreviews] = useState<CommandPreview[]>([])
-  useEffect(() => keepRunningPreviews(commandPreviews), [commandPreviews])
-  const previewSessions = state?.sessions
-  useEffect(() => window.oyakata.onExit((id) => {
-    setCommandPreviews((was) => was.some((preview) => preview.shellId === id) ? was.filter((preview) => preview.shellId !== id) : was)
-  }), [])
-  useEffect(() => {
-    if (!previewSessions) return
-    setCommandPreviews((was) => {
-      if (!was.length) return was
-      const live = new Set(previewSessions.filter((session) => !session.archived).map((session) => session.id))
-      const kept = was.filter((preview) => live.has(preview.sessionId) && live.has(preview.shellId))
-      return kept.length === was.length ? was : kept
-    })
-  }, [previewSessions])
-  const stopCommandPreview = async (preview: CommandPreview) => {
-    if (!canStopCommandPreview(preview)) return
-    setCommandPreviews((was) => was.map((item) => item.shellId === preview.shellId ? { ...item, stop: 'stopping' } : item))
-    const stopped = await window.oyakata.stopProcess(preview.shellId).catch(() => false)
-    if (stopped) {
-      terminals.dispose(preview.shellId)
-      update((s) => removeTaskShell(s, preview.shellId))
-    }
-    setCommandPreviews((was) => stopped
-      ? was.filter((item) => item.shellId !== preview.shellId)
-      : was.map((item) => item.shellId === preview.shellId ? { ...item, stop: 'failed' } : item))
-  }
+  const { commandPreviews, setCommandPreviews, stopCommandPreview } = useCommandPreviews(state?.sessions, (id) => update((s) => removeTaskShell(s, id)))
   useEffect(() => {
     const leaving = (event: BeforeUnloadEvent) => {
       if (hasFileEdits()) event.returnValue = false
@@ -596,24 +563,7 @@ export function App() {
   // The unread marks and each session's last activity, as the main process keeps them.
   useEffect(() => window.oyakata.onAttention((marks) => update((s) => withAttentionMarks(s, marks))), [update])
   useAppearance(state?.settings, state !== null)
-  // Every chat's message box reads it there.
-  const followUps = followUpsOf(state?.settings)
-  useEffect(() => setFollowUps(followUps), [followUps])
-  const sendWithModifier = sendsWithModifierEnter(state?.settings)
-  useEffect(() => setSendWithModifierEnter(sendWithModifier), [sendWithModifier])
-  const editorFont = cleanFontFamily(state?.settings?.editorFontFamily) ?? terminalLook(state?.settings).fontFamily
-  const editorWrap = editorWordWrap(state?.settings)
-  const editorMinimap = state?.settings?.editorMinimap === true
-  const editorFinalNewline = state?.settings?.editorFinalNewline === true
-  const editorFormatOnSave = state?.settings?.editorFormatOnSave === true
-  useEffect(() => {
-    setEditorLook({ fontFamily: editorFont, wordWrap: editorWrap, minimap: editorMinimap }, () => update((s) => updateSettings(s, { editorWordWrap: !editorWordWrap(s.settings) })))
-  }, [editorFont, editorWrap, editorMinimap, update])
-  useEffect(() => { setEditorFinalNewline(editorFinalNewline) }, [editorFinalNewline])
-  useEffect(() => { setEditorFormatter(editorFormatOnSave ? formattingChanges : null) }, [editorFormatOnSave])
-  useEffect(() => {
-    document.documentElement.style.setProperty('--editor-font', editorFont)
-  }, [editorFont])
+  useSettingsInPlace(state?.settings, update)
   // What the window shows (the sessions in the panes of its workbench): the main process reads
   // those the person can see, with the window in front, and notifies only of the others. Those
   // waiting to be asked to go on after a restart are asked first (see terminalPool.ts).

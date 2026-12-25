@@ -12,6 +12,7 @@ import { useMissingGitHint } from './gitHead'
 import { dateLocale, t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
 import type { OpenChangeRequest } from '@oyakata/core'
+import { someNames } from './someNames'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
 import { changesRestMs, readingChanges } from './changesPace'
 import { ChangesPublish } from './changesPublish'
@@ -171,6 +172,8 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
 
 // ---- The pieces --------------------------------------------------------------------------------
 
+const OUTSIDE = 'This folder is not in a Git repository, so it has no changes to show.'
+
 /** Why a folder's changes are not shown, or not all of them. */
 function WhyUnread({ changes, folder }: { changes: BranchChanges; folder: string }) {
   const gitHint = useMissingGitHint(!!changes.unread && isHere(folder))
@@ -236,6 +239,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const branches = localBranches?.folder === folder ? localBranches.branches : []
   const commits = recentCommits?.folder === folder ? recentCommits.commits : []
   const all = useChanges(props.folder)
+  const branchRefresh = all !== NONE && !all.unread && (all.base || all.uncommitted.length || branches.length || commits.length) ? all : undefined
   const comparisonRefresh = typeof comparison === 'string' || sinceCommit ? all : undefined
   const changes = useChanges(props.folder, scope)
   const operation = gitState?.folder === folder ? gitState.operation : null
@@ -499,7 +503,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       )}
       {reviewSessionId ? comparePicker : null}
       {lastTurn ? <LastTurnChanges key={reviewSessionId + ':' + folder} sessionId={reviewSessionId} folder={folder} busy={props.busy} /> : <>
-        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders}
+        <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders} refresh={branchRefresh}
           onSwitched={() => { refreshChanges(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
         {!all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
@@ -529,7 +533,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           </select>
         </label>
         {reading && <ReadingChanges key={folder + ':' + scope} />}
-        {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t('No changes')}</p>}
+        {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t(changes.outside ? OUTSIDE : 'No changes')}</p>}
         {!gitHint && <WhyUnread changes={changes} folder={folder} />}
         {indexError?.folder === folder && indexError.scope === scope && <p className="changes-note" role="alert">{indexError.message}</p>}
         <ChangeGroupList key={scope} folder={props.folder} group="uncommitted" scope={scope} title={title} files={uncommitted} more={changes.more}
@@ -562,7 +566,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           onOpenFile={here ? props.onOpenFile : undefined}
         />}
         {/* No remote's default branch nor a local main to count from, or a shallow clone without it. */}
-        {!reading && !gitHint && !comparison && !changes.base && !changes.unread && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
+        {!reading && !gitHint && !comparison && !changes.base && !changes.unread && !changes.outside && <p className="changes-note">{t('What the branch committed cannot be told: no base branch to compare with was found')}</p>}
       </>}
     </ChangesFindScope>
   )
@@ -599,7 +603,7 @@ function FolderChanges(props: { folder: string; name: string; busy: boolean; onF
       <h2><button type="button" title={t('Show only {folder}', { folder })} onClick={() => props.onFolder(folder)}>{props.name}</button></h2>
       <ChangesTotal folder={folder} />
       {changes === NONE ? <ReadingChanges /> : changes.untrusted || changes.apart || changes.unread ? <WhyUnread changes={changes} folder={props.folder} />
-        : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t('No changes')}</p>}
+        : !changes.uncommitted.length && !changes.committed.length && <p className="changes-none" role="status">{t(changes.outside ? OUTSIDE : 'No changes')}</p>}
       <ChangeGroupList folder={folder} group="uncommitted" title={t('Not committed')} files={changes.uncommitted} more={changes.more} onOpenFile={open} />
       <ChangeGroupList folder={folder} group="committed" title={changes.base ? t('Committed on this branch (since {base})', { base: changes.base }) : t('Committed on this branch')} files={changes.committed} onOpenFile={open} />
     </section>
@@ -740,12 +744,6 @@ type IndexAction = {
   discard?: (file: BranchFile, hunk?: SelectedHunk) => Promise<boolean>
   runAll: (files: readonly BranchFile[]) => Promise<void>
   discardAll?: (files: readonly BranchFile[]) => Promise<void>
-}
-
-/** Names of files, the first of them when there are many. */
-function someNames(paths: readonly string[], most: number, between: string): string {
-  const files = paths.slice(0, most).map((path) => JSON.stringify(path)).join(between)
-  return paths.length > most ? t('{files} and {count} more', { files, count: paths.length - most }) : files
 }
 
 /** `onDone`: told the revision of the diff once one of its hunks was staged, unstaged or discarded. */

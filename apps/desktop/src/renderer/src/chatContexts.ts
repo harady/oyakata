@@ -2,7 +2,7 @@
 // the messages Send now brought in, following its latest, reading calls in full and rewinding.
 // Each context is made once, here, and imported by the parts that give or use it.
 import { createContext, useContext, useEffect } from 'react'
-import type { ChangedFile } from '@oyakata/core'
+import type { FileToRestore } from '@oyakata/core'
 import type { ChatFileOrigin } from './files'
 
 /** Where the conversation and the files it names belong. */
@@ -51,8 +51,8 @@ export const Rewind = createContext<{
   edits: Map<string, string>
   /** Resolves with why it could not, or null once done. */
   go: (req: RewindRequest) => Promise<string | null>
-  /** The files putting them back to before this message changes. */
-  filesSince: (messageId: string) => ChangedFile[]
+  /** The files putting the code back to before this message changes, asked anew each time. `all`: the agent itself named them. */
+  filesToRestore: (messageId: string) => Promise<{ files: FileToRestore[]; all: boolean }>
 } | null>(null)
 
 /**
