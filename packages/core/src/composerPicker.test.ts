@@ -69,11 +69,21 @@ test('@ opens the files right after Chinese, Japanese or Korean text, which has 
 })
 
 test('a file picked inside such text is set apart by spaces, and leaves what follows it', () => {
-  const pick = (before: string, after: string) => applyPick(before + after, before.length, pickerTrigger(before)!, '@src/main.ts')
+  const pick = (before: string, after: string) => applyPick(before + after, before.length, pickerTrigger(before)!, '@src/main.ts', ['src/main.ts', 'docs/設計メモ.md', 'docs/'])
   assert.deepEqual(pick('これを@ma', ''), { text: 'これを @src/main.ts ', caret: 17 })
   assert.deepEqual(pick('これを@ma', 'を直して'), { text: 'これを @src/main.ts を直して', caret: 17 })
   assert.deepEqual(pick('これを@ma', 'in.tsを直して'), { text: 'これを @src/main.ts を直して', caret: 17 })
   assert.deepEqual(pick('これを @ma', '、次に'), { text: 'これを @src/main.ts 、次に', caret: 17 })
+  // Letters and digits that are no part of a file's name are the sentence's too.
+  assert.deepEqual(pick('これを@ma', '2027直して'), { text: 'これを @src/main.ts 2027直して', caret: 17 })
+  assert.deepEqual(pick('look at @ma', 'the rest'), { text: 'look at @src/main.ts the rest', caret: 21 })
+})
+
+test('a mention picked again from inside its name goes whole, whatever its script', () => {
+  const pick = (before: string, after: string) => applyPick(before + after, before.length, pickerTrigger(before)!, '@src/main.ts', ['src/main.ts', 'docs/設計メモ.md', 'docs/設計.md', 'docs/']).text
+  assert.equal(pick('これを @docs/設', '計メモ.md を直して'), 'これを @src/main.ts を直して')
+  assert.equal(pick('これを@設計', 'メモ.mdを直して'), 'これを @src/main.ts を直して')
+  assert.equal(pick('see @Src/m', 'ain.ts, then'), 'see @src/main.ts , then')
 })
 
 test('commands rank by how the name matches; files by the file name, then the path', () => {

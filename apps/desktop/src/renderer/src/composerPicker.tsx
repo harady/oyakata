@@ -181,7 +181,7 @@ export function usePicker(session: Session, text: string, setText: (value: strin
 
   const pick = (item: Item) => {
     if (!trigger) return
-    const next = applyPick(text, caret, trigger, item.token)
+    const next = applyPick(text, caret, trigger, item.token, paths ?? [])
     setText(next.text)
     setCaret(next.caret)
     // The caret goes after the pick as the box shows it, not on a later frame: a frame can be

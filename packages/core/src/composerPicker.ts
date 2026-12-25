@@ -146,7 +146,6 @@ const UNSPACED = String.raw`[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana
 // The last @ after such text; else the first of the word, whose name may hold another (`@types`).
 const LAST_AT = new RegExp(String.raw`${UNSPACED}@([^\s@]*)$`, 'u')
 const FIRST_AT = new RegExp(String.raw`(?:^|\s|${UNSPACED})@(\S*)$`, 'u')
-const REST_OF_FILE = new RegExp(String.raw`^(?:(?!${UNSPACED})\S)*`, 'u')
 
 /**
  * The picker the text before the caret asks for: `/` at the very start (a
@@ -214,15 +213,35 @@ export function referenceToken(item: GithubReference): string {
 }
 
 /**
+ * How much of the text after the caret is the rest of a file's name whose beginning is `typed`: the
+ * longest of the paths, or of their ends (`main.ts` of `src/main.ts`), that is written there.
+ */
+function restOfName(typed: string, after: string, paths: readonly string[]): number {
+  const written = (typed + after).toLowerCase().replace(/\\/g, '/')
+  let longest = typed.length
+  for (const path of paths) {
+    const name = (path.endsWith('/') ? path.slice(0, -1) : path).toLowerCase()
+    for (let at = 0; name.length - at > longest;) {
+      if (name[at] === written[0] && written.startsWith(name.slice(at))) longest = name.length - at
+      const slash = name.indexOf('/', at)
+      if (slash < 0) break
+      at = slash + 1
+    }
+  }
+  return longest - typed.length
+}
+
+/**
  * The text after a pick: the trigger and what was typed after it (to the
  * next space) become the token and one space; the caret goes after them. For
- * a file, Chinese, Japanese or Korean text after the caret is the sentence's and
- * stays, and a space goes before the token too, so the mention stands apart as one typed after a space.
+ * a file, what follows the caret goes only as far as it is the rest of the name of one of `paths` (a
+ * mention picked again): anything else is the sentence's and stays. A space goes before the token
+ * too, so a mention inside text without spaces stands apart as one typed after a space.
  */
-export function applyPick(text: string, caret: number, trigger: PickerTrigger, token: string): { text: string; caret: number } {
+export function applyPick(text: string, caret: number, trigger: PickerTrigger, token: string, paths: readonly string[] = []): { text: string; caret: number } {
   const file = trigger.kind === 'file'
-  const rest = (file ? REST_OF_FILE : /^\S*/).exec(text.slice(caret))?.[0] ?? ''
-  let end = caret + rest.length
+  const after = text.slice(caret)
+  let end = caret + (file ? restOfName(trigger.query, after, paths) : /^\S*/.exec(after)![0].length)
   if (text[end] === ' ') end += 1
   const before = text.slice(0, trigger.start)
   const head = `${before}${file && /\S$/.test(before) ? ' ' : ''}${token} `
