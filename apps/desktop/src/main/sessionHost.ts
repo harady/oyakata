@@ -377,7 +377,7 @@ class HostConnection {
     for (const t of found) if (typeof t?.id === 'string' && typeof t.pid === 'number') this.found.set(t.id, t)
     // Told once the app has its listener on (it connects before it asks for anything).
     queueMicrotask(() => {
-      for (const t of this.found.values()) if (t.status && t.source) foundStatusListener?.(t.id, { status: t.status, source: t.source, ...(t.end ? { end: t.end } : {}), ...(t.resetsAt ? { resetsAt: t.resetsAt } : {}) })
+      for (const t of this.found.values()) if (t.status && t.source) this.reportFound(t.id, { status: t.status, source: t.source, ...(t.end ? { end: t.end } : {}), ...(t.resetsAt ? { resetsAt: t.resetsAt } : {}) })
     })
     // Read as text since the greeting (see greet): said again here, the start of a character cut off
     // at the end of that piece would be lost.
@@ -390,6 +390,13 @@ class HostConnection {
     socket.on('close', () => this.close())
     // Held since the host's greeting (see greet).
     socket.resume()
+  }
+
+  /** A stop requested during connection is applied just after the greeting. Until then,
+   * neither the greeting nor a following status should put that work back on the resume list. */
+  private reportFound(id: string, status: TrackedStatus): void {
+    if (this.machine ? sessionsThere.get(id) === 'removed' : endOnceFound.has(id)) return
+    foundStatusListener?.(id, status)
   }
 
   /** Writes to a session, however much it is. */
@@ -536,7 +543,7 @@ class HostConnection {
         t.source = status.source
         t.end = status.end
         t.resetsAt = status.resetsAt
-        foundStatusListener?.(m.id, status)
+        this.reportFound(m.id, status)
         return
       }
       case 'hook-event':
