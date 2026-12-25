@@ -326,6 +326,25 @@ try {
   await page.locator('.topbar .side-toggle').click()
   console.log('PASS Files opens a video with playback controls in the app')
 
+  // Files are opened with a double press out of habit: its second half lands on the dark around the player.
+  await page.locator('.topbar .side-toggle').click()
+  for (const name of ['voice.wav', 'white.png']) {
+    const box = await page.locator(`.file-tree .file-row[data-path="${name}"]`).boundingBox()
+    // The right end of the row: a wide picture reaches under the rest of it.
+    const at = [box.x + box.width - 12, box.y + box.height / 2]
+    await page.mouse.click(...at)
+    const shown = page.getByRole('dialog', { name })
+    await shown.waitFor()
+    await page.mouse.down({ clickCount: 2 })
+    await page.mouse.up({ clickCount: 2 })
+    await page.waitForTimeout(700)
+    assert.ok(await shown.isVisible(), `${name} stays open after a double press`)
+    await page.mouse.click(...at)
+    await shown.waitFor({ state: 'detached' })
+  }
+  await page.locator('.topbar .side-toggle').click()
+  console.log('PASS a sound and a picture opened with a double press stay open, and a press beside them later closes them')
+
   await page.locator('.md .file-link', { hasText: 'Plan elsewhere' }).click({ timeout: 15_000 })
   await page.waitForFunction(position, { prefix: 'Here', column: 4 }, { timeout: 10_000 })
   await page.locator('.pane-head').getByText('Read-only', { exact: true }).waitFor({ timeout: 5_000 })
