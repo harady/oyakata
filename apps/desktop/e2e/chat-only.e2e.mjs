@@ -1606,7 +1606,7 @@ await page.evaluate(() => {
   writeFileSync(note, 'by the agent\nand by me\n')
   await writeMessage.getByRole('button', { name: 'Rewind to here' }).click()
   await rewindMenu.waitFor()
-  check('the list marks a file others changed too, with how many lines', (await rewindMenu.locator('li', { hasText: 'note.txt' }).innerText()).replace(/\s+/g, ' ').includes('Other changes +2 −1'), await rewindMenu.innerText())
+  check('the list marks a file others changed too, with how many lines', (await rewindMenu.locator('li', { hasText: 'note.txt' }).innerText()).replace(/\s+/g, ' ').includes('Changes not by Claude +2 −1'), await rewindMenu.innerText())
   await page.locator('.chat').first().screenshot({ path: join(shotsDir, 'chat-only-rewind-others.png') })
   await restoring.sayNoTo(null)
   await rewindMenu.getByRole('menuitem', { name: 'Restore code and conversation' }).click()

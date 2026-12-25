@@ -236,7 +236,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
                   <li key={f.path} title={f.path}>
                     <span className="chat-rewind-file"><span className="chat-rewind-path">{f.path}</span> {f.added !== undefined && <LineCounts added={f.added} removed={f.removed ?? 0} />}</span>
                     {f.others && <span className="chat-rewind-others" title={t('Changed by you, another session or a command. These changes go too.')}>
-                      {t('Other changes')}{f.others !== 'some' && <> <LineCounts {...f.others} /></>}
+                      {t('Changes not by Claude')}{f.others !== 'some' && <> <LineCounts {...f.others} /></>}
                     </span>}
                   </li>
                 ))}

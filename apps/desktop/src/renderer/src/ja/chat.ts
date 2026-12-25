@@ -139,7 +139,7 @@ export const chat: Readonly<Record<string, string>> = {
   'These files could not be brought back:': '次のファイルは元に戻せませんでした：',
   'What the files held is no longer kept.': 'ファイルの控えはもう残っていません。',
   'Close and delete the kept copies': '閉じて控えを削除',
-  'Other changes': 'ほかの変更',
+  'Changes not by Claude': 'Claude 以外の変更',
   'Changed by you, another session or a command. These changes go too.': 'あなたやほかのセッション、コマンドによる変更です。これも失われます。',
   "Changes not made by Claude's edits, which will be lost:": 'Claude の編集以外の変更で、失われるもの：',
   'Other files may go back too.': 'ここに無いファイルも戻ることがあります。',
