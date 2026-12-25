@@ -1,6 +1,6 @@
 // The rest of what the pages ask the main process for, registered as the app gets ready: the state,
 // windows and workbenches, sessions and their terminals, the oyakata command, phones and more.
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, powerMonitor, type SaveDialogOptions, shell } from 'electron'
 import { existsSync, readFileSync, type Stats } from 'node:fs'
 import { copyFile, stat } from 'node:fs/promises'
 import { homedir, totalmem } from 'node:os'
@@ -86,7 +86,7 @@ import { addViewer, chatsShownChanged, inFront, readWorkbench, setTurnShown, own
 import { badge, copyToClipboard, foldLater, foldState, openWantedWindows, openWorkbenchWindow, pagesUp, pointerOutside, runMenuAction, setMenuBar, settingsOnLoad, settleWindows, shownElsewhere, showNotification, showOnLoad, showWindow, showWorkbenchIn, stateFor, tellTabDragged, trayWords } from '../windowManager'
 import { playChosenSound, playSound } from '../notificationSound'
 import { notificationHealth, onRequestMissed, openNotificationSettings, requestMissed, sendTestNotification } from '../notificationDelivery'
-import { madeFrom, missingFolders } from '../worktrees'
+import { madeFrom, missingFolders, sameFolder } from '../worktrees'
 import { accountFolder, registerAgentCheckIpc } from './agentCheckIpc'
 import { registerBrowserIpc } from './browserIpc'
 import { registerChangesIpc } from './changesIpc'
@@ -511,13 +511,18 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     let to = isTestRun() ? process.env.OYAKATA_SAVE_COPY_TO : undefined
     if (!to) {
       const window = BrowserWindow.fromWebContents(e.sender)
-      const options = { defaultPath: join(app.getPath('downloads'), basename(full)) }
+      // Ask once, in the native save dialog. Linux needs the explicit overwrite option.
+      const options: SaveDialogOptions = {
+        defaultPath: join(app.getPath('downloads'), basename(full)),
+        properties: ['showOverwriteConfirmation'],
+      }
       const picked = window ? await dialog.showSaveDialog(window, options) : await dialog.showSaveDialog(options)
       if (picked.canceled || !picked.filePath) return ''
       to = picked.filePath
     }
     // Either file may have been edited in another window while the dialog was open.
     if (editingFile(full)) return saveFirst
+    if (sameFolder(full, to)) return ''
     if (editingFile(to)) return 'The destination has unsaved changes. Save them or choose another name.'
     try {
       await copyFile(full, to)

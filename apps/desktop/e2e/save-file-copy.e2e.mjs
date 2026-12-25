@@ -86,6 +86,34 @@ for (const language of ['en', 'ja']) {
     await page.locator('.file-editor-bar').waitFor({ state: 'hidden' })
     assert.equal(readFileSync(original, 'utf8'), text + ' list')
     assert.equal(readFileSync(copy, 'utf8'), text)
+    // Exercise the native dialog path without showing an OS window. One request per
+    // action, with no second question in the app. The files and the copy are real.
+    await questions.clear()
+    await app.evaluate(({ dialog }) => {
+      delete process.env.OYAKATA_SAVE_COPY_TO
+      dialog.showSaveDialog = async (first, second) => {
+        globalThis.picks.push(second ?? first)
+        return globalThis.choice
+      }
+    })
+    const pick = async (filePath, canceled = false) => {
+      await app.evaluate((_e, choice) => {
+        globalThis.picks = []
+        globalThis.choice = choice
+      }, { filePath, canceled })
+      assert.equal(await page.evaluate(path => window.oyakata.saveCopy(path), original), '')
+      const requests = await app.evaluate(() => globalThis.picks)
+      assert.equal(requests.length, 1)
+      assert.ok(requests[0].defaultPath.endsWith('Summary.txt'))
+      assert.ok(requests[0].properties.includes('showOverwriteConfirmation'))
+    }
+    await pick(copy, true)
+    assert.equal(readFileSync(copy, 'utf8'), text)
+    await pick(copy)
+    assert.equal(readFileSync(copy, 'utf8'), text + ' list')
+    await pick(original)
+    assert.equal(readFileSync(original, 'utf8'), text + ' list')
+    assert.deepEqual(await questions.asked(), [])
     console.log('PASS', language, 'Save as keeps both files and checks edits at either end')
   } finally {
     await closeApp(app)
