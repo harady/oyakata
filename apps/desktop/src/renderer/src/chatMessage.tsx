@@ -94,7 +94,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
   const { item } = props
   const codex = rewind?.vendor === 'codex'
   const point = codex ? item.codexTurnId : item.after
-  const [files, setFiles] = useState<FileToRestore[]>([])
+  const [{ files, all: allFiles }, setFiles] = useState<{ files: FileToRestore[]; all: boolean }>({ files: [], all: true })
   const busy = !!rewind?.busy
   // A turn begun while the menu is open (a message sent, one from another session) closes it.
   useEffect(() => {
@@ -134,7 +134,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
     if (open) return setOpen(false)
     // Asked before it opens, so that what it offers does not change under the pointer.
     setDoing(true)
-    setFiles((await rewind.filesToRestore(item.id)).files)
+    setFiles(await rewind.filesToRestore(item.id))
     setDoing(false)
     setOpen(true)
   }
@@ -234,6 +234,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
                   </li>
                 ))}
               </ul>
+              {!allFiles && <p className="chat-rewind-note">{t('Other files may go back too.')}</p>}
               <p className="chat-rewind-note">{t('Files only a command (Bash) or a subagent changed, and folders made, removed or moved, are not put back.')}</p>
             </div>
           )}
