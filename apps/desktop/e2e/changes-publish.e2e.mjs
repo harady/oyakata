@@ -304,6 +304,8 @@ try {
     await ask.waitFor()
     check(action + ' keeps the merge primary and offers asking the agent separately',
       await merge.evaluate((button) => button.classList.contains('primary')) && !await ask.evaluate((button) => button.classList.contains('primary')))
+    check(action + ' keeps the error color on the message and off the agent button', await ask.evaluate((button) =>
+      getComputedStyle(button).color !== getComputedStyle(button.closest('[role=alert]').querySelector('p')).color))
     await capture(action + '-both')
   }
   await checkBoth(push, 'push')
