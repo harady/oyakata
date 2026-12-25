@@ -77,6 +77,8 @@ const record = (type, payload) => appendFileSync(file, JSON.stringify({ timestam
 let n = 0
 const late = []
 setInterval(() => { if (!existsSync(join(data, 'late'))) for (const o of late.splice(0)) out(o) }, 50)
+// Its timer would keep it running once the host that started it has ended.
+process.stdin.on('end', () => process.exit(0))
 let rest = ''
 process.stdin.setEncoding('utf8').on('data', (d) => {
   rest += d
