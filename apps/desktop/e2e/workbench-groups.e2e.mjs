@@ -67,14 +67,25 @@ try {
 
   check('with no group, nothing is added to the list', (await list.locator('.wb-group').count()) === 0 && (await listed()).join() === 'Alpha,Beta,Gamma,Delta', (await listed()).join())
 
+  // Enter must not also click the button that gets focus back.
+  await row('Beta').locator('.workbench').press('Shift+F10')
+  await page.getByRole('menuitemradio', { name: /Rename/ }).press('Enter')
+  await list.locator('.wb-edit').press('Enter')
+  check('editing a different workbench leaves the current one open', await row('Alpha').locator('.workbench').getAttribute('aria-current') === 'true')
+
   // A new group from a workbench's menu.
-  await moveTo('Beta', /^New group…/)
   const field = list.locator('.wb-group input')
+  const focused = (button) => button.evaluate((el) => el === document.activeElement)
+  await moveTo('Beta', /^New group…/)
+  await field.press('Escape')
+  check('cancelling a new group returns focus to its workbench', await focused(row('Beta').locator('.workbench')))
+  await moveTo('Beta', /^New group…/)
   check('a field for the new name opens', await until(async () => (await field.count()) === 1))
   await field.fill('Games')
   await field.press('Enter')
   check('the group has a heading with the workbench under it', await until(async () => (await listed()).join() === 'Alpha,Gamma,Delta,Games,Beta'), (await listed()).join())
   check('and it is saved', await until(() => groupOf('wb_Beta') === 'Games' && groupOf('wb_Alpha') === undefined))
+  check('Enter focuses the new group', await focused(head('Games')))
 
   // Another joins by the menu.
   await moveTo('Gamma', /^Games$/)
@@ -100,6 +111,12 @@ try {
   await field.fill('Play')
   await field.press('Enter')
   check('a group is renamed from its heading', await until(async () => groupOf('wb_Beta') === 'Play' && groupOf('wb_Delta') === 'Play'), String(groupOf('wb_Beta')))
+  check('Enter returns focus to the renamed group', await focused(head('Play')))
+  await head('Play').press('Shift+F10')
+  await page.locator('.workbench-menu .menu-item', { hasText: /^Rename…/ }).press('Enter')
+  await field.fill('Discard this name')
+  await field.press('Escape')
+  check('Escape returns focus to the unchanged group', await focused(head('Play')))
   await head('Play').click({ button: 'right' })
   await page.locator('.workbench-menu .menu-item', { hasText: /^Remove group/ }).click()
   check('removed, its workbenches stay in the list, in no group', await until(async () => (await list.locator('.wb-group').count()) === 0 && (await listed()).length === 4 && groupOf('wb_Beta') === undefined), (await listed()).join())
