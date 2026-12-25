@@ -524,14 +524,14 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           </button>
         </div>}
         {operationError?.folder === folder && <p className="changes-note" role="alert">{operationError.message}</p>}
-        <label className="changes-review">
+        {!changes.outside && <label className="changes-review">
           {t('Show uncommitted changes')}
-            <select value={scope} onChange={(e) => { setSelectedChange(undefined); setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
+          <select value={scope} onChange={(e) => { setSelectedChange(undefined); setIndexError(undefined); setScope(e.currentTarget.value as UncommittedScope) }}>
             <option value="all">{t('All uncommitted changes')}</option>
             <option value="staged">{t('Staged changes')}</option>
             <option value="unstaged">{t('Unstaged changes')}</option>
           </select>
-        </label>
+        </label>}
         {reading && <ReadingChanges key={folder + ':' + scope} />}
         {empty && (gitHint || !(changes.unread || changes.untrusted)) && <p className="changes-none" role="status">{gitHint ?? t(changes.outside ? OUTSIDE : 'No changes')}</p>}
         {!gitHint && <WhyUnread changes={changes} folder={folder} />}
