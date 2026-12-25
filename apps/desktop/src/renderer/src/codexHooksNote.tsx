@@ -5,6 +5,7 @@
 // changed.
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { ClaudeStreamEvent, CodexHookToReview } from '@oyakata/core'
+import { shownText } from '../../shared/shownText'
 import { t } from './i18n'
 import { loadJson, saveJson } from './storage'
 
@@ -83,12 +84,12 @@ function ReviewHooks({ sessionId, hooks, onClose }: { sessionId: string; hooks: 
         {hooks.map((hook) => (
           <li key={hook.id}>
             <div className="codex-hook-head">
-              <strong>{[hook.event, hook.matcher].filter(Boolean).join(' · ')}</strong>
+              <strong>{shownText([hook.event, hook.matcher].filter(Boolean).join(' · '))}</strong>
               {hook.changed && <span>{t('Changed since you trusted it')}</span>}
               <button type="button" className="mini" disabled={busy} onClick={() => void trust([hook])}>{t('Trust')}</button>
             </div>
-            <pre className="setup-ask-command">{hook.runs}</pre>
-            {hook.file && <small>{hook.file}</small>}
+            <pre className="setup-ask-command">{shownText(hook.runs)}</pre>
+            {hook.file && <small>{shownText(hook.file)}</small>}
           </li>
         ))}
       </ul>

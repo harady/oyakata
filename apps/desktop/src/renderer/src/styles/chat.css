@@ -250,6 +250,7 @@
 .codex-hook-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; font-size: 13px; }
 .codex-hook-head span { color: var(--ask); font-size: 12px; }
 .codex-hook-head button { margin-left: auto; }
+.codex-hooks-review :is(strong, pre, small) { direction: ltr; unicode-bidi: bidi-override; }
 .codex-hooks-review small { display: block; margin-top: 4px; color: var(--muted); overflow-wrap: anywhere; }
 .composer-note .codex-hooks-acts { display: flex; flex: none; gap: 6px; }
 .composer-note.link-note { flex-direction: column; align-items: flex-start; gap: 2px; }
