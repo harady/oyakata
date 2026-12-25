@@ -419,10 +419,19 @@ async function walk({ steps: given, seed, until, recovery = false }) {
       }
       case 'jump': {
         const session = world.sessions[step.at % SESSIONS]
+        const palette = page.locator('.jump-palette')
+        const input = palette.locator('input')
         await page.keyboard.press(command('Control+J'))
-        await page.keyboard.type(session.title, { delay: 10 })
-        await page.waitForTimeout(300)
-        await page.keyboard.press('Enter')
+        // The previous jump can still be focusing a chat. Send Enter to the
+        // search field itself, and leave no overlay in front of the next step.
+        try {
+          await input.fill(session.title, { timeout: 1500 })
+          await palette.getByRole('option', { selected: true }).getByText(session.title, { exact: true }).waitFor({ timeout: 1500 })
+          await input.press('Enter', { timeout: 1500 })
+          await palette.waitFor({ state: 'hidden', timeout: 1500 })
+        } finally {
+          if (await palette.isVisible()) await input.press('Escape', { timeout: 1500 })
+        }
         return `jump to ${session.title}`
       }
       case 'sidebar': {

@@ -12,6 +12,7 @@ export const pullRequestsApi: PullRequestsApi = {
   resolvedPullRequestThreads: (root, number) => ipcRenderer.invoke('pr:resolved-threads', root, number),
   resolvePullRequestThread: (root, number, url, comment, resolved, login) => ipcRenderer.invoke('pr:resolve-thread', root, number, url, comment, resolved, login),
   listPullRequestReviewComments: (root, number) => ipcRenderer.invoke('pr:review-comments', root, number),
+  reviewSuggestion: (root, number, key, part, apply) => ipcRenderer.invoke('pr:suggestion', root, number, key, part, apply),
   pullRequestReviewActor: (root, number) => ipcRenderer.invoke('pr:review-actor', root, number),
   writePullRequestReviewComment: (root, number, request) => ipcRenderer.invoke('pr:review-write', root, number, request),
   pullRequestReviewView: (root, number, url) => ipcRenderer.invoke('pr:review-view', root, number, url),
