@@ -1,0 +1,81 @@
+# Walks through the phone's page in Chrome on an Android device that GitHub's machine starts
+# (apps/desktop/e2e/android-phone.mjs), some 7 minutes. It runs only when asked for, never with the
+# other checks:
+#
+#   gh workflow run android-phone.yml --ref <branch>
+#
+# Everything on the device is made up. The pictures are kept with the run for a week. The device has
+# no Play Store, a computer beside it instead of a relay, and no phone network: what depends on those
+# still wants a real phone.
+name: Phone page on Android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      IMAGE: system-images;android-36;google_apis;x86_64
+      ANDROID_AVD_HOME: /home/runner/avd
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Fetch Electron
+        working-directory: apps/desktop
+        run: node -e "require('electron')"
+      - name: Install the virtual screen
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: pnpm build
+        env:
+          OYAKATA_E2E_TURN: '0'
+      - name: Let the emulator use the processor's own virtual machine
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Get the device
+        run: |
+          S="$ANDROID_HOME/cmdline-tools/latest/bin"
+          yes | "$S/sdkmanager" --licenses > /dev/null || true
+          "$S/sdkmanager" --install emulator platform-tools "$IMAGE" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$S/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_6
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Start it
+        run: |
+          mkdir -p .scratch/android
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 4096 -change-locale ja-JP > .scratch/android/emulator.log 2>&1 &
+          timeout 600 bash -c 'until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do kill -0 $0 || exit 1; sleep 2; done' $!
+          # The change of language comes after the start, and closes what is open.
+          timeout 120 bash -c 'until adb shell dumpsys activity | grep -q "mGlobalConfig.*ja_JP\|ja-rJP"; do sleep 3; done' || echo 'the language did not change'
+          sleep 30
+          adb shell dumpsys package com.android.chrome | grep -m1 versionName
+      - name: Open the phone's page in its Chrome
+        working-directory: apps/desktop
+        env:
+          OYAKATA_E2E_TURN: '0'
+        run: timeout 900 xvfb-run -a -s "-screen 0 1440x900x24" node e2e/android-phone.mjs
+      - if: always()
+        run: tail -30 .scratch/android/emulator.log || true
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: android
+          path: .scratch/android/
+          include-hidden-files: true
+          retention-days: 7
