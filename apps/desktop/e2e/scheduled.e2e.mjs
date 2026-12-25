@@ -217,6 +217,7 @@ try {
   await searchTasks.clear()
   await item.click()
   check('chosen, its form shows it', await until(async () => (await page.locator('.scheduled-edit input').first().inputValue()) === 'Hourly check'))
+  check('with one account an agent, its form has no list of them', (await page.locator('.scheduled-edit').getByRole('combobox', { name: 'Agent', exact: true }).count()) === 1 && (await page.locator('.scheduled-edit').getByRole('combobox', { name: 'Account', exact: true }).count()) === 0)
   check('with its run', await until(async () => (await page.locator('.scheduled-runs li.started').count()) === 1))
   await page.waitForTimeout(400)
   await shot('scheduled-page.png')

@@ -579,7 +579,7 @@ try {
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'Discard the unstaged changes in this file?' })
   await discard('README.md').click()
   check('discard confirmation names the file and cancelling keeps the working edit',
-    (await latestQuestion()).includes('"README.md"') && readFileSync(join(tree, 'README.md'), 'utf8').includes('Working copy line.'))
+    await until(page, async () => (await latestQuestion()).includes('"README.md"')) && readFileSync(join(tree, 'README.md'), 'utf8').includes('Working copy line.'))
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
   await discard('README.md').click()
   // Git can briefly remove the file while restoring it. Wait for the refreshed unstaged list.
@@ -593,13 +593,13 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await discard('discard[1].txt').click()
   check('discard identifies an untracked deletion and removes just that literal file',
-    (await latestQuestion()).includes('Permanently delete this untracked file?') &&
+    await until(page, async () => (await latestQuestion()).includes('Move this untracked file to the trash?')) &&
     (await latestQuestion()).includes('"discard[1].txt"') &&
     await until(page, () => !existsSync(join(tree, 'discard[1].txt'))) && existsSync(join(tree, 'discard1.txt')))
   rmSync(join(tree, 'discard1.txt'))
   check('an outside path and the wrong file kind cannot be discarded',
-    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, '../untouched.txt', true), tree) === 'failed' &&
-    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, 'README.md', true), tree) === 'stale')
+    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, '../untouched.txt', true, ''), tree) === 'failed' &&
+    await page.evaluate((folder) => window.oyakata.discardChangeFile(folder, 'README.md', true, ''), tree) === 'stale')
   writeFileSync(join(tree, 'README.md'), '# app\n\nWorking copy line.\n')
   await advancePageTime(page, 5_500)
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
@@ -746,6 +746,32 @@ try {
   await hunkRow(staged).getByRole('button', { name: 'Unstage hunk from line 1' }).click()
   check('unstaging one hunk leaves the other staged and the working text intact', await until(page, async () =>
     indexText() === contents(originalLines[0], 'last edit').trimEnd() && workOf(hunkFile) === toStage))
+  git(tree, 'restore', '--staged', '--', `:(literal)${hunkFile}`)
+  // One hunk taken out of the file, asked first; the other, and what is staged, stay.
+  await scope.selectOption('unstaged')
+  await writeAfterGitRead(hunkPath, contents('first edit', 'last edit', 'staged edit'))
+  git(tree, 'add', '--', `:(literal)${hunkFile}`)
+  const stagedText = contents('first edit', 'last edit', 'staged edit')
+  await writeAfterGitRead(hunkPath, contents('first edit again', 'last edit again', 'staged edit'))
+  const discardHunk = (line) => hunkRow(unstaged).getByRole('button', { name: `Discard hunk from line ${line}` })
+  if (!await until(page, async () => await hunkRow(unstaged).locator('.changes-file-row').isVisible())) throw new Error('The file is not listed')
+  if (await hunkRow(unstaged).locator('.changes-file-row').getAttribute('aria-expanded') !== 'true') await hunkRow(unstaged).locator('.changes-file-row').click()
+  await until(page, async () => (await hunkRow(unstaged).locator('pre.diff').textContent().catch(() => '')).includes('last edit again') && await discardHunk(1).isEnabled())
+  await shot('changes-discard-hunk.png', hunkRow(unstaged))
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = 'only this hunk' })
+  await discardHunk(1).click()
+  const asked1 = await page.evaluate(() => globalThis.oyakataTestDialogs.at(-1))
+  check('discarding a hunk asks first, naming its line and the file, and a no keeps it',
+    asked1.includes('from line 1') && asked1.includes(hunkFile) && workOf(hunkFile) === contents('first edit again', 'last edit again', 'staged edit'), asked1)
+  await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
+  await discardHunk(1).click()
+  check('a yes takes out that hunk only, and leaves the index alone', await until(page, async () =>
+    workOf(hunkFile) === contents('first edit', 'last edit again', 'staged edit')) && indexText() === stagedText.trimEnd(), workOf(hunkFile).slice(0, 60))
+  const oldHunk = await page.evaluate(([folder, file]) => window.oyakata.changeDiff(folder, 'uncommitted', file, undefined, 'unstaged'), [tree, hunkFile])
+  await writeAfterGitRead(hunkPath, contents('first edit', 'last edit, written since', 'staged edit'))
+  check('a hunk that was written over since is refused, and the file kept', await page.evaluate(([folder, file, revision]) =>
+    window.oyakata.discardDiffHunk(folder, file, revision, 0), [tree, hunkFile, oldHunk.hunkRevision]) === 'stale' &&
+    workOf(hunkFile) === contents('first edit', 'last edit, written since', 'staged edit'))
   git(tree, 'restore', '--staged', '--', `:(literal)${hunkFile}`)
   await writeAfterGitRead(hunkPath, initial)
   const spacedFile = 'spaced-lines.txt'

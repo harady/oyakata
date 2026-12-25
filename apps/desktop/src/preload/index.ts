@@ -351,6 +351,7 @@ const api: OyakataApi = {
   cancelCodexSideQuestion: (sessionId, id) => ipcRenderer.send('codex:side-question:cancel', sessionId, id),
   claudeSideQuestion: (req) => ipcRenderer.invoke('claude:side-question', req),
   acpSideQuestion: (req) => ipcRenderer.invoke('acp:side-question', req),
+  enterPlan: (sessionId) => ipcRenderer.invoke('stream:enter-plan', sessionId),
   codexPlanMode: (sessionId, toggle) => ipcRenderer.invoke('codex:plan-mode', sessionId, toggle),
   codexFollowUps: (sessionId) => ipcRenderer.invoke('codex:follow-ups', sessionId),
   codexTurnDiff: (sessionId) => ipcRenderer.invoke('codex:turn-diff', sessionId),
@@ -372,7 +373,7 @@ const api: OyakataApi = {
     ipcRenderer.on('codex:goal-changed', receive)
     return () => ipcRenderer.removeListener('codex:goal-changed', receive)
   },
-  codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
+  codexReview: (sessionId, scope) => ipcRenderer.invoke('codex:review', sessionId, scope),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
   streamTasks: (sessionId) => ipcRenderer.invoke('stream:tasks', sessionId),
   streamTaskOutput: (sessionId, taskId) => ipcRenderer.invoke('stream:task-output', sessionId, taskId),

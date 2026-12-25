@@ -3,6 +3,7 @@
 // Only what the chat needs is here; anything else does nothing and gives nothing.
 
 import { MOBILE_PHOTO_BYTES, type ApprovalAnswer, type CommandItem, type ApprovalRequest, type ChatEntry, type MobileAct, type MobileComment, type MobileCommitWhy, type HistoryVendor, type MobileHistory, type MobileHistoryAsk, type MobilePastDetails, type MobileResume, type MobileItemAct, type MobileItemActed, type MobileItemDone, type MobileNewPullAnswer, type MobileNewPullAsk, type MobileNewPullDone, mobileNewPullPath, type MobileNewPullWords, type MobilePullAsk, type MobilePullDone, type MobilePush, type MobilePushArrived, mobilePushArrivedPath, mobilePushPath, type MobilePushResult, type MobileQuickCommand, type MobileSnapshot, type MobileStart, phoneFeatures, type PhoneFeature, type ReviewVerdict, type SessionStatus, USAGE_LIMIT_CONTINUE } from '@oyakata/core'
+import { reportOpenChats } from '../approvals'
 import { setChatTerminal } from '../chatTerminal'
 import { setReconnecting } from '../reconnecting'
 import type { ItemAnswerDone, ItemAnswerGiven } from '../itemAnswer'
@@ -88,6 +89,7 @@ export function watchPhoneLink(): void {
 
 /** The phone's token, sent with every request. */
 export function setPhoneToken(next: string): void {
+  if (next !== token) openStarts.clear()
   token = next
 }
 
@@ -169,6 +171,8 @@ export function setPhoneSeenAt(at: number): void {
 /** Whether the page has the computer now; reached again, the messages that waited for it go. */
 export function setPhoneConnected(now: boolean): void {
   if (connected && !now) seenAt = phoneLink.lastHeard()
+  // The computer forgets what this phone shows when its events stream closes.
+  if (!connected && now) reportOpenChats()
   connected = now
   waitingMessages.tell()
   if (now) waitingMessages.runAll()
@@ -266,17 +270,26 @@ export async function sendFile(data: Uint8Array, name: string): Promise<string |
   }
 }
 
-/** The start whose answer was lost, by what was asked: pressed again, it is the same one. */
-let openStart: { asked: string; once: string } | null = null
+// The computer may already have a start when the form changes. Remember recent unconfirmed
+// starts by their full request so pressing Start again can ask for the same one.
+const openStarts = new Map<string, { once: string; confirmed?: number }>()
 
 /**
  * Asks the app to start a session (see MobileStart): its id, or why it could not. A worktree takes a
  * while to make: the connection lost meanwhile, the same is asked again, and starts no second one.
  */
-export async function startPhoneSession(start: MobileStart): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
+export async function startPhoneSession(start: MobileStart, signal: AbortSignal): Promise<{ ok: true; sessionId: string } | { ok: false; error: string; machine?: string }> {
   type Answer = { ok?: boolean; sessionId?: string; error?: string; machine?: string } | null
   const asked = JSON.stringify(start)
-  const once = !phoneHas('start-once') ? undefined : openStart?.asked === asked ? openStart.once : newId()
+  // After a late success, allow a quick retry but let the same words start a new session later.
+  const previous = openStarts.get(asked)
+  const recent = previous?.confirmed === undefined || Date.now() - previous.confirmed < 5 * 60_000
+  const request = phoneHas('start-once') ? { once: (recent && previous?.once) || newId() } : undefined
+  const once = request?.once
+  if (request) {
+    openStarts.set(asked, request)
+    if (openStarts.size > 50) openStarts.delete(openStarts.keys().next().value!)
+  }
   const ask = async (): Promise<Answer | 'lost'> => {
     try {
       const res = await phoneFetch('/api/new', { method: 'POST', headers: headers(true), body: JSON.stringify({ ...start, ...(once ? { once } : {}) }) })
@@ -286,8 +299,12 @@ export async function startPhoneSession(start: MobileStart): Promise<{ ok: true;
       return 'lost'
     }
   }
-  const body = await (once ? askAgain(ask, pause) : ask())
-  openStart = once && body === 'lost' ? { asked, once } : null
+  const body = await (once ? askAgain(ask, pause, signal) : ask())
+  if (request && body !== 'lost' && openStarts.get(asked) === request) {
+    if (signal.aborted && body?.ok && body.sessionId) openStarts.set(asked, { once: request.once, confirmed: Date.now() })
+    else openStarts.delete(asked)
+  }
+  if (signal.aborted) return { ok: false, error: '' }
   if (body === 'lost' || !body?.ok || !body.sessionId) return { ok: false, error: (body !== 'lost' && body?.error) || '', machine: body === 'lost' ? undefined : body?.machine }
   startingFor(body.sessionId, start.prompt)
   return { ok: true, sessionId: body.sessionId }

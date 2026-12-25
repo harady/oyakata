@@ -8,6 +8,7 @@ import type { PullRequestMergeView, PullRequestReviewers, PullRequestStateReply 
 import { GITHUB_READ_MESSAGES, LOOK_AGAIN_MS, changing, checksKey, checksRead, found, gh, ghLogin, ghRead, githubCredential, looking, noAnswer, pullRequestReviewActor, type LandFixture } from './pullRequests'
 
 const CHANGED = 'The pull request changed. Open its menu again.'
+const ACCOUNT_CHANGED = 'The GitHub account changed. Look at it again before merging.'
 const COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 
 /** The pull request shown for this branch, while it is still the one the person confirmed. */
@@ -35,17 +36,13 @@ async function pullNow(root: string, pull: string): Promise<{ merged: boolean; a
   return typeof now?.merged === 'boolean' ? { merged: now.merged, autoMerge: mergeMethodOf(now.auto_merge?.merge_method) } : undefined
 }
 
-/**
- * The credential to merge with where the person was shown an account (`login`, on a phone): that
- * very account's, or why not. On the computer the account is the one gh has.
- */
-async function credentialOf(root: string, number: number, stand: LandFixture | undefined, login: string | undefined): Promise<{ ok: true; token?: string } | { ok: false; error: string }> {
-  if (!login) return { ok: true }
+/** The credential of the very account the person was shown (`login`) before a write, or why not. */
+async function credentialOf(root: string, number: number, stand: LandFixture | undefined, login: unknown, changed: string): Promise<{ ok: true; token?: string } | { ok: false; error: string }> {
   const token = stand ? undefined : (await githubCredential(root)) ?? undefined
   if (!stand && !token) return { ok: false, error: GITHUB_READ_MESSAGES.authentication }
   const actor = stand ? await ghLogin(root, stand) : await pullRequestReviewActor(root, number, token)
   if (!actor.ok) return actor
-  return actor.login.toLowerCase() === login.toLowerCase() ? { ok: true, token } : { ok: false, error: 'The GitHub account changed. Look at it again before merging.' }
+  return typeof login === 'string' && actor.login.toLowerCase() === login.toLowerCase() ? { ok: true, token } : { ok: false, error: changed }
 }
 
 /** Whether a pull request of this repository is being changed now. */
@@ -92,7 +89,7 @@ export async function pullRequestMergeView(root: unknown, branch: unknown, confi
  * they saw (GitHub refuses it otherwise). The branch is kept: a worktree may still have it out.
  * `login`: only as this account.
  */
-export async function mergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown, login?: string): Promise<PullRequestStateReply> {
+export async function mergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown, login: unknown): Promise<PullRequestStateReply> {
   if (typeof root !== 'string' || !MERGE_METHODS.some((m) => m === method) || typeof head !== 'string' || !COMMIT.test(head)) {
     return { ok: false, error: 'There is no such pull request.' }
   }
@@ -102,7 +99,7 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     const target = await shownPullRequest(root, branch, confirmedUrl)
     if (!target || (target.pr.state !== 'open' && target.pr.state !== 'draft')) return { ok: false, error: CHANGED }
     const stand = landFixture()
-    const as = await credentialOf(target.root, target.pr.number, stand, login)
+    const as = await credentialOf(target.root, target.pr.number, stand, login, ACCOUNT_CHANGED)
     if (!as.ok) return as
     let refused: 'moved' | 'not-ready' | undefined
     if (stand) {
@@ -160,7 +157,7 @@ const AUTO_MERGE_REFUSED: Record<AutoMergeRefusal, string> = {
  * when method is null. Only for the pull request that was shown, while it is open.
  * `login`: only as this account.
  */
-export async function autoMergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown, login?: string): Promise<PullRequestStateReply> {
+export async function autoMergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown, login: unknown): Promise<PullRequestStateReply> {
   const on = method !== null
   if (typeof root !== 'string' || (on && !MERGE_METHODS.some((m) => m === method)) || typeof head !== 'string' || !COMMIT.test(head)) {
     return { ok: false, error: 'There is no such pull request.' }
@@ -171,7 +168,7 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
     const target = await shownPullRequest(root, branch, confirmedUrl)
     if (!target || (target.pr.state !== 'open' && target.pr.state !== 'draft')) return { ok: false, error: CHANGED }
     const stand = landFixture()
-    const as = await credentialOf(target.root, target.pr.number, stand, login)
+    const as = await credentialOf(target.root, target.pr.number, stand, login, ACCOUNT_CHANGED)
     if (!as.ok) return as
     // Named by GitHub's id for it, read again now: the one in the dialog could be another's.
     const pull = stand ? { ok: true as const, value: stand.pull } : await ghRead(target.root, target.pull)
@@ -232,6 +229,57 @@ export async function autoMergePullRequest(root: unknown, branch: unknown, confi
   }
 }
 
+const READY = `mutation($id: ID!) {
+  markPullRequestReadyForReview(input: { pullRequestId: $id }) { pullRequest { isDraft } }
+}`
+
+/** Marks the branch's pull request, a draft, ready for review. Only for the one that was shown, while it is open. `login`: only as this account. */
+export async function readyPullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, login: unknown): Promise<PullRequestStateReply> {
+  if (typeof root !== 'string') return { ok: false, error: 'There is no such pull request.' }
+  if (changing.has(root)) return { ok: false, error: 'A pull request is already being updated.' }
+  changing.add(root)
+  try {
+    const target = await shownPullRequest(root, branch, confirmedUrl)
+    if (!target || (target.pr.state !== 'open' && target.pr.state !== 'draft')) return { ok: false, error: CHANGED }
+    const stand = landFixture()
+    const read = async () => {
+      const pull = stand ? { ok: true as const, value: stand.pull } : await ghRead(target.root, target.pull)
+      return pull.ok ? { ok: true as const, now: pullRequestToMerge(pull.value, null, target.pr.number) } : pull
+    }
+    const before = await read()
+    if (!before.ok) return before
+    if (before.now?.blocker === 'closed') return { ok: false, error: CHANGED }
+    if (!before.now?.node) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    // Made ready elsewhere meanwhile, there is nothing left to ask for.
+    if (before.now.blocker === 'draft') {
+      const as = await credentialOf(target.root, target.pr.number, stand, login, 'The GitHub account changed. Reopen this action and try again.')
+      if (!as.ok) return as
+      if (stand) appendFileSync(landFixturePath() + '.writes', JSON.stringify({ ready: target.pull }) + '\n')
+      else {
+        const sent = await gh(target.root, ['api', '--hostname', 'github.com', 'graphql', '--input', '-'],
+          64 * 1024, false, { token: as.token, input: JSON.stringify({ query: READY, variables: { id: before.now.node } }) })
+        if (sent.failed) {
+          if (!noAnswer(sent)) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
+          // With no answer it may be ready all the same.
+          await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+          const after = await read()
+          if (!after.ok || !after.now) return { ok: false, why: 'unknown', error: 'GitHub did not answer, so it is not known whether the pull request is ready for review. Look at GitHub before you try again.' }
+          // Closed or merged by someone else meanwhile: not open, whatever became of the request.
+          if (after.now.blocker === 'closed') return { ok: false, error: CHANGED }
+          if (after.now.blocker === 'draft') return { ok: false, error: 'GitHub did not answer. Oyakata checked, and the pull request is still a draft. Try again.' }
+        }
+      }
+    }
+    const pullRequest: PullRequest = { ...target.pr, state: 'open' }
+    found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
+    return { ok: true, pullRequest }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  } finally {
+    changing.delete(root)
+  }
+}
+
 /** Who has been asked to review the branch's pull request, and who else in its repository could be. */
 export async function pullRequestReviewers(root: unknown, branch: unknown, confirmedUrl: unknown): Promise<PullRequestReviewers> {
   try {
@@ -258,8 +306,8 @@ export async function pullRequestReviewers(root: unknown, branch: unknown, confi
 
 const MOST_REVIEWERS = 15
 
-/** Asks these people to review the branch's pull request. Who is asked now, as GitHub answers. */
-export async function requestPullRequestReviewers(root: unknown, branch: unknown, confirmedUrl: unknown, logins: unknown):
+/** Asks these people to review the branch's pull request, as the account `login`. Who is asked now, as GitHub answers. */
+export async function requestPullRequestReviewers(root: unknown, branch: unknown, confirmedUrl: unknown, logins: unknown, login: unknown):
   Promise<{ ok: true; requested: string[] } | { ok: false; error: string }> {
   if (!Array.isArray(logins) || !logins.length || logins.length > MOST_REVIEWERS || !logins.every(isGitHubLogin)) {
     return { ok: false, error: 'Enter the GitHub user names to ask.' }
@@ -268,6 +316,8 @@ export async function requestPullRequestReviewers(root: unknown, branch: unknown
     const target = await shownPullRequest(root, branch, confirmedUrl)
     if (!target || (target.pr.state !== 'open' && target.pr.state !== 'draft')) return { ok: false, error: CHANGED }
     const stand = landFixture()
+    const as = await credentialOf(target.root, target.pr.number, stand, login, 'The GitHub account changed. Reopen this action and try again.')
+    if (!as.ok) return as
     let answer: unknown
     if (stand) {
       appendFileSync(landFixturePath() + '.writes', JSON.stringify({ reviewers: target.pull, logins }) + '\n')
@@ -275,7 +325,7 @@ export async function requestPullRequestReviewers(root: unknown, branch: unknown
       answer = { requested_reviewers: [...before, ...logins.map((login) => ({ login }))] }
     } else {
       const sent = await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'POST', `${target.pull}/requested_reviewers`, '--input', '-'],
-        1024 * 1024, false, { input: JSON.stringify({ reviewers: logins }) })
+        1024 * 1024, false, { token: as.token, input: JSON.stringify({ reviewers: logins }) })
       // 422: someone named cannot review it (not a collaborator, or its author).
       if (sent.failed) return { ok: false, error: /HTTP 422/.test(sent.err) ? 'GitHub could not ask them: each must be able to see the repository, and not be its author.' : GITHUB_READ_MESSAGES[sent.kind] }
       answer = JSON.parse(sent.out)

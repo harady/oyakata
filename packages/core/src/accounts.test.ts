@@ -9,8 +9,10 @@ import {
   createInitialState,
   forkClaudeChat,
   lastAccount,
+  offeredAccount,
   openDraft,
   parseState,
+  projectAccount,
   rememberAccount,
   resumePastConversation,
   setVendorAccounts,
@@ -51,7 +53,7 @@ test('a new session starts with the account last used for its agent, until it is
   assert.equal(draft().account, undefined)
   state = updateDraft(state, 'd', { account: work })
   assert.deepEqual(draft().account, work)
-  state = rememberAccount(startDraft(state, 'd'), 'claude', work)
+  state = rememberAccount(startDraft(state, 'd'), 'claude', work, '/p')
   assert.deepEqual(draft().account, work, 'kept once started')
   assert.deepEqual(openDraft(state, { vendor: 'claude', cwd: '/p' }, 'e').session.account, work)
   // Another agent on the page takes its own last account, and back again.
@@ -62,22 +64,65 @@ test('a new session starts with the account last used for its agent, until it is
   assert.equal(without.settings?.accounts, undefined)
   assert.equal(lastAccount(without.settings, 'claude'), undefined)
   assert.deepEqual(accountFolders(without), { claude: [work.folder], codex: [] }, 'its session keeps its conversations findable')
-  assert.equal(rememberAccount(state, 'claude', undefined).settings?.lastAccounts, undefined)
+  assert.equal(rememberAccount(state, 'claude', undefined, '/p').settings?.lastAccounts, undefined)
+})
+
+test('each project is offered the account last chosen in it, the usual one too', () => {
+  let state = rememberAccount(rememberAccount(withWork(), 'claude', work, 'C:\\dev\\shop'), 'claude', undefined, '/dev/hobby')
+  const offered = (cwd: string) => openDraft(state, { vendor: 'claude', cwd }, 'n').session.account
+  assert.deepEqual(offered('c:/dev/shop/'), work, 'however the folder is written')
+  assert.equal(offered('/dev/hobby'), undefined)
+  state = rememberAccount(state, 'claude', home, '/dev/third')
+  assert.deepEqual(offered('c:/dev/shop'), work, 'a choice made in another project does not reach it')
+  assert.equal(offered('/dev/hobby'), undefined)
+  assert.deepEqual(offered('/dev/new'), home, 'a project with none gets the last one chosen anywhere')
+  assert.equal(projectAccount(state, 'claude', '/dev/new'), undefined)
+  assert.equal(projectAccount(state, 'claude', '/dev/hobby'), null)
+  assert.equal(projectAccount(state, 'codex', '/dev/hobby'), undefined, 'each agent has its own')
+  // Read back, the usual account is still what was chosen there.
+  assert.equal(projectAccount(parseState(JSON.parse(JSON.stringify(state)))!, 'claude', '/dev/hobby'), null)
+  // One no longer in the settings is not brought back.
+  assert.deepEqual(offeredAccount(setVendorAccounts(state, 'claude', [home]), 'claude', 'C:\\dev\\shop'), home)
+  assert.equal(rememberAccount(createInitialState(), 'claude', undefined, '/p').settings?.rememberedAccounts, undefined, 'nothing is kept where there is no other account')
+  assert.equal(rememberAccount(state, 'claude', work, 'ssh://dev-box/p').settings?.rememberedAccounts?.['ssh://dev-box/p'], undefined, 'another machine has its own')
+})
+
+test("a worktree is offered its repository's account, and a choice made in it counts for the repository", () => {
+  const tree: Session = { id: 't', vendor: 'claude', cwd: '/elsewhere/fix', title: 't', createdAt: 1, worktree: { root: '/dev/shop', path: '/elsewhere/fix', branch: 'fix' } }
+  let state: AppState = { ...withWork(), sessions: [tree] }
+  state = rememberAccount(rememberAccount(state, 'claude', work, '/dev/shop'), 'claude', home, '/other')
+  assert.deepEqual(offeredAccount(state, 'claude', '/elsewhere/fix'), work)
+  assert.deepEqual(offeredAccount(state, 'claude', '/dev/shop/.claude/worktrees/new-one'), work, 'also one no session runs in')
+  assert.deepEqual(offeredAccount(rememberAccount(state, 'claude', undefined, '/elsewhere/fix'), 'claude', '/dev/shop'), undefined)
+})
+
+test("another folder on the page brings its own account, unless one was picked there", () => {
+  const known = rememberAccount(rememberAccount(withWork(), 'claude', work, '/shop'), 'claude', undefined, '/hobby')
+  const page = openDraft(known, { vendor: 'claude', cwd: '/shop' }, 'd').state
+  const account = (s: AppState) => s.sessions.find((x) => x.id === 'd')!.account
+  assert.deepEqual(account(page), work)
+  assert.equal(account(updateDraft(page, 'd', { cwd: '/hobby' })), undefined)
+  assert.deepEqual(account(updateDraft(updateDraft(page, 'd', { cwd: '/hobby' }), 'd', { cwd: '/shop' })), work)
+  const picked = updateDraft(page, 'd', { account: home })
+  assert.deepEqual(account(updateDraft(picked, 'd', { cwd: '/hobby' })), home)
+  assert.deepEqual(account(updateDraft(picked, 'd', { useWorktree: true })), home)
 })
 
 test('accounts are kept across a restart, and older or odd state is read as without', () => {
   let state = openDraft(withWork(), { vendor: 'claude', cwd: '/p' }, 'd').state
-  state = rememberAccount(startDraft(updateDraft(state, 'd', { account: home }), 'd'), 'claude', home)
+  state = rememberAccount(startDraft(updateDraft(state, 'd', { account: home }), 'd'), 'claude', home, '/p')
   const read = parseState(JSON.parse(JSON.stringify(state)))!
   assert.deepEqual(read.sessions[0]!.account, home)
   assert.deepEqual(read.settings?.accounts, { claude: [work, home] })
   assert.deepEqual(read.settings?.lastAccounts, { claude: home.folder })
+  assert.deepEqual(read.settings?.rememberedAccounts, { '/p': { claude: home.folder } })
   const odd = JSON.parse(JSON.stringify(state)) as { sessions: { vendor: string; account: unknown }[]; settings: unknown }
-  odd.settings = { accounts: { grok: [work], claude: 'x' }, lastAccounts: { shell: '/a', claude: 3 } }
+  odd.settings = { accounts: { grok: [work], claude: 'x' }, lastAccounts: { shell: '/a', claude: 3 }, rememberedAccounts: { '/p': { claude: 3, grok: '/a' }, '/q': 'x' } }
   odd.sessions[0]!.account = { name: 'x', folder: 'not full' }
   const clean = parseState(odd)!
   assert.equal(clean.settings?.accounts, undefined)
   assert.equal(clean.settings?.lastAccounts, undefined)
+  assert.equal(clean.settings?.rememberedAccounts, undefined)
   assert.equal(clean.sessions[0]!.account, undefined)
 })
 
@@ -89,6 +134,11 @@ test('a copy, a session started by another of its agent, and a past conversation
   const started = (vendor: 'claude' | 'codex', cwd = '/p') => addStartedSession(state, 'a', { id: 'n', vendor, cwd, now: 1 }).session.account
   assert.deepEqual(started('claude'), work)
   assert.equal(started('codex'), undefined)
+  const other = { name: 'Other', folder: '/home/me/.codex-other' }
+  const given = (vendor: 'claude' | 'codex', cwd = '/p') => addStartedSession(state, 'a', { id: 'n', vendor, cwd, now: 1, account: other }).session.account
+  assert.deepEqual(given('codex'), other, 'another agent has the one given for it')
+  assert.deepEqual(given('claude'), work, 'the same agent stays with its caller')
+  assert.equal(given('codex', 'ssh://dev-box/p'), undefined)
   assert.equal(started('claude', 'ssh://dev-box/p'), undefined, 'another machine has its own')
   const past = { vendor: 'claude' as const, id: id.replace(/1/g, '2'), cwd: '/p', title: 't' }
   assert.deepEqual(resumePastConversation(state, { ...past, accountFolder: home.folder })!.session.account, home)

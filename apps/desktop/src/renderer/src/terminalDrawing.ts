@@ -2,9 +2,10 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import { Terminal } from '@xterm/xterm'
 import { quietSelectionRedraws } from './xtermQuietSelection'
+import { fitContrast } from './xtermContrast'
 import { muteReplayReplies } from './xtermReplayInput'
 import type { TerminalLink } from './chatTerminal'
-import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, type Session } from '@oyakata/core'
+import { claudePermissionOnScreen, drawsText, isTerminalShiftEnter, readAgentEndedMark, isTerminalYenKey, osc52Text, terminalClipboardWrites, claudeInputEmpty, claudeInputTyped, codexInputEmpty, selectorOpen, WEB_ADDRESS, type Session } from '@oyakata/core'
 import type { TerminalSize } from '../../shared/api'
 import { t } from './i18n'
 import { draggedFromList } from './dragOut'
@@ -13,7 +14,7 @@ import { entries, currentPool, poolElement, settingsSource, composing, lastInput
 import type { Drawing, Entry } from './terminalTypes'
 import { forgetInfo, mergeInfo } from './terminalStores'
 import { hoveredLink, showLinkMenu, openLink, pointAt, providePathLinks } from './terminalLinks'
-import { appearance, terminalTheme } from './terminalAppearance'
+import { appearance, minimumContrast, terminalTheme } from './terminalAppearance'
 import { replaying, bottomLines, claudeCursorAtPromptStart, screenLines } from './terminalScreen'
 import { pasteFiles } from './terminalSend'
 import { sendLeftoverMailFirst, LEFTOVER_KEY_DELAY_MS } from './terminalMail'
@@ -197,7 +198,7 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     drawBoldTextInBrightColors: look.boldBright,
     scrollback: look.scrollback,
     theme: terminalTheme(),
-    minimumContrastRatio: look.forcedColors ? 7 : 1,
+    minimumContrastRatio: minimumContrast(look),
     // Search marks its matches with decorations.
     allowProposedApi: true,
     // Links a program marks as such (OSC 8), as the web addresses below.
@@ -225,6 +226,7 @@ export function makeDrawing(session: Session, e: Entry): Drawing {
     new WebLinksAddon((e, uri) => openLink(e, url(uri), term), {
       hover: (e, uri) => pointAt(host, e, url(uri)),
       leave: () => pointAt(host, null, null),
+      urlRegex: WEB_ADDRESS,
     }),
   )
   term.registerLinkProvider({ provideLinks: (y, done) => providePathLinks(term, session, host, y, done, () => startedIn.get(session.id) ?? session.cwd) })
@@ -390,7 +392,8 @@ export function openTerminal(e: Drawing): void {
   if (e.opened) return
   e.term.open(e.host)
   e.opened = true
-  // Marked on its element, for a check that the change still fits the xterm the app ships.
+  // Marked on its element, for a check that the changes still fit the xterm the app ships.
   e.host.dataset.quietSelection = quietSelectionRedraws(e.term) ? 'on' : 'off'
+  e.host.dataset.contrastFit = fitContrast(e.term) ? 'on' : 'off'
 }
 

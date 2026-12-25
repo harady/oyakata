@@ -88,6 +88,10 @@ export interface PullRequestsApi {
   linkedPullRequests(urls: string[]): Promise<Record<string, LinkedPullRequest>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
+  /** Whether each thread on lines is resolved, by its first comment (none for one GitHub did not tell of); null when that cannot be read. */
+  resolvedPullRequestThreads(root: string, number: number): Promise<Record<number, boolean> | null>
+  /** Resolves the thread on lines begun with this comment, or takes that back, as the account shown (`login`). */
+  resolvePullRequestThread(root: string, number: number, url: string, comment: number, resolved: boolean, login: string): Promise<{ ok: true } | { ok: false; error: string }>
   listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; more: boolean; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>
@@ -97,20 +101,24 @@ export interface PullRequestsApi {
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity } | { ok: false; error: string }>
   /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
   pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
-  changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed'): Promise<PullRequestStateReply>
+  /** Closes or reopens the branch's pull request, only as the account the person was shown (`login`), as do the three writes below. */
+  changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed', login: string): Promise<PullRequestStateReply>
   /** The branch's pull request as it stands for merging (read when the person opens the merge, and `settled` as they press to merge). */
   pullRequestMergeView(root: string, branch: string, confirmedUrl: string, settled?: boolean): Promise<PullRequestMergeView>
   /** Merges the branch's pull request, only if its head is still the commit the person saw. The branch is kept. */
-  mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string): Promise<PullRequestStateReply>
+  mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string, login: string): Promise<PullRequestStateReply>
   /**
    * Turns GitHub's auto-merge on (merged this way once checks and reviews allow, only while its
    * head is the commit the person saw) or off (method null) for the branch's pull request.
    */
-  autoMergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod | null, head: string): Promise<PullRequestStateReply>
+  autoMergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod | null, head: string, login: string): Promise<PullRequestStateReply>
+  /** Marks the branch's pull request, a draft, ready for review, as the account shown (`login`). */
+  readyPullRequest(root: string, branch: string, confirmedUrl: string, login: string): Promise<PullRequestStateReply>
   pullRequestReviewers(root: string, branch: string, confirmedUrl: string): Promise<PullRequestReviewers>
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
-  requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[]): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
+  requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[], login: string): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
   githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
+  githubIssueBody(folder: string, url: string): Promise<{ ok: true; body: string } | { ok: false; error: string }>
   /** The latest pull requests and issues of the folder's repository, for the `#` in a message box. */
   githubReferences(folder: string): Promise<GithubReferencesReply>
   /** The open pull requests of the folder's repository: as read in the last half minute, or read now when `again`. */

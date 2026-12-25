@@ -7,7 +7,7 @@
 // reason, the message and Retry, and the others go on.
 
 import type { RefObject } from 'react'
-import { activeWorkbench, cleanLaunchOptions, githubWorkItem, lastAccount, newId, newSessionDefaults, panesOf, titleFromMessage, withoutForbiddenPermission, type AppState, type Session, type VendorId } from '@oyakata/core'
+import { activeWorkbench, cleanLaunchOptions, githubWorkItem, newId, newSessionDefaults, offeredAccount, panesOf, titleFromMessage, withoutForbiddenPermission, type AppState, type Session, type VendorId } from '@oyakata/core'
 import type { DraftWorktreeAttempt, JustTrusted, WorktreeChoiceValue } from '../newSession'
 import { keepNewSession, keptNewSession, newSessionItem, saveNewSessionItem, saveNewSessionText } from '../newSessionKept'
 import { isHeld } from '../terminalState'
@@ -22,7 +22,7 @@ const SETUP_WAIT_MS = 10 * 60_000
 /** A page for one of the other agents, with the options and the account it would open with. */
 function pageLike(state: AppState, first: Session, vendor: VendorId): Session {
   const launch = withoutForbiddenPermission(state.settings, cleanLaunchOptions(newSessionDefaults(state.settings, vendor, first.cwd)))
-  const account = lastAccount(state.settings, vendor)
+  const account = offeredAccount(state, vendor, first.cwd)
   return { id: newId('s'), vendor, cwd: first.cwd, title: first.title, createdAt: Date.now(), draft: true, useWorktree: true, ...(launch ? { launch } : {}), ...(account ? { account } : {}) }
 }
 

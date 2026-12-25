@@ -6,6 +6,7 @@ import Markdown, { defaultUrlTransform, type Components } from 'react-markdown'
 import { githubMarkdown } from '../../shared/markdownFlavor'
 import remarkMath from 'remark-math'
 import { remarkLineBreaks } from './remarkLineBreaks'
+import { remarkWebAddresses } from './remarkWebAddresses'
 import { mayNameWindowsPath, remarkWindowsPaths } from './remarkWindowsPaths'
 import { fileLinkPosition, fileLinkTarget, isDrivePath, isNetworkPath, pathPieces, type FileLinkPosition, type TextPiece } from '@oyakata/core'
 import { chatTerminal, LINK_MENU_EVENT, type TerminalLink } from './chatTerminal'
@@ -378,6 +379,18 @@ const MARKDOWN: Components = {
   table: ({ children }) => <MessageTable>{children}</MessageTable>,
 }
 
+/** GitHub text can come from anyone. Keep chat formatting without loading media or looking up local files. */
+const ISSUE_MARKDOWN: Components = {
+  ...MARKDOWN,
+  img: ({ alt }) => <>{alt}</>,
+  // A chat's browser and link menu would open behind the modal dialog.
+  a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <a href={href} target="_blank" rel="noreferrer">{children}</a> : <>{children}</>,
+}
+
+export const IssueText = memo(function IssueText({ text }: { text: string }) {
+  return <div className="md"><Markdown remarkPlugins={[githubMarkdown, remarkMath, remarkWebAddresses, remarkLineBreaks]} components={ISSUE_MARKDOWN}>{text}</Markdown></div>
+})
+
 function MessageTable({ children }: { children: ReactNode }) {
   const table = useRef<HTMLTableElement>(null)
   const csv = () => {
@@ -398,8 +411,8 @@ function MessageTable({ children }: { children: ReactNode }) {
   )
 }
 
-const REMARK_PLUGINS = [githubMarkdown, remarkMath, remarkLineBreaks, remarkFilePaths]
-const REMARK_PLUGINS_WITH_PATHS = [githubMarkdown, remarkMath, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS = [githubMarkdown, remarkMath, remarkWebAddresses, remarkLineBreaks, remarkFilePaths]
+const REMARK_PLUGINS_WITH_PATHS = [githubMarkdown, remarkMath, remarkWebAddresses, remarkWindowsPaths, remarkLineBreaks, remarkFilePaths]
 
 /**
  * How many messages are kept read (see readMarkdown): those in view in about ten chats, with the

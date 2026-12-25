@@ -582,6 +582,57 @@ try {
   await shortViewport.detach()
   check('a new session is asked for on the phone with an agent and a recent folder to pick', await phone.locator('.phone-new-form select').count() === 2 && (await phone.locator('.phone-new-form select').nth(1).innerText()).trim().length > 0)
   check('and cannot be started with no message', await phone.getByRole('button', { name: 'Start', exact: true }).isDisabled())
+  // Hold a retry's answer until the person has edited the form or opened another one.
+  {
+    const message = phone.locator('.phone-new-form textarea')
+    const start = phone.locator('.phone-start')
+    const requests = []
+    await phone.route('**/api/new', (route) => { requests.push(route) })
+    const take = async () => {
+      if (!await until(async () => requests.length > 0)) throw new Error('No start request')
+      return requests.shift()
+    }
+    for (const leave of [false, true]) {
+      const original = leave ? 'Before leaving' : 'Before editing'
+      await message.fill(original)
+      await start.click()
+      const first = await take()
+      await first.abort()
+      const retry = await take()
+      if (leave) {
+        await phone.locator('.phone-back').click()
+        await phone.getByRole('button', { name: 'New session' }).click()
+      }
+      await message.fill('Next draft')
+      await retry.fulfill({ json: { ok: true, sessionId: 's_build' } })
+      await phone.waitForTimeout(300)
+      check(`a late start after ${leave ? 'going back' : 'editing'} leaves the new draft alone`, await message.isVisible() && await message.inputValue() === 'Next draft' && await start.isEnabled() && !requests.length)
+      // Both replies arrived late. Try the same words again, once now and once much later.
+      await message.fill(original)
+      if (leave) await phone.evaluate(() => { window.realNow = Date.now; Date.now = () => window.realNow() + 6 * 60_000 })
+      await start.click()
+      const next = await take()
+      if (leave) await phone.evaluate(() => { Date.now = window.realNow; delete window.realNow })
+      const same = next.request().postDataJSON().once === first.request().postDataJSON().once
+      check(leave ? 'a later start gets a new ID after a late success' : 'an immediate retry reuses the ID after a late success', leave ? !same : same)
+      await next.fulfill({ json: { ok: false } })
+    }
+    // Even if the original request reached the computer, pressing Start again must not start it twice.
+    await message.fill('Unconfirmed')
+    await start.click()
+    const pending = await take()
+    await message.fill('Another draft')
+    await pending.abort()
+    await phone.waitForTimeout(600)
+    check('editing stops automatic retries without sending the new draft', !requests.length && await start.isEnabled())
+    await message.fill('Unconfirmed')
+    await start.click()
+    const repeated = await take()
+    const once = pending.request().postDataJSON().once
+    check('asking for the original start again reuses its ID', !!once && repeated.request().postDataJSON().once === once)
+    await repeated.fulfill({ json: { ok: false } })
+    await phone.unroute('**/api/new')
+  }
   await phone.locator('.phone-new-form textarea').fill('hello from a new phone session')
   // The connection goes while it starts, as when the phone's screen goes off: the computer has the request, the phone hears nothing.
   let starts = 0
@@ -750,6 +801,14 @@ try {
   check('and takes it out of the address', !(await phone.evaluate(() => location.hash)).includes('session'))
   await phone.goBack().catch(() => {})
   await until(async () => (await phone.locator('.phone-sessions').count()) > 0)
+  await phone.getByRole('button', { name: 'New session' }).click()
+  const draft = phone.locator('.phone-new-form textarea')
+  await draft.fill('Keep this draft')
+  await phone.evaluate(() => (location.hash = 'session=s_docs'))
+  check('a tapped note opens its chat over New session', await until(async () => (await phone.locator('.phone-chat .phone-chat-title').innerText()).includes('Docs renamed')))
+  await phone.goBack().catch(() => {})
+  check('back returns to the unfinished first message', await until(async () => await draft.isVisible() && (await draft.inputValue()) === 'Keep this draft'))
+  await phone.locator('.phone-back').click()
 
   // "Your turn": the computer shows another session, so one asking for permission waits.
   await ask('/api/act', asJson({ session: build.id, act: { kind: 'message', text: 'write queue.txt' } }))
@@ -760,6 +819,43 @@ try {
   await phone.evaluate(() => (location.hash = 'session=s_build'))
   const asked = turns.locator('.approval')
   check('a note tapped for it stays on the list, open with its request', await until(async () => (await asked.count()) === 1) && (await phone.locator('.phone-chat').count()) === 0)
+  await phone.locator('.phone-gear').click()
+  await phone.locator('.phone-setting.phone-push').waitFor()
+  await phone.evaluate(() => (location.hash = 'session=s_build'))
+  check('a note tapped in Settings brings the approval request to the front', await until(async () => (await asked.count()) === 1))
+  await phone.getByRole('button', { name: 'New session' }).click()
+  await draft.fill('Still writing')
+  await phone.evaluate(() => (location.hash = 'session=s_build'))
+  check('a waiting session opens over New session', await until(() => asked.isVisible()))
+  await phone.goBack().catch(() => {})
+  check('back from an approval preserves the first message', await until(async () => await draft.isVisible() && (await draft.inputValue()) === 'Still writing'))
+  await phone.locator('.phone-back').click()
+  // As with a notification delivered to the open page, add no history entry for the address.
+  const notifyBuild = () => phone.evaluate(() => {
+    history.replaceState(history.state, '', '#session=s_build')
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+  })
+  writeFileSync(join(docsSite, 'guide.txt'), 'Updated guide')
+  for (const screen of ['Chat', 'Changes', 'Files']) {
+    await phone.getByRole('button', { name: 'New session' }).click()
+    await draft.fill('Another draft')
+    await notifyBuild()
+    await asked.waitFor()
+    await phone.locator('.phone-session', { hasText: 'Docs renamed' }).click()
+    await phone.locator('.phone-chat').waitFor()
+    if (screen !== 'Chat') {
+      await phone.locator(screen === 'Changes' ? '.phone-changes' : '.phone-files-line').click()
+      await phone.getByRole('dialog', { name: screen }).waitFor()
+    }
+    await notifyBuild()
+    // Wait for Back to settle: the list can briefly appear before the wrong page returns.
+    const visible = await until(async () => await phone.evaluate(() => history.state?.turns) && await asked.isVisible())
+    check(`a second approval note over ${screen} shows the request above the draft`, visible)
+    if (!visible) throw new Error('The approval was hidden after opening ' + screen)
+    await phone.getByRole('button', { name: 'New session' }).click()
+    check(`one press returns to the draft after a note over ${screen}`, await until(async () => await draft.isVisible() && await draft.inputValue() === 'Another draft'))
+    await phone.locator('.phone-back').click()
+  }
   check('Your turn on the phone names the same agent', await until(async () => (await asked.locator('.prompt-source').allTextContents()).join() === 'Notes helper'))
   {
     const png = await app.evaluate(async ({ BrowserWindow }) => {

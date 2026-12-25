@@ -23,6 +23,28 @@ import { codexToolSummary } from './codexChat.ts'
 import { DETAIL_LIMIT, type CodexEditPreviews } from './codexEditPreview.ts'
 export { CodexEditPreviews } from './codexEditPreview.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
+import { cleanStartingPoint } from './worktrees.ts'
+
+export type CodexReviewScope = null | string | { type: 'commit'; sha: string } | { type: 'custom'; instructions: string }
+export const REVIEW_INSTRUCTIONS_MAX = 16_000
+
+/** A review takes exactly one target. A commit is the full object ID from the history picker. */
+export function codexReviewTarget(scope: unknown) {
+  if (scope === null) return { type: 'uncommittedChanges' } as const
+  if (typeof scope === 'string') {
+    const branch = cleanStartingPoint(scope)
+    return branch ? { type: 'baseBranch', branch } as const : null
+  }
+  if (!isRecord(scope) || Object.keys(scope).length !== 2) return null
+  if (scope.type === 'commit' && typeof scope.sha === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(scope.sha)) {
+    return { type: 'commit', sha: scope.sha } as const
+  }
+  if (scope.type === 'custom' && typeof scope.instructions === 'string') {
+    const instructions = scope.instructions.trim()
+    if (instructions && instructions.length <= REVIEW_INSTRUCTIONS_MAX && !instructions.includes('\0')) return { type: 'custom', instructions } as const
+  }
+  return null
+}
 
 type RpcId = number | string
 
@@ -31,9 +53,15 @@ export function isCodexCompactCommand(text: string, attachmentCount: number): bo
   return attachmentCount === 0 && text.trim() === '/compact'
 }
 
-/** With an attachment or additional text, this is a normal message. */
+/** Bare /plan toggles the mode. A request after it only turns planning on. */
 export function isCodexPlanCommand(text: string, attachmentCount: number): boolean {
   return attachmentCount === 0 && text.trim() === '/plan'
+}
+
+export function planRequest(text: string): string | undefined {
+  const command = text.trim()
+  if (!/^\/plan\s/.test(command)) return undefined
+  return command.slice(5).trimStart()
 }
 
 /** What one line from `codex app-server` says, as far as the app needs. */
@@ -78,8 +106,11 @@ export type CodexServerEvent =
   | { kind: 'context'; usedTokens: number; contextWindow?: number }
   | { kind: 'rate-limits'; rateLimits: unknown }
   | { kind: 'error'; message: string }
+  | { kind: 'warning'; threadId?: string; message: string; configPath?: string }
   /** An administrator's requirements do not allow the permission it was told to run in: it runs in one they do. */
   | { kind: 'permission-refused' }
+  | { kind: 'mcp-call'; threadId: string; turnId: string; itemId: string; ended: boolean }
+  | { kind: 'mcp-progress'; threadId: string; turnId: string; itemId: string; message: string }
   /** A request failed (the network, the service) and Codex tries again: which try, and how many at most when it says. */
   | { kind: 'retrying'; threadId?: string; attempt: number; max?: number }
   /** The conversation's goal changed (`goal`, a ThreadGoal as Codex gives it) or was cleared (null). */
@@ -92,6 +123,12 @@ export interface CodexQuestion {
   options: { label: string; description?: string }[]
   /** An answer of the user's own words is taken. */
   isOther: boolean
+}
+
+/** A single plain line for a notice or a tool row, even for a verbose server. */
+function shortLine(value: unknown): string {
+  const text = str(value)?.replace(/\s+/g, ' ').trim() ?? ''
+  return text.length > 512 ? text.slice(0, 511).replace(/[\uD800-\uDBFF]$/, '') + '…' : text
 }
 
 const MAX_LINE = 4_000_000
@@ -201,6 +238,13 @@ export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): C
       const text = str(p.delta)
       return threadId && itemId && text ? [{ kind: 'command-output', threadId, itemId, text: text.slice(-TASK_TEXT) }] : []
     }
+    case 'item/mcpToolCall/progress': {
+      const threadId = str(p.threadId)
+      const turnId = str(p.turnId)
+      const itemId = str(p.itemId)
+      const message = shortLine(p.message)
+      return threadId && turnId && itemId && message ? [{ kind: 'mcp-progress', threadId, turnId, itemId, message }] : []
+    }
     case 'item/plan/delta':
     case 'item/agentMessage/delta': {
       const itemId = str(p.itemId)
@@ -225,9 +269,15 @@ export function parseCodexServerLine(line: string, edits?: CodexEditPreviews): C
       return threadId && goal !== undefined ? [{ kind: 'goal', threadId, goal }] : []
     }
     case 'configWarning':
-    case 'warning':
+    case 'warning': {
       // As codex-cli 0.180.0 says it, once for each of the settings a permission is made of.
-      return /^Configured value for `(?:approval_policy|permission_profile|sandbox_mode)` is disallowed by requirements/.test(str(p.summary) ?? str(p.message) ?? '') ? [{ kind: 'permission-refused' }] : []
+      if (/^Configured value for `(?:approval_policy|permission_profile|sandbox_mode)` is disallowed by requirements/.test(str(p.summary) ?? str(p.message) ?? '')) return [{ kind: 'permission-refused' }]
+      const message = (str(method === 'configWarning' ? p.summary : p.message) ?? '').replace(/\s+/g, ' ').trim()
+      const threadId = str(p.threadId)
+      const configPath = method === 'configWarning' && p.threadId == null ? str(p.path) : undefined
+      if (!message || (!threadId && method !== 'configWarning')) return []
+      return [{ kind: 'warning', message, ...(threadId ? { threadId } : configPath ? { configPath } : {}) }]
+    }
     case 'error': {
       const message = isRecord(p.error) ? str(p.error.message) : undefined
       if (p.willRetry === true) {
@@ -339,6 +389,9 @@ function itemEvents(ended: boolean, p: Record<string, unknown>): CodexServerEven
   } else if (type === 'userMessage' && !ended) {
     const turnId = str(p.turnId)
     events.push({ kind: 'message-taken', threadId, ...(turnId ? { turnId } : {}) })
+  } else if (type === 'mcpToolCall') {
+    const turnId = str(p.turnId)
+    if (turnId) events.push({ kind: 'mcp-call', threadId, turnId, itemId, ended })
   } else if (type === 'sleep') {
     const durationMs = num(item.durationMs)
     events.push({ kind: 'resting', threadId, on: !ended, ...(durationMs !== undefined && durationMs >= 0 ? { durationMs } : {}) })

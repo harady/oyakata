@@ -271,6 +271,7 @@ export * from './workbenchGroups.ts'
 export * from './chatQuote.ts'
 export * from './agentInfo.ts'
 export * from './terminalLinks.ts'
+export * from './webAddress.ts'
 export * from './layout.ts'
 export * from './launch.ts'
 export * from './fileTree.ts'
@@ -291,6 +292,7 @@ export * from './usageCount.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
 export * from './history.ts'
+import { recentFolderKey } from './history.ts'
 export * from './farConversations.ts'
 export * from './diffNotes.ts'
 export * from './documentNotes.ts'
@@ -342,7 +344,7 @@ export * from './tabWindow.ts'
 export * from './sessionCompact.ts'
 export * from './sessionArchive.ts'
 export * from './projectFolders.ts'
-import { cleanAccount, hasAccounts, lastAccount, type VendorAccount } from './accounts.ts'
+import { cleanAccount, hasAccounts, offeredAccount, sameAccountFolder, type VendorAccount } from './accounts.ts'
 import { cleanName, cleanNote } from './names.ts'
 import { workbenchGroupNames } from './workbenchGroups.ts'
 import { isScratchFolder } from './projects.ts'
@@ -782,7 +784,7 @@ function mainFolderOf(s: Pick<Session, 'cwd' | 'worktree'>): string {
  * (a worktree is chosen from that folder's own worktree menu). Nor is the folder a set-up terminal
  * opened in (see Session.setup).
  */
-export function recentFolders(sessions: readonly Session[], limit = 6): string[] {
+export function recentFolders(sessions: readonly Session[], limit = 6, platform?: string): string[] {
   const used = sessions
     .filter((s) => !s.draft && !s.setup && s.cwd)
     .map((s) => ({ cwd: mainFolderOf(s), at: s.lastActiveAt ?? s.createdAt }))
@@ -790,7 +792,7 @@ export function recentFolders(sessions: readonly Session[], limit = 6): string[]
   const seen = new Set<string>()
   const out: string[] = []
   for (const { cwd } of used) {
-    const key = cwd.replace(/[\\/]+$/, '').toLowerCase()
+    const key = recentFolderKey(cwd, platform)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(cwd)
@@ -856,7 +858,7 @@ export function openDraft(
   const session: Session = { id, vendor: input.vendor, cwd, title: NEW_SESSION_TITLE, createdAt: Date.now(), draft: true }
   const launch = input.vendor === 'shell' ? undefined : withoutForbiddenPermission(state.settings, cleanLaunchOptions(input.launch))
   if (launch) session.launch = launch
-  const account = lastAccount(state.settings, input.vendor)
+  const account = offeredAccount(state, input.vendor, cwd)
   if (account) session.account = account
   const withSession = { ...state, sessions: [...state.sessions, session] }
   const place = (l: LayoutNode): LayoutNode => {
@@ -870,7 +872,7 @@ export function openDraft(
   return { state: updateLayout(withSession, wb.id, place), session }
 }
 
-/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account last used; `account: null` is the usual account. */
+/** Changes what a draft will start with. Another agent starts from its own options (`launch`) and the account offered for it; `account: null` is the usual account. Another folder brings its own account, unless one was picked on the page. */
 export function updateDraft(state: AppState, id: string, patch: { vendor?: VendorId; cwd?: string; launch?: LaunchOptions; useWorktree?: boolean; account?: VendorAccount | null }): AppState {
   return {
     ...state,
@@ -878,10 +880,11 @@ export function updateDraft(state: AppState, id: string, patch: { vendor?: Vendo
       if (s.id !== id || !s.draft) return s
       const next: Session = { ...s }
       if (patch.vendor) next.vendor = patch.vendor
-      const account = patch.account !== undefined ? patch.account : next.vendor === s.vendor ? s.account : lastAccount(state.settings, next.vendor)
+      if (patch.cwd !== undefined) next.cwd = patch.cwd
+      const asOffered = next.vendor !== s.vendor || sameAccountFolder(s.account?.folder, offeredAccount(state, s.vendor, s.cwd)?.folder)
+      const account = patch.account !== undefined ? patch.account : asOffered ? offeredAccount(state, next.vendor, next.cwd) : s.account
       if (account && hasAccounts(next.vendor)) next.account = account
       else delete next.account
-      if (patch.cwd !== undefined) next.cwd = patch.cwd
       if (patch.useWorktree === true) next.useWorktree = true
       else if (patch.useWorktree === false) delete next.useWorktree
       if (patch.vendor || patch.launch) {

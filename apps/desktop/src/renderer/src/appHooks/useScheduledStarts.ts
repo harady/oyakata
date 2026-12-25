@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
-import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted, projectFolder, runsChatOnly, unattendedDefaults, isHere, toldPermission } from '@oyakata/core'
+import { newSessionView, newId, folderName, type SessionWorktree, newSessionDefaults, launchToStartAfterReading, addStartedSession, archiveSession, PHONE_START_TASK_ID, sessionsInLayout, type ScheduledTask, type AppState, projectMuted, projectFolder, runsChatOnly, unattendedDefaults, isHere, toldPermission, sameAccountFolder } from '@oyakata/core'
 import type { BotWorkStart, EmptySubmodule } from '../../../shared/api'
 import { knownPlace } from '../sameProjects'
 import * as terminals from '../terminalPool'
@@ -101,7 +101,7 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
     if (!current) return { ok: false, error: 'The app is still loading' }
     if ((await window.oyakata.missingFolders([task.cwd])).length) return { ok: false, error: `The folder is not there: ${task.cwd}` }
     // A task that goes on in its previous session: its prompt is sent there (the session is started again if it ended).
-    const again = task.continueSessionId ? current.sessions.find((s) => s.id === task.continueSessionId && !s.archived && s.vendor === task.vendor && s.cwd === task.cwd) : undefined
+    const again = task.continueSessionId ? current.sessions.find((s) => s.id === task.continueSessionId && !s.archived && s.vendor === task.vendor && s.cwd === task.cwd && (!!task.chat || sameAccountFolder(s.account?.folder, task.account?.folder))) : undefined
     if (task.chat && !again) return { ok: false, error: 'The chat is not there any more' }
     if (!again || ['not-started', 'exited'].includes(terminals.statusOf(again.id))) {
       const problem = await startProblem(current.settings, task.vendor, task.cwd, again && (runsChatOnly(again) ? 'chat' : 'terminal'))
@@ -139,12 +139,12 @@ export function useScheduledStarts(stateRef: RefObject<AppState | null>, update:
         ? undefined
         : await launchToStartAfterReading(
             task.vendor,
-            () => window.oyakata.defaultPermission(task.vendor, cwd),
+            () => window.oyakata.defaultPermission(task.vendor, cwd, task.account?.folder),
             () => ({ settings: (stateRef.current ?? current).settings, launch: wantedWith((stateRef.current ?? current).settings) }),
           )
     const launch = isHere(cwd) ? read : toldPermission(task.vendor, read)
     const view = newSessionView(current.settings, task.vendor)
-    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view }
+    const input = { id: newId('s'), vendor: task.vendor, cwd, title: task.name, launch, worktree, now: Date.now(), view, account: task.account }
     const { session } = addStartedSession(stateRef.current ?? current, '', input)
     update((s) => addStartedSession(s, '', input).state)
     if (olderBase) noteOlderBase(session.id, olderBase)

@@ -10,7 +10,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { advanceMainTime } from './testClock.mjs'
@@ -95,10 +95,10 @@ writeFileSync(parts, JSON.stringify({
   ],
 }))
 const reviewComments = join(userData, 'review-comments.json')
-const comment = { id: 81, path: 'src/loader.ts', line: 3, body: 'Keep the fallback.',
+const comment = { id: 81, path: 'src/loader.ts', line: 3, body: 'Keep the **fallback**.', created_at: '2026-11-30T00:00:00Z', diff_hunk: '@@ -1,2 +1,2 @@\n const a = 1\n-const b = 2\n+const b = 3',
   user: { login: 'reviewer' }, reactions: { total_count: 1 }, pull_request_url: 'https://api.github.com/repos/example/app/pulls/7' }
 const reviewFixture = (login, fail = false) => writeFileSync(reviewComments, JSON.stringify({
-  login, fail, comments: [comment, { ...comment, id: 82, in_reply_to_id: 81, body: 'I agree.' },
+  login, fail, resolved: [90], comments: [{ ...comment, id: 90, body: 'Settled.', path: 'src/old.ts' }, { ...comment, id: 82, in_reply_to_id: 81, body: 'I agree.' }, comment,
     { ...comment, id: 99, body: 'Other pull request', pull_request_url: 'https://api.github.com/repos/example/app/pulls/8' }],
 }))
 reviewFixture('first-user')
@@ -384,6 +384,7 @@ try {
   const question = await page.evaluate(() => globalThis.oyakataTestDialogs.at(-1) ?? '')
   check('closing asks about the exact pull request and keeps the branch',
     question.includes('Close pull request #7?') && question.includes('https://github.com/example/app/pull/7'))
+  check('and names the account it is closed as', question.includes('This will close it on GitHub as @first-user using gh.'))
   await openRowMenu()
   check('cancelling leaves the pull request open', await closePr.isVisible())
   await page.evaluate(() => { globalThis.oyakataTestSayNoTo = null })
@@ -407,11 +408,36 @@ try {
   writeFileSync(pullRequests, originalList)
   await refresh()
 
+  writeFileSync(reviewView, JSON.stringify({ 7: { description: '## Why\n\nIt read **past** the end.\n\n![A chart](https://example.com/chart.png)',
+    comments: [{ databaseId: 5, author: { login: 'amy' }, createdAt: '2026-11-30T00:00:00Z', body: '| a | b |\n|---|---|\n| 1 | 2 |\n\n<b>Not bold</b>' }],
+    reviews: [{ author: { login: 'reviewer' }, submittedAt: '2026-11-30T00:00:00Z', state: 'COMMENTED', body: '' }] } }))
   await openRowMenu()
   await sessionMenu.getByText('Show pull request', { exact: true }).click()
   const activity = page.getByRole('dialog', { name: 'Pull request #7' })
-  await activity.getByRole('button', { name: 'Load inline review comments' }).click()
-  const thread = activity.locator('li').filter({ hasText: 'Keep the fallback.' })
+  const thread = activity.locator('.pr-thread').filter({ hasText: 'Keep the fallback.' })
+  await thread.waitFor()
+  await activity.getByRole('table').waitFor()
+  check('the description comes first, drawn from its Markdown', await activity.getByRole('heading', { name: 'Why' }).isVisible() &&
+    await activity.locator('.pr-description strong').innerText() === 'past')
+  check('its headings are set as it wrote them', await activity.getByRole('heading', { name: 'Why' }).evaluate((h) => getComputedStyle(h).textTransform) === 'none')
+  check('a picture in it is a link, and HTML stays text', await activity.locator('.pr-words img').count() === 0 &&
+    await activity.getByRole('link', { name: 'Image: A chart' }).isVisible() && await activity.getByText('<b>Not bold</b>').isVisible())
+  check('a review without words of its own is left out', await activity.getByText('No reviews yet.').isVisible())
+  check('a thread shows its lines, then the comment and the answer in order', (await thread.locator('.diff-line').allInnerTexts()).join('|') === ' const a = 1|-const b = 2|+const b = 3' &&
+    (await thread.locator('.pr-words').allInnerTexts()).map((s) => s.trim()).join('|') === 'Keep the fallback.|I agree.')
+  const settled = activity.locator('.pr-thread').filter({ hasText: 'src/old.ts:3' })
+  check('a resolved thread says so and is folded', await settled.getByText('Resolved', { exact: true }).isVisible() && !await settled.getByText('Settled.').isVisible())
+  await settled.locator('summary').click()
+  check('and opens when pressed', await settled.getByText('Settled.').isVisible())
+  await shot('pr-conversation.png')
+  check('it is said before that which account resolves', await page.getByText('Conversations are resolved on GitHub as @first-user using gh.').isVisible())
+  await settled.getByRole('button', { name: 'Unresolve conversation' }).click()
+  check('a resolved thread is opened again', await until(page, async () => await settled.locator('summary').count() === 0) &&
+    JSON.stringify(writes().at(-1)) === JSON.stringify({ thread: 90, resolved: false }))
+  await settled.getByRole('button', { name: 'Resolve conversation' }).click()
+  check('and resolved from here', await until(page, async () => await settled.locator('summary').count() === 1) &&
+    JSON.stringify(writes().at(-1)) === JSON.stringify({ thread: 90, resolved: true }))
+  rmSync(reviewWrites)
   await thread.getByRole('button', { name: 'Reply…' }).click()
   const sendReply = thread.getByRole('button', { name: 'Send reply' })
   const reply = thread.getByRole('textbox', { name: 'Reply' })
@@ -433,7 +459,7 @@ try {
   await activity.getByText('Reply sent.').waitFor()
   check('reply sends the checked account, exact root comment and multiline body', writes().length === 1 &&
     writes()[0].login === 'first-user' && writes()[0].id === 81 && writes()[0].body === 'Preserved the fallback.\nThanks!')
-  const child = activity.locator('li').filter({ hasText: 'I agree.' })
+  const child = activity.locator('.pr-thread-comment').filter({ hasText: 'I agree.' })
   await child.getByRole('button', { name: 'Add reaction…' }).click()
   await child.getByRole('combobox', { name: 'Reaction' }).selectOption('heart')
   await child.getByText('This will be posted to GitHub as @first-user using gh.', { exact: true }).waitFor()
@@ -474,6 +500,25 @@ try {
   await tab('Conversation').click()
   check('going back keeps what was read', await activity.getByText('Keep the fallback.').first().isVisible())
   await activity.getByRole('button', { name: 'Close' }).click()
+
+  // A long discussion: as many comments on lines as are read at once, in 50 threads.
+  const words = 'Some **words** with `code`, a [link](https://example.com/page) and a list:\n\n- one\n- two\n\n```js\nconst a = 1\n```'
+  writeFileSync(reviewComments, JSON.stringify({ login: 'first-user', resolved: [], comments: Array.from({ length: 50 }, (_, i) => [
+    { ...comment, id: 1001 + i * 2, in_reply_to_id: 1000 + i * 2, body: words }, { ...comment, id: 1000 + i * 2, body: words }]).flat() }))
+  await page.evaluate(() => {
+    globalThis.longTasks = []
+    new PerformanceObserver((list) => globalThis.longTasks.push(...list.getEntries().map((e) => e.duration))).observe({ entryTypes: ['longtask'] })
+  })
+  await openRowMenu()
+  const pressed = Date.now()
+  await sessionMenu.getByText('Show pull request', { exact: true }).click()
+  const all = await until(page, async () => await activity.locator('.pr-thread').count() === 50)
+  const took = Date.now() - pressed
+  const longest = Math.round(Math.max(0, ...await page.evaluate(() => globalThis.longTasks)))
+  check('fifty threads open without holding up the window', all && longest < 1000, `${took} ms, longest hold ${longest} ms`)
+  await activity.getByRole('button', { name: 'Close' }).click()
+  reviewFixture('first-user')
+  writeFileSync(reviewView, JSON.stringify({ 7: { comments: [], reviews: [] } }))
   await openRowMenu()
   await sessionMenu.getByText('GitHub issues…', { exact: true }).click()
   const issueList = page.getByRole('dialog', { name: 'GitHub issues' })
@@ -564,6 +609,20 @@ try {
   await openMerge()
   await merge.getByText('It has conflicts with its base branch. Resolve them first.').waitFor()
   check('a pull request with conflicts cannot be merged from here', await merge.getByRole('button', { name: 'Create a merge commit' }).isDisabled())
+  await page.keyboard.press('Escape')
+
+  // A draft is made ready here, and can then be merged in the same window.
+  landFixture({ pull: landPull({ draft: true, node_id: 'PR_seven' }) })
+  await openMerge()
+  await merge.getByText('It is a draft. Mark it ready for review to merge it.').waitFor()
+  check('a draft says as whom it will be made ready', await merge.getByText('This will mark it ready for review on GitHub as @first-user using gh.').isVisible())
+  await merge.getByRole('button', { name: 'Ready for review' }).click()
+  check('it is asked of GitHub once', await until(page, async () => JSON.stringify(landWrites().at(-1)) === JSON.stringify({ ready: 'repos/example/app/pulls/7' })))
+  await merge.getByText('It is a draft. Mark it ready for review to merge it.').waitFor()
+  landFixture()
+  await page.keyboard.press('Escape')
+  await openMerge()
+  check('and then it can be merged', await until(page, () => merge.getByRole('button', { name: 'Create a merge commit' }).isEnabled()))
   await page.keyboard.press('Escape')
 
   // Held back for checks or reviews: auto-merge instead, only where the repository allows it.
