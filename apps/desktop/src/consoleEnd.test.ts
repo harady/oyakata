@@ -101,6 +101,8 @@ test('a number that has become a program of another’s is left alone', { skip: 
   endWithConsole(git as unknown as ChildProcess)
   git.exitCode = 0
   await wait(8000)
+  // Nor as the app ends, by the way used when a console could not be joined.
+  endWithConsolesSync([pid])
   try {
     assert.doesNotThrow(() => process.kill(pid, 0), 'it runs on')
   } finally {

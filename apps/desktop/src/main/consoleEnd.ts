@@ -18,9 +18,10 @@ import { spawnHidden, spawnSyncHidden } from '../shared/hiddenChild.ts'
  * there: a shell ended while it starts a program can leave one more. Being in the console itself, it
  * can go on looking once the program given has ended. A program given can end before it is looked at, and
  * its number go to another: it is opened first, which keeps the number its own, and passed over unless the
- * app started it. What is found is opened before it is ended for the same reason. It fails, ending nothing,
- * when the app is in that console. What it asks of Windows is declared without Add-Type, whose compiler
- * takes a while.
+ * app started it: that one is not to be ended in another way either. What is found is opened before it is
+ * ended for the same reason. It fails, ending nothing, when the app is in that console. It writes the
+ * numbers of the app's own it could not end. What it asks of Windows is declared without Add-Type, whose
+ * compiler takes a while.
  */
 const END_CONSOLES = `$ErrorActionPreference = 'Stop'
 $type = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'Consoles'), 'Run').DefineDynamicModule('Consoles').DefineType('Consoles', 'Public,Class')
@@ -32,30 +33,33 @@ foreach ($call in @(
   @('NtQueryInformationProcess', 'ntdll.dll', [int], @([IntPtr], [int], [long[]], [int], [IntPtr]))
 )) { $type.DefinePInvokeMethod($call[0], $call[1], 'Public,Static,PinvokeImpl', 'Standard', $call[2], [Type[]]$call[3], 'Winapi', 'Auto').SetImplementationFlags('PreserveSig') }
 $windows = $type.CreateType()
-$left = $false
+$left = @()
 $clock = [Diagnostics.Stopwatch]::StartNew()
 foreach ($id in @(GIVEN)) {
   [void]$windows::FreeConsole()
   # Never closed: held until this script ends.
   $held = $windows::OpenProcess(0x1000, $false, $id)
   $about = New-Object 'long[]' 6
-  if ($held -eq [IntPtr]::Zero -or $windows::NtQueryInformationProcess($held, 0, $about, 48, [IntPtr]::Zero) -ne 0 -or $about[5] -ne ASKS) { $left = $true; continue }
-  if (-not $windows::AttachConsole($id)) { $left = $true; continue }
+  if ($held -eq [IntPtr]::Zero -or $windows::NtQueryInformationProcess($held, 0, $about, 48, [IntPtr]::Zero) -ne 0 -or $about[5] -ne ASKS) { continue }
+  if (-not $windows::AttachConsole($id)) {
+    try { [void][Diagnostics.Process]::GetProcessById($id); $left += $id } catch {}
+    continue
+  }
   while ($true) {
     $list = New-Object 'int[]' 4096
     $count = $windows::GetConsoleProcessList($list, 4096)
-    if ($count -lt 1 -or $count -gt 4096) { $left = $true; break }
+    if ($count -lt 1 -or $count -gt 4096) { $left += $id; break }
     $others = @($list[0..($count - 1)] | Where-Object { $_ -ne $PID })
     if ($others -contains ASKS) { throw 'The app is in that console' }
     if (-not $others) { break }
-    if ($clock.Elapsed.TotalSeconds -gt 20) { $left = $true; break }
+    if ($clock.Elapsed.TotalSeconds -gt 20) { $left += $id; break }
     # Those started first go first: a script whose program ended would go on to its next line.
     [array]::Reverse($others)
     $open = @{}
     foreach ($one in $others) { try { $program = [Diagnostics.Process]::GetProcessById($one); [void]$program.Handle; $open[$one] = $program } catch {} }
     # Opened, a number stays its own: those still in the console are the ones that were found there.
     $count = $windows::GetConsoleProcessList($list, 4096)
-    if ($count -lt 1 -or $count -gt 4096) { $left = $true; break }
+    if ($count -lt 1 -or $count -gt 4096) { $left += $id; break }
     $still = @($list[0..($count - 1)])
     $others = @($others | Where-Object { $open.ContainsKey($_) -and $still -contains $_ })
     if (-not $others) { Start-Sleep -Milliseconds 20; continue }
@@ -78,7 +82,8 @@ foreach ($id in @(GIVEN)) {
     Start-Sleep -Milliseconds 20
   }
 }
-exit [int]$left`
+[Console]::Out.Write($left -join ' ')
+exit [int]($left.Count -gt 0)`
 
 function endConsolesArgs(pids: readonly number[]): string[] {
   const script = END_CONSOLES.replace('GIVEN', pids.join(', ')).replaceAll('ASKS', String(process.pid))
@@ -104,6 +109,10 @@ export function endWithConsole(child: ChildProcess, options: { group?: boolean }
 /** The same for programs still running as the app ends (Windows), waited for. */
 export function endWithConsolesSync(pids: readonly number[]): void {
   if (!pids.length) return
-  const did = spawnSyncHidden('powershell', endConsolesArgs(pids), { stdio: 'ignore', timeout: 30_000 })
-  if (did.status !== 0) killTreesSync(pids)
+  const did = spawnSyncHidden('powershell', endConsolesArgs(pids), { stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8', timeout: 30_000 })
+  if (did.status === 0) return
+  // Those it says, or all when it could not start or go through.
+  const left = String(did.stdout ?? '').split(' ').map(Number)
+  const said = pids.filter((pid) => left.includes(pid))
+  killTreesSync(said.length ? said : pids)
 }
