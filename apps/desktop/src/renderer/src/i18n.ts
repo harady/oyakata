@@ -46,8 +46,56 @@ export function t(text: string, values?: Record<string, string | number>): strin
   const said = DICTIONARIES[language][text] ?? text
   // The phone's page speaks of the computer it is paired with, whose system it does not know.
   const out = typeof window !== 'undefined' && window.oyakata?.platform === 'darwin' ? macWords(said) : said
-  return values ? out.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? String(values[key]) : all)) : out
+  const filled = values ? out.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? String(values[key]) : all)) : out
+  if (language === 'en' && !quiet) note(text, filled, values)
+  return filled
 }
+
+let quiet = false
+const said = new Map<string, string>()
+const missing = new Set<string>()
+function note(text: string, filled: string, values?: Record<string, string | number>): void {
+  const other = ja[text]
+  if (other === undefined) { if (/[A-Za-z]{3}/.test(text)) missing.add(text); return }
+  if (!filled || filled === other) return
+  said.set(filled, values ? other.replace(/\{(\w+)\}/g, (all, key: string) => (key in values ? said.get(String(values[key])) ?? String(values[key]) : all)) : other)
+  if (said.size > 20000) said.clear()
+}
+let undo: (() => void)[] = []
+/** Trial only: the page's texts in Japanese for a picture, then as they were. */
+function inJapanese(on: boolean): unknown {
+  if (!on) { for (const back of undo) back(); undo = []; return }
+  quiet = true
+  const long = [...said].filter(([en]) => en.length >= 4).sort((a, b) => b[0].length - a[0].length)
+  const left: string[] = []
+  const change = (value: string): string => {
+    const whole = said.get(value) ?? (said.has(value.trim()) ? value.replace(value.trim(), said.get(value.trim())!) : undefined)
+    if (whole !== undefined) return whole
+    let out = value
+    for (const [en, other] of long) if (out.includes(en)) out = out.replace(new RegExp(`(?<![A-Za-z0-9])${en.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`, 'g'), () => other)
+    return out
+  }
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+  const nodes: Text[] = []
+  while (walk.nextNode()) nodes.push(walk.currentNode as Text)
+  for (const node of nodes) {
+    const before = node.nodeValue ?? ''
+    if (!/[A-Za-z]/.test(before) || node.parentElement?.closest('.xterm, .cm-editor, .monaco-editor, .diff-line, script, style')) continue
+    const after = change(before)
+    if (after !== before) { node.nodeValue = after; undo.push(() => { if (node.nodeValue === after) node.nodeValue = before }) }
+    else if (/[A-Za-z]{3}/.test(before)) left.push((node.parentElement?.className || node.parentElement?.tagName || '') + ': ' + before.slice(0, 160))
+  }
+  for (const el of document.querySelectorAll('[placeholder],[title],[aria-label]')) for (const name of ['placeholder', 'title', 'aria-label']) {
+    const before = el.getAttribute(name)
+    if (!before) continue
+    const after = change(before)
+    if (after !== before) { el.setAttribute(name, after); undo.push(() => el.setAttribute(name, before)) }
+    else if (/[A-Za-z]{3}/.test(before)) left.push('@' + name + ': ' + before.slice(0, 160))
+  }
+  quiet = false
+  return { left: [...new Set(left)], missing: [...missing] }
+}
+if (typeof window !== 'undefined') (window as unknown as { inJapanese: unknown }).inJapanese = inJapanese
 
 /** As t(), for an English text that needs other words in one place: its translation is under 'place: text'. */
 export function tAt(place: string, text: string): string {

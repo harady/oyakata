@@ -4,6 +4,7 @@ import './ipcGuard'
 import { APP_HOST, APP_SCHEME } from './ipcSender'
 // It counts the window's calls to every handler set up after it.
 import { startProfile } from './debugProfile'
+import { takeJapanesePictures } from './japanesePictures'
 import { registerIpc } from './ipc/appIpc'
 import { lookForPageStorage } from './pageStorage'
 import { startCarriedFiles, sweepCarriedFiles } from './carriedFiles'
@@ -366,6 +367,7 @@ app.on('second-instance', (_event, args, _cwd, data) => {
   } else showWindow()
 })
 
+takeJapanesePictures()
 app.whenReady().then(async () => {
   if (!isFirstInstance) return
   if (uninstalling) {

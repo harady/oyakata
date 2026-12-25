@@ -91,6 +91,7 @@ async function runCheck(name, place) {
     ...(limitMinutes ? { timeout: limitMinutes * 60_000, killSignal: 'SIGKILL' } : {}),
     env: {
       ...process.env,
+      OYAKATA_CHECK_NAME: name,
       OYAKATA_E2E_UNCAUGHT: uncaughtFile,
       ...(hostScript ? { OYAKATA_HOST_SCRIPT: hostScript } : {}),
       [CLEANUP_REPORT]: cleanupFile,
