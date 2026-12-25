@@ -107,6 +107,10 @@ const pause = (ms: number): void => {
  * more than a plain rename would.
  */
 export function renameSyncInTime(from: string, to: string, doRename: (from: string, to: string) => void = renameSync): void {
+  counted(to, () => renameTrying(from, to, doRename))
+}
+
+function renameTrying(from: string, to: string, doRename: (from: string, to: string) => void): void {
   for (let tries = 0; ; tries++) {
     try {
       doRename(from, to)
@@ -125,15 +129,45 @@ export function renameSyncInTime(from: string, to: string, doRename: (from: stri
   }
 }
 
+/** How long the thread waited for files here, and for which the longest. */
+export interface FileWaits { ms: number; longest: string; longestMs: number }
+
+let fileWaits: FileWaits | null = null
+
+/** What the thread waited for since this was last asked; null for nothing. */
+export function takeFileWaits(): FileWaits | null {
+  const waits = fileWaits
+  fileWaits = null
+  return waits
+}
+
+/** Does `work` on a file, counting how long it holds up the thread. */
+function counted<T>(file: string, work: () => T): T {
+  const from = performance.now()
+  try {
+    return work()
+  } finally {
+    const ms = performance.now() - from
+    fileWaits ??= { ms: 0, longest: '', longestMs: -1 }
+    fileWaits.ms += ms
+    if (ms > fileWaits.longestMs) {
+      fileWaits.longest = basename(file).replace(/(\.\d+)?\.tmp$/, '')
+      fileWaits.longestMs = ms
+    }
+  }
+}
+
 /** Writes a file and waits for the disk to have it: a rename can outlive data that was not flushed. */
 export function writeWholeSync(file: string, content: string | Uint8Array, mode?: number): void {
-  const fd = openSync(file, 'w', mode)
-  try {
-    writeFileSync(fd, content)
-    fsyncSync(fd)
-  } finally {
-    closeSync(fd)
-  }
+  counted(file, () => {
+    const fd = openSync(file, 'w', mode)
+    try {
+      writeFileSync(fd, content)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+  })
 }
 
 /** As writeWholeSync, without holding up the thread. */
@@ -273,6 +307,10 @@ const backupOf = (file: string): string => `${file}.bak`
  * for the same data where the file system has that (nothing is written), a copy otherwise.
  */
 export function keepBackup(file: string): void {
+  counted(file, () => linkBackup(file))
+}
+
+function linkBackup(file: string): void {
   if (!existsSync(file)) return
   try {
     if (existsSync(backupOf(file))) unlinkSync(backupOf(file))
@@ -341,7 +379,7 @@ export function writeFileInPlaceSync(file: string, text: string, options: { back
   const part = `${file}.tmp`
   try {
     if (flush) writeWholeSync(part, text, mode)
-    else writeFileSync(part, text, { encoding: 'utf8', mode })
+    else counted(part, () => writeFileSync(part, text, { encoding: 'utf8', mode }))
   } catch (err) {
     try {
       unlinkSync(part)
@@ -377,6 +415,10 @@ function readBackup(file: string, judge: (data: unknown) => JsonVerdict): { text
 
 /** The text of a file, trying one that another program holds again for about a second. */
 export function readInTime(file: string): string {
+  return counted(file, () => readTrying(file))
+}
+
+function readTrying(file: string): string {
   for (let tries = 0; ; tries++) {
     try {
       return readFileSync(file, 'utf8')

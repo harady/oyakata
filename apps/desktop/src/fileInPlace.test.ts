@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { diskIsFull, isUnread, keepBackupInTime, onDiskFull, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, savedFileProblems, tryWaiting, writeDone, writeFileInPlaceSync, writeOver, writeWaits } from './main/fileInPlace.ts'
+import { diskIsFull, isUnread, keepBackupInTime, onDiskFull, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, savedFileProblems, takeFileWaits, tryWaiting, writeDone, writeFileInPlaceSync, writeOver, writeWaits } from './main/fileInPlace.ts'
 
 const busy = (): Error => Object.assign(new Error('busy'), { code: 'EPERM' })
 
@@ -462,6 +462,27 @@ test('a backup made off the thread holds the file as it was, by a second name or
       return refused('EEXIST')()
     })
     assert.equal(backup(), 'kept by another')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('the waits for files are added up until asked for, with the longest named', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'oyakata-waits-'))
+  const file = join(dir, 'state.json')
+  try {
+    takeFileWaits()
+    assert.equal(takeFileWaits(), null)
+    writeFileInPlaceSync(join(dir, 'other.json'), '{}')
+    writeFileSync(`${file}.7.tmp`, '{}')
+    renameSyncInTime(`${file}.7.tmp`, file, () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400) as unknown as void)
+    const waits = takeFileWaits()!
+    assert.equal(waits.longest, 'state.json')
+    assert.ok(waits.longestMs >= 390 && waits.ms > waits.longestMs)
+    assert.equal(takeFileWaits(), null)
+    // One that fails has waited too.
+    assert.throws(() => writeFileInPlaceSync(join(dir, 'none', 'lost.json'), '{}'))
+    assert.equal(takeFileWaits()?.longest, 'lost.json')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
