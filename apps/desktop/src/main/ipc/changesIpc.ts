@@ -1,10 +1,11 @@
 import { isHere, machineKey, parsePlace, type BranchChanges } from '@oyakata/core'
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
-import { discardChangeFile } from '../changes'
+import { discardChangeFile, discardDiffHunk } from '../changes'
 import { discardChangeFiles } from '../changesAtOnce'
 import { repositoriesInside } from '../repositoriesInside'
 import { changeActions, changeCalls } from '../farCalls/changes'
 import { askFar, farRepositoriesInside } from '../farFolder'
+import { keptBeforeDiscard } from '../keptBeforeDiscard'
 import { showsElsewhere } from '../farPages'
 import { previewFarPullRequest, publishFarPullRequest } from '../farPullRequest'
 import { githubRepositoryOf, previewChangesPullRequest, previewChangesRepository, publishChangesPullRequest, publishChangesRepository } from '../changePublish'
@@ -12,6 +13,7 @@ import { draftChangesText } from '../changesDraft'
 import { isLocalPath } from '../pathChecks'
 import { noteMadePullRequest } from '../pullRequests'
 import { gitHead } from '../worktrees'
+import { send } from '../mainContext'
 import type { PullRequestDraft } from '../../shared/api'
 
 const elsewhere = (folder: unknown): folder is string => typeof folder === 'string' && !isHere(folder)
@@ -82,13 +84,18 @@ export function registerChangesIpc(ipcMain: IpcMain, trash: (path: string) => Pr
     return pullRequest ? { ...made, pullRequest } : made
   })
   ipcMain.handle('changes:draft-text', (_e, folder, revision, kind, sessionId, base) => draftChangesText(folder, revision, kind, sessionId, base))
-  // Here a new file goes to the trash; another machine has none, and it is deleted there for good.
+  const keptChanged = () => send('files-before:changed')
+  // Here a new file goes to the trash and an edited one is kept first; another machine has none, and it is deleted there for good.
   const discardElsewhere = act('changes:discard', 'failed')
-  ipcMain.handle('changes:discard', (e, folder: unknown, path, untracked, stamp) => (elsewhere(folder) ? discardElsewhere(e, folder, path, untracked, stamp) : discardChangeFile(folder, path, untracked, stamp, trash)))
+  ipcMain.handle('changes:discard', (e, folder: unknown, path, untracked, stamp, unkeptToo) => (elsewhere(folder) ? discardElsewhere(e, folder, path, untracked, stamp)
+    : keptBeforeDiscard(folder, untracked ? [] : [path], unkeptToo === true, () => discardChangeFile(folder, path, untracked, stamp, trash), keptChanged)))
   const discardAllElsewhere = act('changes:discard-all', 'failed')
-  ipcMain.handle('changes:discard-all', (e, folder: unknown, files) => (elsewhere(folder) ? discardAllElsewhere(e, folder, files) : discardChangeFiles(folder, files, trash)))
+  ipcMain.handle('changes:discard-all', (e, folder: unknown, files, unkeptToo) => (elsewhere(folder) ? discardAllElsewhere(e, folder, files)
+    : keptBeforeDiscard(folder, Array.isArray(files) ? files.flatMap((file) => (file && !file.untracked ? [file.path] : [])) : [], unkeptToo === true, () => discardChangeFiles(folder, files, trash), keptChanged)))
   ipcMain.handle('changes:stage-all', act('changes:stage-all', 'failed'))
-  ipcMain.handle('changes:discard-hunk', act('changes:discard-hunk', 'failed'))
+  const discardHunkElsewhere = act('changes:discard-hunk', 'failed')
+  ipcMain.handle('changes:discard-hunk', (e, folder: unknown, path, revision, hunk, unkeptToo) => (elsewhere(folder) ? discardHunkElsewhere(e, folder, path, revision, hunk)
+    : keptBeforeDiscard(folder, [path], unkeptToo === true, () => discardDiffHunk(folder, path, revision, hunk), keptChanged)))
   ipcMain.handle('changes:continue', act('changes:continue', 'failed'))
   ipcMain.handle('changes:abort', act('changes:abort', 'failed'))
   ipcMain.handle('changes:stage', act('changes:stage', 'failed'))
