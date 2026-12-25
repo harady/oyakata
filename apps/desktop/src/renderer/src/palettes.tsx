@@ -40,7 +40,7 @@ import {
   sessionsInLayout,
   withFarConversations,
 } from '@oyakata/core'
-import type { FileContentMatch, FileContentSearch, WorktreeList } from '../../shared/api'
+import type { FileContentMatch, FileContentSearch, WordsLook, WorktreeList } from '../../shared/api'
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { PlusIcon, WindowIcon } from './badges'
 import { onPointerMoved } from './pointerMoved'
@@ -191,21 +191,46 @@ export function QuickOpen(props: { folder: string; initialQuery?: string; onOpen
   )
 }
 
-/** Search on Enter, then use the same keys as Quick Open to open a match at its line. */
+interface TextFound { query: string; look: WordsLook; result?: FileContentSearch }
+/** What was looked for last in each project, with what was found (while the app runs). */
+const lookedForLately = new Map<string, { query: string; look: WordsLook; found?: TextFound; index: number }>()
+const sameLook = (a: WordsLook, b: WordsLook) => !a.matchCase === !b.matchCase && !a.wholeWord === !b.wholeWord && !a.regex === !b.regex
+
+/** Where the match chosen of `before` is in `now`, though lines were added above it; the same place in the list when it is gone. */
+export function sameMatchAt(before: readonly FileContentMatch[], now: readonly FileContentMatch[], index: number): number {
+  const was = before[index]
+  let at = -1
+  now.forEach((match, i) => {
+    if (was && match.path === was.path && match.excerpt === was.excerpt &&
+      (at === -1 || Math.abs(match.line - was.line) < Math.abs(now[at]!.line - was.line))) at = i
+  })
+  return at === -1 ? Math.max(0, Math.min(index, now.length - 1)) : at
+}
+
+/**
+ * Search on Enter, then use the same keys as Quick Open to open a match at its line. Opened again,
+ * it is as it was left, and what was found is looked for once more behind it: the files may have changed.
+ */
 export function FileContentPalette(props: {
   folder: string
   onOpen: (path: string, match: FileContentMatch) => void
   onClose: () => void
 }) {
-  const [query, setQuery] = useState('')
-  const [pending, setPending] = useState(false)
-  const [found, setFound] = useState<{ query: string; result?: FileContentSearch }>()
+  const { folder } = props
+  const [left] = useState(() => lookedForLately.get(folder))
+  const [query, setQuery] = useState(left?.query ?? '')
+  const [look, setLook] = useState<WordsLook>(left?.look ?? {})
+  const [lookingFor, setLookingFor] = useState<TextFound | null>(null)
+  const pending = !!lookingFor
+  const [found, setFound] = useState<TextFound | undefined>(left?.found)
   const [stale, setStale] = useState(false)
-  const [index, setIndex] = useState(0)
+  const [index, setIndex] = useState(left?.index ?? 0)
+  useEffect(() => void lookedForLately.set(folder, { query, look, found, index }), [folder, query, look, found, index])
+  const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLUListElement>(null)
   const restoreFocus = useRef(true)
   const value = query.trim()
-  const settled = found?.query === value ? found : undefined
+  const settled = found?.query === value && sameLook(found.look, look) ? found : undefined
   const matches = settled?.result?.matches ?? []
   useEffect(() => {
     list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
@@ -221,35 +246,64 @@ export function FileContentPalette(props: {
     props.onClose()
     props.onOpen(path, match)
   }
-  const search = async () => {
-    if (!value || pending) return
-    setPending(true)
+  // Only the search asked for last says what was found.
+  const asked = useRef(0)
+  const search = async (how: WordsLook) => {
+    // Asked for once more while it is looked for: it goes on.
+    if (!value || (lookingFor?.query === value && sameLook(lookingFor.look, how))) return
+    const mine = ++asked.current
+    setLookingFor({ query: value, look: how })
     setIndex(0)
-    try {
-      setFound({ query: value, result: await window.oyakata.findFileContents(props.folder, value) })
-    } catch {
-      setFound({ query: value })
-    } finally {
-      setPending(false)
-    }
+    const result = await window.oyakata.findFileContents(folder, value, how).catch(() => undefined)
+    if (mine !== asked.current) return
+    setFound({ query: value, look: how, result })
+    setLookingFor(null)
   }
+  useEffect(() => {
+    input.current?.select()
+    const shown = left?.found
+    if (!shown?.result) return
+    const mine = asked.current
+    void window.oyakata.findFileContents(folder, shown.query, shown.look).then((result) => {
+      if (mine !== asked.current || JSON.stringify(result) === JSON.stringify(shown.result)) return
+      setFound({ ...shown, result })
+      setIndex((i) => sameMatchAt(shown.result!.matches, result.matches, i))
+    }, () => {})
+    return () => void asked.current++
+  }, [folder, left])
+  const toggle = (name: keyof WordsLook) => {
+    const next = { ...look, [name]: !look[name] }
+    setLook(next)
+    setStale(false)
+    // What was looked for already is looked for anew; words still being typed wait for Enter.
+    if (settled || pending) void search(next)
+  }
+  const toggleButton = (name: keyof WordsLook, sign: string, label: string) => (
+    <button type="button" className={`mini ${look[name] ? 'on' : ''}`} aria-pressed={!!look[name]} title={label} aria-label={label}
+      onMouseDown={(e) => e.preventDefault()} onClick={() => toggle(name)}>{sign}</button>
+  )
   return (
     <Overlay label={t('Find text in project files')} className="jump-palette quick-open" onClose={props.onClose} restoreFocus={restoreFocus}>
-      <input className="palette-input" autoFocus value={query} maxLength={200}
-        aria-label={t('Find text in project files')} placeholder={t('Enter text to find in {folder}', { folder: folderName(props.folder) })}
-        onChange={(e) => { setQuery(e.currentTarget.value); setIndex(0); setStale(false) }}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return
-          if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && matches.length) {
-            e.preventDefault()
-            setIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length)
-          }
-          if (e.key === 'Enter') {
-            e.preventDefault()
-            if (matches[index]) choose(matches[index])
-            else void search()
-          }
-        }} />
+      <div className="palette-find">
+        <input ref={input} className="palette-input" autoFocus value={query} maxLength={200}
+          aria-label={t('Find text in project files')} placeholder={t('Enter text to find in {folder}', { folder: folderName(folder) })}
+          onChange={(e) => { setQuery(e.currentTarget.value); setIndex(0); setStale(false) }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
+            if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && matches.length) {
+              e.preventDefault()
+              setIndex((i) => (i + (e.key === 'ArrowDown' ? 1 : matches.length - 1)) % matches.length)
+            }
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              if (matches[index]) choose(matches[index])
+              else void search(look)
+            }
+          }} />
+        {toggleButton('matchCase', 'Aa', t('Match case'))}
+        {toggleButton('wholeWord', 'ab', t('Match whole word'))}
+        {toggleButton('regex', '.*', t('Regular expression'))}
+      </div>
       {stale && <p className="palette-empty" role="alert">{t('This result could not be located in the unsaved edits.')}</p>}
       <ul className="palette-list" role="listbox" ref={list}>
         {matches.map((match, i) => (
@@ -261,7 +315,7 @@ export function FileContentPalette(props: {
         ))}
         {pending && <li className="palette-empty" role="status">{t('Searching files…')}</li>}
         {!pending && settled && !matches.length && <li className="palette-empty" role="status">
-          {t(settled.result ? 'No matching lines' : 'Could not search the folder.')}
+          {t(!settled.result ? 'Could not search the folder.' : settled.result.badPattern ? 'The regular expression is not valid.' : 'No matching lines')}
         </li>}
         {!pending && settled?.result?.partial && <li className="palette-empty" role="status">{t('The search was limited to part of the folder.')}</li>}
       </ul>

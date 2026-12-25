@@ -15,6 +15,7 @@ export const terminal: Readonly<Record<string, string>> = {
   'Show terminal window': 'ターミナルのウィンドウを表示',
   'Find in the terminal': 'ターミナルの中を検索',
   'Match case': '大文字と小文字を区別',
+  'Match whole word': '単語単位で検索',
   'Regular expression': '正規表現',
   'Previous match (Shift+Enter)': '前へ（Shift+Enter）',
   'Next match (Enter)': '次へ（Enter）',

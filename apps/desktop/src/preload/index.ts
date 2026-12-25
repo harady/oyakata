@@ -373,7 +373,7 @@ const api: OyakataApi = {
     ipcRenderer.on('codex:goal-changed', receive)
     return () => ipcRenderer.removeListener('codex:goal-changed', receive)
   },
-  codexReview: (sessionId, branch) => ipcRenderer.invoke('codex:review', sessionId, branch),
+  codexReview: (sessionId, scope) => ipcRenderer.invoke('codex:review', sessionId, scope),
   streamInterrupt: (sessionId) => ipcRenderer.invoke('stream:interrupt', sessionId),
   streamTasks: (sessionId) => ipcRenderer.invoke('stream:tasks', sessionId),
   streamTaskOutput: (sessionId, taskId) => ipcRenderer.invoke('stream:task-output', sessionId, taskId),

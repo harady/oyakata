@@ -23,6 +23,7 @@ import {
   codexInitializeLines,
   codexPreset,
   codexRequestLine,
+  codexReviewTarget,
   codexRequirementsRefuse,
   codexServerAnswerLine,
   codexServerApproval,
@@ -1207,13 +1208,14 @@ function overridePermission(overrides: Record<string, unknown>): string | undefi
 }
 
 /** Requests an inline review. The server writes the findings to the conversation as a reply. */
-export async function codexServerReview(sessionId: string, branch: string | null): Promise<CodexReviewResult> {
+export async function codexServerReview(sessionId: string, scope: unknown): Promise<CodexReviewResult> {
+  const target = codexReviewTarget(scope)
+  if (!target) return 'failed'
   const s = sessions.get(sessionId)
   if (!s?.threadId) return 'not-ready'
   if (s.turnId || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) return 'busy'
   // review/start cannot apply policy overrides. A regular turn must apply the user's new policy first.
   if (s.nextTurn.approvalPolicy !== undefined || s.nextTurn.sandboxPolicy !== undefined) return 'permissions-pending'
-  const target = branch === null ? { type: 'uncommittedChanges' } : { type: 'baseBranch', branch }
   return new Promise((resolve) => {
     // A slow reply can time out in the UI. The turn stays reserved until the server answers.
     const timeout = setTimeout(() => resolve('failed'), 15_000)
