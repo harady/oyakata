@@ -3,6 +3,7 @@
 // while it is still the one the person confirmed.
 
 import { appendFileSync, readFileSync } from 'node:fs'
+import { canDeleteMergedBranch, deleteGitHubBranch } from './mergedBranch'
 import { MERGE_METHODS, isGitHubLogin, mergeMethodOf, pullRequestAsked, pullRequestToMerge, reviewerChoices, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { PullRequestMergeView, PullRequestReviewers, PullRequestStateReply } from '../shared/api'
 import { GITHUB_READ_MESSAGES, LOOK_AGAIN_MS, changing, checksKey, checksRead, found, gh, ghLogin, ghRead, githubCredential, looking, noAnswer, pullRequestReviewActor, type LandFixture } from './pullRequests'
@@ -73,15 +74,20 @@ export async function pullRequestMergeView(root: unknown, branch: unknown, confi
     if (!login.ok) return login
     // Without the repository's settings every way is offered, and GitHub refuses one it does not allow.
     const settings = repo.ok ? repo.value : null
-    let merge = pullRequestToMerge(pull.value, settings, target.pr.number)
+    let current = pull.value
+    let merge = pullRequestToMerge(current, settings, target.pr.number)
     for (let looks = 0; settled && merge?.blocker === 'checking' && looks < CHECKING_LOOKS; looks++) {
       await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
       const now = stand ? { ok: true as const, value: landFixture()?.pull } : await ghRead(target.root, target.pull)
       if (!now.ok) return now
-      merge = pullRequestToMerge(now.value, settings, target.pr.number)
+      current = now.value
+      merge = pullRequestToMerge(current, settings, target.pr.number)
     }
     if (merge?.merged && target.pr.state !== 'merged') found.set(target.root, { ...found.get(target.root), [target.branch]: { ...target.pr, state: 'merged' } })
-    return merge ? { ok: true, merge, login: login.login } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
+    const offer = merge && !merge.blocker && !merge.autoMerge &&
+      canDeleteMergedBranch(current, settings, target.repo.slice(6), target.pr.number, target.branch, merge.head) &&
+      (stand || await unprotected(target, merge.head))
+    return merge ? { ok: true, merge, login: login.login, ...(offer ? { canDeleteBranch: true as const } : {}) } : { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   }
@@ -89,10 +95,11 @@ export async function pullRequestMergeView(root: unknown, branch: unknown, confi
 
 /**
  * Merges the branch's pull request the way the person chose, only while its head is the commit
- * they saw (GitHub refuses it otherwise). The branch is kept: a worktree may still have it out.
+ * they saw (GitHub refuses it otherwise). Only the remote branch may be deleted, by choice.
  * `login`: only as this account.
  */
-export async function mergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown, login?: string): Promise<PullRequestStateReply> {
+export async function mergePullRequest(root: unknown, branch: unknown, confirmedUrl: unknown, method: unknown, head: unknown, login?: string, remove = false): Promise<PullRequestStateReply> {
+  if (remove && !isGitHubLogin(login)) return { ok: false, error: CHANGED }
   if (typeof root !== 'string' || !MERGE_METHODS.some((m) => m === method) || typeof head !== 'string' || !COMMIT.test(head)) {
     return { ok: false, error: 'There is no such pull request.' }
   }
@@ -104,6 +111,7 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     const stand = landFixture()
     const as = await credentialOf(target.root, target.pr.number, stand, login)
     if (!as.ok) return as
+    let confirmed = !!stand
     let refused: 'moved' | 'not-ready' | undefined
     if (stand) {
       appendFileSync(landFixturePath() + '.writes', JSON.stringify({ merge: target.pull, method, head }) + '\n')
@@ -111,7 +119,8 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     } else {
       const sent = await gh(target.root, ['api', '--hostname', 'github.com', '--method', 'PUT', `${target.pull}/merge`, '--input', '-', '--jq', '.merged'],
         64 * 1024, false, { token: as.token, input: JSON.stringify({ merge_method: method, sha: head }) })
-      const lost = sent.failed ? noAnswer(sent) : sent.out.trim() !== 'true'
+      confirmed = !sent.failed && sent.out.trim() === 'true'
+      const lost = sent.failed ? noAnswer(sent) : !confirmed
       if (sent.failed && !lost) {
         refused = /HTTP 409/.test(sent.err) ? 'moved' : /HTTP 405/.test(sent.err) ? 'not-ready' : undefined
         if (!refused) return { ok: false, error: GITHUB_READ_MESSAGES[sent.kind] }
@@ -132,11 +141,48 @@ export async function mergePullRequest(root: unknown, branch: unknown, confirmed
     const pullRequest: PullRequest = { ...target.pr, state: 'merged' }
     found.set(target.root, { ...found.get(target.root), [target.branch]: pullRequest })
     checksRead.delete(checksKey(target.root, target.pr.number))
-    return { ok: true, pullRequest }
+    if (!remove) return { ok: true, pullRequest }
+    const branchIssue = confirmed ? await removeAfterMerge(target, head, as.token, stand) : BRANCH_KEPT
+    return { ok: true, pullRequest, ...(branchIssue ? { branchIssue } : {}) }
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } finally {
     changing.delete(root)
+  }
+}
+
+type MergeTarget = NonNullable<Awaited<ReturnType<typeof shownPullRequest>>>
+
+/** Do not offer deletion when rules might prevent it, or the branch has already moved. */
+async function unprotected(target: MergeTarget, head: string): Promise<boolean> {
+  const read = await ghRead(target.root, `${target.repo}/branches/${encodeURIComponent(target.branch)}`).catch(() => null)
+  const info = read?.ok ? read.value as { protected?: boolean; commit?: { sha?: string } } | null : null
+  return info?.protected === false && info.commit?.sha === head
+}
+
+const BRANCH_KEPT = 'Merged. The branch was kept because its details or permissions could not be confirmed.'
+const CHECK_BRANCH = 'Merged. GitHub did not confirm deletion. Check the branch on GitHub.'
+
+/** A failed deletion must never look like a failed merge. Only a directly confirmed merge gets here. */
+async function removeAfterMerge(target: MergeTarget, head: string, token: string | undefined, stand?: LandFixture): Promise<string | undefined> {
+  try {
+    const read = async (resource: string) => {
+      const result = await ghRead(target.root, resource)
+      return result.ok ? result.value : null
+    }
+    const [pull, settings] = stand ? [{ ...stand.pull as object, merged: true }, stand.repo] :
+      await Promise.all([read(target.pull), read(target.repo)])
+    const repo = target.repo.slice(6)
+    if ((pull as { merged?: unknown } | null)?.merged !== true ||
+      !canDeleteMergedBranch(pull, settings, repo, target.pr.number, target.branch, head)) return BRANCH_KEPT
+    if (stand) {
+      appendFileSync(landFixturePath() + '.writes', JSON.stringify({ deleteBranch: target.branch, repo, head }) + '\n')
+      return
+    }
+    if (!token || !await unprotected(target, head)) return BRANCH_KEPT
+    if (!await deleteGitHubBranch(repo, target.branch, head, token)) return CHECK_BRANCH
+  } catch {
+    return CHECK_BRANCH
   }
 }
 

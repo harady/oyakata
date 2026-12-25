@@ -3,7 +3,7 @@
 // way, and writes nothing until the person presses its button: that press is the confirmation.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { canAutoMerge, pullChangedSince, type MergeMethod, type PullRequest } from '@oyakata/core'
+import { canAutoMerge, pullChangedSince, pullRequestAsked, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/api'
 import { t } from './i18n'
 import { BLOCKER_TEXT, METHOD_LABEL } from './mergeWords'
@@ -56,7 +56,9 @@ function useRead<T>(read: () => Promise<T>, failed: T): [T | undefined, () => vo
  * is done as. While GitHub holds it back for checks or reviews, auto-merge can be turned on
  * instead (GitHub merges it once they allow), and turned off again.
  */
-export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChange, onChanged, onClose }: Target & {
+export function PullRequestMergeDialog({ root, branch, pr, method, deleteMergedIn, onDeleteMergedIn, onMethodChange, onChanged, onClose }: Target & {
+  deleteMergedIn?: string
+  onDeleteMergedIn: (repo?: string) => void
   method?: MergeMethod
   onMethodChange: (method: MergeMethod) => void
   onChanged: (pr: PullRequest) => void
@@ -65,6 +67,10 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
   const look = (settled = false) => window.oyakata.pullRequestMergeView(root, branch, pr.url, settled)
   const [view, readAgain, show] = useRead<PullRequestMergeView>(look, { ok: false, error: 'The GitHub request failed.' })
   const [sending, setSending] = useState(false)
+  const [branchIssue, setBranchIssue] = useState('')
+  const repo = view?.ok && view.canDeleteBranch ? pullRequestAsked(pr.url)?.repo : undefined
+  const remove = !!repo && repo === deleteMergedIn
+  const [beforeBranch, afterBranch] = t('Delete {branch} on GitHub after merging').split('{branch}')
   const [error, setError] = useState('')
   const open = useRef(false)
   useEffect(() => {
@@ -83,11 +89,13 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
     if (!view?.ok || !merge || !action || (action !== 'auto-off' && !chosen) || sending) return
     setSending(true)
     setError('')
+    let removeAs: string | undefined
     if (action === 'merge') {
       // The dialog may have been open for long, and GitHub lets some people merge past what holds others back.
       const now = await look(true).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
       // Closed meanwhile: nothing was asked of GitHub yet, and nothing is.
       if (!open.current) return
+      if (remove && now.ok && now.canDeleteBranch) removeAs = now.login
       const stood = (as: typeof view) => ({ ...as.merge, base: as.merge.base ?? '', failing: as.merge.failing || undefined, login: as.login })
       const changed = now.ok ? pullChangedSince({ act: action, ...stood(view) }, stood(now)) : now.error
       if (changed) {
@@ -97,14 +105,21 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
         return setError(now.ok && now.merge.blocker === 'checking' ? '' : changed)
       }
     }
-    const reply = await (action === 'merge' ? window.oyakata.mergePullRequest(root, branch, pr.url, chosen!, merge.head)
+    const reply = await (action === 'merge' ? window.oyakata.mergePullRequest(root, branch, pr.url, chosen!, merge.head, removeAs)
       : window.oyakata.autoMergePullRequest(root, branch, pr.url, action === 'auto-on' ? chosen! : null, merge.head))
       .catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
     setSending(false)
     if (!reply.ok) return setError(reply.error)
     onChanged(reply.pullRequest)
+    if (reply.branchIssue) return setBranchIssue(reply.branchIssue)
+    if (action === 'merge' && remove && !removeAs) return setBranchIssue('Merged. The branch was kept because its details or permissions could not be confirmed.')
     onClose()
   }
+  if (branchIssue) return <PullRequestDialog title={t('Pull request #{number} merged', { number: pr.number })} className="pr-merge" onClose={onClose}>
+    <p className="pr-land-title">{branch}</p>
+    <p role="status">{t(branchIssue)}</p>
+    <button type="button" className="mini" onClick={onClose}>{t('Close')}</button>
+  </PullRequestDialog>
   const methods = merge && (action === 'merge' || action === 'auto-on') && merge.methods.length > 1 &&
     <fieldset className="pr-merge-methods" disabled={sending}>
       <legend>{t('How to merge')}</legend>
@@ -139,7 +154,11 @@ export function PullRequestMergeDialog({ root, branch, pr, method, onMethodChang
           {merge.failing && <p className="hint">{t('A check failed. It can still be merged.')}</p>}
           {merge.behind && <p className="hint">{t('Its base branch has moved on since. It can still be merged.')}</p>}
           {methods}
-          <p className="hint">{t('This will merge it on GitHub as @{login} using gh. The branch is kept.', { login: view.login })}</p>
+          <p className="hint">{t('This will merge it on GitHub as @{login} using gh.', { login: view.login })}</p>
+          {repo && <label title={t('Your local branch and worktrees stay.')}>
+            <input type="checkbox" checked={remove} disabled={sending} onChange={(event) => onDeleteMergedIn(event.target.checked ? repo : undefined)} />
+            {beforeBranch}<bdi className="pr-land-title" title={branch}>{branch}</bdi>{afterBranch}
+          </label>}
         </>}
         {error && <p role="alert">{t(error)}</p>}
         <div className="pr-land-actions">

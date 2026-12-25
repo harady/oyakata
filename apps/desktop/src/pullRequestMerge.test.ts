@@ -17,6 +17,8 @@ stands.gh = (args: string[], done: Done) => {
     const at = args.join(' ')
     const cut = () => done({ code: 1 }, '', github.error)
     if (args[0] === 'pr') return done(null, JSON.stringify([{ number: 7, title: 'Fix', url, state: 'OPEN', isDraft: false, headRefName: 'fix' }]), '')
+    if (at.includes('auth token')) return done(null, 'test-only', '')
+    if (at.includes(' user --jq .login')) return done(null, 'reader', '')
     const merge = at.includes('/pulls/7/merge')
     if (!merge && !at.includes('graphql')) {
       if (!github.reads) return cut()
@@ -61,6 +63,14 @@ test('a merge whose answer was lost is merged, and asked for once', async () => 
   await anew({ cut: 'after' })
   const reply = await merge()
   assert.ok(reply.ok && reply.pullRequest.state === 'merged', JSON.stringify(reply))
+  assert.equal(github.writes, 1)
+})
+
+test('a missing permission after the merge is reported separately and leaves the branch alone', async () => {
+  await anew()
+  const reply = await mergePullRequest(root, 'fix', url, 'merge', head, 'reader', true)
+  assert.ok(reply.ok && reply.pullRequest.state === 'merged', JSON.stringify(reply))
+  assert.match(reply.branchIssue ?? '', /branch was kept/)
   assert.equal(github.writes, 1)
 })
 
