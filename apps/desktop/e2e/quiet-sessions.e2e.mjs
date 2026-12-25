@@ -94,6 +94,9 @@ async function run(language) {
       check(`${language}: ${s.title} says for how long it has not moved`, await until(async () => words.minutes.test(await says(s.id)), 40_000), await says(s.id))
     }
     await shot('1-sidebar')
+    // Of words that do not fit, a row keeps the mark alone.
+    const whole = (id) => badge(id).evaluate((el) => el.getBoundingClientRect().right >= el.querySelector('.st-word').getBoundingClientRect().right)
+    check(`${language}: the words fit beside the name`, (await whole('s_long')) && (await whole('s_still')))
     check(`${language}: it is still shown as at work`, (await badge('s_still').getAttribute('class')).includes('st-working'))
     check(`${language}: its tooltip says that a long task looks so too`, words.title.test(await badge('s_still').getAttribute('title')), await badge('s_still').getAttribute('title'))
     check(`${language}: one that goes on talking says it works`, (await says('s_talks')) === words.working, await says('s_talks'))
@@ -112,6 +115,7 @@ async function run(language) {
     check(`${language}: the phone says so too`, await until(async () => either(await onPhone('Stock count'))), await onPhone('Stock count'))
     check(`${language}: and that the other works`, (await onPhone('Orders page')).includes(words.working), await onPhone('Orders page'))
     check(`${language}: after an hour, in hours`, await until(async () => words.hours.test(await says('s_still')), 40_000), await says('s_still'))
+    check(`${language}: these fit too`, await whole('s_still'))
     await shot('2-phone', true)
 
     writeFileSync(clock, '1')

@@ -74,7 +74,7 @@ export function StatusBadge(props: { status: SessionStatus; session?: string; sh
   const quiet = status === 'working' && minutes !== undefined ? quietText(minutes) : undefined
   const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   return (
-    <span className={`status st-${status}`} title={quiet?.title ?? title}>
+    <span className={`status st-${status}${quiet ? ' st-still' : ''}`} title={quiet?.title ?? title}>
       <span className="st-icon" aria-hidden="true" ref={mark}>
         {STATUS_ICON[status]}
       </span>
