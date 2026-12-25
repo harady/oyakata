@@ -135,7 +135,9 @@ export interface FilesApi {
   actOnFarDownload(id: string, action: BrowserDownloadAction): Promise<boolean>
   searchFolderText(folder: string, sub: string, query: string): Promise<FolderTextSearch | null>
   /** Where a name in a session's file is defined, or also used; null when it cannot be looked for there. */
-  findSymbol(path: string, word: string, kind: 'definitions' | 'references'): Promise<SymbolSearch | null>
+  /** `id`: a number of the caller's, to stop the search by with stopFindSymbol (its answer is then null or cut). */
+  findSymbol(path: string, word: string, kind: 'definitions' | 'references', id?: number): Promise<SymbolSearch | null>
+  stopFindSymbol(id: number): void
   /**
    * Saves it, only when its text is still `expected` (as last saved or read; null overwrites all the same).
    * A file not there is written only `anew`, and then only while nothing is there.

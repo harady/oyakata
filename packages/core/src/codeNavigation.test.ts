@@ -74,3 +74,14 @@ test('the file asked from first, then the closest folders, declarations last', (
   const ranked = rankHits([at('types/x.d.ts'), at('lib/other/x.ts'), at('src/ui/x.ts'), at('src/ui/here.ts', 9), at('src/x.ts')], 'src/ui/here.ts')
   assert.deepEqual(ranked.map((h) => h.path), ['src/ui/here.ts', 'src/ui/x.ts', 'src/x.ts', 'lib/other/x.ts', 'types/x.d.ts'])
 })
+
+test('a column after letters of more than one byte is counted as the editor counts it', () => {
+  // git grep counts bytes: three Japanese letters are 9 of them, and 3 for the editor.
+  const text = 'const 日本語 = goToThisVeryLongFunctionNameOfThirtySix()'
+  const bytes = Buffer.byteLength(text.slice(0, text.indexOf('goTo'))) + 1
+  const [hit] = parseGrepLines(`a.ts\x001\x00${bytes}\x00${text}\n`)
+  assert.equal(hit?.column, text.indexOf('goTo') + 1)
+  // And a letter outside the basic plane counts two, as in the editor.
+  const far = '/* 𝒳 */ go()'
+  assert.equal(parseGrepLines(`a.ts\x001\x00${Buffer.byteLength('/* 𝒳 */ ') + 1}\x00${far}\n`)[0]?.column, far.indexOf('go') + 1)
+})

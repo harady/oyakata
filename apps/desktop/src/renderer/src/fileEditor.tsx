@@ -52,7 +52,10 @@ function loadMonaco(): Promise<MonacoApi> {
       import('monaco-editor/editor/contrib/gotoSymbol/browser/link/goToDefinitionAtPosition'),
       import('monaco-editor/editor/standalone/browser/referenceSearch/standaloneReferenceSearch'),
     ])
-    addCodeNavigation(api)
+    addCodeNavigation(api, {
+      far: () => t('Go to Definition and Find All References are not available yet for files on another computer.'),
+      more: (count) => t('Only the first {count} places are shown: there are more.', { count }),
+    })
     return api
   })()
   return monaco

@@ -3,9 +3,16 @@
 // main/codeNavigation.ts). A file it points to opens as a tab at that line.
 
 import type * as Monaco from 'monaco-editor/editor/editor.api'
-import { parsePlace, symbolLanguage, type FileLinkPosition } from '@oyakata/core'
+import { definesSymbol, parsePlace, symbolLanguage, type FileLinkPosition } from '@oyakata/core'
 import type { SymbolHitLine, SymbolSearch } from '../../shared/api'
-import { t } from './i18n'
+
+/** What the lookups say, in the app's language (given by the editor, which has its words). */
+export type CodeNavigationWords = {
+  /** In a file on another computer. */
+  far: () => string
+  /** More places than are given back. */
+  more: (count: number) => string
+}
 
 type MonacoApi = typeof Monaco
 
@@ -13,7 +20,13 @@ type MonacoApi = typeof Monaco
 const pathOf = new WeakMap<Monaco.editor.ITextModel, string>()
 /** Files shown in the peek, read only for it: by their URI. */
 const peekPaths = new Map<string, string>()
-let peekModels: Monaco.editor.ITextModel[] = []
+/**
+ * The files read for the peek, by their path, the latest used last. Kept for the next lookup (a peek
+ * or the editor's link may still show one), and let go oldest first once there are more than
+ * PEEK_FILES_MAX, unless an editor shows it.
+ */
+const peekModels = new Map<string, Monaco.editor.ITextModel>()
+let peekCount = 0
 const PEEK = 'oyakata-peek'
 /** Files read at most for one peek. */
 const PEEK_FILES_MAX = 30
@@ -41,17 +54,42 @@ export function nameModel(model: Monaco.editor.ITextModel, path: string): void {
   pathOf.set(model, path)
 }
 
+type Searching = { at: number; found: Promise<SymbolSearch | null>; id: number; waiting: number; done: boolean }
 /** The same name asked for again soon (Ctrl held over a word asks as the pointer moves): one search. */
-const recent = new Map<string, { at: number; found: Promise<SymbolSearch | null> }>()
-function search(path: string, word: string, kind: 'definitions' | 'references'): Promise<SymbolSearch | null> {
+const recent = new Map<string, Searching>()
+let searches = 0
+/**
+ * The search for a name, shared with those asking the same. Once none of them waits (the editor
+ * cancels as the pointer moves on), it is stopped, and not kept to be asked again.
+ */
+function search(path: string, word: string, kind: 'definitions' | 'references', token: Monaco.CancellationToken): Promise<SymbolSearch | null> {
   const key = `${kind}\0${path}\0${word}`
   const now = performance.now()
-  for (const [k, v] of recent) if (now - v.at > 10_000) recent.delete(k)
-  const was = recent.get(key)
-  if (was) return was.found
-  const found = window.oyakata.findSymbol(path, word, kind).catch(() => null)
-  recent.set(key, { at: now, found })
-  return found
+  for (const [k, v] of recent) if (v.done && now - v.at > 10_000) recent.delete(k)
+  let entry = recent.get(key)
+  if (!entry) {
+    const id = ++searches
+    const made: Searching = { at: now, id, waiting: 0, done: false, found: Promise.resolve(null) }
+    made.found = window.oyakata.findSymbol(path, word, kind, id).catch(() => null).finally(() => { made.done = true })
+    recent.set(key, made)
+    entry = made
+  }
+  const searching = entry
+  searching.waiting++
+  let left = false
+  const leave = () => {
+    if (left) return
+    left = true
+    searching.waiting--
+    if (searching.waiting > 0 || searching.done) return
+    window.oyakata.stopFindSymbol(searching.id)
+    if (recent.get(key) === searching) recent.delete(key)
+  }
+  const cancelled = token.onCancellationRequested(leave)
+  return searching.found.finally(() => {
+    cancelled.dispose()
+    if (!left) { left = true; searching.waiting-- }
+  })
 }
 
 const fullPath = (folder: string, relative: string) => {
@@ -60,24 +98,35 @@ const fullPath = (folder: string, relative: string) => {
 }
 
 /** The hits as places the editor can show, a file other than this one read for the peek. */
-async function locations(api: MonacoApi, model: Monaco.editor.ITextModel, from: string, found: SymbolSearch, hits: SymbolHitLine[], word: string): Promise<Monaco.languages.Location[]> {
-  for (const old of peekModels) if (!old.isDisposed()) old.dispose()
-  peekModels = []
-  peekPaths.clear()
+async function locations(api: MonacoApi, model: Monaco.editor.ITextModel, from: string, found: SymbolSearch, hits: SymbolHitLine[], word: string, token: Monaco.CancellationToken): Promise<Monaco.languages.Location[]> {
+  if (token.isCancellationRequested) return []
   const uris = new Map<string, Monaco.Uri | null>()
   const out: Monaco.languages.Location[] = []
   for (const hit of hits) {
-    const path = fullPath(found.folder, hit.path)
+    // No path: a place in this file, read from the editor (see placesHere).
+    const path = hit.path ? fullPath(found.folder, hit.path) : from
     let uri = path === from ? model.uri : uris.get(path)
     if (uri === undefined) {
       uri = null
+      if (token.isCancellationRequested) return []
       if (uris.size < PEEK_FILES_MAX) {
         const read = await window.oyakata.readTextFile(path).catch(() => null)
+        if (token.isCancellationRequested) return []
         if (read && 'text' in read) {
-          uri = api.Uri.from({ scheme: PEEK, path: `/${hit.path}` })
-          const made = api.editor.createModel(read.text, model.getLanguageId(), uri)
-          peekModels.push(made)
-          peekPaths.set(uri.toString(), path)
+          let kept = peekModels.get(path)
+          if (kept?.isDisposed()) kept = undefined
+          if (kept) {
+            // As it is on the disk now.
+            if (kept.getValue() !== read.text) kept.setValue(read.text)
+            peekModels.delete(path)
+          } else {
+            // Its place in the folder, as the peek's list shows it; the number keeps two folders' files apart.
+            const made = api.Uri.from({ scheme: PEEK, path: `/${hit.path}`, query: String(++peekCount) })
+            kept = api.editor.createModel(read.text, model.getLanguageId(), made)
+            peekPaths.set(made.toString(), path)
+          }
+          peekModels.set(path, kept)
+          uri = kept.uri
         }
       }
       uris.set(path, uri)
@@ -85,7 +134,19 @@ async function locations(api: MonacoApi, model: Monaco.editor.ITextModel, from: 
     if (!uri) continue
     out.push({ uri, range: new api.Range(hit.line, hit.column, hit.line, hit.column + word.length) })
   }
+  letGoOfPeekFiles(new Set(uris.keys()))
   return out
+}
+
+/** The files read for an earlier peek beyond the most kept: those no editor shows, and not just given. */
+function letGoOfPeekFiles(given: Set<string>): void {
+  for (const [path, kept] of peekModels) {
+    if (peekModels.size <= PEEK_FILES_MAX) return
+    if (given.has(path) || (!kept.isDisposed() && kept.isAttachedToEditor())) continue
+    peekModels.delete(path)
+    peekPaths.delete(kept.uri.toString())
+    if (!kept.isDisposed()) kept.dispose()
+  }
 }
 
 /**
@@ -102,26 +163,48 @@ function tell(api: MonacoApi, model: Monaco.editor.ITextModel, position: Monaco.
   }, after)
 }
 
+/** A name as a pattern: $ is the one character of a name a pattern reads otherwise. */
+const escaped = (word: string) => word.split('$').join('\\$')
+/** Lines read at most from one file, as in the search of the folder. */
+const PER_FILE = 200
+
+/**
+ * The places in the file asked from, read from the editor's text: it may have changes not saved yet,
+ * which the search of the folder (it reads the disk) does not see. Columns as the editor counts them.
+ */
+function placesHere(model: Monaco.editor.ITextModel, word: string, kind: 'definitions' | 'references'): SymbolHitLine[] {
+  const out: SymbolHitLine[] = []
+  const name = new RegExp(`(?<![\\w$])${escaped(word)}(?![\\w$])`, 'g')
+  for (let line = 1; line <= model.getLineCount() && out.length < PER_FILE; line++) {
+    const text = model.getLineContent(line)
+    if (!text.includes(word) || (kind === 'definitions' && !definesSymbol(text, word, 'js'))) continue
+    for (const match of text.matchAll(name)) out.push({ path: '', line, column: match.index + 1, text: '' })
+  }
+  return out
+}
+
 let added = false
 
 /** Adds the editor's definition and reference lookups for the languages that can be followed. Once. */
-export function addCodeNavigation(api: MonacoApi): void {
+export function addCodeNavigation(api: MonacoApi, words: CodeNavigationWords): void {
   if (added) return
   added = true
-  const lookup = (kind: 'definitions' | 'references') => async (model: Monaco.editor.ITextModel, position: Monaco.Position) => {
+  const lookup = async (kind: 'definitions' | 'references', model: Monaco.editor.ITextModel, position: Monaco.Position, token: Monaco.CancellationToken) => {
     const from = pathOf.get(model)
     const word = model.getWordAtPosition(position)?.word
     if (!from || !word || !symbolLanguage(from)) return []
     if (parsePlace(from)?.machine) {
-      tell(api, model, position, t('Go to Definition and Find All References are not available yet for files on another computer.'), 50)
+      tell(api, model, position, words.far(), 50)
       return []
     }
-    const found = await search(from, word, kind)
-    if (!found || model.isDisposed()) return []
+    const found = await search(from, word, kind, token)
+    if (!found || model.isDisposed() || token.isCancellationRequested) return []
+    // This file's places from the editor's text, the others' from the search.
+    const hits = [...placesHere(model, word, kind), ...(kind === 'definitions' ? found.definitions : found.references).filter((hit) => fullPath(found.folder, hit.path) !== from)]
     try {
-      const places = await locations(api, model, from, found, kind === 'definitions' ? found.definitions : found.references, word)
+      const places = await locations(api, model, from, found, hits, word, token)
       // More than it gives back: the list says it is cut (the peek counts only what it was given).
-      if (found.limited && places.length && kind === 'references') tell(api, model, position, t('Only the first {count} places are shown: there are more.', { count: places.length }), 400)
+      if (found.limited && places.length && kind === 'references') tell(api, model, position, words.more(places.length), 400)
       return places
     } catch (error) {
       console.warn(`Could not show where ${word} is ${kind === 'definitions' ? 'defined' : 'used'}:`, error)
@@ -129,8 +212,8 @@ export function addCodeNavigation(api: MonacoApi): void {
     }
   }
   for (const language of ['typescript', 'javascript']) {
-    api.languages.registerDefinitionProvider(language, { provideDefinition: lookup('definitions') })
-    api.languages.registerReferenceProvider(language, { provideReferences: lookup('references') })
+    api.languages.registerDefinitionProvider(language, { provideDefinition: (model, position, token) => lookup('definitions', model, position, token) })
+    api.languages.registerReferenceProvider(language, { provideReferences: (model, position, _context, token) => lookup('references', model, position, token) })
   }
   // A place in another file: opened as a tab, at that line.
   api.editor.registerEditorOpener({

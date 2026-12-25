@@ -16,8 +16,16 @@ const PER_FILE = 200
 /** Hits given back at most. */
 const HITS_MAX = 500
 
+/** The searches running that may be stopped, by the window's number and the caller's. */
+const running = new Map<string, () => void>()
+
+/** Stops a search the editor no longer waits for (the key let go, another word asked). */
+export function stopFindSymbol(id: string): void {
+  running.get(id)?.()
+}
+
 /** Where `word` is defined (`definitions`) and used (`references`, the definitions among them), from the file `path`. */
-export async function findSymbol(path: unknown, word: unknown, kind: unknown): Promise<SymbolSearch | null> {
+export async function findSymbol(path: unknown, word: unknown, kind: unknown, id?: string): Promise<SymbolSearch | null> {
   if (typeof word !== 'string' || !isSymbolWord(word) || (kind !== 'definitions' && kind !== 'references')) return null
   const language = typeof path === 'string' ? symbolLanguage(path) : null
   const folder = typeof path === 'string' ? sessionFolderHolding(path) : null
@@ -27,7 +35,7 @@ export async function findSymbol(path: unknown, word: unknown, kind: unknown): P
   const found = await git(folder, [
     '-c', 'core.quotePath=false', 'grep', '--untracked', '-I', '-n', '--column', '-z', '--no-color',
     '-w', '-F', `--max-count=${PER_FILE}`, '-e', word, '--', ...symbolFileEnds(language).map((end) => `*${end}`),
-  ], TIME_MS, undefined, { optional: true })
+  ], TIME_MS, undefined, { optional: true, started: (stop) => { if (id) running.set(id, stop) } }).finally(() => { if (id) running.delete(id) })
   // 1: nothing found. Out of time: what it found so far, said to be cut. Anything else: not a repository.
   if (!found.ok && found.code !== 1 && !found.stopped) return null
   const hits = parseGrepLines(found.out)

@@ -1,7 +1,8 @@
 // End-to-end check of Go to Definition (F12) and Find All References (Shift+F12) in the file editor,
 // in a repository of many TypeScript files: F12 on a name opens the file that defines it, at its line,
 // a file not yet committed included, and Alt+Left goes back; Shift+F12 shows its uses in the editor's peek; a name
-// defined nowhere says so, and more uses than are shown say they are cut; and the window goes on being drawn
+// defined nowhere says so, and more uses than are shown say they are cut; lines added and not saved yet, and
+// letters of more than one byte before the name, still lead to the name; and the window goes on being drawn
 // while the folder is searched. F12 elsewhere goes on opening the developer tools. It says how long each took, and how much memory the app's processes held
 // before and after, whether it comes back once the peek and the tabs are closed (and does not grow with use),
 // and, launched again, how much opening the same tabs by hand takes.
@@ -32,11 +33,13 @@ for (let i = 0; i < count; i++) {
   mkdirSync(dir, { recursive: true })
   const lines = ["import { openFile } from '../../../lib/files'", `export function handler${i}(path: string) {`, `  return openFile(path) + ${i}`, '}']
   for (let j = 0; j < 40; j++) lines.push(`export const value${i}_${j} = handler${i}('x${j}')`)
-  if (i === 0) lines.push('export const fresh = newThing()', 'export const missing = notDefinedAnywhere()', 'export const lots = many()')
+  if (i === 0) lines.push('export const fresh = newThing()', 'export const missing = notDefinedAnywhere()', 'export const lots = many()', 'export const jp = nameAfterJapanese()')
   writeFileSync(join(dir, `file${i}.ts`), `${lines.join('\n')}\n`)
 }
 mkdirSync(join(work, 'lib'))
 writeFileSync(join(work, 'lib', 'files.ts'), '// Opens a file.\nexport function openFile(path: string): string {\n  return path\n}\n')
+// A definition after Japanese letters (git counts bytes, the editor letters).
+writeFileSync(join(work, 'lib', 'jp.ts'), 'export const 日本語 = 1; export function nameAfterJapanese() {\n  return 日本語\n}\n')
 // More uses of one name in a file than are read from one.
 writeFileSync(join(work, 'lib', 'many.ts'), Array.from({ length: 250 }, (_, k) => `export const m${k} = many()`).join('\n') + '\n')
 const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', ...args], { cwd: work, windowsHide: true, stdio: 'ignore' })
@@ -189,6 +192,39 @@ try {
   check('more uses than are shown say they are cut', cut, `${(await peek.innerText().catch(() => '')).split('\n')[0]}; ${await note.innerText().catch(() => '')}`)
   await page.waitForTimeout(500)
   await shot('go-to-definition-4-more.png')
+  await page.keyboard.press('Escape')
+
+  /** The text of the line the cursor is on, with a mark where the cursor is (taken back after). */
+  const cursorIn = async () => {
+    await page.keyboard.type('¦')
+    const line = (await lines.innerText()).replace(/\u00a0/g, ' ').split('\n').find((l) => l.includes('¦')) ?? ''
+    await page.keyboard.press('Control+Z')
+    return line
+  }
+  // Two lines added at the top and not saved: F12 goes to where the definition is now, not where it was on disk.
+  await at(1, 1)
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Enter')
+  await at(7, 27)
+  await page.keyboard.press('F12')
+  await page.waitForTimeout(1500)
+  const moved = await cursorIn()
+  check('with lines added and not saved, F12 goes to the definition where it is now', moved.includes('export function ¦handler0('), moved)
+  await page.keyboard.press('Control+Z')
+  await page.keyboard.press('Control+Z')
+  const restored = await until(async () => (await lines.innerText()).replace(/\u00a0/g, ' ').startsWith('import { openFile }'))
+  if (!restored) { await page.keyboard.press('Control+Z'); await until(async () => (await lines.innerText()).replace(/\u00a0/g, ' ').startsWith('import { openFile }'), 3000) }
+
+  // A name after Japanese letters on its line: the cursor lands on the name.
+  await at(48, 20)
+  await page.keyboard.press('F12')
+  const japanese = await until(async () => (await shows('jp.ts').count()) > 0)
+  await page.waitForTimeout(500)
+  const landed = japanese ? await cursorIn() : ''
+  check('after letters of more than one byte, F12 lands on the name', landed.includes('export function ¦nameAfterJapanese()'), landed)
+  await page.keyboard.press('Control+W')
+  await page.locator('.pane .tab', { hasText: 'file0.ts' }).click()
+  await lines.waitFor()
 
   // Out of the editor, F12 opens the developer tools as before (and again closes them).
   await page.keyboard.press('Escape')
@@ -211,9 +247,11 @@ try {
     await until(async () => (await peek.count()) === 0)
     await at(3, 11)
     await page.keyboard.press('F12')
-    await until(async () => (await shows('files.ts').count()) > 0)
+    await until(async () => (await shows('files.ts').count()) > 0 && (await lines.innerText()).includes('Opens a file'))
     await page.keyboard.press(process.platform === 'darwin' ? 'Control+Minus' : 'Alt+ArrowLeft')
-    await until(async () => (await shows('file0.ts').count()) > 0)
+    // Back in the first file, its text shown, before the next key.
+    await until(async () => (await shows('file0.ts').count()) > 0 && (await lines.innerText()).includes('handler0'))
+    await page.waitForTimeout(200)
   }
   const roundsSet = await memory()
   const roundsHeap = await heap(page)

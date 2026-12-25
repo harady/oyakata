@@ -64,6 +64,12 @@ export interface SymbolHit {
   text: string
 }
 
+/** git grep's column counts the line's UTF-8 bytes: the editor's counts its UTF-16 units. */
+function textColumn(text: string, byteColumn: number): number {
+  if (/^[\x00-\x7f]*$/.test(text)) return byteColumn
+  return new TextDecoder().decode(new TextEncoder().encode(text).subarray(0, byteColumn - 1)).length + 1
+}
+
 /**
  * git grep's lines, as `-z -n --column` writes them: the file, the line, the column and the text,
  * each ended by NUL but the text, which ends with the line.
@@ -76,7 +82,7 @@ export function parseGrepLines(out: string): SymbolHit[] {
     const [path, line, column] = parts
     const text = parts.slice(3).join('\0')
     const n = Number(line), c = Number(column)
-    if (path && Number.isInteger(n) && n > 0 && Number.isInteger(c) && c > 0) hits.push({ path, line: n, column: c, text: text.replace(/\r$/, '') })
+    if (path && Number.isInteger(n) && n > 0 && Number.isInteger(c) && c > 0) hits.push({ path, line: n, column: textColumn(text, c), text: text.replace(/\r$/, '') })
   }
   return hits
 }
