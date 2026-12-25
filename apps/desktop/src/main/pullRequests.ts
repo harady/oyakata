@@ -43,6 +43,8 @@ import {
   parsePullRequestFiles,
   parsePullRequestNumbers,
   parsePullRequests,
+  branchOwners,
+  BRANCH_OWNER_SETTINGS,
   parsePullRequestView,
   parseProjectPullRequests,
   PROJECT_PULL_REQUEST_FIELDS,
@@ -115,6 +117,17 @@ async function pullRequestByNumber(root: string, number: number): Promise<PullRe
   return result.failed ? undefined : parsePullRequestNumbers(`[${result.out}]`)[number]
 }
 
+/** Whose each branch of a repository here is, by its git settings; not known on another machine. */
+async function ownersAt(root: string): Promise<ReturnType<typeof branchOwners> | undefined> {
+  if (!isLocalPath(root)) return undefined
+  try {
+    const read = await git(root, ['config', '-z', '--get-regexp', BRANCH_OWNER_SETTINGS], 10_000, undefined, { optional: true })
+    return read.ok ? branchOwners(read.out) : undefined
+  } catch {
+    return undefined
+  }
+}
+
 function look(root: string): Promise<void> {
   if (changing.has(root)) return Promise.resolve()
   const running = looking.get(root)
@@ -124,7 +137,7 @@ function look(root: string): Promise<void> {
   lookedAt.set(root, Date.now())
   const p = listOf(root)
     .then(async (json) => {
-      const byBranch = parsePullRequests(json)
+      const byBranch = parsePullRequests(json, await ownersAt(root))
       // A branch whose pull request a person named gets that one, whatever branch it comes from: every
       // action on it (merge, close, review) is then done on that pull request.
       if (wanted?.size) {

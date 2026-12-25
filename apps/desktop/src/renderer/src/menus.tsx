@@ -278,6 +278,8 @@ export function SessionRowMenu(props: {
   keyboardFrom?: HTMLButtonElement
   session: Session
   pullRequest?: PullRequest
+  /** The repository and branch that pull request is of. */
+  pullRequestAt?: { root: string; branch: string }
   onPullRequestActivity: (root: string, pr: PullRequest) => void
   /** Those of the other repositories the session works in (one with none has no `pr`). */
   otherPullRequests: readonly { root: string; branch: string; pr: PullRequest | undefined }[]
@@ -323,7 +325,7 @@ export function SessionRowMenu(props: {
     onClose()
     fn()
   }
-  const { session, pullRequest } = props
+  const { session, pullRequest, pullRequestAt } = props
   const { worktree } = session
   return (
     <div
@@ -344,25 +346,25 @@ export function SessionRowMenu(props: {
         {!session.archived && <MenuItem label={t('Open in split view')} hint={keysForPlatform(t('Alt+click'))} onPick={pick(props.onSplit)} />}
         {!session.archived && <OpenInItems folder={session.cwd} pick={pick} />}
         {props.onSleepWorktree && <MenuItem label={t('Sleep worktree')} onPick={pick(props.onSleepWorktree)} />}
-        {pullRequest && worktree && (
+        {pullRequest && pullRequestAt && (
           <>
             <MenuItem
               label={t('Open pull request #{number}', { number: String(pullRequest.number) })}
               detail={t(PULL_REQUEST_STATE_LABEL[pullRequest.state])}
-              onPick={pick(() => void window.oyakata.openPullRequest(worktree.root, worktree.branch))}
+              onPick={pick(() => void window.oyakata.openPullRequest(pullRequestAt.root, pullRequestAt.branch))}
             />
             <MenuItem label={t('Copy pull request link')} onPick={pick(() => window.oyakata.copyText(pullRequest.url))} />
             <MenuItem label={t('Copy pull request number')} onPick={pick(() => window.oyakata.copyText('#' + pullRequest.number))} />
-            <MenuItem label={t('Show pull request')} onPick={pick(() => props.onPullRequestActivity(worktree.root, pullRequest))} />
+            <MenuItem label={t('Show pull request')} onPick={pick(() => props.onPullRequestActivity(pullRequestAt.root, pullRequest))} />
             {(pullRequest.state === 'open' || pullRequest.state === 'draft') && <>
-              <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', worktree.root, worktree.branch, pullRequest))} />
-              <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', worktree.root, worktree.branch, pullRequest))} />
+              <MenuItem label={t('Request review…')} onPick={pick(() => props.onPullRequestLand('reviewers', pullRequestAt.root, pullRequestAt.branch, pullRequest))} />
+              <MenuItem label={t('Merge pull request…')} onPick={pick(() => props.onPullRequestLand('merge', pullRequestAt.root, pullRequestAt.branch, pullRequest))} />
               {props.autoFix && <MenuItem toggle checked={props.autoFix.on} label={t('Auto-fix')}
                 detail={t('Its agent answers failing checks, conflicts with the base branch and new review comments by itself, when it is waiting')} onPick={pick(props.autoFix.toggle)} />}
             </>}
             {pullRequest.state !== 'merged' && <MenuItem
               label={t(pullRequest.state === 'closed' ? 'Reopen pull request…' : 'Close pull request…')}
-              onPick={pick(() => void props.onPullRequestState(worktree.root, worktree.branch, pullRequest))}
+              onPick={pick(() => void props.onPullRequestState(pullRequestAt.root, pullRequestAt.branch, pullRequest))}
             />}
           </>
         )}

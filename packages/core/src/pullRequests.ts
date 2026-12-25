@@ -2,6 +2,8 @@
 // (`gh pr list --state all --json headRefName,number,state,isDraft,url,updatedAt`),
 // so the session list can say whether its work is in review, merged or closed.
 
+import type { BranchOwner } from './branchOwners.ts'
+
 export type PullRequestState = 'open' | 'draft' | 'merged' | 'closed'
 
 export interface PullRequest {
@@ -14,22 +16,29 @@ export interface PullRequest {
   review?: 'approved' | 'changes'
   /** How an open one will be merged by GitHub once its checks and reviews allow (auto-merge); absent when it is not waiting to. */
   autoMerge?: MergeMethod
+  /** Known to come from the copy of the repository that git pushes this branch to here, not from someone else's branch of that name. */
+  own?: true
 }
 
 /** The fields asked of `gh pr list`. */
-export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updatedAt,title,reviewDecision,autoMergeRequest'
+export const PULL_REQUEST_FIELDS = 'headRefName,number,state,isDraft,url,updatedAt,title,reviewDecision,autoMergeRequest,headRepositoryOwner'
 
 /**
  * Each branch's pull request, from `gh pr list` output: one that is still open (or a draft)
  * before any closed one, then the most recently updated. Anything that cannot be read is
- * left out; a page that is not on the web (not https) is never kept.
+ * left out; a page that is not on the web (not https) is never kept. `ownerOf` says whose a branch
+ * here is (see branchOwners.ts): one from the branch of that name of someone else is left out, and one
+ * known to be of the branch here comes before all others.
  */
-export function parsePullRequests(json: string): Record<string, PullRequest> {
+export function parsePullRequests(json: string, ownerOf?: (branch: string) => BranchOwner): Record<string, PullRequest> {
   const best: Record<string, PullRequest & { updatedAt: number }> = {}
-  for (const { branch, pr } of readPullRequests(json)) {
+  for (const { branch, pr: read, owner } of readPullRequests(json)) {
+    const here = ownerOf?.(branch)
+    if (here?.pullRequest ? here.pullRequest !== read.number : owner && here?.maybe.length && !here.maybe.includes(owner)) continue
+    const pr = here && (here.pullRequest || (owner && here.to === owner)) ? { ...read, own: true as const } : read
     const seen = best[branch]
     const live = (s: PullRequestState) => s === 'open' || s === 'draft'
-    if (seen && (live(seen.state) !== live(pr.state) ? live(seen.state) : seen.updatedAt >= pr.updatedAt)) continue
+    if (seen && (!!seen.own !== !!pr.own ? seen.own : live(seen.state) !== live(pr.state) ? live(seen.state) : seen.updatedAt >= pr.updatedAt)) continue
     best[branch] = pr
   }
   return Object.fromEntries(Object.entries(best).map(([branch, { updatedAt: _at, ...pr }]) => [branch, pr]))
@@ -41,7 +50,7 @@ export function parsePullRequestNumbers(json: string): Record<number, PullReques
 }
 
 /** The pull requests in `gh pr list` output (or one `gh pr view` object, in a list), as far as each can be read. */
-function readPullRequests(json: string): { branch: string; pr: PullRequest & { updatedAt: number } }[] {
+function readPullRequests(json: string): { branch: string; owner: string; pr: PullRequest & { updatedAt: number } }[] {
   let list: unknown
   try {
     list = JSON.parse(json)
@@ -50,7 +59,7 @@ function readPullRequests(json: string): { branch: string; pr: PullRequest & { u
   }
   if (!Array.isArray(list)) return []
   const titleOf = (v: unknown) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, 200) : '')
-  const read: { branch: string; pr: PullRequest & { updatedAt: number } }[] = []
+  const read: { branch: string; owner: string; pr: PullRequest & { updatedAt: number } }[] = []
   for (const item of list) {
     if (!item || typeof item !== 'object') continue
     const o = item as Record<string, unknown>
@@ -67,7 +76,8 @@ function readPullRequests(json: string): { branch: string; pr: PullRequest & { u
     const review = state === 'open' || state === 'draft' ? (decision === 'APPROVED' ? 'approved' : decision === 'CHANGES_REQUESTED' ? 'changes' : undefined) : undefined
     const asked = (o.autoMergeRequest as { mergeMethod?: unknown } | null | undefined)?.mergeMethod
     const autoMerge = state === 'open' || state === 'draft' ? mergeMethodOf(asked) : undefined
-    read.push({ branch, pr: { number, state, url, updatedAt, ...(title ? { title } : {}), ...(review ? { review } : {}), ...(autoMerge ? { autoMerge } : {}) } })
+    const login = (o.headRepositoryOwner as { login?: unknown } | null | undefined)?.login
+    read.push({ branch, owner: typeof login === 'string' ? login.toLowerCase() : '', pr: { number, state, url, updatedAt, ...(title ? { title } : {}), ...(review ? { review } : {}), ...(autoMerge ? { autoMerge } : {}) } })
   }
   return read
 }
