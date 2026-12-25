@@ -238,8 +238,7 @@ try {
   // A name after Japanese letters on its line: the cursor lands on the name.
   await at(48, 20)
   await page.keyboard.press('F12')
-  const japanese = await until(async () => (await shows('jp.ts').count()) > 0)
-  await page.waitForTimeout(500)
+  const japanese = await until(async () => (await shows('jp.ts').count()) > 0 && (await shown()).some((l) => l.includes('nameAfterJapanese')))
   const landed = await cursorIn()
   check('after letters of more than one byte, F12 lands on the name', japanese && landed.includes('export function ¦nameAfterJapanese()'), `${japanese ? 'jp.ts opened' : 'jp.ts not opened'}: ${landed}`)
   if (japanese) await page.keyboard.press('Control+W')
@@ -294,7 +293,8 @@ try {
   await until(async () => (await lines.innerText()).includes('print'))
   await at(3, 9)
   await page.keyboard.press('F12')
-  const py = await until(async () => (await shows('tool.py').count()) > 0)
+  // The module's tab, its text in the editor.
+  const py = await until(async () => (await shows('tool.py').count()) > 0 && (await shown()).some((l) => l.includes('def helper(')))
   const pyAt = py ? await cursorIn() : ''
   check('in Python, F12 opens the module that defines the name, at it', py && pyAt.includes('def ¦helper('), `${py ? 'tool.py opened' : 'tool.py not opened'}: ${pyAt}`)
   if (py) await page.keyboard.press('Control+W')
