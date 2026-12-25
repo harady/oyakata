@@ -55,13 +55,13 @@ async function run(language) {
   writeFileSync(`${clock}-from`, String(Date.now()))
   const shop = join(userData, 'shop')
   mkdirSync(shop)
-  // Ends when its time comes; started again, it finishes instead.
-  const ends = (say, at) => [[{ say }, { gone: true, at }]]
+  // Ends when its time comes; started again, it finishes instead, or works on.
+  const ends = (say, at, ...then) => [[{ say }, { gone: true, at }, ...then]]
   const list = [
     { id: 's_front', title: 'In front', story: [[{ say: 'I will look at it.' }, { hold: true }]] },
     { id: 's_one', title: 'Order tests', story: ends('Two of the tests fail now and then. I will look at why.', 100) },
-    { id: 's_two', title: 'Orders page', story: ends('I will add the page first.', 200) },
-    { id: 's_three', title: 'Returns guide', story: ends('I will read the old guide.', 200) },
+    { id: 's_two', title: 'Orders page', story: ends('I will add the page first.', 200, { hold: true }) },
+    { id: 's_three', title: 'Returns guide', story: ends('I will read the old guide.', 200, { hold: true }) },
     { id: 's_stopped', title: 'Stopped by hand', story: [[{ say: 'I will look at it.' }, { hold: true }]] },
   ]
   const standIn = claudeStandIn({ stories: Object.fromEntries(list.map((s) => [s.id, s.story])), clock })
@@ -161,6 +161,18 @@ async function run(language) {
     await box.locator('textarea').press('Enter')
     check(`${language}: a reply starts it again, and it finishes`, await until(() => has('s_one', 'waiting'), 60_000), await row('s_one').innerText())
     check(`${language}: the next one is open`, await until(async () => ['Orders page', 'Returns guide'].includes(await box.locator('li.open .turn-title').innerText())), await box.innerText())
+
+    // From the phone too. Answered, it is read: at work again, its row is bold no more.
+    await page.keyboard.press('Escape')
+    const first = phone.locator('.phone-turns li.open')
+    await until(async () => ['Orders page', 'Returns guide'].includes(await first.locator('.turn-title').innerText()))
+    const title = await first.locator('.turn-title').innerText()
+    const { id } = list.find((s) => s.title === title) ?? {}
+    check(`${language}: ${title} is bold until it is answered`, (await row(id).getAttribute('class')).includes('unread'))
+    await first.locator('textarea').fill('Go on with it.')
+    await first.locator('.turn-write button').click()
+    check(`${language}: a reply from the phone starts it again`, await until(() => has(id, 'working'), 60_000), await row(id).innerText())
+    check(`${language}: and it is read on the computer`, await until(async () => !(await row(id).getAttribute('class')).includes('unread')))
   } finally {
     await closeApp(app)
   }

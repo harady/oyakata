@@ -46,6 +46,10 @@ const NOTIFY_AGAIN_AFTER_MS = 5000
 const sessions = new Map<string, SessionFacts>()
 let settings: AppSettings | undefined
 const unread = new Set<string>()
+/** How many replies of each session were marked unread: which one is there now. */
+const repliesMarked = new Map<string, number>()
+/** Of the unread, those with nothing to read but what their agent asked: answered, they are read. */
+const askedOnly = new Set<string>()
 /** Restored marks with no recipient must not become permission to archive a session. */
 const unknownRecipient = new Set<string>()
 /** The replies the person has not read yet. A later automatic turn cannot claim one. */
@@ -128,6 +132,7 @@ export function noteState(state: unknown): void {
     }
     // Archive clears the mark. Undo can put back the mark the session had before archiving.
     if (x.archived === true) delegated.forget(id)
+    if (x.archived === true) askedOnly.delete(id)
     if (x.archived === true && unread.delete(id)) {
       unknownRecipient.delete(id)
       replies.delete(id)
@@ -147,6 +152,8 @@ export function noteState(state: unknown): void {
   for (const id of [...sessions.keys()]) {
     if (seen.has(id)) continue
     sessions.delete(id)
+    repliesMarked.delete(id)
+    askedOnly.delete(id)
     unknownRecipient.delete(id)
     lastNotified.delete(id)
     lastActive.delete(id)
@@ -234,6 +241,8 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
     endedTimer ??= setTimeout(tellEndedMidway, ENDED_TOGETHER_MS)
   }
   let changed = false
+  // Answered, here or on a phone, and at work again. A reply from before it asked is still to be read.
+  if (before === 'needs-approval' && ['working', 'background', 'running'].includes(after) && askedOnly.delete(sessionId) && unread.delete(sessionId)) changed = true
   // A host first reports what was already on screen. An idle prompt as the process opens
   // likewise says nothing about when the last reply arrived.
   const alreadyWaiting = after === 'waiting' && (before === 'not-started' || before === 'running')
@@ -251,6 +260,10 @@ export function noteStatus(sessionId: string, before: SessionStatus, after: Sess
   if (reason && session && !session.draft && !session.archived && !hooks.looking(sessionId)) {
     // Preserve an earlier unread personal reply through later requests, including approvals.
     if (!unread.has(sessionId) || personal) changed = true
+    if (reason === 'finished') {
+      askedOnly.delete(sessionId)
+      markedAnew(sessionId)
+    } else if (!unread.has(sessionId)) askedOnly.add(sessionId)
     unread.add(sessionId)
     if (reason === 'finished' && unknownRecipient.delete(sessionId)) changed = true
     if (personal) replies.add(sessionId)
@@ -279,6 +292,8 @@ function tellEndedMidway(): void {
     const session = sessions.get(id)
     if (!session || session.archived || session.draft || session.vendor === 'shell' || hooks.looking(id)) continue
     unread.add(id)
+    markedAnew(id)
+    askedOnly.delete(id)
     unknownRecipient.delete(id)
     replies.add(id)
     if (TIMED.includes(session.vendor)) yourTurnAt.set(id, Date.now())
@@ -416,16 +431,30 @@ export function notifyTaskWaits(task: { name: string; sessionId: string; draft: 
   })
 }
 
+const markedAnew = (id: string): void => void repliesMarked.set(id, replyShown(id) + 1)
+
+/** Which reply of a session "Your turn" shows as the person answers it (see replyRead). */
+export function replyShown(sessionId: string): number {
+  return repliesMarked.get(sessionId) ?? 0
+}
+
+/** The person answered the reply `shown` in "Your turn": it is read. One that came as the answer went is not. */
+export function replyRead(sessionId: string, shown: number): void {
+  if (replyShown(sessionId) === shown) setUnread(sessionId, false)
+}
+
 /** A new session can be unread for its caller. Marked by hand, it belongs to the person. */
 export function setUnread(sessionId: string, on: boolean, agentStart = false): void {
   const session = sessions.get(sessionId)
   if (on && session?.archived) return
   if (on ? unread.has(sessionId) && !unknownRecipient.has(sessionId) && (agentStart || replies.has(sessionId)) : !unread.has(sessionId)) return
+  askedOnly.delete(sessionId)
   unknownRecipient.delete(sessionId)
   replies.delete(sessionId)
   yourTurnAt.delete(sessionId)
   if (on) {
     unread.add(sessionId)
+    markedAnew(sessionId)
     if (!agentStart) replies.add(sessionId)
     // Pin the same answer and position turnSince would show now. Marking it is not activity.
     if (!agentStart && session && TIMED.includes(session.vendor)) yourTurnAt.set(sessionId, lastActive.get(sessionId) ?? session.createdAt)
@@ -437,6 +466,7 @@ export function setUnread(sessionId: string, on: boolean, agentStart = false): v
 export function clearUnread(): void {
   if (!unread.size) return
   unread.clear()
+  askedOnly.clear()
   unknownRecipient.clear()
   replies.clear()
   yourTurnAt.clear()
@@ -447,6 +477,7 @@ export function clearUnread(): void {
 export function seen(sessionIds: readonly string[]): void {
   let changed = false
   for (const id of sessionIds) {
+    askedOnly.delete(id)
     unknownRecipient.delete(id)
     replies.delete(id)
     yourTurnAt.delete(id)

@@ -16,7 +16,7 @@ import { makeFolder } from '../madeFolders'
 import { appState, cutOffNow, keepState, newPagesFromBefore, noteGoOnTurn, savedSettings, sessionById, stateNamingSessions, statePath, waitsToGoOn } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
-import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
+import { clearUnread, notePrompt, noteStatus, replyRead, replyShown, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
 import { codexInfoOf } from '../chatWatch'
 import { codexServerPermissions } from '../codexAppServerSessions'
@@ -450,6 +450,10 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   })
   ipcMain.on('attention:set-unread', (_e, sessionId: unknown, on: unknown, agentStart: unknown) => {
     if (typeof sessionId === 'string') setUnread(sessionId, on === true, agentStart === true)
+  })
+  ipcMain.handle('attention:reply-shown', (_e, sessionId: unknown) => replyShown(String(sessionId)))
+  ipcMain.on('attention:reply-read', (_e, sessionId: unknown, shown: unknown) => {
+    if (typeof sessionId === 'string' && typeof shown === 'number') replyRead(sessionId, shown)
   })
   ipcMain.on('attention:turn-shown', (e, on: unknown) => {
     const w = windowOf(e.sender)

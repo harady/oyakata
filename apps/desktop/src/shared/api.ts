@@ -757,6 +757,9 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   /** Marks a session unread or read; the main process keeps the mark. */
   notePrompt(sessionId: string, source: TurnSource): void
   setUnread(sessionId: string, on: boolean, agentStart?: boolean): void
+  /** Which reply "Your turn" shows of a session as the person answers it, and that it was answered: read, unless another came meanwhile. */
+  replyShown(sessionId: string): Promise<number>
+  replyRead(sessionId: string, shown: number): void
   clearUnread(): void
   /** Whether this window shows Your turn, where an item's question is: the computer does not tell of one the person can see. */
   turnShown(on: boolean): void

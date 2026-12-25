@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { SessionStatus } from '@oyakata/core'
 import { StatusTracker } from './shared/statusTracker.ts'
-import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskUntrusted, notifyTaskWaits, seen, startAttention, turnEndedAt } from './main/attention.ts'
+import { attentionMarks, delegated, goalChanged, notePrompt, noteState, noteStatus, notifyItemAsk, notifyMissedTasks, notifyTaskApart, notifyTaskUntrusted, notifyTaskWaits, replyRead, replyShown, seen, setUnread, startAttention, turnEndedAt } from './main/attention.ts'
 
 test('session announcements batch changes once, even with notifications off, and repeat for a new turn', ({ mock }) => {
   mock.timers.enable({ apis: ['setTimeout'] })
@@ -380,6 +380,51 @@ test('agents that end in the middle of a turn are said once, all together, and w
   end('a')
   mock.timers.tick(3000)
   assert.deepEqual(told, [])
+})
+
+test('a session with only its question to see is read once it is answered; an earlier reply stays unread', () => {
+  startAttention({ looking: () => false, notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en' })
+  const ids = ['only', 'earlier', 'agents', 'trust', 'ends', 'finishes', 'hand']
+  noteState({ sessions: ids.map((id) => ({ id: `ask-${id}`, title: id, vendor: 'claude', cwd: '/fixture' })), settings: {} })
+  const bold = () => attentionMarks().unread.filter((id) => id.startsWith('ask-')).map((id) => id.slice(4)).sort()
+  notePrompt('ask-earlier', 'composer')
+  noteStatus('ask-earlier', 'working', 'waiting')
+  noteStatus('ask-agents', 'working', 'waiting')
+  for (const id of ['earlier', 'agents']) noteStatus(`ask-${id}`, 'waiting', 'working')
+  noteStatus('ask-trust', 'not-started', 'needs-approval', 'trust')
+  for (const id of ids.filter((id) => id !== 'trust')) noteStatus(`ask-${id}`, 'working', 'needs-approval')
+  assert.deepEqual(bold(), [...ids].sort())
+  setUnread('ask-hand', true)
+  // Asked again before it goes on: still to be answered.
+  noteStatus('ask-only', 'needs-approval', 'needs-approval')
+  assert.ok(bold().includes('only'))
+  for (const id of ['only', 'earlier', 'agents', 'hand']) noteStatus(`ask-${id}`, 'needs-approval', 'working')
+  noteStatus('ask-trust', 'needs-approval', 'running')
+  noteStatus('ask-ends', 'needs-approval', 'exited')
+  assert.deepEqual(bold(), ['agents', 'earlier', 'ends', 'finishes', 'hand'])
+  // Its answer is news again.
+  notePrompt('ask-only', 'answer')
+  noteStatus('ask-only', 'working', 'waiting')
+  assert.ok(bold().includes('only'))
+  noteStatus('ask-only', 'waiting', 'working')
+  assert.ok(bold().includes('only'))
+})
+
+test('a reply answered in "Your turn" is read, but not one that came as the answer went', () => {
+  startAttention({ looking: () => false, notify: () => {}, sound: () => {}, changed: () => {}, language: () => 'en' })
+  noteState({ sessions: [{ id: 'answered', title: 'Answered', vendor: 'grok', cwd: '/fixture' }], settings: {} })
+  const turn = () => {
+    notePrompt('answered', 'answer')
+    noteStatus('answered', 'waiting', 'working')
+    noteStatus('answered', 'working', 'waiting')
+  }
+  turn()
+  const first = replyShown('answered')
+  turn()
+  replyRead('answered', first)
+  assert.ok(attentionMarks().unread.includes('answered'))
+  replyRead('answered', replyShown('answered'))
+  assert.equal(attentionMarks().unread.includes('answered'), false)
 })
 
 test('scheduled tasks that did not run are told of once for all of them, by name when it is one', () => {
