@@ -333,7 +333,7 @@ export const CLI_HELP = [
   '  help                      Show this help',
   '',
   `The name can also be given as --name <name>. Names are one line, up to ${NAME_MAX} characters.`,
-  'A session can start at most 3 others a minute (all sessions together, 5), and send at most 3 messages a minute (all together, 5).',
+  'A session can start at most 3 others a minute (all sessions together, 5), and send at most 3 messages a minute (all together, 20; those over it are held and go in by themselves).',
 ].join('\n')
 
 /** Reads `oyakata <args>`. Returns a reply to print at once, or a request for the app. */
