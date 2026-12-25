@@ -116,7 +116,7 @@ export type CodexServerEvent =
   | { kind: 'mcp-approval'; rpcId: RpcId; threadId?: string; server: string; tool: string; detail: string; forSession: boolean }
   /** An MCP server asks the person for values, or to open a page (see mcpAsk.ts). */
   | { kind: 'mcp-ask'; rpcId: RpcId; threadId?: string; ask: McpAsk }
-  /** An MCP server asks for something the chat has no card for, or for a `permission` that cannot be read: let go of, never answered for the person. */
+  /** An MCP server asks for something the chat has no card for, or whether a tool may run (`permission`) in a way that cannot be read: let go of, never answered for the person. */
   | { kind: 'mcp-unanswered'; rpcId: RpcId; server: string; permission: boolean }
   /** Questions to answer (request_user_input). */
   | { kind: 'question'; rpcId: RpcId; threadId?: string; itemId: string; questions: CodexQuestion[] }
@@ -573,7 +573,7 @@ function mcpAsked(id: RpcId, p: Record<string, unknown>): CodexServerEvent {
     return ask ? { kind: 'mcp-ask', rpcId: id, threadId: str(p.threadId), ask } : { kind: 'mcp-unanswered', rpcId: id, server, permission: false }
   }
   const tool = shortLine(meta.tool_name)
-  if (meta.codex_approval_kind !== 'mcp_tool_call' || p.mode !== 'form' || !fields || !tool) return { kind: 'mcp-unanswered', rpcId: id, server, permission: true }
+  if (meta.codex_approval_kind !== 'mcp_tool_call' || p.mode !== 'form' || !fields || !tool) return { kind: 'mcp-unanswered', rpcId: id, server, permission: meta.codex_approval_kind === 'mcp_tool_call' }
   const given = meta.tool_params
   const nothing = given == null || (isRecord(given) && !Object.keys(given).length)
   const persist = Array.isArray(meta.persist) ? meta.persist : [meta.persist]

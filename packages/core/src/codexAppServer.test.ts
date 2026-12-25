@@ -421,7 +421,7 @@ test('what an MCP server asks that the chat has no card for is let go of', () =>
   assert.deepEqual(asked({ _meta: null, mode: 'url', url: 'file:///secret', requestedSchema: undefined }), ['notes', false])
   assert.deepEqual(asked({ _meta: { ...TOOL_MARK, tool_name: 5 } }), ['notes', true])
   // What it is about stands beside the form (here the fields of a sign-in): not shown as a plain question.
-  assert.deepEqual(asked({ _meta: { codex_approval_kind: 'browser_auth', origin: 'https://example.com', fields: [{ id: 'password', type: 'password' }] } }), ['notes', true])
+  assert.deepEqual(asked({ _meta: { codex_approval_kind: 'browser_auth', origin: 'https://example.com', fields: [{ id: 'password', type: 'password' }] } }), ['notes', false])
 })
 
 test('only the server Codex keeps for connected services is shown by the name of the service', () => {

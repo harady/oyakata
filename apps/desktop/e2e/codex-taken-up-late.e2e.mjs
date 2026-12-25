@@ -111,6 +111,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
         out({ method: 'turn/completed', params: { threadId, turn: { id, status: 'completed', error: null } } })
       }, 50)
     } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
+    // Said for each request once it is answered, as Codex does.
+    else if (m.id !== undefined) out({ method: 'serverRequest/resolved', params: { threadId, requestId: m.id } })
   }
 })
 `)
@@ -195,6 +197,7 @@ try {
   check('the chat says so again', await until(() => noteOf(page).isVisible(), 45_000))
   await page.locator('.composer textarea').fill('half written')
   await noteOf(page).getByRole('button', { name: 'Put back in the box' }).click()
+  check('the form closed before the app was is not shown again', (await page.locator('.composer .mcp-ask').count()) === 0)
   check('Put back in the box gives the message back, after what is being written there', await until(async () => (await boxText(page)) === 'half written\ntake this back' && (await cards(page)).length === 0 && (await noteOf(page).count()) === 0), JSON.stringify([await boxText(page), await cards(page)]))
   // Closed with a message that never went, as when the next version is installed.
   await say(page, 'left waiting')

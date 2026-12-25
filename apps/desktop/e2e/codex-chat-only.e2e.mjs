@@ -1023,7 +1023,7 @@ try {
     // What it has no card for is let go of, and the chat says so.
     await box.fill('sign in to a site')
     await box.press('Enter')
-    await page.locator('.chat-list', { hasText: 'The MCP server notes needs a permission that this chat cannot show.' }).waitFor()
+    await page.locator('.chat-list', { hasText: 'The MCP server notes asked for something that this chat cannot show, so it was not answered.' }).waitFor()
     check('a sign-in it cannot show is not answered for the person', await until(() => sent().find((m) => m.id === 'mcp-sign-in')?.result?.action === 'cancel'))
     await page.locator('.chat-list', { hasText: 'Codex asked for something that this chat cannot show (item/ask/inANewWay), so it was not answered.' }).waitFor()
     check('nor is a request of a kind the app does not know', await until(() => sent().some((m) => m.id === 'new-way' && m.error)))
