@@ -6,7 +6,9 @@
 // conversation file through the chat view's parsers), and where that file is
 // for anything left out. The project's files carry the work itself; the
 // brief carries the context. Nothing is written to either vendor's files or
-// to the project.
+// to the project. A conversation that was itself handed over opens with such
+// a brief: it is taken apart again, so that a third agent reads the words and
+// work of each before it in their order.
 
 import type { ChatItem } from './chat.ts'
 import type { PastTurn } from './history.ts'
@@ -63,6 +65,65 @@ function itemLine(item: ChatItem, from: string, pictures: readonly number[] = []
   }
 }
 
+const OPEN = '--- Conversation ---'
+const CLOSE = '--- End of conversation ---'
+const NO_MESSAGES = '(No messages were found.)'
+const LEFT_OUT = /^ {2}\(… (\d+) earlier lines? left out …\)$/
+const leftOut = (n: number): string => `  (… ${n} earlier line${n > 1 ? 's' : ''} left out …)`
+/** What pictureNote writes, at the start of a message. */
+const PICTURE_NOTE = /^User: \[(?:image ([\d, ]+) attached to this message)?(?:; )?(?:(\d+) (?:more )?images? not passed on)?\]/
+const FILE_LINE = /^The (?:full conversation|conversation with (.+) before it) is in (.+) \(JSON Lines, read only\)/gm
+
+/** A message, an answer or a call of a conversation. */
+interface Part {
+  /** As the brief says it; `numbers`: those of its pictures (see pictureNote). */
+  text(numbers: readonly number[]): string
+  pictures: readonly string[]
+  fromUser: boolean
+  /** The number of parts it stands for: those a brief before this one left out. */
+  leftOut?: number
+}
+
+function partsOf(items: readonly ChatItem[], from: string): Part[] {
+  return items.flatMap((item): Part[] => {
+    if (item.kind === 'user' && parseHandoff(item.text)) return briefParts(item.text, item.images)
+    if (itemLine(item, from, picturesOf(item).map(() => 0)) === null) return []
+    return [{ text: (numbers) => itemLine(item, from, numbers)!, pictures: picturesOf(item), fromUser: item.kind === 'user' }]
+  })
+}
+
+/** The parts of a brief as it was sent. `images`: those that were attached to it. */
+function briefParts(text: string, images: readonly string[]): Part[] {
+  const end = text.lastIndexOf(`\n${CLOSE}`)
+  const lines = text.slice(text.indexOf(`\n${OPEN}\n`) + OPEN.length + 2, end < 0 ? undefined : end).split('\n')
+  const parts: string[] = []
+  for (const line of lines) {
+    // The lines of a part after its first are indented; a call, on one line of its own, is a part.
+    if (parts.length && (line === '' || (line.startsWith('  ') && !/^ {2}\(.*\)$/.test(line)))) parts[parts.length - 1] += `\n${line}`
+    else parts.push(line)
+  }
+  return parts
+    .filter((part) => part !== NO_MESSAGES)
+    .map((part): Part => {
+      const left = LEFT_OUT.exec(part)
+      if (left) return { text: () => part, pictures: [], fromUser: false, leftOut: Number(left[1]) }
+      const note = PICTURE_NOTE.exec(part)
+      if (!note) return { text: () => part, pictures: [], fromUser: part.startsWith('User:') }
+      const attached = note[1]?.split(', ') ?? []
+      const pictures = attached.flatMap((n) => images[Number(n) - 1] ?? [])
+      const gone = Array<number>(attached.length - pictures.length + Number(note[2] ?? 0)).fill(0)
+      return { text: (numbers) => `User:${pictureNote([...numbers, ...gone])}${part.slice(note[0].length)}`, pictures, fromUser: true }
+    })
+}
+
+/** Where the conversations before this one are, the latest first, as the brief it opens with says. */
+function filesBefore(items: readonly ChatItem[]): string[] {
+  return items.flatMap((item) => {
+    const before = item.kind === 'user' ? parseHandoff(item.text) : null
+    return before ? [...item.text.matchAll(FILE_LINE)].map(([, from, path]) => `The conversation with ${from ?? before.from} before it is in ${path} (JSON Lines, read only).`) : []
+  })
+}
+
 /**
  * Turns read from a conversation file that keeps what was said but not how (Grok Build's,
  * Antigravity's: see latestTurnsOf), as the items a brief is written from.
@@ -98,46 +159,37 @@ export function handoffBrief(input: HandoffInput, limit = HANDOFF_LIMIT): Handof
   const head = [
     handoffLead(input.from, input.cwd),
     'Continue from where it stopped: look at the current state of the files first (earlier steps may already be done), then carry on with the latest request. Do not redo finished work. If something is unclear, ask me.',
-    input.transcriptPath ? `The full conversation is in ${input.transcriptPath} (JSON Lines, read only) if you need more detail.` : '',
+  ].join('\n')
+  const files = [
+    ...(input.transcriptPath ? [`The full conversation is in ${input.transcriptPath} (JSON Lines, read only). Read it for what is shortened or left out above.`] : []),
+    ...filesBefore(input.items),
   ]
-    .filter(Boolean)
-    .join('\n')
-  const said = input.items.filter((i) => itemLine(i, input.from, picturesOf(i).map(() => 0)) !== null)
-  // Room is kept for the longest that can be said of its pictures: which of them go is known later.
-  const lines = said.map((i) => itemLine(i, input.from, picturesOf(i).map((_, n) => (n ? HANDOFF_PICTURES : picturesOf(i).length > 1 ? 0 : HANDOFF_PICTURES)))!)
-  const open = '--- Conversation ---'
-  const close = '--- End of conversation ---'
-  if (!lines.length) return { pictures: [], text: () => `${head}\n\n${open}\n(No messages were found.)\n${close}` }
+  const foot = [CLOSE, ...files].join('\n')
+  const parts = partsOf(input.items, input.from)
+  if (!parts.length) return { pictures: [], text: () => `${head}\n\n${OPEN}\n${NO_MESSAGES}\n${foot}` }
 
-  const firstUser = lines.findIndex((l) => l.startsWith('User:'))
+  // Room is kept for the longest that can be said of its pictures: which of them go is known later.
+  const sizes = parts.map((part) => part.text(part.pictures.map((_, n) => (n || part.pictures.length === 1 ? HANDOFF_PICTURES : 0))).length + 1)
   // Room for the line breaks around the parts and the "left out" line.
-  const budget = limit - head.length - open.length - close.length - 60
-  const keptFirst = firstUser >= 0 ? lines[firstUser]! : null
-  let used = keptFirst ? keptFirst.length + 1 : 0
-  let kept = 0
-  for (let i = lines.length - 1; i > (firstUser >= 0 ? firstUser : -1); i--) {
-    const l = lines[i]!
-    if (used + l.length + 1 > budget) break
-    kept++
-    used += l.length + 1
-  }
-  const fromIndex = lines.length - kept
-  const skipped = fromIndex - (firstUser >= 0 ? firstUser + 1 : 0)
+  const budget = limit - head.length - OPEN.length - foot.length - 60
+  const firstUser = parts.findIndex((part) => part.fromUser)
+  let used = firstUser >= 0 ? sizes[firstUser]! : 0
+  let start = parts.length
+  while (start - 1 > firstUser && used + sizes[start - 1]! <= budget) used += sizes[--start]!
+  // A brief before this one may have left some out there too.
+  while (parts[start]?.leftOut) start++
   // Anything before the first request (rare: a resumed file's tail) is left out with it.
-  const first = firstUser >= 0 ? [said[firstUser]!] : []
-  const tail = said.slice(fromIndex)
+  const skipped = parts.slice(firstUser + 1, start).reduce((n, part) => n + (part.leftOut ?? 1), 0)
+  const first = firstUser >= 0 ? [parts[firstUser]!] : []
+  const tail = parts.slice(start)
   // One given twice goes once, where it was given last.
-  const pictures = [...new Set([...first, ...tail].flatMap(picturesOf).reverse())].slice(0, HANDOFF_PICTURES).reverse()
+  const pictures = [...new Set([...first, ...tail].flatMap((part) => part.pictures).reverse())].slice(0, HANDOFF_PICTURES).reverse()
   return {
     pictures,
     text: (along) => {
-      const line = (item: ChatItem) => itemLine(item, input.from, picturesOf(item).map((picture) => along.indexOf(picture) + 1))!
-      const body = [
-        ...first.map(line),
-        ...(skipped > 0 ? [`  (… ${skipped} earlier line${skipped > 1 ? 's' : ''} left out …)`] : []),
-        ...tail.map(line),
-      ]
-      return `${head}\n\n${open}\n${body.join('\n')}\n${close}`
+      const line = (part: Part) => part.text(part.pictures.map((picture) => along.indexOf(picture) + 1))
+      const body = [...first.map(line), ...(skipped > 0 ? [leftOut(skipped)] : []), ...tail.map(line)]
+      return `${head}\n\n${OPEN}\n${body.join('\n')}\n${foot}`
     },
   }
 }
