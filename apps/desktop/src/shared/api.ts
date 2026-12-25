@@ -4,7 +4,9 @@
 import type { CodexMcpAdd, CodexMcpServer, CodexReviewScope, LiveMcpServer, McpAddRequest, McpScope, McpServerRow } from '@oyakata/core'
 import type { StatePatch, AgentDefaults, DefaultPermission, AgentHookEvent, AgentInfo, AgentUpdate, ApprovalAnswer, ApprovalRequest, SecretRequest, ChatEntry, AttentionMarks, ClaudeNames, CliReply, WindowCliRequest, CommandItem, KeepAwakeMode, ModelChoice, SessionStatus, SessionWorktree, SignInState, AgentReadiness, VendorId, ChatAttachment, ClaudeContextBreakdown, ClaudeStreamEvent, ClaudeTask, ClaudeStreamStart, HistoryVendor, PastConversation, PastConversationDetails, PastTranscript, PastTurn, ChatItem } from '@oyakata/core'
 import type { TurnEnd, TurnSource, AgentGoal, CodexGoalChange, SavedFileProblem, SystemRoom, UpdateChannel, UpdateMode } from '@oyakata/core'
+import type { OtherChanges } from '@oyakata/core'
 import type { ChatFindHit } from './chatFindText'
+import type { FilesBefore, FilesBroughtBack, UndoTurnResult } from './filesBefore'
 import type { ChatOutline } from './chatOutline'
 import type { BotsApi } from './api/bots'
 import type { PhoneApi } from './api/phone'
@@ -91,6 +93,18 @@ export interface ChatPart {
   /** The file's size when it was read. */
   size: number
 }
+
+/** A single matching line in the transcript History searched, before any inherited part. */
+export interface HistoryLine {
+  file: string
+  at: number
+  length: number
+  size: number
+  digest: string
+}
+
+export interface HistoryMatch extends HistoryLine { snippet: string }
+export interface HistoryFind { query: string; itemId?: string }
 
 /** What the chat's find found in parts of a conversation the chat has not read, in the file's order. */
 export interface ChatFound {
@@ -468,7 +482,7 @@ export interface MemorySnapshot {
 export interface SessionAnnouncement {
   sessionId: string
   title: string
-  reason: import('@oyakata/core').Attention
+  reason: import('@oyakata/core').Attention | 'stopped'
 }
 
 /** `failed`: the computer refused the last one. `unsupported`: it has nothing that shows any. */
@@ -585,6 +599,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   workbenchesElsewhere(): Promise<string[]>
   /** Every running session's status (each told as it changes with onAgentStatus). */
   agentStatuses(): Promise<[string, SessionStatus, TurnEnd?, number?][]>
+  /** For how many minutes each agent at work has not moved, of those still for long (each told as it changes with onQuietSessions). */
+  quietSessions(): Promise<[string, number][]>
   sessionResources(): Promise<SessionResourcesSnapshot>
   /** The sessions asked to end that have not; told again each time that changes. */
   notStopped(): Promise<NotStopped[]>
@@ -624,7 +640,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onTerminalSize(listener: (sessionId: string, size: TerminalSize) => void): () => void
   onWorkbenchesElsewhere(listener: (workbenchIds: string[]) => void): () => void
   /** Shows a session in the window that shows the workbench, bringing that window to the front. */
-  showSessionInWindow(workbenchId: string, sessionId: string, highlight?: boolean): void
+  showSessionInWindow(workbenchId: string, sessionId: string, highlight?: boolean, find?: HistoryFind): void
   onConversationHistoryMove(listener: (step: -1 | 1) => void): () => void
   /**
    * The sessions whose terminal this window looks after, of those it draws: what is done to a
@@ -671,7 +687,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * The listed conversations whose text has a word (what was said, not only the title), newest first, each with
    * a snippet. Reads the files in the background; a newer search stops the one before. `complete` is false when it stopped early.
    */
-  searchPastConversations(word: string, vendors?: readonly HistoryVendor[]): Promise<{ matches: { file: string; snippet: string }[]; complete: boolean; stopped?: 'matches' | 'time' }>
+  searchPastConversations(word: string, vendors?: readonly HistoryVendor[]): Promise<{ matches: HistoryMatch[]; complete: boolean; stopped?: 'matches' | 'time' }>
   /** A listed conversation's first prompt in full and its latest turns, and whether its folder is there (null: not listed, or unreadable). */
   pastConversationDetails(file: string, vendor: HistoryVendor): Promise<PastConversationDetails | null>
   /** Deletes a listed conversation's file for good (Claude Code and Codex only); false when it was not deleted. */
@@ -798,7 +814,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
    * Where `query` is in the parts of a conversation the chat has not read (`ranges`: from where a line
    * starts to where one starts, null for the end). A newer search of the same chat replaces it: null.
    */
-  findInChat(sessionId: string, vendor: VendorId, vendorSessionId: string, query: string, ranges: [number, number | null][]): Promise<ChatFound | null>
+  findInChat(sessionId: string, vendor: VendorId, vendorSessionId: string, query: string, ranges: [number, number | null][] | HistoryLine): Promise<ChatFound | null>
   /** An outline of a conversation, turn by turn, to tell how long the parts a chat has not read would be. */
   outlineChat(vendor: VendorId, vendorSessionId: string): Promise<ChatOutline | null>
   /**
@@ -869,9 +885,20 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   endProcess(sessionId: string): Promise<boolean>
   /**
    * Puts a Claude Code conversation's files back as they were before one of its messages (its
-   * session stopped first), by Claude Code's own rewind of files. `output`: what it said.
+   * session stopped first), by Claude Code's own rewind of files. `output`: what it said. What they
+   * hold is kept first. With `unkept` nothing was done: these could not be kept (none named: which
+   * ones is not known), and `unkeptToo` puts the code back all the same.
    */
-  rewindClaudeFiles(req: { command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string }): Promise<{ ok: boolean; output: string }>
+  rewindClaudeFiles(req: { sessionId: string; command: string; cwd: string; env?: Record<string, string>; conversation: string; messageId: string; unkeptToo?: boolean }): Promise<{ ok: boolean; output: string; unkept?: string[] }>
+  /** What others than Claude changed, from a message on, in files its code would be put back in; those it cannot tell of are left out. */
+  otherChanges(conversation: string, messageId: string, paths: string[]): Promise<Record<string, OtherChanges>>
+  /** The files last put back for an owner (a session's ID, or changesOwner) that can still be brought back to how they were. */
+  filesBefore(owner: string): Promise<FilesBefore | null>
+  /** Brings them back. Those changed again since are only named, unless `over`. */
+  bringFilesBack(id: string, over: boolean): Promise<FilesBroughtBack>
+  /** Forgets what was kept for an owner. */
+  dropFilesBefore(owner: string): Promise<void>
+  onFilesBefore(listener: () => void): () => void
   onData(listener: (sessionId: string, data: string, again: boolean, size?: TerminalSize) => void): () => void
   /** `error`: why a stream-mode session's process failed, when it said. */
   /** `exitCode` is null for a session stopped from the app. */
@@ -897,6 +924,8 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   changeCodexGoal(sessionId: string, change: CodexGoalChange): Promise<string | undefined>
   onCodexGoal(listener: (sessionId: string, goal: AgentGoal | null) => void): () => void
   codexTurnDiff(sessionId: string): Promise<CodexTurnDiff | null>
+  /** Takes the last turn's changes out of the files again: all of them, or none. */
+  undoCodexTurn(sessionId: string, turnId: string, unkeptToo?: boolean): Promise<UndoTurnResult>
   onCodexTurnDiff(listener: (sessionId: string) => void): () => void
   /** Stops a stream-mode session's turn. */
   streamInterrupt(sessionId: string): Promise<boolean>
@@ -921,6 +950,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   onStreamEvent(listener: (sessionId: string, event: ClaudeStreamEvent) => void): () => void
   /** A session's status, as where its process runs keeps it, on each change. */
   onAgentStatus(listener: (sessionId: string, status: SessionStatus, source: StatusSource, awaitResult?: boolean, end?: TurnEnd, resetsAt?: number) => void): () => void
+  onQuietSessions(listener: (quiet: [string, number][]) => void): () => void
   onAgentEvent(listener: (event: AgentEvent) => void): () => void
   /** What a subagent that started is doing, read from its record (see core's subagents). */
   onAgentChildDescribed(listener: (sessionId: string, agentId: string, description: string) => void): () => void
@@ -950,7 +980,7 @@ export interface OyakataApi extends BotsApi, BrowserApi, FilesApi, GitApi, Machi
   foldedView(): Promise<unknown>
   /** A notification clicked while the window was folded: its session, once. */
   pendingNotificationClick(): Promise<string | null>
-  onNotificationClick(listener: (sessionId: string, highlight?: boolean) => void): () => void
+  onNotificationClick(listener: (sessionId: string, highlight?: boolean, find?: HistoryFind) => void): () => void
   /** What a Claude Code session says about itself (its status line): model, effort, fast mode, context. */
   onAgentInfo(listener: (sessionId: string, info: AgentInfo) => void): () => void
   /** The same, read from the end of a Codex conversation file. */

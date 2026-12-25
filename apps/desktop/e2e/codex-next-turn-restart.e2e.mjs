@@ -118,7 +118,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
           finish()
         }, 50)
       }
-    } else if (m.method === 'configRequirements/read') out({ id: m.id, result: { requirements: existsSync(join(data, 'requirements.json')) ? { allowedSandboxModes: ['read-only', 'workspace-write'] } : null } })
+    } else if (m.method === 'config/read') out({ id: m.id, result: { config: { sandbox_workspace_write: { writable_roots: [], network_access: true } } } })
+    else if (m.method === 'configRequirements/read') out({ id: m.id, result: { requirements: existsSync(join(data, 'requirements.json')) ? { allowedSandboxModes: ['read-only', 'workspace-write'] } : null } })
     else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
   }
 })
@@ -185,6 +186,7 @@ try {
   await until(() => !!turnOf('after'))
   check('the next turn runs with the model chosen', turnOf('after')?.model === 'quick-model', JSON.stringify(turnOf('after')))
   check('and in the permission chosen', turnOf('after')?.sandboxPolicy?.type === 'readOnly', JSON.stringify(turnOf('after')))
+  check('without the network, which the settings allow only for a sandbox that writes', !('networkAccess' in (turnOf('after')?.sandboxPolicy ?? {})), JSON.stringify(turnOf('after')))
   check('then nothing waits any more', await until(async () => (await notes(after.page)).length === 0), JSON.stringify(await notes(after.page)))
   check('nor is anything kept', await until(() => !('codexNextTurn' in JSON.parse(read(data, 'state.json')).sessions[0])))
   // Its answer says that the turn is over: a message sent before that goes into it.
@@ -199,6 +201,7 @@ try {
   await say(after.page, 'refused')
   await until(() => !!turnOf('refused'))
   check('a turn is asked for with the permission chosen and the folder added', turnOf('refused')?.sandboxPolicy?.writableRoots?.includes(join(data, 'extra')), JSON.stringify(turnOf('refused')))
+  check('and with the network access the user\'s own settings allow', turnOf('refused')?.sandboxPolicy?.networkAccess === true, JSON.stringify(turnOf('refused')))
   await sleep(1500)
   check('refused, it waits as it was chosen', JSON.stringify(kept()) === JSON.stringify({ type: 'workspaceWrite' }), JSON.stringify(kept()))
   await quit(after)
@@ -206,7 +209,7 @@ try {
   check('after another restart, the chat still says so', await until(async () => (await notes(last.page)).length === 1), JSON.stringify(await notes(last.page)))
   await say(last.page, 'again')
   await until(() => !!turnOf('again'))
-  check('and the next turn runs in it, with the folder', turnOf('again')?.sandboxPolicy?.type === 'workspaceWrite' && turnOf('again').sandboxPolicy.writableRoots?.includes(join(data, 'extra')), JSON.stringify(turnOf('again')))
+  check('and the next turn runs in it, with the folder and the network access', turnOf('again')?.sandboxPolicy?.networkAccess === true && turnOf('again')?.sandboxPolicy?.type === 'workspaceWrite' && turnOf('again').sandboxPolicy.writableRoots?.includes(join(data, 'extra')), JSON.stringify(turnOf('again')))
 } catch (err) {
   check('the check ran to its end', false, String(err))
 } finally {

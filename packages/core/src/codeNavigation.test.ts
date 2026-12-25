@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { definesSymbol, isSymbolWord, ownNames, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage } from './codeNavigation.ts'
+import { definesSymbol, definesSymbolAt, isSymbolWord, ownNames, parseGrepLines, rankHits, symbolFileEnds, symbolLanguage } from './codeNavigation.ts'
 
 test('the files whose names can be followed', () => {
   for (const name of ['a.ts', 'b.TSX', 'c.mjs', 'd.cjs', 'e.jsx', 'f.mts']) assert.equal(symbolLanguage(name), 'js', name)
@@ -114,6 +114,67 @@ test('the lines that define a name in Python', () => {
     ['    other.name = 1', 'name'],
     ['    key: value,', 'key'],
   ])) assert.ok(!defines(line, word), line)
+})
+
+test('the lines that define a name in Go', () => {
+  assert.equal(symbolLanguage('main.go'), 'go')
+  assert.deepEqual(symbolFileEnds('go'), ['.go'])
+  const defines = (line: string, word: string) => definesSymbol(line, word, 'go')
+  const lines = (list: [string, string][]) => list
+  for (const [line, word] of lines([
+    ['func Open(path string) error {', 'Open'],
+    ['func (s *Store) Open(path string) error {', 'Open'],
+    ['func Map[T any](xs []T) []T {', 'Map'],
+    ['type Store struct {', 'Store'],
+    ['type ID = string', 'ID'],
+    ['var a, Limit int', 'Limit'],
+    ['const Limit = 10', 'Limit'],
+  ])) assert.ok(defines(line, word), line)
+  for (const [line, word] of lines([
+    ['\treturn Open(path)', 'Open'],
+    ['\tx := Open(p)', 'x'],
+    ['\tOpen(p)', 'Open'],
+    ['\tClose()', 'Close'],
+    ['\ts.Open(p)', 'Open'],
+    ['\tName: "x",', 'Name'],
+    ['\tName == 1', 'Name'],
+    ['// func Open() {', 'Open'],
+    // A keyword is never a name defined.
+    ['\treturn req', 'return'],
+    ['\tif err != nil {', 'if'],
+    ['var x int', 'var'],
+  ])) assert.ok(!defines(line, word), line)
+})
+
+test('an indented line of Go defines a name only in a block opened at the top above it', () => {
+  const file = [
+    'package lib',
+    'const (',
+    '\tLimit = iota',
+    '\tName, Path string',
+    ')',
+    'type Store struct {',
+    '\tCount int',
+    '\tNext  *Store',
+    '}',
+    'type Reader interface {',
+    '\tRead(p []byte) (n int, err error)',
+    '\tClose() error',
+    '}',
+    'type rows []struct {',
+    '\tpath string',
+    '}',
+    'func run(req *Request) error {',
+    '\terr = check(req)',
+    '\tw io.Writer',
+    '\tsleep(n * time.Second)',
+    '\treturn req',
+    '}',
+  ]
+  const at = (word: string) => file.flatMap((line, i) => definesSymbolAt(file, i, word, 'go') ? [i + 1] : [])
+  for (const [word, lines] of [['Limit', [3]], ['Path', [4]], ['Count', [7]], ['Next', [8]], ['Read', [11]], ['Close', [12]], ['path', [15]], ['run', [17]]] as const) assert.deepEqual(at(word), lines, word)
+  // In a function: an assignment, a declaration that looks like a field, a product in a call, a keyword.
+  for (const word of ['err', 'w', 'sleep', 'return', 'req']) assert.deepEqual(at(word), [], word)
 })
 
 test("a function's own names, seen from where a name is used", () => {

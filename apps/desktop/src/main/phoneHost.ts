@@ -1,7 +1,7 @@
 // What the phone's page is given and may ask for, put together from the app's parts, and its start.
 
 import { app, powerMonitor } from 'electron'
-import { mobilePort, PHONE_ACT_MS, ptys, send, sendStatePatch, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
+import { exitedSessions, mobilePort, PHONE_ACT_MS, ptys, send, sendStatePatch, sessionFolders, statuses, hiddenWindow, phoneUnsentAt, ui, waitingForTrust } from './mainContext'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { applyStatePatch, diffState, savedState, agentsFound, canHandOffNow, handOffOffers, handOffTargets, hasLaunchOptions, mobileLimit, type HandOffOffer, parseState, mobileSnapshot, mobileItemAsks, mobileItemsDone, mobileItemDone, mobileItemsEnded, itemOffered, isScratchFolder, doneGist, itemAsks, itemsDoneUnseen, botWorkShown, type Item, phoneMayMarkRead, projectFolder, quickCommandsFor, vendorCommand, mobileStartAccount, mobileStartFolder, mobileStartOptions, mobileStartOptionsElsewhere, isHere, parsePlace, toldPermission, phonePermissions, type AppState, type MobileStart, launchToStart, unattendedDefaults, repositoryPreference, cleanStartingPoint, PHONE_SAYS, PHONE_START_TASK_ID, type MobileSnapshot, type MobileStartOptions, type VendorId } from '@oyakata/core'
@@ -13,6 +13,7 @@ import { repositoryRoot, startingPoints, worktreeOf } from './worktrees'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { agentOn } from './ipc/machinesIpc'
 import { forgetLimits, limitSeen } from './sessionLimits'
+import { quietNow } from './quietSessions'
 import { readUsage } from './usage'
 import { agentEndedHere } from './sessionRuntime'
 import { notifyItemAsk, sendPhoneLine, setUnread, turnEndedAt } from './attention'
@@ -44,6 +45,7 @@ import { chatsShownChanged, phoneChats } from './viewers'
 import { appState, keepState, savedSettings, sessionById } from './appState'
 import { lastAnswer } from './sessionRead'
 import { discoveredCommands } from './composerSources'
+import { farAll, isFar } from './farFiles'
 import { folderFiles } from './folderSearch'
 import { acpCommands } from './acpSessions'
 import { streamCommands, streamStillAsks } from './claudeStreamSessions'
@@ -172,7 +174,7 @@ function phoneSnapshot(): MobileSnapshot {
   if (!state) return { sessions: [], language: ui.language, start: { folders: [], agents: [] }, ...PHONE_SAYS }
   // With no window open since the start, nobody else has asked for them.
   askPlaces(state.sessions.filter((s) => !s.draft).map(projectFolder).filter(isLocalPath), mobileChanged)
-  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? 'not-started', ui.language, (id) => waitingForTrust.has(id), { of: knownPlace, platform: process.platform }, (id) => statuses.get(id)?.end)
+  const shown = mobileSnapshot(state, (id) => statuses.get(id)?.status ?? (exitedSessions.has(id) ? 'exited' : 'not-started'), ui.language, (id) => waitingForTrust.has(id), { of: knownPlace, platform: process.platform }, (id) => statuses.get(id)?.end)
   markGitFolders(shown.start.folders)
   // A bot's work conversation is listed only while it asks the person's permission: then it is their turn, and its note opens it.
   const botWork = new Set(listBots().flatMap((b) => (b.workSessionId ? [b.workSessionId] : [])))
@@ -180,6 +182,8 @@ function phoneSnapshot(): MobileSnapshot {
   const listed = new Map(state.sessions.filter((s) => !s.draft && !s.archived).map((s) => [s.id, s]))
   forgetLimits((id) => listed.has(id))
   for (const s of shown.sessions) {
+    const quiet = s.status === 'working' ? quietNow().get(s.id) : undefined
+    if (quiet !== undefined) s.quiet = quiet
     if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
     const limit = mobileLimit(listed.get(s.id)!, limitSeen(s.id), (id) => listed.has(id))
     if (limit) s.limit = limit
@@ -369,7 +373,7 @@ export function startPhone({ phoneTerminal, recentOutput }: {
       composerList: async (sessionId, kind) => {
         const session = sessionById(sessionId)
         if (!session) return []
-        if (kind === 'files') return folderFiles(session.cwd)
+        if (kind === 'files') return isFar(session.cwd) ? farAll(session.cwd) : folderFiles(session.cwd)
         if (kind === 'quick-commands') {
           const folder = projectFolder(session)
           if (session.draft || session.archived || !folder) return []

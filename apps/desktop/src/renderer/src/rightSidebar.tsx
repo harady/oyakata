@@ -9,7 +9,7 @@ import { AllChanges, ChangesView } from './changes'
 import { onDownloadStarted } from './farDownload'
 import { FarDownloads } from './farDownloads'
 import { FileTree } from './fileTree'
-import { HistoryView } from './history'
+import { HistoryView, type HistoryDestination } from './history'
 import type { FarConversation, FileLinkPosition, PastConversation, Session, VendorId } from '@oyakata/core'
 import type { ChangesNotes } from './diffNotes'
 import { t } from './i18n'
@@ -177,9 +177,9 @@ export function RightSidebar(props: {
   onPreviewHtml: (path: string) => void
   /** For the History tab (see HistoryView). */
   history: {
-    workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>
+    workbenchFolders: readonly string[]; projectFolder: string | null; inApp: ReadonlySet<string>; names: ReadonlyMap<string, string>
     far?: readonly FarConversation[]; onForgetFar: (c: PastConversation) => void
-    onResume: (c: PastConversation, view?: 'terminal') => void; commandFor: (vendor: VendorId) => string
+    onResume: (c: PastConversation, view?: HistoryDestination) => void; commandFor: (vendor: VendorId) => string
   }
   /** Notes on the folder's changes, for an agent (the Changes tab). */
   notes?: ChangesNotes

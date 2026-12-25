@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { replaceSuggestion, suggestionParts, suggestionRange } from './reviewSuggestion.ts'
+import { replaceSuggestion, suggestionFor, suggestionParts, suggestionRange } from './reviewSuggestion.ts'
 import { mobileThreads } from './pullRequestComments.ts'
 
 const body = 'How about this?\n```suggestion\n  next\n```\nOr remove it.\n```suggestion\n```'
@@ -41,6 +41,12 @@ test('keeps final newline style when replacing or deleting the last lines', () =
     assert.equal(replaceSuggestion(source, range, []), 'top' + end)
   }
   assert.equal(replaceSuggestion('a', { start: 1, before: ['a'] }, []), '')
+})
+
+test('a suggestion begins with the lines as they are, a block of code among them too', () => {
+  assert.equal(suggestionFor('  a\r\nb\r'), '```suggestion\n  a\nb\n```')
+  for (const text of ['  a\nb', '', 'x\n\ny', '```ts\nx\n```', '   ````\n```'])
+    assert.deepEqual(suggestionParts('Like this?\n' + suggestionFor(text)), [{ words: 'Like this?' }, { after: text.split('\n') }])
 })
 
 test('a phone gets the range only with a whole comment on a file it can see', () => {

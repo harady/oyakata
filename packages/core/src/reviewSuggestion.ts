@@ -30,6 +30,13 @@ export function suggestionParts(body: string): SuggestionPart[] {
   return parts
 }
 
+/** The block that suggests other words for these lines, with the lines as they are to begin with. */
+export function suggestionFor(text: string): string {
+  const code = text.replace(/\r(?=\n|$)/g, '')
+  const fence = '`'.repeat(Math.max(3, ...[...code.matchAll(/^ {0,3}(`{3,})/gm)].map((m) => m[1]!.length + 1)))
+  return `${fence}suggestion\n${code}\n${fence}`
+}
+
 export function suggestionRange(row: {
   side?: unknown; start_side?: unknown; start_line?: number | null; line?: number | null
   diff_hunk?: string; body?: string; path?: string; subject_type?: unknown

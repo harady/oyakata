@@ -189,6 +189,8 @@
 .s-line .st-icon { min-width: 10px; text-align: center; }
 .s-line .s-title { min-width: var(--name); }
 .s-line:has(.st-needs-approval) { --name: 34px; }
+/* For how long it has not moved is what its row is looked at for, and its mark alone does not say it. */
+.s-line:has(.st-still) { --name: 28px; }
 .session .st-gone { flex: 0 1 auto; display: block; overflow: hidden; text-overflow: ellipsis; }
 /* With a pull request, its number and the workbenches' dots go first. */
 .s-line[data-narrow~='280']:has(.s-pr) { --dots: 0px; }

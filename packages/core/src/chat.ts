@@ -12,7 +12,7 @@
 // here is defensive: a line that cannot be understood is skipped, never fatal.
 
 import { autoModeBlockOf, type AutoModeBlock } from './autoModeBlock.ts'
-import { claudeEdits, recordedPatch, type FileEdit, type RecordedPatch } from './fileChanges.ts'
+import { claudeEdits, recordedCell, recordedPatch, type FileEdit, type RecordedPatch } from './fileChanges.ts'
 
 export interface ChatUser {
   kind: 'user'
@@ -661,7 +661,7 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     }
     const entries = typeof content === 'string' ? [userText(uuid, content)].filter((e) => e !== null) : Array.isArray(content) ? userBlocks(uuid, content as Block[]) : []
     // An edit's result: Claude Code also records where in the file the change went.
-    const patch = recordedPatch((entry.toolUseResult as { structuredPatch?: unknown } | undefined)?.structuredPatch)
+    const patch = recordedPatch((entry.toolUseResult as { structuredPatch?: unknown } | undefined)?.structuredPatch) ?? recordedCell(entry.toolUseResult)
     const withPatch = patch && entries.filter((e) => e.kind === 'tool-result').length === 1 ? entries.map((e) => (e.kind === 'tool-result' ? { ...e, patch } : e)) : entries
     return stamped(withCleared(withPatch, uuid), entry)
   }

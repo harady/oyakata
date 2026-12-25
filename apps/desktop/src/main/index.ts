@@ -7,6 +7,7 @@ import { startProfile } from './debugProfile'
 import { registerIpc } from './ipc/appIpc'
 import { lookForPageStorage } from './pageStorage'
 import { startCarriedFiles, sweepCarriedFiles } from './carriedFiles'
+import { startFilesBefore } from './filesBefore'
 import { CHAT_IMAGE_SCHEME, pruneChatImages, serveChatImage, setChatImageFolder } from './chatImages'
 import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
@@ -96,7 +97,9 @@ import { claudeSessions, codexSessions, leadWindow, movingSessions, exitedSessio
 import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
+import { hostRestarting } from './hostRestart'
 import { quitState, registerQuitCleanup } from './quit'
+import { noteHookMoved, noteMoved, startQuiet } from './quietSessions'
 import { folderForLink, LINK_PROBLEMS, openedLink } from './sessionLinks'
 import {
   appState,
@@ -112,7 +115,7 @@ import {
   stateNamingSessions,
   runsElsewhere,
 } from './appState'
-import { hostHome, setUpSessionHost } from './hostStart'
+import { hostHome, localHome, setUpSessionHost } from './hostStart'
 import { itemsChangedForPhones, noteItemsToldBefore, startPhone } from './phoneHost'
 import { describeSubagent, noteSubagentStarted, stopEndedSubagents, watchedSubagents } from './subagentsSeen'
 
@@ -380,6 +383,7 @@ app.whenReady().then(async () => {
   // A shell slow to start does not hold the window long; what starts after it is read uses its PATH.
   await Promise.race([loginShellEnv, new Promise((r) => setTimeout(r, LOGIN_SHELL_WAIT_MS))])
   setChatImageFolder(join(app.getPath('userData'), 'chat-images'))
+  startFilesBefore(localHome('files-before'))
   startCarriedFiles(join(app.getPath('userData'), 'carried'))
   startMadeWorktrees(join(app.getPath('userData'), 'worktrees-made.json'))
   startFarWorktrees(join(app.getPath('userData'), 'worktrees-made-elsewhere.json'))
@@ -438,6 +442,7 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && !machine && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
       send('agent:event', event)
+      if (event.sessionId) noteHookMoved(event.sessionId, event.name)
       // A chat's turns are told by its stream (see sessionRuntime.ts).
       if (event.sessionId && !event.agentId && !isStreamSession(event.sessionId) && !isCodexServerSession(event.sessionId)) botTurnHook(event.sessionId, event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
@@ -565,7 +570,7 @@ app.whenReady().then(async () => {
   setHostHookHandlers(hookHandlers)
   // A session the host left running runs on before any window takes it up (a tab behind another,
   // a workbench not shown): its status is known as it is, and marks it as a running one's does.
-  onFoundStatus((id, status) => {
+  onFoundStatus((id, status, stopped) => {
     // Of another machine, cut off: it has not ended while it is reconnected, and is taken up when it is back.
     if (ptys.has(id) || takenUpSoon(id) || (status.status === 'exited' && reconnecting(id))) return
     const before = statuses.get(id)?.status ?? 'not-started'
@@ -576,7 +581,7 @@ app.whenReady().then(async () => {
     if (before === status.status && status.end) return mobileChanged()
     noteWorking(id, status.status)
     noteRanOn(id)
-    noteStatus(id, before, status.status, undefined, status.end)
+    noteStatus(id, before, status.status, undefined, status.end, stopped)
     mailStatusChanged(id, status.status, status.turnFailed)
   })
   hookSetup.grokHook = hookHandlers.event
@@ -600,6 +605,7 @@ app.whenReady().then(async () => {
       send('secret:cleared', id, sessionId)
       const now = statuses.get(sessionId)
       if (!now) return
+      noteMoved(sessionId)
       send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
       noteStatus(sessionId, 'needs-approval', now.status)
     },
@@ -613,6 +619,7 @@ app.whenReady().then(async () => {
         send('agent:status', sessionId, 'needs-approval', 'hooks')
         noteStatus(sessionId, now?.status ?? 'working', 'needs-approval')
       } else if (now) {
+        noteMoved(sessionId)
         send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
       }
@@ -638,6 +645,7 @@ app.whenReady().then(async () => {
         send('browser-access:cleared', id, sessionId)
         const now = statuses.get(sessionId)
         if (!now) return
+        noteMoved(sessionId)
         send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
       },
@@ -722,7 +730,7 @@ app.whenReady().then(async () => {
     },
     changed: attentionChanged,
     language: () => ui.language,
-    leaving: () => quitState.agreed,
+    leaving: () => quitState.agreed || hostRestarting(),
   })
   startUsage(app.getPath('userData'), (list) => send('usage:changed', list))
   watchClaudeNames((names) => send('claude:names', names))
@@ -732,6 +740,11 @@ app.whenReady().then(async () => {
   cleanAttachments(app.getPath('userData'), queuedFile)
   void draftAttachments.prune(queuedFile).catch(() => {})
   startPhone({ phoneTerminal, recentOutput })
+  // One whose machine cannot be reached, or that nothing has taken up, is not heard.
+  startQuiet(() => [...statuses].flatMap(([id, s]) => (s.status === 'working' && ptys.has(id) && !reconnecting(id) ? [id] : [])), (quiet) => {
+    send('agent:quiet', [...quiet])
+    mobileChanged()
+  })
   // Read before any page asks for them; each page is told when they change.
   startBots(app.getPath('userData'), () => send('bots:changed'), () => {
     const workbenches = (appState() as { workbenches?: { color?: unknown }[] } | null)?.workbenches

@@ -46,6 +46,7 @@ import {
   copyPastConversation,
   goOnInCopy,
   resumePastConversation,
+  sessionNames,
   sessionOfConversation,
   type PastConversation,
   type OpenChangeRequest,
@@ -169,6 +170,7 @@ import {
   botWorkSessions,
   showBotWork,
   botConversationIds,
+  botSessionTest,
   handOverBotConversation,
   type Bot,
   setPaneCollapsed,
@@ -229,6 +231,8 @@ import { landKeyboardInWindow, moveFocusArea } from './focusAreas'
 import { paneOfKeyboard, panesOnScreen, paneToward, writtenIn, type PaneSide } from './paneFocus'
 import { isPaneMove } from '../../shared/api/browser'
 import { FORK_CHAT_EVENT, setChatTerminal } from './chatTerminal'
+import type { HistoryFind } from '../../shared/api'
+import type { HistoryDestination } from './history'
 import { OpenElsewhereDialog } from './openElsewhere'
 import { machinesToMoveTo, projectsToMoveTo, WorkLocationDialog } from './workLocation'
 import { startProblem } from './missingAgent'
@@ -416,7 +420,7 @@ export function App() {
   const botConversations = useRef<ReadonlySet<string>>(new Set())
   botConversations.current = botConversationIds(bots)
   const [workLocationSession, setWorkLocationSession] = useState<Session | null>(null)
-  const [openElsewhere, setOpenElsewhere] = useState<{ conversation: PastConversation; view?: 'terminal' } | null>(null)
+  const [openElsewhere, setOpenElsewhere] = useState<{ conversation: PastConversation; view?: HistoryDestination } | null>(null)
   const [overlay, setOverlay] = useState<'shortcuts' | 'jump' | 'files' | 'contents' | 'activity' | 'resources' | 'turn' | null>(null)
   const [paletteQuery, setPaletteQuery] = useState('')
   const closePalette = () => { setPaletteQuery(''); setOverlay(null) }
@@ -438,8 +442,8 @@ export function App() {
   // A session to show (a notification clicked, a conversation opened from the command line), until
   // the state has it: the main process may add it just before it asks, and the page shows the state
   // it has drawn.
-  const [toShow, setToShow] = useState<{ id: string; highlight: boolean } | null>(null)
-  useEffect(() => window.oyakata.onNotificationClick((id, highlight) => setToShow({ id, highlight: highlight === true })), [])
+  const [toShow, setToShow] = useState<{ id: string; highlight: boolean; find?: HistoryFind } | null>(null)
+  useEffect(() => window.oyakata.onNotificationClick((id, highlight, find) => setToShow({ id, highlight: highlight === true, find })), [])
   // The main process keeps these views in memory while the window is folded to its icon.
   const [visits] = useState(() => new ConversationVisits())
   useEffect(() => window.oyakata.onFoldAsked(() => window.oyakata.folded({
@@ -448,7 +452,13 @@ export function App() {
     focusedPaneId,
   }, anyFirstMessageWaiting() || anyQueueGoing())), [focusedPaneId, visits])
   // The session being searched (Ctrl+F); `n` counts the requests, to put the keyboard back in the box.
-  const [search, setSearch] = useState<{ sessionId: string; n: number } | null>(null)
+  const [search, setSearch] = useState<{ sessionId: string; n: number; history?: HistoryFind & { request: number } } | null>(null)
+  const searchHistory = (id: string, find: HistoryFind) => {
+    setSearch((s) => {
+      const n = (s?.sessionId === id ? s.n : 0) + 1
+      return { sessionId: id, n, history: { ...find, request: n } }
+    })
+  }
   const [linkMenu, setLinkMenu] = useState<{ link: terminals.TerminalLink; x: number; y: number; terminalSessionId?: string; fromChat?: boolean; fileActions?: readonly { label: string; run: () => void }[]; isFolder?: boolean } | null>(null)
   const [quickCommandsTarget, setQuickCommandsTarget] = useState<QuickCommandsTarget | null>(null)
   const { commandPreviews, setCommandPreviews, stopCommandPreview } = useCommandPreviews(state?.sessions, (id) => update((s) => removeTaskShell(s, id)))
@@ -513,6 +523,10 @@ export function App() {
     if (!toShow || !state || (!/^(?:item|folder|link|scheduled):/.test(toShow.id) && !state.sessions.some((s) => s.id === toShow.id))) return
     setToShow(null)
     showSessionRef.current(toShow.id, toShow.highlight)
+    if (toShow.find) {
+      setState((s) => s && setSessionView(s, toShow.id, 'chat'))
+      searchHistory(toShow.id, toShow.find)
+    }
   }, [toShow, state])
   // A New session page whose tab or pane was closed leaves nothing behind.
   const update = useCallback((fn: (s: AppState) => AppState) => setState((s) => (s ? pruneDrafts(fn(s)) : s)), [])
@@ -968,6 +982,8 @@ export function App() {
    */
   const focusView = (id: string) =>
     setTimeout(() => {
+      const finder = document.querySelector<HTMLInputElement>(`.chat[data-session-id="${CSS.escape(id)}"] .terminal-search input`)
+      if (finder) return finder.focus()
       const box = document.querySelector<HTMLTextAreaElement>(`.chat[data-session-id="${CSS.escape(id)}"] .composer-box textarea`)
       if (box && !box.disabled) box.focus()
       else terminals.focusSession(id)
@@ -1924,15 +1940,17 @@ export function App() {
    * it already (brought back when archived), else resumed in a new session, as a tab of the pane
    * in use. One that another program has open is asked about first, unless `as` says how to go on.
    */
-  const resumeConversation = async (c: PastConversation, view?: 'terminal', as?: 'itself' | 'copy') => {
+  const resumeConversation = async (c: PastConversation, destination?: HistoryDestination, as?: 'itself' | 'copy') => {
+    const find = typeof destination === 'object' ? destination : undefined
+    const view = find ? 'chat' : destination === 'terminal' ? 'terminal' : undefined
     const had = sessionOfConversation(state, c.vendor, c.id)
-    if (had && !had.archived) return goTo(had.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(had.id))?.id ?? null)
+    if (had && !had.archived) return goTo(had.id, state.workbenches.find((w) => sessionsInLayout(w.layout).includes(had.id))?.id ?? null, false, find)
     if (view === 'terminal' && (await window.oyakata.missingFolders([c.cwd])).length) {
       window.alert(t('Its folder is not there.'))
       return
     }
     if (!as && (await window.oyakata.conversationOpenElsewhere(c.vendor, c.id).catch(() => false))) {
-      setOpenElsewhere({ conversation: c, view })
+      setOpenElsewhere({ conversation: c, view: destination })
       return
     }
     const copy = as === 'copy'
@@ -1942,10 +1960,13 @@ export function App() {
     update((s) => {
       const from = { ...c, ...(tree ? { worktree: tree } : {}) }
       const r = copy ? copyPastConversation(s, from, t('{title} (fork)', { title: c.title }), id, view) : resumePastConversation(s, from, id, view)
-      return r ? updateLayout(r.state, r.state.activeWorkbenchId, (l) => setPaneSession(l, focusedId, r.session.id)) : s
+      if (!r) return s
+      const next = find ? setSessionView(r.state, r.session.id, 'chat') : r.state
+      return updateLayout(next, next.activeWorkbenchId, (l) => setPaneSession(l, focusedId, r.session.id))
     })
     setFocusedPaneId(focusedId)
-    focusView(id)
+    if (find) searchHistory(id, copy ? { query: find.query } : find)
+    else focusView(id)
   }
   // The History tab: the projects of the workbench shown, the project of the pane in use, and the conversations sessions hold.
   const shownProjects = [...new Set(sessionsInLayout(wb.layout).flatMap((id) => {
@@ -1956,9 +1977,10 @@ export function App() {
     workbenchFolders: shownProjects,
     projectFolder: shownSession && !shownSession.draft ? projectFolder(shownSession) : sideFolder,
     inApp: new Set(state.sessions.flatMap((s) => (s.vendorSessionId && !s.draft && !s.archived ? [`${s.vendor}:${s.vendorSessionId}`] : []))),
+    names: sessionNames(state.sessions, botSessionTest(bots, window.oyakata.platform)),
     far: state.farConversations,
     onForgetFar: (c: PastConversation) => update((s) => forgetFarConversation(s, c.file)),
-    onResume: (c: PastConversation, view?: 'terminal') => void resumeConversation(c, view),
+    onResume: (c: PastConversation, view?: HistoryDestination) => void resumeConversation(c, view),
     commandFor: (vendor: VendorId) => vendorCommand(state.settings, vendor),
   }
   /** Opens an address in the built-in browser, in a pane or beside it. */
@@ -2029,10 +2051,14 @@ export function App() {
     setFocusedPaneId(holder ? holder.id : focusedId)
   }
   /** Shows a session in a workbench holding it (switching to it), else in the focused pane. */
-  const goTo = (id: string, workbenchId: string | null, highlight = false) => {
+  const goTo = (id: string, workbenchId: string | null, highlight = false, find?: HistoryFind) => {
     const target = state.workbenches.find((w) => w.id === workbenchId) ?? wb
     // Its workbench is in another window: that window comes to the front, and shows it.
-    if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id, highlight)
+    if (target.id !== wb.id && elsewhere.has(target.id)) return window.oyakata.showSessionInWindow(target.id, id, highlight, find)
+    if (find) {
+      update((s) => setSessionView(s, id, 'chat'))
+      searchHistory(id, find)
+    }
     // In a bot's workbench, as when its row is picked: its conversation in front, the rest of its
     // work beside it (not over the conversation in the focused pane).
     const bot = bots.find((b) => b.workbenchId === target.id)
@@ -2273,7 +2299,7 @@ export function App() {
     // Its chat when it is shown as one, else its terminal.
     findInTerminal:
       shownSession && !shownSession.draft
-        ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1 }))
+        ? () => setSearch((s) => ({ sessionId: shownSession.id, n: (s?.sessionId === shownSession.id ? s.n : 0) + 1, history: s?.sessionId === shownSession.id ? s.history : undefined }))
         : undefined,
     modelMenu: shownSession && !shownSession.draft && !folderGone(shownSession) && hasLaunchOptions(shownSession.vendor)
       ? openChip('model')
@@ -2610,6 +2636,7 @@ export function App() {
           onCreateWorktree={(cwd, worktreeName) => openNew({ cwd, worktreeName })}
           onOpenWorktree={(cwd) => openNew({ cwd, existingWorktree: true })}
           inApp={historyProps.inApp}
+          names={historyProps.names}
           onResume={historyProps.onResume}
           onClose={closePalette}
         />
