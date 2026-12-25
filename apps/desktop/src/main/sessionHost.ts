@@ -127,12 +127,12 @@ let hookHandlers: HookHandlers | null = null
 /**
  * Told the status of a terminal the host runs that the app has not taken up yet (one a host left
  * running ran before the app came): when the app finds it, and as it changes. 'exited' when it
- * ends. Taken up, its status comes from its terminal instead.
+ * ends (`stopped`: the app ended it). Taken up, its status comes from its terminal instead.
  */
-let foundStatusListener: ((id: string, status: TrackedStatus) => void) | null = null
+let foundStatusListener: ((id: string, status: TrackedStatus, stopped?: boolean) => void) | null = null
 
 /** Where the statuses of the terminals not taken up yet go (see foundStatusListener). */
-export function onFoundStatus(listener: (id: string, status: TrackedStatus) => void): void {
+export function onFoundStatus(listener: (id: string, status: TrackedStatus, stopped?: boolean) => void): void {
   foundStatusListener = listener
 }
 
@@ -1509,7 +1509,7 @@ function endFoundOn(c: HostConnection, id: string): void {
   c.found.delete(id)
   c.endOne(id, found.pid, found.cwd)
   // Its exit, which comes later, is no longer matched to it: said here.
-  foundStatusListener?.(id, { status: 'exited', source: 'none' })
+  foundStatusListener?.(id, { status: 'exited', source: 'none' }, true)
 }
 
 /** Told once: a page loaded again (or another window) does not end anything more. */
