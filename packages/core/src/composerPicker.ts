@@ -217,7 +217,7 @@ export function referenceToken(item: GithubReference): string {
  * The text after a pick: the trigger and what was typed after it (to the
  * next space) become the token and one space; the caret goes after them. For
  * a file, Chinese, Japanese or Korean text after the caret is the sentence's and
- * stays, and a space goes before the token too: agents look for one there.
+ * stays, and a space goes before the token too, so the mention stands apart as one typed after a space.
  */
 export function applyPick(text: string, caret: number, trigger: PickerTrigger, token: string): { text: string; caret: number } {
   const file = trigger.kind === 'file'
