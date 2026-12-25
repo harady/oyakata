@@ -28,12 +28,14 @@ export async function findSymbol(path: unknown, word: unknown, kind: unknown): P
     '-c', 'core.quotePath=false', 'grep', '--untracked', '-I', '-n', '--column', '-z', '--no-color',
     '-w', '-F', `--max-count=${PER_FILE}`, '-e', word, '--', ...symbolFileEnds(language).map((end) => `*${end}`),
   ], TIME_MS, undefined, { optional: true })
-  // 1: nothing found. Anything else that is not 0: not a repository, or it ran out of time.
-  if (!found.ok && found.code !== 1) return null
+  // 1: nothing found. Out of time: what it found so far, said to be cut. Anything else: not a repository.
+  if (!found.ok && found.code !== 1 && !found.stopped) return null
   const hits = parseGrepLines(found.out)
+  const perFile = new Map<string, number>()
+  for (const hit of hits) perFile.set(hit.path, (perFile.get(hit.path) ?? 0) + 1)
   const definitions = rankHits(hits.filter((h) => definesSymbol(h.text, word, language)), from)
   const references = kind === 'references' ? rankHits(hits, from) : []
-  const limited = definitions.length > HITS_MAX || references.length > HITS_MAX || !!found.stopped
+  const limited = definitions.length > HITS_MAX || references.length > HITS_MAX || !!found.stopped || [...perFile.values()].some((n) => n >= PER_FILE)
   const out = (list: SymbolHit[]) => list.slice(0, HITS_MAX).map((h) => ({ ...h, text: h.text.slice(0, 300) }))
   return { folder, definitions: out(definitions), references: out(references), limited, ms: Math.round(performance.now() - started) }
 }

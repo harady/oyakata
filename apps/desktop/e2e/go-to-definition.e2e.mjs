@@ -1,8 +1,9 @@
 // End-to-end check of Go to Definition (F12) and Find All References (Shift+F12) in the file editor,
 // in a repository of many TypeScript files: F12 on a name opens the file that defines it, at its line,
-// a file not yet committed included, and Alt+Left goes back; Shift+F12 shows its uses in the editor's peek; and the window
-// goes on being drawn while the folder is searched. It says how long each took, and how much memory
-// the app's processes held before and after.
+// a file not yet committed included, and Alt+Left goes back; Shift+F12 shows its uses in the editor's peek; a name
+// defined nowhere says so, and more uses than are shown say they are cut; and the window goes on being drawn
+// while the folder is searched. F12 elsewhere goes on opening the developer tools. It says how long each took, and how much memory the app's processes held
+// before and after, and, launched again, how much opening the same tabs by hand takes.
 //
 //   pnpm build && node e2e/go-to-definition.e2e.mjs        (OYAKATA_DEFINITION_FILES: how many files, 12000)
 //
@@ -30,11 +31,13 @@ for (let i = 0; i < count; i++) {
   mkdirSync(dir, { recursive: true })
   const lines = ["import { openFile } from '../../../lib/files'", `export function handler${i}(path: string) {`, `  return openFile(path) + ${i}`, '}']
   for (let j = 0; j < 40; j++) lines.push(`export const value${i}_${j} = handler${i}('x${j}')`)
-  if (i === 0) lines.push('export const fresh = newThing()')
+  if (i === 0) lines.push('export const fresh = newThing()', 'export const missing = notDefinedAnywhere()', 'export const lots = many()')
   writeFileSync(join(dir, `file${i}.ts`), `${lines.join('\n')}\n`)
 }
 mkdirSync(join(work, 'lib'))
 writeFileSync(join(work, 'lib', 'files.ts'), '// Opens a file.\nexport function openFile(path: string): string {\n  return path\n}\n')
+// More uses of one name in a file than are read from one.
+writeFileSync(join(work, 'lib', 'many.ts'), Array.from({ length: 250 }, (_, k) => `export const m${k} = many()`).join('\n') + '\n')
 const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', ...args], { cwd: work, windowsHide: true, stdio: 'ignore' })
 git('init', '-q')
 git('add', '.')
@@ -44,19 +47,21 @@ console.log(`made ${count + 2} files in ${Math.round((performance.now() - made) 
 
 const start = join(work, 'src', 'area0', 'part0', 'file0.ts')
 const tab = `file:${start}`
-writeFileSync(join(userData, 'state.json'), JSON.stringify({
+/** The app's state with these tabs, the first file's shown. */
+const state = (tabs) => writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   sessions: [{ id: 's_shell', vendor: 'shell', cwd: work, title: 'Shell', createdAt: 1 }],
-  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: tab, tabs: ['s_shell', tab] } }],
+  workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: tab, tabs: ['s_shell', ...tabs] } }],
   activeWorkbenchId: 'wb',
 }))
+state([tab])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
   if (!ok) failed++
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? ` (${detail})` : ''}`)
 }
-const app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+let app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
 const shot = async (name) => {
   const b64 = await app.evaluate(async ({ BrowserWindow }) => {
     const wc = BrowserWindow.getAllWindows()[0].webContents
@@ -66,6 +71,8 @@ const shot = async (name) => {
   })
   writeFileSync(join(shotsDir, name), Buffer.from(b64, 'base64'))
 }
+/** Whether the window's developer tools are open. */
+const devTools = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.isDevToolsOpened())
 /** The memory of the app's own processes, in MB (working sets, as the system's monitor shows them). */
 const memory = async () => Math.round((await app.evaluate(({ app: a }) => a.getAppMetrics().reduce((sum, m) => sum + m.memory.workingSetSize, 0))) / 1024)
 /** The longest the window went without drawing while `run` ran, in ms. */
@@ -124,6 +131,7 @@ try {
   })
   check('F12 opens the file that defines the name', went.result.opened, `${went.result.ms} ms`)
   check('and the window is drawn on while the folder is searched', went.max < 500, `longest pause ${went.max} ms`)
+  check('and not the developer tools, F12 being theirs elsewhere', !(await devTools()))
   await shot('go-to-definition-1-opened.png')
   // And back where it left from (Ctrl+- on a Mac).
   await page.keyboard.press(process.platform === 'darwin' ? 'Control+Minus' : 'Alt+ArrowLeft')
@@ -156,6 +164,50 @@ try {
   await page.waitForTimeout(1000)
   const after = await memory()
   console.log(`memory of the app's processes: ${before} MB before, ${after} MB after (${after - before >= 0 ? '+' : ''}${after - before} MB)`)
+
+  // A name defined nowhere: the editor says so, at the word.
+  await page.locator('.pane .tab', { hasText: 'file0.ts' }).click()
+  await lines.waitFor()
+  await at(46, 26)
+  await page.keyboard.press('F12')
+  const note = page.locator('.pane .file-editor .monaco-editor-overlaymessage')
+  check('a name defined nowhere says so', await until(async () => /No definition found/.test(await note.innerText().catch(() => ''))), await note.innerText().catch(() => ''))
+  await shot('go-to-definition-3-not-found.png')
+
+  // More uses than it reads from one file: the peek shows those found, and says there are more.
+  await at(47, 22)
+  await page.keyboard.press('Shift+F12')
+  const cut = await until(async () => /Only the first \d+ places are shown/.test(await note.innerText().catch(() => '')))
+  check('more uses than are shown say they are cut', cut, `${(await peek.innerText().catch(() => '')).split('\n')[0]}; ${await note.innerText().catch(() => '')}`)
+  await page.waitForTimeout(500)
+  await shot('go-to-definition-4-more.png')
+
+  // Out of the editor, F12 opens the developer tools as before (and again closes them).
+  await page.keyboard.press('Escape')
+  await page.evaluate(() => { if (document.activeElement instanceof HTMLElement) document.activeElement.blur() })
+  await page.keyboard.press('F12')
+  check('out of the editor, F12 opens the developer tools as before', await until(devTools, 5000))
+  await page.keyboard.press('F12')
+  await until(async () => !(await devTools()), 5000)
+
+  // Against: the same tabs opened by hand, without a search, launched again.
+  await app.close()
+  state([tab, `file:${join(work, 'lib', 'files.ts')}`, `file:${join(work, 'src', 'new.ts')}`])
+  app = await electron.launch({ executablePath: electronPath, args: [...rootArgs, appDir], env: { ...process.env, OYAKATA_USER_DATA: userData, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en' } })
+  const again = await app.firstWindow()
+  const againLines = again.locator('.pane .file-editor .view-lines')
+  await againLines.waitFor({ timeout: 30_000 })
+  await again.waitForTimeout(1000)
+  const handBefore = await memory()
+  for (const name of ['files.ts', 'new.ts', 'file0.ts']) {
+    await again.locator('.pane .tab', { hasText: name }).click()
+    await againLines.waitFor()
+    await again.waitForTimeout(300)
+  }
+  await again.waitForTimeout(1000)
+  const handAfter = await memory()
+  console.log(`memory with the same tabs opened by hand: ${handBefore} MB before, ${handAfter} MB after (${handAfter - handBefore >= 0 ? '+' : ''}${handAfter - handBefore} MB)`)
+  console.log(`memory of Go to Definition itself, the tabs left out: ${after - before - (handAfter - handBefore)} MB`)
 } catch (error) {
   failed++
   console.log(`FAIL ${error instanceof Error ? error.message : String(error)}`)

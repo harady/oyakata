@@ -677,7 +677,7 @@ export function FileEditor(props: {
     : problem === 'unreadable' ? t('This file cannot be read.') : t('Unsaved changes')
 
   return (
-    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined} data-follows-names={!far && symbolLanguage(path) ? '' : undefined} onKeyDown={(e) => {
+    <div className="file-editor" ref={root} tabIndex={-1} data-markdown-editor={markdown && doc ? '' : undefined} data-follows-names={symbolLanguage(path) ? '' : undefined} onKeyDown={(e) => {
       // A preview has no editor of its own to take Ctrl+S: a cell changed in a table is saved here.
       if (!preview || !doc || readOnly || e.altKey || e.shiftKey || e.ctrlKey === e.metaKey || e.key.toLowerCase() !== 's') return
       e.preventDefault()

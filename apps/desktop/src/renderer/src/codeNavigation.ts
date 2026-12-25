@@ -3,8 +3,9 @@
 // main/codeNavigation.ts). A file it points to opens as a tab at that line.
 
 import type * as Monaco from 'monaco-editor/editor/editor.api'
-import { symbolLanguage, type FileLinkPosition } from '@oyakata/core'
+import { parsePlace, symbolLanguage, type FileLinkPosition } from '@oyakata/core'
 import type { SymbolHitLine, SymbolSearch } from '../../shared/api'
+import { t } from './i18n'
 
 type MonacoApi = typeof Monaco
 
@@ -73,7 +74,7 @@ async function locations(api: MonacoApi, model: Monaco.editor.ITextModel, from: 
       if (uris.size < PEEK_FILES_MAX) {
         const read = await window.oyakata.readTextFile(path).catch(() => null)
         if (read && 'text' in read) {
-          uri = api.Uri.from({ scheme: PEEK, path: `/${peekModels.length}/${hit.path}` })
+          uri = api.Uri.from({ scheme: PEEK, path: `/${hit.path}` })
           const made = api.editor.createModel(read.text, model.getLanguageId(), uri)
           peekModels.push(made)
           peekPaths.set(uri.toString(), path)
@@ -87,6 +88,20 @@ async function locations(api: MonacoApi, model: Monaco.editor.ITextModel, from: 
   return out
 }
 
+/**
+ * A short note at the word, in the editor's own way, `after` ms from now: after the editor's own (it
+ * says when nothing was found, once the lookup has answered), or the peek has opened, so this one stays.
+ */
+function tell(api: MonacoApi, model: Monaco.editor.ITextModel, position: Monaco.Position, text: string, after: number): void {
+  setTimeout(() => {
+    // The editor the keys were pressed in, not the peek's own (it may show the same file).
+    const editors = api.editor.getEditors().filter((e) => e.getModel() === model && !e.getContainerDomNode().closest('.peekview-widget'))
+    const editor = editors.find((e) => e.hasWidgetFocus()) ?? editors[0]
+    const messages = editor?.getContribution('editor.contrib.messageController') as { showMessage?: (text: string, at: Monaco.IPosition) => void } | null | undefined
+    messages?.showMessage?.(text, position)
+  }, after)
+}
+
 let added = false
 
 /** Adds the editor's definition and reference lookups for the languages that can be followed. Once. */
@@ -97,10 +112,17 @@ export function addCodeNavigation(api: MonacoApi): void {
     const from = pathOf.get(model)
     const word = model.getWordAtPosition(position)?.word
     if (!from || !word || !symbolLanguage(from)) return []
+    if (parsePlace(from)?.machine) {
+      tell(api, model, position, t('Go to Definition and Find All References are not available yet for files on another computer.'), 50)
+      return []
+    }
     const found = await search(from, word, kind)
     if (!found || model.isDisposed()) return []
     try {
-      return await locations(api, model, from, found, kind === 'definitions' ? found.definitions : found.references, word)
+      const places = await locations(api, model, from, found, kind === 'definitions' ? found.definitions : found.references, word)
+      // More than it gives back: the list says it is cut (the peek counts only what it was given).
+      if (found.limited && places.length && kind === 'references') tell(api, model, position, t('Only the first {count} places are shown: there are more.', { count: places.length }), 400)
+      return places
     } catch (error) {
       console.warn(`Could not show where ${word} is ${kind === 'definitions' ? 'defined' : 'used'}:`, error)
       return []
