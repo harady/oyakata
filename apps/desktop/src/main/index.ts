@@ -97,6 +97,7 @@ import { inFront, sessionLookedAt, turnInFront } from './viewers'
 import { playChosenSound } from './notificationSound'
 import { createWindow, showNotification, showSessionWhenUp, showWindow } from './windowManager'
 import { quitState, registerQuitCleanup } from './quit'
+import { noteHookMoved, noteMoved, startQuiet } from './quietSessions'
 import { folderForLink, LINK_PROBLEMS, openedLink } from './sessionLinks'
 import {
   appState,
@@ -438,6 +439,7 @@ app.whenReady().then(async () => {
       if (event.sessionId && SETTLING_EVENTS.has(event.name)) releaseSession(event.sessionId, { hooksOnly: true })
       if (event.name === 'Stop' && !machine && codexSessions.has(event.sessionId)) codexTurnEnded(sessionAccountFolder(event.sessionId))
       send('agent:event', event)
+      if (event.sessionId) noteHookMoved(event.sessionId, event.name)
       // A chat's turns are told by its stream (see sessionRuntime.ts).
       if (event.sessionId && !event.agentId && !isStreamSession(event.sessionId) && !isCodexServerSession(event.sessionId)) botTurnHook(event.sessionId, event)
       if (event.name === 'PreCompact' && event.sessionId && !event.agentId) mailCompacting(event.sessionId)
@@ -600,6 +602,7 @@ app.whenReady().then(async () => {
       send('secret:cleared', id, sessionId)
       const now = statuses.get(sessionId)
       if (!now) return
+      noteMoved(sessionId)
       send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
       noteStatus(sessionId, 'needs-approval', now.status)
     },
@@ -613,6 +616,7 @@ app.whenReady().then(async () => {
         send('agent:status', sessionId, 'needs-approval', 'hooks')
         noteStatus(sessionId, now?.status ?? 'working', 'needs-approval')
       } else if (now) {
+        noteMoved(sessionId)
         send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
       }
@@ -638,6 +642,7 @@ app.whenReady().then(async () => {
         send('browser-access:cleared', id, sessionId)
         const now = statuses.get(sessionId)
         if (!now) return
+        noteMoved(sessionId)
         send('agent:status', sessionId, now.status, now.source, false, now.end, now.resetsAt)
         noteStatus(sessionId, 'needs-approval', now.status)
       },
@@ -730,6 +735,11 @@ app.whenReady().then(async () => {
   cleanAttachments(app.getPath('userData'), queuedFile)
   void draftAttachments.prune(queuedFile).catch(() => {})
   startPhone({ phoneTerminal, recentOutput })
+  // One whose machine cannot be reached, or that nothing has taken up, is not heard.
+  startQuiet(() => [...statuses].flatMap(([id, s]) => (s.status === 'working' && ptys.has(id) && !reconnecting(id) ? [id] : [])), (quiet) => {
+    send('agent:quiet', [...quiet])
+    mobileChanged()
+  })
   // Read before any page asks for them; each page is told when they change.
   startBots(app.getPath('userData'), () => send('bots:changed'), () => {
     const workbenches = (appState() as { workbenches?: { color?: unknown }[] } | null)?.workbenches

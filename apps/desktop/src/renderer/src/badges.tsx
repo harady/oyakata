@@ -5,6 +5,7 @@ import { t } from './i18n'
 import { useReconnecting } from './reconnecting'
 import { ReconnectingBadge } from './reconnectingBadge'
 import { PULL_REQUEST_STATE_LABEL } from './reviewState'
+import { quietText } from './quietText'
 import { useWorkingMark } from './spin'
 import { resetTimeText } from './limitBand'
 import { useChatLimitReset } from './usageLimit'
@@ -69,13 +70,15 @@ export function StatusBadge(props: { status: SessionStatus; session?: string; sh
   const status = terminals.useShownStatus(props.session, props.status)
   const title = useStatusTitle(props.session, status)
   const label = (props.short ? STATUS_SHORT_LABEL : STATUS_LABEL)[status]
+  const minutes = terminals.useQuietMinutes(props.session)
+  const quiet = status === 'working' && minutes !== undefined ? quietText(minutes) : undefined
   const mark = useWorkingMark('turn', status === 'working' || status === 'background')
   return (
-    <span className={`status st-${status}`} title={title}>
+    <span className={`status st-${status}`} title={quiet?.title ?? title}>
       <span className="st-icon" aria-hidden="true" ref={mark}>
         {STATUS_ICON[status]}
       </span>
-      <span className="st-word">{t(label)}</span>
+      <span className="st-word">{quiet?.short ?? t(label)}</span>
     </span>
   )
 }

@@ -51,6 +51,9 @@ export const STATUS_LABEL: Record<ShownStatus, string> = {
 }
 
 /** Short labels for tight places such as pane headers. */
+/** An agent at work that has not moved for this many minutes is shown with how long. */
+export const QUIET_FROM_MINUTES = 30
+
 export const STATUS_SHORT_LABEL: Record<ShownStatus, string> = { ...STATUS_LABEL, background: 'In background' }
 
 /**

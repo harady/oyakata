@@ -13,6 +13,7 @@ import { repositoryRoot, startingPoints, worktreeOf } from './worktrees'
 import { checkAgent, defaultPermission, findCommands } from './agentCheck'
 import { agentOn } from './ipc/machinesIpc'
 import { forgetLimits, limitSeen } from './sessionLimits'
+import { quietNow } from './quietSessions'
 import { readUsage } from './usage'
 import { agentEndedHere } from './sessionRuntime'
 import { notifyItemAsk, sendPhoneLine, setUnread, turnEndedAt } from './attention'
@@ -180,6 +181,8 @@ function phoneSnapshot(): MobileSnapshot {
   const listed = new Map(state.sessions.filter((s) => !s.draft && !s.archived).map((s) => [s.id, s]))
   forgetLimits((id) => listed.has(id))
   for (const s of shown.sessions) {
+    const quiet = s.status === 'working' ? quietNow().get(s.id) : undefined
+    if (quiet !== undefined) s.quiet = quiet
     if (phoneUnsentAt.has(s.id)) s.unsentAt = phoneUnsentAt.get(s.id)
     const limit = mobileLimit(listed.get(s.id)!, limitSeen(s.id), (id) => listed.has(id))
     if (limit) s.limit = limit
