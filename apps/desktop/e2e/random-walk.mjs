@@ -48,7 +48,6 @@ const SEED = Number(option('seed', String(Date.now() % 1_000_000_007)))
 const out = resolve(option('out', join(appDir, '../..', '.scratch', 'random-walk')))
 const replayFile = option('replay')
 mkdirSync(out, { recursive: true })
-const ends = Date.now() + MINUTES * 60_000
 const log = (line) => console.log(`[${new Date().toISOString().slice(11, 19)}] ${line}`)
 
 /** A small random number maker that gives the same numbers from the same seed (mulberry32). */
@@ -67,7 +66,7 @@ const SESSIONS = 6
 const BENCHES = 3
 
 /** A world of its own for one try: a data folder, the stand-in, and the sessions it starts with. */
-function makeWorld() {
+function makeWorld(holdSecond) {
   const userData = mkdtempSync(join(tmpdir(), 'oyakata-walk-'))
   const work = join(userData, 'work')
   const pids = join(userData, 'pids')
@@ -112,6 +111,8 @@ const send = (o) => process.stdout.write(JSON.stringify({ session_id: id, ...o }
 let model = value('--model') ?? 'stand-in'
 let mode = value('--permission-mode') ?? 'default'
 send({ type: 'system', subtype: 'init', model, permissionMode: mode, slash_commands: [] })
+// One read can contain several complete messages. Count them before the
+// reply loop below starts waiting, even if the process ends during a reply.
 process.stdin.setEncoding('utf8')
 let wire = ''
 process.stdin.on('data', (d) => {
@@ -145,8 +146,11 @@ process.stdin.on('data', async (d) => {
     }
     if (m.type !== 'user') continue
     const text = (m.message.content ?? []).map((c) => c.text ?? '').join('')
-    appendFileSync(${JSON.stringify(received)}, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, text, at: Date.now() }) + '\\n')
+    // In the fixed check only, leave the second message waiting inside the
+    // agent long enough to close the tab and restart, however stdin was split.
+    if (text === ${JSON.stringify(holdSecond)}) await new Promise((r) => setTimeout(r, 60_000))
     record('user', m.message.content)
+    appendFileSync(${JSON.stringify(received)}, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, text, at: Date.now() }) + '\\n')
     n++
     stopped = false
     const answer = 'Answer ' + n + ': done.'
@@ -173,8 +177,10 @@ process.stdin.on('data', async (d) => {
     const layout = panes.length === 1 ? panes[0] : { kind: 'split', id: `sp_${b}`, direction: 'row', sizes: panes.map(() => 1 / panes.length), children: panes }
     return { id: `wb_${b}`, name: `Bench ${b + 1}`, layout }
   })
-  sessions.push({ ...sessions[0], id: 's_extra', title: 'Extra chat', createdAt: 7 })
-  workbenches[0].layout.children[0].tabs = [sessions[0].id, 's_extra']
+  if (!holdSecond) {
+    sessions.push({ ...sessions[0], id: 's_extra', title: 'Extra chat', createdAt: 7 })
+    workbenches[0].layout.children[0].tabs = [sessions[0].id, 's_extra']
+  }
   writeFileSync(join(userData, 'state.json'), JSON.stringify({
     version: 2, chosenPermissions: true, sessions, workbenches, activeWorkbenchId: 'wb_0',
     settings: { commands: { claude: process.platform === 'win32' ? `node "${standIn}"` : `node '${standIn}'` } },
@@ -186,8 +192,9 @@ const ACTIONS = ['send', 'send', 'send', 'stop', 'closeTab', 'reopenTab', 'split
   'workbench', 'jump', 'sidebar', 'reload', 'sleep', 'restart', 'wait', 'choose', 'chooseSend', 'sendChooseRestart', 'sendClose']
 
 /** One try: the steps (given, or picked as it goes), until one breaks something or the time is up. */
-async function walk({ steps: given, seed, until }) {
-  const world = makeWorld()
+async function walk({ steps: given, seed, until, recovery = false }) {
+  const second = 'walk message 2 for Walk 1'
+  const world = makeWorld(recovery ? second : null)
   const random = randomFrom(seed)
   const pick = (list) => list[Math.floor(random() * list.length)]
   const steps = []
@@ -539,9 +546,16 @@ async function walk({ steps: given, seed, until }) {
       case 'jump': {
         const session = world.sessions[step.at % SESSIONS]
         await page.keyboard.press(command('Control+J'))
-        await page.keyboard.type(session.title, { delay: 10 })
-        await page.waitForTimeout(300)
-        await page.keyboard.press('Enter')
+        const palette = page.locator('.jump-palette')
+        const input = palette.locator('input')
+        try {
+          await input.fill(session.title, { timeout: 1500 })
+          await palette.getByRole('option').filter({ hasText: session.title }).first().waitFor({ timeout: 1500 })
+          await input.press('Enter', { timeout: 1500 })
+          await palette.waitFor({ state: 'hidden', timeout: 1500 })
+        } finally {
+          if (await palette.isVisible()) await page.keyboard.press('Escape')
+        }
         return `jump to ${session.title}`
       }
       case 'sidebar': {
@@ -613,10 +627,10 @@ async function walk({ steps: given, seed, until }) {
     const session = world.sessions.find((s) => s.id === message.session)
     const processed = () => received().some((m) => m.session === message.session && m.text === message.text)
     if (processed()) return
-    const card = page.locator('.pane .chat-sent-card.lost').filter({hasText: message.text})
+    const card = page.locator('.chat-sent-card.lost').filter({ hasText: message.text })
     const shows = async () => {
-      if (await card.count() !== 1 || !await card.isVisible()) return false
-      const pane = card.locator('xpath=ancestor::section[contains(@class, "pane")][1]')
+      if ((await card.count()) !== 1 || !(await card.isVisible())) return false
+      const pane = page.locator('.pane', { has: card })
       if (await titleOf(pane) !== session.title) return false
       return (await card.locator('.chat-sent-state').textContent({ timeout: 500 }))?.trim() === 'Not delivered?' &&
         await card.getByRole('button', { name: 'Put back in the box' }).isEnabled({ timeout: 500 })
@@ -624,6 +638,7 @@ async function walk({ steps: given, seed, until }) {
     if (!(await chatPanes()).some((p) => p.session.id === session.id)) {
       await page.locator('.sidebar .session', { hasText: session.title }).first().click({ timeout: 3000 })
     }
+    // An empty conversation has a longer settling time (30 seconds).
     const settled = await waitFor(async () => processed() || await shows(), 36_000)
     if (processed()) return
     if (settled && await shows()) {
@@ -645,8 +660,8 @@ async function walk({ steps: given, seed, until }) {
       arrivals.add(m.text)
     }
     for (const message of got) {
-      const meant = sent.find((s) => s.text === message.text)
-      if (meant && meant.session !== message.session) problems.push(`"${message.text}" reached ${message.session}, not ${meant.session}`)
+      const meant = intended.get(message.text)
+      if (meant && meant !== message.session) problems.push(`"${message.text}" reached ${message.session}, not ${meant}`)
     }
     const counts = new Map()
     for (const message of got) counts.set(message.text, (counts.get(message.text) ?? 0) + 1)
@@ -695,6 +710,21 @@ async function walk({ steps: given, seed, until }) {
   const results = { steps, problems, seed, userData: world.userData }
   try {
     await launch()
+    if (recovery) {
+      const { pane, session } = (await chatPanes()).find((p) => p.session.id === world.sessions[0].id)
+      if (!(await sendIn(pane, session, 1)) || !(await waitFor(async () => received().some((m) => m.text === sent[0].text), 8000)))
+        throw Error('the first turn did not start')
+      if (!(await sendIn(pane, session, 2)) || !(await waitFor(async () => received(world.input).some((m) => m.text === second), 8000)))
+        throw Error('the second message did not reach the agent')
+      await pane.locator('.composer textarea').focus({ timeout: 3000 })
+      await page.keyboard.press(command('Control+W'))
+      if (!(await waitFor(async () => !(await chatPanes()).some((p) => p.session === session), 3000)))
+        throw Error('the tab did not close')
+      await quit()
+      await launch()
+      await look(0)
+      if (!warned.has(second)) problems.push('the second message was not marked for recovery')
+    }
     for (let i = 0; given ? i < given.length : Date.now() < until; i++) {
       const step = given ? given[i] : { action: pick(ACTIONS), at: Math.floor(random() * 1000), n: ++counter }
       if (!given) {
@@ -721,7 +751,7 @@ async function walk({ steps: given, seed, until }) {
       step.looked = Date.now() - looked
       if (problems.length) break
     }
-    if (!problems.length) {
+    if (!problems.length && !recovery) {
       // At the end, every message is given time to arrive.
       await page?.waitForTimeout(10_000)
       await look(0)
@@ -770,7 +800,8 @@ async function shrink(found) {
 }
 
 /** How much a walk did: a walk that sent nothing found nothing either. */
-const did = (r) => `Sent ${r.sent} messages, ${r.input} received, ${r.reached} processed, ${r.warned} marked for recovery; ${r.couldNot} of ${r.steps.length} steps could not be done.`
+const messages = (r) => `Sent ${r.sent} messages, ${r.input} received, ${r.reached} processed, ${r.warned} marked for recovery`
+const did = (r) => `${messages(r)}; ${r.couldNot} of ${r.steps.length} steps could not be done.`
 
 const seconds = (ms) => (ms === undefined ? '' : `${(ms / 1000).toFixed(1)}s`)
 const say = (result) => result.steps.map((s, i) => `${String(i + 1).padStart(4)} ${s.action.padEnd(10)} ${seconds(s.took).padStart(6)} ${seconds(s.looked).padStart(6)} ${s.said ?? ''}`).join('\n')
@@ -784,6 +815,15 @@ if (replayFile) {
   process.exit(result.problems.length ? 1 : 0)
 }
 
+// A fresh world keeps this check independent of the seed and out of replays.
+const recovery = await walk({ seed: SEED, steps: [], recovery: true })
+console.log('Recovery check:', messages(recovery))
+if (recovery.problems.length || recovery.input !== 2 || recovery.reached !== 1 || recovery.warned !== 1) {
+  console.log('FAIL', recovery.problems.join('; ') || 'unexpected recovery counts')
+  process.exit(1)
+}
+rmSync(recovery.userData, { recursive: true, force: true })
+const ends = Date.now() + MINUTES * 60_000
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
 let seed = SEED
