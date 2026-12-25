@@ -35,6 +35,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { command } from './commandKey.mjs'
+import { advanceMainTime, advancePageTime } from './testClock.mjs'
 
 const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const electronPath = createRequire(join(appDir, 'package.json'))('electron')
@@ -63,6 +64,57 @@ function randomFrom(seed) {
 
 const SESSIONS = 6
 const BENCHES = 3
+
+// On Windows the last handles can be released shortly after Electron exits.
+const removeWorld = (world) => rmSync(world.userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+
+// A separate, temporary checkout without a remote. Both kinds of GitHub
+// writes go to fixture logs. Only a local suggestion may change the file.
+function makeReview(userData, sessions) {
+  const root = join(userData, 'project')
+  const cwd = join(userData, 'changes')
+  const branch = 'feature/notes'
+  const git = (dir, ...args) => execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com',
+    '-c', 'core.autocrlf=false', ...args], { cwd: dir, windowsHide: true, encoding: 'utf8' }).trim()
+  mkdirSync(root)
+  git(root, 'init', '--template=', '-q', '-b', 'main')
+  writeFileSync(join(root, 'notes.txt'), 'Notes\nold\nend\n')
+  git(root, 'add', 'notes.txt')
+  git(root, 'commit', '-q', '-m', 'Start')
+  git(root, 'worktree', 'add', '-q', '-b', branch, cwd)
+  const head = git(cwd, 'rev-parse', 'HEAD')
+  sessions.push({ ...sessions[0], id: 's_review', cwd, title: 'Review notes', createdAt: 8,
+    existingWorktree: { root, path: cwd, branch } })
+  const file = join(cwd, 'notes.txt')
+  const puts = (name, data) => {
+    const path = join(userData, name + '.json')
+    writeFileSync(path, JSON.stringify(data))
+    return path
+  }
+  const pr = { number: 7, url: 'https://github.com/example/app/pull/7', state: 'OPEN', title: 'Read notes',
+    headRefName: branch, isDraft: false, isCrossRepository: false, updatedAt: '2026-12-01T00:00:00Z' }
+  const view = puts('view', { 7: { ...pr, login: 'maple', id: 'pr7', viewerCanUpdate: true,
+    description: 'Initial notes', comments: [], reviews: [] } })
+  const comments = puts('comments', { login: 'maple', resolved: [], comments: [] })
+  const env = { OYAKATA_E2E_PULL_REQUESTS: puts('pulls', [pr]), OYAKATA_E2E_PULL_REQUEST_VIEW: view,
+    OYAKATA_E2E_REVIEW_COMMENTS: comments, OYAKATA_E2E_PULL_REQUEST_CHECKS: puts('checks', { 7: [] }) }
+  const offer = (n, lose) => {
+    const data = JSON.parse(readFileSync(view, 'utf8'))
+    data[7].lose = lose
+    puts('view', data)
+    const next = 'new ' + n
+    const before = 'Notes\r\nold\r\nend'
+    writeFileSync(file, before)
+    puts('comments', { login: 'maple', resolved: [], comments: [{
+      id: 81, path: 'notes.txt', line: 2, side: 'RIGHT', user: { login: 'reviewer' },
+      created_at: '2026-12-01T00:00:00Z', pull_request_url: 'https://api.github.com/repos/example/app/pulls/7',
+      diff_hunk: '@@ -1 +1,3 @@\n Notes\n+old\n+end', body: '```suggestion\n' + next + '\n```',
+    }] })
+    return { before, after: before.replace('old', next) }
+  }
+  const cleanIndex = () => head === git(cwd, 'rev-parse', 'HEAD') && !git(cwd, 'diff', '--cached', '--name-only')
+  return { env, offer, file, view, comments, cleanIndex }
+}
 
 /** A world of its own for one try: a data folder, the stand-in, and the sessions it starts with. */
 function makeWorld(holdSecond) {
@@ -93,6 +145,7 @@ const file = join(dir, id + '.jsonl')
 // A forced exit leaves this file behind. A new stand-in with the same process
 // number must replace its old owner's marker, even when the session changed.
 const alive = join(${JSON.stringify(pids)}, String(process.pid))
+if (process.env.OYAKATA_CLI_URL) writeFileSync(join(${JSON.stringify(userData)}, process.env.OYAKATA_SESSION_ID + '.address'), process.env.OYAKATA_CLI_URL, { mode: 0o600 })
 // What started it, said where two run at once for one session.
 writeFileSync(alive, JSON.stringify({ session: process.env.OYAKATA_SESSION_ID, ppid: process.ppid, resumed: args.includes('--resume'), started: Date.now() }))
 process.on('exit', () => rmSync(alive, { force: true }))
@@ -175,11 +228,16 @@ process.stdin.on('data', async (d) => {
     const layout = panes.length === 1 ? panes[0] : { kind: 'split', id: `sp_${b}`, direction: 'row', sizes: panes.map(() => 1 / panes.length), children: panes }
     return { id: `wb_${b}`, name: `Bench ${b + 1}`, layout }
   })
+  if (!holdSecond) {
+    sessions.push({ ...sessions[0], id: 's_extra', title: 'Extra chat', createdAt: 7 })
+    workbenches[0].layout.children[0].tabs = [sessions[0].id, 's_extra']
+  }
+  const review = holdSecond ? null : makeReview(userData, sessions)
   writeFileSync(join(userData, 'state.json'), JSON.stringify({
     version: 2, chosenPermissions: true, sessions, workbenches, activeWorkbenchId: 'wb_0',
     settings: { commands: { claude: process.platform === 'win32' ? `node "${standIn}"` : `node '${standIn}'` } },
   }))
-  return { userData, pids, input, received, sessions }
+  return { userData, work, pids, input, received, sessions, review }
 }
 
 const ACTIONS = ['send', 'send', 'send', 'stop', 'closeTab', 'reopenTab', 'split', 'closePane', 'nextTab', 'recentTab',
@@ -202,7 +260,7 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     app = await electron.launch({
       executablePath: electronPath, args: [appDir],
       // Its folders are made up: trusted, as the checks have them, so that a chat takes a message.
-      env: { ...process.env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', OYAKATA_USER_DATA: world.userData, CLAUDE_CONFIG_DIR: join(world.userData, 'claude-config') },
+      env: { ...process.env, ...world.review?.env, OYAKATA_CLI_URL: '', OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en', OYAKATA_TRUST_ALL_FOLDERS: '1', OYAKATA_USER_DATA: world.userData, CLAUDE_CONFIG_DIR: join(world.userData, 'claude-config') },
     })
     app.process().once('exit', (code, signal) => {
       if (app && !app.closing) problems.push(`the app ended by itself (${signal ?? code})`)
@@ -389,9 +447,208 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     return `${compared} of ${before.chips.size} chats came back as they were`
   }
 
+  // The tab strip carries this pane as a whole. Locate panes by ID after the drop,
+  // since both their order and their size can change.
+  const movePane = async (at) => {
+    const all = page.locator('.pane[data-pane-id]')
+    const read = () => all.evaluateAll((panes) => panes.map((p) => ({
+      id: p.dataset.paneId,
+      grip: !!p.querySelector('.pane-grip'),
+      tabs: [...p.querySelectorAll('[role="tab"]')].map((tab) =>
+        [tab.querySelector('.tab-title')?.textContent, tab.getAttribute('aria-selected')]),
+    })))
+    const before = await read()
+    const movable = before.filter((p) => p.grip && p.tabs.length > 1)
+    if (before.length < 2 || !movable.length) return 'no pane of tabs to move'
+    const from = movable[at % movable.length]
+    const others = before.filter((p) => p.id !== from.id)
+    const target = others[Math.floor(at / 2) % others.length]
+    await all.nth(before.indexOf(from)).locator('.pane-grip').dragTo(all.nth(before.indexOf(target)), { timeout: 3000 })
+    const swapped = await waitFor(async () => {
+      const after = await read()
+      return after[before.indexOf(from)]?.id === target.id && after[before.indexOf(target)]?.id === from.id
+    }, 1200)
+    const after = await read()
+    for (const p of [from, target]) {
+      if (JSON.stringify(after.find((q) => p.id === q.id)?.tabs) !== JSON.stringify(p.tabs))
+        problems.push('moving a pane changed its tabs or selection')
+    }
+    return swapped ? 'moved ' + from.tabs.length + ' tabs together' : 'could not: panes stayed in place'
+  }
+
+  // Use just the stand-ins of this run. A fourth message waits for the next minute.
+  // As in the session send check, advance the test app's clock and send a fifth to wake delivery.
+  const batches = []
+  const checkBatches = (got) => {
+    for (const batch of batches) {
+      const deliveries = got.flatMap(({ session, text }) =>
+        [...text.matchAll(/walk-letter-(\d+)-([1-5])\b/g)]
+          .filter((m) => Number(m[1]) === batch.n).map((m) => ({ session, i: Number(m[2]) })))
+      if (deliveries.some((d) => d.session !== batch.to)) problems.push('a queued letter went to another session')
+      const order = deliveries.map((d) => d.i).join('')
+      if (order !== '12345') problems.push('queued letters arrived in the order "' + order + '"')
+    }
+  }
+  const sendBatch = async (step) => {
+    // A restart with no visible chats may leave only stale process numbers.
+    // Verify both stand-ins before using their test addresses.
+    const candidates = running()
+    const live = new Set(candidates.length < 2 ? [] : stillRunning(candidates).map((a) => a.session))
+    if (candidates.length >= 2 && live.size < 2)
+      console.log('No live pair at step', step.n, 'markers', candidates.length, 'confirmed sessions', live.size)
+    const active = world.sessions.filter((s) => live.has(s.id) && existsSync(join(world.userData, s.id + '.address')))
+    if (active.length < 2) return 'no pair of agents running'
+    const from = active[step.at % active.length]
+    const to = active[(step.at + 1) % active.length]
+    const address = new URL(readFileSync(join(world.userData, from.id + '.address'), 'utf8'))
+    if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1') throw Error('expected a local stand-in')
+    // A stand-in can outlive the listener it started with. Use the current port from
+    // this test's data directory before sending, so no request needs to be repeated.
+    const file = join(world.userData, 'cli-port')
+    const port = existsSync(file) && readFileSync(file, 'utf8').trim()
+    if (port && /^\d{1,5}$/.test(port) && port !== address.port) {
+      address.port = port
+      console.log('Using the new port after a restart at step', step.n)
+    }
+    const letter = (i) => 'walk-letter-' + step.n + '-' + i
+    const ask = (i) => fetch(address, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: from.id, cwd: world.work, args: ['session', 'send', '--to', to.title, letter(i)] }),
+    }).then((r) => r.json()).catch((error) => {
+      const issue = 'send ' + i + ' between verified stand-ins failed: ' + (error.cause?.code ?? error.name)
+      problems.push(issue)
+      throw Error(issue)
+    })
+    for (const i of [1, 2, 3, 4]) {
+      const r = await ask(i)
+      if (!r.ok) return 'could not: send ' + i + ': ' + r.message
+      if (i === 4 && !r.message.includes('no need to send it again')) problems.push('the fourth letter was not held')
+    }
+    if (received(world.input).some((m) => m.text.includes(letter(4)))) problems.push('the fourth letter arrived early')
+    await advancePageTime(page, 61_000)
+    await advanceMainTime(app, 61_000)
+    const fifth = await ask(5)
+    if (!fifth.ok) problems.push('a fifth letter was refused')
+    await waitFor(async () => received().some((m) => m.text.includes(letter(5))), 30_000)
+    batches.push({ n: step.n, to: to.id })
+    checkBatches(received())
+    return 'sent five letters from ' + from.title + ' to ' + to.title + ', fourth held'
+  }
+
+  // A file in the temporary checkout with two separate edits and one staged change.
+  const discardHunk = async (step) => {
+    const { work } = world
+    if (!(await page.evaluate(() => typeof window.oyakata.discardDiffHunk === 'function'))) return 'no hunk action'
+    const file = 'walk-changes.txt'
+    const path = join(work, file)
+    const git = (...args) => execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'core.fsmonitor=false', ...args],
+      { cwd: work, encoding: 'utf8', windowsHide: true })
+    const content = (first, last, middle) => [first, ...Array(12).fill('a'), middle, ...Array(12).fill('b'), last, ''].join('\n')
+    if (!existsSync(join(work, '.git'))) {
+      git('init', '--template=', '-q', '-b', 'main')
+      git('config', 'core.autocrlf', 'false')
+      writeFileSync(path, content('first', 'last', 'middle'))
+      git('add', '--', file)
+      git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-m', 'Start the check')
+    }
+    const index = content('first', 'last', 'staged ' + step.n)
+    writeFileSync(path, index)
+    git('add', '--', file)
+    const a = 'changed first ' + step.n
+    const b = 'changed last ' + step.n
+    writeFileSync(path, content(a, b, 'staged ' + step.n))
+    const revision = await page.evaluate(async ([cwd, name]) =>
+      (await window.oyakata.changeDiff(cwd, 'uncommitted', name, undefined, 'unstaged'))?.hunkRevision, [work, file])
+    if (!revision) return 'could not: no hunk revision'
+    const which = step.at % 2
+    const stale = step.at % 3 === 0
+    const newer = content(a, b + ' updated', 'staged ' + step.n)
+    if (stale) writeFileSync(path, newer)
+    const result = await page.evaluate(([cwd, name, rev, n]) =>
+      window.oyakata.discardDiffHunk(cwd, name, rev, n), [work, file, revision, which])
+    const expected = stale ? newer : content(which ? a : 'first', which ? 'last' : b, 'staged ' + step.n)
+    if (result !== (stale ? 'stale' : 'ok') || readFileSync(path, 'utf8') !== expected || git('show', ':' + file) !== index)
+      problems.push('discarding a hunk did not preserve the other changes: ' + result)
+    return stale ? 'checked a stale hunk' : 'discarded hunk ' + which
+  }
+
   /** Does one step. A step that finds nothing to do it on does nothing: that is not a problem. */
+  const reviewChanges = async ({ n, at }) => {
+    const { file, view, comments, offer, cleanIndex } = world.review
+    const writes = (path) => existsSync(path + '.writes') ? readFileSync(path + '.writes', 'utf8').trim().split('\n').map(JSON.parse) : []
+    const edits = writes(view).length
+    const marks = writes(comments).length
+    const retry = (n + at) % 3 === 0
+    const { before, after } = offer(n, retry)
+    const title = 'Review ' + n
+    const body = 'Notes for step ' + n
+    const row = page.locator('.sidebar .session[data-session-id="s_review"]').first()
+    const dialog = page.locator('dialog.pr-activity')
+    const button = (name) => dialog.getByRole('button', { name, exact: true })
+    const click = (item) => item.click({ timeout: 4000 })
+    const see = (item) => item.waitFor({ timeout: 4000 })
+    const ensure = (ok, why) => { if (!ok) throw Error(why) }
+    let expected = before
+    const check = () => ensure(readFileSync(file, 'utf8') === expected, 'unexpected change to the suggested file')
+    const edit = async () => {
+      await click(button('Edit'))
+      await dialog.getByLabel('Pull request title').fill(title, { timeout: 3000 })
+      await dialog.getByLabel('Pull request description').fill(body, { timeout: 3000 })
+      ensure(await dialog.locator('[inert] .pr-thread').count() === 1, 'thread actions remained active during editing')
+      await click(button('Save'))
+      if (retry) {
+        await see(dialog.getByText(/Could not confirm the save/))
+        ensure(await dialog.getByLabel('Pull request description').inputValue() === body, 'lost the draft on retry')
+        await click(button('Save'))
+      }
+      await see(dialog.getByText('Saved to GitHub.', { exact: true }))
+      await see(dialog.locator('.pr-view-title', { hasText: title }))
+      const changes = writes(view).slice(edits)
+      ensure(changes.length === 1 && changes[0].pullRequestId === 'pr7' && changes[0].title === title &&
+        changes[0].body === body, 'wrong edit or duplicate write')
+    }
+    const resolveThread = async () => {
+      await click(button('Resolve conversation'))
+      const summary = dialog.locator('.pr-thread summary')
+      await click(summary)
+      await click(button('Unresolve conversation'))
+      await summary.waitFor({ state: 'detached', timeout: 4000 })
+      const changes = writes(comments).slice(marks)
+      ensure(changes.length === 2 && changes.every((m, i) => m.thread === 81 && m.resolved === (i === 0)), 'wrong resolution order')
+    }
+    const apply = async () => {
+      await click(button('Apply suggestion'))
+      await see(button('Open Changes'))
+      expected = after
+      ensure(cleanIndex(), 'applying a suggestion staged or committed a change')
+    }
+    const order = ['era', 'ear', 'rae', 'rea', 'aer', 'are'][at % 6]
+    try {
+      await see(row.locator('.s-pr'))
+      await row.click({ button: 'right', timeout: 3000 })
+      await click(page.getByText('Show pull request', { exact: true }))
+      await see(button('Apply suggestion'))
+      for (const action of order) {
+        await ({ e: edit, r: resolveThread, a: apply })[action]()
+        check()
+      }
+      await click(button('Close'))
+      await dialog.waitFor({ state: 'hidden', timeout: 4000 })
+      ensure(writes(view).length === edits + 1 && writes(comments).length === marks + 2, 'extra review write')
+      return 'reviewed ' + order + (retry ? ' with retry' : '')
+    } catch (error) {
+      problems.push('review ' + order + ': ' + error.message.slice(0, 350))
+      return 'could not: review ' + order
+    }
+  }
+
   const act = async (step) => {
     switch (step.action) {
+      case 'review': return reviewChanges(step)
+      case 'movePane': return movePane(step.at)
+      case 'sendBatch': return sendBatch(step)
+      case 'discardHunk': return discardHunk(step)
       case 'send': {
         const panes = await chatPanes()
         if (!panes.length) return 'no chat shown'
@@ -527,6 +784,8 @@ async function walk({ steps: given, seed, until, recovery = false }) {
   const look = async (settle) => {
     const got = received()
     const onWire = received(world.input)
+    checkBatches(onWire)
+    checkBatches(got)
     const intended = new Map(sent.map((m) => [m.text, m.session]))
     const arrivals = new Set()
     for (const m of onWire) {
@@ -597,11 +856,21 @@ async function walk({ steps: given, seed, until, recovery = false }) {
         throw Error('the tab did not close')
       await quit()
       await launch()
+      const unread = page.locator(`.project .session.unread[data-session-id="${session.id}"]`).first()
+      if (!(await waitFor(() => unread.isVisible(), 8000)))
+        problems.push('the closed conversation has no unread mark after the restart')
       await look(0)
       if (!warned.has(second)) problems.push('the second message was not marked for recovery')
     }
     for (let i = 0; given ? i < given.length : Date.now() < until; i++) {
       const step = given ? given[i] : { action: pick(ACTIONS), at: Math.floor(random() * 1000), n: ++counter }
+      if (!given) {
+        // Start with a pane of two tabs and vary the subsequent actions by seed.
+        if (i === 0 || step.at < 32) step.action = 'movePane'
+        else if (i === 1 || step.at < 48) step.action = 'discardHunk'
+        else if (i === 10 || step.at < 53) step.action = 'sendBatch'
+        else if (i === 24 || step.at < 61) step.action = 'review'
+      }
       if (given) counter = Math.max(counter, step.n ?? 0)
       steps.push(step)
       let said
@@ -651,7 +920,7 @@ async function shrink(found) {
   const breaks = async (candidate) => {
     if (Date.now() > ends + 10 * 60_000) return false
     const tried = await walk({ steps: candidate, seed: found.seed })
-    rmSync(tried.userData, { recursive: true, force: true })
+    removeWorld(tried)
     return tried.problems.some((p) => kind(p) === wanted)
   }
   // Leave out a part at a time, the parts halving (as delta debugging does), while time is left.
@@ -685,13 +954,14 @@ if (replayFile) {
 }
 
 // A fresh world keeps this check independent of the seed and out of replays.
+await editorWalk(SEED)
 const recovery = await walk({ seed: SEED, steps: [], recovery: true })
 console.log('Recovery check:', messages(recovery))
 if (recovery.problems.length || recovery.input !== 2 || recovery.reached !== 1 || recovery.warned !== 1) {
   console.log('FAIL', recovery.problems.join('; ') || 'unexpected recovery counts')
   process.exit(1)
 }
-rmSync(recovery.userData, { recursive: true, force: true })
+removeWorld(recovery)
 const ends = Date.now() + MINUTES * 60_000
 log(`Seed ${SEED}, for ${MINUTES} minutes`)
 let tries = 0
@@ -710,7 +980,7 @@ while (Date.now() < ends && !found) {
   total.couldNot += result.couldNot
   total.steps.push(...result.steps)
   if (result.problems.length) found = result
-  else rmSync(result.userData, { recursive: true, force: true })
+  else removeWorld(result)
   seed = (seed * 48271) % 2147483647
 }
 console.log(did(total))
@@ -732,6 +1002,168 @@ console.log(fewer.map((s, i) => `${String(i + 1).padStart(4)} ${s.action}`).join
 process.exit(1)
 
 /** Waits for what is asked, up to a time. */
+// The editor uses real git grep. Observe only the searches in this temporary
+// repository, including the Git process behind the Windows launcher.
+async function editorWalk(seed) {
+  const ext = seed % 2 ? 'ts' : 'js'
+  const world = makeWorld('editor')
+  const { userData, work } = world
+  const trace = join(userData, 'editor-events.jsonl')
+  const start = join(work, 'source.' + ext)
+  const other = join(work, 'other.' + ext)
+  const names = ['walkTarget', 'walkSwitch', 'walkClose', 'walkQuit', 'walkRestart', 'walkRemove']
+  const source = names.map((s) => s + '()').join('\n') + '\n'
+  const marker = 'draft' + seed
+  execFileSync('git', ['init', '-q', '--template='], { cwd: work, windowsHide: true })
+  writeFileSync(start, source)
+  writeFileSync(other, '// another file\n')
+  writeFileSync(join(work, 'target.' + ext), names.map((s) => 'export function ' + s + '() {}').join('\n') + '\n')
+  // Leave time to change tabs while the search is still in flight.
+  const copies = join(work, 'calls')
+  mkdirSync(copies)
+  const content = source.slice(source.indexOf('\n') + 1) + '// a line of text\n'.repeat(300)
+  for (let i = 0; i < 2400; i++) writeFileSync(join(copies, 'caller' + i + '.' + ext), content)
+  const file = join(userData, 'state.json')
+  const state = JSON.parse(readFileSync(file, 'utf8'))
+  state.sessions = [state.sessions[0]]
+  state.workbenches = [{ id: 'wb_0', name: 'Editor', layout: { kind: 'pane', id: 'editor',
+    sessionId: 'file:' + start, tabs: ['file:' + start, 'file:' + other] } }]
+  writeFileSync(file, JSON.stringify(state))
+  const started = (name) => {
+    if (!existsSync(trace)) return []
+    const ids = []
+    for (const line of readFileSync(trace, 'utf8').split('\n')) {
+      if (!line.includes(name)) continue
+      let event
+      try { event = JSON.parse(line) } catch { continue }
+      if (event.event !== 'start' || !event.argv.includes('grep') || !event.argv.includes(name)) continue
+      const pid = parseInt(event.sid.split('-P').at(-1), 16)
+      if (pid > 0) ids.push(pid)
+    }
+    return ids
+  }
+  const live = (pid) => {
+    try { process.kill(pid, 0); return true } catch { return false }
+  }
+  const check = (ok, why) => { if (!ok) throw Error(why) }
+  let editorApp, page
+  const launch = async () => {
+    editorApp = await electron.launch({ executablePath: electronPath, args: [appDir],
+      env: { ...process.env, OYAKATA_CLI_URL: '', OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: 'en',
+        OYAKATA_USER_DATA: userData, OYAKATA_TRUST_ALL_FOLDERS: '1', CLAUDE_CONFIG_DIR: join(userData, 'claude-config'),
+        GIT_TRACE2_EVENT: trace.replaceAll('\\', '/') } })
+    page = await editorApp.firstWindow()
+    await page.locator('.file-editor .view-lines').first().waitFor({ timeout: 30_000 })
+  }
+  const tab = (base) => page.locator('.pane .tab', { hasText: base + '.' + ext })
+  const selected = async (base) => (await tab(base).getAttribute('aria-selected', { timeout: 800 })) === 'true'
+  const lines = () => page.locator('.file-editor .view-lines').first()
+  const disk = () => readFileSync(start, 'utf8').replaceAll('\r\n', '\n')
+  const shown = async () => await selected('source') && (await lines().innerText({ timeout: 1000 })).includes(marker)
+  const draft = async () => {
+    check(await waitFor(() => selected('source'), 5000), 'the source tab was not selected')
+    check(await waitFor(shown, 5000), 'the visible draft disappeared')
+    check(disk() === source, 'the draft was written before Save')
+  }
+  const at = async (name) => {
+    // A completed search can open its peek after a close was declined. Its
+    // divider sits across the middle of the editor. Focus the top line.
+    await lines().click({ position: { x: 12, y: 8 }, timeout: 5000 })
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+Home')
+    for (let i = 0; i <= names.indexOf(name); i++) await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowRight')
+  }
+  const during = async (name, action) => {
+    await at(name)
+    await page.keyboard.press('Shift+F12')
+    const until = Date.now() + 6000
+    while (!started(name).length && Date.now() < until) await page.waitForTimeout(5)
+    const ids = started(name)
+    check(ids.length, 'no Git search recorded for ' + name)
+    const active = ids.some(live)
+    await action()
+    check(await waitFor(async () => !started(name).some(live), 6500), 'search process remained after ' + name)
+    console.log('Search', ext, name, active ? 'in progress' : 'already complete', 'ended')
+  }
+  try {
+    await launch()
+    await page.getByRole('button', { name: 'File editor options' }).click({ timeout: 6000 })
+    const automatic = page.getByRole('menuitemcheckbox', { name: 'Auto save' })
+    if (await automatic.isChecked()) await automatic.click()
+    else await page.keyboard.press('Escape')
+    await lines().click()
+    await page.keyboard.press('Control+Home')
+    await page.keyboard.insertText('//' + marker + '\n')
+    await draft()
+    await at('walkTarget')
+    await page.keyboard.press('F12')
+    check(await waitFor(async () => await selected('target') && (await lines().innerText({ timeout: 500 })).includes('function'), 12_000), 'F12 did not reach the definition')
+    await lines().click()
+    await page.keyboard.press(process.platform === 'darwin' ? 'Control+Minus' : 'Alt+ArrowLeft')
+    await draft()
+    await page.evaluate(() => {
+      globalThis.oyakataTestDialogs = []
+      globalThis.oyakataTestSayNoTo = 'Discard unsaved changes'
+    })
+    await editorApp.evaluate(() => {
+      globalThis.oyakataTestMainQuestions = []
+      globalThis.oyakataTestMainSayNo = true
+    })
+    const actions = {
+      walkSwitch: async () => {
+        await tab('other').click({ timeout: 3000 })
+        check(await selected('other'), 'did not switch files')
+        await tab('source').click({ timeout: 3000 })
+      },
+      walkClose: async () => {
+        await tab('source').locator('.tab-x').click({ force: true, timeout: 3000 })
+        check(await waitFor(() => page.evaluate(() => globalThis.oyakataTestDialogs.some((s) => s.includes('Discard unsaved changes'))), 3000), 'no question before closing an edit')
+      },
+      walkQuit: async () => {
+        await editorApp.evaluate(({ app }) => app.quit())
+        check(await waitFor(() => editorApp.evaluate(() => globalThis.oyakataTestMainQuestions.includes('Discard unsaved file edits?')), 3000), 'no question before quitting with an edit')
+      },
+    }
+    const order = Object.keys(actions)
+    const random = randomFrom(seed)
+    while (order.length) {
+      const [name] = order.splice(Math.floor(random() * order.length), 1)
+      await during(name, actions[name])
+      await draft()
+      await page.keyboard.press('Escape')
+      const peek = page.locator('.file-editor .peekview-widget')
+      if (await peek.isVisible()) {
+        await lines().click({ position: { x: 12, y: 8 }, timeout: 4000 })
+        await page.keyboard.press('Escape')
+        await peek.waitFor({ state: 'hidden', timeout: 4000 })
+      }
+    }
+    await lines().click({ position: { x: 12, y: 8 }, timeout: 4000 })
+    await page.keyboard.press(command('Control+S'))
+    const saved = '//' + marker + '\n' + source
+    check(await waitFor(async () => disk() === saved, 4000), 'the saved text changed')
+    await during('walkRestart', async () => {
+      await editorApp.close()
+      editorApp = null
+    })
+    await launch()
+    check(await waitFor(shown, 6000) && disk() === saved, 'the saved edit did not return after restart')
+    await during('walkRemove', async () => {
+      await tab('source').locator('.tab-x').click({ force: true, timeout: 3000 })
+      await tab('source').waitFor({ state: 'detached', timeout: 4000 })
+    })
+    check(disk() === saved, 'closing changed the file')
+    console.log('Editor check passed', ext, seed)
+  } finally {
+    if (editorApp) {
+      await editorApp.evaluate(() => { globalThis.oyakataTestMainSayNo = false }).catch(() => {})
+      await editorApp.close().catch(() => {})
+    }
+    removeWorld(world)
+  }
+}
+
 async function waitFor(fn, ms) {
   for (const end = Date.now() + ms; Date.now() < end; await new Promise((r) => setTimeout(r, 100))) {
     if (await fn().catch(() => false)) return true
