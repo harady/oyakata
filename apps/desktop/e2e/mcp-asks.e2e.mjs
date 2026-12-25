@@ -49,6 +49,7 @@ else if (args.includes('stream-json')) {
   const ASKS = {
     form: FORM,
     confirm: { mode: 'form', message: 'Do you want to continue?', requested_schema: { type: 'object', properties: {} } },
+    titled: { mode: 'form', display_name: 'Payments', title: 'Allow a transfer', description: 'To the shop', message: 'Go on?', requested_schema: { type: 'object', properties: {} } },
     page: { mode: 'url', message: 'Sign in to the hosting service to go on.', url: 'https://hosting.example/connect?id=1', elicitation_id: 'e1' },
     long: { mode: 'url', message: 'Sign in\\u200b here.', url: 'https://hosting.example/connect?next=' + 'a-long-way-'.repeat(120), elicitation_id: 'e2' },
     unknown: { mode: 'form', message: 'Nested', requested_schema: { type: 'object', properties: { deep: { type: 'object', properties: {} } } } },
@@ -169,6 +170,13 @@ try {
   await card.waitFor()
   await card.getByRole('button', { name: 'Dismiss' }).click()
   check('or closed without an answer', await until(async () => (await chat()).includes('The server got {"action":"cancel"}.')), (await chat()).slice(-300))
+
+  await send('titled one')
+  await card.waitFor()
+  const titled = await card.innerText()
+  check('the server keeps the name the person gave it, and all it says is there', titled.includes('The MCP server deploy asks') && ['Payments', 'Allow a transfer', 'To the shop', 'Go on?'].every((said) => titled.includes(said)), titled)
+  await card.getByRole('button', { name: 'Decline' }).click()
+  await until(async () => (await card.count()) === 0 && (await idle()))
 
   await send('page to open')
   await card.waitFor()

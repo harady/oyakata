@@ -55,6 +55,8 @@ writeFileSync(join(work, 'src', 'use.rs'), 'fn run(s: &Store) {\n    s.open("x")
 // C#: a method of a class, called from another file.
 writeFileSync(join(work, 'lib', 'Store.cs'), 'namespace App;\n\npublic class Store\n{\n    public bool Open(string path)\n    {\n        return true;\n    }\n}\n')
 writeFileSync(join(work, 'src', 'Use.cs'), 'namespace App;\n\nclass Use\n{\n    bool Run(Store s) => s.Open("x");\n}\n')
+writeFileSync(join(work, 'lib', 'Store.java'), 'public class Store {\n    public boolean open(String path) {\n        return true;\n    }\n}\n')
+writeFileSync(join(work, 'src', 'Use.java'), 'class Use {\n    boolean run(Store s) { return s.open("x"); }\n}\n')
 // A function's own names: a parameter with the name of an import, written over lines; the import used
 // out of that function; and a member of the same name as a variable of the file's.
 writeFileSync(join(work, 'src', 'own.ts'), "import { openFile } from '../lib/files'\nexport function run(\n  openFile: Opener,\n) {\n  return openFile('a')\n}\nexport const later = openFile('b')\nexport function use(store: Store) {\n  const open = 2\n  return store.open() + open\n}\n")
@@ -83,8 +85,9 @@ const box = `file:${join(work, 'src', 'box.py')}`
 const goFile = `file:${join(work, 'src', 'use.go')}`
 const rustFile = `file:${join(work, 'src', 'use.rs')}`
 const csFile = `file:${join(work, 'src', 'Use.cs')}`
+const javaFile = `file:${join(work, 'src', 'Use.java')}`
 const ownFile = `file:${join(work, 'src', 'own.ts')}`
-state([tab, python, stub, box, goFile, rustFile, csFile, ownFile])
+state([tab, python, stub, box, goFile, rustFile, csFile, javaFile, ownFile])
 
 let failed = 0
 const check = (name, ok, detail = '') => {
@@ -405,6 +408,16 @@ try {
   const csAt = cs ? await cursorIn() : ''
   check('in C#, F12 opens where a method is defined, at its name', cs && csAt.includes('public bool ¦Open('), `${cs ? 'Store.cs opened' : 'Store.cs not opened'}: ${csAt}`)
   if (cs) await page.keyboard.press('ControlOrMeta+W')
+
+  // Java: F12 on a method called opens where its class defines it.
+  await page.locator('.pane .tab', { hasText: 'Use.java' }).click()
+  await until(async () => (await shown()).some((l) => l.includes('s.open(')))
+  await at(2, 38)
+  await page.keyboard.press('F12')
+  const java = await until(async () => (await shows('Store.java').count()) > 0 && (await shown()).some((l) => l.includes('public boolean open(')))
+  const javaAt = java ? await cursorIn() : ''
+  check('in Java, F12 opens where a method is defined, at its name', java && javaAt.includes('public boolean ¦open('), `${java ? 'Store.java opened' : 'Store.java not opened'}: ${javaAt}`)
+  if (java) await page.keyboard.press('ControlOrMeta+W')
 
   // Against: the same tabs opened by hand, without a search, launched again.
   await app.close()

@@ -13,7 +13,7 @@ import { MEDIA_SCHEME } from './mediaPreview'
 import { keepOffOtherComputers } from './otherComputerFiles'
 import { appendFileSync, existsSync, readdirSync } from 'node:fs'
 import { isAbsolute, join } from 'node:path'
-import { allowsSkippingPermissions, applyStatePatch, createInitialState, resolvedLanguage, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
+import { allowsSkippingPermissions, applyStatePatch, checksSpelling, createInitialState, resolvedLanguage, diffState, hasChatView, paneHolding, resumePastConversation, savedState, sessionOfConversation, parseState, newId, usesCodexAppServer, type MailNotNow, type AppState, type WindowCliRequest, type Session, conversationIdFromHook, devDataFolderName, installsUpdatesOnQuit, isBrowserToolName, updateChannelOf, updateModeOf, compactsIdleClaude, isHere, isNetworkPath, keepAwakeMode, machineKey, placeText, isWorkbenchColor, sessionsInLayout, readSessionLink, sessionLinkInArgs, argsBesideLink } from '@oyakata/core'
 import { noteSubagentRecord } from './subagentRecords'
 import { logsFolder, startLog } from './appLog'
 import { watchMainThread } from './mainThreadWatch'
@@ -50,6 +50,7 @@ import { startTelemetry } from './telemetry'
 import { proxyFromEnv } from './proxyFromEnv'
 import { setResolveProxy } from './netRoute'
 import { startKeepAwake } from './keepAwake'
+import { setSpellCheck } from './spellCheck'
 import { delegated, endAsKept, noteStatus, notifyMissedTasks, notifyTaskWaits, setUnread, startAttention } from './attention'
 import { farCliCommand, handleCli, installCli, installGuidePlugin } from './cli'
 import { keepAgentPace } from './keepAgentPace'
@@ -838,6 +839,7 @@ app.whenReady().then(async () => {
       personStopped,
     }, () => net.isOnline())
   onMachineKnown((machine) => scheduledMachineReached(machineKey(placeText(machine, '/'))!))
+  setSpellCheck(checksSpelling(savedSettings()))
   // The windows open when the app last went, each where it was, showing its workbench. Opened at
   // login, it starts by its icon instead, its windows as if folded: they open when it is clicked.
   if (closesToTray && openedAtLogin(launchArgs)) {

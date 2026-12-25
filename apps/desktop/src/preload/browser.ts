@@ -3,6 +3,7 @@
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { BrowserAccessRequest } from '@oyakata/core'
 import type { BrowserApi, BrowserDownload, BrowserShortcut } from '../shared/api'
+import type { PageSignIn } from '../shared/api/browser'
 
 export const browserApi: BrowserApi = {
   copyPageImage: (webContentsId) => ipcRenderer.invoke('browser:copy-page-image', webContentsId),
@@ -29,6 +30,12 @@ export const browserApi: BrowserApi = {
     return () => ipcRenderer.removeListener('browser:leaving', listener)
   },
   leaveBrowserPage: (guestId, again) => ipcRenderer.invoke('browser:leave-page', guestId, again),
+  onBrowserSignIn: (cb) => {
+    const listener = (_e: IpcRendererEvent, guestId: number, ask: PageSignIn | null) => cb(guestId, ask)
+    ipcRenderer.on('browser:sign-in', listener)
+    return () => ipcRenderer.removeListener('browser:sign-in', listener)
+  },
+  answerBrowserSignIn: (guestId, id, username, password) => ipcRenderer.send('browser:sign-in-answer', guestId, id, username, password),
   browserPagesWithDrafts: (guestIds) => ipcRenderer.invoke('browser:pages-with-drafts', guestIds),
   setBrowserShortcutKeys: (choices) => ipcRenderer.send('browser:shortcut-keys', choices),
   onBrowserReopen: (cb) => {

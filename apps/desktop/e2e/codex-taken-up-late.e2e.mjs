@@ -111,6 +111,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
         out({ method: 'turn/completed', params: { threadId, turn: { id, status: 'completed', error: null } } })
       }, 50)
     } else if (m.id !== undefined && m.method) out({ id: m.id, result: {} })
+    // Said for each request once it is answered, as Codex does.
+    else if (m.id !== undefined) out({ method: 'serverRequest/resolved', params: { threadId, requestId: m.id } })
   }
 })
 `)
@@ -154,14 +156,18 @@ try {
   host = JSON.parse(read(data, 'session-host.json')).pid
   await quit(now)
 
-  // Asked while no app is open: the chat has no card for it, and the server is not left waiting.
+  // Asked while no app is open: the card waits for the person.
   set('form', true)
   check('a form is asked for while the app is closed', await until(() => read(data, 'asked') === 'form'))
   // Taken up while the computer is slow: the answer comes after the first question was given up on.
   set('late', true)
   page = await open()
   check('the app that opens next asks Codex for the conversation', await until(() => reads() > 0))
-  check('and lets go of the form asked for meanwhile', await until(() => sent().some((m) => m.id === 'form-1' && m.result?.action === 'cancel')))
+  const form = page.locator('.composer .mcp-ask')
+  check('and shows the form asked for meanwhile', await until(async () => (await form.innerText()).includes('Which color?')))
+  await form.getByRole('button', { name: 'Dismiss' }).click()
+  check('closed, its server is told that nobody answered', await until(() => sent().some((m) => m.id === 'form-1' && m.result?.action === 'cancel')))
+  check('and the chat no longer waits for the person', await until(async () => (await page.locator('.st-needs-approval').count()) === 0))
   await say(page, 'sent meanwhile')
   await sleep(6000)
   check('a message sent before Codex answers waits', turnsOf('sent meanwhile') === 0 && (await cards(page)).some((c) => c.includes('Sending… sent meanwhile')), JSON.stringify(await cards(page)))
@@ -191,6 +197,7 @@ try {
   check('the chat says so again', await until(() => noteOf(page).isVisible(), 45_000))
   await page.locator('.composer textarea').fill('half written')
   await noteOf(page).getByRole('button', { name: 'Put back in the box' }).click()
+  check('the form closed before the app was is not shown again', (await page.locator('.composer .mcp-ask').count()) === 0)
   check('Put back in the box gives the message back, after what is being written there', await until(async () => (await boxText(page)) === 'half written\ntake this back' && (await cards(page)).length === 0 && (await noteOf(page).count()) === 0), JSON.stringify([await boxText(page), await cards(page)]))
   // Closed with a message that never went, as when the next version is installed.
   await say(page, 'left waiting')

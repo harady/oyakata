@@ -133,6 +133,7 @@ try {
   check('and given its prompt', await until(() => ran() === 1), String(ran()))
   check('in no pane: what is shown does not change', (await page.locator('.pane .xterm').count()) === 0)
   check('listed in the sidebar', await until(async () => (await page.locator('.sidebar .session', { hasText: 'Hourly check' }).count()) === 1))
+  check('with no day beside it, the only one of its name', (await page.locator('.sidebar .session .s-day').count()) === 0)
 
   // The page: opened from the sidebar as a tab, listing the task with when it runs and its runs.
   const sidebar = page.locator('.sidebar')
@@ -333,6 +334,11 @@ try {
   await until(() => runs().length === 4)
   check('after hours away, the times missed are recorded and only the latest runs', JSON.stringify(runs().slice(1).map((r) => r.status)) === JSON.stringify(['skipped-missed', 'skipped-missed', 'started']), JSON.stringify(runs().map((r) => r.status)))
   check('and it is given its prompt once', await until(() => ran() === 2), String(ran()))
+  // Two of the same name: each row says when it ran, by the clock of this computer. Both ran today, so the time.
+  const days = () => page.locator('.sidebar .session', { hasText: 'Hourly check' }).locator('.s-day').allInnerTexts()
+  const times = () => sessions().filter((s) => s.title === 'Hourly check').map((s) => new Date(s.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })).sort().join()
+  check('the rows of two runs of one day say the time each ran', await until(async () => (await days()).length === 2 && (await days()).sort().join() === times()), `${await days()}, kept ${times()}`)
+  await shot('scheduled-run-days.png')
 
   // A shell task kept in the background starts no session: its history says how it ended, with its last line.
   const backgroundRuns = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).runs['sched-bg'] ?? []

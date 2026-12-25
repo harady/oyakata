@@ -238,6 +238,19 @@ try {
     check(`cut ${n}: the connection is cut`, cut() > 0)
     if (away) {
       check(`cut ${n}: the sessions read as reconnecting`, await until(async () => (await reconnecting()) === (n > 4 ? 2 : 3), 10_000), await said())
+      if (n === 1) {
+        // The words are measured in the other language too, put in their place for a moment.
+        const past = await page.evaluate(() => ['Reconnecting…', '再接続中…'].flatMap((words) => [...document.querySelectorAll('.sidebar .session .status .st-word')].map((word) => {
+          const was = word.textContent
+          word.textContent = words
+          const over = Math.round(word.closest('.status').getBoundingClientRect().right - word.closest('.session').getBoundingClientRect().right)
+          word.textContent = was
+          return over
+        })))
+        check('and the mark that says so stays within its row', past.length >= 6 && past.every((over) => over <= 0), JSON.stringify(past))
+        mkdirSync(join(appDir, '../../.scratch/e2e'), { recursive: true })
+        await page.screenshot({ path: join(appDir, '../../.scratch/e2e/far-reconnect.png'), timeout: 10_000 }).catch((err) => console.log('no picture: ' + err))
+      }
       check(`cut ${n}: the chat says so`, (await chat.innerText()).includes(`The connection to ${host} was lost. Reconnecting…`), await said())
       check(`cut ${n}: and nothing reads as exited`, (await page.locator('.sidebar .status', { hasText: 'Exited' }).count()) === (n > 4 ? 1 : 0), await said())
       // Typed while it is away, it waits for the shell that runs on there.

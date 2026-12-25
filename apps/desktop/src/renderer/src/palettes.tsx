@@ -47,7 +47,7 @@ import type { FileContentMatch, FileContentSearch, WordsLook, WorktreeList } fro
 import { AgentMark, STATUS_ICON } from './agentMark'
 import { PlusIcon, WindowIcon } from './badges'
 import { onPointerMoved } from './pointerMoved'
-import { reconnectingTo } from './reconnecting'
+import { readsReconnecting } from './reconnecting'
 import { matchAppShortcut } from './shortcutChoices'
 import { menuKeys, MenuItem, MenuList } from './agents'
 import { conversationKey, HISTORY_STEP } from './history'
@@ -816,7 +816,7 @@ export function JumpPalette(props: {
             <span className="palette-title">{item.session.title}</span>
             <span className="palette-meta">
               {[
-                activity && t(reconnectingTo(item.session.id) ? 'Reconnecting…' : STATUS_LABEL[shownStatusOf(item.session.id, item.status)]),
+                activity && t(readsReconnecting(item.session.id) ? 'Reconnecting…' : STATUS_LABEL[shownStatusOf(item.session.id, item.status)]),
                 activity && item.session.unread && t('Unread'),
                 // Found by its pull request's title: the title says why the row is here.
                 item.pullRequestNumber && (typed && !item.session.title.normalize('NFC').toLowerCase().includes(needle) &&
