@@ -9,6 +9,7 @@ import { dirname, extname, join, relative, resolve, sep } from 'node:path'
 import { insidePath, isNetworkPath, mayHoldSecrets, sortEntries, type FolderEntry, type FolderListing, type ImageFile, type OutsideText, type TextFile } from '@oyakata/core'
 import { folderOk, gitIn, repoOf, sessionFolderHolding, staysInsideFolder } from './changes'
 import { IMAGE_PREVIEW_MAX, imagePreview, isImageData } from './imagePreview'
+import { declaredSize } from './imageHeader'
 import { LeadsElsewhere, realInside, realPlace } from './drivePath'
 import { isLocalPath, sessionPath } from './pathChecks'
 import { readBoundedFile } from './readBoundedFile'
@@ -314,6 +315,23 @@ export async function readOutsideText(path: unknown, cwd?: unknown, known?: unkn
 export async function localImage(path: unknown): Promise<string | null> {
   const image = await readOutsideImage(path)
   return 'error' in image ? null : image.url ?? null
+}
+
+/** A picture declaring more pixels than this is not given to the page: a small file can declare a huge one. */
+const REPLY_IMAGE_MAX_PIXELS = 40_000_000
+
+/**
+ * A picture a reply shows by its path (`cwd`: the session's folder), as a data URL. It is read without
+ * anyone asking, so only from inside that folder, where links lead looked at too, and only when it is
+ * a picture by what is in it.
+ */
+export async function replyImage(path: unknown, cwd: unknown): Promise<string | null> {
+  if (sessionPath(path, cwd) === null) return null
+  const named = await namedFile(path, cwd)
+  const url = named && await sessionImage(named)
+  if (!url || !isImageData(url)) return null
+  const size = declaredSize(Buffer.from(url.slice(url.indexOf(',') + 1), 'base64'))
+  return size && size.width * size.height > REPLY_IMAGE_MAX_PIXELS ? null : url
 }
 
 /** An image of a session's folder, as a data URL; null when it is none that the app shows. */

@@ -76,9 +76,9 @@ if (args[0] === 'auth' && args[1] === 'login') {
   console.log('Login successful.')
   process.exit(0)
 }
-// Asked its version (to know which options it takes), as a current Claude Code answers.
+// Asked its version (to know which options it takes), as one answers that is asked for its thoughts at its start (see progress-updates.e2e.mjs for a newer one).
 if (args.length === 1 && args[0] === '--version') {
-  console.log('2.1.333 (Claude Code)')
+  console.log('2.1.290 (Claude Code)')
   process.exit(0)
 }
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
@@ -316,10 +316,15 @@ if (args.includes('--no-session-persistence')) {
         const hookDecided = hookSaid.trim() && hookSaid.trim() !== '{}'
         // Allowed, the write is kept in the conversation as Claude Code keeps it: the call and its result.
         if (was === 'write' && r.behavior === 'allow') {
-          const call = 'toolu_w' + ++n
-          record({ type: 'file-history-delta', trackingPath: 'note.txt', backup: { backupFileName: null, version: 1, realParentDir: process.cwd() } })
-          record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
-          record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] }, toolUseResult: { type: 'create', filePath: join(process.cwd(), 'note.txt'), content: 'hi', structuredPatch: [], originalFile: null } })
+          const kept = () => {
+            const call = 'toolu_w' + ++n
+            record({ type: 'file-history-delta', trackingPath: 'note.txt', backup: { backupFileName: null, version: 1, realParentDir: process.cwd() } })
+            record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
+            record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] }, toolUseResult: { type: 'create', filePath: join(process.cwd(), 'note.txt'), content: 'hi', structuredPatch: [], originalFile: null } })
+          }
+          // Held back, it comes into the conversation only after the turn is over.
+          if (existsSync(${JSON.stringify(join(userData, 'hold-write'))})) void waitForSignal(${JSON.stringify(join(userData, 'write-kept'))}).then(kept)
+          else kept()
         }
         if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it: ' + r.message) + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
         if (was === 'background') await reply(r.behavior === 'allow' ? 'The background agent wrote it.' : 'The background agent was told: ' + r.message)
@@ -1259,6 +1264,7 @@ await page.evaluate(() => {
   check('and the session is done again', await until(async () => (await statusWord()) !== 'Needs you'), await statusWord())
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+  writeFileSync(join(userData, 'hold-write'), '')
   await box.fill('write')
   await box.press('Enter')
   check('a tool asked about in the stream shows as an approval', await until(async () => (await allow.count()) === 1))
@@ -1266,6 +1272,18 @@ await page.evaluate(() => {
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it goes back to the stream, and the hook asked at the same time is let go', await until(async () => (await page.locator('.chat-list').innerText()).includes('Wrote it (the hook left it).')), (await page.locator('.chat-list').innerText()).slice(-200))
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
+  // Going back right after the reply: the edit is not in the conversation yet when the menu opens.
+  const justWritten = page.locator('.chat-user').filter({ has: page.locator('.chat-user-text', { hasText: /^write$/ }) })
+  await justWritten.hover()
+  await justWritten.getByRole('button', { name: 'Rewind to here' }).click()
+  const early = justWritten.locator('.chat-rewind-menu')
+  await early.waitFor()
+  check('a menu opened before the edit is read has no code to put back', (await early.getByRole('menuitem', { name: 'Restore code', exact: true }).count()) === 0, await early.innerText())
+  writeFileSync(join(userData, 'write-kept'), '')
+  check('and offers it once the edit is read, still open', await until(async () => (await early.getByRole('menuitem', { name: 'Restore code', exact: true }).count()) === 1 && (await early.innerText()).includes('note.txt')), await early.innerText())
+  await early.getByRole('menuitem', { name: 'Never mind' }).click()
+  rmSync(join(userData, 'hold-write'))
 
   await box.fill('slow')
   await box.press('Enter')

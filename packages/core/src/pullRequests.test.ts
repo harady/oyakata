@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { allowedMergeMethods, canAutoMerge, gitHubReadError, mergeMethodOf, isGitHubLogin, parseGitHubBudget, parsePullRequestActivity, parsePullRequestCommits, parsePullRequestFiles, parsePullRequests, parsePullRequestView, PULL_REQUEST_PATCH_LIMIT, pullRequestActivityArgs, pullRequestAsked, pullRequestToMerge, reviewerChoices } from './index.ts'
+import { allowedMergeMethods, canAutoMerge, gitHubReadError, mergeMethodOf, isGitHubLogin, parseCommitsBetween, parseGitHubBudget, parsePullRequestActivity, parsePullRequestCommits, parsePullRequestFiles, parsePullRequests, parsePullRequestView, PULL_REQUEST_PATCH_LIMIT, pullRequestActivityArgs, pullRequestAsked, pullRequestToMerge, reviewerChoices } from './index.ts'
 
 const SHA = 'a'.repeat(40)
 const pull = (o: Record<string, unknown> = {}) => ({ number: 7, state: 'open', merged: false, draft: false, title: 'Fix it', mergeable_state: 'clean', head: { sha: SHA }, ...o })
@@ -54,6 +54,16 @@ test("a pull request's files: their status, counts and diff, without one too lar
     { path: 'big.json', status: 'added', added: 9, removed: 0, blob: SHA },
     { path: 'odd', status: 'modified', added: 0, removed: 0 },
   ])
+})
+
+test('the files changed between two commits of a pull request, unless its branch was written anew', () => {
+  const answer = (o: object = {}) => ({ status: 'ahead', total_commits: 1, commits: [{ parents: [{}] }], files: [{ filename: 'a.ts', status: 'modified', additions: 1, deletions: 0 }], ...o })
+  const files = [{ path: 'a.ts', status: 'modified', added: 1, removed: 0 }]
+  assert.deepEqual(parseCommitsBetween(answer()), { files, rewritten: false, merged: false })
+  assert.deepEqual(parseCommitsBetween(answer({ commits: [{ parents: [{}, {}] }] })), { files, rewritten: false, merged: true })
+  assert.equal(parseCommitsBetween(answer({ total_commits: 300 }))?.merged, true)
+  for (const status of ['diverged', 'behind']) assert.deepEqual(parseCommitsBetween(answer({ status })), { files: [], rewritten: true, merged: false })
+  for (const bad of [null, 'x', {}, { status: 'ahead' }]) assert.equal(parseCommitsBetween(bad), null)
 })
 
 test('auto-merge can be turned on only while GitHub holds a pull request back, and the repository allows it', () => {

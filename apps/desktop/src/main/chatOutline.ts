@@ -117,8 +117,8 @@ function outlineLines(o: Outlining, vendor: ChatVendor, data: Buffer, base: numb
       if (e.kind === 'user') {
         const { width, breaks } = textWidth(e.text)
         startTurn(o, base + start, width, breaks, e.images.length)
-      } else if (e.kind === 'text') noteReply(o, e.text, base + start)
-      else if (e.kind === 'tool' || e.kind === 'tool-result') noteOther(o)
+      } else if (e.kind === 'text' && !e.update) noteReply(o, e.text, base + start)
+      else if (e.kind === 'text' || e.kind === 'tool' || e.kind === 'tool-result') noteOther(o)
     }
   }
 }

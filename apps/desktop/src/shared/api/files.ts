@@ -111,6 +111,8 @@ export interface FilesApi {
   unwatchFolder(folder: string): void
   onFolderChanged(listener: (folder: string) => void): () => void
   documentImage(document: string, ref: string): Promise<string | null>
+  /** A picture a reply shows by its path, as a data address; only from inside the session's folder `cwd`, on this computer. */
+  replyImage(path: string, cwd: string): Promise<string | null>
   openHtmlPreview(path: string): Promise<{ token: string; url: string } | null>
   /** Keeps a figure's page where a preview tab can open it: the file's path, or null when it is too large. */
   saveHtmlFigure(document: string, title?: string): Promise<string | null>
