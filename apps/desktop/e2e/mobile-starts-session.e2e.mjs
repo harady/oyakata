@@ -342,7 +342,20 @@ try {
   await field('Model').selectOption('opus')
   await account.selectOption({ label: 'Default account' })
   check('another account starts from its own default model', await until(async () => (await field('Model').count()) === 1 && (await field('Model').inputValue()) === '', 40_000) && !(await options.locator('.so-said').count()))
+  // Start on the default account, then switch before the computer replies.
+  let pending
+  await phone.route('**/api/new', (route) => { pending = route }, { times: 1 })
+  await form.locator('textarea').fill('keep after switching accounts')
+  await phone.locator('.phone-start').click()
+  if (!await until(async () => !!pending)) throw new Error('No start request')
   await account.selectOption({ label: 'Second' })
+  check('switching accounts releases Start immediately', await phone.locator('.phone-start').isEnabled())
+  const response = phone.waitForResponse('**/api/new')
+  await pending.fulfill({ json: { ok: true, sessionId: 's_late' } })
+  await (await response).finished()
+  await phone.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  check('the late reply leaves the message on the chosen account',
+    await form.isVisible() && await accountSaid() === 'Second' && await form.locator('textarea').inputValue() === 'keep after switching accounts')
   await form.locator('textarea').fill('on the second account')
   await shot('mobile-starts-session-6-account.png')
   await phone.locator('.phone-start').click()

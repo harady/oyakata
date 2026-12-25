@@ -9,7 +9,7 @@ Set `DO_NOT_TRACK=1` or `OYAKATA_TELEMETRY_DISABLED=1` before starting Oyakata t
 The first start sends two records, that the app was installed and that it is in use, before you can reach the switch. To keep those back too, set `DO_NOT_TRACK` to `1` before the first start:
 
 - **Windows:** before you open the installer, search the Start menu for **Edit environment variables for your account**, open it and add a new user variable named `DO_NOT_TRACK` with the value `1`.
-- **macOS:** run `launchctl setenv DO_NOT_TRACK 1` in a terminal, then open Oyakata. It holds until the Mac restarts.
+- **macOS:** run `launchctl setenv DO_NOT_TRACK 1` in a terminal, then open Oyakata. It holds until you log out or the Mac restarts.
 - **Linux:** start it from a terminal with `DO_NOT_TRACK=1 oyakata`, or with the AppImage's file in place of `oyakata`.
 
 Then clear **Share usage counts** as well: nothing is sent from then on, with the variable or without it.

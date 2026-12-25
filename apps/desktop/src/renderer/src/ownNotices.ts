@@ -4,13 +4,14 @@ import { t } from './i18n'
 
 /**
  * What the app itself says in a chat while it runs, each line where it happened: a folder that was
- * added, and a choice the agent's settings refused. The agent records nothing of it, so the lines
+ * added, a refused choice, or a warning from the agent. The agent records nothing of it, so the lines
  * are kept here, as long as the window is.
  */
-type Own = { id: string; at: number; text: () => string }
+type Own = { id: string; at: number; text: () => string; warning?: { threadId: string; message: string } }
 type Refused = Extract<ClaudeStreamEvent, { kind: 'option-refused' }>
 
 const own = new Map<string, Own[]>()
+let nextNotice = 0
 const listeners = new Set<() => void>()
 const NONE: Own[] = []
 
@@ -21,7 +22,24 @@ const subscribe = (listener: () => void) => {
 
 function note(sessionId: string, what: string, text: () => string): void {
   const before = own.get(sessionId) ?? NONE
-  own.set(sessionId, [...before, { id: `${what}:${before.length}`, at: Date.now(), text }])
+  own.set(sessionId, [...before, { id: `${what}:${++nextNotice}`, at: Date.now(), text }])
+  listeners.forEach((listener) => listener())
+}
+
+/** A resumed session can report the same warning again. Keep one copy in its conversation. */
+export function noteCodexWarning(sessionId: string, warning: Extract<ClaudeStreamEvent, { kind: 'codex-warning' }>): void {
+  const before = own.get(sessionId) ?? NONE
+  if (warning.withdrawn) {
+    const next = before.filter((row) => row.warning?.threadId !== warning.threadId || row.warning.message !== warning.message)
+    if (next.length !== before.length) {
+      own.set(sessionId, next)
+      listeners.forEach((listener) => listener())
+    }
+    return
+  }
+  const seen = before.filter((row) => row.warning?.threadId === warning.threadId)
+  if (seen.length >= 10 || seen.some((row) => row.warning?.message === warning.message)) return
+  own.set(sessionId, [...before, { id: 'warning:' + ++nextNotice, at: Date.now(), text: () => warning.message, warning }])
   listeners.forEach((listener) => listener())
 }
 
@@ -55,12 +73,12 @@ export function useOwnNotices(sessionId: string): Own[] {
 }
 
 /** The conversation with each line before the first message sent after it. Those of before a /clear are gone. */
-export function withOwnNotices<T extends { kind: string; at?: unknown }>(shown: T[], notices: Own[], clearedAt = 0): (T | ChatNotice)[] {
+export function withOwnNotices<T extends { kind: string; at?: unknown }>(shown: T[], notices: Own[], clearedAt = 0, threadId?: string): (T | ChatNotice)[] {
   const out: (T | ChatNotice)[] = [...shown]
-  for (const { id, at, text } of notices) {
-    if (at < clearedAt) continue
+  for (const { id, at, text, warning } of notices) {
+    if (at < clearedAt || (warning && warning.threadId !== threadId)) continue
     const next = out.findIndex((item) => item.kind === 'user' && typeof (item as { at?: unknown }).at === 'number' && (item as { at: number }).at > at)
-    const line: ChatNotice = { kind: 'notice', id, text: text() }
+    const line: ChatNotice = { kind: 'notice', id, text: text(), ...(warning ? { warning: true as const } : {}) }
     out.splice(next < 0 ? out.length : next, 0, line)
   }
   return out
