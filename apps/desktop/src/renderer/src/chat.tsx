@@ -543,9 +543,10 @@ export function ChatView(props: {
         onMouseDown={onMouseDown}
       >
         {showEmpty ? (
-          // The first message on its way: the agent is starting, not waiting to be written to.
+          // The first message on its way: the agent is starting, not waiting to be written to. One sent
+          // from elsewhere (the computer, for a phone) is worked on before the conversation has it.
           <p className={`chat-empty${loaded || firstWaiting || !willLoad ? '' : ' loading'}`}>
-            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length || props.conversationGone || noHost ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : willLoad ? t('Loading the conversation…') : ''}
+            {firstWaiting ? t('Starting {agent}…', { agent: label }) : sent.length || props.conversationGone || noHost || (loaded && busy) ? '' : loaded ? t('No messages yet. Write to {agent} below.', { agent: label }) : willLoad ? t('Loading the conversation…') : ''}
           </p>
         ) : (
           <>
