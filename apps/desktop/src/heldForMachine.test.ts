@@ -34,6 +34,7 @@ test('a message held for a session goes in once its machine is known, and never 
     state: () => ({ sessions, workbenches: [] }) as unknown as AppState,
     status: (id) => status.get(id),
     agentEnded: () => false,
+    archiveBlock: () => null,
     delegated: () => {},
     taskPromptLost: (task, id) => { lostTasks.push(`${task} ${id}`) },
     meantFor: (id) => on.get(id) ?? 'this',

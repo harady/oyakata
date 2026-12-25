@@ -2,6 +2,11 @@
 
 import type { Bot, BotChange, BotDraft, BotLookAround, BotStop, Item, ItemMergedFound, ScheduledRun, ScheduledTask, ScheduleHereAsk } from '@oyakata/core'
 
+export interface BotMemoryHistory {
+  current: string
+  versions: { at: number; text: string }[]
+}
+
 /** What a bot's row says of its waking by itself (see main/botWakes.ts). */
 export interface BotWakeInfo {
   stop: BotStop | null
@@ -107,6 +112,9 @@ export interface BotsApi {
   onWaitingTaskPromptsChanged(listener: () => void): () => void
   /** The bots made (see bots.ts in the main process). */
   bots(): Promise<Bot[]>
+  hasBotMemoryHistory(id: string): Promise<boolean>
+  botMemoryHistory(id: string): Promise<BotMemoryHistory | null>
+  restoreBotMemory(id: string, at: number, preview: string, current: string): Promise<boolean>
   /** Makes a bot and its folder. Its workbench and first conversation are then the page's to add, with the ids given. */
   createBot(draft: BotDraft): Promise<{ ok: true; bot: Bot } | { ok: false; error: string }>
   updateBot(id: string, change: BotChange): Promise<{ ok: true; bot: Bot } | { ok: false; error: string }>
