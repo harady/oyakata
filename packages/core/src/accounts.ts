@@ -4,9 +4,11 @@
 // the app never reads, copies or swaps a sign-in.
 
 import type { AppState, Session } from './index.ts'
-import type { AppSettings } from './settings.ts'
+import { isHere } from './place.ts'
+import { permissionFolderKey, REMEMBERED_FOLDERS_MAX, type AppSettings } from './settings.ts'
 import { vendorAbilities } from './vendorAbilities.ts'
 import type { VendorId } from './vendors.ts'
+import { isFolderIn, projectFolder, WORKTREES_DIR } from './worktrees.ts'
 
 /** The agents that can have more accounts: the variable that names each one's folder is in vendorAbilities.ts. */
 const ACCOUNT_VENDORS = ['claude', 'codex'] as const
@@ -33,6 +35,19 @@ export function accountKey(folder: string): string {
 
 export function sameAccountFolder(a: string | undefined, b: string | undefined): boolean {
   return a === undefined || b === undefined ? a === b : accountKey(a) === accountKey(b)
+}
+
+/** What stands for an account where its folder is not told (the phone's page): the same for as long as it is that folder, whatever its name. */
+export function accountMark(account: VendorAccount): string {
+  let [a, b] = [0xdeadbeef, 0x41c6ce57]
+  for (const char of accountKey(account.folder)) {
+    const code = char.codePointAt(0)!
+    a = Math.imul(a ^ code, 2654435761)
+    b = Math.imul(b ^ code, 1597334677)
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909)
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909)
+  return [a, b].map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('')
 }
 
 /** An account as saved or typed, if usable: a name, and the full path of a folder on this computer. */
@@ -81,15 +96,60 @@ export function setVendorAccounts(state: AppState, vendor: AccountVendor, list: 
   return { ...state, settings }
 }
 
-/** The account a new session of an agent starts with: the last one chosen, while it is still in the settings. */
+/** The account last chosen for an agent, whatever the folder, while it is still in the settings. */
 export function lastAccount(settings: AppSettings | undefined, vendor: VendorId): VendorAccount | undefined {
   if (!hasAccounts(vendor)) return undefined
   const folder = settings?.lastAccounts?.[vendor]
   return folder === undefined ? undefined : vendorAccounts(settings, vendor).find((a) => sameAccountFolder(a.folder, folder))
 }
 
-/** Remembers the account a session was started with from the New session page (none: the usual one). */
-export function rememberAccount(state: AppState, vendor: VendorId, account: VendorAccount | undefined): AppState {
+/** The project a folder is of: a worktree is of the repository it was made from. */
+function projectKey(state: AppState, cwd: string): string {
+  const worktree = state.sessions.find((s) => s.worktree && isFolderIn(cwd, s.worktree.path))?.worktree
+  const key = permissionFolderKey(worktree ? projectFolder({ cwd, worktree }) : cwd)
+  // One no session runs in yet, where worktrees usually go.
+  const inside = key.indexOf(`/${WORKTREES_DIR}/`)
+  return inside > 0 ? key.slice(0, inside) : key
+}
+
+/**
+ * The account last chosen for an agent in the folder's project: null is the usual one. Undefined when
+ * none was chosen there yet, or the one that was is no longer in the settings.
+ */
+export function projectAccount(state: AppState, vendor: VendorId, cwd: string): VendorAccount | null | undefined {
+  if (!cwd || !isHere(cwd) || !hasAccounts(vendor)) return undefined
+  const folder = state.settings?.rememberedAccounts?.[projectKey(state, cwd)]?.[vendor]
+  if (folder === undefined) return undefined
+  return folder === '' ? null : vendorAccounts(state.settings, vendor).find((a) => sameAccountFolder(a.folder, folder))
+}
+
+/** The account the New session page offers in a folder: its project's, else the last one chosen anywhere. */
+export function offeredAccount(state: AppState, vendor: VendorId, cwd: string): VendorAccount | undefined {
+  const own = projectAccount(state, vendor, cwd)
+  return own === undefined ? lastAccount(state.settings, vendor) : (own ?? undefined)
+}
+
+/** Remembers the account a session was started with from the New session page (none: the usual one), for its folder's project and as the last one. */
+export function rememberAccount(state: AppState, vendor: VendorId, account: VendorAccount | undefined, cwd: string): AppState {
+  return rememberLastAccount(rememberProjectAccount(state, vendor, account, cwd), vendor, account)
+}
+
+function rememberProjectAccount(state: AppState, vendor: VendorId, account: VendorAccount | undefined, cwd: string): AppState {
+  if (!cwd || !isHere(cwd) || !hasAccounts(vendor)) return state
+  const all = { ...state.settings?.rememberedAccounts }
+  const key = projectKey(state, cwd)
+  const before = all[key]
+  // With no other account to choose there is nothing to tell apart.
+  if (!account && before?.[vendor] === undefined && !vendorAccounts(state.settings, vendor).length) return state
+  const folder = account?.folder ?? ''
+  if (before?.[vendor] === folder && Object.keys(all).at(-1) === key) return state
+  // Newest last; the oldest folders go first.
+  delete all[key]
+  all[key] = { ...before, [vendor]: folder }
+  return { ...state, settings: { ...state.settings, rememberedAccounts: Object.fromEntries(Object.entries(all).slice(-REMEMBERED_FOLDERS_MAX)) } }
+}
+
+function rememberLastAccount(state: AppState, vendor: VendorId, account: VendorAccount | undefined): AppState {
   if (!hasAccounts(vendor) || state.settings?.lastAccounts?.[vendor] === account?.folder) return state
   const lastAccounts = { ...state.settings?.lastAccounts }
   if (account) lastAccounts[vendor] = account.folder
