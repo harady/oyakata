@@ -349,6 +349,14 @@ export function noteWorking(sessionId: string, status: SessionStatus): void {
   agentsWorkingChanged()
   if (started) for (const listener of workStartedListeners) listener(sessionId)
 }
+/** An explicit stop leaves the tab in the layout, but cancels even a pending request to continue. */
+export function forgetStoppedWork(sessionId: string): void {
+  let changed = false
+  for (const kept of [workingNow, backgroundNow, cutOffSessions()]) {
+    if (kept.delete(sessionId)) changed = true
+  }
+  if (changed) saveWorking()
+}
 export function noteWorkingState(state: unknown): void {
   // The saved state was not read in this run: the sessions it names are not gone (see stateNamingSessions).
   if (isUnread(statePath())) return
