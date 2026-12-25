@@ -33,6 +33,7 @@ import { previewProjectRoot } from './pathChecks'
 import { pipeCommand, wordsCommand } from './pipeCommand'
 import { previewStart } from './previewStart'
 import { previewAddress, projectPreviewLaunch } from './projectPreviews'
+import { dropEarlyKeys, forgetEarlyKeys, giveEarlyKeys } from './earlyKeysHeld'
 import { keepForReturn, noLongerAway, reconnecting, startMachineBack, type AwaySession } from './machineBack'
 import { adoptOnMachine, adoptTerminal, agentEndedOnMachine, agentInTerminalEnded, endFound, foundTerminal, hostAwaited, hostHookKeys, spawnPipe, spawnTerminal, type Terminal } from './sessionHost'
 import { endReturnsOf } from './signInReturns'
@@ -114,6 +115,7 @@ export function createSessionRuntime() {
     if (viaHost && req.vendor === 'codex') codexSessions.add(req.sessionId)
     runTerminal(req, got.terminal, statusSource)
     if (got.agentEnded && !req.stream) endedAgents.add(req.sessionId)
+    giveEarlyKeys(req.sessionId)
     return { ok: true, statusSource }
   }
 
@@ -605,6 +607,7 @@ export function createSessionRuntime() {
     const { sessionId, vendor, cwd, cols, rows, folders, conversationId } = req
     runTerminal({ sessionId, vendor, cwd, command: '', cols, rows, adopt: true, ...(folders ? { folders } : {}), ...(conversationId ? { conversationId } : {}), ...(req.stream ? { stream: {} } : {}) }, p, source)
     if (agentEnded && !req.stream) endedAgents.add(id)
+    giveEarlyKeys(id)
     return true
   }
   startMachineBack({ takeUp: takeUpAgain, ended: endedAway })
@@ -616,6 +619,7 @@ export type SessionRuntime = ReturnType<typeof createSessionRuntime>
 
 /** A session cut off from its machine is not waited for any longer: said and done now, as for any that ended. */
 function endedAway({ id, status = 'not-started', source }: AwaySession): void {
+  dropEarlyKeys(id)
   statuses.delete(id)
   exitedSessions.add(id)
   send('agent:status', id, 'exited', source, false)
@@ -729,6 +733,7 @@ export function killSession(sessionId: string, again = false): void {
   closeSideChat(sessionId)
   stops.set(sessionId, (stops.get(sessionId) ?? 0) + 1)
   noLongerAway(sessionId)
+  forgetEarlyKeys(sessionId)
   ptys.get(sessionId)?.kill()
   // Its exit, once ptys no longer holds it, cleans up nothing (see runTerminal): forgotten here.
   ptys.delete(sessionId)
