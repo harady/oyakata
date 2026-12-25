@@ -2,7 +2,7 @@ import { app } from 'electron'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { stripVTControlCharacters } from 'node:util'
-import { CLAUDE_FOLDERS_MEMORY_ENV, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, worktreeLabel, type ClaudeStreamEvent, applyStatePatch, type CodexNextTurn, type LaunchOptions, type StatePatch } from '@oyakata/core'
+import { CLAUDE_FOLDERS_MEMORY_ENV, folderArgs, quoteShellArg, terminalTakesFolders, commandWords, SKIPPING_NOT_ALLOWED, acpAgentArgs, acpCommandLine, CLAUDE_FILE_CHECKPOINTS_ENV, claudeOffersSuggestions, claudeShowsThinking, claudeTellsUpdates, claudeCarriedStart, claudeStreamArgs, FOLDER_NOT_TRUSTED, isHere, isClaudeProgram, isValidVendorSessionId, parseState, projectKey, readAgentEndedMark, sessionsInLayout, suggestsPrompts, terminalEnv, worktreeLabel, type ClaudeStreamEvent, applyStatePatch, type CodexNextTurn, type LaunchOptions, type StatePatch } from '@oyakata/core'
 import type { SpawnReply, SpawnRequest, StatusSource } from '../shared/api'
 import { noteAgentStarted } from './agentsStarted'
 import { acpEnded, type AcpStart, acpStarted } from './acpSessions'
@@ -15,7 +15,7 @@ import { notePrompt, noteStatus } from './attention'
 import { botOfSession } from './bots'
 import { claudeWrote } from './chatRead'
 import { refreshChatFolders } from './chatWatch'
-import { streamEnded, streamGiveAgain, streamStarted } from './claudeStreamSessions'
+import { streamEnded, streamGiveAgain, streamShowsThoughts, streamStarted, streamStarting } from './claudeStreamSessions'
 import { claudeVersion } from './claudeVersion'
 import { codexServerEnded, type CodexServerStart, codexServerStarted } from './codexAppServerSessions'
 import { stopWatchingCodexSession, watchCodexSession } from './codexSessions'
@@ -248,7 +248,9 @@ export function createSessionRuntime() {
       // Its thoughts written out where it can (an older Claude Code refuses the option). Only
       // Claude Code itself is asked: a command of the user's own runs only as the session.
       const version = isClaudeProgram(base) ? await claudeVersion(program.file, program.args, env, req.cwd) : null
-      const showThinking = claudeShowsThinking(version)
+      // One that tells how the work goes by itself writes its thoughts out only while the view shows
+      // them: with summaries, what it tells the person cannot be told from what it thinks.
+      const showThinking = claudeShowsThinking(version) && (!claudeTellsUpdates(version) || streamShowsThoughts(req.sessionId))
       // The next message it predicts, unless turned off in Settings (an older one refuses the option).
       const promptSuggestions = suggestsPrompts(savedSettings()) && claudeOffersSuggestions(version)
       const streamArgs = [...claudeStreamArgs({ ...stream, ...(settingsFile ? { settingsFile } : {}), ...(mcpConfigFile ? { mcpConfigFile } : {}), ...(hookSetup.guidePluginDir && hookSetup.cliBinDir && !sideloadRefused() ? { pluginDir: hookSetup.guidePluginDir } : {}), showThinking, promptSuggestions }), ...folderArgs('claude', folders)]
@@ -269,6 +271,7 @@ export function createSessionRuntime() {
         statusSource,
       })
       if (stop.ends(p)) return STOPPED_FIRST
+      streamStarting(req.sessionId, { version, summaries: showThinking })
       runTerminal(req, p, statusSource)
       return { ok: true, statusSource }
     } catch (err) {

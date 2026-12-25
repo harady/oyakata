@@ -402,6 +402,7 @@ const api: OyakataApi = {
     return () => ipcRenderer.removeListener('stream:tasks', handler)
   },
   streamSetOptions: (sessionId, change) => ipcRenderer.invoke('stream:set-options', sessionId, change),
+  streamShowThoughts: (sessionId, show) => ipcRenderer.send('stream:show-thoughts', sessionId, show),
   codexSetTurnOptions: (sessionId, overrides) => ipcRenderer.invoke('codex:set-turn-options', sessionId, overrides),
   acpSetOptions: (sessionId, change) => ipcRenderer.invoke('acp:set-options', sessionId, change),
   onStreamEvent: (listener) => {

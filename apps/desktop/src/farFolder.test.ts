@@ -182,7 +182,7 @@ test('the worktrees of a repository there are read before a session is there', a
   assert.equal(made.length, 0)
 
   there = real
-  const list = { root: place(root), worktrees: [{ path: place(tree), branch: 'fix' }] }
+  const list = { root: place(root), rootBranch: 'main', worktrees: [{ path: place(tree), branch: 'fix' }] }
   assert.deepEqual(await listFarWorktrees(place(root)), list)
   assert.deepEqual(await listFarWorktrees(place(tree)), list)
   assert.deepEqual(await farWorktreeOf(place(tree)), { root: place(root), path: place(tree), branch: 'fix', existing: true })
@@ -458,7 +458,7 @@ test('what is asked of a picked folder is answered though the sessions change me
   there = real
   const asked = listFarWorktrees(place(root))
   setFarFolders([], [])
-  assert.deepEqual(await asked, { root: place(root), worktrees: [] })
+  assert.deepEqual(await asked, { root: place(root), rootBranch: 'main', worktrees: [] })
   assert.deepEqual(await askMachine(root, 'worktrees:list', (path) => [path]), { ok: false, why: 'failed', message: 'Not a folder on another machine' })
   // With nothing asked, and no session there, it goes.
   setFarFolders([], [])
