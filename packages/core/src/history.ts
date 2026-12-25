@@ -21,7 +21,7 @@ import { takeOutOfArchive } from './archivedWorkbenches.ts'
 import { farConversationHeld } from './farConversations.ts'
 import { newId } from './ids.ts'
 import { cleanName } from './names.ts'
-import { isHere } from './place.ts'
+import { isHere, placePlatform } from './place.ts'
 import { isSessionConversationId, isValidVendorSessionId, planLaunch } from './resume.ts'
 import { vendorsWith } from './vendorAbilities.ts'
 import { newSessionViewFields } from './settings.ts'
@@ -657,9 +657,11 @@ export function nestPastConversations<C extends Pick<PastConversation, 'vendor' 
   return out
 }
 
-/** A folder as a key for telling two spellings of one folder apart. */
+/** Recent folders may be on a case-sensitive disk. Fold only Windows paths. */
 export function folderKey(folder: string): string {
-  return folder.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  const here = /^(?:[a-z]:|\\\\|\/\/)/i.test(folder) ? 'win32' : 'linux'
+  const path = placePlatform(folder, here) === 'win32' ? folder.replace(/\\/g, '/').toLowerCase() : folder
+  return path.replace(/\/+$/, '') || '/'
 }
 
 /**

@@ -291,6 +291,7 @@ export * from './usageCount.ts'
 export * from './handoff.ts'
 export * from './windowPlace.ts'
 export * from './history.ts'
+import { folderKey } from './history.ts'
 export * from './farConversations.ts'
 export * from './diffNotes.ts'
 export * from './documentNotes.ts'
@@ -788,7 +789,7 @@ export function recentFolders(sessions: readonly Session[], limit = 6): string[]
   const seen = new Set<string>()
   const out: string[] = []
   for (const { cwd } of used) {
-    const key = cwd.replace(/[\\/]+$/, '').toLowerCase()
+    const key = folderKey(cwd)
     if (seen.has(key)) continue
     seen.add(key)
     out.push(cwd)
