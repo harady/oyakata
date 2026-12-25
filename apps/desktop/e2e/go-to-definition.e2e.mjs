@@ -44,7 +44,7 @@ writeFileSync(join(work, 'lib', 'jp.ts'), 'export const 日本語 = 1; export fu
 writeFileSync(join(work, 'lib', 'tool.py'), '# Helps.\ndef helper(x):\n    return x\n')
 writeFileSync(join(work, 'src', 'use.py'), 'from lib.tool import helper\n\nprint(helper(1))\n')
 // A stub file, which the editor does not know as Python by itself; and a class whose attribute is used in it.
-writeFileSync(join(work, 'src', 'use.pyi'), 'from lib.tool import helper\n\ndef wrap(x: int) -> int: ...\nvalue = helper\n')
+writeFileSync(join(work, 'src', 'stub.pyi'), 'from lib.tool import helper\n\ndef wrap(x: int) -> int: ...\nvalue = helper\n')
 writeFileSync(join(work, 'src', 'box.py'), 'class Box:\n    def __init__(self, name):\n        self.name = name\n\n    def show(self):\n        return self.name\n')
 // More uses of one name in a file than are read from one.
 writeFileSync(join(work, 'lib', 'many.ts'), Array.from({ length: 250 }, (_, k) => `export const m${k} = many()`).join('\n') + '\n')
@@ -65,7 +65,7 @@ const state = (tabs) => writeFileSync(join(userData, 'state.json'), JSON.stringi
   activeWorkbenchId: 'wb',
 }))
 const python = `file:${join(work, 'src', 'use.py')}`
-const stub = `file:${join(work, 'src', 'use.pyi')}`
+const stub = `file:${join(work, 'src', 'stub.pyi')}`
 const box = `file:${join(work, 'src', 'box.py')}`
 state([tab, python, stub, box])
 
@@ -305,7 +305,7 @@ try {
   if (py) await page.keyboard.press('Control+W')
 
   // From a stub file (.pyi) too.
-  await page.locator('.pane .tab', { hasText: 'use.pyi' }).click()
+  await page.locator('.pane .tab', { hasText: 'stub.pyi' }).click()
   await until(async () => (await shown()).some((l) => l.includes('value = helper')))
   await at(4, 11)
   await page.keyboard.press('F12')

@@ -190,10 +190,11 @@ function placesHere(model: Monaco.editor.ITextModel, word: string, kind: 'defini
   for (let line = 1; line <= model.getLineCount() && out.length < PER_FILE; line++) {
     const text = model.getLineContent(line)
     if (!text.includes(word) || (kind === 'definitions' && !definesSymbol(text, word, language))) continue
-    // A definition once, at the name it gives (the first: self.name = name), as the search of the folder gives it.
+    // In Python, a definition once, at the name it gives (the first: self.name = name). Not in JavaScript,
+    // where a line may use a name before it defines it (function a() { return b() } function b() {}).
     for (const match of text.matchAll(name)) {
       out.push({ path: '', line, column: match.index + 1, text: '' })
-      if (kind === 'definitions') break
+      if (kind === 'definitions' && language === 'py') break
     }
   }
   return out
