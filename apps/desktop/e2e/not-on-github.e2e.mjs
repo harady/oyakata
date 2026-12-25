@@ -35,7 +35,7 @@ delete env.GITHUB_TOKEN
 const REPOSITORIES = {
   'On GitLab': { remotes: { origin: 'git@gitlab.example.com:team/app.git' }, elsewhere: true, create: false },
   'No remote': { remotes: {}, elsewhere: true, create: false },
-  'Mirrored on GitHub': { remotes: { origin: 'https://gitlab.example.com/team/app.git', mirror: 'https://github.com/example/app.git' }, elsewhere: false, create: false },
+  'Two remotes': { remotes: { origin: 'https://gitlab.example.com/team/app.git', mirror: 'https://github.com/example/app.git' }, elsewhere: false, create: false },
   'Company server': { remotes: { origin: 'git@code.example.com:team/app.git' }, elsewhere: false, create: true },
   'On GitHub': { remotes: { origin: 'https://github.com/example/app.git' }, elsewhere: false, create: true },
 }
