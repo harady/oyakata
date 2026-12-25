@@ -1,6 +1,7 @@
 // The row at the end of a chat while the agent works: how long its turn has run and what it is doing.
 import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { isCompactCommand, type ChatItem } from '@oyakata/core'
+import { workingTurnStart } from './workingTurnStart'
 import { elapsedText } from './chatFormat'
 import { t } from './i18n'
 import { STILL, useWorkingMark } from './spin'
@@ -12,6 +13,7 @@ import { STILL, useWorkingMark } from './spin'
  */
 export function WorkingRow(props: {
   items: readonly ChatItem[]
+  previousPromptId?: string
   asking: boolean
   compacting: boolean
   compactingSince?: number
@@ -21,16 +23,11 @@ export function WorkingRow(props: {
   /** A request failed and the agent tries again. */
   retrying?: { attempt: number; max?: number }
 }) {
-  // From the message that started the turn, when its time is recorded; else from now.
   const [shownAt] = useState(() => Date.now())
-  // Looked for again only when the conversation changes, from its end.
-  const startedAt = useMemo(() => {
-    for (let i = props.items.length - 1; i >= 0; i--) {
-      const item = props.items[i]!
-      if (item.kind === 'user' || (item.kind === 'notice' && item.startsTurn)) return 'at' in item && typeof item.at === 'number' ? item.at : undefined
-    }
-    return undefined
-  }, [props.items])
+  const turnStart = useMemo(
+    () => workingTurnStart(props.items, props.previousPromptId, shownAt),
+    [props.items, props.previousPromptId, shownAt],
+  )
   // The count moves only while the row can be seen: not in a pane in the back (another tab or
   // workbench) or with the window hidden. Seen again, it shows the time from the start.
   const ref = useRef<HTMLParagraphElement>(null)
@@ -70,7 +67,6 @@ export function WorkingRow(props: {
   if (!props.compacting) compactSince.current = null
   else compactSince.current ??= Date.now()
   const compacting = props.compactingSince !== undefined || props.compacting || requested
-  const turnStart = startedAt && startedAt <= shownAt ? startedAt : shownAt
   const since = props.compactingSince ?? (requested ? turnStart : compactSince.current ?? turnStart)
   const restFor = props.resting?.durationMs
   const doing = props.asking
