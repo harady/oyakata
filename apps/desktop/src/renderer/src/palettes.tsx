@@ -220,7 +220,8 @@ export function FileContentPalette(props: {
   const [left] = useState(() => lookedForLately.get(folder))
   const [query, setQuery] = useState(left?.query ?? '')
   const [look, setLook] = useState<WordsLook>(left?.look ?? {})
-  const [pending, setPending] = useState(false)
+  const [lookingFor, setLookingFor] = useState<TextFound | null>(null)
+  const pending = !!lookingFor
   const [found, setFound] = useState<TextFound | undefined>(left?.found)
   const [stale, setStale] = useState(false)
   const [index, setIndex] = useState(left?.index ?? 0)
@@ -248,14 +249,15 @@ export function FileContentPalette(props: {
   // Only the search asked for last says what was found.
   const asked = useRef(0)
   const search = async (how: WordsLook) => {
-    if (!value) return
+    // Asked for once more while it is looked for: it goes on.
+    if (!value || (lookingFor?.query === value && sameLook(lookingFor.look, how))) return
     const mine = ++asked.current
-    setPending(true)
+    setLookingFor({ query: value, look: how })
     setIndex(0)
     const result = await window.oyakata.findFileContents(folder, value, how).catch(() => undefined)
     if (mine !== asked.current) return
     setFound({ query: value, look: how, result })
-    setPending(false)
+    setLookingFor(null)
   }
   useEffect(() => {
     input.current?.select()
@@ -295,7 +297,7 @@ export function FileContentPalette(props: {
             if (e.key === 'Enter') {
               e.preventDefault()
               if (matches[index]) choose(matches[index])
-              else if (!pending) void search(look)
+              else void search(look)
             }
           }} />
         {toggleButton('matchCase', 'Aa', t('Match case'))}
