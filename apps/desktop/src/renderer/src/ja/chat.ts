@@ -409,6 +409,8 @@ export const chat: Readonly<Record<string, string>> = {
   'A message from {name}': '{name} から知らせが届きました',
   'A message from another session': 'ほかのセッションから知らせが届きました',
   'Yes, and auto-accept edits': 'はい、以後の編集は自動承認',
+  'Yes, and switch to Bypass permissions (no further prompts)': 'はい、「権限をバイパス」に切り替える（以後は確認しない）',
+  'Yes, and use auto mode': 'はい、Auto で進める',
   'Yes, and manually approve edits': 'はい、編集は毎回承認する',
   'No, keep planning': 'いいえ、計画を続ける',
   'Yes, and stop asking': 'はい、以後は確認しない',

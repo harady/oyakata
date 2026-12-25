@@ -379,6 +379,8 @@ test('gives the status events the hooks leave out', () => {
   assert.equal(status(TEXT_DELTA), null)
   assert.deepEqual(status(JSON.stringify({ type: 'stream_event', event: { type: 'message_start', message: { id: 'm1' } } })), { name: 'TurnGoesOn' })
   assert.deepEqual(status(JSON.stringify({ type: 'system', subtype: 'status', status: 'requesting', session_id: 's' })), { name: 'TurnGoesOn' })
+  // The mode it changed to as it runs, as once a plan is approved.
+  assert.deepEqual(one(JSON.stringify({ type: 'system', subtype: 'status', status: null, permissionMode: 'acceptEdits', session_id: 's' })), { kind: 'mode', permissionMode: 'acceptEdits' })
   const asks = (tool_name: string, more = {}) => status(JSON.stringify({ type: 'control_request', request_id: 'r', request: { subtype: 'can_use_tool', tool_name, input: {}, ...more } }))
   assert.deepEqual(asks('Bash'), { name: 'PermissionRequest' })
   assert.deepEqual(asks('Bash', { agent_id: 'a1' }), { name: 'PermissionRequest', agentId: 'a1' })
@@ -740,6 +742,13 @@ test('an answer that puts the session in another permission mode says which', ()
   assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow', suggestion: auto }), 'acceptEdits')
   assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: true, mode: 'acceptEdits' }), 'acceptEdits')
   assert.equal(claudeStreamAnswerMode(plan, p, { behavior: 'plan', approve: true, mode: 'default' }), 'manual')
+  // The mode it ran in before planning, only where the card offered it.
+  for (const mode of ['auto', 'bypassPermissions'] as const) {
+    const answer = { behavior: 'plan', approve: true, mode } as const
+    const sent = (request: typeof p): string => JSON.parse(claudeStreamAnswerLine(plan, request, answer)).response.response.updatedPermissions[0].mode
+    assert.deepEqual([sent({ ...p, planMode: mode }), claudeStreamAnswerMode(plan, { ...p, planMode: mode }, answer)], [mode, mode])
+    assert.deepEqual([sent(p), claudeStreamAnswerMode(plan, p, answer)], ['default', 'manual'])
+  }
   // Answers that leave the mode as it is.
   assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow' }), undefined)
   assert.equal(claudeStreamAnswerMode(write, w, { behavior: 'allow', suggestion: rule }), undefined)
