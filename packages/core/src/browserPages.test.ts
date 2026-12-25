@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addWorkbench,
+  archiveWorkbench,
+  BROWSER_PAGES_MAX,
   browserAddress,
   browserAddressOrSearch,
   matchLocalBrowserPages,
@@ -17,9 +19,12 @@ import {
   isOtherTab,
   isWebTab,
   openBrowserPage,
+  openComputerPage,
+  panesOf,
   parseState,
   parseRecentLocalPages,
   rememberLocalBrowserPage,
+  restoreWorkbench,
   savedState,
   sessionsInLayout,
   setBrowserPage,
@@ -140,6 +145,31 @@ test('restored history excludes credentials, queries, fragments and addresses ou
     'http://127.0.0.1:1234/other',
   ]), ['https://localhost/path', 'http://127.0.0.1:1234/other'])
   assert.equal(parseState(savedState(createInitialState()))!.workbenches[0]!.recentLocalPages, undefined)
+})
+
+test('open tabs keep their pages and notes beyond the limit, including in an archived workbench', () => {
+  let s = createInitialState()
+  const first = s.activeWorkbenchId
+  const count = BROWSER_PAGES_MAX + 1
+  for (let i = 0; i < count; i++) {
+    const { state, page } = openBrowserPage(s, 'https://example.com/' + i, 'p' + i, 'work1')
+    s = updateLayout(state, first, (l) => setPaneSession(l, panesOf(l)[0]!.id, webTabId(page.id)))
+  }
+  assert.equal(s.browserPages?.length, count)
+  s = addWorkbench(s, 'Second')
+  const { state, page } = openComputerPage(s, 'https_desk.example.ts.net_443', 'remote')!
+  s = updateLayout(state, s.activeWorkbenchId, (l) => setPaneSession(l, panesOf(l)[0]!.id, webTabId(page.id)))
+  assert.equal(s.browserPages?.length, count + 1)
+  const note = { id: 'n1', pageId: 'p0', selector: 'main', body: 'Keep this' }
+  const back = parseState({ ...JSON.parse(JSON.stringify(savedState(s))), pageNotes: [note] })!
+  assert.deepEqual(back.browserPages, s.browserPages)
+  assert.equal(back.pageNotes?.[0]?.body, note.body)
+  const archived = parseState(savedState(archiveWorkbench(back, first)))!
+  assert.equal(archived.archivedWorkbenches?.[0]?.pages?.length, count)
+  const restored = restoreWorkbench(archived, first)
+  assert.equal(restored.browserPages?.length, count + 1)
+  assert.equal(restored.pageNotes?.[0]?.body, note.body)
+  assert.equal(parseBrowserPages(s.browserPages).length, BROWSER_PAGES_MAX)
 })
 
 test('a page is opened as a tab, follows where it goes, and is let go with its tab', () => {
