@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { diskIsFull, isUnread, keepBackupInTime, onDiskFull, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, savedFileProblems, tryWaiting, writeDone, writeFileInPlaceSync, writeOver, writeWaits } from './main/fileInPlace.ts'
+import { diskIsFull, isUnread, onDiskFull, prepareBackup, readJsonKeepingUnreadable, renameInTime, renameSyncInTime, savedFileProblems, tryWaiting, writeDone, writeFileInPlaceSync, writeOver, writeWaits } from './main/fileInPlace.ts'
 
 const busy = (): Error => Object.assign(new Error('busy'), { code: 'EPERM' })
 
@@ -436,32 +436,23 @@ test('what finds the disk full waits for room, told once, until it is written', 
   }
 })
 
-test('a backup made off the thread holds the file as it was, by a second name or a copy', async () => {
+test('a backup made off the thread is a second name or a copy, and leaves the one there is', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'oyakata-backup-'))
   const file = join(dir, 'state.json')
-  const backup = () => readFileSync(`${file}.bak`, 'utf8')
-  const refused = (code: string) => () => Promise.reject(Object.assign(new Error(code), { code }))
+  const part = join(dir, 'state.json.bak.part')
+  const read = (path: string) => readFileSync(path, 'utf8')
+  const refused = () => Promise.reject(Object.assign(new Error('ENOTSUP'), { code: 'ENOTSUP' }))
   try {
-    // Nothing there yet: no backup, and no failure.
-    await keepBackupInTime(file)
-    assert.equal(existsSync(`${file}.bak`), false)
+    writeFileSync(`${file}.bak`, 'the only copy')
+    assert.equal(await prepareBackup(file, part), false)
     writeFileSync(file, 'one')
-    await keepBackupInTime(file)
-    assert.equal(backup(), 'one')
-    // Another put in place of the file leaves the backup as it was.
-    writeFileSync(`${file}.tmp`, 'two')
-    await renameInTime(`${file}.tmp`, file)
-    assert.equal(backup(), 'one')
-    // A disk without second names gets a copy.
-    await keepBackupInTime(file, refused('ENOTSUP'))
-    assert.equal(backup(), 'two')
-    assert.equal(readFileSync(file, 'utf8'), 'two')
-    // One that another write kept meanwhile stays.
-    await keepBackupInTime(file, async (from, to) => {
-      writeFileSync(to, 'kept by another')
-      return refused('EEXIST')()
-    })
-    assert.equal(backup(), 'kept by another')
+    assert.equal(await prepareBackup(file, part), true)
+    assert.equal(read(part), 'one')
+    // A disk without second names gets a copy, over one left before.
+    writeFileSync(file, 'two')
+    assert.equal(await prepareBackup(file, part, refused), true)
+    assert.equal(read(part), 'two')
+    assert.equal(read(`${file}.bak`), 'the only copy')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

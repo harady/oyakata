@@ -266,7 +266,7 @@ export async function replaceFile(file: string, data: Uint8Array, expected: Uint
   }
 }
 
-const backupOf = (file: string): string => `${file}.bak`
+export const backupOf = (file: string): string => `${file}.bak`
 
 /**
  * Keeps the file as it is now as its backup, just before another is renamed onto it. A second name
@@ -287,19 +287,21 @@ export function keepBackup(file: string): void {
 }
 
 /**
- * As keepBackup, without holding up the thread. Another write may keep its own backup meanwhile:
- * that one stays (a copy over it could be a copy of a file over itself).
+ * As keepBackup, without holding up the thread, made as `part` for the caller to
+ * put in place, so the backup there is stays until another is whole. False when there is nothing to keep
+ * (no file), or no way to.
  */
-export async function keepBackupInTime(file: string, doLink: (from: string, to: string) => Promise<void> = link): Promise<void> {
+export async function prepareBackup(file: string, part: string, doLink: (from: string, to: string) => Promise<void> = link): Promise<boolean> {
+  // Left by a run that was cut off.
+  await unlink(part).catch(() => {})
   try {
-    await unlink(backupOf(file)).catch(() => {})
-    await doLink(file, backupOf(file))
+    await doLink(file, part)
+    return true
   } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code
-    if (code === 'ENOENT' || code === 'EEXIST') return
-    // No second names on this disk. No backup this time if a copy cannot be made either.
-    await copyFile(file, backupOf(file), constants.COPYFILE_EXCL).catch(() => {})
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return false
   }
+  // No second names on this disk.
+  return copyFile(file, part).then(() => true, () => false)
 }
 
 /** Files that are there but could not be read in this run: never written over. */
