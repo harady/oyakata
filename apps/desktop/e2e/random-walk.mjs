@@ -487,7 +487,12 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     }
   }
   const sendBatch = async (step) => {
-    const live = agentsRunning()
+    // A restart with no visible chats may leave only stale process numbers.
+    // Verify both stand-ins before using their test addresses.
+    const candidates = running()
+    const live = new Set(candidates.length < 2 ? [] : stillRunning(candidates).map((a) => a.session))
+    if (candidates.length >= 2 && live.size < 2)
+      console.log('No live pair at step', step.n, 'markers', candidates.length, 'confirmed sessions', live.size)
     const active = world.sessions.filter((s) => live.has(s.id) && existsSync(join(world.userData, s.id + '.address')))
     if (active.length < 2) return 'no pair of agents running'
     const from = active[step.at % active.length]
@@ -507,7 +512,11 @@ async function walk({ steps: given, seed, until, recovery = false }) {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(12_000),
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ session: from.id, cwd: world.work, args: ['session', 'send', '--to', to.title, letter(i)] }),
-    }).then((r) => r.json())
+    }).then((r) => r.json()).catch((error) => {
+      const issue = 'send ' + i + ' between verified stand-ins failed: ' + (error.cause?.code ?? error.name)
+      problems.push(issue)
+      throw Error(issue)
+    })
     for (const i of [1, 2, 3, 4]) {
       const r = await ask(i)
       if (!r.ok) return 'could not: send ' + i + ': ' + r.message
@@ -567,7 +576,7 @@ async function walk({ steps: given, seed, until, recovery = false }) {
     const writes = (path) => existsSync(path + '.writes') ? readFileSync(path + '.writes', 'utf8').trim().split('\n').map(JSON.parse) : []
     const edits = writes(view).length
     const marks = writes(comments).length
-    const retry = at % 3 === 0
+    const retry = (n + at) % 3 === 0
     const { before, after } = offer(n, retry)
     const title = 'Review ' + n
     const body = 'Notes for step ' + n
