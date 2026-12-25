@@ -300,7 +300,7 @@ export const git: Readonly<Record<string, string>> = {
   'Commit work in progress and switch to {name}': '途中のコミットを作って {name} に移る',
   'Open {name} in a worktree': '{name} をワークツリーで開く',
   'Commit all these files on {branch} without pushing. Files: {count}': '次の {count} ファイルをすべて {branch} にコミットします。プッシュはしません。',
-  'This stages every change, including unstaged edits to partially staged files. Even if a hook stops the commit, the staging split will be lost.': '一部だけステージしたファイルも、残りの変更を含めてすべてステージします。フックでコミットが止まっても、元のステージの分け方は残りません。',
+  'Only some of these changes are staged. This stages them all, and they stay staged even if a hook stops the commit.': '変更の一部だけがステージされています。ここですべてステージし、フックでコミットが止まっても、すべてステージされたまま残ります。',
   'Folder name': 'フォルダー名',
   'Commit and switch': 'コミットして移る',
   'Switched to {name}. Your work was committed on {branch} without pushing. When you return, use Undo last commit to continue.': '{name} に切り替えました。書きかけは {branch} にコミットしました。プッシュはしていません。戻ったら、［直前のコミットを取り消す］で続きから始められます。',

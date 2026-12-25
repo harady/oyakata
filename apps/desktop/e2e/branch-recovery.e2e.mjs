@@ -2,7 +2,7 @@
 import { _electron as electron } from 'playwright-core'
 import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { captureWindow } from './captureWindow.mjs'
@@ -26,6 +26,11 @@ writeFileSync(file, 'base\n')
 writeFileSync(join(repo, '.gitignore'), '.env\n')
 git(repo, 'add', 'search.ts', '.gitignore')
 git(repo, 'commit', '-qm', 'Start')
+git(repo, 'switch', '-qc', 'tracks-env')
+writeFileSync(join(repo, '.env'), 'theirs\n')
+git(repo, 'add', '-f', '.env')
+git(repo, 'commit', '-qm', 'Track settings')
+git(repo, 'switch', '-q', 'main')
 git(repo, 'switch', '-qc', 'feature/search')
 writeFileSync(file, 'before\n')
 git(repo, 'commit', '-qam', 'Search')
@@ -87,7 +92,7 @@ try {
   const listed = await dialog.locator('li').allTextContents()
   check('every edit is included, new files labelled, ignored files omitted, and the staging change explained',
     listed.length === 2 && listed.includes('search.ts') && listed.some((row) => row.includes('test.ts') && row.includes('New')) &&
-    (await dialog.innerText()).includes('partially staged'))
+    (await dialog.innerText()).includes('Only some of these changes are staged'))
   await shot('switch-commit.png', dialog)
   writeFileSync(join(repo, 'later.ts'), 'later\n')
   await submit.click()
@@ -104,6 +109,22 @@ try {
   await frame.getByText(/Check refused/).waitFor()
   check('a hook refusal leaves the original branch and files', git(repo, 'rev-parse', 'HEAD') === before &&
     git(repo, 'branch', '--show-current') === 'feature/search' && readFileSync(file, 'utf8').includes('second edit'))
+  // One that hangs: the commit says how long it has run and can be stopped, with its hook.
+  const goOn = join(userData, 'hook-go-on')
+  const ended = join(userData, 'hook-ended')
+  const slash = (path) => path.replace(/\\/g, '/')
+  writeFileSync(hook, `#!/bin/sh\necho "Slow check"\nwhile [ ! -f "${slash(goOn)}" ]; do sleep 1; done\necho ended > "${slash(ended)}"\n`)
+  await pick('main')
+  await save.click()
+  await submit.click()
+  await dialog.getByText(/^Committing for \d+s/).waitFor()
+  check('a slow hook says how long the commit has run, and what it wrote', (await dialog.getByRole('status').innerText()).includes('Slow check'))
+  await dialog.getByRole('button', { name: 'Stop commit' }).click()
+  await frame.getByText('The commit was stopped. Nothing was committed.').waitFor()
+  writeFileSync(goOn, '')
+  await page.waitForTimeout(3000)
+  check('stopped, nothing is committed or switched, and its hook is gone', git(repo, 'rev-parse', 'HEAD') === before &&
+    git(repo, 'branch', '--show-current') === 'feature/search' && !existsSync(ended))
   rmSync(hook)
   await pick('main')
   await save.click()
@@ -154,6 +175,22 @@ try {
   await save.click()
   check('unstaged changes have no warning about partial staging', !await dialog.locator('strong').count())
   await dialog.getByRole('button', { name: 'Cancel' }).click()
+  // One file staged and another not: a hook that stops the commit would leave both staged.
+  writeFileSync(join(repo, 'test.ts'), 'staged\n')
+  git(repo, 'add', 'test.ts')
+  await pick('main')
+  await save.click()
+  check('a staged file beside one that is not has the warning', await dialog.locator('strong').count() === 1)
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  git(repo, 'restore', '--staged', '--worktree', 'test.ts')
+  // A file ignored here and tracked there is in no commit: only the worktree is offered.
+  await pick('tracks-env')
+  await blocked.getByText('Could not switch to tracks-env.').waitFor()
+  check('a file no commit takes offers the worktree, not the commit', !await save.count() &&
+    await blocked.getByRole('button', { name: 'Open in a worktree' }).count() === 1 && (await blocked.locator('pre').textContent()).includes('.env'))
+  await shot('switch-ignored.png', frame)
+  await pick('main')
+  await save.waitFor()
   await blocked.getByRole('button', { name: 'Open in a worktree' }).click()
   await dialog.getByRole('textbox').fill('other')
   await dialog.getByRole('button', { name: 'Open in a worktree' }).click()

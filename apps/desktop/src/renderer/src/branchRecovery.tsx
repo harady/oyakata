@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { worktreeNameFrom } from '@oyakata/core'
 import type { BlockedSwitch, SwitchCommit } from '../../shared/api'
+import { FollowedWrite, useFollowedWrite } from './followedWrite'
 import { t } from './i18n'
 
 export interface BranchTree {
@@ -12,9 +13,7 @@ export interface BranchTree {
 export async function existingCheckout(folder: string, name: string): Promise<string | undefined> {
   const list = await window.oyakata.listWorktrees(folder)
   if (!list) return
-  const path = list.worktrees.find((tree) => tree.branch === name)?.path ?? list.root
-  const head = await window.oyakata.gitHead(path)
-  return head && 'branch' in head && head.branch === name ? path : undefined
+  return list.worktrees.find((tree) => tree.branch === name)?.path ?? (list.rootBranch === name ? list.root : undefined)
 }
 
 async function worktreeRef(folder: string, name: string) {
@@ -45,6 +44,8 @@ export function BranchRecovery({ folder, name, review, tree, detail, busy, onCom
   const [error, setError] = useState('')
   const [opening, setOpening] = useState(false)
   const pending = busy || opening
+  // Its hooks can take long, so the commit can be stopped. The switch after it cannot.
+  const write = useFollowedWrite(folder, busy)
   const title = useId()
   const dialog = useRef<HTMLDialogElement>(null)
   useEffect(() => {
@@ -103,13 +104,14 @@ export function BranchRecovery({ folder, name, review, tree, detail, busy, onCom
         </header>
         {save ? <>
           <p>{t('Commit all these files on {branch} without pushing. Files: {count}', { branch, count: String(save.files.length) })}</p>
-          {review.partial && <p><strong>{t('This stages every change, including unstaged edits to partially staged files. Even if a hook stops the commit, the staging split will be lost.')}</strong></p>}
+          {review.partial && <p><strong>{t('Only some of these changes are staged. This stages them all, and they stay staged even if a hook stops the commit.')}</strong></p>}
           <ul className="changes-publish-files">{save.files.map(({ path, oldPath, isNew }) => (
             <li key={path}>{oldPath ? oldPath + ' → ' + path : path}{isNew && <> <span className="changes-tag">{t('New')}</span></>}</li>
           ))}</ul>
           <label>{t('Commit message')}
             <textarea autoFocus rows={3} maxLength={16000} value={message} disabled={pending} onChange={(e) => setMessage(e.currentTarget.value)} />
           </label>
+          <FollowedWrite under={write.under} />
         </> : <>
           <p>{t('Leave your work here and open {name} in another folder.', { name })}</p>
           <label>{t('Folder name')}
@@ -119,10 +121,16 @@ export function BranchRecovery({ folder, name, review, tree, detail, busy, onCom
         </>}
         <footer className="changes-publish-actions">
           <button type="button" className="mini" disabled={pending} onClick={() => setAction(undefined)}>{t('Cancel')}</button>
-          <button type="button" className="primary" disabled={pending || (save ? !message.trim() : !dir || worktreeNameFrom(dir) !== dir)}
-            onClick={() => save ? onCommit({ revision: save.revision, message }) : void openTree()}>
+          {save && write.under ? <button key="stop" type="button" className="primary" disabled={write.stopping} onClick={() => void write.stop()}>
+            {t(write.stopping ? 'Stopping…' : 'Stop commit')}
+          </button> : <button key="go" type="button" className="primary" disabled={pending || (save ? !message.trim() : !dir || worktreeNameFrom(dir) !== dir)}
+            onClick={() => {
+              if (!save) return void openTree()
+              write.starts()
+              onCommit({ revision: save.revision, message })
+            }}>
             {t(pending ? 'Working…' : save ? 'Commit and switch' : 'Open in a worktree')}
-          </button>
+          </button>}
         </footer>
       </form>
     </dialog>}

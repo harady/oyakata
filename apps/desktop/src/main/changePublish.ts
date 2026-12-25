@@ -638,8 +638,17 @@ export async function checkoutBranches(folder: unknown): Promise<CheckoutBranche
   return { current, local, remote, inUse }
 }
 
-/** Bind the review to the destination and to both halves of a partially staged edit. */
-async function blockedSwitch(repo: Repo, name: string): Promise<BlockedSwitch | undefined> {
+/** The files Git says a switch would overwrite, from the end of their list of tabbed lines. */
+function inTheWay(said: string): string[] {
+  return [...said.matchAll(/would be (?:overwritten|removed) by checkout:\r?\n((?:\t.*(?:\r?\n|$))+)/g)]
+    .flatMap(([, listed]) => listed!.split(/\r?\n/).flatMap((line) => (line ? [line.slice(1)] : [])))
+}
+
+/**
+ * Bind the review to the destination and to both halves of a partially staged edit. A commit is
+ * offered only when it takes every file in the way: an ignored one would stay, and stop it again.
+ */
+async function blockedSwitch(repo: Repo, name: string, files?: readonly string[]): Promise<BlockedSwitch | undefined> {
   const state = await snapshot(repo)
   if (!state) return
   const { head, index, occupied } = state
@@ -649,11 +658,12 @@ async function blockedSwitch(repo: Repo, name: string): Promise<BlockedSwitch | 
   if (typeof all === 'string') return blocked
   const paths = new Set(pathsOf(all.files))
   if (index.files.some((file) => !paths.has(file))) return blocked
+  if (files && (!files.length || files.some((file) => !paths.has(file)))) return blocked
   if (!index.files.length) return { ...blocked, everything: all }
   const diff = await gitIn(repo, ['diff', '--name-only', '--no-renames', '--no-ext-diff', '--no-textconv', '-z', '--'])
   if (!diff.ok || diff.partial) return blocked
   const staged = new Set(index.files)
-  const partial = diff.out.split('\0').some((path) => staged.has(path))
+  const partial = diff.out !== '' || [...paths].some((path) => !staged.has(path))
   return { ...blocked, everything: all, partial }
 }
 
@@ -691,7 +701,7 @@ export async function switchBranch(folder: unknown, name: unknown, create: unkno
     if (done.ok) return { ok: true }
     const failure = done.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not switch the branch.'), detail: done.err.trim() }
     if (commit !== undefined) return { ...failure, committed: true }
-    if (!create && /would be (?:overwritten|removed) by checkout/i.test(done.err)) return { ...failure, blocked: await blockedSwitch(repo, name) }
+    if (!create && /would be (?:overwritten|removed) by checkout/i.test(done.err)) return { ...failure, blocked: await blockedSwitch(repo, name, inTheWay(done.err)) }
     return failure
   })
 }
