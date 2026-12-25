@@ -264,6 +264,7 @@ export const app: Readonly<Record<string, string>> = {
   'There is no pull request.': 'プルリクエストがありません。',
   'Its agent is not running: the message was copied, to paste once it runs.': 'エージェントが動いていないので、文をコピーしました。動いてから貼ってください。',
   'Dev': '開発版',
+  'Your computer is running out of memory and may stop responding. Stop a session you do not need now, or close another program.': 'コンピューターのメモリが残りわずかです。このままだと、反応しなくなることがあります。今使わないセッションを停止するか、ほかのアプリを閉じてください。',
   'The disk is full, so changes are not being saved. Free up some space and they are saved.': 'ディスクの空き容量が足りないため、変更を保存できていません。空き容量を増やすと保存されます。',
   '{names} was damaged. The copy saved just before is in use, and the damaged file was kept beside it.': '{names} が壊れていたため、直前のバックアップを使っています。壊れたファイルは同じ場所に残しています。',
   '{names} was damaged and has no earlier copy. The damaged file was kept beside it.': '{names} が壊れていて、バックアップがありませんでした。壊れたファイルは同じ場所に残しています。',

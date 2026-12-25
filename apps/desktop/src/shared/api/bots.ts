@@ -101,7 +101,7 @@ export interface BotsApi {
   /** Adds a task or replaces the one with its ID; null when it is not a valid task. */
   /** `editing`: the form of a task that exists is being saved, so whether it is paused stays as it is. */
   saveScheduledTask(task: ScheduledTask, editing?: boolean): Promise<ScheduledTask | null>
-  removeScheduledTask(id: string): Promise<void>
+  removeScheduledTask(id: string): Promise<boolean>
   /** Runs a task now, apart from its schedule. */
   runScheduledTaskNow(id: string): Promise<ScheduledRun | null>
   onScheduledChanged(listener: () => void): () => void
