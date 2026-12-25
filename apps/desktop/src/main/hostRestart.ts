@@ -14,10 +14,7 @@ import { ownerOf } from './viewers'
 let restarting: Promise<HostRestartReply> | null = null
 
 export function restartHostFromApp(): Promise<HostRestartReply> {
-  restarting ??= restart().catch((err: unknown): HostRestartReply => {
-    if (err instanceof Error && err.message === HOST_NOT_KNOWN) return { ok: false, error: HOST_NOT_KNOWN }
-    throw err
-  }).finally(() => {
+  restarting ??= restart().finally(() => {
     restarting = null
   })
   return restarting
@@ -45,14 +42,22 @@ function tellRestarting(ids: string[]): void {
 }
 
 async function restart(): Promise<HostRestartReply> {
+  let ended: string[] = []
+  let error: string | undefined
   let working = new Set<string>()
   let background = new Set<string>()
   const ids = await restartSessionHost(HOST_END_WAIT_MS, (running) => {
+    ended = running
     working = new Set(running.filter((id) => workingNow.has(id)))
     background = new Set(running.filter((id) => backgroundNow.has(id)))
     mailHostRestarting(running)
     tellRestarting(running)
   }).catch((err: unknown) => {
+    // The old host has stopped. Each session gets another chance to reach the new one on start.
+    if (err instanceof Error && err.message === HOST_NOT_KNOWN) {
+      error = HOST_NOT_KNOWN
+      return ended
+    }
     tellRestarting([])
     throw err
   }).finally(mailHostRestarted)
@@ -63,5 +68,5 @@ async function restart(): Promise<HostRestartReply> {
     const mine = byPage.get(w.pageId) ?? []
     if (!w.win.isDestroyed()) w.win.webContents.send('host:restarted', mine, mine.filter((id) => working.has(id)), mine.filter((id) => background.has(id)))
   }
-  return { ok: true, sessions: ids.length }
+  return error ? { ok: false, error } : { ok: true, sessions: ids.length }
 }
