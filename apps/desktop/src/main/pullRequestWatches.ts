@@ -310,7 +310,10 @@ export class PullRequestWatches {
       if (look.end) ended = true
       else if (look.ask) {
         const sent = await Promise.resolve(auto.say(sessionId, look.ask, { root: w.root, number: w.number, url: read.url, ...(read.title ? { title: read.title } : {}) })).catch(() => false)
-        if (sent) autoFixSent(w.memory, look.ask)
+        if (sent) {
+          autoFixSent(w.memory, look.ask)
+          this.keep()
+        }
       }
     }
     // Not read: tried again at the next look, however often it fails, as Auto-fix always did.
@@ -358,6 +361,8 @@ export class PullRequestWatches {
     // Kept with the watch: what was held is not lost with the app.
     if (fold.held.length) w.held = [...fold.held]
     else delete w.held
+    // Now, not once the round is over: other repositories may take long to answer, and the app gone meanwhile would tell it again.
+    if (say.length) this.keep()
     if (end) {
       if (end !== 'ended') await Promise.resolve(this.deps.wake(w.by, watchEndMessage(pr, end), true)).catch(() => false)
       this.list = this.list.filter((x) => x !== w)
