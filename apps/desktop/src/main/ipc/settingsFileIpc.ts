@@ -2,12 +2,12 @@
 // and a copy of how they are now kept beside the app's state before a file is taken. What goes in is
 // core's to say (see settingsFile.ts there): the page neither hands over the text nor names a place.
 import { app, BrowserWindow, dialog, type IpcMain, type OpenDialogOptions, type SaveDialogOptions } from 'electron'
-import { readFile, stat } from 'node:fs/promises'
+import { lstat, open, readFile, realpath, stat, unlink } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { parseState, readSettingsFile, SETTINGS_FILE_MAX_BYTES, settingsFileText } from '@oyakata/core'
 import type { ExportedSettings, PickedSettingsFile } from '../../shared/api'
 import { appState } from '../appState'
-import { writeFileInPlaceSync, writeWhole } from '../fileInPlace'
+import { replaceFile, writeFileInPlaceSync } from '../fileInPlace'
 
 const FILE_NAME = 'oyakata-settings.json'
 const FILTERS = [{ name: 'JSON', extensions: ['json'] }]
@@ -15,6 +15,30 @@ const FILTERS = [{ name: 'JSON', extensions: ['json'] }]
 function textNow(ownCopy: boolean): string | null {
   const state = parseState(appState())
   return state && settingsFileText(state, { platform: process.platform, at: new Date() }, ownCopy)
+}
+
+// Create a new file exclusively. For an overwrite, keep the previous export until the new
+// one is complete, following a link to the file the person chose.
+async function exportTo(file: string, text: string): Promise<boolean> {
+  let handle
+  try {
+    handle = await open(file, 'wx')
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+    return await replaceFile(await realpath(file), Buffer.from(text), null) === 'written'
+  }
+  try {
+    await handle.writeFile(text)
+    await handle.sync()
+  } catch (err) {
+    // Someone else may have replaced the file while it was open.
+    const [created, current] = await Promise.all([handle.stat(), lstat(file)])
+    if (created.dev === current.dev && created.ino === current.ino) await unlink(file).catch(() => {})
+    throw err
+  } finally {
+    await handle.close()
+  }
+  return true
 }
 
 export function registerSettingsFileIpc(ipcMain: IpcMain): void {
@@ -25,8 +49,7 @@ export function registerSettingsFileIpc(ipcMain: IpcMain): void {
     if (canceled || !filePath) return null
     try {
       const text = textNow(false)
-      if (text === null) return { ok: false }
-      await writeWhole(filePath, text)
+      if (text === null || !(await exportTo(filePath, text))) return { ok: false }
       return { ok: true, path: filePath }
     } catch {
       return { ok: false }
