@@ -56,6 +56,13 @@ const looking = new Set<string>()
 /** Asked again while a look was under way: looked at once more when it ends, so nothing is missed. */
 const askedAgain = new Set<string>()
 const lookedAt = new Map<string, number>()
+/** When the last look ended, and how long it had taken. */
+const lastLook = new Map<string, { end: number; took: number }>()
+/**
+ * As files change, a folder is looked at again only after this many times what a look takes, so that in
+ * a large repository, or on a busy computer, Git is not kept at it while an agent or a build writes.
+ */
+const REST = 4
 /** The window coming back looks again at most this often (it can come back many times a minute). */
 const BACK_GAP_MS = 5000
 const COMMIT_OPTION = 'commit:'
@@ -79,6 +86,8 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
   lookedAt.set(key, Date.now())
   const done = () => {
     looking.delete(key)
+    const start = lookedAt.get(key)
+    if (start !== undefined) lastLook.set(key, { end: Date.now(), took: Date.now() - start })
     if (askedAgain.delete(key)) refreshChanges(folder, 0, scope)
   }
   const keep = (changes: BranchChanges) => {
@@ -97,6 +106,14 @@ export function refreshChanges(folder: string, unlessWithin = 0, scope: Uncommit
   })
 }
 
+/** How long to leave a folder before looking at it again because its files changed. */
+function restMs(folder: string): number {
+  const key = `${folder}\0all`
+  if (looking.has(key)) return Math.max(250, REST * (Date.now() - (lookedAt.get(key) ?? 0)))
+  const last = lastLook.get(key)
+  return last ? Math.max(0, last.end + REST * last.took - Date.now()) : 0
+}
+
 function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChanges {
   const key = `${folder}\0${scope}`
   const subscribe = useCallback((notify: () => void) => {
@@ -109,6 +126,7 @@ function useChanges(folder: string, scope: UncommittedScope = 'all'): BranchChan
       readers.delete(key)
       found.delete(key)
       lookedAt.delete(key)
+      lastLook.delete(key)
       askedAgain.delete(key)
     }
   }, [key])
@@ -126,16 +144,31 @@ export function refreshAllChanges(which: (folder: string) => boolean = () => tru
 /** Looks again at those on another machine, once it is connected or cut off. */
 export const refreshChangesElsewhere = (): void => refreshAllChanges((folder) => !isHere(folder))
 
-/** Looks again when the window comes back, and when `trigger` changes (an agent's turn started or ended). */
+/** Looks again as the folder's files change, when the window comes back, and when `trigger` changes (an agent's turn started or ended). */
 function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): void {
   useEffect(() => {
     refreshChanges(folder)
   }, [folder, trigger])
   useEffect(() => {
     let lastReturn = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // Out of sight, nothing is looked at: what changed meanwhile is, as the window comes back.
+    let missed = false
+    const follow = () => {
+      timer = undefined
+      if (document.hidden) {
+        missed = true
+        return
+      }
+      const rest = restMs(folder)
+      if (rest) timer = setTimeout(follow, rest)
+      else refreshChanges(folder)
+    }
+    const stop = watchFolder(folder, () => { if (!timer) follow() })
     const onBack = () => {
       if (document.hidden) return
-      refreshChanges(folder, BACK_GAP_MS)
+      refreshChanges(folder, missed ? 0 : BACK_GAP_MS)
+      missed = false
       if (onReturn && Date.now() - lastReturn >= BACK_GAP_MS) {
         lastReturn = Date.now()
         onReturn()
@@ -144,6 +177,8 @@ function useLookAgain(folder: string, trigger: unknown, onReturn?: () => void): 
     window.addEventListener('focus', onBack)
     document.addEventListener('visibilitychange', onBack)
     return () => {
+      stop()
+      clearTimeout(timer)
       window.removeEventListener('focus', onBack)
       document.removeEventListener('visibilitychange', onBack)
     }
@@ -434,7 +469,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           onSwitched={() => { refreshChanges(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
         {!all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
-          folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} onAskAgent={props.onAskAgent} disabled={indexPending} inOperation={!!operation} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
+          folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} turn={props.busy} onAskAgent={props.onAskAgent} disabled={indexPending} inOperation={!!operation} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
         {props.notes && <NotesBar notes={props.notes} />}
         {operation && <div className="changes-git-operation">
           <span>{t(operation.kind === 'merge' ? 'Merge in progress' : 'Rebase in progress')}</span>
@@ -837,8 +872,8 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const row = useRef<HTMLLIElement>(null)
   const [openPath, setOpenPath] = useState<string | null>(null)
   useEffect(() => {
-    setOpenPath(null)
-    if (!shown || !canOpen) return
+    // The path of before stays while it is asked for again: the button must not go from under the pointer.
+    if (!shown || !canOpen) return setOpenPath(null)
     let live = true
     void window.oyakata.changeFilePath(props.folder, file.path).then((path) => { if (live) setOpenPath(path) }, () => {})
     return () => { live = false }
@@ -847,12 +882,12 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const [writing, setWriting] = useState<DiffLine | null>(null)
   const fileNotes = notes ? notes.notes.filter((n) => n.group === props.group && n.file === file.path) : []
   const requestKey = JSON.stringify([props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison])
-  const [conflict, setConflict] = useState<{ file: BranchFile; versions: ChangeConflict }>()
+  const [conflict, setConflict] = useState<ChangeConflict>()
   useEffect(() => {
-    if (!shown || file.untracked || props.group !== 'uncommitted') return
+    if (!shown || file.untracked || props.group !== 'uncommitted') return setConflict(undefined)
     let live = true
     void window.oyakata.changeConflict(props.folder, file.path).then(
-      (versions) => { if (live) setConflict(versions ? { file, versions } : undefined) },
+      (versions) => { if (live) setConflict(versions ?? undefined) },
       () => { if (live) setConflict(undefined) },
     )
     return () => { live = false }
@@ -860,7 +895,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   const [liveDiff, setDiff] = useState<{ requestKey: string; file: BranchFile; result: ChangePatch | null }>()
   const sameDiff = liveDiff?.requestKey === requestKey ? liveDiff : undefined
   const fresh = sameDiff?.file === file
-  // Keep the editor mounted when a list refresh rereads the same diff. Mutating Git still needs a fresh patch.
+  // Keep the diff in place while a list refresh reads it again. Staging a hunk waits for the one read anew.
   const diff = recorded === undefined ? sameDiff?.result ?? (fresh ? null : undefined) : recorded
   // One left unfinished before the app was opened again, or its file folded, is open again.
   const looked = useRef(false)
@@ -871,15 +906,22 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     const line = lines.length ? diff.lines.find((l) => l.newNo !== undefined && lines.includes(l.newNo)) : undefined
     if (line) setWriting((now) => now ?? line)
   }, [diff, notes, props.folder, props.group, file.path])
+  // The lines stay as they are while a note is written on one of them, and are read again after.
+  const noteOpen = writing !== null
+  const hasDiff = !!sameDiff?.result
+  const waits = noteOpen && hasDiff
   useEffect(() => {
-    if (!shown || image || recorded !== undefined) return
+    if (!shown || image || recorded !== undefined || waits) return
     let live = true
-    const settle = (result: ChangePatch | null) => { if (live) setDiff({ requestKey, file, result }) }
+    const settle = (result: ChangePatch | null) => {
+      // Read the same again, it is the one there: nothing is drawn or searched anew.
+      if (live) setDiff((was) => ({ requestKey, file, result: was?.requestKey === requestKey && JSON.stringify(was.result) === JSON.stringify(result) ? was.result : result }))
+    }
     void window.oyakata.changeDiff(props.folder, props.group, file.path, file.oldPath, props.scope, props.comparison).then(settle, () => settle(null))
     return () => {
       live = false
     }
-  }, [shown, props.folder, props.group, props.scope, props.comparison, file, requestKey, image, recorded])
+  }, [shown, props.folder, props.group, props.scope, props.comparison, file, requestKey, image, recorded, waits])
   // Marked "viewed": folded, and unmarked as soon as the file's counts or lines are not what they were.
   const marks = useViewedMarks()
   const viewKey = viewedKey(props.folder, props.group, file)
@@ -925,7 +967,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       return { requestKey, revision: unchanged.revision, revealed: updated }
     })
   }
-  let controls = fresh && !hideTrim && action && diff ? hunkControls(file, diff, action) : undefined
+  let controls = !hideTrim && action && diff ? hunkControls(file, diff, fresh ? action : { ...action, pending: true }) : undefined
   if (rows) {
     const mapped = new Map<number, ReactNode>()
     for (const [row, control] of controls ?? []) {
@@ -950,14 +992,15 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
   useLayoutEffect(() => {
     if (row.current && lines?.length) return register?.({ row: row.current, lines })
   }, [lines, register])
+  const step = hit?.step
   useLayoutEffect(() => {
-    if (!hit) return
+    if (!step) return
     for (let parent = row.current?.parentElement; parent && !parent.classList.contains('changes-group'); parent = parent.parentElement) {
       if (parent instanceof HTMLDetailsElement && parent.classList.contains('changes-folder')) parent.open = true
     }
     row.current?.querySelector('.diff-find-hit')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     setShown(true)
-  }, [hit])
+  }, [step])
   useEffect(() => { if (shown) return registerOpen?.() }, [shown, registerOpen])
   useLayoutEffect(() => { setShown(false) }, [collapseVersion])
   const name = file.path.split('/').pop() || file.path
@@ -1007,7 +1050,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
       </div>
       {places && <button type="button" className="mini changes-resolve" aria-label={t('Compare and resolve {file}', { file: file.path })}
         onClick={() => onOpenFile?.(places.path, true, { line: places.line, column: 1 })}>{t('Compare and resolve')}</button>}
-      {shown && conflict?.file === file && <ConflictVersions versions={conflict.versions} />}
+      {shown && conflict && <ConflictVersions versions={conflict} />}
       {shown && image && <ImageComparison folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={file} />}
       {shown && html && (
         <div className="change-view-switch" role="group" aria-label={t('How to show the change')}>
