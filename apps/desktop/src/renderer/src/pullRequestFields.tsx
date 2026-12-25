@@ -6,11 +6,11 @@ export function PullRequestFields<T extends { title: string; body: string }>({ v
 }) {
   return <>
     <label>{t('Pull request title')}
-      <input autoFocus value={value.title} disabled={disabled} maxLength={256}
+      <input className="pr-text-field" autoFocus value={value.title} disabled={disabled} maxLength={256}
         onChange={(event) => onChange({ ...value, title: event.currentTarget.value })} />
     </label>
     <label>{t('Pull request description')}
-      <textarea rows={6} value={value.body} disabled={disabled} maxLength={65000}
+      <textarea className="pr-text-field" rows={6} value={value.body} disabled={disabled} maxLength={65000}
         onChange={(event) => onChange({ ...value, body: event.currentTarget.value })} />
     </label>
   </>

@@ -74,6 +74,13 @@ try {
   const title = dialog.getByLabel(words['Pull request title'])
   const body = dialog.getByLabel(words['Pull request description'])
   assert.equal(await body.inputValue(), 'Read **50** rows.\n')
+  for (const field of [title, body]) {
+    assert.ok(await field.evaluate((node) => {
+      const style = getComputedStyle(node)
+      return style.fontFamily === getComputedStyle(node.parentElement).fontFamily &&
+        parseFloat(style.paddingLeft) > 0 && parseFloat(style.borderRadius) > 0
+    }))
+  }
   await title.fill('Show the first 50 results sooner')
   await body.fill('Read **50** rows first.\n\nFetch more as the list scrolls.')
   await shot('pr-edit')
