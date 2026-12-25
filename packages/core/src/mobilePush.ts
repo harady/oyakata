@@ -6,7 +6,7 @@
 export const PHONE_PUSH_MAX = 200
 
 /** Why nothing is pushed, said so the page can say it in words. */
-export type MobilePushWhy = 'changed' | 'diverged' | 'secret' | 'many' | 'busy' | 'git'
+export type MobilePushWhy = 'changed' | 'diverged' | 'secret' | 'many' | 'busy' | 'git' | 'untrusted'
 
 export interface MobilePush {
   /** Where origin is: `owner/name` on GitHub, or its address with no sign-in in it. */

@@ -13,8 +13,8 @@ import { sshWithoutQuestions } from './gitClone'
 import { createGitHubPullRequest, createGitHubRepository, prepareGitHubPullRequest, repositoryOwner } from './pullRequests'
 import { pullRequestTemplate } from './pullRequestTemplate'
 import { repositoryTrusted, TRUST_FIRST } from './folderTrust'
-import { ownFiltersBeforeTrust } from './repoFilters'
-import type { UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, BlockedSwitch, SwitchBranchResult, HistoryChange, PublishResult, UndoCommit, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
+import { askTrust, trustFirst } from './trustFirst'
+import type { NeedsTrust, UpdateBranchResult, ChangesPublishState, CommitEverything, CheckoutBranches, BlockedSwitch, SwitchBranchResult, HistoryChange, PublishResult, UndoCommit, PushResult, PullRequestDraft, PullRequestDraftResult, PullRequestMade, RepositoryDraft, RepositoryDraftResult } from '../shared/api'
 
 const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/
 const active = new Set<string>()
@@ -28,12 +28,9 @@ const detailOf = (output: string): { detail?: string } => {
   return detail ? { detail } : {}
 }
 
-/** Commands that take files from disk through their filters, or put them there. */
-const FILTERS_FILES = new Set(['add', 'commit', 'merge', 'switch'])
-
 async function writeGit(repo: Repo, args: string[], input?: string, timeout = 120_000, stoppable?: Pick<GitRun, 'started' | 'output' | 'env'>, settings: readonly string[] = []): Promise<GitResult> {
-  // Left out, a filter would have the wrong text committed: nothing is written until the folder is trusted.
-  if (FILTERS_FILES.has(args[0]!) && await ownFiltersBeforeTrust(repo.top)) return { ok: false, out: '', err: TRUST_FIRST }
+  // The question was put before this (see inTrusted): nothing is written without its answer.
+  if (!(await repositoryTrusted(repo.top))) return { ok: false, out: '', err: TRUST_FIRST }
   return git(repo.top, [`--git-dir=${repo.gitDir}`, `--work-tree=${repo.top}`, ...settings, ...args], timeout, input, { optional: true, ...stoppable })
 }
 
@@ -261,7 +258,7 @@ async function undoOf(repo: Repo, state: Snapshot): Promise<UndoCommit & { paren
 
 /** The last commit is taken back as `git reset --soft` does: the files and what is staged stay as they are. */
 export function undoLastCommit(folder: unknown, revision: unknown): Promise<PublishResult> {
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+  return inTrusted(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     const undo = state && await undoOf(repo, state)
     if (!undo || undo.revision !== revision) return stale()
@@ -388,11 +385,16 @@ export async function inCheckout<T>(folder: unknown, work: (repo: Repo) => Promi
   }
 }
 
+/** The same, once the person trusts the folder. */
+async function inTrusted<T>(folder: unknown, work: (repo: Repo) => Promise<T>): Promise<T | { ok: false; error: string; trust?: string }> {
+  return inCheckout<T | NeedsTrust>(folder, async (repo) => (await trustFirst(repo.top)) ?? work(repo))
+}
+
 export function commitStagedChanges(folder: unknown, revision: unknown, message: unknown): Promise<PublishResult> {
   if (typeof message !== 'string' || !message.trim() || message.includes('\0') || message.length > 16000) {
     return Promise.resolve(failed('Write a commit message.'))
   }
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+  return inTrusted(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state || state.occupied || !state.index?.files.length || hash(state.revision, state.index.fingerprint) !== revision) return stale()
     return commitIndex(repo, message, false)
@@ -402,6 +404,8 @@ export function commitStagedChanges(folder: unknown, revision: unknown, message:
 /** Commits every change as the person was shown them, with nothing staged then or now. */
 export async function commitAllChanges(folder: unknown, revision: unknown, message: unknown): Promise<PublishResult> {
   const repo = folderOk(folder) ? await repoOf(folder) : null
+  const asked = repo && await trustFirst(repo.top)
+  if (asked) return asked
   const state = repo && await snapshot(repo)
   if (!repo || !state || state.occupied || !state.index || state.index.files.length) return stale()
   const now = await everythingIn(repo, folder, state.revision)
@@ -411,7 +415,7 @@ export async function commitAllChanges(folder: unknown, revision: unknown, messa
 
 /** Stages the given changed files (every path of them, a moved file's old one too) and commits them as one (the hooks run as they do for any commit). */
 export function commitEverything(folder: unknown, message: unknown, paths: readonly string[], timeout = LONG_WRITE_MS): Promise<PublishResult> {
-  return inCheckout(folder, async (repo) => {
+  return inTrusted(folder, async (repo) => {
     const state = await snapshot(repo)
     if (!state || state.occupied) return stale()
     return stageAndCommit(repo, message, paths, timeout)
@@ -507,7 +511,7 @@ export function confirmHistoryChange(folder: unknown, change: unknown, message: 
     return Promise.resolve(stale())
   }
   const reviewed = change as Partial<HistoryChange>
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+  return inTrusted(folder, async (repo): Promise<PublishResult> => {
     const state = await snapshot(repo)
     if (!state || state.head.oid !== reviewed.head || (reviewed.kind !== 'amend' && reviewed.kind !== 'lease')) return stale()
     const checked = await historyOf(repo, state, reviewed.kind === 'amend' ? 'commit' : 'push')
@@ -536,7 +540,7 @@ async function afterDivergence(repo: Repo, state: Snapshot, error: string): Prom
 }
 
 export function pushChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
-  return inCheckout(folder, async (repo): Promise<PushResult> => {
+  return inTrusted(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.revision !== revision) return stale()
     const result = await pushTip(repo, state.head)
@@ -604,10 +608,10 @@ async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {
 
 /** Merge the confirmed base into the local checkout, leaving any conflicts there for Changes. */
 export function updateCheckout(folder: string, repository: string, branch: string, head: string, base: string, fixture?: string): Promise<UpdateBranchResult> {
-  return inCheckout(folder, async (repo): Promise<UpdateBranchResult> => {
+  return inTrusted(folder, async (repo): Promise<UpdateBranchResult> => {
     if (branch === base || !base || !(await gitIn(repo, ['check-ref-format', `refs/heads/${base}`])).ok) return stale()
     const { previewTrusted } = await import('./folderTrust')
-    if (!await previewTrusted(repo.top)) return failed(TRUST_FIRST)
+    if (!await previewTrusted(repo.top)) return askTrust(repo.top)
     const state = await snapshot(repo)
     if (!state?.origin?.fetchRaw || state.head.branch !== branch || state.head.oid !== head || state.occupied) return stale()
     const origin = state.origin
@@ -619,7 +623,7 @@ export function updateCheckout(folder: string, repository: string, branch: strin
 
 /** Only on an explicit request after a refusal. Never merge a different upstream into the push branch. */
 export function mergeChangesBranch(folder: unknown, revision: unknown): Promise<UpdateBranchResult> {
-  return inCheckout(folder, async (repo): Promise<UpdateBranchResult> => {
+  return inTrusted(folder, async (repo): Promise<UpdateBranchResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision || state.origin.raw !== state.origin.fetchRaw) return stale()
     return mergeFromOrigin(repo, state.revision, state.head.branch, true)
@@ -628,7 +632,7 @@ export function mergeChangesBranch(folder: unknown, revision: unknown): Promise<
 
 async function mergeFromOrigin(repo: Repo, revision: string, base: string, sameBranch = false): Promise<UpdateBranchResult> {
   const { previewTrusted } = await import('./folderTrust')
-  if (!await previewTrusted(repo.top)) return failed(TRUST_FIRST)
+  if (!await previewTrusted(repo.top)) return askTrust(repo.top)
   const clean = async () => {
     const status = await gitIn(repo, ['status', '--porcelain', '-z', '--untracked-files=normal', '--ignore-submodules=none'])
     return status.ok && !status.out
@@ -653,7 +657,7 @@ async function mergeFromOrigin(repo: Repo, revision: string, base: string, sameB
 }
 
 export function pullChangesBranch(folder: unknown, revision: unknown): Promise<PushResult> {
-  return inCheckout(folder, async (repo): Promise<PushResult> => {
+  return inTrusted(folder, async (repo): Promise<PushResult> => {
     const state = await snapshot(repo)
     if (!state?.origin || !state.head.oid || state.occupied || state.revision !== revision) return stale()
     const branch = state.head.branch
@@ -745,7 +749,7 @@ export async function switchBranch(folder: unknown, name: unknown, create: unkno
     return failed('That is not a branch name.')
   }
   const folders = Array.isArray(working) ? working.filter(folderOk) : []
-  return inCheckout(folder, async (repo): Promise<SwitchBranchResult> => {
+  return inTrusted(folder, async (repo): Promise<SwitchBranchResult> => {
     if (confirmed !== true) {
       const theirs = await Promise.all(folders.map(repoOf))
       if (theirs.some((other) => other && sameFolder(other.gitDir, repo.gitDir))) return { ok: false, error: 'agents-at-work' }
@@ -793,7 +797,7 @@ export function publishChangesRepository(folder: unknown, revision: unknown, dra
     return Promise.resolve(failed('Choose a repository name with letters, numbers, dots, hyphens or underscores.'))
   }
   const reviewed = { login: input.login, name: input.name, private: input.private }
-  return inCheckout(folder, async (repo): Promise<PublishResult> => {
+  return inTrusted(folder, async (repo): Promise<PublishResult> => {
     const reviewedState = async () => {
       const state = await snapshot(repo)
       return state?.head.oid && !state.occupied && state.revision === revision && await noRemotes(repo) ? state : null

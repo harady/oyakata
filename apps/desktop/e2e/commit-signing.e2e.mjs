@@ -82,7 +82,7 @@ for (const language of ['en', 'ja']) {
     workbenches: [{ id: 'wb', name: 'Main', layout: { kind: 'pane', id: 'p', sessionId: `s_${names[0]}`, tabs: names.map((name) => `s_${name}`) } }],
     activeWorkbenchId: 'wb',
   }))
-  const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_USER_DATA: data } })
+  const app = await electron.launch({ executablePath: electronPath, args: [appDir], env: { ...env, OYAKATA_HIDDEN: '1', OYAKATA_LANGUAGE: language, OYAKATA_USER_DATA: data, OYAKATA_TRUST_ALL_FOLDERS: '1' } })
   const capture = async (name) => {
     const shot = await app.evaluate(async ({ BrowserWindow }) => {
       const contents = BrowserWindow.getAllWindows()[0].webContents

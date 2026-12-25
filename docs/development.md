@@ -78,6 +78,8 @@ The CPU of growing conversations differs from run to run by more than a release 
 - **Grew a little**: the low end of one of them is above 0, but not above +3%. It does not hold up a release; its cause is looked for after.
 - **No growth found**: neither is above 0.
 
+A second table says how much of the time goes to scripts, to working out styles and to layout: these swing less than their total, so one can show a rise the total hides, and where to look for it. It does not decide.
+
 ## Layout
 
 ```

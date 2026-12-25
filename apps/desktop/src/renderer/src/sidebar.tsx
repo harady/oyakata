@@ -319,6 +319,8 @@ function SidebarLists(props: {
   // Sessions whose finished subagents are shown one by one; folded at first, and not kept.
   const [openDoneChildren, setOpenDoneChildren] = useState<ReadonlySet<string>>(() => new Set())
   const [sleepingSessions, setSleepingSessions] = useState<ReadonlySet<string>>(() => new Set())
+  // A worktree's, put to sleep from here or another window, and those of finished scheduled runs.
+  useEffect(() => window.oyakata.onWorktreeSlept((ids) => setSleepingSessions((previous) => new Set([...previous, ...ids]))), [])
   const [selectedSessionRows, setSelectedSessionRows] = useState<readonly string[]>([])
   const selectionAnchor = useRef<string | null>(null)
   const [projectOrder, setProjectOrder] = useState(() => loadSidebarKeys(PROJECT_ORDER_KEY))
@@ -1834,9 +1836,7 @@ function SidebarLists(props: {
           }}
           onSleepWorktree={worktreeCanSleep && menuWorktreePath ? () => {
             if (!confirm(t('Put this worktree to sleep? Its running sessions stop. Select a session to start it again.'))) return
-            void window.oyakata.sleepWorktree(menuSession.id, menuWorktreePath).then((ids) => {
-              if (ids.length) setSleepingSessions((previous) => new Set([...previous, ...ids]))
-            }, () => {})
+            void window.oyakata.sleepWorktree(menuSession.id, menuWorktreePath).catch(() => {})
           } : undefined}
           onArchive={() => (menuSession.archived ? props.onUnarchive([menuSession.id]) : props.onArchive([menuSession.id]))}
           onRemove={() => {

@@ -4,6 +4,43 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.8] - 2026-12-26
+
+### Added
+- What an MCP server asks shows as a card in Claude Code and Codex chats, in **Your turn** and on the phone: a permission for a tool, a form, or a page to open.
+- When an agent asks something the chat cannot show, a line in the chat says so.
+- The browser pane asks for the user name and password of a site that wants them.
+- **C# and Java:** **F12** goes to a definition and **Shift+F12** finds the uses.
+- **Spell check** in Settings turns the underlining of misspelled words off.
+- A file on another machine opens in VS Code or Cursor from its menu, and **Attach to chat** takes it.
+- Before a push, the submodules whose commit is only on this computer are named.
+- A question of a scheduled session says how many runs it holds up, and scheduled runs of one name show their day.
+
+### Changed
+- On a network with a proxy, the phone's relay, phone notifications and **Install** go through it. When the relay does not connect, the settings say why.
+- What is typed in a terminal in WSL or over SSH before it is connected is kept and sent once it is. It says **Reconnecting…** right after a restart too.
+- The answers of Claude Code's commands, such as `/usage` and `/agents`, show in the chat.
+- The `/` list of a chat is read each time it opens, so a skill just written is offered.
+- **Stage all and commit** takes the other files when a submodule has changes inside it, and names the submodule.
+- **Undo** after a discard asks before it puts a file back over what was written meanwhile.
+- A push or a commit is done once Git is, though a hook left something running, and **Stop push** ends what the hook's own scripts started.
+- Looking for installed agents as the app opens takes less of the processor on Windows.
+- `<br>` in a reply breaks the line.
+- A submodule that changed always shows as its two commits.
+- Names and buttons stay readable in a narrow window.
+- The Japanese texts use one word for one thing, and say why a session did not start.
+
+### Fixed
+- Codex: a command that failed, or did not run, is marked as failed.
+- What a bot was doing when its usage limit stopped it is given to it again after the reset.
+- After a restart, a chat stopped by its usage limit still says so, and a question still says when it was asked.
+- After a restart, a message waiting for an agent in WSL is no longer said not to have been delivered.
+- A session that sent a message to another is told when it was not read before the session host restarted.
+- The model and the context ring stay after a Claude Code command.
+- A phone no longer says that a chat has no messages while its agent works on the first one.
+- The `oyakata` command says when it cannot tell which session it was run in.
+- The tab of a chat with no terminal no longer offers to show one.
+
 ## [0.3.7] - 2026-12-26
 
 ### Added

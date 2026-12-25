@@ -2,7 +2,7 @@
 // first and no talk of hooks; while one signed with GPG waits, it says a window may ask for the passphrase.
 
 import { strict as assert } from 'node:assert'
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,6 +18,7 @@ loadAsBuilt({
 const { setSessionFolders } = await import('./main/changes.ts')
 const { changesPublishState, changesPushProgress, commitAllChanges } = await import('./main/changePublish.ts')
 const { KEY_LOCKED, KEY_NOT_FOUND, NOT_SIGNED, signingRefusal } = await import('./main/commitSigning.ts')
+const { noteTrustSettings } = await import('./main/folderTrust.ts')
 
 const HOOK = 'Git could not create the commit. A Git hook may have refused it.'
 
@@ -46,8 +47,10 @@ test('a failure that is not of signing is left to the words for hooks', () => {
   assert.equal(signingRefusal(SAID.gpgGone, null), null, 'commits of this repository are not signed')
 })
 
-const base = mkdtempSync(join(tmpdir(), 'oyakata-commit-signing-'))
+const base = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-commit-signing-')))
 after(() => rm(base, { recursive: true, force: true, maxRetries: 5 }))
+// Trusted, so a commit is not stopped by the question about the folder first.
+noteTrustSettings({ commands: {}, trustedFolders: [base] })
 
 function repository(name: string, signing: Record<string, string>) {
   const root = join(base, name)

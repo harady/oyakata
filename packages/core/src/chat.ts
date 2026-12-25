@@ -65,6 +65,7 @@ export interface ChatTool {
   stopped?: true
   /** Set when Claude Code's auto mode did not let the call run: it did not fail, it never ran. */
   autoMode?: AutoModeBlock
+  denial?: ToolDenial
   /** The agent's task list, when the call sets it (Claude Code's TodoWrite, Codex's update_plan). */
   todos?: ChatTodo[]
   /** The files the call changes, when it is an edit. */
@@ -94,6 +95,10 @@ export interface ChatAsk {
   /** The vendor's ID for the question, which its answer names (Codex). */
   id?: string
   answer?: string
+  /** The answers it offered, by their labels. */
+  options?: string[]
+  /** The agent asked for something that is not to be shown as it is typed (Codex's `isSecret`). */
+  secret?: true
 }
 /** One item of an agent's task list. */
 export interface ChatTodo {
@@ -209,6 +214,15 @@ export interface ChatToolResult {
   imageFiles?: string[]
   /** When it was recorded (ms), for one with images (see ChatTool's imagesAt). */
   at?: number
+  denial?: ToolDenial
+}
+
+/** That Claude Code kept a call from going on, as it records it beside the result: the words of the result are then its own, not the tool's. */
+export interface ToolDenial {
+  /** 'user-rejected': the person refused or stopped it. Others are its rules, a hook, the end of a turn. */
+  kind: string
+  /** It is known not to have run. */
+  beforeRun?: true
 }
 /**
  * An item shown already, written again as it changed: a reply that grew, a tool call that ended.
@@ -445,7 +459,8 @@ export function askQuestions(input: unknown): ChatAsk[] | undefined {
   const asks = questions.flatMap((q) => {
     const o = (q && typeof q === 'object' ? q : {}) as Record<string, unknown>
     const question = str(o.question).trim()
-    return question ? [{ question, ...(str(o.id) ? { id: str(o.id) } : {}) }] : []
+    const options = (Array.isArray(o.options) ? o.options : []).map((option) => str((option as { label?: unknown } | null)?.label).trim()).filter(Boolean)
+    return question ? [{ question, ...(str(o.id) ? { id: str(o.id) } : {}), ...(options.length ? { options } : {}), ...(o.isSecret === true ? { secret: true as const } : {}) }] : []
   })
   return asks.length ? asks : undefined
 }
@@ -468,12 +483,25 @@ export function answerAsks(asks: readonly ChatAsk[], result: string): ChatAsk[] 
   } catch {
     // Words, not JSON.
   }
-  const byQuestion = new Map<string, string>()
-  for (const m of result.matchAll(/"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"/g)) byQuestion.set(m[1]!, m[2]!)
-  return asks.map((a) => {
-    const answer = (a.id ? byId.get(a.id) : undefined) ?? byQuestion.get(a.question)
+  return asks.map((a, i) => {
+    const answer = (a.id ? byId.get(a.id) : undefined) ?? answerIn(result, a, asks.slice(i + 1))
     return answer ? { ...a, answer } : a
   })
+}
+
+/** What stands after an answer: the end of what Claude Code says before its words to the agent. */
+const AFTER_ANSWERS = /"\.\s+(?:Read the answers carefully|You can now continue)\b/
+
+/** The answer to a question in `"question"="answer", …`. The person's own words stand there as they typed them, with any quotes in them. */
+function answerIn(result: string, ask: ChatAsk, later: readonly ChatAsk[]): string | undefined {
+  const key = `"${ask.question}"="`
+  const at = result.indexOf(key)
+  if (at < 0) return undefined
+  const rest = result.slice(at + key.length)
+  const plain = rest.slice(0, Math.max(0, rest.indexOf('"')))
+  if (ask.options?.includes(plain)) return plain
+  const ends = [...later.map((next) => rest.indexOf(`", "${next.question}"="`)), rest.search(AFTER_ANSWERS)].filter((end) => end >= 0)
+  return rest.slice(0, ends.length ? Math.min(...ends) : Math.max(0, rest.lastIndexOf('"')))
 }
 
 /** The plan a call asks to go ahead with (`plan`), or undefined. */
@@ -675,7 +703,9 @@ export function parseClaudeTranscriptLine(line: string): ChatEntry[] {
     const entries = typeof content === 'string' ? [userText(uuid, content)].filter((e) => e !== null) : Array.isArray(content) ? userBlocks(uuid, content as Block[]) : []
     // An edit's result: Claude Code also records where in the file the change went.
     const patch = recordedPatch((entry.toolUseResult as { structuredPatch?: unknown } | undefined)?.structuredPatch) ?? recordedCell(entry.toolUseResult)
-    const withPatch = patch && entries.filter((e) => e.kind === 'tool-result').length === 1 ? entries.map((e) => (e.kind === 'tool-result' ? { ...e, patch } : e)) : entries
+    const kind = str(entry.toolDenialKind)
+    const denial: ToolDenial | undefined = kind ? { kind, ...(entry.toolDenialBeforeRun === true ? { beforeRun: true } : {}) } : undefined
+    const withPatch = (patch || denial) && entries.filter((e) => e.kind === 'tool-result').length === 1 ? entries.map((e) => (e.kind === 'tool-result' ? { ...e, ...(patch ? { patch } : {}), ...(denial ? { denial } : {}) } : e)) : entries
     return stamped(withCleared(withPatch, uuid), entry)
   }
 
@@ -891,7 +921,7 @@ export function reduceChat(items: readonly ChatItem[], entries: readonly ChatEnt
         // Questions are answered by their result.
         const asks = tool.asks && !e.isError ? answerAsks(tool.asks, e.text) : tool.asks
         const autoMode = e.isError ? autoModeBlockOf(e.text) : null
-        next[at] = { ...tool, result: e.text, isError: e.isError, ...(autoMode ? { autoMode } : {}), ...(edits ? { edits } : {}), ...(e.images?.length ? { images: e.images, ...(e.at !== undefined ? { imagesAt: e.at } : {}) } : {}), ...(asks ? { asks } : {}) }
+        next[at] = { ...tool, result: e.text, isError: e.isError, ...(autoMode ? { autoMode } : {}), ...(e.denial ? { denial: e.denial } : {}), ...(edits ? { edits } : {}), ...(e.images?.length ? { images: e.images, ...(e.at !== undefined ? { imagesAt: e.at } : {}) } : {}), ...(asks ? { asks } : {}) }
       }
       continue
     }

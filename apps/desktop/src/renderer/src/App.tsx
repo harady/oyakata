@@ -85,13 +85,10 @@ import {
   findPane,
   activateTab,
   htmlPreviewPath,
-  htmlPreviewTabId,
   isHtmlPreviewTab,
   fileTabId,
   fileTabPath,
   isFileTab,
-  isPdfFile,
-  replaceTab,
   closeEditorTabs,
   closeOtherTabs,
   closeTab,
@@ -195,7 +192,7 @@ import {
   botWorkShown,
   vendorAccounts,
 } from '@oyakata/core'
-import { forgetFarConversation, formatChatQuote, formatFileQuote, insidePath, isOverSsh, sessionRuns, setCustomAgents, type FileLinkPosition } from '@oyakata/core'
+import { forgetFarConversation, formatChatQuote, formatFileQuote, isOverSsh, sessionRuns, setCustomAgents } from '@oyakata/core'
 import { ErrorBoundary } from './errorBoundary'
 import * as terminals from './terminalPool'
 import { look as lookAtLimitWaits, noteBotWork, watchLimitWaits } from './usageLimit'
@@ -230,9 +227,8 @@ import { togglePagePick } from './pageNotes'
 import { tellRefusedPorts } from './farLinks'
 import { pathsOf, TerminalLinkMenu } from './terminalSearch'
 import { QuickCommandsMenu, type QuickCommandsTarget } from './quickCommandsMenu'
-import { farFile } from './farFile'
 import { notHereText } from './farFolder'
-import { openPdf, showMedia, OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
+import { OPEN_CHAT_EDITOR_EVENT, OPEN_PDF_EVENT, type OpenChatEditor } from './files'
 import { setLanguage, systemLanguage, t } from './i18n'
 import { cycleTranscriptView, keptChatViews } from './chatViewState'
 import { addToChatDraft, insertChatReference } from './chatDraft'
@@ -240,8 +236,8 @@ import { attachDroppedFiles } from './draftAttachments'
 import { UsageBar } from './usage'
 import { firstScreen } from './firstScreen'
 import { startAgentRenames } from './agentRename'
-import { forgetClosedOutside, forgetText } from './outsideFiles'
-import { closedSince, noteClosed } from './closedSince'
+import { forgetClosedOutside } from './outsideFiles'
+import { noteClosed } from './closedSince'
 import { ImageViewer } from './imageViewer'
 import { MediaViewer } from './mediaViewer'
 import { RequestedChangeContext } from './requestedChange'
@@ -249,7 +245,6 @@ import { ALL_FOLDERS, RightSidebar, toggleSide, toggleSideTab, useSide, useSideW
 import { nameInside, useRepositoriesInside } from './appHooks/useRepositoriesInside'
 import { hasFileEdits } from './editorDocument'
 import { EditorJumpContext, type EditorJump } from './fileEditor'
-import { setOpenFileAt } from './codeNavigation'
 import type { DraftWorktreeAttempt } from './newSession'
 import { itemFirstMessage } from './itemFirstMessage'
 import { pullRequestTask } from './itemsPullRequests'
@@ -292,6 +287,7 @@ import { ArchiveCommandDialog } from './archiveCommandDialog'
 import { AppLinkDialog } from './appLinkDialog'
 import { canUndo, createSessionRemoval, undone, undoNote, type SessionUndo } from './appHooks/sessionRemoval'
 import { createWorkbenchArchive } from './appHooks/workbenchArchive'
+import { createOpenFiles } from './appHooks/openFiles'
 import { createNotes } from './appHooks/notesForAgents'
 import { createDraftPage } from './appHooks/draftPage'
 import { createRewind } from './appHooks/rewind'
@@ -1116,83 +1112,7 @@ export function App() {
   } : null
   const sideBusy = sideStatus === 'working' || sideStatus === 'needs-approval'
   const { pageNotesSending, sideNotes, notesOnFile } = createNotes({ state, stateRef, update, statuses, wb, shownSession, sideFolder, folderOfFile })
-  const previewHtmlBeside = (path: string, sessionId?: string) => {
-    const tab = htmlPreviewTabId(path)
-    const holder = paneHolding(wb.layout, tab)
-    if (holder) {
-      changeLayout(layout => activateTab(layout, holder.id, tab))
-      setFocusedPaneId(holder.id)
-      return
-    }
-    const sourceId = (sessionId && paneHolding(wb.layout, sessionId)?.id) || focusedId
-    const placed = splitPane(wb.layout, sourceId, 'right', tab)
-    changeLayout(layout => layout === wb.layout ? placed.layout : splitPane(layout, sourceId, 'right', tab).layout)
-    setFocusedPaneId(placed.paneId)
-  }
-  /**
-   * Opens a file as a tab: where it is open already, else in the pane in use, in the place of a
-   * file only looked at there. `keep` (a double press) keeps it; else it is only looked at until
-   * it is edited.
-   */
-  const openEditorTab = (path: string, keep: boolean) => {
-    const id = fileTabId(path)
-    const holder = paneHolding(wb.layout, id)
-    const target = holder ?? findPane(wb.layout, focusedId)
-    if (!target) return
-    const shown = target.sessionId
-    if (holder) changeLayout((l) => activateTab(l, holder.id, id))
-    else if (shown && isFileTab(shown) && previewFiles.has(shown)) changeLayout((l) => replaceTab(l, target.id, shown, id))
-    else changeLayout((l) => setPaneSession(l, target.id, id))
-    setFocusedPaneId(target.id)
-    setPreviewFiles((was) => {
-      const next = new Set(was)
-      if (!holder && shown && isFileTab(shown) && was.has(shown)) next.delete(shown)
-      if (keep) next.delete(id)
-      else if (!holder) next.add(id)
-      return next
-    })
-    return target.id
-  }
-  const openFileTab = (path: string, keep: boolean, position?: FileLinkPosition) => {
-    if (isHere(path) && showMedia(path)) return
-    if (isHere(path) && isPdfFile(path)) {
-      void openPdf(path).then((opened) => { if (!opened) openEditorTab(path, keep) })
-    } else {
-      const paneId = openEditorTab(path, keep)
-      if (position && paneId) setEditorJump({ path, position, workbenchId: wb.id, paneId })
-    }
-  }
-  // Go to Definition in an editor, to another file.
-  setOpenFileAt((path, position) => openFileTab(path, true, position))
-  openChatEditorRef.current = ({ editorPath: path, asked, origin, position }) => {
-    // File checks can finish after the person has switched to another conversation or workbench.
-    if (origin && (origin.workbenchId !== wb.id || origin.paneId !== focusedId || findPane(wb.layout, focusedId)?.sessionId !== origin.sessionId)) return
-    const asPage = !position && isHere(path) && /\.html?$/i.test(path)
-    const tab = asPage ? htmlPreviewTabId(path) : fileTabId(path)
-    // And after they have closed the very tab it was to show.
-    if (closedSince(tab, asked) && !paneHolding(wb.layout, tab)) return forgetText(path)
-    if (asPage) previewHtmlBeside(path)
-    else {
-      const paneId = openEditorTab(path, false)
-      setEditorJump(position && paneId ? { path, position, workbenchId: wb.id, paneId } : null)
-    }
-  }
-  // A terminal's HTML link, modifier-clicked: shown beside the session when it is in its folder,
-  // else opened as any file is.
-  previewTerminalHtmlRef.current = (link) => {
-    const absolute = /^([a-z]:[\\/]|[\\/])/i.test(link.target) ? link.target : `${(link.cwd ?? '').replace(/[\\/]+$/, '')}/${link.target}`
-    const { relative } = pathsOf(absolute, link.cwd)
-    if (!farFile(link.target, link.cwd) && relative && insidePath(relative)) previewHtmlBeside(absolute, link.sessionId)
-    else terminals.openTerminalLink(link)
-  }
-  /** A file only looked at becomes one kept open (edited, or pressed twice). */
-  const keepFile = (id: string) =>
-    setPreviewFiles((was) => {
-      if (!was.has(id)) return was
-      const next = new Set(was)
-      next.delete(id)
-      return next
-    })
+  const { previewHtmlBeside, openEditorTab, openFileTab, keepFile } = createOpenFiles({ wb, focusedId, changeLayout, setFocusedPaneId, previewFiles, setPreviewFiles, setEditorJump, openChatEditorRef, previewTerminalHtmlRef })
   /** Shows a session's changes in the right sidebar (its pane in use), or hides them. */
   const toggleChangesOf = (sessionId: string) => {
     const holder = paneHolding(wb.layout, sessionId)
@@ -1497,7 +1417,7 @@ export function App() {
       if (paneId) setFocusedPaneId(paneId)
     },
     onHandOff: async (session: Session, vendor: VendorId) => {
-      if (!(await handOffNow(stateRef, update, session, vendor))) window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
+      if ((await handOffNow(stateRef, update, session, vendor)) === 'unreadable') window.alert(t('The conversation of "{title}" cannot be read now, so it was not handed off.', { title: session.title }))
     },
     // In its own terminal where it has one; else in a shell beside its chat.
     onSetupRetry: (sessionId: string) => terminals.retrySetup(sessionId),

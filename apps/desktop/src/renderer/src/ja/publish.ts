@@ -43,6 +43,7 @@ export const publish: Readonly<Record<string, string>> = {
   '{commit} (no branch)': '{commit}（ブランチなし）',
   'No branch checked out (a detached HEAD), at {ref}: commit {commit}': 'ブランチに乗っていません（detached HEAD）。{ref} の位置、コミット {commit}',
   'No branch checked out (a detached HEAD), at commit {commit}': 'ブランチに乗っていません（detached HEAD）。コミット {commit}',
+  'Git and agents can run commands set up in this folder, such as its hooks. Trust it only if you know where it came from.': 'Git やエージェントは、このフォルダーに設定されたフックなどのコマンドを実行することがあります。入手元が分かっているときだけ信頼してください。',
   'Commit…': 'コミット…',
   'Commit staged changes': 'ステージ済みの変更をコミット',
   'Amend last commit…': '直前のコミットを修正…',

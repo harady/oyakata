@@ -7,6 +7,7 @@ import { canAutoMerge, pullChangedSince, pullRequestAsked, type MergeMethod, typ
 import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/api'
 import { inOneLine, sentences, t } from './i18n'
 import { mergeNotice, PublishDialog } from './changesPublish'
+import { trusting } from './folderTrustAsk'
 import { BLOCKER_TEXT, METHOD_LABEL } from './mergeWords'
 import type { SeenCommit } from './checks'
 
@@ -89,9 +90,10 @@ export function PullRequestMergeDialog({ root, branch, pr, seen, checkout, metho
     if (!checkout || !merge?.base || sending) return
     setSending(true)
     setError('')
-    const done = await window.oyakata.updatePullBranch(checkout.id, root, branch, pr.url, merge.head, merge.base)
+    const done = await trusting(() => window.oyakata.updatePullBranch(checkout.id, root, branch, pr.url, merge.head, merge.base!), setSending)
       .catch(() => ({ ok: false as const, error: 'Git could not merge the base branch. Check Changes before trying again.' }))
     setSending(false)
+    if (!done) return
     if (!done.ok) return setError(done.error)
     setUpdated({ base: merge.base, conflicts: done.conflicts })
   }
