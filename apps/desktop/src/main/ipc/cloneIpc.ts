@@ -1,5 +1,7 @@
 import type { IpcMain } from 'electron'
-import { cloneRepository, type RunningClone } from '../gitClone.ts'
+import { cloneThere } from '../farClone'
+import { isFar } from '../farFiles'
+import { cloneRepository, type CloneProgress, type RunningClone } from '../gitClone.ts'
 import { startGit } from '../gitCloneStart'
 
 /** One clone at a time for a window: asked for again, it is refused until the first ends. */
@@ -9,7 +11,8 @@ export function registerCloneIpc(ipcMain: IpcMain): void {
   ipcMain.handle('git:clone', async (e, address: unknown, parent: unknown) => {
     const window = e.sender.id
     if (running.has(window)) return { ok: false, error: 'A clone is running already.' }
-    const clone = cloneRepository(address, parent, (p) => { if (!e.sender.isDestroyed()) e.sender.send('git:clone-progress', p) }, startGit)
+    const tell = (p: CloneProgress) => { if (!e.sender.isDestroyed()) e.sender.send('git:clone-progress', p) }
+    const clone = isFar(parent) ? cloneThere(address, parent, tell) : cloneRepository(address, parent, tell, startGit)
     running.set(window, clone)
     try {
       return await clone.done

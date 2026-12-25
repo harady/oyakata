@@ -48,7 +48,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Open a `localhost` link of a session over SSH to see the page its server there shows, in your browser here. Oyakata leads a port of this computer to it only once you open the link; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - Sign in from a command on a machine over SSH that waits for your browser, as `codex login` does. Open the link it prints, and the browser gets back to the command there; see [Open a page served there](another-machine.md#open-a-page-served-there).
 - For a question unrelated to a project, choose **No project**. The session gets a folder under `~/Oyakata/scratch` that stays when you remove the session. Oyakata made it empty, so a chat there starts without asking whether you trust it. If you put files in it before the first message, or replace the folder, the chat asks as in any other folder.
-- To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder.
+- To start from a repository that is not on this computer yet, choose **Clone from URL…** and enter an https or ssh address and the folder to put it in. Oyakata clones it and chooses the new folder. The folder can be [on another machine or in WSL](another-machine.md#clone-a-repository-there), where the Git installed there does it.
 - While cloning, Git never asks a question (its own message is shown instead), and a password in the address is hidden and not kept in the clone. **Cancel** removes only the folder it made.
 - If a folder goes missing, the session waits until it comes back. If you moved it, point the session to its new location.
 
@@ -72,7 +72,8 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - On the desktop, choose `/export` to [save a conversation as Markdown](chat.md#save-a-conversation).
 - When a message holds what looks like an API key, a line above the box says so and **Remove** takes it out, on the computer and the phone; you can still send it ([which keys it knows](chat.md#send-a-message)).
 - If the agent cannot accept an image, Oyakata tells you when it will send the file path instead.
-- A video an agent writes into its reply as an image of a local file plays in place, with its controls and never by itself. Pause it and choose **Annotate** to mark a frame for the agent ([videos in a reply](chat.md#videos-in-a-reply)).
+- A picture an agent writes into its reply by its path in the session's folder is shown in place; press it to see it larger ([pictures in a reply](chat.md#pictures-and-videos-in-a-reply)).
+- A video an agent writes into its reply as an image of a local file plays in place, with its controls and never by itself. Pause it and choose **Annotate** to mark a frame for the agent ([videos in a reply](chat.md#pictures-and-videos-in-a-reply)).
 - Select part of a reply to quote it in your next message. Click a file path in the reply to open the file.
 - With Claude Code or Codex, press `Ctrl+;` or type `/btw` to ask in a side chat at the right, and go on asking there, outside the main conversation. Antigravity also supports `/btw` in chat.
 

@@ -459,6 +459,7 @@ export const git: Readonly<Record<string, string>> = {
   'Choose…': '選択…',
   Clone: 'クローン',
   'Cloning…': 'クローン作成中…',
+  'That machine is not connected, or was cut off before the clone was done.': '接続先とつながっていないか、クローンが終わる前に接続が切れました。',
   'Git could not clone it.': 'クローンできませんでした。URL と、そのリポジトリを読める権限があるかを確認してください。',
   'Only https and ssh addresses can be cloned.': 'クローンできるのは https と ssh の URL だけです。',
   'That is not a Git address.': 'Git の URL ではありません。',

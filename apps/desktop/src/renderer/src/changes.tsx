@@ -527,7 +527,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         <BranchSwitch key={'branch:' + folder} folder={folder} busy={props.busy} working={props.workingFolders} refresh={branchRefresh} tree={props.branchTree} operation={operation}
           onSwitched={() => { refreshSwitched(folder); requestOptions() }} />
         <ChangesTotal folder={folder} />
-        {!all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
+        {/* It asks Git of the whole folder again with each list read: before the first, that would only hold the list up. */}
+        {all !== NONE && !all.apart && (branches.length > 0 || commits.length > 0 || all.uncommitted.length > 0) && <ChangesPublish key={folder}
           folder={folder} draftSessionId={here ? props.draftSessionId : undefined} refresh={all} turn={props.busy} onAskAgent={props.onAskAgent} disabled={indexPending} inOperation={!!operation} onChanged={() => { refreshChanges(folder); requestOptions() }} />}
         {props.notes && <NotesBar notes={props.notes} />}
         {operation && <div className="changes-git-operation">

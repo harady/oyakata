@@ -3,6 +3,7 @@
 // reads one here. Which calls it takes is the tables in farCalls; farFolder.ts asks them.
 
 import { parentPort } from 'node:worker_threads'
+import { stopClones } from './clonesThere'
 import { changeActions, changeCalls } from './farCalls/changes'
 import { fileCalls } from './farCalls/files'
 import { phoneCalls } from './farCalls/phone'
@@ -12,4 +13,4 @@ import { takeBackUnclaimed } from './unclaimedWorktrees'
 
 const others = Object.fromEntries(Object.entries({ ...changeCalls, ...changeActions, ...worktreeCalls, ...phoneCalls }).map(([name, call]) => [name, (_tell: () => void, ...args: unknown[]) => (call as (...given: unknown[]) => unknown)(...args)])) satisfies FarCalls
 
-parentPort!.on('message', serveFolders({ ...others, ...fileCalls }, (message) => parentPort!.postMessage(message), () => void takeBackUnclaimed().finally(() => process.exit()), MAKING))
+parentPort!.on('message', serveFolders({ ...others, ...fileCalls }, (message) => parentPort!.postMessage(message), () => void Promise.all([takeBackUnclaimed(), stopClones()]).finally(() => process.exit()), MAKING))
