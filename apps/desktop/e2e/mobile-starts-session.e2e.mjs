@@ -220,8 +220,10 @@ try {
     mainSay('phone sees it ended')
     await box.fill(`again ${i}.`)
     await box.press('Enter')
+    await box.fill(`and ${i}.`)
+    await box.press('Enter')
     mainSay('sent')
-    const back = await until(async () => (await chat.innerText()).includes(`Echo: again ${i}.`), 25_000)
+    const back = await until(async () => (await chat.innerText()).includes(`Echo: again ${i}.`) && (await chat.innerText()).includes(`Echo: and ${i}.`), 25_000)
     check(`round ${i}`, back)
     if (!back) {
       mainSay(`box: ${await box.inputValue()}`)
