@@ -13,6 +13,7 @@ import { answerSecret, pendingSecrets } from '../secrets'
 import { answerBrowserAccess, pendingBrowserAccess } from '../agentBrowser'
 import { folderTrusted, placeToKeep, previewTrusted, setPlaceKeeper, terminalAsksAbout, TRUST_FIRST } from '../folderTrust'
 import { makeFolder } from '../madeFolders'
+import { editingFile } from '../editedFiles'
 import { appState, cutOffNow, keepState, newPagesFromBefore, noteGoOnTurn, savedSettings, sessionById, stateNamingSessions, statePath, waitsToGoOn } from '../appState'
 import { lastAnswer } from '../sessionRead'
 import { saveAttachment } from '../attachments'
@@ -505,6 +506,8 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
     } catch {
       return 'The file is not there'
     }
+    const saveFirst = 'Save your changes before saving a copy.'
+    if (editingFile(full)) return saveFirst
     let to = isTestRun() ? process.env.OYAKATA_SAVE_COPY_TO : undefined
     if (!to) {
       const window = BrowserWindow.fromWebContents(e.sender)
@@ -513,6 +516,9 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
       if (picked.canceled || !picked.filePath) return ''
       to = picked.filePath
     }
+    // Either file may have been edited in another window while the dialog was open.
+    if (editingFile(full)) return saveFirst
+    if (editingFile(to)) return 'The destination has unsaved changes. Save them or choose another name.'
     try {
       await copyFile(full, to)
       return ''
