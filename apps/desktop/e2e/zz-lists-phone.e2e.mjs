@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { closeApp, tempFolder } from './testData.mjs'
 import { asksSince, compare, countAsks, launch, mainStall, pressed, sleep, until, use, watchMain } from './zz-lists.mjs'
 
-await compare('phone history', { '100': 100, '1800': 1800 }, 1, async (count) => {
+await compare('phone history', { '100': 100, '1800': 1800 }, 5, async (count) => {
   const userData = tempFolder('lists-')
   const work = join(userData, 'work'); mkdirSync(work)
   const port = 20000 + Math.floor(Math.random() * 20000)

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { closeApp, tempFolder } from './testData.mjs'
 import { asksSince, changeTitles, compare, countAsks, launch, pressed, sleep, stopTitles, until, use } from './zz-lists.mjs'
 
-await compare('items', { '20': [20, 5], '300': [300, 5], '300 in lines of 50': [300, 50] }, 1, async ([count, line]) => {
+await compare('items', { '20': [20, 5], '300': [300, 5], '300 in lines of 50': [300, 50] }, 5, async ([count, line]) => {
   const userData = tempFolder('lists-')
   const work = join(userData, 'work'); mkdirSync(work)
   const at = Date.now() - 3_600_000

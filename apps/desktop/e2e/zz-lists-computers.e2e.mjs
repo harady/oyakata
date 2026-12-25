@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { closeApp, tempFolder } from './testData.mjs'
 import { compare, launch, sleep, until, use } from './zz-lists.mjs'
 
-await compare('computers', { '1 of 5': [1, 5], '5 of 5': [5, 5], '5 of 60': [5, 60] }, 1, async ([computers, count]) => {
+await compare('computers', { '1 of 5': [1, 5], '5 of 5': [5, 5], '5 of 60': [5, 60] }, 3, async ([computers, count]) => {
   const at = Date.now() - 3_600_000
   const folder = (sessions, more = {}, shown = null) => {
     const userData = tempFolder('lists-')
