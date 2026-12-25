@@ -139,6 +139,13 @@ test('what changed inside a submodule stays out of the commit, and the rest goes
   const moved = (await state())?.everything
   assert.deepEqual([moved?.files, moved?.submodules], [[{ path: 'libs/ui' }], ['libs/ui']], 'both are told')
   assert.ok((await commitAllChanges(root, moved?.revision, 'Newer library')).ok)
+
+  // Another commit alone is something to commit, unless the repository says to ignore the submodule.
+  git('-C', 'libs/ui', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-a', '-m', 'Inside again')
+  assert.equal((await state())?.dirty, true)
+  git('config', 'submodule.libs/ui.ignore', 'all')
+  const ignored = await state()
+  assert.ok(ignored && !ignored.dirty && !ignored.everything && !ignored.notEverything)
 })
 
 test('a commit that a hook refuses leaves what was staged as it was', async () => {
