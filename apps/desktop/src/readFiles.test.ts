@@ -12,7 +12,7 @@ import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt()
 const { asSessionNames, setSessionFolders } = await import('./main/changes.ts')
-const { documentImage, folderEntries, folderStatus, localImage, namedFile, readImageFile, readOutsideImage, readOutsideText, readTextFile, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
+const { documentImage, folderEntries, folderStatus, localImage, namedFile, readImageFile, readOutsideImage, readOutsideText, readTextFile, replyImage, searchFolderText, sessionImage } = await import('./main/readFiles.ts')
 const { filesWithText, findFileContents, findFileContentsIn, foldersElsewhere } = await import('./main/folderSearch.ts')
 const { diskOnce, LeadsElsewhere, realPlace } = await import('./main/drivePath.ts')
 const { noteShown, unwatchShown, watchShown } = await import('./main/shownFolders.ts')
@@ -108,6 +108,29 @@ test('a file a session names is found in its folder only', async () => {
   assert.equal(await namedFile('large.log', root), join(root, 'large.log'))
   assert.match((await sessionImage(join(root, 'dot.png'))) ?? '', /^data:image\/png;base64,/)
   assert.equal(await sessionImage(join(outside, 'secret.png')), null)
+})
+
+test('a picture a reply names is read only from inside its session’s folder, when it is one', async (t) => {
+  const header = (width: number, height: number) => {
+    const bytes = Buffer.alloc(33)
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13]).copy(bytes)
+    bytes.write('IHDR', 12)
+    bytes.writeUInt32BE(width, 16)
+    bytes.writeUInt32BE(height, 20)
+    return bytes
+  }
+  mkdirSync(join(root, 'my shots'), { recursive: true })
+  for (const at of [join(root, 'my shots', 'a b.png'), join(outside, 'real.png')]) writeFileSync(at, header(20, 10))
+  for (const named of ['my shots/a b.png', join(root, 'my shots', 'a b.png')]) assert.match((await replyImage(named, root)) ?? '', /^data:image\/png;base64,/, named)
+  // Out of the folder, by its path, by going up or through a link; on another computer; not there; no session's folder.
+  const refused: [unknown, unknown][] = [[join(outside, 'real.png'), root], ['../outside/real.png', root], ['\\\\server\\share\\real.png', root], ['//server/share/real.png', root], ['gone.png', root], ['real.png', outside], ['real.png', undefined], [null, root]]
+  if (link(t, outside, join(root, 'shots out'), 'junction')) refused.push(['shots out/real.png', root])
+  // Not a picture by its name or by what is in it, too large a file, too many pixels declared.
+  writeFileSync(join(root, 'words.png'), 'not a picture')
+  writeFileSync(join(root, 'huge.png'), header(100_000, 100_000))
+  writeFileSync(join(root, 'heavy.png'), Buffer.concat([header(20, 10), Buffer.alloc(8 * 1024 * 1024)]))
+  refused.push(['README.md', root], ['words.png', root], ['huge.png', root], ['heavy.png', root])
+  for (const [path, cwd] of refused) assert.equal(await replyImage(path, cwd), null, String(path))
 })
 
 test('an image is given to show with its time, not again while it is the same, or why it is not', async (t) => {

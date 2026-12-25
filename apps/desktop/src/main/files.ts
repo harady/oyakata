@@ -21,7 +21,7 @@ import { asSessionNames, changeDiff, folderOk, repoOf, sessionFolderHolding, sta
 import { pastedImageExtension } from './attachments'
 import { onItsDrive, realInside } from './drivePath'
 import { isFullPath } from './pathChecks'
-import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readImageFile, readOutsideImage, readOutsideText, readTextFile, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
+import { BOM, documentImage, fileInSession, folderEntries, folderStatus, readImageFile, readOutsideImage, readOutsideText, readTextFile, replyImage, searchFolderText, sessionSubfolder, type SessionSubfolder } from './readFiles'
 import { isSameEntry } from './sameFile'
 import { writeTextFile } from './writeFiles'
 import { createFolderEntry, existingEntry, renameFolderEntry } from './folderEntry'
@@ -342,6 +342,8 @@ export function registerFileIpc(ipcMain: IpcMain): void {
   onLookAgainFar((machine) => void farReached(machine))
   setFarWatched(showsFar)
   ipcMain.handle('files:copyIn', (_e, folder: unknown, sub: unknown, sources: unknown) => copyIntoFolder(folder, sub, sources))
+  // What a session on another machine names is not read here.
+  ipcMain.handle('files:reply-image', (_e, path: unknown, cwd: unknown) => (isFar(cwd) ? null : replyImage(path, cwd).catch(() => null)))
   ipcMain.handle('files:document-image', (_e, document: unknown, ref: unknown) => (isFar(document) ? farDocumentImage(document, ref) : documentImage(document, ref)).catch(() => null))
   ipcMain.handle('files:add-image', (_e, document: unknown, source: unknown) => addDocumentImage(document, source).catch(() => null))
   ipcMain.handle('files:read', (_e, path: unknown) => (isFar(path) ? farText(path) : readTextFile(path)))

@@ -49,6 +49,9 @@ for (let row = 0; row < size.height; row++) dots[row * (size.width + 1)] = 0
 writeFileSync(join(cwd, 'white.png'), Buffer.concat([
   Buffer.from('89504e470d0a1a0a', 'hex'), part('IHDR', head), part('IDAT', deflateSync(dots)), part('IEND', Buffer.alloc(0)),
 ]))
+mkdirSync(join(cwd, 'my shots'))
+copyFileSync(join(cwd, 'white.png'), join(cwd, 'my shots', 'white one.png'))
+copyFileSync(join(cwd, 'white.png'), join(cwd, '..', 'away.png'))
 // On Windows, a path with a backslash before a sign that Markdown would take as escaped.
 const dotted = join(cwd, '.notes', '_draft.md')
 mkdirSync(dirname(dotted))
@@ -62,6 +65,7 @@ const messages = [
   { role: 'user', text: 'Show a section' },
   { role: 'assistant', text: '[Cursor target](target.md#L40C4) and [Listen to the clip](voice.wav) and [Large picture](white.png) and [Play the clip](clip.webm) and [Plan elsewhere](../plan.md#L40C4)' + (onWindows ? `\n\nIt is at ${dotted} or [Draft link](${dotted})\n\n${programs.map((path) => `[Run ${basename(path)}](${path})`).join(' and ')}` : '') },
   { role: 'assistant', text: `A video the agent made: ![Demo clip](clip.webm)\n\nBy its full path: ![Same clip](${join(cwd, 'clip.webm').replaceAll('\\', '/')})\n\nAs Windows writes it: ![Written clip](${join(cwd, '.notes', '_clip.webm')})\n\nAs a file address: ![Third clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nA link, not an image: [Linked clip](file:///${join(cwd, 'clip.webm').replaceAll('\\', '/').replace(/^\//, '')})\n\nNot there: ![Gone clip](gone.webm)` },
+  { role: 'assistant', text: `A picture the agent made: ![White picture](white.png)\n\nBy its full path, with a space in it: ![Spaced picture](<${join(cwd, 'my shots', 'white one.png').replaceAll('\\', '/')}>)\n\nAs a file address: ![Addressed picture](file:///${encodeURI(join(cwd, 'my shots', 'white one.png').replaceAll('\\', '/').replace(/^\//, ''))})\n\nNot in the folder: ![Away picture](../away.png)\n\nNot there: ![Gone picture](gone.png)\n\nOn another computer: ![Far picture](//server/share/far.png)` },
 ]
 writeFileSync(join(logs, id + '.jsonl'), messages.map(({ role, text }, i) => JSON.stringify({
   type: role, uuid: 'r' + i, sessionId: id, cwd, message: { role, content: [{ type: 'text', text }] },

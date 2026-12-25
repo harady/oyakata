@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { videoPath } from './renderer/src/videoPath.ts'
+import { picturePath, videoPath } from './renderer/src/videoPath.ts'
 
 test('a path as written is the path', () => {
   assert.equal(videoPath('out/demo.mp4'), 'out/demo.mp4')
@@ -17,6 +17,13 @@ test('a file address is read once, so distinct file names stay distinct', () => 
 test('an address with another computer’s name opens no local file', () => {
   assert.equal(videoPath('file://server/share/demo.mp4'), null)
   assert.equal(videoPath('file://localhost/home/me/demo.mp4'), '/home/me/demo.mp4')
+})
+
+test('a picture is named the same ways, and never one on another computer', () => {
+  assert.equal(picturePath('out/shot.png'), 'out/shot.png')
+  assert.equal(picturePath('C:/my%20work/shot.JPG'), 'C:/my work/shot.JPG')
+  assert.equal(picturePath('file:///C:/my%20work/shot.webp'), 'C:/my work/shot.webp')
+  for (const none of ['\\\\server\\share\\shot.png', '//server/share/shot.png', 'file://server/share/shot.png', 'file:////server/share/shot.png', 'https://example.com/shot.png', 'demo.mp4', 'notes.txt']) assert.equal(picturePath(none), null, none)
 })
 
 test('what is not a local video is none', () => {

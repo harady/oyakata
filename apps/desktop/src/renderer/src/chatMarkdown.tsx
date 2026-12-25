@@ -16,9 +16,8 @@ import { Diagram } from './diagram'
 import { Formula, looksLikeMath } from './math'
 import { fileExists, openFile, showChatImage } from './files'
 import { t } from './i18n'
-import { mediaType } from '../../shared/mediaType'
 import { annotateVideoFrame, useFrameReady } from './videoFrame'
-import { videoPath } from './videoPath'
+import { isPicturePath, isVideoPath, picturePath, videoPath } from './videoPath'
 import { useForAWhile } from './forAWhile'
 import { streamingBlocks } from './streamingBlocks'
 
@@ -258,10 +257,11 @@ function showLinkMenu(e: React.MouseEvent, link: TerminalLink): void {
 
 /** Keeps a link to a Windows drive (`C:\…`), which the default check takes for a scheme. */
 function chatUrl(url: string, key?: string): string {
-  // A video the agent made, named as a file address: kept as written and read once, where it is drawn (see videoPath); only an image's address, a link's is dropped as any other.
-  if (key === 'src' && /^file:\/\//i.test(url) && mediaType(url)?.startsWith('video/')) return url
-  // A link's backslashes are encoded by now, and a video's.
-  if (/^[a-z]:%5c/i.test(url) && (key === 'href' || (key === 'src' && mediaType(url)?.startsWith('video/')))) return url
+  // A video or picture the agent made, named as a file address: kept as written and read once, where it is drawn (see videoPath); only an image's address, a link's is dropped as any other.
+  const shown = key === 'src' && (isVideoPath(url) || isPicturePath(url))
+  if (shown && /^file:\/\//i.test(url)) return url
+  // A link's backslashes are encoded by now, and those of what is shown.
+  if (/^[a-z]:%5c/i.test(url) && (key === 'href' || shown)) return url
   return isDrivePath(url) ? url : defaultUrlTransform(url)
 }
 
@@ -314,6 +314,49 @@ function ChatVideo({ path, alt }: { path: string; alt: string }) {
             onClick={() => { if (player.current) annotateVideoFrame(player.current, path, folder, origin?.sessionId) }}>{t('Annotate')}</button>
         </>
         : <span className="chat-video-wait" role="img" aria-label={alt || name} />}
+    </span>
+  )
+}
+
+/**
+ * A picture the agent made, written in its reply with the path of a file on this computer. It is read once
+ * it comes into view, and only from inside the session's folder (see replyImage): what a reply names must
+ * not make the app read elsewhere by itself. One not shown leaves its description and its path, which opens
+ * as any path in a reply does.
+ */
+function ChatPicture({ path, alt }: { path: string; alt: string }) {
+  const { folder, origin } = useContext(ChatLocation)
+  const box = useRef<HTMLSpanElement>(null)
+  const [near, setNear] = useState(typeof IntersectionObserver === 'undefined')
+  const [url, setUrl] = useState('')
+  // The phone has no way to read it.
+  const [failed, setFailed] = useState(typeof window.oyakata.replyImage !== 'function')
+  const name = path.split(/[\\/]/).pop() || path
+  useEffect(() => {
+    const element = box.current
+    if (near || !element) return
+    const watcher = new IntersectionObserver((seen) => { if (seen.some((s) => s.isIntersecting)) setNear(true) }, { rootMargin: '200px' })
+    watcher.observe(element)
+    return () => watcher.disconnect()
+  }, [near])
+  useEffect(() => {
+    if (!near || failed) return
+    let live = true
+    void window.oyakata.replyImage(path, folder).catch(() => null).then((found) => {
+      if (!live) return
+      if (found) setUrl(found)
+      else setFailed(true)
+    })
+    return () => { live = false }
+  }, [near, failed, path, folder])
+  if (failed) return <>{alt && alt !== name && alt !== path ? `${alt} · ` : ''}<FilePath path={path} code>{path}</FilePath></>
+  return (
+    <span ref={box} className="chat-picture" onContextMenu={(e) => showPathMenu(e, path, folder)}>
+      {url
+        ? <button type="button" title={t('Click to enlarge')} onClick={() => void openFile(path, folder, origin)}>
+            <img src={url} alt={alt || name} decoding="async" draggable={false} onError={() => setFailed(true)} />
+          </button>
+        : <span className="chat-picture-wait" role="img" aria-label={alt || name} />}
     </span>
   )
 }
@@ -374,7 +417,10 @@ const MARKDOWN: Components = {
     if (typeof src !== 'string') return null
     if (SAFE_IMAGE.test(src)) return <img src={src} alt={alt ?? ''} />
     const path = videoPath(src)
-    return path ? <ChatVideo path={path} alt={alt ?? ''} /> : null
+    if (path) return <ChatVideo path={path} alt={alt ?? ''} />
+    const picture = picturePath(src)
+    // One that is not shown still says what it was to be.
+    return picture ? <ChatPicture path={picture} alt={alt ?? ''} /> : <>{alt}</>
   },
   table: ({ children }) => <MessageTable>{children}</MessageTable>,
 }
