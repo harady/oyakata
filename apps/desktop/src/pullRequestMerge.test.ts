@@ -9,18 +9,18 @@ type Done = (error: unknown, out: string, err: string) => void
 const head = 'a'.repeat(40)
 const url = 'https://github.com/example/app/pull/7'
 /** `cut`: when the connection breaks, before GitHub has the request or after it did what was asked. */
-const github = { merged: false, auto: '', writes: 0, cut: '' as '' | 'before' | 'after', reads: true, error: 'read: connection reset by peer' }
+const github = { merged: false, draft: false, auto: '', writes: 0, cut: '' as '' | 'before' | 'after', reads: true, error: 'read: connection reset by peer' }
 const stands = globalThis as { gh?: unknown }
 stands.gh = (args: string[], done: Done) => {
   let input = ''
   setImmediate(() => {
     const at = args.join(' ')
     const cut = () => done({ code: 1 }, '', github.error)
-    if (args[0] === 'pr') return done(null, JSON.stringify([{ number: 7, title: 'Fix', url, state: 'OPEN', isDraft: false, headRefName: 'fix' }]), '')
+    if (args[0] === 'pr') return done(null, JSON.stringify([{ number: 7, title: 'Fix', url, state: 'OPEN', isDraft: github.draft, headRefName: 'fix' }]), '')
     const merge = at.includes('/pulls/7/merge')
     if (!merge && !at.includes('graphql')) {
       if (!github.reads) return cut()
-      return done(null, JSON.stringify({ number: 7, state: github.merged ? 'closed' : 'open', merged: github.merged, title: 'Fix', mergeable_state: 'blocked',
+      return done(null, JSON.stringify({ number: 7, state: github.merged ? 'closed' : 'open', merged: github.merged, draft: github.draft, title: 'Fix', mergeable_state: 'blocked',
         node_id: 'PR_7', head: { sha: head }, auto_merge: github.auto ? { merge_method: github.auto } : null }), '')
     }
     github.writes++
@@ -31,6 +31,10 @@ stands.gh = (args: string[], done: Done) => {
       return github.cut ? cut() : done(null, 'true', '')
     }
     const { query, variables } = JSON.parse(input) as { query: string; variables: { method?: string } }
+    if (query.includes('markPullRequestReadyForReview')) {
+      github.draft = false
+      return github.cut ? cut() : done(null, '{}', '')
+    }
     github.auto = query.includes('enable') ? variables.method!.toLowerCase() : ''
     return github.cut ? cut() : done(null, JSON.stringify({ data: { x: { pullRequest: { autoMergeRequest: github.auto ? { mergeMethod: variables.method } : null } } } }), '')
   })
@@ -45,17 +49,38 @@ loadAsBuilt({
   './worktrees': 'export const git = 0, skippedChanges = 0, repositoryRoot = 0, SAFE_GIT_ENV = {}, repositoryWithCheckout = 0, madeFrom = 0, sameFolder = 0',
 })
 const { pullRequestsOf } = await import('./main/pullRequests.ts')
-const { autoMergePullRequest, mergePullRequest } = await import('./main/pullRequestMerge.ts')
+const { autoMergePullRequest, mergePullRequest, readyPullRequest } = await import('./main/pullRequestMerge.ts')
 
 const root = process.cwd()
 /** The pull request as first listed (open), with GitHub answering as given. */
 const anew = async (given: Partial<typeof github> = {}) => {
-  Object.assign(github, { merged: false, auto: '', writes: 0, cut: '', reads: true, error: 'read: connection reset by peer' }, given)
-  assert.equal((await pullRequestsOf([root]))[root]?.fix?.state, 'open')
+  Object.assign(github, { merged: false, draft: false, auto: '', writes: 0, cut: '', reads: true, error: 'read: connection reset by peer' }, given)
+  assert.equal((await pullRequestsOf([root]))[root]?.fix?.state, github.draft ? 'draft' : 'open')
 }
 const merge = () => mergePullRequest(root, 'fix', url, 'merge', head)
 const auto = (method: string | null) => autoMergePullRequest(root, 'fix', url, method, head)
 const said = (reply: { ok: boolean; error?: string }) => (reply.ok ? 'ok' : reply.error)
+
+test('a draft is made ready for review, and one that is ready already is not asked for again', async () => {
+  await anew({ draft: true })
+  const ready = () => readyPullRequest(root, 'fix', url)
+  const reply = await ready()
+  assert.ok(reply.ok && reply.pullRequest.state === 'open', JSON.stringify(reply))
+  assert.equal(said(await ready()), 'ok')
+  assert.equal(github.writes, 1)
+  assert.equal(said(await readyPullRequest(root, 'fix', url + '1')), 'The pull request changed. Open its menu again.')
+})
+
+test('a draft made ready with the answer lost is looked at again', async () => {
+  const lost = async (given: Partial<typeof github>, then = {}) => {
+    await anew({ draft: true, ...given })
+    const asked = readyPullRequest(root, 'fix', url)
+    Object.assign(github, then)
+    return said(await asked)
+  }
+  assert.equal(await lost({ cut: 'after' }), 'ok')
+  assert.equal(await lost({ cut: 'before' }), 'GitHub did not answer. Oyakata checked, and the pull request is still a draft. Try again.')
+})
 
 test('a merge whose answer was lost is merged, and asked for once', async () => {
   await anew({ cut: 'after' })

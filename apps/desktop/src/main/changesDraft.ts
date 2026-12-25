@@ -1,29 +1,14 @@
-import { draftPrompt, parseCommitDraft, parsePullRequestDraft, pullRequestTemplatePath, RECENT_SUBJECTS, TEMPLATE_FOLDERS, vendorEnv, type DraftInput, type DraftKind } from '@oyakata/core'
+import { draftPrompt, parseCommitDraft, parsePullRequestDraft, RECENT_SUBJECTS, vendorEnv, type DraftInput, type DraftKind } from '@oyakata/core'
 import { savedSettings, sessionById } from './appState'
 import { failed, hash, inCheckout, snapshot, stale } from './changePublish'
 import { gitIn, type Repo } from './changes'
 import { askAgentOnce, DRAFT_AGENTS, isDraftAgent } from './draftAgent'
 import { folderTrusted, TRUST_FIRST } from './folderTrust'
+import { pullRequestTemplate } from './pullRequestTemplate'
 import type { ChangesTextDraftResult } from '../shared/api'
 
 /** One subject a line; a very long one is cut, as it only shows how they are written. */
 const subjects = (log: string) => log.split('\n').filter(Boolean).map((subject) => subject.slice(0, 200))
-
-/**
- * The repository's pull request template as it stands on the base branch, read from Git and not from
- * the folder, so a link in its place leads nowhere. Undefined when there is none or it cannot be read.
- */
-async function pullRequestTemplate(repo: Repo, ref: string): Promise<string | undefined> {
-  const top = ['ls-tree', '-z', '--full-tree', ref, '--']
-  const lists = await Promise.all([gitIn(repo, top), gitIn(repo, [...top, ...TEMPLATE_FOLDERS.filter(Boolean)])])
-  const files = new Map(lists.flatMap((list) => list.ok ? list.out.split('\0') : []).flatMap((line) => {
-    const file = /^100\d{3} blob ([0-9a-f]{40,64})\t(.+)$/s.exec(line)
-    return file ? [[file[2]!, file[1]!] as const] : []
-  }))
-  const path = pullRequestTemplatePath([...files.keys()])
-  const text = path && await gitIn(repo, ['cat-file', 'blob', files.get(path)!])
-  return text && text.ok ? text.out : undefined
-}
 
 /**
  * A draft of the commit message, or of the pull request's title and description, written by the

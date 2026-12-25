@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { elapsedText } from './chatFormat'
-import { commandKey, isHere } from '@oyakata/core'
+import { commandKey, isHere, type PullRequest } from '@oyakata/core'
 import type { ChangesPublishState, PublishResult, PullRequestDraft, RepositoryDraft } from '../../shared/api'
 import { t } from './i18n'
+import { PullRequestActivityDialog } from './checks'
 import { nextStep, type NextStep } from './publishNext'
 
 type PublishAction = 'commit' | 'push' | 'pr' | 'repository'
@@ -71,7 +72,8 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   onAskAgent?: (message: string) => string | null
 }) {
   const [action, setAction] = useState<PublishAction>()
-  const [done, setDone] = useState<{ action: PublishAction | 'pull'; url?: string; amended?: boolean }>()
+  const [done, setDone] = useState<{ action: PublishAction | 'pull'; url?: string; pullRequest?: PullRequest; amended?: boolean }>()
+  const [viewed, setViewed] = useState<PullRequest>()
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
   const [pullError, setPullError] = useState<{ error: string; detail?: string }>()
@@ -97,6 +99,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     }
   }
   const controls = useRef<HTMLDivElement>(null)
+  const openDone = useRef<HTMLButtonElement>(null)
   const close = () => {
     const button = action && controls.current?.querySelector<HTMLButtonElement>(`[data-publish-action="${action}"]`)
     setAction(undefined)
@@ -118,8 +121,9 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     </div>
     {done && <div className="changes-publish-status" role="status">
       <span>{t(done.amended ? 'Commit amended.' : done.action === 'pull' ? PULLED : TEXT[done.action].done)}</span>
-      {done.url && <button type="button" className="mini" onClick={() => window.open(done.url)}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
+      {done.url && <button type="button" className="mini" ref={openDone} onClick={() => (done.pullRequest ? setViewed(done.pullRequest) : window.open(done.url))}>{t(done.action === 'repository' ? 'Open repository on GitHub' : 'Open the pull request')}</button>}
     </div>}
+    {viewed && <PullRequestActivityDialog root={folder} pr={viewed} onClose={() => { setViewed(undefined); openDone.current?.focus() }} />}
     {pullError && <div className="changes-publish-error" role="alert">
       <p>{t(pullError.error)}</p>
       {pullError.detail && <pre>{pullError.detail}</pre>}
@@ -129,7 +133,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       // Creating origin can succeed even if the first push fails.
       if (action === 'repository') setAgain((n) => n + 1)
     }} onDone={(result, amended) => {
-      setDone({ action, url: result.url, amended })
+      setDone({ action, url: result.url, pullRequest: result.pullRequest, amended })
       close()
       setAgain((n) => n + 1)
       onChanged()
