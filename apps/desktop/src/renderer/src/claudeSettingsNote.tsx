@@ -21,9 +21,10 @@ const idOf = ({ file, path, message }: ClaudeSettingsProblem) => JSON.stringify(
 export function noteSettingsProblems(sessionId: string, problems: readonly ClaudeSettingsProblem[]): void {
   const before = known.get(sessionId) ?? NONE
   if (JSON.stringify(before) === JSON.stringify(problems)) return
-  const now = new Set(problems.map(idOf))
-  for (const id of before.map(idOf)) if (!now.has(id)) closed.delete(id)
   known.set(sessionId, problems)
+  // Another chat may not have heard yet that the file is right.
+  const still = new Set([...known.values()].flat().map(idOf))
+  for (const id of before.map(idOf)) if (!still.has(id)) closed.delete(id)
   changed()
 }
 

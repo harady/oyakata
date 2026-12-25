@@ -247,6 +247,7 @@ if (args.includes('--no-session-persistence')) {
       }
       // Its settings, asked before a folder is added, and the change that adds it.
       if (m.type === 'control_request' && m.request.subtype === 'get_settings') {
+        appendFileSync(${JSON.stringify(join(userData, 'settings-asks.log'))}, '.')
         const sources = [{ source: 'flagSettings', settings: { permissions: { additionalDirectories: [${JSON.stringify(join(userData, 'from-the-start'))}] } } }]
         out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { effective: {}, sources, ...(existsSync(${JSON.stringify(join(userData, 'settings-errors.json'))}) ? { errors: JSON.parse(readFileSync(${JSON.stringify(join(userData, 'settings-errors.json'))}, 'utf8')) } : {}) } } })
         continue
@@ -777,15 +778,25 @@ await page.evaluate(() => {
   check('nothing is written in the message box, and it is not started again', (await box.inputValue()) === '' && launches().length === started)
 
   // A settings file with a mistake in it is left out as a whole: a line says so until it is mended.
-  const settingsErrors = (errors) => writeFileSync(join(userData, 'settings-errors.json'), JSON.stringify(errors))
+  const brokenSettings = join(userData, 'elsewhere', '.claude', 'settings.json')
+  mkdirSync(join(brokenSettings, '..'), { recursive: true })
+  const settingsErrors = (errors) => {
+    writeFileSync(join(userData, 'settings-errors.json'), JSON.stringify(errors))
+    writeFileSync(brokenSettings, JSON.stringify({ errors: errors.length }) + ' '.repeat(errors.length))
+  }
+  const settingsAsks = () => readFileSync(join(userData, 'settings-asks.log'), 'utf8').length
   const settingsNote = page.locator('.pane .claude-settings-note')
   check('nothing is said of settings files that are right', (await settingsNote.count()) === 0)
-  const mistake = { file: '/elsewhere/.claude/settings.json', path: 'hooks.PreToolUse', message: 'Must be an array of matchers \u2014 nothing it sits in is applied' }
+  const mistake = { file: brokenSettings, path: 'hooks.PreToolUse', message: 'Must be an array of matchers \u2014 nothing it sits in is applied' }
   settingsErrors([mistake, { ...mistake, message: 'Expected array, but received string' }])
   await box.fill('After the settings changed')
   await box.press('Enter')
   check('a settings file Claude Code leaves out is named once, with what is wrong', await until(async () =>
-    (await settingsNote.allInnerTexts()).filter((text) => /The settings in \/elsewhere\/\.claude\/settings\.json .* have no effect/.test(text) && /hooks\.PreToolUse: Must be an array of matchers\s*×/.test(text)).length === 1 && (await settingsNote.count()) === 1), JSON.stringify(await settingsNote.allInnerTexts()))
+    (await settingsNote.allInnerTexts()).filter((text) => /The settings in .*elsewhere\/\.claude\/settings\.json .* have no effect/.test(text) && /hooks\.PreToolUse: Must be an array of matchers\s*×/.test(text)).length === 1 && (await settingsNote.count()) === 1), JSON.stringify(await settingsNote.allInnerTexts()))
+  await page.waitForTimeout(1000)
+  const askedSoFar = settingsAsks()
+  await page.waitForTimeout(4000)
+  check('while the file stays as it is, its settings are not asked for again', settingsAsks() === askedSoFar)
   settingsErrors([])
   check('once mended, the line goes with nothing sent', await until(async () => (await settingsNote.count()) === 0, 15_000))
   settingsErrors([mistake])
@@ -1618,8 +1629,17 @@ await page.evaluate(() => {
   await until(() => rewindMenu.getByRole('menuitem', { name: 'Never mind' }).isEnabled())
   await rewindMenu.getByRole('menuitem', { name: 'Never mind' }).click()
   const beforeRestart = launches().length
-  await page.getByRole('button', { name: 'Restart', exact: true }).first().click()
+  const restart = page.getByRole('button', { name: 'Restart', exact: true }).first()
+  // A settings file with a mistake is named from the start, and no longer once the agent has ended.
+  settingsErrors([{ ...mistake, path: 'model' }])
+  await restart.click()
   check('it is started again', await until(() => launches().length > beforeRestart))
+  check('a mistake there from the start is named before anything is sent', await until(async () => (await settingsNote.count()) === 1))
+  await page.evaluate(() => window.oyakata.endProcess('s_chat'))
+  await restart.waitFor()
+  check('the line goes as the agent ends', await until(async () => (await settingsNote.count()) === 0))
+  settingsErrors([])
+  await restart.click()
   await until(async () => (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
   await writeMessage.hover()
   await until(() => writeMessage.getByRole('button', { name: 'Rewind to here' }).isEnabled())
