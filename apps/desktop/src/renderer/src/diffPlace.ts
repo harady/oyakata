@@ -27,3 +27,16 @@ export function placeAfter(before: readonly DiffLine[], now: readonly DiffLine[]
   }
   return found ?? Math.min(at, now.length - 1)
 }
+
+/**
+ * The line of the file, as it is now, to open it on from its diff: the change stepped to (`chosen`, where
+ * it starts) if it is in sight, else the first change in sight, else the first line in sight.
+ */
+export function lineToOpen(lines: readonly DiffLine[], inSight: (at: number) => boolean, chosen?: number): number | undefined {
+  const seen = lines.flatMap((_, at) => (inSight(at) ? [at] : []))
+  const changed = (at: number) => lines[at]!.kind === 'add' || lines[at]!.kind === 'del'
+  const at = chosen !== undefined && seen.includes(chosen) ? chosen : seen.find(changed) ?? seen[0]
+  if (at === undefined) return undefined
+  // A line taken out is no longer in the file: the one after it is where it was, or the one before at the end.
+  return lines.slice(at).find((l) => l.newNo !== undefined)?.newNo ?? lines.slice(0, at).findLast((l) => l.newNo !== undefined)?.newNo
+}
