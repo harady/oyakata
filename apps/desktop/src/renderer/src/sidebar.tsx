@@ -1092,7 +1092,7 @@ function SidebarLists(props: {
               const inIt = sessionsInLayout(w.layout).flatMap((id) => props.state.sessions.filter((s) => s.id === id && !s.draft))
               return (
               <Fragment key={w.id}>
-              <li className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : '',
+              <li ref={rowWidth} className={[w.id === props.state.activeWorkbenchId ? 'on' : '', w.asleep ? 'asleep' : '',
                 workbenchDrop === 'before:' + w.id ? 'project-drop-before' : workbenchDrop === 'after:' + w.id ? 'project-drop-after' : ''].filter(Boolean).join(' ')}
                 data-removable-workbench={props.state.workbenches.length > 1 && editingWb !== w.id ? w.id : undefined}
                 draggable={!workbenchSort && editingWb !== w.id && props.state.workbenches.length > 1}
@@ -1163,7 +1163,7 @@ function SidebarLists(props: {
                   <button
                     className="workbench"
                     aria-current={w.id === props.state.activeWorkbenchId ? 'true' : undefined}
-                    title={props.elsewhere.has(w.id) ? t('Open in another window. Click to go to it.') : t('Click to switch. Double-click to rename.')}
+                    title={[inIt.length > 0 && t('{n} sessions', { n: inIt.length }), props.elsewhere.has(w.id) ? t('Open in another window. Click to go to it.') : t('Click to switch. Double-click to rename.')].filter(Boolean).join('\n')}
                     onClick={() => props.onSwitchWorkbench(w.id)}
                     onDoubleClick={() => setEditingWb(w.id)}
                     onContextMenu={(e) => {
