@@ -113,6 +113,7 @@ On a network that reaches the internet only through a proxy, or opens secure con
 | Claude Code and Codex update checks | `registry.npmjs.org` | When Oyakata shows their version |
 | Antigravity update checks | `antigravity-cli-auto-updater-974169037036.us-central1.run.app` | When you choose Antigravity |
 | Grok Build's usage | `cli-chat-proxy.grok.com` | When the usage bar shows Grok Build |
+| [A spelling dictionary](privacy.md#what-oyakata-sends), on Linux | `*.gvt1.com` (`redirector.gvt1.com` and the server it names) | While **Settings → General → Spell check** is on |
 | Node.js for another machine | `nodejs.org` | When Oyakata's parts go on a machine over SSH or in WSL |
 | **Install** | The vendor's own, as its install command names | When you press **Install** |
 | The phone | The relay you set up, and the push service of the phone's browser (for Chrome, `fcm.googleapis.com`) | While the relay or notifications are on |
