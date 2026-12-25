@@ -23,6 +23,28 @@ import { codexToolSummary } from './codexChat.ts'
 import { DETAIL_LIMIT, type CodexEditPreviews } from './codexEditPreview.ts'
 export { CodexEditPreviews } from './codexEditPreview.ts'
 import { isRecord, num, recordOfLine, str } from './records.ts'
+import { cleanStartingPoint } from './worktrees.ts'
+
+export type CodexReviewScope = null | string | { type: 'commit'; sha: string } | { type: 'custom'; instructions: string }
+export const REVIEW_INSTRUCTIONS_MAX = 16_000
+
+/** A review takes exactly one target. A commit is the full object ID from the history picker. */
+export function codexReviewTarget(scope: unknown) {
+  if (scope === null) return { type: 'uncommittedChanges' } as const
+  if (typeof scope === 'string') {
+    const branch = cleanStartingPoint(scope)
+    return branch ? { type: 'baseBranch', branch } as const : null
+  }
+  if (!isRecord(scope) || Object.keys(scope).length !== 2) return null
+  if (scope.type === 'commit' && typeof scope.sha === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(scope.sha)) {
+    return { type: 'commit', sha: scope.sha } as const
+  }
+  if (scope.type === 'custom' && typeof scope.instructions === 'string') {
+    const instructions = scope.instructions.trim()
+    if (instructions && instructions.length <= REVIEW_INSTRUCTIONS_MAX && !instructions.includes('\0')) return { type: 'custom', instructions } as const
+  }
+  return null
+}
 
 type RpcId = number | string
 
