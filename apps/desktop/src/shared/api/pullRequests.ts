@@ -88,6 +88,8 @@ export interface PullRequestsApi {
   linkedPullRequests(urls: string[]): Promise<Record<string, LinkedPullRequest>>
   /** The checks (CI) of some pull requests (each its repository and number), by `<root>\n<number>`. */
   pullRequestChecks(items: { root: string; number: number }[]): Promise<Record<string, PullRequestCheck[]>>
+  /** The threads on lines that are resolved, each by its first comment; null when that cannot be read. */
+  resolvedPullRequestThreads(root: string, number: number): Promise<number[] | null>
   listPullRequestReviewComments(root: string, number: number): Promise<{ ok: true; more: boolean; comments: PullRequestReviewComment[] } | { ok: false; error: string }>
   pullRequestReviewActor(root: string, number: number): Promise<{ ok: true; login: string } | { ok: false; error: string }>
   writePullRequestReviewComment(root: string, number: number, request: ReviewCommentWrite): Promise<{ ok: true } | { ok: false; error: string }>

@@ -12,7 +12,7 @@ Run Claude Code, Codex, Grok Build, Antigravity and other agent CLIs in one wind
 
 [Download for Windows or Linux](https://github.com/harady/oyakata/releases/latest) · [macOS](#macos) · [Features](docs/features.md) · [Troubleshooting](docs/troubleshooting.md)
 
-[![Oyakata in use: four agents work side by side, and the one waiting for approval shows up in Your turn. Answered, the next one opens, and that one is answered from a phone.](docs/images/your-turn.gif)](https://oyakata.pages.dev/)
+[![Oyakata in use: four agents work side by side, and the one waiting for approval shows up in Your turn. Answered, the next one opens, and that one is answered from a phone.](docs/images/your-turn.gif)](https://getoyakata.com/)
 
 ## Why
 

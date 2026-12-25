@@ -11,8 +11,9 @@ extraMetadata:
   # Windows shows the package's description as the setup file's and the uninstaller's description
   # (its properties, its entry in Task Manager) and as the shortcuts' tooltip: the app's name there.
   description: Oyakata
-  # The Linux packages' home page (left out, it would be taken from the git remote).
-  homepage: https://github.com/harady/oyakata
+  # The home page the Linux packages name, and the links of the app's entry in Windows' installed
+  # apps (left out, it would be taken from the git remote).
+  homepage: https://getoyakata.com/
 directories:
   output: dist
 # Links that open the New session page with a message (packages/core/src/sessionLink.ts). This is for

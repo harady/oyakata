@@ -46,6 +46,7 @@ export const gitApi: GitApi = {
   continueGitOperation: (folder, kind, token, withMarks) => ipcRenderer.invoke('changes:continue', folder, kind, token, withMarks),
   abortGitOperation: (folder, kind, token) => ipcRenderer.invoke('changes:abort', folder, kind, token),
   stageChangeFile: (folder, stage, path, oldPath, withMarks) => ipcRenderer.invoke('changes:stage', folder, stage, path, oldPath, withMarks),
+  discardDiffHunk: (folder, path, revision, hunk) => ipcRenderer.invoke('changes:discard-hunk', folder, path, revision, hunk),
   stageDiffHunk: (folder, scope, path, revision, hunk) => ipcRenderer.invoke('changes:stage-hunk', folder, scope, path, revision, hunk),
   openChangePreviews: (folder, group, path, oldPath, scope, comparison, known) =>
     ipcRenderer.invoke('html-preview:open-change', folder, group, path, oldPath, scope, comparison, known),
