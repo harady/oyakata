@@ -80,6 +80,7 @@ process.stdin.setEncoding('utf8').on('data', (d) => {
     appendFileSync('received.log', said + '\\n')
     record({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: said }] } })
     setTimeout(() => {
+      if (said === 'hello 1') appendFileSync('replied.log', 'one')
       const mid = 'msg_' + n
       const message = { id: mid, model: 'claude-stand-in', role: 'assistant', content: [{ type: 'text', text: 'Answer to ' + said + '.' }], usage: { input_tokens: 2, output_tokens: 3 } }
       record({ type: 'assistant', message })
@@ -200,7 +201,9 @@ try {
   const screen = (of) => of.locator('.xterm-rows').innerText()
   const restarts = (of) => of.getByRole('button', { name: 'Restart', exact: true }).count()
   const reconnecting = () => page.locator('.sidebar .status', { hasText: 'Reconnecting…' }).count()
-  const all = async () => ({ chat: (await chat.innerText()).slice(-300), shell: (await screen(shell)).slice(-300), ends: (await screen(ends)).slice(-300), badges: await page.locator('.sidebar .status').allInnerTexts() })
+  // A browser tab can cover a terminal. Diagnostics must never delay the cut until after the reply.
+  const sample = async (of) => (await of.locator('.xterm-rows').allInnerTexts()).join('').slice(-300)
+  const all = async () => ({ chat: (await chat.innerText()).slice(-300), shell: await sample(shell), ends: await sample(ends), badges: await page.locator('.sidebar .status').allInnerTexts() })
   const said = async () => JSON.stringify(await all().catch((e) => String(e)))
   const type = async (of, text) => {
     await of.locator('.xterm').click()
@@ -240,6 +243,7 @@ try {
     if (away) writeFileSync(down, '')
     if (n === 1 && move) await move.suspend(app)
     check(`cut ${n}: the connection is cut`, cut() > 0)
+    if (n === 1 && move) check('cut 1: before the answer', !existsSync(join(folder('chat'), 'replied.log')))
     if (away) {
       check(`cut ${n}: the sessions read as reconnecting`, await until(async () => (await reconnecting()) === (n > 4 ? 2 : 3), 10_000), await said())
       check(`cut ${n}: the chat says so`, (await chat.innerText()).includes(`The connection to ${host} was lost. Reconnecting…`), await said())
@@ -248,6 +252,7 @@ try {
     }
     if (n === 4) process.kill(endsPid, 'SIGKILL')
     if (n === 1 && move) await move.wake(app, page)
+    if (n === 1 && move) check('cut 1: answer written while away', read(join(folder('chat'), 'replied.log')) === 'one')
     if (away) rmSync(down)
     if (n === 1 && move) await move.reconnect(app, page)
     const back = async () => (await reconnecting()) === 0 && (await box.isEnabled()) && !(await restarts(chat)) && !(await restarts(shell))
@@ -280,7 +285,8 @@ try {
     ]) {
       writeFileSync(refuses, ssh)
       cut()
-      check(`${what}: the sessions offer Restart, and say why`, await until(async () => (await restarts(chat)) === 1 && (await reconnecting()) === 0 && (await chat.innerText()).includes(words)), await said())
+      // After repeated cuts even the first attempt can wait a minute plus the spread.
+      check(`${what}: the sessions offer Restart, and say why`, await until(async () => (await restarts(chat)) === 1 && (await reconnecting()) === 0 && (await chat.innerText()).includes(words), 75_000), await said())
       check(`${what}: in a terminal too`, (await screen(shell)).replace(/\s+/g, '').includes(words.replace(/\s+/g, '')), await said())
       check(`${what}: and does not say that Restart alone connects`, !(await chat.innerText()).includes('Restart connects again'), await said())
       const before = tried().length
