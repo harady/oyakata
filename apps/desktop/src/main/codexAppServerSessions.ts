@@ -26,6 +26,7 @@ import {
   codexReviewTarget,
   codexRequirementsRefuse,
   codexServerAnswerLine,
+  codexSkillItems,
   codexServerApproval,
   codexServerDeclineLine,
   codexThreadActive,
@@ -47,6 +48,7 @@ import {
   type ClaudeStreamEvent,
   type CodexGoalChange,
   type CodexNextTurn,
+  type CommandItem,
   type LaunchOptions,
   type AgentInfo,
 } from '@oyakata/core'
@@ -108,6 +110,8 @@ interface CodexSession {
   nextTurn: Record<string, unknown>
   /** Keeps it with the session, for the app that takes the chat up after a restart; undefined: nothing waits. */
   keepNextTurn: (waits: CodexNextTurn | undefined) => void
+  /** The skills its folder has, as Codex lists them; null until it says. */
+  skills: CommandItem[] | null
   /** Folders the user's own Codex settings let it write in, once read: kept when the session is given more. */
   ownRoots: string[]
   /**
@@ -242,6 +246,7 @@ export function codexServerStarted(
     replyItem: null,
     nextTurn: {},
     keepNextTurn,
+    skills: null,
     ownRoots: [],
     permissions: {},
     reportPermissions: (info) => {
@@ -342,6 +347,16 @@ export function codexServerStarted(
       }
     })
   }
+  /** Asks which skills its folder has: the project's, the person's own, and those of plugins. An older Codex does not know the request. */
+  function readSkills(): void {
+    // The folder it runs in, which on another machine this one cannot name.
+    quietRequest('skills/list', {}, (result) => {
+      const skills = codexSkillItems(result)
+      if (!skills || sessions.get(sessionId) !== s) return
+      s.skills = skills
+      report({ kind: 'commands', commands: skills })
+    })
+  }
   const opened = (threadId: string) => {
     if (s.threadId !== threadId && s.turnDiff) {
       delete s.turnDiff
@@ -356,6 +371,7 @@ export function codexServerStarted(
     quietRequest('thread/goal/get', { threadId }, (result) => {
       if (s.threadId === threadId && sessions.get(sessionId) === s) s.setGoal(codexGoal((result as { goal?: unknown } | undefined)?.goal))
     })
+    readSkills()
     // Taken up: the commands it left running started before this app was attached.
     if (s.adopted) s.tasks.recover()
     onThread(threadId)
@@ -641,6 +657,9 @@ export function codexServerStarted(
             s.rateLimits = event.rateLimits
             onRateLimits(event.rateLimits)
             break
+          case 'skills-changed':
+            readSkills()
+            break
           case 'goal':
             if (event.threadId === s.threadId) s.setGoal(codexGoal(event.goal))
             break
@@ -712,6 +731,11 @@ function readThread(sessionId: string, s: CodexSession, threadId: string, cwd: s
       done(null)
     }
   })
+}
+
+/** The skills a running Codex chat said its folder has; null when none said it. */
+export function codexSkills(sessionId: string): CommandItem[] | null {
+  return sessions.get(sessionId)?.skills ?? null
 }
 
 /** Its background tasks (codexTasks.ts), as a Claude chat's are listed. */

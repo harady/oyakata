@@ -19,7 +19,7 @@ import { saveAttachment } from '../attachments'
 import { clearUnread, notePrompt, noteStatus, setUnread, turnEndedAt } from '../attention'
 import { chatImageFile, chatImagePath, grokImageNamed } from '../chatImages'
 import { codexInfoOf } from '../chatWatch'
-import { codexServerPermissions } from '../codexAppServerSessions'
+import { codexServerPermissions, codexSkills } from '../codexAppServerSessions'
 import { claudeAiTitle } from '../claudeAiTitle'
 import { currentClaudeNames } from '../claudeNames'
 import { cliAnswered } from '../cli'
@@ -639,7 +639,7 @@ export function registerIpc(draftAttachments: DraftAttachments): void {
   // takes, then those on disk), and a folder's files.
   ipcMain.handle('composer:commands', (_e, vendor: unknown, cwd: unknown, sessionId: unknown) =>
     typeof vendor === 'string' && typeof cwd === 'string'
-      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId), ...(sessionById(sessionId) && acpForksChat(sessionById(sessionId)!.vendor) ? [FORK_COMMAND, BTW_COMMAND] : [])] : []), ...discoveredCommands(vendor, cwd, typeof sessionId === 'string' ? sessionById(sessionId)?.account?.folder : undefined)]
+      ? [...(typeof sessionId === 'string' ? [...streamCommands(sessionId), ...acpCommands(sessionId), ...(sessionById(sessionId) && acpForksChat(sessionById(sessionId)!.vendor) ? [FORK_COMMAND, BTW_COMMAND] : [])] : []), ...discoveredCommands(vendor, cwd, typeof sessionId === 'string' ? sessionById(sessionId)?.account?.folder : undefined, typeof sessionId === 'string' ? codexSkills(sessionId) : null)]
       : [],
   )
   ipcMain.handle('composer:acp-command-names', (_e, sessionId: unknown) => (typeof sessionId === 'string' ? acpCommandNames(sessionId) : null))
