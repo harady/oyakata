@@ -73,7 +73,6 @@ test('a message given mid-turn and never read before the host restarted: its sen
   assert.match((await app.mail.sessionsCommand('a', { kind: 'session-send', to: 'b', message: '<m1>' })).message, /^Sent to "b", into the turn/)
   await app.pass(1)
   await app.hostRestarted()
-  console.log('TYPED', JSON.stringify(app.typed))
   assert.equal(app.told().length, 1)
   app.mail.keepMailForNextStart()
 })
