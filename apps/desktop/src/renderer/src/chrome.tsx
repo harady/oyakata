@@ -6,6 +6,7 @@ import type { AppInfo, UpdateStatus } from '../../shared/api'
 import { AppMenu } from './appMenu'
 import { t } from './i18n'
 import { SideToggle } from './rightSidebar'
+import { roomText } from './roomText'
 import { SettingsDialog } from './settings'
 import * as terminals from './terminalPool'
 import { loadItem, saveItem } from './storage'
@@ -138,13 +139,24 @@ function Brand() {
           {t('Update {version} available · Download', { version: update.version })}
         </button>
       )}
+      {update.kind === 'downloading' && update.again && (
+        <span className="update-ready" role="status" title={t('Oyakata did not restart: the downloaded update was missing or damaged.')}>
+          {t('Downloading update {version} again…', { version: update.version })}
+        </span>
+      )}
       {update.kind === 'ready' && (
         <button
           className="update-ready"
-          title={t('Sessions resume after the restart. Otherwise the update is installed when you quit.')}
+          title={update.missingRoom
+            ? t('Oyakata did not restart: there is not enough disk space to install the update.')
+            : t('Sessions resume after the restart. Otherwise the update is installed when you quit.')}
           onClick={() => void terminals.agreeToRestartForUpdate().then((ok) => ok && window.oyakata.restartToUpdate())}
         >
-          {t('Update {version} ready · Restart', { version: update.version })}
+          {update.missingRoom
+            ? update.missingOn
+              ? t('Free up {size} on {drive} to update · Restart', { size: roomText(update.missingRoom), drive: update.missingOn })
+              : t('Free up {size} to update · Restart', { size: roomText(update.missingRoom) })
+            : t('Update {version} ready · Restart', { version: update.version })}
         </button>
       )}
     </>
