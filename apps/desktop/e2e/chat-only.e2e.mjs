@@ -2102,6 +2102,8 @@ await page.evaluate(() => {
   await box.press('Enter')
   check('the same words entered again at once leave the box, not sent again', (await box.inputValue()) === '', await box.inputValue())
   await until(async () => (await repeatedAnswered()) === 1)
+  // The answer comes as it is written; what was sent, once its conversation's file is read, a moment later.
+  await until(async () => (await repeatedAsked()) === 1)
   // Twice the time the first took to be answered: a second one would be in by then.
   await page.waitForTimeout(Math.max(500, 2 * (Date.now() - repeatedAt)))
   // When it fails, what tells "sent twice" from "not sent yet": the counts, what waits in the app's queue, and how long it has been.
