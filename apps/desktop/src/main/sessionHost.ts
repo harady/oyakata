@@ -1614,9 +1614,10 @@ export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) 
   // Whatever asks for the host meanwhile (a session started) waits for the new one, rather than
   // finding the one ending by its note and taking it for running.
   let handOver: (next: Promise<HostConnection | null>) => void = () => {}
-  connecting = new Promise<HostConnection | null>((done) => {
+  const waiting = new Promise<HostConnection | null>((done) => {
     handOver = done
   })
+  connecting = waiting
   try {
     await endHost(ms)
     // Its terminals are reported ended once its pipe has closed, which can come a moment after its
@@ -1624,14 +1625,14 @@ export async function restartSessionHost(ms: number, beforeEnd: (ids: string[]) 
     if (c) await Promise.race([c.whenClosed, new Promise((done) => setTimeout(done, 2000))])
     // Those no window took up end with it too, said here: closing forgets them unsaid.
     for (const id of untaken) foundStatusListener?.(id, { status: 'exited', source: 'none' })
-    console.warn(`The session host was restarted from the app: it ran ${ids.length} sessions`)
   } finally {
     // The next one now, so the sessions starting again need not wait for it.
     connecting = null
-    const next = host()
-    handOver(next)
-    await next.catch(() => null)
+    handOver(host())
+    // The restart itself must hear a failure even if no session asked for the host meanwhile.
+    await waiting
   }
+  console.warn(`The session host was restarted from the app: it ran ${ids.length} sessions`)
   return ids
 }
 
