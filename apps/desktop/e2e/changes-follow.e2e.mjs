@@ -56,8 +56,7 @@ try {
   }
   await page.waitForSelector('.pane .xterm')
   await page.locator('.pane-head').click({ position: { x: 5, y: 5 } })
-  // Let the pane finish its own lookup. Only the Changes panel's first branch read fails.
-  await page.locator('.pane-location .loc-branch', { hasText: 'main' }).waitFor({ state: 'attached' })
+  // The shell has no branch chip of its own. Fail just the Changes panel's first branch read.
   await app.evaluate(({ ipcMain }) => {
     const read = ipcMain._invokeHandlers.get('folder:head')
     ipcMain._invokeHandlers.set('folder:head', () => {
