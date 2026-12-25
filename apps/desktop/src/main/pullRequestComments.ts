@@ -2,7 +2,7 @@
 // replied to or reacted to by the person, as the GitHub account signed in on this computer.
 
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
-import { COMMENT_MAX, commentArrived, linesUnder, parseResolvedThreads, pullRequestAsked, RESOLVED_THREADS_QUERY, type CommentThere } from '@oyakata/core'
+import { COMMENT_MAX, commentArrived, linesUnder, parseResolvedThreads, pullRequestAsked, RESOLVED_THREADS_QUERY, threadOf, type CommentThere } from '@oyakata/core'
 import { GITHUB_REACTIONS, type PullRequestReviewComment, type ReviewCommentWrite } from '../shared/api'
 import { gh, githubCredential, GITHUB_READ_MESSAGES, knownPullRequest, noAnswer } from './pullRequests'
 
@@ -85,6 +85,12 @@ async function commentsThere(target: NonNullable<ReturnType<typeof reviewResourc
   }) }
 }
 
+function threadsRead(target: NonNullable<ReturnType<typeof reviewResource>>, token?: string) {
+  const [, owner, repo] = target.repository.split('/')
+  return gh(target.root, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${RESOLVED_THREADS_QUERY}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`,
+    '-F', `number=${target.pull.split('/').pop()!}`, '--jq', '.data.repository.pullRequest.reviewThreads.nodes'], 1024 * 1024, false, { token })
+}
+
 /** Whether each thread on the lines of a pull request is resolved, by its first comment; undefined when that cannot be read. */
 export async function resolvedThreads(root: unknown, number: unknown): Promise<ReadonlyMap<number, boolean> | undefined> {
   const target = reviewResource(root, number)
@@ -95,9 +101,7 @@ export async function resolvedThreads(root: unknown, number: unknown): Promise<R
       const done = stand.resolved ?? []
       return done === 'fail' ? undefined : new Map(stand.comments.map((c) => (c as { id: number }).id).map((id) => [id, done.includes(id)]))
     }
-    const [, owner, repo] = target.repository.split('/')
-    const read = await gh(target.root, ['api', 'graphql', '--hostname', 'github.com', '-f', `query=${RESOLVED_THREADS_QUERY}`, '-f', `owner=${owner}`, '-f', `repo=${repo}`,
-      '-F', `number=${target.pull.split('/').pop()!}`, '--jq', '.data.repository.pullRequest.reviewThreads.nodes'])
+    const read = await threadsRead(target)
     return read.failed ? undefined : parseResolvedThreads(JSON.parse(read.out)) ?? undefined
   } catch {
     return undefined
@@ -105,6 +109,49 @@ export async function resolvedThreads(root: unknown, number: unknown): Promise<R
 }
 
 export const LOOK_AGAIN_MS = 1500
+
+const resolving = (resolved: boolean) => `mutation($id: ID!) { x: ${resolved ? 'resolveReviewThread' : 'unresolveReviewThread'}(input: { threadId: $id }) { thread { isResolved } } }`
+
+/** Marks the thread begun with this comment as resolved, or not any more. `url`: of the pull request the person was shown; `login`: only as this account. */
+export async function resolvePullRequestThread(root: unknown, number: unknown, url: unknown, comment: unknown, resolved: unknown, login: unknown): Promise<ReviewWriteResult> {
+  const target = reviewResource(root, number)
+  if (!target || !Number.isSafeInteger(comment) || typeof resolved !== 'boolean' || typeof login !== 'string') return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  if (url !== target.url) return { ok: false, error: 'The pull request changed. Open its menu again.' }
+  try {
+    const stand = reviewFixture()
+    const token = stand ? undefined : await githubCredential(target.root) ?? undefined
+    if (!stand && !token) return { ok: false, error: GITHUB_READ_MESSAGES.authentication }
+    const actor = await pullRequestReviewActor(root, number, token)
+    if (!actor.ok) return actor
+    if (actor.login.toLowerCase() !== login.toLowerCase()) return { ok: false, error: 'The GitHub account changed. Reopen this action and try again.' }
+    if (stand) {
+      if (stand.fail) return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+      const others = (Array.isArray(stand.resolved) ? stand.resolved : []).filter((id) => id !== comment)
+      appendFileSync(process.env.OYAKATA_E2E_REVIEW_COMMENTS! + '.writes', JSON.stringify({ thread: comment, resolved }) + '\n')
+      writeFileSync(process.env.OYAKATA_E2E_REVIEW_COMMENTS!, JSON.stringify({ ...stand, resolved: resolved ? [...others, comment] : others }))
+      return { ok: true }
+    }
+    const look = async () => {
+      const read = await threadsRead(target, token)
+      return read.failed ? read : { failed: false as const, thread: threadOf(JSON.parse(read.out), comment as number) }
+    }
+    const before = await look()
+    if (before.failed) return { ok: false, error: GITHUB_READ_MESSAGES[before.kind] }
+    if (!before.thread) return { ok: false, error: 'This review comment is no longer available.' }
+    if (before.thread.resolved === resolved) return { ok: true }
+    const sent = await gh(target.root, ['api', '--hostname', 'github.com', 'graphql', '--input', '-'],
+      64 * 1024, false, { token, input: JSON.stringify({ query: resolving(resolved), variables: { id: before.thread.id } }) })
+    if (!sent.failed) return { ok: true }
+    // GitHub lets only some people do it, and says so in words.
+    if (!noAnswer(sent)) return { ok: false, error: /FORBIDDEN|permission|not accessible/i.test(`${sent.err}\n${sent.out}`) ? 'GitHub did not change this conversation. You may not have permission in this repository.' : GITHUB_READ_MESSAGES[sent.kind] }
+    // With no answer it may be done all the same. It can be asked again without harm.
+    await new Promise((resolve) => setTimeout(resolve, LOOK_AGAIN_MS))
+    const after = await look()
+    return !after.failed && after.thread?.resolved === resolved ? { ok: true } : { ok: false, error: 'GitHub did not answer. Try again.' }
+  } catch {
+    return { ok: false, error: GITHUB_READ_MESSAGES.failed }
+  }
+}
 
 export async function listPullRequestReviewComments(root: unknown, number: unknown): Promise<ReviewCommentResult> {
   const target = reviewResource(root, number)
