@@ -70,7 +70,7 @@ Code blocks have a **Copy code** button. Replies and your own messages have a **
 
 These sit at the bottom right of the pane, under the box. Select one to open its menu. **Alt+M**, **Ctrl+Shift+E** and **Ctrl+Shift+M** open the model, effort and permission menus from the keyboard. What is offered comes from the agent itself.
 
-For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To keep your own settings, leave the permission mode at **Agent default**.
+For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To use your own Codex settings, open the permissions menu and choose **Default**. If a mode appears in parentheses after **Default**, that mode is set in Oyakata.
 
 A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
 

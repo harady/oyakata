@@ -88,7 +88,8 @@ export function TurnAnswer(props: {
     const ok = await props.send(draft).catch(() => false)
     setBusy(false)
     if (ok) {
-      write('')
+      // The box may have been edited or opened again while the session was starting.
+      if (drafts.get(session.id) === draft) write('')
       props.onSent()
     } else setFailed(true)
   }

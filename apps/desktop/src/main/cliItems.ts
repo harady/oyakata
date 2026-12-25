@@ -5,7 +5,7 @@
 import { changeItem, findSession, itemListText, itemShowText, parseItemUntil, parseState, type CliReply, type ItemActor, type ItemOwner, type ItemRequest } from '@oyakata/core'
 import { appState } from './appState'
 import { botOfSession, listBots } from './bots'
-import { allItems, changeKeptItem } from './items'
+import { allItems, changeSavedItem } from './items'
 
 const botName = (botId: string) => listBots().find((b) => b.id === botId)?.name
 
@@ -59,7 +59,7 @@ export function itemCommand(sessionId: string, request: ItemRequest): CliReply {
     const tried = changeItem(allItems(), request.n, { ...change, sessions: [...change.sessions, ...startingIds(held)] }, actorOf(sessionId), { now: Date.now(), working: () => false })
     if (!tried.ok) return { ok: false, message: `${tried.error} (${held} of them held for sessions being started for it)` }
   }
-  const result = changeKeptItem(request.n, change, actorOf(sessionId))
+  const result = changeSavedItem(request.n, change, actorOf(sessionId))
   return result.ok ? { ok: true, message: result.said } : { ok: false, message: result.error }
 }
 
@@ -99,6 +99,6 @@ export function itemLinkDropped(n: number): void {
 /** Links a session `session new --item n` started to item n, as the session that started it; what to add to its answer. */
 export function linkStartedToItem(callerId: string, startedId: string, n: number): string {
   release(n)
-  const linked = changeKeptItem(n, { kind: 'link', sessions: [startedId], urls: [] }, actorOf(callerId))
+  const linked = changeSavedItem(n, { kind: 'link', sessions: [startedId], urls: [] }, actorOf(callerId))
   return linked.ok ? `Linked it to item ${n}.` : `It could not be linked to item ${n}: ${linked.error.replace(/^oyakata: /, '')}`
 }
