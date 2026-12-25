@@ -249,7 +249,9 @@ function CommitBox(props: { sessionId: string; stamp: string; count: number; not
   useEffect(() => {
     if (!open) return
     const onResize = () => {
-      if (words.current && document.activeElement === words.current) go.current?.scrollIntoView({ block: 'nearest' })
+      if (!words.current || document.activeElement !== words.current) return
+      if (window.matchMedia('(max-height: 180px)').matches) words.current.scrollIntoView({ block: 'center' })
+      else go.current?.scrollIntoView({ block: 'nearest' })
     }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
