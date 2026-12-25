@@ -16,6 +16,7 @@ loadAsBuilt({
 })
 const codex = await import('./main/codexAppServerSessions.ts')
 const queues = await import('./main/queuedMessages.ts')
+const { sentOnceOpen } = await import('./main/sentOnceOpen.ts')
 
 const dir = mkdtempSync(join(tmpdir(), 'oyakata-codex-queue-'))
 const file = join(dir, 'queued-messages.json')
@@ -259,4 +260,15 @@ test('nothing is kept of a session that is removed, and no page takes what a Cod
   assert.deepEqual(queues.takeQueued(['s'], 1, true), {})
   queues.queuedSessionsListed([])
   assert.equal(kept(), undefined)
+})
+
+test('a message waiting for a conversation to open is said not to be sent when Codex is started again first', async () => {
+  const before = process()
+  const again = process()
+  const opening = before.attach('start')
+  const sent = sentOnceOpen(5000, (kept) => codex.codexServerSend('s', 'yes, publish', [], 'answer', undefined, kept))
+  const restarted = again.attach('start')
+  assert.equal(await Promise.race([sent, new Promise((done) => setTimeout(done, 100, 'not told'))]), false)
+  await Promise.all([opening, restarted])
+  assert.deepEqual(turns, [])
 })
