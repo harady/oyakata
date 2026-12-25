@@ -11,7 +11,7 @@ import {
   terminalScrollback, THEME_CHOICES, themeSetting, updateChannelOf, updateModeOf, vendorById,
   type AppSettings, type AppState, type SettingsFile, type SettingsFileKey, type VendorId,
 } from '@oyakata/core'
-import { currentLanguage, t, tAt } from './i18n'
+import { currentLanguage, inOneLine, t, tAt } from './i18n'
 import { SettingRow } from './settingRow'
 
 type Update = (fn: (s: AppState) => AppState) => void
@@ -23,7 +23,7 @@ const delivery = (s: AppSettings, reason: 'finished' | 'needs-you'): string => {
   return how === 'system' ? t('System notification') : how === 'sound' ? t('Sound only') : t('Unread mark only')
 }
 const agentLabel = (id: string): string => vendorById(id as VendorId).label
-const listed = (parts: string[], none: string): string => parts.join(', ') || none
+const listed = (parts: string[], none: string): string => inOneLine(parts) || none
 
 /** Each setting a file can change: its name as the settings page has it, and how it stands in words. */
 const WORDS: Record<SettingsFileKey, { name: () => string; say: (s: AppSettings) => string }> = {
@@ -75,7 +75,7 @@ const WORDS: Record<SettingsFileKey, { name: () => string; say: (s: AppSettings)
   },
   hiddenAgents: {
     name: () => t('Show on the New session page'),
-    say: (s) => (s.hiddenAgents?.length ? t('All but {agents}', { agents: s.hiddenAgents.map(agentLabel).join(', ') }) : t('All agents')),
+    say: (s) => (s.hiddenAgents?.length ? t('All but {agents}', { agents: inOneLine(s.hiddenAgents.map(agentLabel)) }) : t('All agents')),
   },
   branchPrefix: { name: () => t('Branch prefix'), say: (s) => s.branchPrefix ?? DEFAULT_BRANCH_PREFIX },
   followUps: { name: () => t('Messages sent while an agent works'), say: (s) => chosen(FOLLOW_UP_CHOICES, followUpsOf(s)) },

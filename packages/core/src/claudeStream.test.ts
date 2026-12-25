@@ -12,6 +12,7 @@ import {
   claudeSideAnswer,
   claudeAddDirectoriesLine,
   claudeGetSettingsLine,
+  claudeReloadSkillsLine,
   claudeMcpReconnectLine,
   claudeMcpServers,
   claudeMcpStatusLine,
@@ -265,6 +266,8 @@ test('what a terminal’s status line would say comes from the stream: the model
     '{"type":"result","subtype":"success","is_error":false,"terminal_reason":"completed","modelUsage":{"claude-haiku-5-5":{"inputTokens":2,"contextWindow":1000000}},"session_id":"s-1"}'
   assert.deepEqual(one(reply), { kind: 'context', model: 'claude-haiku-5-5', usedTokens: 39033 })
   assert.deepEqual(parseClaudeStreamLine(subagent), [])
+  // What Claude Code answers itself, as to /usage: no model gave it, and the window is as full as before.
+  assert.deepEqual(parseClaudeStreamLine('{"type":"assistant","message":{"model":"<synthetic>","id":"m","role":"assistant","content":[{"type":"text","text":"Estimated cost: $0"}],"usage":{"input_tokens":0,"output_tokens":0}},"parent_tool_use_id":null}'), [])
   const ended = one(end)
   assert.equal(ended.kind === 'turn-end' && ended.contextWindow, 1000000)
 
@@ -933,6 +936,13 @@ test('claudeStreamArgs adds the app\'s MCP servers file beside the user\'s own, 
   assert.equal(args[args.indexOf('--mcp-config') + 1], '/data/mcp.json')
   assert.ok(!args.includes('--strict-mcp-config'))
   assert.ok(!claudeStreamArgs({}).includes('--mcp-config'))
+})
+
+test('the skills and commands are heard again when they change', () => {
+  assert.deepEqual(JSON.parse(claudeReloadSkillsLine('k1')).request, { subtype: 'reload_skills' })
+  assert.deepEqual(parseClaudeStreamLine(JSON.stringify({ type: 'system', subtype: 'commands_changed', commands: [
+    { name: 'check-links', description: 'Finds dead links (project)', argumentHint: '', source: 'project', descriptionEnding: ' (project)' },
+  ] })), [{ kind: 'commands', commands: [{ name: 'check-links', description: 'Finds dead links', kind: 'skill' }] }])
 })
 
 test('a folder is added through the stream, and the folders it has are read first', () => {

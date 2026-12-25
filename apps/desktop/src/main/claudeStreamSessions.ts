@@ -45,6 +45,7 @@ import {
   claudeStreamLiveChangeLines,
   claudeAddDirectoriesLine,
   claudeGetSettingsLine,
+  claudeReloadSkillsLine,
   claudeStreamStatusLine,
   claudeUserMessageLine,
   isBrowserToolName,
@@ -106,6 +107,8 @@ interface StreamSession {
   tellRefused: (refused: OptionRefused) => void
   /** The model its settings last refused, said once. */
   refusedModel?: string
+  /** The skills and commands on disk it was last asked to look for (see streamCommandsNow). */
+  lookedFor?: string
   /** Set while a settings file is left out: looks whether it has changed. */
   settingsWatch?: ReturnType<typeof setInterval>
   /** Takes back what was said of its settings files. */
@@ -475,6 +478,20 @@ export function streamEnded(sessionId: string, p: Terminal): GivenMessage[] {
 /** The skills and commands a running stream-mode session said it takes (see claudeSessionCommands). */
 export function streamCommands(sessionId: string): CommandItem[] {
   return sessions.get(sessionId)?.commands ?? []
+}
+
+/**
+ * The same, once it has looked for those found on disk that it has not named: one added a moment ago
+ * is offered only when it can be used. Asked once for the same ones, as it leaves some out on purpose.
+ */
+export async function streamCommandsNow(sessionId: string, onDisk: readonly CommandItem[]): Promise<CommandItem[]> {
+  const s = sessions.get(sessionId)
+  const missing = s?.commands.length ? onDisk.map((c) => c.name).filter((name) => !s.commands.some((c) => c.name === name)).join('\n') : ''
+  if (s && missing && missing !== s.lookedFor) {
+    s.lookedFor = missing
+    await askStream(s, 'skills', claudeReloadSkillsLine, 2_000)
+  }
+  return streamCommands(sessionId)
 }
 
 export function streamTasks(sessionId: string) {

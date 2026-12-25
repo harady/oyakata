@@ -5,7 +5,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { canAutoMerge, pullChangedSince, pullRequestAsked, type MergeMethod, type PullRequest } from '@oyakata/core'
 import type { PullRequestMergeView, PullRequestReviewers } from '../../shared/api'
-import { t } from './i18n'
+import { inOneLine, sentences, t } from './i18n'
 import { mergeNotice, PublishDialog } from './changesPublish'
 import { BLOCKER_TEXT, METHOD_LABEL } from './mergeWords'
 import type { SeenCommit } from './checks'
@@ -193,7 +193,7 @@ export function PullRequestMergeDialog({ root, branch, pr, seen, checkout, metho
           </div>
           {action === 'ready' && <p className="hint">{t('This will mark it ready for review on GitHub as @{login} using gh.', { login: view.login })}</p>}
           {action === 'auto-on' && <>
-            <p className="hint">{t('With auto-merge, GitHub merges it by itself once they allow.')} {t('Commits pushed after this are merged with it.')}</p>
+            <p className="hint">{sentences(t('With auto-merge, GitHub merges it by itself once they allow.'), t('Commits pushed after this are merged with it.'))}</p>
             {methods}
             <p className="hint">{t('This will turn on auto-merge on GitHub as @{login} using gh. The branch is kept.', { login: view.login })}</p>
           </>}
@@ -253,7 +253,7 @@ export function PullRequestReviewersDialog({ root, branch, pr, onClose }: Target
       : !view.ok ? <p className="hint" role="status">{t(view.error)}</p>
       : <>
         <p role="status">{requested.length
-          ? t('Asked: {names}', { names: requested.map((l) => '@' + l).join(', ') })
+          ? t('Asked: {names}', { names: inOneLine(requested.map((l) => '@' + l)) })
           : t('No one has been asked yet.')}</p>
         {view.candidates.some((l) => !isAsked(l)) && <fieldset className="pr-reviewer-choices" disabled={sending}>
           <legend>{t('People in this repository')}</legend>

@@ -68,14 +68,15 @@
 .scheduled-when legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .scheduled-days { display: flex; gap: 10px; flex-wrap: wrap; }
 .scheduled-problem { color: var(--ask); margin: 0; }
-.scheduled-actions { display: flex; gap: 8px; }
+.scheduled-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.scheduled-actions button { white-space: nowrap; }
 .scheduled-actions button:not(.primary) { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; }
 .scheduled-actions .danger { color: var(--ask); }
 .scheduled-runs h3 { font-size: 13px; margin: 8px 0 4px; }
 .scheduled-runs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
-.scheduled-runs li { display: flex; align-items: center; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+.scheduled-runs li { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; padding: 3px 0; border-bottom: 1px solid var(--line); }
 .scheduled-runs .sr-when { color: var(--muted); white-space: nowrap; }
-.scheduled-runs .sr-what { flex: 1; }
+.scheduled-runs .sr-what { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
 .scheduled-runs li.failed .sr-what { color: var(--ask); }
 .scheduled-runs li.skipped-running .sr-what, .scheduled-runs li.skipped-missed .sr-what, .scheduled-runs li.skipped-check .sr-what, .scheduled-runs li.skipped-apart .sr-what { color: var(--muted); }
 

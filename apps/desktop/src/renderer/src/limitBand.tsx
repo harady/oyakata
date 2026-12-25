@@ -3,7 +3,7 @@
 
 import { useState, type ReactNode } from 'react'
 import { vendorById, type SessionLimit, type VendorId } from '@oyakata/core'
-import { dateLocale, t } from './i18n'
+import { dateLocale, sentences, t } from './i18n'
 
 export function limitWindowLabel(window: string | undefined): string {
   if (window === 'five_hour') return t('5-hour')
@@ -49,13 +49,13 @@ export function LimitBand(props: {
   return (
     <div className="sign-in-bar usage-limit limit-bar" role="status">
       <span>
-        {canSchedule
+        {sentences(canSchedule
           ? t('{agent} hit its {kind} limit. It resets at {time}.', { agent, kind, time: resetTimeText(limit.resetsAt!) })
-          : t('{agent} hit its {kind} limit.', { agent, kind })}
-        {goesOn && canSchedule ? ' ' + t('The app will continue then.') : ''}
-        {handedTo ? ' ' + t('Handed off to {agent}.', { agent: vendorById(handedTo.vendor).label }) : ''}
-        {limit.overdue && refused ? ' ' + t('The message could not be sent. Try again in a moment.') : ''}
-        {props.said ? ' ' + props.said : ''}
+          : t('{agent} hit its {kind} limit.', { agent, kind }),
+        goesOn && canSchedule && t('The app will continue then.'),
+        handedTo && t('Handed off to {agent}.', { agent: vendorById(handedTo.vendor).label }),
+        limit.overdue && refused && t('The message could not be sent. Try again in a moment.'),
+        props.said)}
       </span>
       {limit.overdue && (
         <button className="mini" disabled={disabled || sending} onClick={() => {

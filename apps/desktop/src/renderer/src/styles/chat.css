@@ -263,8 +263,8 @@
 .code-restored-dock { flex-shrink: 0; padding: 0 calc(16px + var(--chat-scrollbar, 0px)) 4px 16px; }
 .changes-kept { padding: 4px 8px; }
 .turn-undo { padding: 4px 8px; text-align: right; }
-.code-restored { max-width: var(--chat-width, 760px); margin: 0 auto; }
-.code-restored > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.code-restored { flex-wrap: wrap; justify-content: flex-end; max-width: var(--chat-width, 760px); margin: 0 auto; }
+.code-restored > span { flex: 1 1 16em; min-width: 0; overflow-wrap: anywhere; }
 .composer-note.ask { background: var(--ask-soft); color: var(--ask); font-weight: 700; }
 .composer-note.work { background: var(--work-soft); color: var(--work); }
 .composer-stopped { flex-direction: column; align-items: stretch; gap: 4px; }
@@ -313,8 +313,8 @@
 .chat-sent-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chat-sent-now { flex-shrink: 0; }
 /* Above a session whose agent's sign-in no longer works. */
-.sign-in-bar { display: flex; align-items: center; gap: 10px; padding: 6px 12px; background: var(--ask-soft); color: var(--ask); font-size: 12px; font-weight: 700; }
-.sign-in-bar span { flex: 1; min-width: 0; }
+.sign-in-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 10px; padding: 6px 12px; background: var(--ask-soft); color: var(--ask); font-size: 12px; font-weight: 700; }
+.sign-in-bar span { flex: 1 1 200px; min-width: 0; }
 .sign-in-bar button { flex-shrink: 0; }
 .sign-in-bar.setup-ask { flex-wrap: wrap; }
 .setup-ask-command { flex-basis: 100%; order: 1; margin: 0; max-height: 9em; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 12px ui-monospace, Consolas, monospace; font-weight: 400; white-space: pre-wrap; }
