@@ -51,14 +51,24 @@ const updater = {
     return { isUpdateAvailable: updater.available }
   },
 }
+/** What unpacks an update on a Mac. */
+const squirrel = {
+  heard: new Map<string, () => void>(),
+  on: (name: string, listener: () => void) => squirrel.heard.set(name, listener),
+  checks: 0,
+  checkForUpdates: () => {
+    squirrel.checks++
+  },
+}
 Object.assign(globalThis, {
   standInApp: { isPackaged: true, getAppPath: () => appFolder, getVersion: () => '0.1.7', getPath: () => join(appFolder, 'not there', 'app.exe'), on: (_name: string, listener: () => void) => quitAsked.push(listener) },
   standInNet: { fetch: async (url: string) => new Response(github.get(url) ?? null, { status: github.has(url) ? 200 : 404 }) },
   standInPower: { on: (_name: string, listener: () => void) => woken.push(listener) },
   standInUpdater: updater,
+  standInSquirrel: squirrel,
 })
 loadAsBuilt({
-  electron: 'export const app = globalThis.standInApp, net = globalThis.standInNet, powerMonitor = globalThis.standInPower, autoUpdater = { on() {} }',
+  electron: 'export const app = globalThis.standInApp, net = globalThis.standInNet, powerMonitor = globalThis.standInPower, autoUpdater = globalThis.standInSquirrel',
   'electron-updater': 'globalThis.standInUpdater.loads++; export default { autoUpdater: globalThis.standInUpdater }',
 })
 
@@ -270,7 +280,7 @@ test('changing mode cancels pending checks and restores automatic downloads', as
   })
 })
 
-// macOS unpacks an update before the app closes for it: nothing is looked at there.
+// On a Mac it is Squirrel that says whether an update can be installed.
 const looked = { skip: process.platform === 'darwin' }
 
 test('a downloaded update that is gone or damaged is downloaded again before the app closes for it', looked, async () => {
@@ -312,6 +322,60 @@ test('a downloaded update that is gone or damaged is downloaded again before the
     assert.equal(updater.downloads, 3, 'once for each time it was asked for')
     updater.downloadUpdate = again
   })
+})
+
+test('on a Mac, an update Squirrel could not unpack is downloaded again before the app lets go of anything', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  Object.defineProperty(process, 'platform', { ...platform, value: 'darwin' })
+  try {
+    await withUpdater('unpacked', async (module) => {
+      const file = join(appFolder, 'update.zip')
+      writeFileSync(file, 'update')
+      Object.assign(updater, { downloadedUpdateHelper: { file, downloadedFileInfo: null } })
+      const told: unknown[] = []
+      module.startUpdater((status) => told.push(status), undefined, true)
+      updater.available = true
+      await elapse(module)
+
+      let answer: boolean | undefined
+      const asking = module.readyToInstall().then((can) => (answer = can))
+      await pause(20)
+      assert.equal(answer, undefined, 'waits while Squirrel unpacks it')
+      told.length = 0
+      squirrel.heard.get('error')!()
+      await asking
+      assert.equal(answer, false)
+      assert.equal(existsSync(file), false, 'the same file is not taken again')
+      assert.equal(updater.downloads, 2)
+      assert.deepEqual(told, [{ kind: 'downloading', version: '0.1.8', percent: 0, again: true }, { kind: 'ready', version: '0.1.8' }])
+
+      squirrel.heard.get('update-downloaded')!()
+      assert.equal(await module.readyToInstall(), true)
+      squirrel.heard.get('error')!()
+      assert.equal(await module.readyToInstall(), true, 'the one unpacked is still there')
+      assert.equal(squirrel.checks, 0, 'electron-updater had it unpacked')
+    })
+    await withUpdater('unpacked-when-asked', async (module) => {
+      module.startUpdater(() => {}, undefined, false)
+      updater.available = true
+      await elapse(module)
+      const asking = module.readyToInstall()
+      assert.equal(squirrel.checks, 1, 'not installed on quitting, it is unpacked only now')
+      squirrel.heard.get('update-downloaded')!()
+      assert.equal(await asking, true)
+    })
+    await withUpdater('unpacked-silent', async (module) => {
+      module.startUpdater(() => {}, undefined, true)
+      updater.available = true
+      await elapse(module)
+      const asking = module.readyToInstall()
+      const limit = [...waiting].find((t) => t.ms === 2 * MINUTE)!
+      limit.run()
+      assert.equal(await asking, false, 'Squirrel is not waited for without end')
+    })
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+  }
 })
 
 test('an update that is gone is not begun on quitting, and one that is there is', looked, async () => {

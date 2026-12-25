@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react'
 import {
   activeWorkbench,
   defaultSessionView,
@@ -588,7 +588,7 @@ export function App() {
   // One a window now gone had not asked about yet is looked for again.
   useEffect(() => terminals.setSetupLook((id, tree, from) => setUpWorktree(stateRef, update, id, tree, from)), [update])
   const { folderGone, folderBack } = useGoneFolders(state)
-  const { setPulls, pullRequestsRead, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
+  const { setPulls, pullRequestsRead, branchOf, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks } = usePullRequests(state, stateRef)
   const { linkedPullRequestsOf, linkedPullRequestsAreOver, unreadLinksOf, linkedPullRequestsRead } = useLinkedPullRequests(state, pullRequestOf, pullRequestsOf)
   // Each session's status, as where it runs keeps it. What a change calls for (unread, the
   // computer's notification, "Last updated") is decided by the main process (see main/attention.ts).
@@ -937,7 +937,9 @@ export function App() {
   useArchiveFinishedPullRequests({ enabled: archivesFinishedPullRequests(state?.settings), sessions: state?.sessions, pullRequestOf, pullRequestsOf, linkedPullRequestsAreOver, statusOf: terminals.statusOf, mayBeWorking: terminals.mayBeWorking, archive: (sessions) => archiveFinishedRef.current(sessions) })
   // Auto-fix: the sessions it is on for (the app keeps them: see autoFix.ts).
   const [autoFixIds, setAutoFixIds] = useState<ReadonlySet<string>>(new Set())
-  useCiResultWatch(state?.sessions, pullRequestOf, checksOf)
+  // In an ordinary folder every session is on the same branch: a line in each of their chats would tell none of them anything of its own work.
+  const ciSessions = useMemo(() => state?.sessions.filter((s) => s.worktree), [state?.sessions])
+  useCiResultWatch(ciSessions, pullRequestOf, checksOf)
   useAutoFix({ on: autoFixIds, setOn: setAutoFixIds, sessions: state?.sessions, pullRequestOf })
   useAutoFixQuestions()
   // For the side panel: a session's folder may hold repositories and be in none.
@@ -1433,6 +1435,15 @@ export function App() {
   const isOpen = (pr: PullRequest | undefined) => pr?.state === 'open' || pr?.state === 'draft'
   const hasOpenPullRequest = state.sessions.some((s) => !s.draft && !s.archived &&
     (isOpen(pullRequestOf(s)) || pullRequestsOf(s).some((o) => isOpen(o.pr)) || linkedPullRequestsOf(s).some((l) => isOpen(l.pullRequest))))
+  const pullCheckout = (root: string, branch: string) => {
+    const session = state.sessions.find((s) => !s.archived && s.worktree?.root === root && s.worktree.branch === branch)
+    if (!session) return undefined
+    return { id: session.id, folder: session.worktree!.path, show: () => {
+      showSessionRef.current(session.id)
+      showFolderBeside(session.id, session.worktree!.path)
+      if (!side.open || side.tab !== 'changes') toggleSideTab('changes')
+    } }
+  }
   const paneProps = {
     commandPreviewsFor: (sessionId: string, paneId: string) => {
       const previews = commandPreviews.filter((preview) => preview.sessionId === sessionId && preview.workbenchId === wb.id)
@@ -1480,6 +1491,7 @@ export function App() {
       statusOf: (id: string) => statuses[id] ?? terminals.statusOf(id),
       autoFixOn: (id: string) => autoFixIds.has(id),
       onFix: (s: Session, url: string) => fixChecks(s, pullRequestsOf(s).find((o) => o.pr?.url === url)),
+      pullCheckout,
       deleteMergedIn: (root: string) => repositoryPreference(state.settings, root, window.oyakata.platform)?.deleteMergedIn,
       onDeleteMergedIn: (root: string, deleteMergedIn?: string) => update((s) => setRepositoryPreference(s, root, { deleteMergedIn }, window.oyakata.platform)),
       mergeMethodOf: (root: string) => repositoryPreference(state.settings, root, window.oyakata.platform)?.mergeMethod,
@@ -1931,8 +1943,8 @@ export function App() {
   }
   const fixChecks = async (s: Session, of?: RepositoryPullRequest): Promise<string | null> => {
     const pr = of ? of.pr : pullRequestOf(s)
-    if (!pr || !s.worktree) return t('There is no pull request.')
-    const root = of?.root ?? s.worktree.root
+    const root = of?.root ?? branchOf(s)?.root
+    if (!pr || !root) return t('There is no pull request.')
     let made = await window.oyakata.fixChecksText(root, pr.number)
     if (!made.ok && made.agree) {
       if (!agreesToRepository(made.agree)) return null
@@ -2425,6 +2437,7 @@ export function App() {
             onUnarchive={(ids) => update((s) => takeOutOfArchive(s, ids))}
             folderGone={folderGone}
             pullRequestOf={pullRequestOf}
+            branchOf={branchOf}
             checksOf={checksOf}
             onFixChecks={fixChecks}
             pullRequestsOf={pullRequestsOf}
@@ -2434,6 +2447,7 @@ export function App() {
             autoFixOn={(s) => autoFixIds.has(s.id)}
             onToggleAutoFix={(s) => setAutoFixIds((was) => { const next = new Set(was); if (!next.delete(s.id)) next.add(s.id); return next })}
             onPullRequestState={updatePullRequestState}
+            pullCheckout={pullCheckout}
             onPullRequestChanged={changePullRequest}
             onDragStart={(id) => startTabDrag({ sessionId: id, fromPaneId: null })}
             onDragEnd={endTabDrag}

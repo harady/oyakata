@@ -356,7 +356,7 @@ try {
   check('a result already there when first seen is not said', (await line.count()) === 0)
   spelling('pending', 'IN_PROGRESS')
   await lookAgain()
-  check('while it runs the chat says nothing', await until(page, async () => (await docsRow.locator('.s-checks').innerText().catch(() => '')) !== '✗') && (await line.count()) === 0)
+  check('while it runs the chat says nothing', await until(page, async () => (await docsRow.locator('.s-checks').getAttribute('aria-label').catch(() => ''))?.includes('1 running')) && (await line.count()) === 0)
   spelling('fail', 'FAILURE')
   await lookAgain()
   check('a run that fails is said in the chat, with the check that failed', await until(page, async () => (await line.innerText().catch(() => '')) === 'CI failed on PR #8: spelling'), await line.innerText().catch(() => 'no line'))
@@ -673,6 +673,71 @@ try {
     await sessionMenu.getByText('Merge pull request…', { exact: true }).click()
   }
   const merge = page.getByRole('dialog', { name: 'Merge pull request #7' })
+  // The suggestion above deliberately left a local edit. Start the update check clean.
+  git(loader, 'restore', '--worktree', '--', 'README.md')
+  check('only the update check introduces local changes', git(loader, 'status', '--porcelain') === '')
+  // Two worktrees and a private file remote. Updating one must never publish it.
+  const folder = loader
+  const remote = join(userData, 'origin.git')
+  git(repo, 'config', 'user.name', 'Test')
+  git(repo, 'config', 'user.email', 'test@example.com')
+  git(repo, 'clone', '--bare', '--quiet', repo, remote)
+  git(repo, 'remote', 'add', 'origin', remote)
+  const initial = git(folder, 'rev-parse', 'HEAD')
+  const advance = (text) => {
+    writeFileSync(join(repo, 'base.txt'), text)
+    git(repo, 'add', 'base.txt')
+    git(repo, 'commit', '-qm', 'Advance main')
+    git(repo, 'push', '-q', 'origin', 'main')
+  }
+  const updateFixture = (state) => {
+    const project = { full_name: 'example/app' }
+    landFixture({ origin: remote, pull: landPull({
+      mergeable_state: state, head: { repo: project, ref: 'feature/loader', sha: git(folder, 'rev-parse', 'HEAD') },
+      // The pull request still names the original base commit after main has advanced.
+      base: { repo: project, ref: 'main', sha: initial },
+    }) })
+  }
+  const updateBranch = merge.getByRole('button', { name: 'Update branch' })
+  advance('one\n')
+  updateFixture('behind')
+  await openMerge()
+  await updateBranch.waitFor()
+  await shot('pr-update-branch.png')
+  writeFileSync(join(folder, 'base.txt'), 'local\n')
+  await updateBranch.click()
+  await merge.getByText('Commit or set aside your changes before updating the branch.').waitFor()
+  check('a local change stops the update and is kept', readFileSync(join(folder, 'base.txt'), 'utf8') === 'local\n')
+  rmSync(join(folder, 'base.txt'))
+  await updateBranch.click()
+  const updated = page.getByRole('dialog', { name: 'Update branch' })
+  await updated.getByText('Merged main locally. Nothing has been pushed yet.').waitFor()
+  await shot('pr-updated-local.png')
+  await updated.getByRole('button', { name: 'Push…' }).click()
+  const confirmPush = page.getByRole('dialog', { name: 'Push branch to origin' })
+  await confirmPush.getByText(/Push feature\/loader to origin/).waitFor()
+  check('updating brings in the base locally without pushing', git(folder, 'rev-parse', 'HEAD') === git(repo, 'rev-parse', 'HEAD') &&
+    git(remote, 'rev-parse', 'feature/loader') === initial)
+  await page.keyboard.press('Escape')
+  await updated.waitFor()
+  await page.keyboard.press('Escape')
+  writeFileSync(join(folder, 'base.txt'), 'ours\n')
+  git(folder, 'commit', '-qam', 'Change on the branch')
+  git(folder, 'push', '-q', 'origin', 'feature/loader')
+  advance('theirs\n')
+  updateFixture('dirty')
+  await openMerge()
+  await updateBranch.click()
+  await updated.getByText('Merging main caused a conflict in one file.').waitFor()
+  await updated.getByText('Resolve the conflicts in Changes, then commit and push.').waitFor()
+  await shot('pr-update-conflicts.png')
+  await updated.getByRole('button', { name: 'Open Changes' }).click()
+  await page.getByRole('button', { name: 'Compare and resolve base.txt' }).waitFor()
+  await page.getByRole('button', { name: 'Abort merge…' }).waitFor()
+  check('Changes offers the conflict and a way to abort in this worktree', git(folder, 'ls-files', '--unmerged').includes('base.txt'))
+  await page.keyboard.press(command('Control+Shift+D'))
+  git(folder, 'merge', '--abort')
+  git(repo, 'remote', 'remove', 'origin')
   landFixture({ pull: landPull({ mergeable_state: 'dirty' }) })
   await openMerge()
   await merge.getByText('It has conflicts with its base branch. Resolve them first.').waitFor()
