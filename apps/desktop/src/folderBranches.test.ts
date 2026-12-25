@@ -10,7 +10,7 @@ import { after, test } from 'node:test'
 import { loadAsBuilt } from './mainImports.ts'
 
 loadAsBuilt({ electron: 'export const app = {}' })
-const { folderBranches } = await import('./main/folderBranches.ts')
+const { folderBranches, folderRepositories } = await import('./main/folderBranches.ts')
 const { sameFolder } = await import('./main/worktrees.ts')
 
 const work = realpathSync.native(mkdtempSync(join(tmpdir(), 'oyakata-folder-branches-')))
@@ -55,9 +55,33 @@ test('the default branch is the one the remote names', async () => {
   assert.equal(await branchAt(other), 'main')
 })
 
+test('the repository of a folder is said on its default branch too', async () => {
+  git(repo, 'switch', '-q', 'main')
+  assert.equal(await branchAt(repo), undefined)
+  const deep = join(repo, 'src')
+  const found = await folderRepositories([repo, deep])
+  assert.ok(sameFolder(found[repo]!, repo) && sameFolder(found[deep]!, repo), JSON.stringify(found))
+})
+
+test('a folder made a repository since is found when asked anew', async () => {
+  const late = join(work, 'late')
+  mkdirSync(late)
+  assert.deepEqual(await folderRepositories([late]), {})
+  git(late, 'init', '-q', '-b', 'main')
+  assert.deepEqual(await folderRepositories([late]), {}, 'kept for a while')
+  assert.ok(sameFolder((await folderRepositories([late], true))[late]!, late))
+  assert.ok(sameFolder((await folderRepositories([late]))[late]!, late), 'and kept from then on')
+})
+
+test('no folder is left out, however many there are', async () => {
+  const many = Array.from({ length: 230 }, (_, i) => join(work, 'gone', String(i)))
+  assert.deepEqual(Object.keys(await folderRepositories([...many, repo])), [repo])
+})
+
 test('what is no folder of a repository on this computer is left out', async () => {
   const plain = join(work, 'plain')
   mkdirSync(plain)
   assert.deepEqual(await folderBranches([plain, join(work, 'gone'), '//server/share/app', 'app', 3, null]), {})
   assert.deepEqual(await folderBranches('x'), {})
+  assert.deepEqual(await folderRepositories([plain, join(work, 'gone'), 'app', null]), {})
 })

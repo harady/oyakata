@@ -1,5 +1,6 @@
 // The panes: the layout of a workbench's panes, and a pane with its tabs and what a tab shows (a
 // session's terminal or chat, a file, a page, the new session page), with their drags and drops.
+import type { HistoryFind } from '../../shared/api'
 import { chatTerminal } from './chatTerminal'
 import { useCallback, useEffect, useRef, useState, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
@@ -204,7 +205,7 @@ type PaneProps = {
   onMoveBack?: (sessionId: string) => void
   onOpenShell: (paneId: string, sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** The terminal being searched, and how many times Ctrl+F asked (to give the box the keyboard again). */
-  search: { sessionId: string; n: number } | null
+  search: { sessionId: string; n: number; history?: HistoryFind & { request: number } } | null
   onCloseSearch: () => void
   onCloseOtherTabs: (paneId: string, sessionId: string) => void
   onCloseTabsBeside: (paneId: string, sessionId: string, side: 'left' | 'right') => void
@@ -295,6 +296,7 @@ export function LayoutView(props: PaneProps & { node: LayoutNode; collapsible?: 
           onMoveBack={props.onMoveBack}
           onOpenShell={(sessionId, side, windowsShell) => props.onOpenShell(node.id, sessionId, side, windowsShell)}
           searchRequest={session && props.search?.sessionId === session.id ? props.search.n : 0}
+          historyFind={session && props.search?.sessionId === session.id ? props.search.history : undefined}
           onCloseSearch={props.onCloseSearch}
           onCloseOtherTabs={(sessionId) => props.onCloseOtherTabs(node.id, sessionId)}
           onCloseTabsBeside={(sessionId, side) => props.onCloseTabsBeside(node.id, sessionId, side)}
@@ -492,6 +494,7 @@ export function Pane(props: {
   onOpenShell: (sessionId: string, side?: 'right' | 'bottom', windowsShell?: WindowsShellPreset) => void
   /** Above 0 while the shown session's terminal is being searched; each Ctrl+F counts one up. */
   searchRequest: number
+  historyFind?: HistoryFind & { request: number }
   onCloseSearch: () => void
   onCloseOtherTabs: (sessionId: string) => void
   onCloseTabsBeside: (sessionId: string, side: 'left' | 'right') => void
@@ -1280,6 +1283,7 @@ export function Pane(props: {
                 onChangeLocation={() => props.onContinueIn(session, 'change-worktree')}
                 commandPreviews={props.commandPreviews}
                 searchRequest={props.searchRequest}
+                historyFind={props.historyFind}
                 onCloseSearch={props.onCloseSearch}
                 onShowTerminal={() => props.onSetView(session, 'terminal')}
                 onRewind={(req) => props.onRewind(session, req)}
