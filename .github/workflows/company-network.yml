@@ -1,0 +1,91 @@
+# A trial of the first day in a company's network, on one of GitHub's Windows machines: the app's
+# programs cannot reach out directly, a proxy named in the environment opens HTTPS again with a
+# certificate of its own (trusted as a company's is, in the system's store), and the app is put
+# through installing, the Install button of an agent, the check for updates and the phone's relay.
+# What each step showed is in the run's summary and its pictures. Nothing outside this machine is
+# changed: the relay is a stand-in on it.
+name: Company network trial
+
+on:
+  push:
+    branches: [test/company-network]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - name: Build and pack the app (unpacked, with a debugger to drive it)
+        working-directory: apps/desktop
+        run: |
+          pnpm build
+          pnpm exec electron-builder --win --dir --publish never "-c.electronFuses.enableNodeCliInspectArguments=true"
+      - name: Set up the company's proxy and the stand-in relay's certificate
+        shell: pwsh
+        run: |
+          python -m pip install --quiet mitmproxy
+          New-Item -ItemType Directory -Force trial | Out-Null
+          # The stand-in relay's own certificate, from a certificate authority of its own that only the
+          # proxy trusts: the app reaches the relay only through the proxy, as it would at work.
+          $openssl = 'C:\Program Files\Git\usr\bin\openssl.exe'
+          & $openssl req -x509 -newkey rsa:2048 -nodes -keyout trial/relay-ca.key -out trial/relay-ca.pem -days 2 -subj '/CN=Trial relay CA' 2>$null
+          & $openssl req -newkey rsa:2048 -nodes -keyout trial/relay.key -out trial/relay.csr -subj '/CN=relay.test' 2>$null
+          Set-Content trial/relay.cnf 'subjectAltName=DNS:relay.test'
+          & $openssl x509 -req -in trial/relay.csr -CA trial/relay-ca.pem -CAkey trial/relay-ca.key -CAcreateserial -out trial/relay.pem -days 2 -extfile trial/relay.cnf 2>$null
+          $bundle = python -c "import certifi; print(certifi.where())"
+          Get-Content $bundle, trial/relay-ca.pem | Set-Content trial/upstream.pem
+          $mitm = Start-Process mitmdump -ArgumentList '--listen-host','127.0.0.1','-p','8080','--set','confdir=trial/mitm','--set','ssl_verify_upstream_trusted_ca=trial/upstream.pem','-s','apps/desktop/e2e/company-network/log-flows.py' -RedirectStandardOutput trial/proxy.log -RedirectStandardError trial/proxy-err.log -PassThru -NoNewWindow
+          for ($i = 0; $i -lt 30 -and -not (Test-Path trial/mitm/mitmproxy-ca-cert.cer); $i++) { Start-Sleep 1 }
+          certutil -addstore -f Root trial/mitm/mitmproxy-ca-cert.cer | Out-Null
+          # The stand-in relay answers on this machine's own address, under a name of its own.
+          $ip = (Get-NetIPAddress -AddressFamily IPv4 | Where-Object { $_.IPAddress -notlike '127.*' -and $_.IPAddress -notlike '169.254.*' } | Select-Object -First 1).IPAddress
+          Add-Content C:\Windows\System32\drivers\etc\hosts "`n$ip relay.test"
+          "RELAY_IP=$ip" | Add-Content $env:GITHUB_ENV
+      - name: Close the way out to all but the proxy and this runner
+        shell: pwsh
+        run: |
+          $allowed = @((Get-Command python).Source, (Get-Command mitmdump).Source) + (Get-ChildItem -Recurse -Filter *.exe (Split-Path (Get-Process Runner.Worker).Path -Parent | Split-Path -Parent) -ErrorAction SilentlyContinue).FullName
+          foreach ($exe in $allowed | Select-Object -Unique) { netsh advfirewall firewall add rule name="trial allow" dir=out action=allow program="$exe" enable=yes | Out-Null }
+          netsh advfirewall firewall add rule name="trial dns" dir=out action=allow protocol=UDP remoteport=53 | Out-Null
+          netsh advfirewall set allprofiles logging droppedconnections enable | Out-Null
+          netsh advfirewall set allprofiles firewallpolicy blockinbound,blockoutbound | Out-Null
+      - name: See that only the proxy goes out
+        shell: pwsh
+        run: |
+          $direct = curl.exe -s -o NUL -w '%{http_code}' --max-time 15 --noproxy '*' https://github.com
+          $through = curl.exe -s -o NUL -w '%{http_code}' --max-time 30 -x http://127.0.0.1:8080 https://github.com
+          "| Way out | Answer |`n| --- | --- |`n| Directly to github.com | $direct |`n| Through the proxy | $through |" | Add-Content $env:GITHUB_STEP_SUMMARY
+      - name: The trial
+        shell: pwsh
+        env:
+          HTTPS_PROXY: http://127.0.0.1:8080
+          HTTP_PROXY: http://127.0.0.1:8080
+          NO_PROXY: localhost,127.0.0.1
+          NODE_EXTRA_CA_CERTS: ${{ github.workspace }}\trial\mitm\mitmproxy-ca-cert.pem
+          GH_TOKEN: ${{ github.token }}
+        run: node apps/desktop/e2e/company-network/trial.mjs trial
+      - name: Open the way out again
+        if: always()
+        shell: pwsh
+        run: netsh advfirewall set allprofiles firewallpolicy blockinbound,allowoutbound | Out-Null
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: company-network-trial
+          path: |
+            trial/*.png
+            trial/*.log
+            trial/results.md
+          retention-days: 7
