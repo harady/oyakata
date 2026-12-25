@@ -5,6 +5,7 @@ import { isProtectedFile, type TextFile } from '@oyakata/core'
 import type { FileContentMatch } from '../../shared/api'
 import { formatterFor, type TextChange } from './formatEdits.ts'
 import { loadItem, saveItem } from './storage.ts'
+import { nameModel } from './codeNavigation.ts'
 
 type Contents = Extract<TextFile, { text: string }>
 type Problem = 'changed' | 'missing' | 'failed' | 'unreadable' | 'apart' | null
@@ -134,6 +135,7 @@ export class EditorDocument {
     this.known = read.text
     this.bom = read.bom === true
     this.model = api.editor.createModel(read.text, undefined, api.Uri.file(path))
+    nameModel(this.model, path)
     const name = path.split(/[/\\]/).at(-1)?.toLowerCase() ?? ''
     // Preserve Monaco's known extensions and leave Docker's ignore files as plain text.
     if (this.model.getLanguageId() === 'plaintext' && name.startsWith('dockerfile.') && !name.endsWith('.dockerignore')) {

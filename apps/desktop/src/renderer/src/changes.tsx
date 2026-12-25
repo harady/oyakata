@@ -9,7 +9,7 @@ import { DiffView } from './chatDiff'
 import { watchFolder } from './files'
 import { newNoteKey, NoteCard, NoteEditor, NotesBar, unfinishedNoteLines, type ChangesNotes } from './diffNotes'
 import { useMissingGitHint } from './gitHead'
-import { t } from './i18n'
+import { dateLocale, t } from './i18n'
 import { RequestedChangeContext } from './requestedChange'
 import type { OpenChangeRequest } from '@oyakata/core'
 import { turnDiffFiles, type TurnDiffOperation } from './turnDiffFiles'
@@ -545,6 +545,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         {!reviewSessionId && comparePicker}
         {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
         {comparison && committed && !committed.base && <p className="changes-note">{t(commit ? 'Could not show this commit.' : 'Could not compare with this branch.')}</p>}
+        {commit && !sinceCommit && committed?.base === commit && committed.selectedCommit &&
+          <CommitDetails key={commit} details={committed.selectedCommit} />}
         {comparison && committed?.base && !committed.committed.length && <p className="changes-note">{t('No committed changes for this comparison.')}</p>}
         {comparison && props.notes?.notes.some((note) => note.group === 'committed') && (
           <p className="changes-note">{t('Review notes on committed changes are shown with the default comparison.')}</p>
@@ -565,6 +567,18 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
       </>}
     </ChangesFindScope>
   )
+}
+
+function CommitDetails({ details }: { details: NonNullable<BranchChanges['selectedCommit']> }) {
+  const { subject, body, author, authoredAt } = details
+  const when = new Date(authoredAt)
+  const long = body.length > 220 || body.split('\n', 5).length > 4
+  const text = <p dir="auto">{body}</p>
+  return <article className="selected-commit" aria-label={t('Commit message')}>
+    {subject && <strong dir="auto">{subject}</strong>}
+    <div><bdi>{author}</bdi> · <time dateTime={when.toISOString()}>{when.toLocaleString(dateLocale(), { dateStyle: 'medium', timeStyle: 'short' })}</time></div>
+    {body && (long ? <details><summary>{t('Commit message')}</summary>{text}</details> : text)}
+  </article>
 }
 
 /** The changes of all the folders of a project, under a heading for each; a folder's own view, where it is committed, is a click on its heading. */
