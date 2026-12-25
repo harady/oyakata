@@ -1,6 +1,6 @@
 // The sidebar: the workbenches and the sessions of each, grouped, sorted and filtered as this
 // window keeps it, with their rows' menus and drags.
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type DragEvent as ReactDragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import {
   activeWorkbench,
   type AgentChild,
@@ -98,7 +98,7 @@ import { archivableSessions } from './appHooks/workbenchArchive'
 import { t } from './i18n'
 import { itemsOf, useItems } from './items'
 import { ShowSuggestionChange } from './reviewSuggestion'
-import { ChecksMark, PullRequestActivityDialog } from './checks'
+import { ChecksMark, PullRequestActivityDialog, type SeenCommit } from './checks'
 import { PullRequestMergeDialog, PullRequestReviewersDialog } from './pullRequestLand'
 import { GitHubIssuesDialog } from './githubIssues'
 import { ProjectPullRequestsDialog } from './projectPullRequests'
@@ -397,6 +397,7 @@ function SidebarLists(props: {
   // does not move away as it is about to be pressed); it follows the new order once the pointer leaves.
   const [sessionsPointerOver, setSessionsPointerOver] = useState(false)
   const [sessionsPressed, setSessionsPressed] = useState(false)
+  const shownDrafts = useRef<ReactNode>(null)
   const shownOrder = useRef<{ basis: string; groups: string[]; rows: Map<string, string[]> } | null>(null)
   // What has moved while the pointer was away is shown three seconds after the first move, all at once.
   const [, setSettled] = useState(0)
@@ -422,10 +423,15 @@ function SidebarLists(props: {
   const [moreShown, setMoreShown] = useState<Record<string, number>>({})
   useEffect(() => {
     if (!sessionsPressed) return
-    const release = () => setSessionsPressed(false)
+    // After the click that a release brings: a row moved before it would not be the one clicked.
+    let after: ReturnType<typeof setTimeout> | undefined
+    const release = () => { after ??= setTimeout(() => setSessionsPressed(false)) }
     const events = ['pointerup', 'pointercancel', 'dragend', 'drop'] as const
     for (const name of events) window.addEventListener(name, release)
-    return () => { for (const name of events) window.removeEventListener(name, release) }
+    return () => {
+      clearTimeout(after)
+      for (const name of events) window.removeEventListener(name, release)
+    }
   }, [sessionsPressed])
   const [projectDrop, setProjectDrop] = useState<string | null>(null)
   const clearSessionSelection = () => {
@@ -458,7 +464,7 @@ function SidebarLists(props: {
   const draggedSessions = useRef<string[] | null>(null)
   const [nestDropRow, setNestDropRow] = useState<string | null>(null)
   const [takeOutDropHead, setTakeOutDropHead] = useState<string | null>(null)
-  const [prActivity, setPrActivity] = useState<{ root: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const [prActivity, setPrActivity] = useState<{ root: string; branch: string; pr: PullRequest; from?: HTMLElement } | null>(null)
   const [issues, setIssues] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const [projectPulls, setProjectPulls] = useState<{ folder: string; from?: HTMLElement } | null>(null)
   const [linkPull, setLinkPull] = useState<{ sessionId: string; root: string; from?: HTMLElement } | null>(null)
@@ -466,10 +472,15 @@ function SidebarLists(props: {
     setPrActivity(null)
     prActivity?.from?.focus()
   }, [prActivity])
-  const [prLand, setPrLand] = useState<{ kind: 'merge' | 'reviewers'; root: string; branch: string; pr: PullRequest; from?: HTMLElement } | null>(null)
+  const [prLand, setPrLand] = useState<{ kind: 'merge' | 'reviewers'; root: string; branch: string; pr: PullRequest; seen?: SeenCommit; from?: HTMLElement } | null>(null)
+  /** How many pull requests were changed from their dialog: a project's list under it is read again. */
+  const [prChanges, setPrChanges] = useState(0)
   const closePrLand = useCallback(() => {
     setPrLand(null)
-    prLand?.from?.focus()
+    // Merged from its own view, that has no button for it any more: its × takes the keyboard.
+    const from = prLand?.from
+    if (from?.isConnected) from.focus()
+    else document.querySelector<HTMLElement>('dialog.pr-activity[open] .modal-head button:last-child')?.focus()
   }, [prLand])
   const [renaming, setRenaming] = useState<string | null>(null)
   const sessionList = useRef<HTMLElement>(null)
@@ -864,6 +875,25 @@ function SidebarLists(props: {
       </ul>
   )
 
+  const draftRows = worktreeDrafts.length > 0 && (
+    <ul className="sessions" aria-label={t('New worktrees')}>
+      {worktreeDrafts.map((s) => {
+        const attempt = props.worktreeAttempts.get(s.id)!
+        const label = attempt.waits ? t('Waiting its turn') : attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
+        return (
+          <li key={s.id}>
+            <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>
+              <BranchIcon />
+              <span className="s-title">{attempt.choice?.name.trim() || folderName(s.cwd)}</span>
+              <span className="worktree-draft-status">{label}</span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
+  )
+  // They stand above the sessions: one that comes or goes would move the row being pressed from under the pointer.
+  if (!sessionsPressed) shownDrafts.current = draftRows
   return (
     <div className="sidebar-list">
       {props.turns > 0 && (
@@ -1241,23 +1271,7 @@ function SidebarLists(props: {
         )}
       </section>
 
-      {worktreeDrafts.length > 0 && (
-        <ul className="sessions" aria-label={t('New worktrees')}>
-          {worktreeDrafts.map((s) => {
-            const attempt = props.worktreeAttempts.get(s.id)!
-            const label = attempt.waits ? t('Waiting its turn') : attempt.creating ? t('Creating a worktree…') : attempt.trust ? t('Trust this folder?') : attempt.trustPullRequest ? t('Trust this pull request?') : t('Worktree creation failed')
-            return (
-              <li key={s.id}>
-                <button className="session" title={s.cwd} onClick={() => props.onShowDraft(s.id)}>
-                  <BranchIcon />
-                  <span className="s-title">{attempt.choice?.name.trim() || folderName(s.cwd)}</span>
-                  <span className="worktree-draft-status">{label}</span>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
+      {shownDrafts.current}
 
       {/* The sessions of other computers open in a tab, under a heading for each. */}
       <ComputerSessions
@@ -1793,7 +1807,7 @@ function SidebarLists(props: {
           linkedPullRequests={props.linkedPullRequestsOf(menuSession).map((o) => o.pullRequest)}
           unreadLinks={props.unreadLinksOf(menuSession)}
           onUnlinkAddress={(url) => props.update((st) => unlinkPullRequest(st, menuSession.id, url))}
-          onPullRequestActivity={(root, pr) => setPrActivity({ root, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
+          onPullRequestActivity={(root, branch, pr) => setPrActivity({ root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           onPullRequestState={props.onPullRequestState}
           onPullRequestLand={(kind, root, branch, pr) => setPrLand({ kind, root, branch, pr, from: rowMenu.keyboardFrom ?? rowMenu.from })}
           // Not in an ordinary folder: whoever switches the branch there would have it fix the wrong one.
@@ -1831,18 +1845,24 @@ function SidebarLists(props: {
         closePrActivity()
         props.onSuggestionChange(folder, file)
       }}>
-        <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />
+        <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity}
+          onMerge={(seen) => setPrLand({ kind: 'merge', root: prActivity.root, branch: prActivity.branch, pr: prActivity.pr, seen, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })} />
       </ShowSuggestionChange.Provider>}
-      {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
-        checkout={props.pullCheckout(prLand.root, prLand.branch)}
+      {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} seen={prLand.seen} onClose={closePrLand}
+        // A fork's branch can have the name of one here: only a session on this very pull request can bring it up to date.
+        checkout={props.state.sessions.some((s) => props.pullRequestOf(s)?.url === prLand.pr.url || props.pullRequestsOf(s).some((o) => o.pr?.url === prLand.pr.url)) ? props.pullCheckout(prLand.root, prLand.branch) : undefined}
         deleteMergedIn={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.deleteMergedIn}
         onDeleteMergedIn={(deleteMergedIn) => props.update((s) => setRepositoryPreference(s, prLand.root, { deleteMergedIn }, window.oyakata.platform))}
         method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
         onMethodChange={(mergeMethod) => props.update((s) => setRepositoryPreference(s, prLand.root, { mergeMethod }, window.oyakata.platform))}
-        onChanged={(now) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)} />}
+        onChanged={(now) => {
+          props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)
+          setPrActivity((shown) => shown?.pr.url === now.url ? { ...shown, pr: { ...shown.pr, ...now } } : shown)
+          setPrChanges((n) => n + 1)
+        }} />}
       {prLand?.kind === 'reviewers' && <PullRequestReviewersDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand} />}
-      {projectPulls && <ProjectPullRequestsDialog folder={projectPulls.folder}
-        onOpen={(root, pr) => setPrActivity({ root, pr, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })}
+      {projectPulls && <ProjectPullRequestsDialog folder={projectPulls.folder} changed={prChanges}
+        onOpen={(root, pr, branch) => setPrActivity({ root, branch, pr, from: document.activeElement instanceof HTMLElement ? document.activeElement : undefined })}
         onClose={() => {
           setProjectPulls(null)
           projectPulls.from?.focus()

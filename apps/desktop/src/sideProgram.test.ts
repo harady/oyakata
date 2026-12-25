@@ -74,6 +74,8 @@ process.stdin.setEncoding('utf8').on('data', (d) => (all += d)).on('end', () => 
   process.stdout.write(JSON.stringify({ all, args: process.argv.slice(2), cwd: process.cwd(), word: process.env.SIDE_WORD }))
   process.exitCode = 3
 })`)
+const warns = join(folder, 'warns.cjs')
+writeFileSync(warns, `process.stdout.write('done '); process.stderr.write('left ')`)
 const waits = join(folder, 'waits.cjs')
 writeFileSync(waits, `require('node:fs').writeFileSync(process.argv[2], String(process.pid)); setInterval(() => {}, 1000)`)
 
@@ -85,6 +87,15 @@ for (const [where, start] of [['here', sideProgramHere(node, folder, { ...env, S
     const said = await run(start, [echo, '', 'two words', '夏'], 'one\ntwo é\n')
     assert.deepEqual(JSON.parse(said.output), { all: 'one\ntwo é\n', args: ['', 'two words', '夏'], cwd: folder, word: 'été' })
     assert.equal(said.code, 3)
+  })
+
+  test(`${where}, what it prints on its error output comes only when asked for`, async () => {
+    const said = (errorsToo?: boolean): Promise<string> => new Promise((done) => {
+      let output = ''
+      start([warns], { ...(errorsToo ? { errorsToo } : {}), output: (text) => (output += text), ended: () => done(output) }).end()
+    })
+    assert.equal(await said(), 'done ')
+    assert.deepEqual((await said(true)).trim().split(/\s+/).sort(), ['done', 'left'])
   })
 
   test(`${where}, stopped, it ends`, async () => {

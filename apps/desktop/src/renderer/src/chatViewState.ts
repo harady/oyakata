@@ -1,7 +1,7 @@
 // What each session's chat keeps beyond its page: where it was being read, which rows were open,
 // and which transcript view it shows; kept by the main process while a page is folded.
 import { useSyncExternalStore } from 'react'
-import type { ChatItem, Session, TranscriptView } from '@oyakata/core'
+import { runsChatOnly, type ChatItem, type Session, type TranscriptView } from '@oyakata/core'
 import { conversationFor, useConversation } from './chatConversation'
 import { openRows } from './chatOpenRows'
 
@@ -56,15 +56,18 @@ export function useTranscriptView(sessionId: string): TranscriptView {
 function setTranscriptView(sessionId: string, view: TranscriptView): void {
   if (view === 'normal') transcriptViews.delete(sessionId)
   else transcriptViews.set(sessionId, view)
+  // Its thoughts are written out only while a view shows them.
+  window.oyakata.streamShowThoughts?.(sessionId, view !== 'normal')
   window.dispatchEvent(new Event(TRANSCRIPT_VIEW_CHANGED))
 }
 
-function availableTranscriptViews(items: readonly ChatItem[]): readonly TranscriptView[] {
-  return items.some((item) => item.kind === 'thinking') ? ['normal', 'thinking', 'verbose'] : ['normal', 'verbose']
+/** A Claude chat's thoughts are written out once their view is chosen: it is offered before there are any. */
+function availableTranscriptViews(session: Session, items: readonly ChatItem[]): readonly TranscriptView[] {
+  return (session.vendor === 'claude' && runsChatOnly(session)) || items.some((item) => item.kind === 'thinking') ? ['normal', 'thinking', 'verbose'] : ['normal', 'verbose']
 }
 
 export function cycleTranscriptView(session: Session): void {
-  const choices = availableTranscriptViews(conversationFor(session).view.items)
+  const choices = availableTranscriptViews(session, conversationFor(session).view.items)
   const current = transcriptViews.get(session.id) ?? 'normal'
   setTranscriptView(session.id, choices[(choices.indexOf(current) + 1) % choices.length]!)
 }
@@ -72,5 +75,5 @@ export function cycleTranscriptView(session: Session): void {
 export function useTranscriptViewOptions(session: Session) {
   const { items } = useConversation(session)
   const view = useTranscriptView(session.id)
-  return { view, choices: availableTranscriptViews(items), select: (choice: TranscriptView) => setTranscriptView(session.id, choice) }
+  return { view, choices: availableTranscriptViews(session, items), select: (choice: TranscriptView) => setTranscriptView(session.id, choice) }
 }

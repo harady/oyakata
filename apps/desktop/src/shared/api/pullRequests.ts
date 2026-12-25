@@ -11,17 +11,21 @@ export type UpdateBranchResult = { ok: true; conflicts: number } | { ok: false; 
 /** `why`: it has other commits than the person saw, or it is not known whether it was done. */
 export type PullRequestStateReply = { ok: true; pullRequest: PullRequest; branchIssue?: string } | { ok: false; error: string; why?: 'moved' | 'unknown' }
 
-/** A pull request's commits or files, as read for its view; `more` when there are more than were read. `head`: the commit the files' diffs are of. */
+/** With 'files': only what changed after one commit of the pull request, up to another. */
+export interface CommitsBetween { from: string; to: string }
+
+/** A pull request's commits or files, as read for its view; `more` when there are more than were read. `head`: the commit the files' diffs are of. `rewritten`: what was asked about is no longer part of the branch, so nothing is said of what came after it. `merged`: other branches were merged in between, so changes that are not the author's may be among them; `before`: the files the pull request changed at the first commit, to tell which are. */
 export type PullRequestPartsReply =
   | { ok: true; part: 'commits'; commits: PullRequestCommit[]; more: boolean }
-  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean; head?: string }
+  | { ok: true; part: 'files'; files: PullRequestFile[]; more: boolean; head?: string; rewritten?: true; merged?: true; before?: string[] }
   | { ok: false; error: string }
 
 /** A pull request as it stands for merging, and the account the merge would be made as. */
 export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string; canDeleteBranch?: true; branchNotice?: { before: string; after: string } } | { ok: false; error: string }
 
 /** An open pull request as it stands for the person's own review: its latest commit, the account it would be sent as, and whether it is that account's own. */
-export type PullRequestReviewView = { ok: true; head: string; login: string; own: boolean } | { ok: false; error: string }
+/** `reviewed`: the commit the person's last review is about. */
+export type PullRequestReviewView = { ok: true; head: string; login: string; own: boolean; reviewed?: string } | { ok: false; error: string }
 
 /** Whether a review was sent. `said`: GitHub's own words for a refusal; `moved`: there are commits the person has not seen. */
 export type PullRequestReviewSent = { ok: true } | { ok: false; error: string; said?: string; moved?: boolean }
@@ -123,7 +127,7 @@ export interface PullRequestsApi {
   editPullRequest(root: string, number: number, before: EditablePullRequest, title: string, body: string): Promise<PullRequestEditResult>
   pullRequestActivity(root: string, number: number): Promise<{ ok: true; activity: PullRequestActivity; edit?: EditablePullRequest } | { ok: false; error: string }>
   /** A pull request's commits or the files it changes (with their diffs), read when its view shows them. */
-  pullRequestParts(root: string, number: number, part: 'commits' | 'files'): Promise<PullRequestPartsReply>
+  pullRequestParts(root: string, number: number, part: 'commits' | 'files', since?: CommitsBetween): Promise<PullRequestPartsReply>
   /** Closes or reopens the branch's pull request, only as the account the person was shown (`login`), as do the three writes below. */
   changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed', login: string): Promise<PullRequestStateReply>
   /** The branch's pull request as it stands for merging (read when the person opens the merge, and `settled` as they press to merge). */

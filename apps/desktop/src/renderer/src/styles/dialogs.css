@@ -111,6 +111,7 @@ section.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 
 .pr-commit-by { color: var(--muted); font-size: 12px; }
 .pr-files li { border-top: 1px solid var(--line); }
 .pr-file-row { display: flex; align-items: baseline; gap: 8px; flex: 1; min-width: 0; border: 0; background: none; color: inherit; padding: 6px 0; text-align: left; cursor: pointer; }
+.pr-files-scopes { margin: 8px 0; }
 .pr-file-heading { display: flex; align-items: center; }
 .pr-files li.viewed .pr-file-row { opacity: 0.6; }
 .pr-file-path { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -126,6 +127,7 @@ section.pr-review { border: 1px solid var(--line); border-radius: 8px; padding: 
 .pr-land legend { padding: 0; margin-bottom: 4px; color: var(--muted); }
 .pr-reviewer-choices { max-height: 30vh; overflow: auto; }
 .pr-reviewer-typed { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; }
+.pr-reviewer-typed input { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); }
 .pr-land-actions { display: flex; gap: 6px; margin-top: 12px; }
 .link-pr > input { display: block; width: 100%; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; font: inherit; background: var(--field); color: var(--ink); }
 .pr-activity-section h2 { font-size: 14px; margin: 12px 0 6px; }
@@ -166,9 +168,10 @@ textarea.pr-text-field { resize: vertical; }
 .review-comment-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .review-comment-path { overflow-wrap: anywhere; min-width: 0; color: var(--muted); }
 .review-comment-form { margin-top: 8px; }
-.review-comment-form textarea { width: 100%; box-sizing: border-box; }
+.review-comment-form textarea { width: 100%; box-sizing: border-box; font: inherit; }
 .pr-activity-section time, .github-budget-rows small { color: var(--muted); }
-.github-issue-filters { display: flex; gap: 8px; margin-bottom: 10px; }
+.github-issue-filters { display: flex; gap: 8px; margin: 10px 0; }
+.github-issue-filters :is(input, select) { border: 1px solid var(--line); border-radius: 6px; padding: 5px 7px; background: var(--field); color: var(--ink); }
 .github-issue-filters input { flex: 1; min-width: 0; }
 .github-issue[open] { display: flex; flex-direction: column; height: fit-content; margin: auto; }
 .github-issue .modal-head { flex-wrap: wrap; }
@@ -278,8 +281,8 @@ textarea.pr-text-field { resize: vertical; }
 .other-computer { width: min(460px, calc(100vw - 32px)); color: var(--ink); }
 .other-computer::backdrop { background: var(--backdrop); }
 .other-computer input { display: block; box-sizing: border-box; width: 100%; margin: 5px 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; }
-.other-computer footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
-.other-computer footer button:not(.primary), .work-location button:not(.primary), .settings-import footer button:not(.primary) { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; }
+.other-computer footer, .history-delete footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.other-computer footer button:not(.primary), .history-delete footer button:not(.primary), .work-location button:not(.primary), .settings-import footer button:not(.primary) { padding: 5px 12px; border: 1px solid var(--line); border-radius: 6px; background: none; color: inherit; }
 .other-computers { list-style: none; margin: 0 0 14px; padding: 0; max-height: 40vh; overflow: auto; }
 .other-computers li { display: flex; align-items: center; gap: 8px; }
 .other-computer-open { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 6px 8px; border: 0; border-radius: 6px; text-align: start; background: none; }

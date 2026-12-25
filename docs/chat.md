@@ -8,7 +8,7 @@ Type in the box at the bottom and press **Enter**. **Shift+Enter** starts a new 
 
 - In an empty box with no attachments or queued messages, the **Up arrow** recalls your previous message.
 - When the box suggests a next prompt (shown in grey), **Tab** or the **Right arrow** accepts it.
-- Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers.
+- Type `/` to list the agent's commands and skills, and `@` to mention a file in the session's folder (in Claude Code, a folder too). Arrows move, **Enter** or **Tab** picks, **Esc** closes the list. In a Claude chat with no terminal, the list also has the skills Claude Code says it takes when it starts: its bundled ones, and those of its plugins and MCP servers. In a Codex chat it has the skills Codex lists for the folder: the project's, your own, its bundled ones and those of plugins. A pick writes `$` and the name, as Codex runs them, and typing `$` lists the skills alone.
 - The **＋** menu in the box attaches files or photos and opens either list. In a running Claude Code or Codex session it also adds a working folder (for Claude Code in a terminal, while the box is empty), as it does for another agent that says it takes more folders. [Features](features.md#while-the-agent-works) says when the agent gets it.
 - To have the agent plan first, type `/plan` and your request, in a Claude Code, Codex, Antigravity or Grok Build chat with no terminal on this computer. The request goes once the agent is in plan mode; if the switch fails, it stays in the box.
 - To ask in a **side chat**, which does not enter the main conversation, type `/btw` and the question (in Codex, `/side` also works). A copy of the conversation answers, and goes on answering: ask a follow-up, and it knows what was said in the side chat before.
@@ -44,8 +44,9 @@ You do not have to wait for a turn to finish. What happens to a message sent in 
 
 ![A queued message above the box, with actions to copy, cancel or send it](images/chat-queued.png)
 
-## Videos in a reply
+## Pictures and videos in a reply
 
+- When an agent writes a picture it made into its reply (`![description](chart.png)`), the reply shows the picture where it is written. Press it to see it larger. Only pictures in the session's folder on this computer are shown, and each is read once it comes on screen; for any other, the reply keeps its description, with the path of a file on this computer.
 - When an agent writes a video it made into its reply as an image (`![description](clip.mp4)`, with the path of a file on this computer, in the session's folder or a full path), the reply shows the video where it is written: its first frame and the player's controls. It never starts by itself, and the file is read only once it is on screen. Right-click it for its path and folder. Only files on this computer play; a file that is missing or cannot be played says so. Links to a video still open it over the app, as before.
 - Pause a video and choose **Annotate** under it (or in the player that opens over the app) to mark that frame: the frame opens in the same marking view as a picture, and **Add to message** puts the marked frame in the box with your notes, the video's file and the time in it (such as 0:03.2). The video itself is not sent. Add as many frames as you like.
 
@@ -75,6 +76,12 @@ These sit at the bottom right of the pane, under the box. Select one to open its
 For Codex, **Workspace** and **Read only** ask you, even if your own Codex settings have Codex review requests itself. To use your own Codex settings, open the permissions menu and choose **Default**. If a mode appears in parentheses after **Default**, that mode is set in Oyakata.
 
 A Codex chat takes a model, effort, speed or permission mode chosen while it works with its next turn. The chip keeps naming what runs now, with **Next turn:** and the choice beside it. To use it at once, stop the turn.
+
+## Hooks in a Codex chat
+
+Codex does not run a hook until you have trusted it, and again after each change to it. While one waits, a line above the message box says so: a hook meant to refuse a command does not refuse it yet. **Review hooks** shows what each one runs and where it is set, and **Trust** has Codex save your answer in its own settings, as `/hooks` in its terminal does.
+
+A hook added or changed while the chat was open runs in chats started after you trust it; the line then says so. **×** hides the line until a hook is added or changed.
 
 ## Move between chat and terminal
 
@@ -110,6 +117,10 @@ When a Claude Code or Codex chat was started in the wrong project, the same menu
 To go on on another computer, see [Move a chat to another machine](another-machine.md#move-a-chat-to-another-machine).
 
 A bot's conversations, a chat you began on another machine and a session shown in a terminal cannot be moved. A chat you moved to another machine can [come back](another-machine.md#move-it-back-to-this-computer).
+
+## A mistake in Claude Code's settings
+
+While a `settings.json` or `settings.local.json` has a mistake in it, none of its settings have effect, hooks and permissions included. A Claude chat with no terminal then shows a line above the message box that names the file and says what is wrong, in Claude Code's own words. Fix the file and the line goes within a few seconds, or for a chat on another machine after its next turn. **×** hides it until the file is right and has a mistake again.
 
 ## Have Codex review your changes
 

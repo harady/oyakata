@@ -76,9 +76,9 @@ if (args[0] === 'auth' && args[1] === 'login') {
   console.log('Login successful.')
   process.exit(0)
 }
-// Asked its version (to know which options it takes), as a current Claude Code answers.
+// Asked its version (to know which options it takes), as one answers that is asked for its thoughts at its start (see progress-updates.e2e.mjs for a newer one).
 if (args.length === 1 && args[0] === '--version') {
-  console.log('2.1.333 (Claude Code)')
+  console.log('2.1.290 (Claude Code)')
   process.exit(0)
 }
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')
@@ -247,8 +247,9 @@ if (args.includes('--no-session-persistence')) {
       }
       // Its settings, asked before a folder is added, and the change that adds it.
       if (m.type === 'control_request' && m.request.subtype === 'get_settings') {
+        appendFileSync(${JSON.stringify(join(userData, 'settings-asks.log'))}, '.')
         const sources = [{ source: 'flagSettings', settings: { permissions: { additionalDirectories: [${JSON.stringify(join(userData, 'from-the-start'))}] } } }]
-        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { effective: {}, sources } } })
+        out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { effective: {}, sources, ...(existsSync(${JSON.stringify(join(userData, 'settings-errors.json'))}) ? { errors: JSON.parse(readFileSync(${JSON.stringify(join(userData, 'settings-errors.json'))}, 'utf8')) } : {}) } } })
         continue
       }
       if (m.type === 'control_request' && m.request.subtype === 'apply_flag_settings') {
@@ -316,10 +317,15 @@ if (args.includes('--no-session-persistence')) {
         const hookDecided = hookSaid.trim() && hookSaid.trim() !== '{}'
         // Allowed, the write is kept in the conversation as Claude Code keeps it: the call and its result.
         if (was === 'write' && r.behavior === 'allow') {
-          const call = 'toolu_w' + ++n
-          record({ type: 'file-history-delta', trackingPath: 'note.txt', backup: { backupFileName: null, version: 1, realParentDir: process.cwd() } })
-          record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
-          record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] }, toolUseResult: { type: 'create', filePath: join(process.cwd(), 'note.txt'), content: 'hi', structuredPatch: [], originalFile: null } })
+          const kept = () => {
+            const call = 'toolu_w' + ++n
+            record({ type: 'file-history-delta', trackingPath: 'note.txt', backup: { backupFileName: null, version: 1, realParentDir: process.cwd() } })
+            record({ type: 'assistant', uuid: 'w' + n, message: { role: 'assistant', content: [{ type: 'tool_use', id: call, name: 'Write', input: { file_path: join(process.cwd(), 'note.txt'), content: 'hi' } }] } })
+            record({ type: 'user', uuid: 'wr' + n, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call, content: 'File created successfully' }] }, toolUseResult: { type: 'create', filePath: join(process.cwd(), 'note.txt'), content: 'hi', structuredPatch: [], originalFile: null } })
+          }
+          // Held back, it comes into the conversation only after the turn is over.
+          if (existsSync(${JSON.stringify(join(userData, 'hold-write'))})) void waitForSignal(${JSON.stringify(join(userData, 'write-kept'))}).then(kept)
+          else kept()
         }
         if (was === 'write') await reply((r.behavior === 'allow' ? 'Wrote it' : 'Did not write it: ' + r.message) + (hookDecided ? ' (the hook decided: ' + hookSaid + ').' : ' (the hook left it).'))
         if (was === 'background') await reply(r.behavior === 'allow' ? 'The background agent wrote it.' : 'The background agent was told: ' + r.message)
@@ -775,6 +781,36 @@ await page.evaluate(() => {
     await until(() => JSON.stringify(folders()) === JSON.stringify([join(userData, 'from-the-start'), added])), JSON.stringify(controls()))
   check('the chat says which folder was added', await until(async () => (await page.locator('.pane .chat-notice', { hasText: added }).count()) === 1))
   check('nothing is written in the message box, and it is not started again', (await box.inputValue()) === '' && launches().length === started)
+
+  // A settings file with a mistake in it is left out as a whole: a line says so until it is mended.
+  const brokenSettings = join(userData, 'elsewhere', '.claude', 'settings.json')
+  mkdirSync(join(brokenSettings, '..'), { recursive: true })
+  const settingsErrors = (errors) => {
+    writeFileSync(join(userData, 'settings-errors.json'), JSON.stringify(errors))
+    writeFileSync(brokenSettings, JSON.stringify({ errors: errors.length }) + ' '.repeat(errors.length))
+  }
+  const settingsAsks = () => readFileSync(join(userData, 'settings-asks.log'), 'utf8').length
+  const settingsNote = page.locator('.pane .claude-settings-note')
+  check('nothing is said of settings files that are right', (await settingsNote.count()) === 0)
+  const mistake = { file: brokenSettings, path: 'hooks.PreToolUse', message: 'Must be an array of matchers \u2014 nothing it sits in is applied' }
+  settingsErrors([mistake, { ...mistake, message: 'Expected array, but received string' }])
+  await box.fill('After the settings changed')
+  await box.press('Enter')
+  check('a settings file Claude Code leaves out is named once, with what is wrong', await until(async () =>
+    (await settingsNote.allInnerTexts()).filter((text) => /The settings in .*elsewhere\/\.claude\/settings\.json .* have no effect/.test(text) && /hooks\.PreToolUse: Must be an array of matchers\s*×/.test(text)).length === 1 && (await settingsNote.count()) === 1), JSON.stringify(await settingsNote.allInnerTexts()))
+  await page.waitForTimeout(1000)
+  const askedSoFar = settingsAsks()
+  await page.waitForTimeout(4000)
+  check('while the file stays as it is, its settings are not asked for again', settingsAsks() === askedSoFar)
+  settingsErrors([])
+  check('once mended, the line goes with nothing sent', await until(async () => (await settingsNote.count()) === 0, 15_000))
+  settingsErrors([mistake])
+  await box.fill('After the settings broke again')
+  await box.press('Enter')
+  check('broken again, it is said again', await until(async () => (await settingsNote.count()) === 1))
+  await settingsNote.getByRole('button', { name: 'Close' }).click()
+  check('closed, the line goes', await until(async () => (await settingsNote.count()) === 0))
+  settingsErrors([])
 
   // An alias the running Claude Code reads as an older model (it answers claude-opus-5-4 for opus, which
   // the list says is Opus 5.5): the chat is started again so the installed one reads it, once idle.
@@ -1259,6 +1295,7 @@ await page.evaluate(() => {
   check('and the session is done again', await until(async () => (await statusWord()) !== 'Needs you'), await statusWord())
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
 
+  writeFileSync(join(userData, 'hold-write'), '')
   await box.fill('write')
   await box.press('Enter')
   check('a tool asked about in the stream shows as an approval', await until(async () => (await allow.count()) === 1))
@@ -1266,6 +1303,18 @@ await page.evaluate(() => {
   await allow.getByRole('button', { name: 'Yes', exact: true }).click()
   check('allowing it goes back to the stream, and the hook asked at the same time is let go', await until(async () => (await page.locator('.chat-list').innerText()).includes('Wrote it (the hook left it).')), (await page.locator('.chat-list').innerText()).slice(-200))
   await until(async () => (await page.locator('.chat-streaming').count()) === 0 && (await page.locator('.composer .stop').count()) === 0)
+
+  // Going back right after the reply: the edit is not in the conversation yet when the menu opens.
+  const justWritten = page.locator('.chat-user').filter({ has: page.locator('.chat-user-text', { hasText: /^write$/ }) })
+  await justWritten.hover()
+  await justWritten.getByRole('button', { name: 'Rewind to here' }).click()
+  const early = justWritten.locator('.chat-rewind-menu')
+  await early.waitFor()
+  check('a menu opened before the edit is read has no code to put back', (await early.getByRole('menuitem', { name: 'Restore code', exact: true }).count()) === 0, await early.innerText())
+  writeFileSync(join(userData, 'write-kept'), '')
+  check('and offers it once the edit is read, still open', await until(async () => (await early.getByRole('menuitem', { name: 'Restore code', exact: true }).count()) === 1 && (await early.innerText()).includes('note.txt')), await early.innerText())
+  await early.getByRole('menuitem', { name: 'Never mind' }).click()
+  rmSync(join(userData, 'hold-write'))
 
   await box.fill('slow')
   await box.press('Enter')
@@ -1598,8 +1647,17 @@ await page.evaluate(() => {
   await until(() => rewindMenu.getByRole('menuitem', { name: 'Never mind' }).isEnabled())
   await rewindMenu.getByRole('menuitem', { name: 'Never mind' }).click()
   const beforeRestart = launches().length
-  await page.getByRole('button', { name: 'Restart', exact: true }).first().click()
+  const restart = page.getByRole('button', { name: 'Restart', exact: true }).first()
+  // A settings file with a mistake is named from the start, and no longer once the agent has ended.
+  settingsErrors([{ ...mistake, path: 'model' }])
+  await restart.click()
   check('it is started again', await until(() => launches().length > beforeRestart))
+  check('a mistake there from the start is named before anything is sent', await until(async () => (await settingsNote.count()) === 1))
+  await page.evaluate(() => window.oyakata.endProcess('s_chat'))
+  await restart.waitFor()
+  check('the line goes as the agent ends', await until(async () => (await settingsNote.count()) === 0))
+  settingsErrors([])
+  await restart.click()
   await until(async () => (await page.getByRole('button', { name: 'Restart', exact: true }).count()) === 0)
   await writeMessage.hover()
   await until(() => writeMessage.getByRole('button', { name: 'Rewind to here' }).isEnabled())

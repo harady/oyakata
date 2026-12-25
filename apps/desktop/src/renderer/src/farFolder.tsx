@@ -57,10 +57,19 @@ export function machineProblemText(name: string, p: Problem): string {
   return t('Could not connect to {name}: {error}', { name, error: p.message })
 }
 
+/** What the person agrees to before anything is put on a machine. */
+export const firstTimeText = (name: string): string => t('Oyakata puts its parts (about 130 MB) in the .oyakata folder of your home on {name}, and downloads some of them from nodejs.org first. Agents are those installed on {name}.', { name })
+
+/** How far connecting to a machine is, in words. */
+export const connectingText = (name: string, progress: MachineProgress | null): string =>
+  progress ? `${progress.step === 'download' ? t('Downloading…') : t('Sending to {name}…', { name })}${progress.percent === null ? '' : ` ${progress.percent}%`}` : t('Connecting to {name}…', { name })
+
 export function FarFolder(props: {
   /** A folder to go to at once: connected to when its distribution runs, else once the person says so. */
   start?: WslFolder
   onDone: (folder: string) => void
+  /** A repository is to be cloned into this folder there; not offered without it. */
+  onClone?: (folder: string) => void
   onClose: () => void
   /** Opens a terminal with a command typed, which the person enters. */
   onTerminal: (title: string, line: string) => void
@@ -200,7 +209,7 @@ export function FarFolder(props: {
       {step === 'first' && (
         <>
           <p className="hint">
-            {t('Oyakata puts its parts (about 130 MB) in the .oyakata folder of your home on {name}, and downloads some of them from nodejs.org first. Agents are those installed on {name}.', { name })}
+            {firstTimeText(name)}
           </p>
           <div className="clone-actions">
             <button type="button" className="primary" autoFocus onClick={() => connect(true)}>{t('Put them there and connect')}</button>
@@ -211,7 +220,7 @@ export function FarFolder(props: {
       {step === 'connecting' && (
         <>
           <p className="hint" role="status">
-            {progress ? `${progress.step === 'download' ? t('Downloading…') : t('Sending to {name}…', { name })}${progress.percent === null ? '' : ` ${progress.percent}%`}` : t('Connecting to {name}…', { name })}
+            {connectingText(name, progress)}
           </p>
           <div className="clone-actions"><button type="button" onClick={back}>{t('Cancel')}</button></div>
         </>
@@ -252,6 +261,7 @@ export function FarFolder(props: {
           <div className="clone-actions">
             {/* The folder shown, not one typed and not opened yet. */}
             <button type="button" className="primary" disabled={!shown || shown.drives || reading || path.trim() !== shown.path} onClick={() => shown && props.onDone(placeText(machine, shown.path))}>{t('Use this folder')}</button>
+            {props.onClone && <button type="button" disabled={!shown || shown.drives || reading || path.trim() !== shown.path} onClick={() => shown && props.onClone?.(placeText(machine, shown.path))}>{t('Clone from URL…')}</button>}
             <button type="button" onClick={back}>{t('Back')}</button>
           </div>
         </>

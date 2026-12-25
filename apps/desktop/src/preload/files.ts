@@ -19,6 +19,7 @@ export const filesApi: FilesApi = {
   readyDragOut: (path) => ipcRenderer.send('files:readyDragOut', path),
   dragFileOut: (path) => ipcRenderer.send('files:dragOut', path),
   folderStatus: (folder) => ipcRenderer.invoke('files:status', folder),
+  replyImage: (path, cwd) => ipcRenderer.invoke('files:reply-image', path, cwd),
   documentImage: (document, ref) => ipcRenderer.invoke('files:document-image', document, ref),
   openHtmlPreview: (path) => ipcRenderer.invoke('html-preview:open', path),
   saveHtmlFigure: (document, title) => ipcRenderer.invoke('html-preview:save-figure', document, title),
@@ -60,6 +61,8 @@ export const filesApi: FilesApi = {
     return () => ipcRenderer.removeListener('files:changed', handler)
   },
   fileExists: (path, cwd) => ipcRenderer.invoke('file:exists', path, cwd),
+  appOfLink: (url) => ipcRenderer.invoke('app-link:app', url),
+  openAppLink: (url) => ipcRenderer.invoke('app-link:open', url),
   isFolder: (path) => ipcRenderer.invoke('file:is-folder', path),
   findFileContents: (folder, query, look) => ipcRenderer.invoke('files:find-contents', folder, query, look),
 }

@@ -336,7 +336,7 @@ function lightStart(file: ConversationParts, vendor: ChatVendor, end: number): n
       const size = lightSize(entries)
       if (sent > 0 && sent + size > LIGHT_SENT) return from + to
       sent += size
-      said += entries.filter((e) => e.kind === 'user' || e.kind === 'text').length
+      said += entries.filter((e) => e.kind === 'user' || (e.kind === 'text' && !e.update)).length
       to = start
     }
     at = from

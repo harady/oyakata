@@ -60,7 +60,7 @@ import { noteSetup, setSetupKeeper, setupRunOf, setupSessionOf } from './worktre
 
 import { entries, currentPool, poolElement, settingsSource, sessionsSource, knownVendorSessions, inputFreeAt, entered, composing, firstMessages, startedIn, rememberStartedShell, held, looksAfter, setOwnedTerminals, outputAt, untrusted, hostRestarting } from './terminalState'
 import type { Drawing, Entry, GoOnCause } from './terminalTypes'
-import { notStarted, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
+import { notStarted, noteQuiet, noteTurnEnd, setStatus, setStatusElsewhere, forgetDrawnElsewhere, drawnElsewhereHas, tellStatus, statusOf, onStatus } from './terminalStatus'
 import { wasInterrupted, asksToGoOn, goOnNow, GO_ON_LOOK_MS, forgetGoOn, forgetInterrupted, goOnSince, interruptedStill, noteInterrupted } from './terminalGoOn'
 import { firstMessageNotSent, waitingFirstMessage } from './firstMessages'
 import { FIRST_MESSAGE_TIMEOUT_MS, hostRestartOver, sendWhenReady } from './terminalFirstMessage'
@@ -68,6 +68,8 @@ import { hostSlow, hostSlowWords, setHostSlow, wantsHost } from './hostSlow'
 import { dropGoOnWaiting, machineOf, sendMessage, SUBMIT_CHECK_MS, unsentInBox, goOnWords } from './terminalSend'
 import { NO_CHILDREN, setChildren, childrenOf, infoOf, mergeInfo, clearInfo, forgetInfo, noteStoppedSkipping } from './terminalStores'
 import { clearHoveredFor } from './terminalLinks'
+import { noteSettingsProblems } from './claudeSettingsNote'
+import { noteCodexHooks } from './codexHooksNote'
 import { noteCodexWarning, noteRefused } from './ownNotices'
 import { replaying } from './terminalScreen'
 import { screenChanged, drawOutput, drawExit, followSize, safeFit, makeDrawing, openTerminal } from './terminalDrawing'
@@ -158,12 +160,22 @@ function wireIpc(): void {
     e.statusSource = source
     if (status !== e.status) setStatus(id, status)
   })
+  let heardQuiet = false
+  window.oyakata.onQuietSessions((quiet) => {
+    heardQuiet = true
+    noteQuiet(quiet)
+  })
+  void window.oyakata.quietSessions().then((quiet) => {
+    if (!heardQuiet) noteQuiet(quiet)
+  })
   // A chat with no terminal says it as it prints.
   window.oyakata.onStreamEvent((id, event) => {
     if (event.kind === 'turn-end') queueTurnEnded(id, event.isError && !event.interrupted)
     noteUsageLimit(id, event)
     if (event.kind === 'option-refused') noteRefused(id, event)
     if (event.kind === 'codex-warning') noteCodexWarning(id, event)
+    if (event.kind === 'settings-problems') noteSettingsProblems(id, event.problems)
+    if (event.kind === 'codex-hooks') noteCodexHooks(id, event)
     if (event.kind === 'compacting' || event.kind === 'turn-end') noteCompacting(id, event.kind === 'compacting' && event.on)
     const news = event.kind === 'sign-in-failed' ? 'failed' : event.kind === 'turn-end' && !event.isError && !event.interrupted ? 'worked' : null
     const session = news ? sessionsSource().find((s) => s.id === id) : undefined
