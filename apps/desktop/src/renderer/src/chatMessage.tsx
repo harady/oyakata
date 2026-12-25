@@ -1,15 +1,16 @@
 // One message of a chat's conversation: what the user sent (with what was pasted, and the offer to
 // rewind to it), what the agent answered, and what a command printed.
-import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { chatInput, contextReportStart, parseHandoff, parsePullRequestAsk, parseSessionMail, type ChatItem, type Session } from '@oyakata/core'
-import { ChatFindTarget, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
-import { compactNumber } from './chatFormat'
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { chatInput, contextReportStart, parseHandoff, parsePullRequestAsk, parseSessionMail, type ChatItem, type FileToRestore, type Session } from '@oyakata/core'
+import { ChatFindTarget, ChatLocation, ReplyTo, Rewind, SentNow, UndoClear, type RewindRequest } from './chatContexts'
+import { compactNumber, shortPath } from './chatFormat'
 import { isReplyLocked, subscribeQueueing } from './chatDraft'
 import { CopyTextButton, MessageText } from './chatMarkdown'
 import { chatTerminal } from './chatTerminal'
 import { ChatImage, LineCounts, ThinkingRow, ToolRow } from './chatToolRows'
 import { dateLocale, t } from './i18n'
 import { standIn } from './ownWords'
+import { someNames } from './someNames'
 import { PullRequestAskCard, SessionMailCard } from './sessionMailCard'
 import { agoText } from './usage'
 
@@ -82,6 +83,7 @@ function EditMessage(props: {
 /** A sent message and its actions, replaced by a text box while editing. */
 function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; children: ReactNode }) {
   const rewind = useContext(Rewind)
+  const { folder } = useContext(ChatLocation)
   const replyTo = useContext(ReplyTo)
   const replyLocked = useSyncExternalStore(subscribeQueueing, () => !!replyTo && isReplyLocked(replyTo.sessionId))
   const [open, setOpen] = useState(false)
@@ -92,7 +94,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
   const { item } = props
   const codex = rewind?.vendor === 'codex'
   const point = codex ? item.codexTurnId : item.after
-  const files = useMemo(() => (open && rewind ? rewind.filesSince(item.id) : []), [open, rewind, item.id])
+  const [{ files, all: allFiles }, setFiles] = useState<{ files: FileToRestore[]; all: boolean }>({ files: [], all: true })
   const busy = !!rewind?.busy
   // A turn begun while the menu is open (a message sent, one from another session) closes it.
   useEffect(() => {
@@ -128,10 +130,30 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
     setEditing(false)
     setFailed('')
   }
-  const go = (mode: RewindMode, edit?: string) => {
+  const openMenu = async () => {
+    if (open) return setOpen(false)
+    // Asked before it opens, so that what it offers does not change under the pointer.
+    setDoing(true)
+    setFiles(await rewind.filesToRestore(item.id))
+    setDoing(false)
+    setOpen(true)
+  }
+  /** Putting the code back takes the person's own later changes with it: they are asked first, with the files as they are now. */
+  const sure = async (mode: 'both' | 'code') => {
+    const { files: now, all } = await rewind.filesToRestore(item.id)
+    return confirm([
+      t(mode === 'both' ? 'Restore code and conversation?' : 'Restore code?'),
+      ...(now.length ? [[t('These files go back to how they were before this message:'), someNames(now.map((file) => shortPath(file.path, folder)), 10, '\n')].join('\n')] : []),
+      ...(all ? [] : [t('Other files may go back too.')]),
+      t('Changes you or other sessions made to them since then will be lost too. Files the agent created since then will be deleted.'),
+      t('This cannot be undone.'),
+    ].join('\n\n'))
+  }
+  const go = async (mode: RewindMode, edit?: string) => {
     if (doing || busy) return
     setDoing(true)
     setFailed('')
+    if (!codex && (mode === 'both' || mode === 'code') && !(await sure(mode))) return setDoing(false)
     const message = { text: edit ?? text, resend: edit !== undefined }
     const request: RewindRequest = codex && point !== null
       ? { vendor: 'codex', beforeTurn: point, ...message }
@@ -176,7 +198,7 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
         title={rewind.busy ? t('Available when the chat is idle') : t('Rewind to here')}
         aria-label={t('Rewind to here')}
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => void openMenu()}
       >
         <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <path d="M2 2v4h4M2 6a6 6 0 1 1 .6 5" />
@@ -208,11 +230,12 @@ function SentMessage(props: { item: Extract<ChatItem, { kind: 'user' }>; childre
               <ul>
                 {files.map((f) => (
                   <li key={f.path} title={f.path}>
-                    <span className="chat-rewind-path">{f.path}</span> <LineCounts added={f.added} removed={f.removed} />
+                    <span className="chat-rewind-path">{f.path}</span> {f.added !== undefined && <LineCounts added={f.added} removed={f.removed ?? 0} />}
                   </li>
                 ))}
               </ul>
-              <p className="chat-rewind-note">{t('What a command (Bash) or a subagent changed, and folders made, removed or moved, are not put back.')}</p>
+              {!allFiles && <p className="chat-rewind-note">{t('Other files may go back too.')}</p>}
+              <p className="chat-rewind-note">{t('Files only a command (Bash) or a subagent changed, and folders made, removed or moved, are not put back.')}</p>
             </div>
           )}
           {files.length > 0 && choice('both', t('Restore code and conversation'), true)}
