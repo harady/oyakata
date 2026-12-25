@@ -1,6 +1,7 @@
 // End-to-end check of messages an agent had not read as the app closed, where no chat says so: their tab was closed, or
 // the agent, started again, goes on with the turn that was cut off. The session is marked unread, and its chat says at
-// once what was not delivered, to put back in the box. What was read is told of nowhere, and nothing is sent again.
+// once what was not delivered, to put back in the box. What was read is told of nowhere, and nothing is sent again: nor
+// where the conversation was gone on from in a new one since, or has grown past the part of it that is read.
 //
 //   pnpm build && node e2e/chat-sent-tab-closed.e2e.mjs
 //
@@ -33,7 +34,7 @@ if (args[0] === 'auth' || args.includes('--version')) {
 }
 if (process.env.OYAKATA_SESSION_ID === 's_sender') writeFileSync(${JSON.stringify(endpoint)}, JSON.stringify({ url: process.env.OYAKATA_CLI_URL }))
 const after = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined)
-const id = after('--resume') ?? after('--session-id') ?? crypto.randomUUID()
+let id = after('--resume') ?? after('--session-id') ?? crypto.randomUUID()
 const settings = after('--settings') ? JSON.parse(readFileSync(after('--settings'), 'utf8')) : {}
 const hook = async (name, extra = {}) => {
   const url = settings.hooks?.[name]?.[0]?.hooks?.[0]?.url
@@ -46,6 +47,9 @@ const given = (text) => {
   appendFileSync(${JSON.stringify(log)}, process.env.OYAKATA_SESSION_ID + ' ' + text.replace(/\\s+/g, ' ') + '\\n')
   if (text.includes('unread')) return
   mkdirSync(folder, { recursive: true })
+  if (text === 'Begin anew') id = crypto.randomUUID()
+  // More than the end of a conversation that is read at first (END_BYTES in chatRead.ts).
+  if (text === 'Grow long') for (let i = 0; i < 90; i++) appendFileSync(join(folder, id + '.jsonl'), JSON.stringify({ type: 'assistant', uuid: crypto.randomUUID(), sessionId: id, timestamp: new Date().toISOString(), message: { role: 'assistant', id: 'msg_' + i, content: [{ type: 'text', text: 'word '.repeat(20_000) }] } }) + '\\n')
   appendFileSync(join(folder, id + '.jsonl'), JSON.stringify({ type: 'user', uuid: crypto.randomUUID(), sessionId: id, cwd: process.cwd(), timestamp: new Date().toISOString(), message: { role: 'user', content: text } }) + '\\n')
   void hook('UserPromptSubmit', { prompt: text })
 }
@@ -66,10 +70,10 @@ const session = (id, title) => ({ id, vendor: 'claude', cwd: work, title, create
 writeFileSync(join(userData, 'state.json'), JSON.stringify({
   version: 2,
   chosenPermissions: true,
-  sessions: [session('s_here', 'Here'), session('s_closed', 'Tab closed'), session('s_read', 'Release notes'), session('s_on', 'Goes on'), session('s_phone', 'Phone'), session('s_sender', 'Sender')],
+  sessions: [session('s_here', 'Here'), session('s_closed', 'Tab closed'), session('s_read', 'Release notes'), session('s_on', 'Goes on'), session('s_phone', 'Phone'), session('s_anew', 'Moved on'), session('s_long', 'Grown'), session('s_sender', 'Sender')],
   workbenches: [
     { id: 'wb_here', name: 'Here now', layout: { kind: 'pane', id: 'p_here', sessionId: 's_here' } },
-    { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: 's_closed', tabs: ['s_closed', 's_read', 's_on', 's_phone', 's_sender'] } },
+    { id: 'wb_away', name: 'Away', layout: { kind: 'pane', id: 'p_away', sessionId: 's_closed', tabs: ['s_closed', 's_read', 's_on', 's_phone', 's_anew', 's_long', 's_sender'] } },
   ],
   activeWorkbenchId: 'wb_away',
   settings: { mobile: true, trustedFolders: [work], commands: { claude: `node "${agent}"` } },
@@ -128,13 +132,13 @@ try {
     await box.fill(words)
     await box.press('Enter')
   }
-  for (const [id, title] of [['s_sender', 'Sender'], ['s_phone', 'Phone'], ['s_on', 'Goes on'], ['s_closed', 'Tab closed'], ['s_read', 'Release notes']]) {
+  for (const [id, title] of [['s_sender', 'Sender'], ['s_phone', 'Phone'], ['s_anew', 'Moved on'], ['s_long', 'Grown'], ['s_on', 'Goes on'], ['s_closed', 'Tab closed'], ['s_read', 'Release notes']]) {
     await page.locator('.pane .tab', { hasText: title }).click()
     await send(`Start with ${id}`)
     await until(() => times(`${id} Start with ${id}`) === 1)
     await until(async () => (await row(id).locator('.status').getAttribute('title')) === 'Working')
     if (id === 's_read' || id === 's_sender') continue
-    if (id === 's_phone') {
+    if (['s_phone', 's_anew', 's_long'].includes(id)) {
       await page.keyboard.press(command('Control+W'))
       await until(async () => (await page.locator('.pane .tab', { hasText: title }).count()) === 0)
       continue
@@ -169,6 +173,17 @@ try {
       await phone.locator('.chat-sent-card').waitFor({ state: 'detached' })
     }
   }
+  for (const [id, title, then] of [['s_anew', 'Moved on', 'Begin anew'], ['s_long', 'Grown', 'Grow long']]) {
+    await phone.getByRole('button', { name: 'Back', exact: true }).click()
+    await phone.locator('.phone-session', { hasText: title }).first().click()
+    for (const text of [`Read by ${id}`, then]) {
+      await send(text, phone)
+      check(`${text} reached the agent`, await until(() => times(`${id} ${text}`) === 1), heard().join(' | '))
+      await until(async () => (await phone.locator('.phone-chat .chat-sent-card').count()) === 0)
+    }
+    const kept = await page.evaluate((id) => JSON.parse(localStorage.getItem('oyakata.sentCards') ?? '{}')[id]?.map((c) => c.text) ?? [], id)
+    console.log(`kept for ${id}: ${JSON.stringify(kept)}`)
+  }
   for (const text of ['Mail recorded', 'Mail unread']) {
     check(text + ' was accepted', await mail(text))
     check(text + ' reached the agent', await until(() => heard().some((line) => line.startsWith('s_read ') && line.endsWith(text))))
@@ -195,6 +210,14 @@ try {
   check('and says what was not delivered while it works', await until(async () => (await cards().allInnerTexts()).some((c) => c.includes('届いていないようです') && c.includes('Left unread by s_on')), 6_000), (await cards().allInnerTexts()).join(' | '))
   check('it works still', (await row('s_on').locator('.status').getAttribute('title')) === '作業中')
   check('one whose messages were all read is not unread', !(await unread('s_read')), await row('s_read').getAttribute('class'))
+  for (const [id, last] of [['s_anew', 'Begin anew'], ['s_long', 'Grow long']]) {
+    check(`${id}, whose phone messages were all read, is not unread`, !(await unread(id)), await row(id).getAttribute('class'))
+    await row(id).click()
+    await page.locator('.chat').getByText(last, { exact: true }).waitFor({ timeout: 20_000 })
+    // Longer than a chat waits before it says that one was not delivered.
+    await new Promise((r) => setTimeout(r, 10_000))
+    check(`nor does ${id} say that one was not delivered`, (await cards().count()) === 0, (await cards().allInnerTexts()).join(' | '))
+  }
   await row('s_closed').click()
   check('the closed one says so as it is opened', await until(async () => (await cards().allInnerTexts()).some((c) => c.includes('届いていないようです') && c.includes('Left unread by s_closed')), 3_000), (await cards().allInnerTexts()).join(' | '))
   check('only of the one not read', (await cards().count()) === 1, (await cards().allInnerTexts()).join(' | '))
