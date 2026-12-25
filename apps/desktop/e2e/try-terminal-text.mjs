@@ -37,9 +37,14 @@ const show = async (page, app, line, name) => {
   await captureWindow(app, join(out, name + '-1.png'))
   await page.keyboard.type('/'); await sleep(2500); await captureWindow(app, join(out, name + '-2.png'))
 }
-for (const on of [false, true]) {
-  keep(on); const tag = on ? 'after' : 'before'
-  for (const theme of ['light', 'dark']) for (const agent of ['claude', 'login']) await app$(theme, async (page, app) => { if (agent === 'claude') return show(page, app, agent, `${agent}-${theme}-${tag}`); await page.keyboard.type(`$env:CLAUDE_CONFIG_DIR='${join(work, 'new-' + theme + tag)}'; claude`); await page.keyboard.press('Enter'); await sleep(12000); for (let i = 1; i < 3; i++) { await captureWindow(app, join(out, `login-${theme}-${tag}-${i}.png`)); await page.keyboard.press('Enter'); await sleep(4000) } }).catch((e) => console.log('STOP', agent, theme, tag, e.message.split('\n')[0]))
+for (const on of [false, true, false, true, false, true, false, true]) {
+  keep(on)
+  await app$('dark', async (page) => {
+    await page.keyboard.type('codex'); await page.keyboard.press('Enter'); await sleep(10000)
+    await page.keyboard.type('Tell me what is here'); await sleep(800); await page.keyboard.press('Enter'); await sleep(6000)
+    const line = await page.evaluate(() => { const row = [...document.querySelectorAll('.pane .xterm-rows > div')].filter((r) => /my-app.*Tell me/.test(r.textContent)).pop(); return row ? [...row.querySelectorAll('span')].filter((s) => s.textContent.trim()).map((s) => s.textContent.trim() + ' = ' + getComputedStyle(s).color) : ['no line'] })
+    console.log('RESULT color', on ? 'after ' : 'before', JSON.stringify(line))
+  }).catch((e) => console.log('STOP', e.message.split('\n')[0]))
 }
 const times = { before: [], after: [] }
 for (let round = 0; round < 0; round++) for (const on of round % 2 ? [true, false] : [false, true]) {
