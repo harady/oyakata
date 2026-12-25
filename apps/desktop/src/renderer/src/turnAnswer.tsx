@@ -34,7 +34,7 @@ const drafts = keptWords('oyakata.turnAnswerDrafts')
 export const forgetTurnAnswerDrafts = (): void => drafts.clear()
 
 export function TurnAnswer(props: {
-  session: { id: string; vendor: VendorId; title: string }
+  session: { id: string; vendor: VendorId; title: string; endedMidway?: true }
   status: SessionStatus
   /** When it started waiting: a new answer is read when this changes. */
   since: number
@@ -131,12 +131,15 @@ export function TurnAnswer(props: {
                 : t('{agent} is asking for your approval. Answer it in the chat.', { agent: label })}
         </p>
       ) : (
+        <>
+        {status === 'exited' && <p className="turn-note">{t(session.endedMidway ? '{agent} stopped before finishing. Your message starts it again.' : '{agent} is not running. Your message starts it again.', { agent: label })}</p>}
         <div className="turn-write">
           <textarea rows={3} autoFocus={props.autoFocus} value={draft} aria-label={t('Reply to {title}', { title: session.title })}
             placeholder={t('Write a reply ({key} sends)', { key: !modifierSends ? 'Enter' : keysForPlatform('Ctrl+Enter') })}
             onChange={(e) => write(e.currentTarget.value)} onKeyDown={onKeyDown} />
           <button type="button" className="primary" disabled={busy || !draft.trim()} onClick={() => void send()}>{t('Send')}</button>
         </div>
+        </>
       )}
       {failed && <p className="warn" role="status">{t('It could not be sent. Open the session and send it there.')}</p>}
     </div>

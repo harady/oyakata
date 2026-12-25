@@ -51,6 +51,11 @@ export function viewedLinesHash(lines: readonly { kind: string; text: string }[]
   return `${count}:${hash.toString(36)}`
 }
 
+/** The same of a diff that is still text. */
+export function viewedPatchHash(patch: string): string {
+  return viewedLinesHash(patch.split('\n').flatMap((line) => (line[0] === '+' ? [{ kind: 'add', text: line.slice(1) }] : line[0] === '-' ? [{ kind: 'del', text: line.slice(1) }] : [])))
+}
+
 /** Reads what was kept; anything that is not a mark is left out. */
 export function readMarks(saved: unknown): ViewedMarks {
   const marks: ViewedMarks = {}

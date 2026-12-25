@@ -126,7 +126,7 @@ export interface FilesApi {
   /** One image outside the sessions' folders, once the person asked to see it. */
   readOutsideImage(path: string): Promise<ImageFile>
   /** One text file outside the sessions' folders, to read only, once the person asked to see it (see OutsideText). */
-  readOutsideText(path: string, cwd?: string, known?: string): Promise<OutsideText>
+  readOutsideText(path: string, cwd?: string, known?: string, seen?: string): Promise<OutsideText>
   /** What the two sides are of a file Git still calls unmerged; null for any other file. */
   fileConflict(path: string): Promise<FileConflict | null>
   fileEditorDiff(path: string): Promise<ChangePatch | null>
