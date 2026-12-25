@@ -218,7 +218,12 @@
 .bot-picks .options-menu.submenu { right: auto; left: calc(100% + 6px); }
 .bot-picks .options-chip::after { content: ''; position: absolute; right: 10px; top: calc(50% - 5px); width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 .create-bot-error { color: var(--ask); }
-.create-bot-files { display: flex; gap: 8px; margin: 12px 0 0; }
+.create-bot-files { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
+.bot-memory { margin-top: 12px; border-block-start: 1px solid var(--line); padding-top: 10px; font-size: 13px; }
+.bot-memory summary { cursor: pointer; }
+.bot-memory pre { max-height: 10em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px; margin: 8px 0; background: var(--field); border-radius: 6px; }
+.bot-memory .mini { margin-top: 6px; padding: 5px 10px; }
+.bot-memory [role=status]:not(:empty) { margin-top: 8px; }
 .create-bot footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 .create-bot footer .mini { padding: 5px 12px; font-size: 13px; }
 .browser-site-data { width: min(430px, calc(100vw - 32px)); color: var(--ink); }
