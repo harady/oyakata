@@ -619,6 +619,8 @@ class HostConnection {
     // what their running agents still use (their settings files, say). Those of another machine may
     // run on there too: only the connection went, and they are told so.
     if (this.machine && !this.left && !machinesLeft) machineLost?.(this.machine, this.sessions())
+    // No `exit` comes for these any more, and Windows gives their process IDs to other programs later.
+    if (!this.machine) for (const terminal of this.running.values()) agentRunsListener?.(terminal.pid, false)
     if (!this.left) for (const terminal of this.running.values()) terminal.end(-1, this.machine ? MACHINE_CONNECTION_LOST : undefined)
     this.running.clear()
     const untaken = [...this.found.keys()]
