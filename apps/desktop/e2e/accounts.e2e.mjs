@@ -137,6 +137,15 @@ try {
   await newPage.waitFor()
   check('with no account added, the page offers no choice of one', (await newPage.locator('.account-chip').count()) === 0)
 
+  // Nor does the note of a message for several say one.
+  await newPage.getByRole('radiogroup', { name: 'Folder' }).getByRole('radio', { name: /^shop/ }).click()
+  await newPage.getByRole('button', { name: 'Also send to Codex', exact: true }).click()
+  const several = newPage.locator('.composer-note', { hasText: 'Sends the same message to 2 agents.' })
+  await several.waitFor()
+  check('nor does sending to several name one', !/account|Claude:|Codex:/.test(await several.innerText()), await several.innerText())
+  await newPage.getByRole('button', { name: 'Also send to Codex', exact: true }).click()
+  await newPage.getByRole('radiogroup', { name: 'Folder' }).getByRole('radio', { name: /^work/ }).click()
+
   await page.getByRole('button', { name: 'Settings' }).click()
   const modal = page.locator('.modal.settings')
   await modal.getByRole('button', { name: 'Agents', exact: true }).click()
