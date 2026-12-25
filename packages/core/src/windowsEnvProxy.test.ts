@@ -13,3 +13,9 @@ test('the proxy script changes only this shell, and reads the proxy from the env
   // Changed only when the system's settings send the request direct.
   assert.match(POWERSHELL_ENV_PROXY, /GetProxy\(\$u\)\.AbsoluteUri -eq \$u/)
 })
+
+test('the shell is given no proxy address or password: it reads them from the environment there', () => {
+  // The same arguments whatever the environment holds, so nothing of it is on the command line.
+  assert.match(POWERSHELL_ENV_PROXY, /\$env:HTTPS_PROXY/)
+  assert.doesNotMatch(POWERSHELL_ENV_PROXY, /[a-z]+:\/\/[^']*@|127\.0\.0\.1|:8080/)
+})
