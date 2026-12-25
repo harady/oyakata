@@ -7,8 +7,8 @@ import { answerAutoFixQuestion, autoFixOff, autoFixOn, pullRequestWatches, takeA
 import { sessionById } from '../appState'
 import { send } from '../mainContext'
 import { pullRequestReviewView, submitPullRequestReview } from '../pullRequestReview'
-import { changePullRequestState, fixChecksText, githubBudget, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestPage, pullRequestParts, pullRequestReviewActor, projectPullRequests, pullRequestsOf, pullRequestToTie, writePullRequestReviewComment } from '../pullRequests'
-import { updatePullRequestBranch, autoMergePullRequest, mergePullRequest, pullRequestMergeView, pullRequestReviewers, requestPullRequestReviewers } from '../pullRequestMerge'
+import { changePullRequestState, fixChecksText, githubBudget, githubIssueBody, githubIssues, githubReferences, linkedPullRequests, listPullRequestReviewComments, projectPullRequests, pullRequestActivity, pullRequestCheckLog, pullRequestChecks, pullRequestPage, pullRequestParts, pullRequestReviewActor, pullRequestsOf, pullRequestToTie, writePullRequestReviewComment } from '../pullRequests'
+import { updatePullRequestBranch, autoMergePullRequest, mergePullRequest, pullRequestMergeView, pullRequestReviewers, readyPullRequest, requestPullRequestReviewers } from '../pullRequestMerge'
 
 export function registerPullRequestsIpc(ipcMain: IpcMain): void {
   // Those of every repository together, for the items' page.
@@ -43,11 +43,13 @@ export function registerPullRequestsIpc(ipcMain: IpcMain): void {
     return updatePullRequestBranch(root, branch, url, head, base, tree.path)
   })
   ipcMain.handle('pr:merge-view', (_e, root, branch, confirmedUrl, settled) => pullRequestMergeView(root, branch, confirmedUrl, settled === true))
-  ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head, login) => mergePullRequest(root, branch, confirmedUrl, method, head, login))
+  ipcMain.handle('pr:merge', (_e, root, branch, confirmedUrl, method, head, login, remove) => mergePullRequest(root, branch, confirmedUrl, method, head, login, remove === true))
   ipcMain.handle('pr:auto-merge', (_e, root, branch, confirmedUrl, method, head, login) => autoMergePullRequest(root, branch, confirmedUrl, method, head, login))
+  ipcMain.handle('pr:ready', (_e, root, branch, confirmedUrl, login) => readyPullRequest(root, branch, confirmedUrl, login))
   ipcMain.handle('pr:reviewers', (_e, root, branch, confirmedUrl) => pullRequestReviewers(root, branch, confirmedUrl))
   ipcMain.handle('pr:request-reviewers', (_e, root, branch, confirmedUrl, logins, login) => requestPullRequestReviewers(root, branch, confirmedUrl, logins, login))
   ipcMain.handle('github:issues', (_e, folder) => githubIssues(folder))
+  ipcMain.handle('github:issue-body', (_e, folder, url) => githubIssueBody(folder, url))
   ipcMain.handle('github:references', (_e, folder) => githubReferences(folder))
   ipcMain.handle('github:pull-requests', (_e, folder, again) => projectPullRequests(folder, again))
   ipcMain.handle('github:budget', () => githubBudget())

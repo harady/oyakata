@@ -628,6 +628,20 @@ try {
   check('a pull request with conflicts cannot be merged from here', await merge.getByRole('button', { name: 'Create a merge commit' }).isDisabled())
   await page.keyboard.press('Escape')
 
+  // A draft is made ready here, and can then be merged in the same window.
+  landFixture({ pull: landPull({ draft: true, node_id: 'PR_seven' }) })
+  await openMerge()
+  await merge.getByText('It is a draft. Mark it ready for review to merge it.').waitFor()
+  check('a draft says as whom it will be made ready', await merge.getByText('This will mark it ready for review on GitHub as @first-user using gh.').isVisible())
+  await merge.getByRole('button', { name: 'Ready for review' }).click()
+  check('it is asked of GitHub once', await until(page, async () => JSON.stringify(landWrites().at(-1)) === JSON.stringify({ ready: 'repos/example/app/pulls/7' })))
+  await merge.getByText('It is a draft. Mark it ready for review to merge it.').waitFor()
+  landFixture()
+  await page.keyboard.press('Escape')
+  await openMerge()
+  check('and then it can be merged', await until(page, () => merge.getByRole('button', { name: 'Create a merge commit' }).isEnabled()))
+  await page.keyboard.press('Escape')
+
   // Held back for checks or reviews: auto-merge instead, only where the repository allows it.
   const heldBack = (o = {}) => landPull({ mergeable_state: 'blocked', node_id: 'PR_seven', ...o })
   landFixture({ pull: heldBack(), repo: { allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false, allow_auto_merge: false } })
@@ -679,7 +693,7 @@ try {
   // Only the ways the repository allows, and only the commit that was shown.
   landFixture({ refuse: 'moved' })
   await openMerge()
-  await merge.getByText('This will merge it on GitHub as @first-user using gh. The branch is kept.').waitFor()
+  await merge.getByText('This will merge it on GitHub as @first-user using gh.').waitFor()
   check('the merge dialog remembers the method selected for auto-merge in this repository',
     await merge.getByRole('radio').count() === 2 && await merge.getByRole('radio', { name: 'Squash and merge' }).isChecked() &&
     await merge.getByRole('radio', { name: 'Rebase and merge' }).count() === 0)
@@ -727,15 +741,33 @@ try {
   await page.waitForTimeout(500)
   check('closed while it looks again, it is not merged', landWrites().length === asked)
   // GitHub works it out anew as it is asked: a moment, not a refusal.
+  const project = { full_name: 'example/app' }
+  const branchFixture = (changes = {}) => landFixture({
+    repo: { ...project, permissions: { push: true }, default_branch: 'main', delete_branch_on_merge: false, allow_squash_merge: true, allow_merge_commit: true, allow_rebase_merge: false },
+    pull: landPull({ head: { repo: project, ref: 'feature/loader', sha: HEAD }, base: { repo: project, ref: 'main' }, ...changes }),
+  })
+  branchFixture()
   await openMerge()
+  const remove = merge.getByRole('checkbox', { name: 'Delete feature/loader on GitHub after merging' })
+  await remove.waitFor()
+  check('deleting the branch starts off', !await remove.isChecked())
+  await shot('pr-delete-branch.png')
+  await remove.check()
+  await page.keyboard.press('Escape')
+  await openMerge()
+  check('the repository remembers the choice', await remove.isChecked())
   await merge.getByRole('button', { name: 'Create a merge commit' }).waitFor()
-  landFixture({ pull: landPull({ mergeable_state: 'unknown' }) })
+  branchFixture({ mergeable_state: 'unknown' })
   await merge.getByRole('button', { name: 'Create a merge commit' }).click()
   await until(page, async () => await looks() === 'began')
   await app.evaluate(() => globalThis.lookOn())
   await page.waitForTimeout(300)
-  landFixture()
-  check('merging closes the dialog', await until(page, async () => !await merge.isVisible()))
+  branchFixture()
+  check('only after merging, the confirmed GitHub branch is deleted and the worktree stays on its branch',
+    await until(page, async () => !await merge.isVisible()) &&
+    landWrites().length === asked + 2 && !!landWrites().at(-2).merge &&
+    JSON.stringify(landWrites().at(-1)) === JSON.stringify({ deleteBranch: 'feature/loader', repo: 'example/app', head: HEAD }) &&
+    git(join(userData, 'loader'), 'branch', '--show-current') === 'feature/loader')
   await openRowMenu()
   check('then the pull request shows as merged, with nothing left to merge or close',
     await sessionMenu.getByText('Merged', { exact: true }).isVisible() &&

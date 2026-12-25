@@ -23,6 +23,8 @@ export interface PullRequestsPageProps {
   /** Puts the request to fix its failing checks in the session's message box; why not, or null. */
   onFix: (session: Session, url: string) => Promise<string | null>
   pullCheckout: (root: string, branch: string) => { id: string; folder: string; show: () => void } | undefined
+  deleteMergedIn: (root: string) => string | undefined
+  onDeleteMergedIn: (root: string, repo?: string) => void
   mergeMethodOf: (root: string) => MergeMethod | undefined
   onMergeMethod: (root: string, method: MergeMethod) => void
   onChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
@@ -123,6 +125,8 @@ export function PullRequestGroups(props: PullRequestsPageProps & {
     {merging?.at && (
       <PullRequestMergeDialog root={merging.at.root} branch={merging.at.branch} pr={asPullRequest(merging)} onClose={() => setMerging(null)}
         checkout={props.pullCheckout(merging.at.root, merging.at.branch)}
+        deleteMergedIn={props.deleteMergedIn(merging.at.root)}
+        onDeleteMergedIn={(repo) => props.onDeleteMergedIn(merging.at!.root, repo)}
         method={props.mergeMethodOf(merging.at.root)}
         onMethodChange={(method) => props.onMergeMethod(merging.at!.root, method)}
         onChanged={(now) => {

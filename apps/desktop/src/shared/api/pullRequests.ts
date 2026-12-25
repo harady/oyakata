@@ -9,7 +9,7 @@ export interface PullRequestsOverview { list: ListedPullRequest[]; unread: strin
 export type UpdateBranchResult = { ok: true; conflicts: number } | { ok: false; error: string }
 
 /** `why`: it has other commits than the person saw, or it is not known whether it was done. */
-export type PullRequestStateReply = { ok: true; pullRequest: PullRequest } | { ok: false; error: string; why?: 'moved' | 'unknown' }
+export type PullRequestStateReply = { ok: true; pullRequest: PullRequest; branchIssue?: string } | { ok: false; error: string; why?: 'moved' | 'unknown' }
 
 /** A pull request's commits or files, as read for its view; `more` when there are more than were read. `head`: the commit the files' diffs are of. */
 export type PullRequestPartsReply =
@@ -18,7 +18,7 @@ export type PullRequestPartsReply =
   | { ok: false; error: string }
 
 /** A pull request as it stands for merging, and the account the merge would be made as. */
-export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string } | { ok: false; error: string }
+export type PullRequestMergeView = { ok: true; merge: PullRequestToMerge; login: string; canDeleteBranch?: true } | { ok: false; error: string }
 
 /** An open pull request as it stands for the person's own review: its latest commit, the account it would be sent as, and whether it is that account's own. */
 export type PullRequestReviewView = { ok: true; head: string; login: string; own: boolean } | { ok: false; error: string }
@@ -104,17 +104,20 @@ export interface PullRequestsApi {
   changePullRequestState(root: string, branch: string, confirmedUrl: string, state: 'open' | 'closed', login: string): Promise<PullRequestStateReply>
   /** The branch's pull request as it stands for merging (read when the person opens the merge, and `settled` as they press to merge). */
   pullRequestMergeView(root: string, branch: string, confirmedUrl: string, settled?: boolean): Promise<PullRequestMergeView>
-  /** Merges the branch's pull request, only if its head is still the commit the person saw. The branch is kept. */
-  mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string, login: string): Promise<PullRequestStateReply>
+  /** Merges the branch's pull request, only if its head is still the commit the person saw. The remote branch may be deleted by choice. */
+  mergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod, head: string, login: string, remove?: boolean): Promise<PullRequestStateReply>
   /**
    * Turns GitHub's auto-merge on (merged this way once checks and reviews allow, only while its
    * head is the commit the person saw) or off (method null) for the branch's pull request.
    */
   autoMergePullRequest(root: string, branch: string, confirmedUrl: string, method: MergeMethod | null, head: string, login: string): Promise<PullRequestStateReply>
+  /** Marks the branch's pull request, a draft, ready for review, as the account shown (`login`). */
+  readyPullRequest(root: string, branch: string, confirmedUrl: string, login: string): Promise<PullRequestStateReply>
   pullRequestReviewers(root: string, branch: string, confirmedUrl: string): Promise<PullRequestReviewers>
   /** Asks these people to review the branch's pull request; who is asked now, or why not. */
   requestPullRequestReviewers(root: string, branch: string, confirmedUrl: string, logins: string[], login: string): Promise<{ ok: true; requested: string[] } | { ok: false; error: string }>
   githubIssues(folder: string): Promise<{ ok: true; issues: GitHubIssue[] } | { ok: false; error: string }>
+  githubIssueBody(folder: string, url: string): Promise<{ ok: true; body: string } | { ok: false; error: string }>
   /** The latest pull requests and issues of the folder's repository, for the `#` in a message box. */
   githubReferences(folder: string): Promise<GithubReferencesReply>
   /** The open pull requests of the folder's repository: as read in the last half minute, or read now when `again`. */

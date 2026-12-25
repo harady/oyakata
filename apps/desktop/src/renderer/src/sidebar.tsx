@@ -197,7 +197,7 @@ function SidebarLists(props: {
   pullCheckout: (root: string, branch: string) => { id: string; folder: string; show: () => void } | undefined
   onPullRequestChanged: (root: string, branch: string, was: PullRequest, now: PullRequest) => void
   /** Opens the New session page, with this folder chosen when given (a project's ＋). */
-  onNew: (cwd?: string) => void
+  onNew: (cwd?: string, issue?: string) => void
   /** Opens the settings at a project's repository preferences. */
   onProjectSettings: (folder: string) => void
   /** The bots made: listed in a group of their own, their workbenches and conversations out of the other lists. */
@@ -1824,6 +1824,8 @@ function SidebarLists(props: {
       {prActivity && <PullRequestActivityDialog root={prActivity.root} pr={prActivity.pr} onClose={closePrActivity} />}
       {prLand?.kind === 'merge' && <PullRequestMergeDialog root={prLand.root} branch={prLand.branch} pr={prLand.pr} onClose={closePrLand}
         checkout={props.pullCheckout(prLand.root, prLand.branch)}
+        deleteMergedIn={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.deleteMergedIn}
+        onDeleteMergedIn={(deleteMergedIn) => props.update((s) => setRepositoryPreference(s, prLand.root, { deleteMergedIn }, window.oyakata.platform))}
         method={repositoryPreference(props.state.settings, prLand.root, window.oyakata.platform)?.mergeMethod}
         onMethodChange={(mergeMethod) => props.update((s) => setRepositoryPreference(s, prLand.root, { mergeMethod }, window.oyakata.platform))}
         onChanged={(now) => props.onPullRequestChanged(prLand.root, prLand.branch, prLand.pr, now)} />}
@@ -1844,7 +1846,7 @@ function SidebarLists(props: {
           setLinkPull(null)
           linkPull.from?.focus()
         }} />}
-      {issues && <GitHubIssuesDialog folder={issues.folder} onClose={() => {
+      {issues && <GitHubIssuesDialog folder={issues.folder} onStart={(token) => props.onNew(issues.folder, token)} onClose={() => {
         setIssues(null)
         issues.from?.focus()
       }} />}
