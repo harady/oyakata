@@ -1,5 +1,5 @@
-import type { IpcMain } from 'electron'
-import { itemOffered, mobileItemsMerged, parseItemsMerged, parseState, type ItemChange, type ItemMergedFound, type MobileItemAct, type MobileItemActed, type MobileItemMerged } from '@oyakata/core'
+import { webContents, type IpcMain } from 'electron'
+import { itemOffered, joinItemsMerged, mobileItemsMerged, parseItemsMerged, parseState, type ItemChange, type ItemMergedFound, type MobileItemAct, type MobileItemActed, type MobileItemMerged } from '@oyakata/core'
 import { appState } from '../appState'
 import { suggestionTakenUp, tellBot } from '../botWakes'
 import { listBots } from '../bots'
@@ -53,10 +53,12 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
     const result = changeSavedItem(n, { kind: 'not-done-by', urls }, 'person')
     return result.ok ? { ok: true } : refused(result.error)
   })
-  ipcMain.on('items:merged-found', (_e, raw: unknown) => {
+  ipcMain.on('items:merged-found', ({ sender }, raw: unknown) => {
     const found = parseItemsMerged(raw)
     if (!found) return
-    mergedFound = found
+    // What a window now closed found stays until another tells: with none open, the phones still ask.
+    for (const id of mergedFound.keys()) if (!webContents.fromId(id)) mergedFound.delete(id)
+    mergedFound.set(sender.id, found)
     mobileChanged()
   })
   ipcMain.handle('items:done', (_e, n: unknown, anyway: unknown) => closeItem(n, { kind: 'done', anyway: anyway === true }, anyway === true))
@@ -73,12 +75,14 @@ export function registerItemsIpc(ipcMain: IpcMain): void {
 const NOT_SAVED = 'It could not be saved.'
 const CHANGED = 'The items changed meanwhile. Look again and retry.'
 
-/** What the window last found of the items' merged pull requests: it reads them, not the main process. */
-let mergedFound: ItemMergedFound[] = []
+/** What each window last found of the items' merged pull requests, by its page: they read them, not the main process. */
+const mergedFound = new Map<number, ItemMergedFound[]>()
+/** The items whose question still stands, of what the windows found. */
+const mergedAsked = (): MobileItemMerged[] => mobileItemsMerged(allItems(), joinItemsMerged(mergedFound.values()))
 
 /** The items asked whether they are done, for the phones: not while a session of one is at work, as in the window. */
 export function itemsMergedNow(): MobileItemMerged[] {
-  return mobileItemsMerged(allItems(), mergedFound).filter(({ n }) => !itemSessionsWorking(allItems().find((i) => i.n === n)!.links.sessions))
+  return mergedAsked().filter(({ n }) => !itemSessionsWorking(allItems().find((i) => i.n === n)!.links.sessions))
 }
 
 /** The person's answer on a phone, to a question that still stands: answered already (there or here), nothing changes. */
@@ -88,7 +92,7 @@ export function itemActFromPhone(act: MobileItemAct): MobileItemActed {
     const left = changeSavedItem(act.n, { kind: 'later' }, 'person')
     return left.ok ? { ok: true } : refused(left.error)
   }
-  if (!mobileItemsMerged(allItems(), mergedFound).some((m) => m.n === act.n)) return { ok: false, error: CHANGED }
+  if (!mergedAsked().some((m) => m.n === act.n)) return { ok: false, error: CHANGED }
   if (act.act === 'done') {
     const done = closeItem(act.n, { kind: 'done', anyway: act.anyway === true }, act.anyway === true)
     if (!done.ok) return done

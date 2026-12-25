@@ -269,7 +269,7 @@ test('a phone is sent the items done for the person with the start of how each e
 })
 
 test('a phone is asked what comes after an item that ended, and whether a merged one is done, while that stands', async () => {
-  const { itemOffered, mobileItemsEnded, mobileItemsMerged, mobileItemsOnlyEnded } = await import('./mobileItems.ts')
+  const { itemOffered, joinItemsMerged, mobileItemsEnded, mobileItemsMerged, mobileItemsOnlyEnded } = await import('./mobileItems.ts')
   const item = (n: number, state: 'planned' | 'active' | 'done', more: Partial<Item> = {}): Item => ({ n, title: 'Item ' + n, state, owner: 'person', links: { sessions: [], urls: [] }, log: [], createdAt: n, updatedAt: n, fromPerson: true, ...more })
   const items = [
     item(1, 'done', { closedAt: 9, result: 'Out' }),
@@ -289,6 +289,10 @@ test('a phone is asked what comes after an item that ended, and whether a merged
   assert.deepEqual(mobileItemsMerged(items, found), [{ n: 5, title: 'Item 5', at: 5, pullRequests: found[0]!.pullRequests }])
   assert.deepEqual(mobileItemsMerged([item(5, 'active', { notDoneBy: [found[0]!.pullRequests[0]!.url] })], found), [])
   assert.deepEqual(mobileItemsMerged([item(5, 'done')], found), [])
+  // Of two windows, one that has not read a pull request takes nothing away from what the other found.
+  const other = { ...found[0]!.pullRequests[0]!, number: 9, url: `${found[0]!.pullRequests[0]!.url}9` }
+  assert.deepEqual(joinItemsMerged([found, []]), found)
+  assert.deepEqual(joinItemsMerged([[{ n: 5, pullRequests: [other] }], found, found]), [{ n: 5, pullRequests: [other, ...found[0]!.pullRequests] }])
 })
 
 test('a phone answers about an item only in the ways there are', async () => {
