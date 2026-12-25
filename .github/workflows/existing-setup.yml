@@ -20,11 +20,11 @@ permissions:
 jobs:
   existing:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        agent: [claude, codex]
+        agent: [all]
     env:
       CHECK_AGENT: ${{ matrix.agent }}
       VERSION: ${{ inputs.version }}
@@ -45,8 +45,13 @@ jobs:
           if ($env:VERSION -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected a version number' }
           pnpm install --frozen-lockfile --ignore-scripts
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          npm install -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex
+          npm install -g --no-audit --no-fund @anthropic-ai/claude-code @openai/codex @github/copilot opencode-ai @google/gemini-cli
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($from in 'https://x.ai/cli/install.ps1', 'https://antigravity.google/cli/install.ps1') {
+            try { powershell -NoProfile -ExecutionPolicy Bypass -Command "irm $from | iex" } catch { "${from}: $_" }
+          }
+          [Environment]::GetEnvironmentVariable('PATH', 'User') -split ';' | Where-Object { $_ } | ForEach-Object { $_ >> $env:GITHUB_PATH }
+          $global:LASTEXITCODE = 0
           $root = Join-Path $env:RUNNER_TEMP 'existing-check'
           New-Item -Type Directory -Path $root | Out-Null
           gh release download "v$env:VERSION" --repo harady/oyakata --pattern "Oyakata-Setup-$env:VERSION.exe" --output "$root/setup.exe"
@@ -56,7 +61,7 @@ jobs:
       - name: Turn usage counts off for every program of this user
         run: "[Environment]::SetEnvironmentVariable('DO_NOT_TRACK', '1', 'User')"
       - name: Start with what they had, and stop again
-        run: node --experimental-strip-types apps/desktop/e2e/existing-setup.mjs
+        run: node --experimental-strip-types apps/desktop/e2e/what-changes.mjs
       - name: Keep the pictures
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
