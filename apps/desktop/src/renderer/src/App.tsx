@@ -151,6 +151,7 @@ import {
   vendorCommand,
   findModel,
   agentShown,
+  allVendors,
   type LaunchOptions,
   panesOf,
   removeSession,
@@ -280,7 +281,7 @@ import { pullRequestTask } from './itemsPullRequests'
 import type { OpenedSessionLink } from '../../shared/openedSessionLink'
 import { linkLaunch, openSessionLink } from './appHooks/openSessionLink'
 import { keepOnlyCutReplies } from './cutReplies'
-import { keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, type NewSessionPullRequest } from './newSessionKept'
+import { hasNewSessionReference, keepOnlyNewSessions, newSessionItem, newSessionLink, newSessionPullRequest, saveNewSessionItem, saveNewSessionPullRequest, saveNewSessionText, setNewSessionReference, type NewSessionPullRequest } from './newSessionKept'
 import { useAppearance } from './appearance'
 import { setFollowUps } from './followUpsChoice'
 import { anyFirstMessageWaiting } from './firstMessages'
@@ -1308,12 +1309,15 @@ export function App() {
    * own session's folder, else the most recent one. `apart`: asked for from outside
    * the window, so a page open for another folder stays as the person left it.
    */
-  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest; apart?: boolean } = {}) => {
+  const openNew = (opts: { paneId?: string; cwd?: string; worktreeName?: string; existingWorktree?: boolean; vendor?: VendorId; item?: Item; pullRequest?: NewSessionPullRequest; issue?: string; apart?: boolean } = {}) => {
     const fromPane = opts.paneId ? findPane(wb.layout, opts.paneId) : null
     const paneCwd = fromPane?.sessionId ? sessionsById.get(fromPane.sessionId)?.cwd : undefined
     const fallbackCwd = recentFolders(state.sessions)[0]
     // The project's own default agent, when it has one, before the general one.
-    const vendor = opts.vendor ?? defaultVendor(state.settings, opts.cwd ?? (paneCwd || fallbackCwd))
+    const wanted = opts.vendor ?? defaultVendor(state.settings, opts.cwd ?? (paneCwd || fallbackCwd))
+    const vendor = opts.issue && wanted === 'shell'
+      ? allVendors().find((v) => v.id !== 'shell' && !v.extra && agentShown(state.settings, v.id))?.id ?? 'claude'
+      : wanted
     // For an item or a pull request: its own page, never one open for something else. The page already open for it is shown again as it was left.
     const { item, pullRequest } = opts
     const itsOwn = item ? (id: string) => newSessionItem(id) === item.n : pullRequest ? (id: string) => newSessionPullRequest(id)?.url === pullRequest.url : null
@@ -1325,7 +1329,7 @@ export function App() {
       fallbackCwd,
       // Its own page is shown again also while it asks something or could not make its worktree.
       // A link's page keeps what it asks of the person: it is no page to go on with for something else.
-      preservedDrafts: new Set([...state.sessions.filter((s) => s.draft && newSessionLink(s.id)).map((s) => s.id), ...(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
+      preservedDrafts: new Set([...state.sessions.filter((s) => s.draft && (opts.issue || newSessionLink(s.id))).map((s) => s.id), ...(itsPages ? state.sessions.filter((s) => s.draft && !itsPages.has(s.id)).map((s) => s.id) : [
         ...[...worktreeAttempts].filter(([, a]) => !a.trust?.terminal).map(([id]) => id),
         ...(opts.apart ? state.sessions.filter((s) => s.draft && permissionFolderKey(s.cwd) !== permissionFolderKey(opts.cwd ?? '')).map((s) => s.id) : []),
       ])]),
@@ -1334,6 +1338,10 @@ export function App() {
     }
     const id = newId('s')
     const opened = openDraft(state, input, id)
+    if (opts.issue && opened.session.id === id) {
+      setNewSessionReference(id, true)
+      saveNewSessionText(id, opts.issue)
+    }
     if (item && opened.session.id === id) {
       saveNewSessionItem(id, item.n)
       // A shell would run it.
@@ -1498,6 +1506,7 @@ export function App() {
           const held = draft.launch
           if (same(held?.model, was.model) && same(held?.effort, was.effort) && same(held?.permission, was.permission)) {
             const vendor = defaultVendor(s.settings, cwd)
+            if (vendor === 'shell' && hasNewSessionReference(session.id)) return updateDraft(s, session.id, { cwd, useWorktree })
             return updateDraft(s, session.id, { cwd, useWorktree, vendor, launch: newSessionDefaults(s.settings, vendor, cwd) })
           }
         }
@@ -2321,7 +2330,7 @@ export function App() {
               if (workbenchId) goTo(id, workbenchId)
               else showSessionRef.current(id)
             }}
-            onNew={(cwd) => openNew({ cwd })}
+            onNew={(cwd, issue) => openNew({ cwd, issue })}
             onScheduled={openScheduled}
             onItems={openItems}
             turns={turnCount}
