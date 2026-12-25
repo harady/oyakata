@@ -86,6 +86,7 @@ export function changesFromElsewhere(raw: unknown): BranchChanges | null {
     ...(changes.more === true ? { more: true as const } : {}),
     ...(changes.unread === true ? { unread: true as const } : {}),
     ...(changes.untrusted === true ? { untrusted: true as const } : {}),
+    ...(changes.outside === true ? { outside: true as const } : {}),
   }
 }
 

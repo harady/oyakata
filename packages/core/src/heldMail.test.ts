@@ -7,6 +7,7 @@ import {
   keptMailFile,
   readKeptFiles,
   readKeptMail,
+  readMailChecks,
   isMailNotNow,
   sessionMailBatch,
   sessionMailBundleText,
@@ -18,6 +19,16 @@ import {
 } from './index.ts'
 
 const NOW = 1_800_000_000_000
+
+test('accepted messages are checked once and never read back into the send queue', () => {
+  const m = { id: 'one', from: { id: 's_a', title: 'A' }, to: 's_b', text: 'look here', at: NOW, conversation: 'abc', offset: 24 }
+  const file = JSON.parse(keptMailFile([], NOW, [m]))
+  assert.deepEqual(file.messages, [])
+  assert.deepEqual(readKeptMail(file, NOW), { kept: [], tooOld: [] })
+  assert.deepEqual(readMailChecks([file, file]), [m])
+  assert.deepEqual(readKeptFiles([{ messages: [m] }, file], NOW), { kept: [], tooOld: [] })
+  assert.deepEqual(readMailChecks([{ messages: [m] }, null, { checking: [null, { ...m, offset: -1 }, { ...m, from: undefined }, { ...m, to: 's_a' }] }]), [])
+})
 const mail = (to: string, text: string, ago: number, from?: KeptMail['from']): KeptMail => ({ to, ...(from ? { from } : {}), text, at: NOW - ago })
 
 test('held messages are read back as written, in order', () => {

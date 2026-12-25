@@ -5,6 +5,7 @@
 // macOS watch a whole folder as one.
 
 import { join, sep } from 'node:path'
+import { isHeld, onRelease } from './folderHold.ts'
 import { keepWatching } from './folderWatch.ts'
 
 /** A change is told this long after it, with the ones coming meanwhile. */
@@ -35,14 +36,28 @@ export function changeShows(name: string | null): boolean {
   return !path.startsWith('.git/') || path === '.git/index' || path === '.git/HEAD'
 }
 
+function told(s: Shown): void {
+  s.toldAt = Date.now()
+  s.changed()
+}
+
+onRelease((touches) => {
+  for (const [folder, s] of shown) {
+    if (!touches(folder)) continue
+    if (s.timer) clearTimeout(s.timer)
+    s.timer = null
+    told(s)
+  }
+})
+
 function add(folder: string, s: Shown, sub: string): void {
   if (s.watchers.has(sub) || s.watchers.size >= EACH_MAX) return
   const changed = (name: string | null) => {
     if (!changeShows(name && sub ? `${sub}/${name}` : name) || s.timer) return
     s.timer = setTimeout(() => {
       s.timer = null
-      s.toldAt = Date.now()
-      s.changed()
+      // Kept back, it is told as that ends.
+      if (!isHeld(folder)) told(s)
     }, Math.max(SETTLE_MS, s.toldAt + GAP_MS - Date.now()))
   }
   try {
