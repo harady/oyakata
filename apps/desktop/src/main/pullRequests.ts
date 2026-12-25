@@ -1027,7 +1027,7 @@ export async function notePullRequest(root: string, branch: string, pr: PullRequ
 export async function noteMadePullRequest(folder: string, draft: PullRequestDraft, address: string | undefined): Promise<PullRequest | undefined> {
   const number = address ? pullRequestAsked(address)?.number : undefined
   if (!address || !number) return undefined
-  const pr: PullRequest = { number, url: address, title: draft.title.trim(), state: draft.draft ? 'draft' : 'open' }
+  const pr: PullRequest = { number, url: address, title: draft.title.trim(), state: draft.draft ? 'draft' : 'open', own: true }
   await notePullRequest(folder, draft.branch, pr)
   return pr
 }
