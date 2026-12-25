@@ -79,16 +79,26 @@ export function PullRequestMergeDialog({ root, branch, pr, method, deleteMergedI
   }, [])
   const merge = view?.ok ? view.merge : undefined
   const chosen = merge && (method && merge.methods.includes(method) ? method : merge.methods.find((m) => m === 'merge') ?? merge.methods[0])
-  // What the button does: merge now, turn auto-merge on, or off; nothing while something is in the way.
+  // What the button does: merge now, turn auto-merge on, or off, or make a draft ready; nothing while something else is in the way.
   const action = !merge || merge.blocker === 'closed' ? undefined
     : merge.autoMerge ? 'auto-off'
     : !merge.blocker ? 'merge'
+    : merge.blocker === 'draft' ? 'ready'
     : canAutoMerge(merge) ? 'auto-on'
     : undefined
+  const needsMethod = action === 'merge' || action === 'auto-on'
   const send = async () => {
-    if (!view?.ok || !merge || !action || (action !== 'auto-off' && !chosen) || sending) return
+    if (!view?.ok || !merge || !action || (needsMethod && !chosen) || sending) return
     setSending(true)
     setError('')
+    if (action === 'ready') {
+      const reply = await window.oyakata.readyPullRequest(root, branch, pr.url, view.login).catch(() => ({ ok: false as const, error: 'The GitHub request failed.' }))
+      setSending(false)
+      if (!reply.ok) return setError(reply.error)
+      onChanged(reply.pullRequest)
+      // It stays open: what is in the way of merging it now is read anew.
+      return readAgain()
+    }
     let deleteAfterMerge = false
     if (action === 'merge') {
       // The dialog may have been open for long, and GitHub lets some people merge past what holds others back.
@@ -120,7 +130,7 @@ export function PullRequestMergeDialog({ root, branch, pr, method, deleteMergedI
     <p role="status">{t(branchIssue)}</p>
     <button type="button" className="mini" onClick={onClose}>{t('Close')}</button>
   </PullRequestDialog>
-  const methods = merge && (action === 'merge' || action === 'auto-on') && merge.methods.length > 1 &&
+  const methods = merge && needsMethod && merge.methods.length > 1 &&
     <fieldset className="pr-merge-methods" disabled={sending}>
       <legend>{t('How to merge')}</legend>
       {merge.methods.map((m) => <label key={m}>
@@ -140,11 +150,12 @@ export function PullRequestMergeDialog({ root, branch, pr, method, deleteMergedI
         </div>
         : merge.blocker ? <>
           <div role="status">
-            <p>{t(BLOCKER_TEXT[merge.blocker])}</p>
+            <p>{t(action === 'ready' ? 'It is a draft. Mark it ready for review to merge it.' : BLOCKER_TEXT[merge.blocker])}</p>
             {merge.blocker === 'checking' && <button type="button" className="mini" onClick={readAgain}>{t('Try again')}</button>}
             {merge.blocker === 'blocked' && merge.autoMergeAllowed === false &&
               <p className="hint">{t('This repository does not allow auto-merge. It can be allowed in its settings on GitHub.')}</p>}
           </div>
+          {action === 'ready' && <p className="hint">{t('This will mark it ready for review on GitHub as @{login} using gh.', { login: view.login })}</p>}
           {action === 'auto-on' && <>
             <p className="hint">{t('With auto-merge, GitHub merges it by itself once they allow.')} {t('Commits pushed after this are merged with it.')}</p>
             {methods}
@@ -162,8 +173,8 @@ export function PullRequestMergeDialog({ root, branch, pr, method, deleteMergedI
         </>}
         {error && <p role="alert">{t(error)}</p>}
         <div className="pr-land-actions">
-          <button type="button" className="primary" disabled={!action || (action !== 'auto-off' && !chosen) || sending} onClick={() => void send()}>
-            {action === 'auto-off' ? t('Turn off auto-merge') : action === 'auto-on' ? t('Enable auto-merge') : chosen ? t(METHOD_LABEL[chosen]) : t('Merge')}
+          <button type="button" className="primary" disabled={!action || (needsMethod && !chosen) || sending} onClick={() => void send()}>
+            {action === 'ready' ? t('Ready for review') : action === 'auto-off' ? t('Turn off auto-merge') : action === 'auto-on' ? t('Enable auto-merge') : chosen ? t(METHOD_LABEL[chosen]) : t('Merge')}
           </button>
           <button type="button" className="mini" disabled={sending} onClick={onClose}>{t('Cancel')}</button>
         </div>

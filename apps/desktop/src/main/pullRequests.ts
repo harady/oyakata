@@ -1008,6 +1008,15 @@ export async function notePullRequest(root: string, branch: string, pr: PullRequ
   found.set(root, { ...found.get(root), [branch]: pr })
 }
 
+/** The pull request made of a folder's branch, noted for that folder so that its view opens at once; undefined when its address says none. */
+export async function noteMadePullRequest(folder: string, draft: PullRequestDraft, address: string | undefined): Promise<PullRequest | undefined> {
+  const number = address ? pullRequestAsked(address)?.number : undefined
+  if (!address || !number) return undefined
+  const pr: PullRequest = { number, url: address, title: draft.title.trim(), state: draft.draft ? 'draft' : 'open' }
+  await notePullRequest(folder, draft.branch, pr)
+  return pr
+}
+
 /** A branch's pull request, with its checks as last read if it is open and has any: what is held, nothing asked of GitHub. */
 export function heldPullRequest(root: string, branch: string): { number: number; url: string; title?: string; state: PullRequest['state']; read?: { at: number; checks: PullRequestCheck[] } } | undefined {
   const pr = found.get(root)?.[branch]

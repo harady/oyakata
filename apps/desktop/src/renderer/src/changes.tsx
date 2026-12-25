@@ -209,7 +209,7 @@ function ChangesTotal(props: { folder: string }) {
 }
 
 /** A folder's changes in two groups, each file opening its diff in place. */
-export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; draftSessionId?: string; onAskToResolve?: (paths: string[]) => string | null; onAskAgent?: (message: string) => string | null; workingFolders: () => readonly string[]; onOpenFile: (path: string, keep: boolean) => void; onPreviewHtml: (path: string) => void }) {
+export function ChangesView(props: { folder: string; busy: boolean; notes?: ChangesNotes; reviewSessionId?: string; draftSessionId?: string; onAskToResolve?: (paths: string[]) => string | null; onAskAgent?: (message: string) => string | null; workingFolders: () => readonly string[]; onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void; onPreviewHtml: (path: string) => void }) {
   const sending = useRef(false)
   const [scope, setScope] = useState<UncommittedScope>('all')
   const [selectedChange, setSelectedChange] = useState<OpenChangeRequest>()
@@ -517,7 +517,7 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
 }
 
 /** The changes of all the folders of a project, under a heading for each; a folder's own view, where it is committed, is a click on its heading. */
-export function AllChanges(props: { folders: readonly { path: string; name: string }[]; busy: boolean; onFolder: (folder: string) => void; onOpenFile: (path: string, keep: boolean) => void }) {
+export function AllChanges(props: { folders: readonly { path: string; name: string }[]; busy: boolean; onFolder: (folder: string) => void; onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void }) {
   return (
     <ChangesFindScope onKeyDown={() => {}}>
       {props.folders.map((f) => <FolderChanges key={f.path} folder={f.path} name={f.name} busy={props.busy} onFolder={props.onFolder} onOpenFile={props.onOpenFile} />)}
@@ -525,7 +525,7 @@ export function AllChanges(props: { folders: readonly { path: string; name: stri
   )
 }
 
-function FolderChanges(props: { folder: string; name: string; busy: boolean; onFolder: (folder: string) => void; onOpenFile: (path: string, keep: boolean) => void }) {
+function FolderChanges(props: { folder: string; name: string; busy: boolean; onFolder: (folder: string) => void; onOpenFile: (path: string, keep: boolean, position?: FileLinkPosition) => void }) {
   const { folder } = props
   const changes = useChanges(folder)
   const open = isHere(folder) ? props.onOpenFile : undefined
@@ -879,6 +879,12 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
     }
   }, [canResolve, props.folder, file])
   const row = useRef<HTMLLIElement>(null)
+  const lineInSight = useRef<(() => number | undefined) | null>(null)
+  const openHere = (path: string) => {
+    // The file is opened where its diff is being read; one shown as a page or an image, at its top.
+    const line = row.current?.querySelector('.diff') ? lineInSight.current?.() : undefined
+    onOpenFile?.(path, true, line === undefined ? undefined : { line, column: 1 })
+  }
   const [openPath, setOpenPath] = useState<string | null>(null)
   useEffect(() => {
     // The path of before stays while it is asked for again: the button must not go from under the pointer.
@@ -1047,7 +1053,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
           aria-label={t('Discard changes in {file}', { file: file.path })} disabled={action?.pending}
           onClick={() => void action?.discard?.(file)}>{t('Discard…')}</button>}
         {shown && openPath && onOpenFile && <button className="mini changes-open-file" title={t('Open file')} aria-label={t('Open file')}
-          onClick={() => onOpenFile(openPath, true)}>↗</button>}
+          onClick={() => openHere(openPath)}>↗</button>}
         {shown && openPath && onPreviewHtml && /\.html?$/i.test(file.path) &&
           <button className="mini changes-open-file" title={t('Open preview to the side')} aria-label={t('Open preview to the side')}
             onClick={() => onPreviewHtml(openPath)}>
@@ -1080,6 +1086,7 @@ function ChangedFileRow(props: { folder: string; group: ChangeGroup; scope?: Unc
               trimUnavailable={truncated}
               onToggleIgnoreTrim={() => setIgnoreTrim((hidden) => !hidden)}
               findMatch={hit}
+              lineInSight={lineInSight}
               lineControls={controls}
               notes={
                 notes && {
