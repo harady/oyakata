@@ -114,6 +114,17 @@ try {
   await tall(844)
   await phone.waitForFunction(() => innerHeight > 330)
   check('with no words it cannot be sent', await send.isDisabled({ timeout: 3000 }).catch(() => false))
+  // On its side with the keyboard up, the fixed header gives the editor the whole strip.
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.getSize()[0] < 500).setContentSize(390, 71))
+  await phone.waitForFunction(() => innerHeight <= 90)
+  await box.fill('Change')
+  const header = screen.locator('.phone-head')
+  check('the commit message gets the full height while typing', await until(async () => !(await header.isVisible()) &&
+    await screen.locator('.phone-files').evaluate((el) => el.clientHeight >= innerHeight - 1)), await phone.evaluate(() => innerHeight))
+  await box.blur()
+  check('navigation returns after leaving the commit message', await header.isVisible() && (await box.inputValue()) === 'Change')
+  await tall(844)
+  await phone.waitForFunction(() => innerHeight > 330)
   await box.fill('Change the readme and add notes')
   await send.click()
   check('the commit is made, with those words', await until(async () => git('log', '-1', '--format=%s') === 'Change the readme and add notes'), git('log', '--format=%s'))
