@@ -10,7 +10,7 @@ import { isFolderIn } from '@oyakata/core'
 import type { CreateWorktreeResult } from '../shared/api'
 import { realPlace } from './drivePath'
 import { moveRef } from './moveSource'
-import { createWorktree, git, makeOnBranch, removeWorktree, repositoryRoot } from './worktrees'
+import { createWorktree, git, makeOnBranch, removeWorktree, repositoryRoot, whyNoRepository } from './worktrees'
 
 /** The newest branches and tags told of; one of them is nearly always what both machines have. */
 const TIPS_MAX = 1000
@@ -135,7 +135,7 @@ async function folderInside(checkout: string, inside: string): Promise<string> {
 export async function moveIn<T extends CreateWorktreeResult = CreateWorktreeResult>(folder: string, given: MoveIn, finish = async (made: CreateWorktreeResult): Promise<T> => made as T): Promise<T | Extract<CreateWorktreeResult, { ok: false }>> {
   const { id, bundle, commit, changes, staged = null, branch } = given
   const root = await repositoryRoot(folder)
-  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  if (!root) return { ok: false, error: await whyNoRepository(folder) }
   if (!/^[a-f0-9-]{8,64}$/.test(id) || !COMMIT.test(commit) || [changes, staged].some((one) => one !== null && !COMMIT.test(one))) return { ok: false, error: 'Not a commit.' }
   let undo = async (): Promise<unknown> => undefined
   let made: CreateWorktreeResult | undefined

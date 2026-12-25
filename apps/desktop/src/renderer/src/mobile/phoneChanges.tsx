@@ -129,6 +129,7 @@ export function PhoneChanges(props: { session: MobileSession }) {
 
   const files = changes?.total.files ?? 0
   const uncommitted = changes ? changes.uncommitted.length + changes.unlisted.uncommitted : 0
+  const toCommit = changes ? changes.uncommitted.filter((f) => !f.insideOnly).length : 0
   const unsent = phoneHas('git-push') ? (toPush.unsent ?? 0) : 0
   const said = commitSaid === 'unanswered' ? t(COMMIT_WHY.unanswered)
     : !commitSaid ? ''
@@ -206,8 +207,8 @@ export function PhoneChanges(props: { session: MobileSession }) {
                 setFile(chosen)
               }} />
             ))}
-            {changes && changes.uncommitted.length > 0 && changes.stamp && phoneHas('commit')
-              ? <CommitBox sessionId={id} stamp={changes.stamp} count={changes.uncommitted.length} note={said} onNote={(note, stamp = '') => { lost.current = stamp; setCommitSaid(note) }} onDone={() => void look()} />
+            {changes && toCommit > 0 && changes.stamp && phoneHas('commit')
+              ? <CommitBox sessionId={id} stamp={changes.stamp} count={toCommit} note={said} onNote={(note, stamp = '') => { lost.current = stamp; setCommitSaid(note) }} onDone={() => void look()} />
               : said && <p className="phone-note" role="status">{said}</p>}
             {commitSaid === 'made' && unsent > 0 && <button type="button" className="phone-new phone-push-next" onClick={openPush}>{t('Push…')}</button>}
             {machine && <p className="phone-note">{t('To commit, or to see the pull request, use the computer.')}</p>}
@@ -469,6 +470,7 @@ function FileGroup(props: { group: ChangeGroup; changes: MobileChanges; onOpen: 
 }
 
 function FileCounts({ file }: { file: BranchFile }) {
+  if (file.insideOnly) return <span className="phone-counts">{t('Changes inside a submodule')}</span>
   if (file.uncounted) return <span className="phone-counts" title={t('Too large to count its lines')}>?</span>
   if (file.binary) return <span className="phone-counts">{t('Binary')}</span>
   return <LineCounts added={file.added} removed={file.removed} />

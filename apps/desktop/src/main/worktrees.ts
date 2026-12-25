@@ -62,6 +62,14 @@ export async function repositoryRoot(folder: string): Promise<string | null> {
   return gitDir && basename(gitDir) === '.git' ? dirname(gitDir) : null
 }
 
+/** Why a folder with no `repositoryRoot` gets no worktree. */
+export async function whyNoRepository(folder: string): Promise<string> {
+  const around = folder && existsSync(folder) ? await git(folder, ['rev-parse', '--show-superproject-working-tree'], 10_000) : null
+  return around?.ok && around.out.trim()
+    ? 'A submodule gets no worktree of its own. Start in the repository it is part of.'
+    : 'The folder is not in a git repository.'
+}
+
 /**
  * The main folder of the repository that has the checkout `folder` is in as its own: its main one,
  * or a worktree on its list. Null for a folder in none, and for one not on the list.
@@ -919,7 +927,7 @@ async function createTogether(
  */
 export async function createWorktree(folder: string, options: WorktreeOptions = {}, preferredBase?: (root: string) => string | undefined, at?: Together, end = submodulesEnd()): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
-  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  if (!root) return { ok: false, error: await whyNoRepository(folder) }
   if (options.branch) return createWorktreeOnBranch(root, folder, options.branch, options, end)
   const { outside, dir, prefix, taken } = at
     ? { outside: at.container, dir: '', prefix: cleanBranchPrefix(options.branchPrefix) ?? DEFAULT_BRANCH_PREFIX, taken: [] }
@@ -981,7 +989,7 @@ export async function createWorktree(folder: string, options: WorktreeOptions = 
  */
 export async function createWorktreeForPullRequest(folder: string, pr: PullRequestToWorkOn, options: WorktreeOptions = {}): Promise<CreateWorktreeResult> {
   const root = await repositoryRoot(folder)
-  if (!root) return { ok: false, error: 'The folder is not in a git repository.' }
+  if (!root) return { ok: false, error: await whyNoRepository(folder) }
   const remote = await remoteOf(root, pr.repo)
   if (!remote) return { ok: false, error: 'This repository has no remote to fetch the pull request from.' }
   const local = async (name: string) => (await git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `refs/heads/${name}`], 10_000)).ok

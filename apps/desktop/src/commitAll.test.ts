@@ -1,7 +1,7 @@
 // Commit with nothing staged: every change is listed first, and only what was listed is committed.
 
 import { strict as assert } from 'node:assert'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -70,7 +70,7 @@ test('a commit Git has no name for says so, and goes through once it has one', a
   assert.ok(!refused.ok)
   assert.match(refused.error, /does not know your name and email yet/)
   assert.ok('detail' in refused && refused.detail)
-  git('reset', '-q')
+  assert.equal(git('diff', '--cached', '--name-only'), '', 'nothing is left staged')
   git('config', 'user.name', 'Test')
   git('config', 'user.email', 'test@example.com')
   const done = await commit()
@@ -113,4 +113,42 @@ test('a clash that is not resolved keeps every commit from being offered', async
   write('a.txt', 'both\n')
   git('add', 'a.txt')
   assert.ok((await state())?.commitRevision, 'resolved and staged')
+})
+
+test('what changed inside a submodule stays out of the commit, and the rest goes in', async () => {
+  const library = repository('library')
+  const { root, git, write, state } = repository('with-submodule')
+  git('-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', library.root, 'libs/ui')
+  git('commit', '-q', '-m', 'Add the library')
+  write('libs/ui/a.txt', 'edited inside\n')
+  const only = await state()
+  assert.equal(only?.notEverything, 'submodules')
+  assert.ok(!only?.everything && !only?.dirty, 'there is nothing to commit here')
+
+  write('a.txt', 'edited\n')
+  const shown = (await state())?.everything
+  assert.deepEqual([shown?.files, shown?.submodules], [[{ path: 'a.txt' }], ['libs/ui']])
+  const done = await commitAllChanges(root, shown?.revision, 'The rest')
+  assert.ok(done.ok, JSON.stringify(done))
+  assert.equal(git('show', '--format=', '--name-only').trim(), 'a.txt')
+  assert.equal(git('status', '--porcelain').trim(), 'M libs/ui')
+
+  // Another commit of it is taken in like any change, with more left inside.
+  git('-C', 'libs/ui', '-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-q', '-a', '-m', 'Inside')
+  write('libs/ui/a.txt', 'and again\n')
+  const moved = (await state())?.everything
+  assert.deepEqual([moved?.files, moved?.submodules], [[{ path: 'libs/ui' }], undefined])
+  assert.ok((await commitAllChanges(root, moved?.revision, 'Newer library')).ok)
+})
+
+test('a commit that a hook refuses leaves nothing staged', async () => {
+  const { root, git, write, state } = repository('refused')
+  mkdirSync(join(root, 'hooks'))
+  writeFileSync(join(root, 'hooks', 'pre-commit'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  git('config', 'core.hooksPath', join(root, 'hooks').replaceAll('\\', '/'))
+  write('a.txt', 'edited\n')
+  await rm(join(root, 'gone.txt'))
+  const before = git('status', '--porcelain')
+  assert.ok(!(await commitAllChanges(root, (await state())?.everything?.revision, 'All of it')).ok)
+  assert.equal(git('status', '--porcelain'), before)
 })

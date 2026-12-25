@@ -337,7 +337,7 @@ export const sessions: Readonly<Record<string, string>> = {
   'Choose the folder…': 'フォルダーを選択…',
   '{folder} is in no git repository, so it gets no worktree. Start in one of its repositories instead. To use the others too, first add them to that one in Settings > Repository preferences > Other folders.': '{folder} は git のリポジトリではないので、ワークツリーを作れません。中のリポジトリのどれかで始めてください。ほかのリポジトリも一緒に使うときは、先に「設定 > リポジトリごとの設定 > ほかのフォルダー」で、始めるリポジトリに追加します。',
   'Start in this repository': 'このリポジトリで始める',
-  'A worktree needs a folder in a git repository': 'ワークツリーは、git のリポジトリのフォルダーでだけ使えます',
+  'A worktree needs a folder in a git repository, outside its submodules': 'ワークツリーは、git のリポジトリのフォルダーでだけ使えます（サブモジュールの中では使えません）',
   'Oyakata could not connect to {machine}, so the worktree of "{title}" there cannot be deleted. Remove the session and keep the worktree? It stays at {path}.':
     '{machine} に接続できなかったため、そこにある「{title}」のワークツリーを削除できません。ワークツリーは残して、セッションだけ削除しますか？ ワークツリーの場所：{path}',
   'Another session works in the worktree of "{title}" on {machine}, through another path, so it is not deleted. Remove the session and keep the worktree? It stays at {path}.':

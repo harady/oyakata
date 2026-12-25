@@ -383,6 +383,11 @@ export const git: Readonly<Record<string, string>> = {
   'That pull request is in another repository.': 'そのプルリクエストは別のリポジトリのものです。',
   'The pull request could not be read.': 'プルリクエストを読み取れませんでした。接続と GitHub のサインインを確認して、もう一度お試しください。',
   'The folder is not in a git repository.': 'このフォルダーは git のリポジトリの中にありません。',
+  'A submodule gets no worktree of its own. Start in the repository it is part of.': 'サブモジュールだけのワークツリーは作れません。サブモジュールが入っているリポジトリで始めてください。',
+  'Changes inside a submodule': 'サブモジュール内の変更',
+  'Changes inside a submodule are committed in its own folder.': 'サブモジュール内の変更は、サブモジュールのフォルダーでコミットします。',
+  'Not in this commit: {names}. Changes inside a submodule are committed in its own folder.': 'このコミットには入りません：{names}。サブモジュール内の変更は、サブモジュールのフォルダーでコミットします。',
+  'The only changes are inside submodules. Commit them in the submodule\'s own folder.': '変更はサブモジュール内にだけあります。サブモジュールのフォルダーでコミットしてください。',
   'This repository has no remote to fetch the pull request from.': 'このリポジトリには、プルリクエストを取り寄せるリモートがありません。',
   'This repository has no commits yet, so a worktree has nothing to start from. Make a first commit, then try again.': 'このリポジトリにはまだコミットがないため、ワークツリーを作れません。最初のコミットをしてから、もう一度お試しください。',
   // Why a worktree was not made, where that names something (see ownWords.ts).

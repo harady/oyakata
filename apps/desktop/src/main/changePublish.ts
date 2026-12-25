@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { lstat } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
 import { gitFailureLines } from '@oyakata/core'
-import { branchChanges, folderOk, gitIn, repoOf, type Repo } from './changes'
+import { branchChanges, folderOk, gitIn, NO_INDEX_HOOKS, repoOf, type Repo } from './changes'
 import { marksInFolder } from './conflictMarks'
 import { commitStamp } from './phoneStamp'
 import { heldWhile } from './folderHold'
@@ -266,12 +266,15 @@ export function undoLastCommit(folder: unknown, revision: unknown): Promise<Publ
 const pathsOf = (files: CommitEverything['files']): string[] => [...new Set(files.flatMap((f) => (f.oldPath ? [f.path, f.oldPath] : [f.path])))]
 
 /** All the changes of a checkout, or why they are not offered as one commit: only what the person can look through is. */
-async function everythingIn(repo: Repo, folder: unknown, revision: string): Promise<CommitEverything | 'conflict' | 'unlisted'> {
+async function everythingIn(repo: Repo, folder: unknown, revision: string): Promise<CommitEverything | 'conflict' | 'unlisted' | 'submodules'> {
   const { uncommitted, more, unread, untrusted } = await branchChanges(folder)
   if (unread || untrusted || more || !uncommitted.length) return 'unlisted'
-  const files = uncommitted.map((f) => ({ path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}), ...(f.untracked || f.created ? { isNew: true as const } : {}) }))
+  const submodules = uncommitted.filter((f) => f.insideOnly).map((f) => f.path)
+  const taken = uncommitted.filter((f) => !f.insideOnly)
+  if (!taken.length) return 'submodules'
+  const files = taken.map((f) => ({ path: f.path, ...(f.oldPath ? { oldPath: f.oldPath } : {}), ...(f.untracked || f.created ? { isNew: true as const } : {}) }))
   if (await marksInFolder(repo, pathsOf(files))) return 'conflict'
-  return { files, revision: hash('everything', revision, await commitStamp(repo.top, uncommitted, false)) }
+  return { files, revision: hash('everything', revision, await commitStamp(repo.top, taken, false)), ...(submodules.length ? { submodules } : {}) }
 }
 
 // A missing or unreadable origin is not enough. Another remote may already be in use.
@@ -294,7 +297,8 @@ export async function changesPublishState(folder: unknown, dialog?: unknown): Pr
     (dialog === 'commit' && !clashes) || (dialog === 'push' && where.ahead && where.behind) ? historyOf(repo, state, dialog) : undefined,
     dialog === 'commit' && !clashes ? undoOf(repo, state) : undefined,
   ])
-  const everything = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length && where.dirty ? await everythingIn(repo, folder, revision) : undefined
+  const all = clashes ? 'conflict' : dialog === 'commit' && !occupied && index && !index.files.length ? await everythingIn(repo, folder, revision) : undefined
+  const everything = where.dirty || all === 'submodules' ? all : undefined
   return {
     branch: head.branch,
     revision,
@@ -328,7 +332,8 @@ export async function aheadOf(repo: Repo, head: { branch: string; oid: string })
 /** Whether anything is uncommitted, how far this branch is from origin's copy of it, and whether it is the default branch. */
 export async function positionOf(repo: Repo, head: { branch: string; oid: string }) {
   const [status, distance, base] = await Promise.all([
-    gitIn(repo, ['status', '--porcelain', '--untracked-files=normal']),
+    // What changed inside a submodule is not for a commit here: only another commit of it is.
+    gitIn(repo, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=dirty']),
     aheadOf(repo, head),
     gitIn(repo, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']),
   ])
@@ -396,8 +401,18 @@ async function stageAndCommit(repo: Repo, message: unknown, paths: readonly stri
   }
   // A stash put back can clash with no merge going on: its conflict markers are not committed from here.
   if (await marksInFolder(repo, paths)) return failed('A file still has conflict markers, so nothing was committed. Resolve them, or commit the file as it is, on the computer.')
+  const before = await readStaged(repo)
+  if ('failure' in before) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(before.failure) }
+  const named = paths.map((p) => `:(top,literal)${p}`)
+  const done = await stageShownAndCommit(repo, message, paths, named, timeout)
+  // Nothing was staged before, so nothing is after a commit that was not made. What was staged in part cannot be told apart again.
+  if (!done.ok && !before.files.length) await gitIn(repo, [...NO_INDEX_HOOKS, 'reset', '--quiet', '--no-refresh', '--', ...named])
+  return done
+}
+
+async function stageShownAndCommit(repo: Repo, message: string, paths: readonly string[], named: readonly string[], timeout: number): Promise<PublishResult> {
   // Only the files that were looked at, each as itself: a file written since is not taken in unseen.
-  const staged = await writeGit(repo, ['add', '-A', '--', ...paths.map((p) => `:(top,literal)${p}`)])
+  const staged = await writeGit(repo, ['add', '-A', '--', ...named])
   if (!staged.ok) return staged.err === TRUST_FIRST ? failed(TRUST_FIRST) : { ...failed('Git could not stage the changes.'), ...detailOf(staged.err) }
   const index = await readStaged(repo)
   if ('failure' in index) return { ...failed('Git could not read what is staged, so nothing was committed. Try again.'), ...detailOf(index.failure) }
@@ -655,7 +670,8 @@ async function blockedSwitch(repo: Repo, name: string, files?: readonly string[]
   const blocked = { branch: head.branch }
   if (!head.oid || occupied || !index || / U\0/.test(index.fingerprint)) return blocked
   const all = await everythingIn(repo, repo.top, hash('switch', name, state.revision, index.fingerprint))
-  if (typeof all === 'string') return blocked
+  // What a submodule has inside would stay, and the switch waits for a checkout with nothing left.
+  if (typeof all === 'string' || all.submodules) return blocked
   const paths = new Set(pathsOf(all.files))
   if (index.files.some((file) => !paths.has(file))) return blocked
   if (files && (!files.length || files.some((file) => !paths.has(file)))) return blocked
