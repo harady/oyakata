@@ -121,15 +121,17 @@ const asked = new Map()
 const waitForSignal = async (file) => {
   while (!existsSync(file)) await new Promise((r) => setTimeout(r, 50))
 }
-const reply = async (text, waitAfterOpening) => {
+const reply = async (text, waitAfterOpening, plan = false) => {
   const item = 'msg_' + process.pid + '_' + ++n
   for (const [index, w] of text.split(/(?<= )/).entries()) {
-    out({ method: 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
+    out({ method: plan ? 'item/plan/delta' : 'item/agentMessage/delta', params: { threadId, turnId: turn, itemId: item, delta: w } })
     // Keep the opening words on screen until the streaming check has seen them.
     if (waitAfterOpening && index === 1) await waitForSignal(waitAfterOpening)
     else await new Promise((r) => setImmediate(r))
   }
-  record({ type: 'message', role: 'assistant', id: item, content: [{ type: 'output_text', text }] })
+  record({ type: 'message', role: 'assistant', id: plan ? null : item, content: [
+    { type: 'output_text', text: plan ? '<proposed_plan>\\n' + text + '\\n</proposed_plan>' : text },
+  ] })
   recordEvent({ type: 'token_count', info: { last_token_usage: { total_tokens: 24000 }, model_context_window: 100000 } })
   out({ method: 'account/rateLimits/updated', params: { rateLimits: rateLimits(35) } })
   const done = turn
@@ -421,6 +423,8 @@ if (args.includes('app-server')) process.stdin.setEncoding('utf8').on('data', as
         await waitForSignal(${JSON.stringify(finishRest)})
         out({ method: 'item/completed', params: { threadId, turnId: turn, item: rest } })
         await reply('Rested and went on.')
+      } else if (text === 'Map the steps for a new search filter') {
+        await reply('Index the filters and test the results.', undefined, true)
       } else if (text === 'write at length') {
         // Told by a clock a little behind the one its message was recorded by: it still stands below that message.
         out({ method: 'item/started', params: { threadId, turnId: turn, item: { type: 'agentMessage', id: 'msg_cut', text: '', startedAtMs: Date.now() - 20 } } })
@@ -1316,6 +1320,8 @@ try {
     m.params.input.some((x) => x.text === 'Map the steps for a new search filter'))))
   await settled(page)
   await planMode.waitFor()
+  const planText = await page.locator('.chat[data-session-id="s_codex"]').innerText()
+  check('the saved plan appears once without its markers', planText.split('Index the filters and test the results.').length === 2 && !planText.includes('proposed_plan'))
   check('no cancelled or edited planning request went through', !sent().some((m) =>
     m.method === 'turn/start' && m.params.input.some((x) => x.text?.includes('Keep this request'))))
   await page.locator('.chat[data-session-id="s_codex"]').screenshot({ path: join(shotsDir, 'codex-plan-request.png') })

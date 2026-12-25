@@ -18,6 +18,7 @@ import { Over } from './phoneOver'
 import { checksText, PhoneMerge } from './phonePull'
 import { PhoneReview } from './phoneReview'
 import { PhonePush } from './phonePush'
+import { ReviewWords } from '../reviewWords'
 import { OthersWords } from '../othersWords'
 import { hasSidebarDraft, useSidebarDraft } from './sidebarDraft'
 import './phoneChanges.css'
@@ -407,7 +408,7 @@ function PullRequestWords({ activity, sessionId, onRead }: { activity: MobileAct
             {thread.rows.map((r, i) => (
               <div key={i}>
                 <b>{r.author || '?'}</b>{r.at ? ` · ${agoText(Date.parse(r.at), Date.now())}` : ''}
-                <OthersWords className="phone-pr-body" text={r.body} />
+                <ReviewWords body={r.body} suggestion={r.suggestion} />
               </div>
             ))}
             {form(thread.id)}

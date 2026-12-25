@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { activeWorkbench, CHECKS_MOST, isHere, panesOf, type AppState, type PullRequest, type PullRequestCheck, type Session } from '@oyakata/core'
 import { CHECKS_RUNNING_LOOK_MS, openPullRequests, PULL_REQUEST_LOOK_MS } from '../appHelpers'
 import { firstScreen } from '../firstScreen'
+import { useFolderBranches } from './useFolderBranches'
 
 /** One repository a session works in, with the pull request of its branch there. */
 export interface RepositoryPullRequest {
@@ -12,9 +13,12 @@ export interface RepositoryPullRequest {
 }
 
 export function usePullRequests(state: AppState | null, stateRef: RefObject<AppState | null>) {
-  // The pull requests of the sessions' branches (sessions in a worktree, which know their branch):
+  // The pull requests of the sessions' branches (of a worktree, or what an ordinary folder has checked out):
   // looked up once the first screen is there (see firstScreen.ts), every two minutes and when the
   // window comes back, never while hidden.
+  const branchOf = useFolderBranches(state)
+  const branchOfRef = useRef(branchOf)
+  branchOfRef.current = branchOf
   const [pulls, setPulls] = useState<Record<string, Record<string, PullRequest>>>({})
   const [looked, setLooked] = useState(false)
   const readChecksRef = useRef<(items: { root: string; number: number }[]) => void>(() => {})
@@ -23,7 +27,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
   const linksKey = JSON.stringify(links)
   const linksRef = useRef(links)
   linksRef.current = links
-  const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.worktree?.branch && !s.draft ? [s.worktree.root, ...(s.worktree.others ?? []).map((o) => o.root)] : [])))].sort().join('\n') : ''
+  const pullRoots = state ? [...new Set(state.sessions.flatMap((s) => (s.draft ? [] : [...(branchOf(s) ? [branchOf(s)!.root] : []), ...(s.worktree?.branch ? s.worktree.others ?? [] : []).map((o) => o.root)])))].sort().join('\n') : ''
   useEffect(() => {
     if (!pullRoots) return
     const roots = pullRoots.split('\n')
@@ -37,7 +41,7 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
         setPulls(found)
         setLooked(true)
         // With them, the checks of the open ones (only those of sessions' branches).
-        readChecksRef.current(openPullRequests(stateRef.current?.sessions ?? [], found))
+        readChecksRef.current(openPullRequests(stateRef.current?.sessions ?? [], found, branchOfRef.current))
       })
     }
     const end = firstScreen.after(() => {
@@ -60,7 +64,12 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
       end()
     }
   }, [pullRoots, linksKey])
-  const pullRequestOf = useCallback((s: Session) => (s.worktree?.branch ? pulls[s.worktree.root]?.[s.worktree.branch] : undefined), [pulls])
+  const pullRequestOf = useCallback((s: Session) => {
+    const at = branchOf(s)
+    const pr = at && pulls[at.root]?.[at.branch]
+    // In an ordinary folder, only one known to be of the branch there: anyone may have a branch of that name.
+    return s.worktree || pr?.own ? pr : undefined
+  }, [pulls, branchOf])
   /** The pull request in each repository of a session that works in several, its own first; none for any other session. */
   const pullRequestsOf = useCallback((s: Session): RepositoryPullRequest[] => {
     const own = s.worktree
@@ -80,12 +89,13 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
   }, [])
   const checksOf = useCallback((s: Session) => {
     const pr = pullRequestOf(s)
-    return pr && s.worktree ? checks[`${s.worktree.root}\n${pr.number}`] : undefined
-  }, [pullRequestOf, checks])
+    const at = branchOf(s)
+    return pr && at ? checks[`${at.root}\n${pr.number}`] : undefined
+  }, [pullRequestOf, branchOf, checks])
   const checksAt = useCallback((root: string, number: number) => checks[`${root}\n${number}`], [checks])
   const shownHereIds = state ? new Set(panesOf(activeWorkbench(state).layout).flatMap((pane) => (pane.sessionId ? [pane.sessionId] : []))) : new Set<string>()
   const runningChecks = state
-    ? openPullRequests(state.sessions, pulls, shownHereIds)
+    ? openPullRequests(state.sessions, pulls, branchOf, shownHereIds)
         .map((i) => `${i.root}\n${i.number}`)
         .filter((key) => checks[key]?.some((c) => c.state === 'pending'))
         .sort()
@@ -102,5 +112,5 @@ export function usePullRequests(state: AppState | null, stateRef: RefObject<AppS
   }, [runningChecks, readChecks])
   /** Whether they were read since this page opened (or there is none to read): before, none found says nothing. */
   const pullRequestsRead = !!state && (looked || !pullRoots)
-  return { setPulls, pullRequestsRead, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks }
+  return { setPulls, pullRequestsRead, branchOf, pullRequestOf, pullRequestsOf, checksOf, checksAt, readChecks }
 }
