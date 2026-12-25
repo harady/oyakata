@@ -163,6 +163,33 @@ try {
   await page.keyboard.press('Escape')
   await clipMenu.waitFor({ state: 'detached' })
   console.log('PASS a video in a reply plays in place: its first frame, controls, no autoplay, a missing file says so, and right-click gives its path')
+  // A picture the agent made is shown where the reply writes it; one that is not shown leaves its description and its path.
+  const pictures = page.locator('.md', { hasText: 'A picture the agent made' })
+  for (const label of ['White picture', 'Spaced picture', 'Addressed picture']) {
+    const place = pictures.locator('.chat-picture').nth(['White picture', 'Spaced picture', 'Addressed picture'].indexOf(label))
+    await place.scrollIntoViewIfNeeded()
+    const shown = pictures.getByRole('img', { name: label, exact: true })
+    await page.waitForFunction((name) => [...document.querySelectorAll('.md .chat-picture img')].some((i) => i.alt === name && i.naturalWidth === 3200), label, { timeout: 20_000 })
+    const at = await shown.boundingBox()
+    assert.ok(at.width <= 560 && at.height <= 320, `${label}: ${JSON.stringify(at)}`)
+  }
+  for (const [label, path] of [['Away picture', '../away.png'], ['Gone picture', 'gone.png'], ['Far picture', '//server/share/far.png']]) {
+    await pictures.locator('p', { hasText: label }).scrollIntoViewIfNeeded()
+    await pictures.locator('p', { hasText: `${label} · ${path}` }).waitFor({ timeout: 10_000 })
+  }
+  assert.equal(await pictures.locator('.chat-picture').count(), 3, 'only the pictures in the folder are shown')
+  assert.deepEqual(await page.evaluate(async ([cwd, away]) => [
+    await window.oyakata.replyImage('../away.png', cwd), await window.oyakata.replyImage(away, cwd), await window.oyakata.replyImage('target.md', cwd),
+  ], [cwd, join(cwd, '..', 'away.png')]), [null, null, null], 'nothing outside the folder is read, nor what is no picture')
+  mkdirSync(join(appDir, '../../.scratch/e2e'), { recursive: true })
+  await pictures.locator('p', { hasText: 'Far picture' }).scrollIntoViewIfNeeded()
+  await captureWindow(app, join(appDir, '../../.scratch/e2e/chat-reply-pictures.png'))
+  await pictures.getByRole('img', { name: 'White picture', exact: true }).click()
+  const enlarged = page.getByRole('dialog', { name: 'white.png' })
+  await enlarged.waitFor({ timeout: 10_000 })
+  await page.keyboard.press('Escape')
+  await enlarged.waitFor({ state: 'detached' })
+  console.log('PASS a picture in a reply is shown in place and opens larger; one outside the folder, missing or on another computer leaves its description and path')
   // A paused frame can be marked and sent: the picture opens to be marked, and the message names the video and the time.
   const markFrame = page.locator('.md .chat-video-mark').first()
   assert.ok(await markFrame.isEnabled(), 'a paused video offers Annotate')
