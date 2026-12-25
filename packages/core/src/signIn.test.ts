@@ -60,7 +60,9 @@ for (const vendor of ['claude', 'codex'] as const) {
     all = signInAfter(all, local, 'signed-in')
     assert.equal(all.remote?.state, 'signing-in')
     assert.equal(all.b?.state, 'expired')
-    all = signInAfter(all, { ...remote, id: 'there', cwd: 'ssh://box/other' }, 'signed-in')
+    all = signInAfter(all, { ...remote, id: 'elsewhere', cwd: 'ssh://other/work' }, 'signed-in')
+    assert.equal(all.remote?.state, 'signing-in')
+    all = signInAfter(all, { ...remote, id: 'there', cwd: 'ssh://Box/other' }, 'signed-in')
     assert.equal(all.remote?.state, 'signed-in')
   })
 }

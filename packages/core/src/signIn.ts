@@ -10,13 +10,14 @@ import { vendorById } from './vendors.ts'
 
 export type SignInNeed = 'expired' | 'signing-in' | 'signed-in'
 
-/** The sessions whose sign-in there is something to say about, by session ID. */
 interface Notice {
   vendor: VendorId
   machine: string | null
   folder?: string
   state: SignInNeed
 }
+
+/** The sessions whose sign-in there is something to say about, by session ID. */
 export type SignInNeeds = Readonly<Record<string, Notice>>
 
 /**
@@ -43,7 +44,7 @@ export function signInAfter(all: SignInNeeds, session: Pick<Session, 'id' | 'ven
   const { id: sessionId, vendor } = session
   const mine = all[sessionId]
   if (!mine && news === 'tried-again') return all
-  const machine = machineKey(session.cwd)
+  const machine = machineKey(session.cwd)?.toLowerCase() ?? null
   const folder = session.account?.folder
   const shares = (s: Notice) => s.vendor === vendor && s.machine === machine && sameAccountFolder(s.folder, folder)
   if (news === 'failed' || news === 'signing-in') {
