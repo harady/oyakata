@@ -4,10 +4,12 @@
 
 ![The History tab with a search for "onboarding" and the match with the words around it](images/history-search.png)
 
-1. Press **Ctrl+Shift+L** to open the sidebar at the right, then choose **History**.
+1. Choose **History** in the right sidebar. If the sidebar is hidden, press **Ctrl+Shift+L** (**Cmd+Shift+L** on macOS) to open it.
 2. Type in **Search conversations**. Each result shows the conversation's title, its folder and branch, and the words around the match.
 3. Above the results, choose **Workbench**, **Project** or **All** to widen or narrow where it looks.
-4. Choose a result to resume that conversation. The search looks in the newest 5,000 conversations, however few are listed, and says when it stopped before it had read all of their text.
+4. Click a result to see its details, then choose **Resume**. For a conversation marked **In the app**, choose **Show** to go to its session. You can also double-click a result to open it directly.
+
+The search looks in the newest 5,000 conversations, however few are listed, and says when it stopped before it had read all of their text.
 
 An agent can search them too, with [`oyakata search`](cli.md#oyakata-search-words-options).
 

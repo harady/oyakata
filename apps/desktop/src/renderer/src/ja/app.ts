@@ -215,6 +215,8 @@ export const app: Readonly<Record<string, string>> = {
   Menu: 'メニュー',
   'Sign in to {agent}': '{agent} にサインイン',
   'Go to line in the editor': 'エディターで行番号に移動',
+  'Find and replace in the editor': 'エディターで検索と置換',
+  'Toggle line comments in the editor': 'エディターで行コメントの切り替え',
   'Copy page URL (browser)': 'ページのURLをコピー（ブラウザー）',
   'The file is not there': 'ファイルが見つかりません',
   'No file': 'ファイルがありません',

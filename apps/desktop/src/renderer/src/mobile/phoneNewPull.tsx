@@ -39,7 +39,8 @@ export function PhoneNewPull(props: { sessionId: string; title: string; onFound:
   const keyOf = (branch: string) => `${sessionId}\n${branch}\nnew`
 
   const finish = (branch: string) => {
-    keepDraft(keyOf(branch), null)
+    const kept = draftOf(keyOf(branch))
+    if (pull?.branch === branch && kept?.title === written.title && kept.text === written.body) keepDraft(keyOf(branch), null)
     props.onFound(true)
     if (!gone.current) history.back()
   }
