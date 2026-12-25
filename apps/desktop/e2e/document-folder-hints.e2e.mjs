@@ -5,6 +5,8 @@ import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { _electron as electron } from 'playwright-core'
+import { common } from '../src/renderer/src/ja/common.ts'
+import { git } from '../src/renderer/src/ja/git.ts'
 import { captureWindow } from './captureWindow.mjs'
 import { closeApp, rootArgs, tempFolder } from './testData.mjs'
 
@@ -53,6 +55,15 @@ for (const language of ['en', 'ja']) {
       assert.deepEqual(await app.evaluate(() => globalThis.oyakataTestOpened), { path: join(work, name), how: 'opened' })
     }
     console.log('PASS', language, 'document previews explain when to open another app')
+    const side = page.locator('.right-side')
+    await side.getByRole('tab', { name: ja ? common.Changes : 'Changes', exact: true }).click()
+    const outside = 'This folder is not in a Git repository, so it has no changes to show.'
+    await side.getByText(ja ? git[outside] : outside, { exact: true }).waitFor()
+    const scope = 'Show uncommitted changes'
+    assert.equal(await side.locator('label.changes-review').filter({ hasText: ja ? git[scope] : scope }).count(), 0)
+    assert.equal(await side.locator('select option[value="unstaged"]').count(), 0)
+    await captureWindow(app, join(shots, 'document-changes-' + language + '.png'))
+    console.log('PASS', language, 'a folder outside Git has no staging filter')
   } finally {
     await closeApp(app)
   }

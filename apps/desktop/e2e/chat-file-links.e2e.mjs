@@ -1,6 +1,6 @@
 // A chat link opens the requested editor location only in the tab that received it.
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -352,6 +352,17 @@ try {
   assert.equal(readFileSync(join(userData, 'plan.md'), 'utf8'), contents)
   await captureWindow(app, join(shots, 'outside-text.png'))
   console.log('PASS a link to a text file outside the folder opens it at its line, to read only')
+  // Written to by an agent while it shows, it follows, and stays where it was being read.
+  const shows = (words) => page.waitForFunction((w) => [...document.querySelectorAll('.pane .file-editor .view-line')].some((row) => row.textContent.replace(/\u00a0/g, ' ').includes(w)), words, { timeout: 15_000 })
+  const written = contents.replace('Line 41: other content', 'Line 41: written since')
+  writeFileSync(join(userData, 'plan.md'), written)
+  await shows('Line 41: written since')
+  assert.ok(await page.evaluate(position, { prefix: 'Here', column: 4 }), 'the caret stays where it was')
+  // Saved by putting another file in its place, as many programs do.
+  writeFileSync(join(userData, 'plan.new'), written.replace('Line 39: other content', 'Line 39: put in its place'))
+  renameSync(join(userData, 'plan.new'), join(userData, 'plan.md'))
+  await shows('Line 39: put in its place')
+  console.log('PASS a text file outside the folder follows what is written to it, at the place it is read')
   await page.locator('.pane .tab.file-tab', { hasText: 'plan.md' }).locator('.tab-x').click()
 
   await link.click({ timeout: 15_000 })
