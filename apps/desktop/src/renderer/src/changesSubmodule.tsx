@@ -35,7 +35,7 @@ export function SubmoduleFiles({ children, ...at }: In & { children: ReactNode }
   if (inside === undefined) return <p className="changes-note">{t('Loading…')}</p>
   if (!inside?.files.length) return children
   return <>
-    <p className="changes-note">{[inside.before, inside.after].filter((id, i, all) => id && id !== all[i - 1]).map((id) => id!.slice(0, 7)).join(' → ')}</p>
+    {inside.before && inside.after && inside.before !== inside.after && <p className="changes-note">{inside.before.slice(0, 7)} → {inside.after.slice(0, 7)}</p>}
     <ul className="changes-submodule" aria-label={t('Files changed in {name}', { name: file.path })}>
       {inside.files.map((f) => <SubmoduleFile key={JSON.stringify([f.oldPath, f.path])} {...at} inner={f} />)}
     </ul>
