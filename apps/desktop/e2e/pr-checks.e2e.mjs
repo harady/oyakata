@@ -694,7 +694,8 @@ try {
     const project = { full_name: 'example/app' }
     landFixture({ origin: remote, pull: landPull({
       mergeable_state: state, head: { repo: project, ref: 'feature/loader', sha: git(folder, 'rev-parse', 'HEAD') },
-      base: { repo: project, ref: 'main', sha: git(repo, 'rev-parse', 'HEAD') },
+      // The pull request still names the original base commit after main has advanced.
+      base: { repo: project, ref: 'main', sha: initial },
     }) })
   }
   const updateBranch = merge.getByRole('button', { name: 'Update branch' })

@@ -482,9 +482,9 @@ async function fetchOrigin(repo: Repo, branch: string): Promise<PublishResult> {
 }
 
 /** Merge the confirmed base into the local checkout, leaving any conflicts there for Changes. */
-export function updateCheckout(folder: string, repository: string, branch: string, head: string, base: string, tip: string, fixture?: string): Promise<UpdateBranchResult> {
+export function updateCheckout(folder: string, repository: string, branch: string, head: string, base: string, fixture?: string): Promise<UpdateBranchResult> {
   return inCheckout(folder, async (repo): Promise<UpdateBranchResult> => {
-    if (!OID.test(tip) || branch === base || !base || !(await gitIn(repo, ['check-ref-format', `refs/heads/${base}`])).ok) return stale()
+    if (branch === base || !base || !(await gitIn(repo, ['check-ref-format', `refs/heads/${base}`])).ok) return stale()
     const { previewTrusted } = await import('./folderTrust')
     if (!await previewTrusted(repo.top)) return failed(TRUST_FIRST)
     const state = await snapshot(repo)
@@ -501,7 +501,9 @@ export function updateCheckout(folder: string, repository: string, branch: strin
     const fetched = await fetchOrigin(repo, base)
     if (!fetched.ok) return fetched
     const latest = await gitIn(repo, ['rev-parse', '--verify', `refs/remotes/origin/${base}`])
-    if (!latest.ok || latest.out.trim() !== tip) return stale()
+    // The pull request's base SHA can predate newer commits. Pin the tip just fetched from origin.
+    const tip = latest.out.trim()
+    if (!latest.ok || !OID.test(tip)) return stale()
     if (!await clean()) return dirty()
     const after = await snapshot(repo)
     if (!after || after.occupied || after.revision !== state.revision || !await previewTrusted(repo.top)) return stale()

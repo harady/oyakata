@@ -158,14 +158,14 @@ export async function updatePullRequestBranch(root: unknown, branch: unknown, ur
     const stand = landFixture()
     const read = stand ? { ok: true as const, value: stand.pull } : await ghRead(root, target.pull)
     if (!read.ok) return read
-    const pull = read.value as { head?: { repo?: { full_name?: string } }; base?: { repo?: { full_name?: string }; sha?: string } }
+    const pull = read.value as { head?: { repo?: { full_name?: string } }; base?: { repo?: { full_name?: string } } }
     const merge = pullRequestToMerge(pull, null, target.pr.number)
     const repo = target.repo.slice(6)
     if (!merge || merge.blocker === 'closed' || merge.blocker === 'draft' || (!merge.behind && merge.blocker !== 'conflicts') || merge.autoMerge || merge.branch !== target.branch ||
-      merge.head !== head || merge.base !== base || !pull.base?.sha || pull.base.repo?.full_name?.toLowerCase() !== repo ||
+      merge.head !== head || merge.base !== base || pull.base?.repo?.full_name?.toLowerCase() !== repo ||
       pull.head?.repo?.full_name?.toLowerCase() !== repo) return { ok: false, error: CHANGED }
     const { updateCheckout } = await import('./changePublish')
-    return await updateCheckout(folder, repo, target.branch, head, base, pull.base.sha, stand ? stand.origin ?? '' : undefined)
+    return await updateCheckout(folder, repo, target.branch, head, base, stand ? stand.origin ?? '' : undefined)
   } catch {
     return { ok: false, error: GITHUB_READ_MESSAGES.failed }
   } finally {

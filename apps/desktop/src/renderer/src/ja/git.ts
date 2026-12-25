@@ -151,7 +151,6 @@ export const git: Readonly<Record<string, string>> = {
   'A pull request is already being updated.': 'プルリクエストを更新中です。',
   'The pull request changed. Open its menu again.': 'プルリクエストの状態が変わりました。メニューを開き直してください。',
   'Update branch': 'ブランチを最新にする',
-  'Open Changes': '変更点を開く',
   'Merge {base} into {branch} locally. You choose when to push.': '手元で {base} を {branch} に取り込みます。プッシュはあとで自分で行います。',
   'Resolve the conflicts in Changes, then commit and push.': '変更点で競合を解決してから、コミットしてプッシュしてください。',
   'Merging {base} caused a conflict in one file.': '{base} を取り込むと、1 ファイルで競合しました。',
