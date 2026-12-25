@@ -528,6 +528,11 @@ function suggestionText(s: PermissionSuggestion): string {
   return t(s.label)
 }
 
+function approvalSummary(request: ApprovalRequest): string {
+  const files = request.inFolder ?? standIn(request.summary, t)
+  return request.moreFiles ? t('{files} and {count} more', { files, count: request.moreFiles }) : files
+}
+
 function approvalDetail(request: ApprovalRequest): string {
   const permissions = request.turnPermissions
   if (!permissions) return requestDetail(request, t)
@@ -589,6 +594,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           {reviewed.map((item) => <li key={item.id}>
             <PromptSource name={item.subagent} />
             <b>{standIn(item.toolName, t)}</b>
+            {item.toolName === 'Edit' && item.detail !== item.summary && <span className="approval-summary" title={item.file}> — {approvalSummary(item)}</span>}
             <pre className="approval-detail">{approvalDetail(item) || standIn(item.summary, t)}</pre>
           </li>)}
         </ol>
@@ -612,7 +618,7 @@ export function ApprovalCard(props: { request: ApprovalRequest; label: string; o
           {wantsBefore}
           <b>{standIn(request.toolName, t)}</b>
           {wantsAfter}
-          {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {inFolder ?? standIn(request.summary, t)}</span>}
+          {request.summary && !oneLine && <span className="approval-summary" title={inFolder && request.summary}> — {approvalSummary(request)}</span>}
         </span>}
       </div>
       {detail && <pre className="approval-detail" title={oneLine && inFolder ? request.summary : undefined}>{detail}</pre>}
