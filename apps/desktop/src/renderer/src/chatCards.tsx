@@ -410,6 +410,7 @@ function StreamPlanCard(props: { plan: string; label: string; streamApproval: Ap
   const openedNow = useRef(false)
   const [sent, setSent] = useState(false)
   const followLatest = useContext(FollowLatest)
+  const { planMode } = props.streamApproval
   const answer = (a: Extract<ApprovalAnswer, { behavior: 'plan' }>) => {
     followLatest()
     setSent(true)
@@ -441,8 +442,8 @@ function StreamPlanCard(props: { plan: string; label: string; streamApproval: Ap
         </div>
       ) : (
         <div className="approval-actions">
-          <button className="primary" disabled={sent} onClick={() => answer({ behavior: 'plan', approve: true, mode: 'acceptEdits' })}>
-            {t('Yes, and auto-accept edits')}
+          <button className="primary" disabled={sent} onClick={() => answer({ behavior: 'plan', approve: true, mode: planMode ?? 'acceptEdits' })}>
+            {planMode === 'bypassPermissions' ? t('Yes, and switch to Bypass permissions (no further prompts)') : planMode === 'auto' ? t('Yes, and use auto mode') : t('Yes, and auto-accept edits')}
           </button>
           <button className="mini" disabled={sent} onClick={() => answer({ behavior: 'plan', approve: true, mode: 'default' })}>
             {t('Yes, and manually approve edits')}

@@ -103,6 +103,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 ### Answer a prompt
 
 - Answer permission requests in the chat. Claude Code also shows questions and plans for you to approve.
+- Approve a plan in a Claude Code chat with no terminal and it goes on in the mode it ran in before planning, when that was **Auto** or **Bypass permissions**. Its card says which.
 - When Codex asks to edit files, the card shows which files and the diff.
 - What you have picked or written on a card stays while you look at another tab or workbench, until the request is answered or taken back.
 - When a subagent asks for permission, an answer or a plan review, its name appears at the top of the card if known. You can see it in chat, in **Your turn** and on your phone.
@@ -223,6 +224,7 @@ Oyakata is a desktop app that runs Claude Code, Codex and other coding agents si
 - Read PDFs and play local MP3, WAV, MP4 and WebM files in the app. A PDF opens again at the page, zoom and place where you left it, after a restart too.
 - Search and resume past conversations of Claude Code and Codex (across accounts), Grok Build and Antigravity in **History**, by what was said in them too; those of OpenCode and Kimi Code can be found by title. The search shows the words around the match, and says when it could not look in them all. See [Searching past conversations](history.md).
 - An agent can run `oyakata search "<words>"` to find how something was decided in an earlier conversation of the project. See the [command guide](cli.md#oyakata-search-words-options).
+- While a machine (WSL or over SSH) is connected, **History** lists the conversations you had there without Oyakata too. See [Searching past conversations](history.md#conversations-on-another-machine).
 - A conversation on another machine stays in **History** after you remove its session, and resuming it connects to that machine. See [Searching past conversations](history.md#conversations-on-another-machine).
 - You can remove a conversation that no session holds. Claude Code conversations go to the Trash, while Codex conversations are deleted permanently.
 

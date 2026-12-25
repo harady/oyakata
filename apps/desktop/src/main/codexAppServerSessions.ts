@@ -68,6 +68,12 @@ import type { Terminal } from './sessionHost'
 import { sameFolder } from './worktrees'
 import type { CodexFollowUp, CodexFollowUpEdit, CodexReviewResult, CodexTurnDiff } from '../shared/api'
 
+/** A message as it was sent, to go back into the message box. */
+interface SentAs { text: string; attachments: ChatAttachment[] }
+
+/** Codex being asked for a conversation taken up (see recoverThread). */
+interface Recovering { heard: Promise<void>; done: () => void; timer?: ReturnType<typeof setTimeout> }
+
 interface StartingTurn {
   id: number
   review: boolean
@@ -86,7 +92,10 @@ interface CodexSession {
   answers: Map<number | string, (result: unknown, error?: string) => void>
   threadId: string | null
   threadOpened: boolean
+  /** Asks Codex for the conversation this app took up. Resolves once it answers, or has not for a while: it is asked on after that. */
   recoverThread?: () => Promise<void>
+  /** It was asked for long enough: what waits is said to wait, for the person to ask again or take back. */
+  stuck?: boolean
   /** The turn under way, which a message joins and Stop ends. */
   turnId: string | null
   turnDiff?: { id: string; phase: 'working' | 'completed' | 'stopped'; diff?: string | null }
@@ -97,7 +106,7 @@ interface CodexSession {
   steering: Set<() => void>
   compact: () => void
   /** Chat messages waiting to start a regular turn, including those sent during a review. */
-  queued: { input: ReturnType<typeof codexUserInput>; source: unknown; onceOpen?: OnceOpen }[]
+  queued: { input: ReturnType<typeof codexUserInput>; source: unknown; onceOpen?: OnceOpen; as: SentAs }[]
   showQueued: (pending: boolean) => void
   startingTurn?: StartingTurn
   reviewTurnId?: string
@@ -171,6 +180,12 @@ const sessions = new Map<string, CodexSession>()
 
 /** How long a chat's start waits for Codex to say its own settings. */
 const OWN_SANDBOX_WAIT_MS = 5000
+/**
+ * How long Codex has each time it is asked for a conversation taken up, before it is asked again. Right
+ * after an update the computer can be slow for a while: an answer counts whenever it comes. After the
+ * last, what waits is said to wait.
+ */
+const RECOVER_WAITS_MS = [3_000, 5_000, 10_000, 12_000]
 
 /** The folders a session was given to write in besides its own: its bot's, and its project's others. */
 function foldersGiven(sessionId: string): string[] {
@@ -226,7 +241,7 @@ export function codexServerStarted(
   keepNextTurn: CodexSession['keepNextTurn'],
   retained?: { id: string; cwd: string; far?: true; nextTurn?: CodexNextTurn; launch?: LaunchOptions },
 ): (data: string, again?: boolean) => void {
-  const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending } satisfies ClaudeStreamEvent)
+  const showQueued = (pending: boolean) => page('stream:event', sessionId, { kind: 'send-queued', pending, ...(pending && s.stuck ? { stuck: true as const } : {}) } satisfies ClaudeStreamEvent)
   const updates = codexToolProgress((event) => page('stream:event', sessionId, event))
   const approvalIds = new Map<string | number, string>()
   const edits = new CodexEditPreviews()
@@ -390,6 +405,11 @@ export function codexServerStarted(
     if (s.threadId !== threadId) s.setGoal(null)
     s.threadId = threadId
     s.threadOpened = true
+    if (s.stuck) {
+      s.stuck = false
+      console.info(`${sessionId}: Codex answered for its conversation after all`)
+      if (s.queued.length) showQueued(true)
+    }
     s.tasks.setThread(threadId)
     updates.open(threadId)
     // Its goal, kept beside the conversation: Codex tells of it as it changes, not of one set before.
@@ -470,20 +490,64 @@ export function codexServerStarted(
       if (permission) s.reportPermissions({ codexNextPermission: permission })
     }
     readOwnSandbox(retained.cwd, () => {})
-    let recovering: Promise<void> | undefined
-    s.recoverThread = () => recovering ??= readThread(sessionId, s, retained.id, retained.cwd).then((now) => {
+    let recovering: Recovering | undefined
+    const recovered = (now: 'idle' | 'active' | null) => {
+      if (recovering) {
+        clearTimeout(recovering.timer)
+        recovering.done()
+        recovering = undefined
+      }
       // In a turn that is known, it takes messages as one opened here does. In one that is not, it waits for its end.
-      if ((now === 'idle' || (now === 'active' && s.turnId)) && !s.threadOpened) opened(retained.id)
+      if (now === 'idle' || (now === 'active' && s.turnId)) opened(retained.id)
       // Its turn ended before this app took it up: what was queued goes now, or waits for the person.
-      if (s.turnId || now === 'active' || !s.followUps.length || s.startingTurn || sessions.get(sessionId) !== s) return
-      if (now === 'idle' && s.lastEnd === 'completed') {
+      if (s.turnId || now === 'active' || !s.followUps.length || s.startingTurn) return
+      if (now === 'idle' && s.lastEnd === 'completed' && !s.followUpsClosed) {
         s.advanceFollowUps = true
         advanceFollowUps(sessionId, s)
       } else if (left.closed && !s.followUpsClosed) {
         s.followUpsClosed = true
         reportFollowUps()
       }
-    }).finally(() => { recovering = undefined })
+    }
+    const ask = () => {
+      try {
+        quietRequest('thread/read', { threadId: retained.id, includeTurns: false }, (result) => {
+          if (sessions.get(sessionId) !== s || s.threadOpened) return
+          const now = threadState(result, retained.id, retained.cwd)
+          if (now) recovered(now)
+        })
+      } catch {
+        // Its process is ending.
+      }
+    }
+    s.recoverThread = () => {
+      if (recovering) return recovering.heard
+      let done = () => {}
+      const heard = new Promise<void>((resolve) => { done = resolve })
+      const round: Recovering = { heard, done }
+      recovering = round
+      if (s.stuck) {
+        s.stuck = false
+        if (s.queued.length) showQueued(true)
+      }
+      const next = (at: number) => {
+        if (sessions.get(sessionId) !== s) return done()
+        if (at === RECOVER_WAITS_MS.length) {
+          s.stuck = true
+          console.warn(`${sessionId}: Codex did not answer for its conversation in ${RECOVER_WAITS_MS.reduce((a, b) => a + b) / 1000} s; ${s.queued.length} messages wait`)
+          if (s.queued.length) showQueued(true)
+          return recovered(null)
+        }
+        // Before it is asked: a stand-in may answer at once.
+        round.timer = setTimeout(() => {
+          done()
+          next(at + 1)
+        }, RECOVER_WAITS_MS[at])
+        ask()
+      }
+      next(0)
+      return heard
+    }
     void s.recoverThread()
   }
   /**
@@ -734,6 +798,13 @@ export async function codexServerIdle(sessionId: string, threadId: string, cwd: 
   return (await readThread(sessionId, s, threadId, cwd)) === 'idle' && idle()
 }
 
+/** What an answer to `thread/read` says of the conversation (see readThread). */
+function threadState(result: unknown, threadId: string, cwd: string): 'idle' | 'active' | null {
+  const thread = (result as { thread?: { id?: unknown; cwd?: unknown; status?: unknown } } | undefined)?.thread
+  if (thread?.id !== threadId || typeof thread.cwd !== 'string' || !sameFolder(thread.cwd, cwd)) return null
+  return codexThreadAtRest(thread.status) ? 'idle' : codexThreadActive(thread.status) ? 'active' : null
+}
+
 /**
  * Checks the live server without loading or reopening any other conversation. A conversation
  * whose last turn failed (a usage limit, say) counts as at rest: otherwise one taken up after a
@@ -749,9 +820,7 @@ function readThread(sessionId: string, s: CodexSession, threadId: string, cwd: s
     }, 3000)
     s.answers.set(id, (result) => {
       clearTimeout(timer)
-      const thread = (result as { thread?: { id?: unknown; cwd?: unknown; status?: unknown } } | undefined)?.thread
-      const same = sessions.get(sessionId) === s && thread?.id === threadId && typeof thread.cwd === 'string' && sameFolder(thread.cwd, cwd)
-      done(!same ? null : codexThreadAtRest(thread.status) ? 'idle' : codexThreadActive(thread.status) ? 'active' : null)
+      done(sessions.get(sessionId) === s ? threadState(result, threadId, cwd) : null)
     })
     try {
       s.p.write(codexRequestLine(id, 'thread/read', { threadId, includeTurns: false }) + '\n')
@@ -991,9 +1060,15 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
   const body = chatInput([...named, text].filter((x) => x.trim()).join('\n')) ?? ''
   if (!body && !images.length) return false
   const input = codexUserInput(body, images)
+  const as = { text, attachments: [...attachments] }
+  if (s.adopted && !s.threadId) {
+    // Which conversation it has was not kept: nothing would ever open it.
+    if (!s.recoverThread) return false
+    void s.recoverThread()
+  }
   if (stillOpening(s) || s.startingTurn || s.reviewTurnId || s.compaction || s.queued.length) {
     if (onRejected) return false
-    s.queued.push({ input, source, ...(onceOpen ? { onceOpen } : {}) })
+    s.queued.push({ input, source, as, ...(onceOpen ? { onceOpen } : {}) })
     if (s.queued.length === 1) s.showQueued(true)
   } else if (s.turnId) {
     // A regular turn can be steered. A review must finish before any chat message goes through.
@@ -1007,7 +1082,7 @@ export function codexServerSend(sessionId: string, text: string, attachments: re
       if (onRejected) return onRejected()
       // Not taken into this turn (just over, or a review this app did not see begin): it starts the next one.
       if (sessions.get(sessionId) !== s) return
-      s.queued.push({ input, source })
+      s.queued.push({ input, source, as })
       if (s.queued.length === 1) s.showQueued(true)
       drainChatQueue(sessionId, s)
     })
@@ -1167,6 +1242,23 @@ function drainChatQueue(sessionId: string, s: CodexSession): void {
   while (next?.onceOpen?.goes() === false) next = s.queued.shift()
   if (next) startChatTurn(sessionId, s, next.input, next.source)
   if (!s.queued.length) s.showQueued(false)
+}
+
+/** Asks Codex again for a conversation it did not answer for. */
+export function codexOpenAgain(sessionId: string): void {
+  const s = sessions.get(sessionId)
+  if (s?.stuck) void s.recoverThread?.()
+}
+
+/** Takes back what waits for a conversation Codex did not answer for: it is not sent any more. */
+export function codexTakeBackWaiting(sessionId: string): SentAs[] {
+  const s = sessions.get(sessionId)
+  if (!s?.stuck) return []
+  const waited = s.queued.splice(0)
+  s.showQueued(false)
+  // One whose sender waits to hear is told instead, and sends it again itself.
+  for (const { onceOpen } of waited) onceOpen?.lost()
+  return waited.filter((m) => !m.onceOpen).map((m) => m.as)
 }
 
 /** Reserves the next turn until the server accepts or rejects it. Notifications may come first. */

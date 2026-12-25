@@ -103,6 +103,9 @@ const reached = new Map<string, Reached>()
 /** Whether what `r` holds was asked for at the connection `machine` is reached by now. */
 const askedAtThis = (r: Reached): boolean => !!r.connection && r.connection === machineConnection(r.machine)
 
+/** The machines that are connected and can be asked things: asking one of these connects to nothing new. */
+export const machinesReached = (): Machine[] => [...reached.values()].filter((r) => r.env && askedAtThis(r)).map((r) => r.machine)
+
 // The chat worker of a machine runs there only while it is reached, with the person's environment.
 setStartFarWorker((machine) => {
   const r = reached.get(machineName(machine))

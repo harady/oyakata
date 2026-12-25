@@ -182,6 +182,7 @@ export const chat: Readonly<Record<string, string>> = {
   Queued: 'キュー待ち',
   'Waiting to be read': '未読',
   'Handed to {agent}. It reads this when its current step ends.': '{agent} に渡しました。今の手順が終わったところで読まれます',
+  'Not sent yet: Codex does not answer for this conversation. Your message goes once it does.': 'まだ送れていません。Codex がこの会話に応答しません。応答があれば送信します。',
   'Not delivered?': '届いていないようです',
   'Not known yet whether it arrived': 'まだ届いたか分かりません',
   // A sign-in that no longer works.
@@ -408,6 +409,8 @@ export const chat: Readonly<Record<string, string>> = {
   'A message from {name}': '{name} から知らせが届きました',
   'A message from another session': 'ほかのセッションから知らせが届きました',
   'Yes, and auto-accept edits': 'はい、以後の編集は自動承認',
+  'Yes, and switch to Bypass permissions (no further prompts)': 'はい、「権限をバイパス」に切り替える（以後は確認しない）',
+  'Yes, and use auto mode': 'はい、Auto で進める',
   'Yes, and manually approve edits': 'はい、編集は毎回承認する',
   'No, keep planning': 'いいえ、計画を続ける',
   'Yes, and stop asking': 'はい、以後は確認しない',

@@ -23,12 +23,13 @@ Their conversations are listed once you have started a session of that agent in 
 
 ## Conversations on another machine
 
-When you remove a session in a folder in WSL or on another machine, its conversation stays there, and **History** goes on listing it with the machine's name.
+When you remove a session in a folder in WSL or on another machine, its conversation stays there, and **History** goes on listing it with the machine's name. While that machine is connected, **History** also lists the conversations you had there without Oyakata, such as those of Claude Code in a WSL terminal.
 
 - Resuming it connects to that machine. Showing the list or searching connects to nothing, so these conversations are found by title and folder, not by what was said.
 - When the agent has no record of it there any more, the session says so as it is resumed.
-- Right-click it and choose **Remove from history** to take it off the list. Its record on that machine stays.
-- The newest 200 are listed. Conversations that no session in Oyakata had there are not listed, nor is one whose worktree was deleted with its session.
+- Right-click it and choose **Remove from history** to take it off the list. Its record on that machine stays, so this is offered only for one that the connected machine does not list itself.
+- The newest 200 of each machine are listed. The machine reads its own records for the list and sends only their titles, folders, branches and times.
+- Conversations had there without Oyakata show once the machine is connected: start or open a session there, then press **↻**. They stay on the list until you quit Oyakata. The phone and `oyakata search` do not list them.
 
 ## Conversations started in other apps
 
