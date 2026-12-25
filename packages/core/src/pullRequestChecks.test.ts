@@ -147,6 +147,15 @@ test('the checks of pull requests in several repositories are asked for in one q
   assert.equal(parseChecksAnswer('{"errors":[{"message":"no"}]}', targets), null)
 })
 
+test('checks a token may not read are not known, and the rest of the pull request is', () => {
+  const nodes = [null, { context: 'ci/outside', state: 'SUCCESS' }]
+  const answers = parseChecksAnswer(JSON.stringify({
+    data: { p0: { pullRequest: { mergeable: 'MERGEABLE', reviewDecision: 'APPROVED', statusCheckRollup: { contexts: { pageInfo: { hasNextPage: false }, nodes } } } } },
+    errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible by personal access token' }],
+  }), [{ owner: 'o', name: 'web', number: 7 }])
+  assert.deepEqual(answers, [{ checks: null, mergeable: 'yes', review: 'approved' }])
+})
+
 test('only a pull request on github.com goes into the question', () => {
   assert.deepEqual(pullRequestRepository('https://github.com/an-owner/a.repo_1/pull/3'), { owner: 'an-owner', name: 'a.repo_1' })
   for (const url of ['https://github.example.com/o/r/pull/3', 'https://github.com/o/r/issues/3', 'https://github.com/o/../pull/3', 'https://github.com/o"/r/pull/3', '']) assert.equal(pullRequestRepository(url), null, url)

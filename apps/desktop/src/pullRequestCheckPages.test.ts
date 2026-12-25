@@ -25,11 +25,16 @@ test('a full page in the list needs a separate reading for the project and the w
   const rows = [pull(1), pull(2, pass.slice(1)), pull(3)]
   const all = [...pass, { name: 'last', state: 'FAILURE' }]
   let offline = false
+  let refused = false
   const gh = (args: string[], done: (err: unknown, out: string, errText: string) => void) => {
     if (args[0] === 'api') return done(null, '{"login":"me"}', '')
     if (args[1] === 'list') return done(null, JSON.stringify(rows), '')
     asked.push(args.slice(1, 3).join(' '))
     if (offline) return done({ code: 1 }, '', 'error connecting to api.github.com')
+    if (refused && args[1] === 'view') {
+      if (args.some((arg) => arg.includes('statusCheckRollup'))) return done({ code: 1 }, '', 'GraphQL: Resource not accessible by personal access token (repository.pullRequest.statusCheckRollup)')
+      return done(null, JSON.stringify({ ...pull(1), statusCheckRollup: undefined }), '')
+    }
     const checks = args[2] === '3' ? pass : all
     done(null, JSON.stringify(args[1] === 'view' ? pull(1, checks) : checks), '')
   }
@@ -47,6 +52,13 @@ test('a full page in the list needs a separate reading for the project and the w
   assert.deepEqual(await list(), [null, 'pass', null])
   assert.equal((await readWatchedPullRequests('repo', [1])).has(1), false)
   offline = false
+  refused = true
+  asked.length = 0
+  const limited = await readWatchedPullRequests('repo', [1])
+  assert.equal(limited.get(1)?.title, 'Example')
+  assert.deepEqual(limited.get(1)?.snapshot.checks, [])
+  assert.deepEqual(asked, ['view 1', 'view 1'])
+  refused = false
   asked.length = 0
   rows.splice(0, rows.length, ...Array.from({ length: 21 }, (_, i) => pull(i + 1)))
   const bounded = await list()
