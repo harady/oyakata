@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ChatItem } from '@oyakata/core'
-import { latestTurnPrompt, workingTurnStart } from './renderer/src/workingTurnStart.ts'
+import { latestTurnPrompt, promptAtRest, workingTurnStart } from './renderer/src/workingTurnStart.ts'
 
 const previous: ChatItem[] = [
   { kind: 'user', id: 'one', text: 'First question', images: [], at: 5000 },
@@ -23,4 +23,18 @@ test('opening a running turn keeps its recorded start, including a turn started 
   const items = [...previous, notice]
   assert.equal(workingTurnStart(items, 'one', 60_000), 45_000)
   assert.equal(workingTurnStart(items, 'task', 60_000), 60_000)
+})
+
+test('reconnecting to work in progress does not label a loaded prompt as a finished turn', () => {
+  let prior: string | undefined
+  for (const status of ['not-started', 'running', 'working'] as const) {
+    prior = promptAtRest(previous, status, prior)
+  }
+  assert.equal(workingTurnStart(previous, prior, 305_000), 5000)
+  for (const status of ['waiting', 'quiet', 'background'] as const) {
+    const finished = promptAtRest(previous, status)
+    assert.equal(finished, 'one')
+    assert.equal(promptAtRest([], 'exited', finished), finished)
+    assert.equal(promptAtRest([], 'running', finished), finished)
+  }
 })
