@@ -35,7 +35,7 @@ export interface Picker {
   opensInTerminal: (text: string) => boolean
 }
 
-export function usePicker(session: Session, text: string, setText: (value: string) => void, box: RefObject<HTMLTextAreaElement | null>, localCodex: boolean): Picker {
+export function usePicker(session: Session, text: string, setText: (value: string) => void, box: RefObject<HTMLTextAreaElement | null>, localCodex: boolean, onExport?: () => void): Picker {
   const [caret, setCaret] = useState(text.length)
   // Null until one is moved to: the list's preferred one is highlighted.
   const [index, setIndex] = useState<number | null>(null)
@@ -116,7 +116,10 @@ export function usePicker(session: Session, text: string, setText: (value: strin
     const side: CommandItem[] = session.vendor === 'codex' && !chatTerminal().remote
       ? [{ name: 'side', description: t('Ask a side question in a fork beside this chat'), kind: 'command' }]
       : []
-    const all = [...side, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
+    const save: CommandItem[] = onExport
+      ? [{ name: 'export', description: t('Save messages and commands as Markdown, without tool output'), kind: 'command' }]
+      : []
+    const all = [...side, ...save, ...builtIn, ...(commands ?? [])].filter((c) => !seen.has(c.name) && seen.add(c.name) && !(chatOnly && c.opensInTerminal))
     // After a space, `/` is for a skill; a command only works at the start of a message.
     const allowed = trigger.start === 0 ? all : all.filter((c) => c.kind === 'skill')
     const grouped = groupCommands(allowed, trigger.query)
@@ -182,6 +185,11 @@ export function usePicker(session: Session, text: string, setText: (value: strin
   const pick = (item: Item) => {
     if (!trigger) return
     const next = applyPick(text, caret, trigger, item.token)
+    if (onExport && item.key === 'command:export' && next.text.trim() === '/export') {
+      setDismissed(text)
+      onExport()
+      return
+    }
     setText(next.text)
     setCaret(next.caret)
     // The caret goes after the pick as the box shows it, not on a later frame: a frame can be
