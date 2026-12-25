@@ -1,0 +1,54 @@
+// A scheduled task that starts a new session each time would leave one more agent running after every
+// run, though nobody is at it. An hour after such a session came to rest, with nobody having it open
+// and nothing left for it to do, it is put to sleep as a worktree's sessions are (see
+// sleepHiddenWorktree): its process is stopped, its conversation kept, and opened it goes on.
+
+import { continuesConversation, isHere, parseState, sessionsInLayout, type SessionStatus } from '@oyakata/core'
+import { appState, sessionById } from './appState'
+import { openWindows, send, statuses, terminalWindows } from './mainContext'
+import { archiveBlock } from './sessionArchive'
+import { killSession, runsHere } from './sessionRuntime'
+import { watchedSubagents } from './subagentsSeen'
+import { phoneChats } from './viewers'
+
+/** How long it rests first (shorter in the end-to-end check). */
+const SLEEP_AFTER_MS = Number(process.env.OYAKATA_FINISHED_RUN_MS) || 60 * 60_000
+/** When one that could not be put to sleep then (it was open, a message waited) is looked at again. */
+const LOOK_AGAIN_MS = Math.min(SLEEP_AFTER_MS, 10 * 60_000)
+
+const resting = new Map<string, ReturnType<typeof setTimeout>>()
+
+/** What a session's agent is at now: the hour begins as its turn ends, and is over with the next one. */
+export function runStatus(sessionId: string, status: SessionStatus): void {
+  if (status === 'waiting' && resting.has(sessionId)) return
+  clearTimeout(resting.get(sessionId))
+  resting.delete(sessionId)
+  if (status === 'waiting' && sessionById(sessionId)?.scheduledTask) lookIn(sessionId, SLEEP_AFTER_MS)
+}
+
+function lookIn(sessionId: string, ms: number): void {
+  const timer = setTimeout(() => {
+    resting.delete(sessionId)
+    // Gone, or stopped another way: it starts anew when it next comes to rest.
+    if (!runsHere(sessionId) || statuses.get(sessionId)?.status !== 'waiting') return
+    if (!mayStop(sessionId)) return lookIn(sessionId, LOOK_AGAIN_MS)
+    killSession(sessionId)
+    send('pty:worktree-slept', [sessionId])
+  }, ms)
+  timer.unref()
+  resting.set(sessionId, timer)
+}
+
+function mayStop(id: string): boolean {
+  const state = parseState(appState())
+  const session = state?.sessions.find((s) => s.id === id)
+  if (!state || !session || session.archived || !isHere(session.cwd)) return false
+  // Its conversation would be lost with it, or it goes on by itself.
+  if (!continuesConversation(session, state.sessions) || session.limitWait) return false
+  // Its row says that it failed, or is at its limit: nothing else does.
+  if (statuses.get(id)?.end) return false
+  // Open: in a workbench that is not asleep, a window of its own, or on a phone.
+  if (state.workbenches.some((w) => !w.asleep && sessionsInLayout(w.layout).includes(id)) || terminalWindows.has(id)) return false
+  if (openWindows().some((w) => w.chats.includes(id)) || [...phoneChats.values()].some((ids) => ids.includes(id))) return false
+  return !watchedSubagents.get(id)?.running.size && archiveBlock(id) === null
+}
