@@ -4,6 +4,44 @@ All notable changes to Oyakata are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-25
+
+When you update from 0.3.3 or earlier, let the messages queued in your chats be sent before you restart: those versions do not keep them.
+
+### Added
+- **Archive workbench**: a finished workbench goes to **Archived** whole, and **Restore workbench** brings it back with its panes, tabs and sessions as they were.
+- **New one in the same shape**: a new workbench with the panes of another, and each folder, agent and account chosen for a new conversation.
+- Phone: find past conversations by title or text in **History**, and go on with one.
+- Phone: **Your turn** asks what comes next when an item ends, and whether an item whose pull request was merged is done.
+- The sessions of another computer open in a tab are listed in the sidebar, those waiting for you first.
+- Items: **Cancel item**, and **Open again** on a closed one.
+- A file of the Files panel can be dragged to your file manager, a web page or another app.
+
+### Changed
+- When the computer is busy as Oyakata starts, it waits for the session host that runs your sessions, however long that takes, and says so. No session is ended or started a second time meanwhile.
+- A page of the browser, or a window, that is slow to answer is asked about before it closes with something unsaved or agents at work.
+- A permission card names the file by its path in the session's folder.
+- Phone: **Refresh** in a session's changes reads its pull request and checks from GitHub again.
+- Agents on a machine reached over SSH run at the usual priority.
+- A new session opens faster with many sessions in the sidebar.
+
+### Fixed
+- After **Restart session host**, a chat that was at work is asked to go on before its queued messages are sent, and a first message that waits for its agent is kept.
+- A first message is given back when its workbench was put to sleep before it went.
+- An answer or a message sent while a chat opens its conversation is said to be sent only once the agent has it.
+- Phone: a new session or an answer asked for while the connection is cut is done once, and the phone says what became of it. The same goes for a commit, a push and a merge.
+- Phone: the message box stays in sight with the phone on its side.
+- Lists that Oyakata keeps, such as the worktrees it made, are not emptied when their file cannot be read for a moment.
+- Two windows that change the same list, or remove the last two workbenches, at the same moment lose nothing.
+- A scheduled run that waited is not started beside another of its task, and news of a pull request is not told twice after a restart.
+- A terminal on another machine shows its earlier output, at the right width, after Oyakata was closed and opened.
+- The model and permission mode shown in a Claude Code chat are the ones it runs with after a change, also when it refuses two in a row.
+- A plain terminal started from an item is linked to it and does not take it over.
+- A chat of a project opened through a link keeps the project's other folders when it moves to a worktree that is there already.
+- The Scheduled tasks page also lists a run of a kind only a later version knows.
+- After a search in **History**, the memory it took is given back.
+- Names, menus and the message box stay usable in narrow panes and sidebars, and by keyboard.
+
 ## [0.3.4] - 2026-12-25
 
 ### Added
