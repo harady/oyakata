@@ -11,6 +11,7 @@ import { BranchIcon } from './agentMark'
 import { MenuItem, MenuList, menuKeys, useAgentInfo } from './agents'
 import { MenuSub } from './menuSub'
 import { machineOf } from './moveSends'
+import { farFile } from './farFile'
 import { openFileWith } from './files'
 import { fileManagerOpens } from '../../shared/openThere'
 import { headDetail, headLabel, useGitHead } from './gitHead'
@@ -100,7 +101,8 @@ export function PaneLocation(props: {
   const reveal = (path: string): Action[] => (fileManagerOpens(path) ? [
     { label: revealLabel(), run: () => void openFileWith(path, undefined, 'reveal').then((why) => { if (why) window.alert(t(why)) }) },
   ] : [])
-  const copyPath = (path: string): Action => ({ label: t('Copy path'), run: () => window.oyakata.copyText(path) })
+  // As the machine it is on writes it.
+  const copyPath = (path: string): Action => ({ label: t('Copy path'), run: () => window.oyakata.copyText(farFile(path)?.path ?? path) })
   // The repository on GitHub, when origin is there; asked when a menu opens, not for every pane.
   const github = () => window.oyakata.githubRepositoryOf(folder).catch(() => null)
 

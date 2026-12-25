@@ -50,6 +50,12 @@ export async function checkPullRequestsThere(page, check, until, { bin, place, u
   check('gh here is told the repository, by its remote there', lists.length > 0 && lists.every((a) => a.repository === 'github.com/example/app'), JSON.stringify(lists.slice(0, 3)))
 
   await row.click()
+  const foot = page.locator('.pane .pane-location')
+  for (const [chip, item] of [['.loc-folder', 'Open repository on GitHub'], ['.loc-branch', 'Open on GitHub']]) {
+    await foot.locator(chip).first().click()
+    check(`the foot of the pane offers "${item}"`, await until(() => page.getByRole('menuitem', { name: item, exact: true }).isVisible(), 20_000), await page.locator('[role="menu"]').allInnerTexts().catch(() => ''))
+    await page.keyboard.press('Escape')
+  }
   const questions = questionsOf(page)
   const list = page.getByRole('dialog', { name: 'Checks of pull request #7' })
   const fix = async () => {

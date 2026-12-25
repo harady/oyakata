@@ -51,7 +51,8 @@ async function openFolderFromHere(page, check, until, app, place) {
   await forget()
   await page.locator('.pane .pane-location .loc-folder').first().click()
   const foot = page.getByRole('menuitem', { name: /^(Reveal in|Open containing folder)/ })
-  await page.getByRole('menuitem', { name: 'Copy path', exact: true }).waitFor()
+  const copy = page.getByRole('menuitem', { name: 'Copy path', exact: true })
+  await copy.waitFor()
   if (inWindows) {
     await foot.click()
     check('the foot of the pane shows it in File Explorer too', await until(async () => (await opened())?.path === inWindows, 30_000), JSON.stringify(await opened()))
@@ -59,6 +60,11 @@ async function openFolderFromHere(page, check, until, app, place) {
     check('nor is it at the foot of the pane', (await foot.count()) === 0)
     await page.keyboard.press('Escape')
   }
+  await page.locator('.pane .pane-location .loc-folder').first().click()
+  await copy.click()
+  const own = place.replace(/^[a-z]+:\/\/[^/]+/, '').replace(/^\/(?=[A-Z]:)/, '')
+  const copied = () => app.evaluate(() => globalThis.oyakataTestClipboard)
+  check('Copy path there copies the path it has on its machine', await until(async () => (await copied()) === own), `${await copied()} for ${own}`)
   await forget()
 }
 
