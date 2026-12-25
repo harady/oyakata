@@ -77,7 +77,7 @@ import { ScheduledPage } from './scheduled'
 import { statusWithCard, useScheduleHereAsks } from './scheduleHereCard'
 import { ItemsPage } from './itemsPage'
 import type { PullRequestsPageProps } from './itemsPullRequests'
-import { reconnectingTo } from './reconnecting'
+import { readsReconnecting } from './reconnecting'
 import { matchAppShortcut } from './shortcutChoices'
 import { LoginEndingBar, SignInBar } from './signIn'
 import { UsageLimitBar } from './usageLimit'
@@ -907,7 +907,7 @@ export function Pane(props: {
         tabIndex={on ? 0 : -1}
         className={`tab ${on ? 'on' : ''} ${tab.unread ? 'unread' : ''} ${tabDropAt === i ? 'drop-before' : ''} ${!props.drag?.wholePane && props.drag?.sessionId === tab.id ? 'dragging' : ''}`}
         data-vendor={tab.vendor}
-        title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(reconnectingTo(tab.id) ? 'Reconnecting…' : STATUS_LABEL[terminals.shownStatusOf(tab.id, st)])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
+        title={`${tab.draft ? t('New session') : tab.title}\n${vendorById(tab.vendor).label} · ${folderName(tab.cwd)} · ${t(readsReconnecting(tab.id) ? 'Reconnecting…' : STATUS_LABEL[terminals.shownStatusOf(tab.id, st)])}${!tab.draft && hasChatView(tab.vendor) ? `\n${t('Right-click to show it as a chat or as its terminal')}` : ''}${!tab.draft ? `\n${t('Double-click to rename')}` : ''}`}
         onContextMenu={(e) => {
           e.preventDefault()
           setTabMenu({ sessionId: tab.id, x: e.clientX, y: e.clientY })

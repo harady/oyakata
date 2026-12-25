@@ -49,7 +49,7 @@ import { MACHINE_CONNECTION_LOST, TERMINAL_WINDOW_PREFIX, type KeptSetup, type N
 import { dateLocale, t } from './i18n'
 import { whyNotStarted } from './ownWords'
 import { hostReplaceAsk } from './hostReplaceAsk'
-import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setReconnecting } from './reconnecting'
+import { connectionLostWords, notReconnectedWhy, reconnectingIds, reconnectingTo, reconnectingWords, setAwaited, setReconnecting } from './reconnecting'
 import { noteSignIn, signInStateOf } from './signIn'
 import { forgetUsageLimit, noteUsageLimit } from './usageLimit'
 import { giveFirstBack, keepFirstMessage, noteQueueState, pauseStopped, queuePause, queueRanOn, releaseHeld, setFirstTaker, setQueueKeeper, takeLeftQueues } from './heldMessages'
@@ -93,7 +93,10 @@ function wireIpc(): void {
   wired = true
   window.oyakata.onData((id, data, again, size) => {
     const e = entries.get(id)
-    if (e?.drawing) drawOutput(id, e, e.drawing, data, again, size)
+    if (e?.drawing) {
+      unsayReconnecting(e.drawing)
+      drawOutput(id, e, e.drawing, data, again, size)
+    }
   })
   window.oyakata.onTerminalSize((id, size) => {
     const d = entries.get(id)?.drawing
@@ -422,7 +425,35 @@ const askToReplaceHost = hostReplaceAsk(
   },
 )
 
+/** A machine reached sooner than this is not said to be connected to. */
+const SAY_RECONNECTING_MS = 2_000
+const openedAt = Date.now()
+const saysReconnecting = new Set<Drawing>()
+
+function unsayReconnecting(d: Drawing): void {
+  if (saysReconnecting.delete(d)) d.term.write('\x1b8\x1b[J')
+}
+
+/** Starts a session's terminal or chat, or takes up the one that runs for it. One on another machine from before the app was closed says so when that takes a while. */
 export async function start(session: Session, e: Entry, d: Drawing): Promise<void> {
+  const before = !session.draft && machineOf(session.id) && session.createdAt < openedAt
+  const timer = before && setTimeout(() => {
+    if (entries.get(session.id) !== e || untrusted.has(session.id)) return
+    setAwaited(session.id, true)
+    if (e.stream || e.drawing !== d) return
+    saysReconnecting.add(d)
+    d.term.write(`\x1b7\x1b[90m[${t('Reconnecting…')}]\x1b[0m`)
+  }, SAY_RECONNECTING_MS)
+  try {
+    await startOrTakeUp(session, e, d)
+  } finally {
+    if (timer) clearTimeout(timer)
+    setAwaited(session.id, false)
+    unsayReconnecting(d)
+  }
+}
+
+async function startOrTakeUp(session: Session, e: Entry, d: Drawing): Promise<void> {
   // A New session page is not a session yet: its folder is not where it will run, nor its view chosen.
   if (session.draft) return
   hostRestarting.delete(session.id)
