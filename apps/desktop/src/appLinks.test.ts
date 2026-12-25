@@ -7,7 +7,7 @@ test('a link of another app is one the app offers to open', () => {
     ['obsidian://open?vault=Notes&file=Plan', 'obsidian'],
     ['OBSIDIAN://open', 'obsidian'],
     ['things:///show?id=today', 'things'],
-    ['vscode://file/C:/work/a.ts', 'vscode'],
+    ['notion://page/1', 'notion'],
     ['mailto:me@example.com', 'mailto'],
   ] as const) assert.equal(appLinkScheme(url), scheme, url)
 })
@@ -19,6 +19,14 @@ test('web pages, files, scripts and the system’s own addresses are none', () =
     'search://x', 'vbscript://x', 'data://x', 'oyakata://new?message=x', 'oyakata-media://x', 'OYAKATA://new', 'ssh://-oProxyCommand=x', 'smb://host/share', 'shell://x', 'C:/work/a.ts', 'C://work/a.ts', 'src/a.ts:12', 'obsidian:open', 'obsidian://',
     'obsidian://a b', 'obsidian://a\nb', '#intro', '', null, undefined, 1,
   ]) assert.equal(appLinkScheme(url), null, String(url))
+})
+
+test('kinds that are never offered, however they are written', () => {
+  for (const scheme of [
+    'vscode', 'vscode-insiders', 'vscodium', 'cursor', 'windsurf', 'windsurf-next', 'jetbrains', 'jetbrains-gateway', 'zed', 'idea', 'steam', 'microsoft-edge', 'microsoft-edge-holographic',
+    'itms', 'itms-services', 'itms-apps', 'x-github-client', 'x-github-desktop-auth', 'github-windows', 'github-mac', 'sourcetree', 'gitkraken', 'git', 'git-client', 'git+ssh',
+    'ms-settings', 'search-ms', 'x-apple.systempreferences', 'oyakata', 'oyakata-image',
+  ]) for (const written of [scheme, scheme.toUpperCase(), scheme[0]!.toUpperCase() + scheme.slice(1)]) assert.equal(appLinkScheme(written + '://open'), null, written)
 })
 
 test('the address shown can be read, and hides nothing', () => {

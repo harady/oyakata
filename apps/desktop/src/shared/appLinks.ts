@@ -6,9 +6,13 @@ const NEVER = new Set([
   'http', 'https', 'file', 'ftp', 'javascript', 'data', 'vbscript', 'blob', 'about', 'chrome', 'chrome-extension', 'devtools', 'view-source',
   'res', 'shell', 'search', 'hcp', 'help', 'its', 'mk', 'jar', 'ldap', 'ldaps', 'applescript', 'x-man-page',
   'telnet', 'tn3270', 'rlogin', 'ssh', 'sftp', 'smb', 'afp', 'nfs', 'cifs', 'dav', 'davs', 'vnc', 'rdp',
+  // Code editors, apps that clone a repository, app stores and game launchers.
+  'zed', 'idea', 'pycharm', 'webstorm', 'phpstorm', 'goland', 'clion', 'rider', 'rubymine', 'rustrover', 'datagrip', 'fleet', 'kiro', 'trae', 'antigravity', 'positron',
+  'void', 'atom', 'nova', 'subl', 'sublime', 'txmt', 'textmate', 'mvim', 'nvim', 'vim', 'emacs', 'org-protocol', 'xcode', 'vsweb', 'visualstudio', 'eclipse',
+  'git', 'sourcetree', 'gitkraken', 'smartgit', 'tower', 'gittower', 'fork', 'gitbutler', 'tortoisegit', 'tgit', 'svn', 'itms', 'steam', 'macappstore', 'macappstores',
 ])
-/** Windows' own (settings, installers, troubleshooters, search), macOS' own, and this app's. */
-const SYSTEM = /^(?:ms-|search-|windowsdefender|x-apple|oyakata(?:-|$))/
+/** Windows' own (settings, installers, troubleshooters, search), macOS' own, this app's, and families of the kinds above. */
+const SYSTEM = /^(?:ms-|search-|windowsdefender|x-apple|oyakata(?:-|$)|microsoft-edge|vscode|vscodium|cursor|windsurf|jetbrains|itms-|x-github-|github-|git-|git\+)/
 
 /** The scheme of an address another app opens (`obsidian` of `obsidian://open?…`), or null when it is none the app offers to open. */
 export function appLinkScheme(url: unknown): string | null {
