@@ -5,6 +5,7 @@
 
 import { changesPublishState, checkoutBranches, commitAllChanges, commitStagedChanges, confirmHistoryChange, pullRequestFrom, pullChangesBranch, pushChangesBranch, changesPushProgress, stopChangesPush, switchBranch } from '../changePublish'
 import { abortGitOperation, branchChanges, changeConflict, changeDiff, changeImages, comparisonBranches, comparisonCommits, continueGitOperation, discardChangeFile, discardDiffHunk, folderOk, gitOperation, stageChangeFile, stageDiffHunk } from '../changes'
+import { discardChangeFiles, stageChangeFiles } from '../changesAtOnce'
 import { repositoriesInside } from '../repositoriesInside'
 import { gitHead } from '../worktrees'
 
@@ -30,7 +31,9 @@ export const changeCalls = {
 export const changeActions = {
   'changes:stage': stageChangeFile,
   'changes:stage-hunk': stageDiffHunk,
-  'changes:discard': discardChangeFile,
+  'changes:stage-all': stageChangeFiles,
+  'changes:discard': (folder: unknown, path: unknown, untracked: unknown) => discardChangeFile(folder, path, untracked),
+  'changes:discard-all': (folder: unknown, files: unknown) => discardChangeFiles(folder, files),
   'changes:discard-hunk': discardDiffHunk,
   'changes:continue': continueGitOperation,
   'changes:abort': abortGitOperation,

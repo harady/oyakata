@@ -593,7 +593,7 @@ try {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await discard('discard[1].txt').click()
   check('discard identifies an untracked deletion and removes just that literal file',
-    (await latestQuestion()).includes('Permanently delete this untracked file?') &&
+    (await latestQuestion()).includes('Move this untracked file to the trash?') &&
     (await latestQuestion()).includes('"discard[1].txt"') &&
     await until(page, () => !existsSync(join(tree, 'discard[1].txt'))) && existsSync(join(tree, 'discard1.txt')))
   rmSync(join(tree, 'discard1.txt'))

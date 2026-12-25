@@ -124,7 +124,7 @@ export function folderOk(folder: unknown): folder is string {
     sessionFolders.some((f) => sameFolder(f, folder) || insideFolders.get(f)?.some((inside) => sameFolder(inside, folder)))
 }
 
-function indexPath(path: unknown): path is string {
+export function indexPath(path: unknown): path is string {
   return typeof path === 'string' && insidePath(path) && (process.platform !== 'win32' || !/[\\:]/.test(path)) &&
     path.split('/').every((part) => part && part !== '.' && part.toLowerCase() !== '.git')
 }
@@ -133,7 +133,7 @@ function indexPath(path: unknown): path is string {
 // descendants after a file becomes a directory, whereas this matches only the file itself.
 const exactIndexPathspec = (file: string, ignoreCase = false) =>
   `:(top,glob${ignoreCase ? ',icase' : ''})${file.replace(/[\\*?\[]|.$/gsu, '\\$&')}`
-const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
+export const NO_INDEX_HOOKS = ['-c', 'core.hooksPath=/dev/null']
 
 async function indexFilterOptions(repo: Repo, paths: string[], checkout = false): Promise<string[] | 'filtered' | 'failed'> {
   const attrs = await gitIn(repo, ['check-attr', '-z', '--stdin', 'filter'], undefined, paths.join('\0') + '\0')
@@ -143,7 +143,7 @@ async function indexFilterOptions(repo: Repo, paths: string[], checkout = false)
 }
 
 // A newly selected driver fails conversion instead of executing a configured program.
-async function disabledFilters(repo: Repo, checkout: boolean): Promise<string[] | 'failed'> {
+export async function disabledFilters(repo: Repo, checkout: boolean): Promise<string[] | 'failed'> {
   const config = await gitIn(repo, ['config', '--null', '--list', '--name-only'])
   if (!config.ok) return 'failed'
   const drivers = new Set(config.out.split('\0').flatMap((key) => {
@@ -171,8 +171,8 @@ export async function stageChangeFile(folder: unknown, stage: unknown, path: unk
   return outcome.ok ? 'ok' : 'failed'
 }
 
-/** Restores just this unstaged file from the index, or removes the confirmed untracked file. */
-export async function discardChangeFile(folder: unknown, path: unknown, untracked: unknown): Promise<OperationResult> {
+/** Restores just this unstaged file from the index, or removes the confirmed untracked file: to the trash where `trash` moves it there, or else for good. */
+export async function discardChangeFile(folder: unknown, path: unknown, untracked: unknown, trash?: (path: string) => Promise<void>): Promise<OperationResult> {
   if (!folderOk(folder) || !indexPath(path) || typeof untracked !== 'boolean') return 'failed'
   const repo = await repoOf(folder)
   if (!repo) return 'failed'
@@ -197,7 +197,7 @@ export async function discardChangeFile(folder: unknown, path: unknown, untracke
       if (!sameFolder(parent, resolve(root, dirname(path)))) return 'stale'
       const current = await newFiles(repo, selector)
       if (!current?.includes(path)) return 'stale'
-      await unlink(file)
+      await (trash ?? unlink)(file)
       return 'ok'
     }
     const filters = await indexFilterOptions(repo, [path], true)
@@ -485,7 +485,7 @@ async function newFiles(repo: Repo, selector?: string): Promise<string[] | null>
  * repository of 100,000 files it took a half to a third of the time `ls-files --others` took
  * (measured on two computers), and the Changes list asks for it on every refresh.
  */
-async function allNewFiles(repo: Repo): Promise<string[] | null> {
+export async function allNewFiles(repo: Repo): Promise<string[] | null> {
   const out = await gitIn(repo, ['status', '--porcelain=v1', '-z', '--no-renames', '--untracked-files=all', '--ignore-submodules=all'])
   if (!out.ok) return null
   return out.out.split('\0').filter((entry) => entry.startsWith('?? ')).map((entry) => entry.slice(3))

@@ -22,7 +22,7 @@ import { withoutTrimChanges } from './diffWhitespace'
 import { createListeners } from './listeners'
 import { loadJson, saveJson } from './storage'
 import { readMarks, stillViewed, viewedKey, viewedLinesHash, viewedSignature, withMark, type ViewedMark, type ViewedMarks } from './changesViewed'
-import type { ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ConflictPlaces, GitOperation, ImageChange } from '../../shared/api'
+import type { AtOnceResult, ChangeConflict, ChangePatch, ChangesComparison, CodexReviewResult, CodexTurnDiff, ComparisonCommit, ConflictPlaces, GitOperation, ImageChange } from '../../shared/api'
 
 // ---- The changes of each folder, shared by its chip and its frame --------------------------
 
@@ -312,10 +312,10 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
   const discard = async (file: BranchFile, hunk?: SelectedHunk) => {
     if (indexPending || scope !== 'unstaged') return
     const question = file.untracked
-      ? 'Permanently delete this untracked file?'
+      ? here ? 'Move this untracked file to the trash?' : 'Permanently delete this untracked file?'
       : hunk ? 'Discard only this hunk (from line {line})? The other changes will be kept.'
       : 'Discard the unstaged changes in this file? Staged changes will be kept.'
-    if (!confirm([t(question, { line: hunk?.line ?? 1 }), JSON.stringify(file.path), t('This cannot be undone.')].join('\n\n'))) return
+    if (!confirm([t(question, { line: hunk?.line ?? 1 }), JSON.stringify(file.path), ...(file.untracked && here ? [] : [t('This cannot be undone.')])].join('\n\n'))) return
     setIndexPending(true)
     setIndexError(undefined)
     try {
@@ -329,6 +329,46 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
         setIndexError({ folder, scope, message })
       }
       refreshChanges(folder)
+    } finally {
+      setIndexPending(false)
+    }
+  }
+  /** What came of doing it to all: nothing is said when it was done to each. */
+  const settleAll = (result: AtOnceResult | 'failed', stage: boolean) => {
+    const left = result === 'failed' ? [] : [...result.failed, ...result.filtered]
+    if (result === 'failed' || left.length) setIndexError({ folder, scope, message: result === 'failed'
+      ? t(stage ? 'Could not change the staging. Try again.' : 'Could not discard the changes. Try again.')
+      : [t(stage ? 'Files done: {done}. Left as they were: {files}.' : 'Files discarded: {done}. Left as they were: {files}.', { done: result.done, files: someNames(left, 5, ', ') }),
+        ...(result.filtered.length ? [t('Use the terminal for files that have a Git filter.')] : [])].join(' ') })
+    refreshChanges(folder)
+  }
+  const updateAll = async (files: readonly BranchFile[]) => {
+    if (scope === 'all' || indexPending) return
+    setIndexPending(true)
+    setIndexError(undefined)
+    try {
+      settleAll(await window.oyakata.stageChangeFiles(folder, scope === 'unstaged', files.map(({ path, oldPath }) => ({ path, ...(oldPath ? { oldPath } : {}) }))).catch(() => 'failed' as const), true)
+    } finally {
+      setIndexPending(false)
+    }
+  }
+  const discardAll = async (files: readonly BranchFile[]) => {
+    if (indexPending || scope !== 'unstaged') return
+    const fresh = files.filter((file) => file.untracked)
+    const edited = files.length - fresh.length
+    if (!confirm([
+      t('Discard all unstaged changes?'),
+      ...(edited ? [t(edited === 1 ? 'The changes in 1 file will be discarded. Staged changes will be kept.' : 'The changes in {n} files will be discarded. Staged changes will be kept.', { n: edited })] : []),
+      ...(fresh.length ? [[t(here
+        ? fresh.length === 1 ? '1 new file, not in Git yet, will be moved to the trash:' : '{n} new files, not in Git yet, will be moved to the trash:'
+        : fresh.length === 1 ? '1 new file, not in Git yet, will be deleted permanently:' : '{n} new files, not in Git yet, will be deleted permanently:', { n: fresh.length }),
+      someNames(fresh.map((file) => file.path), 10, '\n')].join('\n')] : []),
+      ...(!fresh.length || !here ? [t('This cannot be undone.')] : edited ? [t('Only what is in the trash can be put back.')] : []),
+    ].join('\n\n'))) return
+    setIndexPending(true)
+    setIndexError(undefined)
+    try {
+      settleAll(await window.oyakata.discardChangeFiles(folder, files.map(({ path, untracked }) => ({ path, ...(untracked ? { untracked } : {}) }))).catch(() => 'failed' as const), false)
     } finally {
       setIndexPending(false)
     }
@@ -490,8 +530,8 @@ export function ChangesView(props: { folder: string; busy: boolean; notes?: Chan
           onOpenFile={here ? props.onOpenFile : undefined}
           onPreviewHtml={here && scope === 'all' ? props.onPreviewHtml : undefined}
           indexAction={scope === 'all' ? undefined : {
-            stage: scope === 'unstaged', pending: indexPending, run: updateIndex,
-            discard: scope === 'unstaged' ? discard : undefined,
+            stage: scope === 'unstaged', pending: indexPending, run: updateIndex, runAll: updateAll,
+            discard: scope === 'unstaged' ? discard : undefined, discardAll: scope === 'unstaged' ? discardAll : undefined,
           }} />
         {!reviewSessionId && comparePicker}
         {comparison && !committed && <p className="changes-note" role="status">{t('Loading…')}</p>}
@@ -651,6 +691,14 @@ type IndexAction = {
   pending: boolean
   run: (file: BranchFile, hunk?: SelectedHunk) => void
   discard?: (file: BranchFile, hunk?: SelectedHunk) => Promise<void>
+  runAll: (files: readonly BranchFile[]) => Promise<void>
+  discardAll?: (files: readonly BranchFile[]) => Promise<void>
+}
+
+/** Names of files, the first of them when there are many. */
+function someNames(paths: readonly string[], most: number, between: string): string {
+  const files = paths.slice(0, most).map((path) => JSON.stringify(path)).join(between)
+  return paths.length > most ? t('{files} and {count} more', { files, count: paths.length - most }) : files
 }
 
 function hunkControls(file: BranchFile, diff: ChangePatch, action: IndexAction): ReadonlyMap<number, ReactNode> | undefined {
@@ -749,12 +797,20 @@ function ChangeGroupList(props: { folder: string; group: ChangeGroup; scope?: Un
   const marks = useViewedMarks()
   const viewedCount = props.files.filter((f) => stillViewed(marks[viewedKey(props.folder, props.group, f)], f)).length
   if (!props.files.length) return null
+  const action = props.indexAction
+  // One that clashes is left out: staged, it would count as resolved, and discarded, what was resolved so far would be lost.
+  const all = action ? props.files.filter((file) => !props.conflicts?.includes(file.path) && !('cliPreviewOnly' in file && file.cliPreviewOnly)) : []
+  const discardable = action?.discardAll ? all.filter((file) => !file.oldPath) : []
   return (
     <section className="changes-group" aria-label={props.title}>
-      <h3>
-        {props.title} <span className="changes-count">{props.more ? `${props.files.length}+` : props.files.length}</span>
-        {viewedCount > 0 && <span className="changes-count changes-viewed-count">{t('{viewed} / {count} files viewed', { viewed: viewedCount, count: props.files.length })}</span>}
-      </h3>
+      <div className="changes-group-head">
+        <h3>
+          {props.title} <span className="changes-count">{props.more ? `${props.files.length}+` : props.files.length}</span>
+          {viewedCount > 0 && <span className="changes-count changes-viewed-count">{t('{viewed} / {count} files viewed', { viewed: viewedCount, count: props.files.length })}</span>}
+        </h3>
+        {action && all.length > 0 && <button type="button" className="mini" disabled={action.pending} onClick={() => void action.runAll(all)}>{t(action.stage ? 'Stage all' : 'Unstage all')}</button>}
+        {discardable.length > 0 && <button type="button" className="mini" disabled={action?.pending} onClick={() => void action?.discardAll?.(discardable)}>{t('Discard all…')}</button>}
+      </div>
       <ul>
         <ChangedTreeRows node={tree} fileRow={(f) => (
           <ChangedFileRow key={JSON.stringify([props.folder, f.oldPath, f.path])} folder={props.folder} group={props.group} scope={props.scope} comparison={props.comparison} file={f} notes={props.notes} indexAction={props.indexAction} conflicted={props.conflicts?.includes(f.path)}
