@@ -92,6 +92,7 @@ import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
 import { ArchivedWorkbenches } from './archivedWorkbenches'
+import { isMenuKey } from './popup'
 import { archivableSessions } from './appHooks/workbenchArchive'
 import { t } from './i18n'
 import { itemsOf, useItems } from './items'
@@ -269,13 +270,21 @@ function SidebarLists(props: {
       return next
     })
   const [editingWb, setEditingWb] = useState<string | null>(null)
-  const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number } | null>(null)
+  const [wbMenu, setWbMenu] = useState<{ workbenchId: string; x: number; y: number; keyboardFrom?: HTMLElement } | null>(null)
   const closeWbMenu = useCallback(() => setWbMenu(null), [])
   // A group's name being typed: a new one for a workbench (from null) or the one it has now.
   const [groupEdit, setGroupEdit] = useState<{ from: string | null; workbenchId?: string } | null>(null)
   const groupEditCancelled = useRef(false)
-  const [groupMenu, setGroupMenu] = useState<{ name: string; x: number; y: number } | null>(null)
+  const [groupMenu, setGroupMenu] = useState<{ name: string; x: number; y: number; keyboardFrom?: HTMLElement } | null>(null)
   const closeGroupMenu = useCallback(() => setGroupMenu(null), [])
+  // A workbench's row put away or brought back with the keyboard: once the row is gone, the keyboard goes to the workbench shown.
+  const workbenchList = useRef<HTMLElement>(null)
+  const leavingRow = useRef<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (!leavingRow.current || leavingRow.current.isConnected) return
+    leavingRow.current = null
+    if (document.activeElement === document.body) workbenchList.current?.querySelector<HTMLElement>('.workbench[aria-current="true"]')?.focus()
+  })
   const menuWorkbench = wbMenu ? props.state.workbenches.find((w) => w.id === wbMenu.workbenchId) : undefined
   const [botMenu, setBotMenu] = useState<{ botId: string; x: number; y: number; from: HTMLElement } | null>(null)
   const closeBotMenu = useCallback(() => setBotMenu(null), [])
@@ -767,6 +776,7 @@ function SidebarLists(props: {
           e.preventDefault()
           setRowMenu({ sessionId: s.id, x: e.clientX, y: e.clientY, from: e.currentTarget })
         }}
+        onKeyDown={(e) => sessionKeys(e, s.id)}
       >
         {mark && <AgentMark vendor={s.vendor} size={14} />}
         <span className="s-title">{s.title}</span>
@@ -969,7 +979,7 @@ function SidebarLists(props: {
       )}
 
       {/* Workbenches: saved views of the sessions. Oyakata's own; neither reference app has them. */}
-      <section className="side-section" aria-label={t('Workbenches')}>
+      <section className="side-section" aria-label={t('Workbenches')} ref={workbenchList}>
         <div className="section-head">
           <button className="section-toggle" aria-expanded={!isFolded('section:workbenches')} onClick={() => toggleFolded('section:workbenches')}>
             <span className="chevron" aria-hidden="true">
@@ -1045,6 +1055,13 @@ function SidebarLists(props: {
                       onContextMenu={(e) => {
                         e.preventDefault()
                         setGroupMenu({ name, x: e.clientX, y: e.clientY })
+                      }}
+                      aria-keyshortcuts="Shift+F10 ContextMenu"
+                      onKeyDown={(e) => {
+                        if (!isMenuKey(e)) return
+                        e.preventDefault()
+                        const { left, bottom } = e.currentTarget.getBoundingClientRect()
+                        setGroupMenu({ name, x: left, y: bottom, keyboardFrom: e.currentTarget })
                       }}
                     >
                       <span className="chevron" aria-hidden="true">{closed ? '›' : '⌄'}</span>
@@ -1152,6 +1169,13 @@ function SidebarLists(props: {
                     onContextMenu={(e) => {
                       e.preventDefault()
                       setWbMenu({ workbenchId: w.id, x: e.clientX, y: e.clientY })
+                    }}
+                    aria-keyshortcuts="Shift+F10 ContextMenu"
+                    onKeyDown={(e) => {
+                      if (!isMenuKey(e)) return
+                      e.preventDefault()
+                      const { left, bottom } = e.currentTarget.getBoundingClientRect()
+                      setWbMenu({ workbenchId: w.id, x: left, y: bottom, keyboardFrom: e.currentTarget })
                     }}
                   >
                     <span className="wb-dot" data-color={w.color} aria-hidden="true" />
@@ -1596,6 +1620,7 @@ function SidebarLists(props: {
                     row={(s) => archivedRow(s, false)}
                     onRestore={props.onRestoreWorkbench}
                     onRemove={props.onRemoveArchivedWorkbench}
+                    onKeysLeave={(row) => { leavingRow.current = row }}
                   />
                 )}
                 {visibleAlone.length > 0 && <ul className="sessions">{visibleAlone.map((s) => archivedRow(s, true))}</ul>}
@@ -1619,12 +1644,16 @@ function SidebarLists(props: {
       {wbMenu && menuWorkbench && (
         <WorkbenchRowMenu
           at={wbMenu}
+          keyboardFrom={wbMenu.keyboardFrom}
           here={menuWorkbench.id === props.state.activeWorkbenchId}
           elsewhere={props.elsewhere.has(menuWorkbench.id)}
           canRemove={props.state.workbenches.length > 1}
           asleep={menuWorkbench.asleep === true}
           onSameShape={shapedSessions(props.state, menuWorkbench.id, botConversationIds(props.bots)).length ? () => props.onWorkbenchLike(menuWorkbench.id) : undefined}
-          archive={typeof archiveOf === 'number' ? { sessions: archiveOf, run: () => props.onArchiveWorkbench(menuWorkbench.id) } : undefined}
+          archive={typeof archiveOf === 'number' ? { sessions: archiveOf, run: () => {
+            leavingRow.current = wbMenu.keyboardFrom ?? null
+            props.onArchiveWorkbench(menuWorkbench.id)
+          } } : undefined}
           onSleep={() => {
             const ids = sessionsToSleep(props.state, menuWorkbench.id)
             props.update((s) => sleepWorkbench(s, menuWorkbench.id))
@@ -1651,6 +1680,7 @@ function SidebarLists(props: {
       {groupMenu && (
         <WorkbenchGroupMenu
           at={groupMenu}
+          keyboardFrom={groupMenu.keyboardFrom}
           canMoveUp={workbenchGroupNames(props.state).indexOf(groupMenu.name) > 0}
           canMoveDown={workbenchGroupNames(props.state).indexOf(groupMenu.name) < workbenchGroupNames(props.state).length - 1}
           onRename={() => setGroupEdit({ from: groupMenu.name })}
