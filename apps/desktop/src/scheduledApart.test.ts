@@ -323,3 +323,35 @@ test('all that came of a pull request while the machine was away goes in one run
   watches.stop()
   stopScheduledTasks()
 })
+
+test('run by hand as its machine is back, the run that waited does not start beside it', async () => {
+  const { started, answers, kept } = await setup({ 'box-1': APART })
+  answers['box-1'] = null
+  const byHand = runScheduledTaskNow('box-1')
+  scheduledMachineReached('ssh:box')
+  assert.equal((await byHand)?.status, 'started')
+  scheduledMachineReached('ssh:box')
+  await settled()
+  await lookNow()
+  await settled()
+  assert.deepEqual([started, runs('box-1')], [['box-1'], ['started', 'skipped-running']])
+  assert.equal(scheduledTasks().runs['box-1']![1]!.dueAt, due)
+  assert.deepEqual([kept().waiting, kept().apart], [{}, {}])
+  stopScheduledTasks()
+})
+
+test('news of a pull request does not start a run beside one that has just started', async () => {
+  const { started, prompts, answers } = await setup({ 'box-1': APART }, { 'box-1': { pullRequest: { number: 7 } } })
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  answers['box-1'] = null
+  // Both the run that was due and the news wait for the machine: the run that was due goes first.
+  scheduledMachineReached('ssh:box')
+  await settled()
+  await settled()
+  assert.deepEqual(started, ['box-1'])
+  assert.equal(await wakeTaskForPullRequest('box-1', 'ONE'), false)
+  assert.deepEqual(prompts, ['Look'])
+  // The last word is not given again: it is not held.
+  assert.equal(await wakeTaskForPullRequest('box-1', 'OVER', true), true)
+  stopScheduledTasks()
+})

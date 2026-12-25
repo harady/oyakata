@@ -427,6 +427,12 @@ async function startWaiting(): Promise<void> {
     notWaiting(next[0])
     // Removed or paused while it waited.
     const task = saved.tasks.find((t) => t.id === next[0])
+    // Run by hand, or for its pull request, while it waited: not started beside that run.
+    // One this look found due is not asked about again: the run before it was looked at then (see decideDue).
+    if (task?.enabled && dueNow.get(task.id) !== next[1] && (goingOn(task) || justStarted(task))) {
+      saved.runs[task.id] = addRuns(saved.runs[task.id] ?? [], [{ taskId: task.id, dueAt: next[1], at: Date.now(), status: 'skipped-running' }])
+      continue
+    }
     runningNow = { taskId: next[0], dueAt: next[1] }
     try {
       if (task?.enabled) await run(task, next[1], true)
@@ -716,6 +722,16 @@ function goingOn(task: ScheduledTask): boolean {
   return starting.has(task.id) || backgroundRunning.has(task.id) || !!(last?.sessionId && isGoingOn(last.sessionId))
 }
 
+/**
+ * Whether a task's run has just started a session, whose agent may not say yet that it is at work.
+ * Not of one in a chat: its prompts go in there one after the other.
+ */
+function justStarted(task: ScheduledTask): boolean {
+  if (task.chat) return false
+  const last = saved.runs[task.id]?.findLast((r) => r.status === 'started')
+  return !!last?.sessionId && Date.now() - last.at < SETTLE_MS
+}
+
 /** Whether a task exists (a pull request is watched for it only while it does). */
 export function scheduledTaskExists(id: string): boolean {
   return saved.tasks.some((t) => t.id === id)
@@ -739,7 +755,7 @@ export function tasksWaitingForPullRequest(): { id: string; cwd: string; number:
 export async function wakeTaskForPullRequest(id: string, news: string, last = false): Promise<boolean> {
   const task = saved.tasks.find((t) => t.id === id)
   if (!task || !task.enabled) return true
-  if (stopping || goingOn(task)) return false
+  if (stopping || goingOn(task) || (!last && justStarted(task))) return false
   const now = Date.now()
   if (!last && !isHere(task.cwd) && !reachedLately(id)) {
     const refused = refusedNews.get(id)
