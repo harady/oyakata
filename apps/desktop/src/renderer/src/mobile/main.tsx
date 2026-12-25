@@ -12,7 +12,7 @@ import { forgetRelay, keepRelay, RelayLink, relayInviteFromPage, RelayUnreached,
 import { closeNotes, inAppTab, onNoteTapped, refreshPush, showTurnBadge, tidyItemNotes, tidyNotes, turnPushOff } from './pagePush'
 import { PhoneSettings, PushOffer } from './phoneSettings'
 import { ownPhoneName, tellPhoneName } from './phoneName'
-import { StrictMode, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { StrictMode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { isMobileTerminalLine, ITEM_DONE_SHOWN, mobileItemsOnlyEnded, NO_PROJECT_KEY, otherComputerTitle, PHONE_FEATURES, phoneMismatch, phoneProjectGroups, phoneStatus, phoneTurns, shownStatus, STATUS_SHORT_LABEL, type MobileItemAsk, type MobileItemDone, type MobileItemEnded, type MobileItemMerged, type MobileItemNext, type MobileSession, type MobileSnapshot, type MobileStartChoices, type Session } from '@oyakata/core'
 import { AgentMark, STATUS_ICON } from '../agentMark'
@@ -990,7 +990,9 @@ function NewSession(props: { off: boolean; connected: boolean; choices: MobileSt
   const hasOwn = phoneHas('start-account') && !elsewhere.some((f) => f.path === folder)
   const accounts = agents.find((a) => a.id === vendor)?.accounts ?? []
   const [picked, setPicked] = useState<string | null>(null)
-  const offered = props.choices.folders.find((f) => f.path === folder)?.accounts?.[vendor as (typeof agents)[number]['id']] ?? ''
+  // As it was when the folder was picked: a choice made on the computer meanwhile does not change it under the person.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const offered = useMemo(() => props.choices.folders.find((f) => f.path === folder)?.accounts?.[vendor as (typeof agents)[number]['id']] ?? '', [vendor, folder])
   const account = hasOwn ? (picked ?? offered) : ''
   const ready = !agent.missing && !props.off && !!vendor && !!folder && !!prompt.trim() && !busy
   const start = async () => {
