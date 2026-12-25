@@ -50,6 +50,7 @@ else if (args.includes('stream-json')) {
     form: FORM,
     confirm: { mode: 'form', message: 'Do you want to continue?', requested_schema: { type: 'object', properties: {} } },
     page: { mode: 'url', message: 'Sign in to the hosting service to go on.', url: 'https://hosting.example/connect?id=1', elicitation_id: 'e1' },
+    long: { mode: 'url', message: 'Sign in\\u200b here.', url: 'https://hosting.example/connect?next=' + 'a-long-way-'.repeat(120), elicitation_id: 'e2' },
     unknown: { mode: 'form', message: 'Nested', requested_schema: { type: 'object', properties: { deep: { type: 'object', properties: {} } } } },
   }
   let rest = ''
@@ -169,10 +170,19 @@ try {
 
   await send('page to open')
   await card.waitFor()
-  check('a page’s address is shown, and it is not opened by itself', (await card.locator('.mcp-ask-url').innerText()) === 'https://hosting.example/connect?id=1' && (await opened()) === undefined)
+  check('a page’s address is shown, and it is not opened by itself', (await card.locator('.mcp-ask-url code').innerText()) === 'https://hosting.example/connect?id=1' && (await opened()) === undefined)
   await shot('mcp-asks-3-page.png')
   await card.getByRole('button', { name: 'Open page' }).click()
   check('pressed, it opens in the person’s browser and the server is told', await until(async () => (await opened()) === 'https://hosting.example/connect?id=1' && (await chat()).includes('The server got {"action":"accept"}.')), (await chat()).slice(-300))
+
+  await send('long address')
+  await card.waitFor()
+  const host = await card.locator('.mcp-ask-url b').boundingBox()
+  const around = await card.boundingBox()
+  check('whose page it is stays in sight with a long address', (await card.locator('.mcp-ask-url b').innerText()) === 'hosting.example' && host.y >= around.y && host.y + host.height <= around.y + around.height && (await card.locator('.mcp-ask-url code').boundingBox()).height < 120)
+  check('and a letter that cannot be seen as its code', (await card.innerText()).includes('Sign in<U+200B> here.'))
+  await shot('mcp-asks-8-long.png')
+  await card.getByRole('button', { name: 'Decline' }).click()
 
   await send('unknown shape')
   check('what the card cannot show is set aside, and the turn ends', await until(async () => (await chat()).split('The server got {"action":"cancel"}.').length === 3 && (await idle())) && (await card.count()) === 0, (await chat()).slice(-300))
@@ -194,6 +204,8 @@ try {
   check('the phone shows the same card', await until(async () => (await phoneCard.innerText()).includes('The MCP server deploy asks')))
   const sizes = await phoneCard.locator('.approval-actions button, .question-option').evaluateAll((all) => all.map((b) => b.getBoundingClientRect()).map((r) => [r.left, r.right, r.height]))
   check('with buttons inside the page that a finger can press', sizes.every(([left, right, height]) => left >= 0 && right <= 390 && height >= 38), JSON.stringify(sizes))
+  const line = await phoneCard.locator('.question-head > *').evaluateAll((all) => all.map((e) => e.getBoundingClientRect()).map((r) => r.top + r.height / 2))
+  check('with its server’s name and the way to close it on one line', Math.abs(line[0] - line[1]) < 2, line.join())
   const png = await app.evaluate(async ({ BrowserWindow }, id) => {
     const { webContents } = BrowserWindow.fromId(id)
     webContents.invalidate()

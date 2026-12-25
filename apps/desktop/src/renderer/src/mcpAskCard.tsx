@@ -1,5 +1,6 @@
 import { useContext, useId, useState } from 'react'
 import { mcpFieldProblem, type ApprovalRequest, type McpAnswer, type McpAsk, type McpField, type McpValue, type McpValues } from '@oyakata/core'
+import { shownText } from '../../shared/shownText'
 import * as approvals from './approvals'
 import { useCardDraft } from './cardDrafts'
 import { FollowLatest } from './chatContexts'
@@ -35,7 +36,8 @@ export function McpAskCard(props: { request: ApprovalRequest; ask: McpAsk }) {
     if (!ask.fields.some((f) => mcpFieldProblem(f, valueOf(f)))) answer({ action: 'accept', values })
   }
   const set = (key: string, value: McpValue | undefined) => setValues((now) => Object.fromEntries([...Object.entries(now).filter(([k]) => k !== key), ...(value === undefined ? [] : [[key, value] as const])]))
-  const title = t('The MCP server {server} asks', { server: ask.server })
+  // The server's words, with each letter that cannot be seen as its code.
+  const title = t('The MCP server {server} asks', { server: shownText(ask.server) })
   return (
     <div className="question-card mcp-ask" role="group" aria-label={title}>
       <div className="question-head">
@@ -44,8 +46,14 @@ export function McpAskCard(props: { request: ApprovalRequest; ask: McpAsk }) {
           ×
         </button>
       </div>
-      {ask.message && <span className="question-text" dir="auto">{ask.message}</span>}
-      {ask.url && <code className="mcp-ask-url" dir="ltr">{ask.url}</code>}
+      {ask.message && <span className="question-text" dir="auto">{shownText(ask.message)}</span>}
+      {/* Whose page it is stays in sight however long the address is. */}
+      {ask.url && (
+        <div className="mcp-ask-url" dir="ltr">
+          <b>{new URL(ask.url).host}</b>
+          <code>{ask.url}</code>
+        </div>
+      )}
       {ask.fields.map((f) => (
         <Field key={f.key} field={f} value={valueOf(f)} disabled={sent} problem={tried ? mcpFieldProblem(f, valueOf(f)) : undefined} onChange={(value) => set(f.key, value)} onEnter={give} />
       ))}
@@ -89,10 +97,10 @@ function Field(props: { field: McpField; value: McpValue | undefined; disabled: 
   return (
     <div className="mcp-ask-field" role={choices ? 'group' : undefined} aria-labelledby={choices ? id : undefined}>
       <label id={id} htmlFor={choices ? undefined : `${id}-in`} dir="auto">
-        {f.label}
+        {shownText(f.label)}
         {!f.required && <span className="question-hint"> {t('(optional)')}</span>}
       </label>
-      {f.description && <span className="question-hint" dir="auto">{f.description}</span>}
+      {f.description && <span className="question-hint" dir="auto">{shownText(f.description)}</span>}
       {many && <span className="question-hint">{t('Choose any')}{limits && ` (${limits})`}</span>}
       {choices ? (
         <div className="question-options">
@@ -101,7 +109,7 @@ function Field(props: { field: McpField; value: McpValue | undefined; disabled: 
             return (
               <button key={String(c.value)} type="button" className={`question-option${on ? ' on' : ''}`} aria-pressed={on} disabled={disabled} onClick={() => pick(c.value)}>
                 <span className="question-badge" aria-hidden>{on ? '✓' : ''}</span>
-                <span className="question-option-words"><span className="question-option-label" dir="auto">{c.label}</span></span>
+                <span className="question-option-words"><span className="question-option-label" dir="auto">{shownText(c.label)}</span></span>
               </button>
             )
           })}
