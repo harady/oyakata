@@ -49,6 +49,8 @@ import {
   claudeStreamArgs,
   claudeOffersSuggestions,
   claudeShowsThinking,
+  claudeTellsUpdates,
+  claudeThinkingDisplayLine,
   isClaudeProgram,
   claudeStreamStatusEvent,
   claudeStreamStatusReader,
@@ -1046,4 +1048,10 @@ test('a task the turn waits for can be moved to the background by the tool call 
   assert.equal(answer('yes').backgrounded, undefined)
   // Asked so, a stop ends the turn and leaves the tasks moved to the background running.
   assert.equal(JSON.parse(claudeInitializeLine('hello-4')).request.perTaskStopAffordance, true)
+})
+
+test('changes the display of thoughts as it runs, how much it thinks left alone, and only where the version is known to take it', () => {
+  assert.deepEqual(JSON.parse(claudeThinkingDisplayLine('r1', true)), { type: 'control_request', request_id: 'r1', request: { subtype: 'set_max_thinking_tokens', thinking_display: 'summarized' } })
+  assert.deepEqual(JSON.parse(claudeThinkingDisplayLine('r2', false)).request, { subtype: 'set_max_thinking_tokens', thinking_display: null })
+  assert.deepEqual(['2.1.358 (Claude Code)', '2.1.299', '2.1.298', '2.1.94', '', null].map((v) => claudeTellsUpdates(v)), [true, true, false, false, false, false])
 })

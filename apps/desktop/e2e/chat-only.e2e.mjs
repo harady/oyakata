@@ -76,9 +76,9 @@ if (args[0] === 'auth' && args[1] === 'login') {
   console.log('Login successful.')
   process.exit(0)
 }
-// Asked its version (to know which options it takes), as a current Claude Code answers.
+// Asked its version (to know which options it takes), as one answers that is asked for its thoughts at its start (see progress-updates.e2e.mjs for a newer one).
 if (args.length === 1 && args[0] === '--version') {
-  console.log('2.1.333 (Claude Code)')
+  console.log('2.1.290 (Claude Code)')
   process.exit(0)
 }
 appendFileSync(${JSON.stringify(argsLog)}, JSON.stringify(args) + '\\n')

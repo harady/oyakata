@@ -109,3 +109,9 @@ test('estimated heights: where each turn starts, and which turn a height or a pl
   }
   assert.equal(turnAtHeight(tops, tops[3]! + 100), 2)
 })
+
+test('what was told of the work on the way is a step, not the last reply', async () => {
+  const update = { type: 'assistant', uuid: 'n1', thinkingDisplay: 'updates', message: { content: [{ type: 'thinking', thinking: 'Now the tests.' }] } }
+  const outline = await outlineOf(fileOf(lines(question(0, 'Go'), reply('t0', 'Done.'), update)))
+  assert.deepEqual([outline.reply, outline.steps], [['Done.'.length], [1]])
+})

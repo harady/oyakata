@@ -174,7 +174,7 @@ export class Glimpses {
 function shownOf(outline: ChatOutline, turn: number, entries: readonly ChatEntry[]): ChatShown[] {
   const items = reduceChat([], entries)
   const question = items.find((i) => i.kind === 'user')
-  const reply = items.findLast((i) => i.kind === 'text')
+  const reply = items.findLast((i) => i.kind === 'text' && !i.update)
   const faint = (what: string): ChatShown => ({ kind: 'turn-steps', id: `unread-${what}:${outline.at[turn]}`, blocks: [] })
   return [
     ...(question ? [question] : outline.ask[turn]! >= 0 ? [faint('question')] : []),
