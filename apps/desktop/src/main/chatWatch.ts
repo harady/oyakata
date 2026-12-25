@@ -17,7 +17,7 @@ import type { FarProgram } from './farParts'
 import type { ChatFound, ChatPart } from '../shared/api'
 import type { ChatOutline } from '../shared/chatOutline'
 import { readCodexInfo, setCarriedRecords, type ChatVendor, type FromEnd } from './chatRead'
-import type { ChatRange } from './chatSearch'
+import type { ChatSearchArea } from './chatSearch'
 import { conversationMarkdown, type ExportPart } from './chatExport'
 import type { TurnLines } from './chatGlimpse'
 import type { ChatWorkerMessage, ChatWorkerRequest } from './chatWorker'
@@ -388,7 +388,7 @@ export function readNewerChat(vendor: ChatVendor, vendorSessionId: string, after
  * The messages and replies that `query` is in, in parts of a conversation a reader has not read
  * (see chatSearch.ts). `key` names the reader's search: a newer one replaces it, which then gives null.
  */
-export function findInChat(key: string, vendor: ChatVendor, vendorSessionId: string, query: string, ranges: ChatRange[]): Promise<ChatFound | null> {
+export function findInChat(key: string, vendor: ChatVendor, vendorSessionId: string, query: string, ranges: ChatSearchArea): Promise<ChatFound | null> {
   return readerOf(vendorSessionId).ask((id) => ({ kind: 'find', id, key, vendor, vendorSessionId, query, ranges }), null)
 }
 

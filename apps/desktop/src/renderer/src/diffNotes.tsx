@@ -2,7 +2,7 @@
 // to write one on a line of the diff, a note as it shows under its line, and the bar above the
 // changes that sends them, together, to a session working in the folder.
 
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { keysForPlatform, canSendDiffNote, STATUS_SHORT_LABEL, vendorById, type DiffNote, type SessionStatus, type VendorId } from '@oyakata/core'
 import { ChipMenu, MenuItem } from './agents'
 import { t } from './i18n'
@@ -54,7 +54,8 @@ export function unfinishedNoteLines(folder: string, group: string, file: string)
   return noteDrafts.names().flatMap((name) => (name.startsWith(start) && noteDrafts.get(name)?.trim() ? [Number(name.slice(start.length, -1))] : []))
 }
 
-export function NoteEditor(props: { initial?: string; quote?: string; draftKey?: string; left?: boolean; saveLabel: string; label?: string; placeholder?: string; onChange?: (body: string) => void; onSave: (body: string) => void; onCancel: () => void }) {
+/** `where`: said above the box. `insert`: a button that puts this in, on lines of its own, with the caret at the end of its second one. */
+export function NoteEditor(props: { where?: string; insert?: { label: string; text: string }; initial?: string; quote?: string; draftKey?: string; left?: boolean; saveLabel: string; label?: string; placeholder?: string; onChange?: (body: string) => void; onSave: (body: string) => void; onCancel: () => void }) {
   const { draftKey } = props
   // Left from before the app was opened again: nobody has asked for the keyboard to go there now.
   const [left] = useState(() => props.left ?? (draftKey !== undefined && noteDrafts.left(draftKey)))
@@ -72,6 +73,28 @@ export function NoteEditor(props: { initial?: string; quote?: string; draftKey?:
     el?.focus()
     el?.setSelectionRange(el.value.length, el.value.length)
   }, [])
+  const caret = useRef<number>(undefined)
+  const write = (value: string) => {
+    setBody(value)
+    if (draftKey !== undefined) noteDrafts.set(draftKey, value)
+    props.onChange?.(value)
+  }
+  useLayoutEffect(() => {
+    const at = caret.current
+    caret.current = undefined
+    if (at === undefined) return
+    ref.current?.focus()
+    ref.current?.setSelectionRange(at, at)
+  }, [body])
+  const insert = (text: string) => {
+    const el = ref.current!
+    const before = body.slice(0, el.selectionStart)
+    const after = body.slice(el.selectionEnd)
+    const start = before + (before && !before.endsWith('\n') ? '\n' : '')
+    const second = text.indexOf('\n') + 1
+    caret.current = start.length + text.indexOf('\n', second)
+    write(start + text + (after.startsWith('\n') ? '' : '\n') + after)
+  }
   const keys = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     e.stopPropagation()
     if (e.nativeEvent.isComposing || e.keyCode === 229) return
@@ -89,12 +112,9 @@ export function NoteEditor(props: { initial?: string; quote?: string; draftKey?:
   }
   return (
     <span className="diff-note editing">
+      {props.where && <span className="diff-note-line">{props.where}</span>}
       {props.quote && <span className="diff-note-quote">{props.quote}</span>}
-      <textarea ref={ref} value={body} rows={3} placeholder={props.placeholder ?? t('A note for the agent')} aria-label={props.label ?? t('Note')} onChange={(e) => {
-        setBody(e.target.value)
-        if (draftKey !== undefined) noteDrafts.set(draftKey, e.target.value)
-        props.onChange?.(e.target.value)
-      }} onKeyDown={keys} />
+      <textarea ref={ref} value={body} rows={props.insert ? Math.min(12, Math.max(3, body.split('\n').length)) : 3} placeholder={props.placeholder ?? t('A note for the agent')} aria-label={props.label ?? t('Note')} onChange={(e) => write(e.target.value)} onKeyDown={keys} />
       <span className="diff-note-actions">
         <button type="button" className="primary" disabled={!body.trim()} title={`${props.saveLabel} (${keysForPlatform('Ctrl+Enter')})`} onClick={() => {
           done()
@@ -108,6 +128,7 @@ export function NoteEditor(props: { initial?: string; quote?: string; draftKey?:
         }}>
           {t('Cancel')}
         </button>
+        {props.insert && <button type="button" className="mini" onClick={() => insert(props.insert!.text)}>{props.insert.label}</button>}
       </span>
     </span>
   )
