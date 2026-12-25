@@ -155,6 +155,8 @@ oyakata schedule add --name "Morning check" --agent claude --weekdays 09:00 --pr
 oyakata schedule add --name "New commits" --agent codex --cron "0 */2 * * *" --file review.md --precheck "node has-new-commits.js"
 ```
 
+With more than one account of an agent, a task added for the caller's own agent uses the caller's account, and one for another agent uses the account last chosen for it in the project. The answer and `schedule list` name it, and you can change it on the Scheduled page.
+
 ### `oyakata schedule add --here --name <name> <when> --prompt <text>`
 
 Has the chat that runs it go on at set times: each time the prompt (or that of `--file`) is sent there. It takes no agent, folder or options of its own, and not `--manual`. The person confirms it on a card in the chat first, whatever the permission mode; the command waits for the answer for a minute, and the card stays open after that. Only that chat can pause, remove or run such a task by a command, and none can change or resume it: the person does, on the Scheduled page.

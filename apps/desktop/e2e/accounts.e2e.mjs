@@ -244,6 +244,32 @@ try {
   check('sent to several, the page says the account of each', await until(async () => /Claude: Default account · Codex: Other/.test(await note.innerText())), await note.innerText().catch(() => 'no note'))
   await captureWindow(app, join(shots, 'accounts-several.png'))
 
+  // A scheduled task has its own, chosen before it is saved.
+  await page.locator('.sidebar').getByRole('button', { name: 'Scheduled', exact: true }).click()
+  await page.getByRole('button', { name: 'New task' }).click()
+  const task = page.locator('.scheduled-edit')
+  const taskAccount = task.getByRole('combobox', { name: 'Account', exact: true })
+  const taskSays = (name) => until(async () => (await taskAccount.locator('option:checked').innerText()) === name, 10_000)
+  const taskFolder = (folder) => task.getByRole('combobox', { name: 'Folder', exact: true }).selectOption(folder)
+  await taskFolder(work)
+  check("a new task has its project's account", await taskSays('Second'))
+  await taskFolder(hobby)
+  check('and follows its folder', await taskSays('Default account'))
+  await taskFolder(work)
+  await taskSays('Second')
+  await task.getByLabel('Name', { exact: true }).fill('Nightly')
+  await task.getByLabel('What to do').fill('Look at it')
+  await task.getByRole('combobox', { name: 'How often' }).selectOption('manual')
+  await captureWindow(app, join(shots, 'accounts-task.png'))
+  await task.getByRole('button', { name: 'Save', exact: true }).click()
+  const tasks = () => JSON.parse(readFileSync(join(userData, 'scheduled-tasks.json'), 'utf8')).tasks
+  check('it is saved with it', await until(() => tasks()[0]?.account?.folder === claudeSecond))
+  await task.getByRole('button', { name: 'Run now' }).click()
+  const nightly = () => saved().sessions.find((s) => s.title === 'Nightly')
+  check('and its run uses it', await until(() => nightly()?.account?.folder === claudeSecond, 40_000), JSON.stringify(nightly()))
+  await taskFolder(hobby)
+  check('a saved task keeps its account in another folder', await taskSays('Second'))
+
   // Taken off the list, it leaves the bar; what it said is kept while a session still has it.
   await page.getByRole('button', { name: 'Settings' }).click()
   await modal.getByRole('button', { name: 'Agents', exact: true }).click()
