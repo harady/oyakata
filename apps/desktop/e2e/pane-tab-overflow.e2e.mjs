@@ -47,7 +47,13 @@ try {
   await captureHeader('pane-tab-overflow.png')
   const grip = header.locator('.pane-grip')
   assert.ok((await grip.boundingBox()).width >= 20, 'the whole pane can still be grabbed')
+  const opacity = () => grip.evaluate(el => getComputedStyle(el, '::after').opacity)
+  await page.mouse.move(1, 1)
+  const before = await grip.boundingBox()
+  assert.equal(await opacity(), '0')
   await grip.hover()
+  assert.notEqual(await opacity(), '0')
+  assert.deepEqual(await grip.boundingBox(), before)
 
   const row = header.getByRole('tablist')
   const left = header.getByRole('button', { name: 'Scroll tabs left' })
