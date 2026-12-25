@@ -7,8 +7,8 @@ import { withDeadline } from '../shared/childEnd'
 import { canStart, runHidden } from './hiddenRun'
 import { savedSettings } from './appState'
 
-// Asks the session's agent once for a draft of some text, through its own CLI, signed in as the
-// person signed it in: the prompt goes to the same place a conversation of theirs goes. The agent
+// Asks the session's agent once for a draft of some text, through its own CLI, with the account of
+// the session: the prompt goes to the same place a conversation of theirs goes. The agent
 // is asked to write, not to act: Claude Code runs with no tools, Codex in its read-only sandbox.
 
 const DEADLINE_MS = 120_000
@@ -41,8 +41,8 @@ export function draftCommandLine(agent: DraftAgent, command: string, answerFile:
 
 let running = false
 
-/** The answer of `agent` to `prompt`, run in `cwd` below normal priority; one draft at a time. */
-export function askAgentOnce(agent: DraftAgent, prompt: string, cwd: string): Promise<DraftRun> {
+/** The answer of `agent` to `prompt`, run in `cwd` below normal priority; one draft at a time. `env`: what its session is started with (see vendorEnv). */
+export function askAgentOnce(agent: DraftAgent, prompt: string, cwd: string, env: Record<string, string>): Promise<DraftRun> {
   const name = DRAFT_AGENTS[agent]
   const command = vendorCommand(savedSettings(), agent)
   if (!command || !canStart(command)) return Promise.resolve({ ok: false, error: `${name} was not found.` })
@@ -60,7 +60,7 @@ export function askAgentOnce(agent: DraftAgent, prompt: string, cwd: string): Pr
     let out = ''
     let err = ''
     // The prompt holds the person's changes: it is given as the command's input, not on its command line.
-    const run = runHidden(draftCommandLine(agent, command, answerFile), { cwd, stdin: prompt, stderr: 'apart', background: true, env: { ...sessionEnv(process.env), NO_COLOR: '1' } })
+    const run = runHidden(draftCommandLine(agent, command, answerFile), { cwd, stdin: prompt, stderr: 'apart', background: true, env: { ...sessionEnv(process.env), ...env, NO_COLOR: '1' } })
     const deadline = withDeadline(DEADLINE_MS, () => run.kill())
     run.onData((chunk) => { if (out.length < OUTPUT_LIMIT) out += chunk.toString('utf8') })
     run.onErrorData((chunk) => { if (err.length < 4_000) err += chunk.toString('utf8') })
