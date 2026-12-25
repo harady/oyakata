@@ -15,6 +15,7 @@ const SCRATCH_KEY = 'oyakata.newSessionScratch'
 const ITEMS_KEY = 'oyakata.newSessionItems'
 const PULL_REQUESTS_KEY = 'oyakata.newSessionPullRequests'
 const LINKS_KEY = 'oyakata.newSessionLinks'
+const REFERENCES_KEY = 'oyakata.newSessionReferences'
 
 export interface KeptNewSession {
   attachments: readonly PendingAttachment[]
@@ -44,6 +45,16 @@ export const newSessionText = (id: string): string | undefined => readPage(TEXTS
 
 export function saveNewSessionText(id: string, text: string): void {
   saveJson(TEXTS_KEY, { ...readPages(TEXTS_KEY), [id]: text })
+}
+
+/** A title picked from GitHub must not become a shell command, even after reopening the page. */
+export const hasNewSessionReference = (id: string): boolean => !!readPage(REFERENCES_KEY, id)
+
+export function setNewSessionReference(id: string, present: boolean): void {
+  const refs = readPages(REFERENCES_KEY)
+  if (present) refs[id] = '1'
+  else delete refs[id]
+  saveJson(REFERENCES_KEY, refs)
 }
 
 /** The folder made for a page when no project was chosen. */
@@ -111,7 +122,7 @@ export function keepNewSession(id: string, page: KeptNewSession): void {
 /** Forgets the pages started or closed: all but `open`. */
 export function keepOnlyNewSessions(open: ReadonlySet<string>): void {
   for (const id of pages.keys()) if (!open.has(id)) pages.delete(id)
-  for (const key of [TEXTS_KEY, SCRATCH_KEY, ITEMS_KEY, PULL_REQUESTS_KEY, LINKS_KEY]) {
+  for (const key of [TEXTS_KEY, SCRATCH_KEY, ITEMS_KEY, PULL_REQUESTS_KEY, LINKS_KEY, REFERENCES_KEY]) {
     const all = Object.entries(readPages(key))
     const kept = all.filter(([id]) => open.has(id))
     if (kept.length < all.length) saveJson(key, Object.fromEntries(kept))

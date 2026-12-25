@@ -378,6 +378,17 @@ const MARKDOWN: Components = {
   table: ({ children }) => <MessageTable>{children}</MessageTable>,
 }
 
+/** GitHub text can come from anyone. Keep chat formatting without loading media or looking up local files. */
+const ISSUE_MARKDOWN: Components = {
+  ...MARKDOWN,
+  img: ({ alt }) => <>{alt}</>,
+  a: ({ href, children }) => href && /^https?:\/\//i.test(href) ? <WebLink href={href}>{children}</WebLink> : <>{children}</>,
+}
+
+export const IssueText = memo(function IssueText({ text }: { text: string }) {
+  return <div className="md"><Markdown remarkPlugins={[githubMarkdown, remarkMath, remarkLineBreaks]} components={ISSUE_MARKDOWN}>{text}</Markdown></div>
+})
+
 function MessageTable({ children }: { children: ReactNode }) {
   const table = useRef<HTMLTableElement>(null)
   const csv = () => {
