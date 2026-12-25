@@ -29,6 +29,8 @@ there.write(`${folder}/source/hello.txt`, 'hello from there\n')
 sh(`cd '${folder}/source' && git init -q -b main && git add . && git -c user.name=me -c user.email=me@example.com commit -qm first && git clone -q --bare . '${folder}/hello.git' && mkdir '${folder}/work'`)
 // The other end, on the same machine. With a file named \`slow\` it says how far it is, and waits.
 there.write(`${folder}/other-end`, `#!/bin/sh
+# Asked first which ssh it is, with what it says thrown away.
+[ "$1" = -G ] && exit 1
 for last; do :; done
 if [ -e '${folder}/slow' ]; then
   printf 'Receiving objects:  42%% (42/100)\\r' >&2
