@@ -56,7 +56,7 @@ function SubmoduleFile({ inner, ...at }: In & { inner: BranchFile }) {
           {(inner.untracked || inner.created) && <span className="changes-tag">{t('New')}</span>}
           {inner.oldPath && <span className="changes-tag">{t('Moved')}</span>}
           <span className="changes-nums">
-            {inner.uncounted ? <span title={t('Too large to count its lines')}>?</span> : inner.binary ? t('Binary')
+            {inner.insideOnly ? t('Changes inside a submodule') : inner.uncounted ? <span title={t('Too large to count its lines')}>?</span> : inner.binary ? t('Binary')
               : <><span className="add">+{inner.added}</span> <span className="del">−{inner.removed}</span></>}
           </span>
         </button>
