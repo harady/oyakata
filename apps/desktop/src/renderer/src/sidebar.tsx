@@ -92,7 +92,8 @@ import { ComputerSessions } from './computerSessions'
 import * as terminals from './terminalPool'
 import { AgentMark, BranchIcon } from './agentMark'
 import { ArchivedView } from './archivedView'
-import { ArchivedWorkbenches, dayOf } from './archivedWorkbenches'
+import { ArchivedWorkbenches } from './archivedWorkbenches'
+import { runTimes } from './runTimes'
 import { isMenuKey } from './popup'
 import { archivableSessions } from './appHooks/workbenchArchive'
 import { dateLocale, t } from './i18n'
@@ -308,6 +309,8 @@ function SidebarLists(props: {
   const menuBot = botMenu ? props.bots.find((b) => b.id === botMenu.botId) : undefined
   const menuBotHome = menuBot ? props.state.sessions.find((s) => s.id === menuBot.homeSessionId) : undefined
   const [showScheduledTasks, setShowScheduledTasks] = useState(false)
+  const locale = dateLocale()
+  const ranAt = useMemo(() => runTimes(props.state.sessions, locale), [props.state.sessions, locale])
   const openItems = useItems().filter((i) => !isClosed(i)).length
   // The subagent whose conversation is open to read.
   const [readingChild, setReadingChild] = useState<{ sessionId: string; child: AgentChild } | null>(null)
@@ -684,14 +687,6 @@ function SidebarLists(props: {
     }
   }
   // Shift selects in the order shown, including children placed under their parents.
-  // The runs of scheduled tasks that share their name with another: only when each ran tells them apart, the day, or the time where two ran that day.
-  const runs = props.state.sessions.filter((s) => s.scheduledTask && !s.archived)
-  const ranAt = new Map(runs.flatMap((s) => {
-    const named = runs.filter((o) => o.id !== s.id && o.title === s.title)
-    if (!named.length) return []
-    const day = dayOf(s.createdAt)
-    return [[s.id, named.some((o) => dayOf(o.createdAt) === day) ? new Date(s.createdAt).toLocaleTimeString(dateLocale(), { hour: 'numeric', minute: '2-digit' }) : day] as const]
-  }))
   const groupRows = groups.map((group) => {
     if (group.label && isFolded(group.key)) return []
     const { open, main, more, count, rest } = splitGroup(group)

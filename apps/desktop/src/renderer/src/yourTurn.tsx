@@ -22,8 +22,8 @@ import { MergedQuestion, NextItems } from './turnItems'
 import { agoText } from './usage'
 import { ItemAnswer, type ItemAnswerDone, type ItemAnswerGiven } from './itemAnswer'
 
-/** How many runs of its scheduled task were skipped while each session was still at one, for those with any. */
-function useSkippedRuns(): (sessionId: string) => number {
+/** How many runs of its scheduled task were skipped since a session asked, in words; nothing when none was. */
+function useSkippedRuns(): (sessionId: string, since: number) => string | undefined {
   const [runs, setRuns] = useState<Awaited<ReturnType<typeof window.oyakata.scheduledTasks>>['runs']>({})
   useEffect(() => {
     let here = true
@@ -35,7 +35,15 @@ function useSkippedRuns(): (sessionId: string) => number {
       off()
     }
   }, [])
-  return (sessionId) => Object.values(runs).reduce((n, of) => n + (runsSkippedFor(of, sessionId) ?? 0), 0)
+  return (sessionId, since) => {
+    for (const of of Object.values(runs)) {
+      const skipped = runsSkippedFor(of, sessionId, since)
+      if (!skipped) continue
+      const n = skipped.count
+      return !n ? undefined : skipped.more ? t('{n} or more runs skipped since', { n }) : n === 1 ? t('1 run skipped since') : t('{n} runs skipped since', { n })
+    }
+    return undefined
+  }
 }
 
 type Row = { key: string; since: number } & ({ turn: TurnItem } | { item: Item & { ask: ItemAsk } } | { ended: ItemEnded } | { merged: ItemMerged } | { paused: BotPausedByFailures })
@@ -195,14 +203,14 @@ export function YourTurn(props: {
             const item = row.turn
             const { session } = item
             // Answered, it goes on, and so does its task.
-            const skipped = item.status === 'needs-approval' ? skippedRuns(session.id) : 0
+            const skipped = item.status === 'needs-approval' ? skippedRuns(session.id, item.since) : undefined
             return (
               <li key={row.key} className={expanded ? 'open' : ''}>
                 <div className="turn-row">
                   <button type="button" className="turn-pick" aria-expanded={expanded} onClick={() => setPicked(session.id)}>
                     <AgentMark vendor={session.vendor} size={16} />
                     <span className="turn-title">{session.title}</span>
-                    <span className="turn-meta">{[item.workbenchName, vendorById(session.vendor).label, agoText(item.since, now), skipped === 1 ? t('1 run skipped since') : skipped > 1 && t('{n} runs skipped since', { n: skipped })].filter(Boolean).join(' · ')}</span>
+                    <span className="turn-meta">{[item.workbenchName, vendorById(session.vendor).label, agoText(item.since, now), skipped].filter(Boolean).join(' · ')}</span>
                   </button>
                   {/* Only a finished turn: an approval or a question waits until it is answered. A reply begun is kept (see turnAnswer.tsx). */}
                   {item.status !== 'needs-approval' && (

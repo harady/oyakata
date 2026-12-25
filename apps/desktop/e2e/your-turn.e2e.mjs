@@ -103,13 +103,13 @@ writeFileSync(
   }),
 )
 
-// The second was made for a scheduled task, whose next runs were skipped while it went on.
-const skippedRun = (n) => ({ taskId: 'sched-morning', dueAt: RECENT + n, at: RECENT + n, status: 'skipped-running' })
+// The second was made for a scheduled task, whose next runs are skipped after it asks (and one was before).
+const skippedRun = (n) => ({ taskId: 'sched-morning', dueAt: RECENT + n, at: n ? Date.now() + 3_600_000 : RECENT, status: 'skipped-running' })
 writeFileSync(
   join(userData, 'scheduled-tasks.json'),
   JSON.stringify({
     tasks: [{ id: 'sched-morning', name: 'Second to wait', enabled: false, schedule: { kind: 'daily', hour: 9, minute: 0 }, vendor: 'claude', cwd: repo, prompt: 'Look.', createdAt: 1 }],
-    runs: { 'sched-morning': [{ taskId: 'sched-morning', dueAt: RECENT, at: RECENT, status: 'started', sessionId: 's_second' }, skippedRun(1), skippedRun(2), skippedRun(3)] },
+    runs: { 'sched-morning': [{ taskId: 'sched-morning', dueAt: RECENT, at: RECENT, status: 'started', sessionId: 's_second' }, skippedRun(0), skippedRun(1), skippedRun(2), skippedRun(3)] },
     checkedAt: {},
     waiting: {},
   }),
