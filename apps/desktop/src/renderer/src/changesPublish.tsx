@@ -90,7 +90,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   const [viewed, setViewed] = useState<PullRequest>()
   const [again, setAgain] = useState(0)
   const [pulling, setPulling] = useState(false)
-  const [pullError, setPullError] = useState<{ error: string; detail?: string; diverged?: string }>()
+  const [pullError, setPullError] = useState<{ branch: string; error: string; detail?: string; diverged?: true }>()
   const { state, pullRequest } = usePublishState(folder, refresh, turn, again)
   const next = state ? nextStep({ inOperation, dirty: state.dirty, ahead: state.ahead, behind: state.behind, published: !!state.origin,
     github: !!state.github, isDefault: state.isDefault }, pullRequest) : null
@@ -104,9 +104,9 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
       if (result.ok) {
         setDone({ action: 'pull' })
         onChanged()
-      } else setPullError({ error: result.error, detail: result.detail, ...(result.why === 'diverged' ? { diverged: state.branch } : {}) })
+      } else setPullError({ branch: state.branch, error: result.error, detail: result.detail, ...(result.why === 'diverged' ? { diverged: true as const } : {}) })
     } catch {
-      setPullError({ error: 'The Git operation failed.' })
+      setPullError({ branch: state.branch, error: 'The Git operation failed.' })
     } finally {
       setPulling(false)
       setAgain((n) => n + 1)
@@ -114,8 +114,11 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
   }
   const askToIntegrate = (branch: string) => {
     const why = onAskAgent?.(integrateText(branch))
-    setPullError(why ? { error: why, diverged: branch } : undefined)
+    setPullError(why ? { branch, error: why, diverged: true } : undefined)
   }
+  // What stopped a pull says nothing of another branch.
+  const branch = state?.branch
+  useEffect(() => { if (branch) setPullError((error) => (error?.branch === branch ? error : undefined)) }, [branch])
   const controls = useRef<HTMLDivElement>(null)
   const openDone = useRef<HTMLButtonElement>(null)
   const close = () => {
@@ -145,7 +148,7 @@ export function ChangesPublish({ folder, disabled, inOperation, onChanged, draft
     {pullError && <div className="changes-publish-error" role="alert">
       <p>{t(pullError.error)}</p>
       {pullError.detail && <pre>{pullError.detail}</pre>}
-      {pullError.diverged && onAskAgent && <button type="button" className="mini" onClick={() => askToIntegrate(pullError.diverged!)}>{t(ASK_AGENT)}</button>}
+      {pullError.diverged && onAskAgent && <button type="button" className="mini" onClick={() => askToIntegrate(pullError.branch)}>{t(ASK_AGENT)}</button>}
     </div>}
     {action && <PublishDialog key={folder} folder={folder} action={action} inOperation={inOperation} draftSessionId={draftSessionId} onAskAgent={onAskAgent} onClose={() => {
       close()
