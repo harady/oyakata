@@ -829,7 +829,7 @@ export function streamingReplyText(reply: StreamingReply, items: readonly ChatIt
   // A Codex plan can arrive in the file without the streamed item's ID.
   // Only the latest item may replace it, and only with the same complete body.
   const last = items.at(-1)
-  if (last?.kind === 'text' && last.codexPlan && shown.length === 1 && last.text.trim() === shown[0].text.trim()) return []
+  if (last?.kind === 'text' && last.codexPlan && shown.length === 1 && last.text.trim() === shown[0]?.text.trim()) return []
   const recorded = reply.messageId ? items.flatMap((i) => (i.kind === 'text' && i.messageId === reply.messageId ? [i.text] : [])) : []
   return shown.filter((b) => !recorded.some((t) => t.startsWith(b.text.trimEnd()))).map((b) => b.text)
 }
